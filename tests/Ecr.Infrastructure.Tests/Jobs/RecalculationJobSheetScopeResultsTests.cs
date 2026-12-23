@@ -1004,18 +1004,16 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         var vanished = Assert.Single(await store.ChangedResultsAsync(gone, documentId, [methodologyA], default));
         Assert.Equal((methodologyA, tableA), (vanished.MethodologyId, vanished.TableInstanceId));
 
-        // perf-chain-only-months-that-read-changes: the same question by output; a table the switch carries over (approved) is no change.
+        // perf-chain-only-months-that-read-changes: the same question by output; what the switch carries over (approved) is no change.
         var period = arranged.Document.PeriodKey.Value;
-        Assert.Equal(
-            [new ChangedOutput(methodologyA, "tonsA")],
-            await store.ChangedOutputsAsync(gone, documentId, period, [methodologyA], carried: [], default));
-        Assert.Empty((await store.ChangedOutputsAsync(
-            gone, documentId, period, [methodologyA], [new ResultCarryOver(documentId, [methodologyA], [tableA!.Value])], default))!);
+        var outputs = await store.ChangedOutputsAsync(gone, documentId, period, [methodologyA], default);
+        Assert.Equal([new ChangedOutput(methodologyA, tableA, "tonsA")], outputs);
+        Assert.Empty((await store.ChangedOutputsAsync(same, documentId, period, [methodologyA], default))!);
+        Assert.Empty(RecalculationJob.WithoutCarried(outputs, documentId, [new ResultCarryOver(documentId, [methodologyA], [tableA!.Value])])!);
 
-        // The table is carried over for ANOTHER methodology only: the numbers of this one are compared.
-        Assert.Single((await store.ChangedOutputsAsync(
-            gone, documentId, period, [methodologyA], [new ResultCarryOver(documentId, [methodologyB], [tableA!.Value])], default))!);
-        Assert.Empty((await store.ChangedOutputsAsync(same, documentId, period, [methodologyA], [], default))!);
+        // The table is carried over for ANOTHER methodology only, or in another document: the numbers of this one count.
+        Assert.Single(RecalculationJob.WithoutCarried(outputs, documentId, [new ResultCarryOver(documentId, [methodologyB], [tableA!.Value])])!);
+        Assert.Single(RecalculationJob.WithoutCarried(outputs, documentId, [new ResultCarryOver(documentId + 1, [methodologyA], [tableA!.Value])])!);
     }
 
     /// <summary>

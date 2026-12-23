@@ -362,12 +362,10 @@ public sealed class RunCalculationHandler(
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month of the run.</param>
     /// <param name="methodologyIds">Methodologies the run recalculated.</param>
-    /// <param name="carried">What the switch carries over unchanged.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
-        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds,
-        IReadOnlyCollection<ResultCarryOver> carried, CancellationToken ct)
-        => results.ChangedOutputsAsync(calculationRunId, documentId, periodKey, methodologyIds, carried, ct);
+        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => results.ChangedOutputsAsync(calculationRunId, documentId, periodKey, methodologyIds, ct);
 
     /// <summary>
     /// Q-17 (рішення людини 28.10): після коміту перемикання прибирає рядки прогонів, що перестали бути актуальними.

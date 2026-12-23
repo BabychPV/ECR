@@ -230,6 +230,7 @@ public sealed partial class RecalculationJob
     /// of those tables, the published versions of their methodologies. Columns recorded under another setup say nothing: they are of another
     /// version, or the same output now fills another column. Taken once per step, before the inputs are read.
     /// </summary>
+    /// <returns><c>null</c> - not known, a fault included: it must not cost the calculation, and every month then counts as changed.</returns>
     private async Task<string?> SetupAsync(long documentId, int year, CancellationToken ct)
     {
         if (_setup is { } known && known.Document == documentId && known.Year == year)
@@ -237,8 +238,39 @@ public sealed partial class RecalculationJob
             return known.Setup;
         }
 
+        var setup = await OrUnknownAsync(() => ReadSetupAsync(documentId, year, ct), documentId, year, ct).ConfigureAwait(false);
+        if (setup != _readsSetup)
+        {
+            _readsOfColumns.Clear();
+            _readsSetup = setup;
+        }
+
+        _setup = (documentId, year, setup);
+        return setup;
+    }
+
+    /// <summary>What the rule asks outside a transaction: a fault (a time limit, a deadlock) is one warning and "not known".</summary>
+    private async Task<string?> OrUnknownAsync(Func<Task<string?>> read, long documentId, int period, CancellationToken ct)
+    {
+        try
+        {
+            return await read().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            if (logger is not null)
+            {
+                LogMonthChangesNotKnown(logger, ex, documentId, period);
+            }
+
+            return null;
+        }
+    }
+
+    private async Task<string?> ReadSetupAsync(long documentId, int year, CancellationToken ct)
+    {
         var (from, to) = (year * 100, (year * 100) + 99);
-        var setup = (await db.Database
+        return (await db.Database
                 .SqlQuery<string>($"""
                     WITH used AS (
                         SELECT DISTINCT i.TableDefId AS Id
@@ -262,14 +294,6 @@ public sealed partial class RecalculationJob
                     """)
                 .ToListAsync(ct).ConfigureAwait(false))
             .FirstOrDefault();
-        if (setup != _readsSetup)
-        {
-            _readsOfColumns.Clear();
-            _readsSetup = setup;
-        }
-
-        _setup = (documentId, year, setup);
-        return setup;
     }
 
     private (long Document, int Year, string? Setup)? _setup;
@@ -278,7 +302,11 @@ public sealed partial class RecalculationJob
     private string? _readsSetup;
 
     /// <summary>The tables of one month: a copy of a sheet added or removed leaves no row in <c>aud.RowChange</c>.</summary>
-    private async Task<string> TablesOfMonthAsync(long documentId, int period, CancellationToken ct)
+    /// <returns><c>null</c> - not known.</returns>
+    private Task<string?> TablesOfMonthAsync(long documentId, int period, CancellationToken ct)
+        => OrUnknownAsync(() => ReadTablesOfMonthAsync(documentId, period, ct), documentId, period, ct);
+
+    private async Task<string?> ReadTablesOfMonthAsync(long documentId, int period, CancellationToken ct)
     {
         var ids = await db.TableInstances.AsNoTracking()
             .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == period)
@@ -460,7 +488,61 @@ public sealed partial class RecalculationJob
     /// <summary>What a month's run changed and the run it is compared with.</summary>
     /// <param name="Previous">The run that was current before the switch; <c>null</c> - none of this document.</param>
     /// <param name="Columns">The changed columns; <c>null</c> - not known.</param>
-    private sealed record MonthChange(MonthRun? Previous, IReadOnlyCollection<int>? Columns);
+    /// <param name="Failed">Asking failed: nothing about the month can be judged.</param>
+    private sealed record MonthChange(MonthRun? Previous, IReadOnlyCollection<int>? Columns, bool Failed = false);
+
+    /// <summary>
+    /// <see cref="ReadMonthChangeAsync"/> inside the switch of the month: a fault of its statements ends as "not known", as long as the
+    /// transaction still stands. SQL Server ends it itself for some faults (a deadlock); then the switch fails and is repeated, as it is for
+    /// any other statement in it.
+    /// </summary>
+    private async Task<MonthChange> RecordMonthChangesAsync(
+        long runId, long documentId, int period, ModuleProfile profile, Func<Task<IReadOnlyCollection<ChangedOutput>?>> different,
+        IReadOnlyCollection<ResultCarryOver>? carryOver, (string? Setup, string? Tables) setup, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadMonthChangeAsync(runId, documentId, period, profile, different, carryOver, setup, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            var state = await db.Database.SqlQuery<int>($"SELECT CAST(XACT_STATE() AS int) AS Value").ToListAsync(ct).ConfigureAwait(false);
+            if (state is not [1])
+            {
+                throw;
+            }
+
+            if (logger is not null)
+            {
+                LogMonthChangesNotKnown(logger, ex, documentId, period);
+            }
+
+            // Whoever read this month before counts as behind; the list starts again from this run.
+            profile.NumbersHistory = MonthNumbersHistory.After(null, runId, null, setup.Setup, setup.Tables);
+            return new MonthChange(null, null, Failed: true);
+        }
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Later months: document {DocumentId}, {Period}: not known what a recalculation changed, so the months that read it are recalculated. The calculation itself is not affected.")]
+    private static partial void LogMonthChangesNotKnown(ILogger logger, Exception exception, long documentId, int period);
+
+    /// <summary>The outputs whose change is a change: a table that is carried over has its numbers only in the current run until the switch.</summary>
+    /// <param name="outputs">Outputs that differ.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="carryOver">What the switch carries over.</param>
+    internal static IReadOnlyCollection<ChangedOutput>? WithoutCarried(
+        IReadOnlyCollection<ChangedOutput>? outputs, long documentId, IReadOnlyCollection<ResultCarryOver>? carryOver)
+    {
+        var carried = (
+            from item in carryOver ?? []
+            where item.DocumentId == documentId
+            from methodology in item.MethodologyIds
+            from table in item.TableInstanceIds ?? []
+            select (methodology, (long?)table)).ToHashSet();
+        return carried.Count == 0 ? outputs : outputs?.Where(o => !carried.Contains((o.MethodologyId, o.TableInstanceId))).ToList();
+    }
 
     /// <summary>
     /// Keeps what the month's new run changed (<see cref="MonthNumbersHistory"/>) in its profile. In the transaction of the switch, because
@@ -470,23 +552,21 @@ public sealed partial class RecalculationJob
     /// <param name="documentId">Document.</param>
     /// <param name="period">Month.</param>
     /// <param name="profile">Profile of the new run, not stored yet.</param>
-    /// <param name="guards">What the run recalculated.</param>
+    /// <param name="different">The comparison of the old and the new results; the switch makes it once for everybody who asks.</param>
     /// <param name="carryOver">What the switch carries over.</param>
     /// <param name="setup">What the run was calculated with, taken before it read its inputs.</param>
     /// <param name="ct">Cancellation token.</param>
-    private async Task<MonthChange> RecordMonthChangesAsync(
-        long runId, long documentId, int period, ModuleProfile profile, IReadOnlyList<SheetGuard> guards,
-        IReadOnlyCollection<ResultCarryOver>? carryOver, (string? Setup, string Tables) setup, CancellationToken ct)
+    private async Task<MonthChange> ReadMonthChangeAsync(
+        long runId, long documentId, int period, ModuleProfile profile, Func<Task<IReadOnlyCollection<ChangedOutput>?>> different,
+        IReadOnlyCollection<ResultCarryOver>? carryOver, (string? Setup, string? Tables) setup, CancellationToken ct)
     {
         var previous = (await CurrentMonthRunsAsync(documentId, [period], ct).ConfigureAwait(false)).GetValueOrDefault(period);
         previous = previous is { DocumentId: not null } ? previous : null;
         IReadOnlyCollection<int>? columns = null;
-        if (previous?.History is { } history && history.Setup == setup.Setup && history.Tables == setup.Tables)
+        if (previous?.History is { } history && setup is { Setup: not null, Tables: not null }
+            && history.Setup == setup.Setup && history.Tables == setup.Tables)
         {
-            var outputs = await runs
-                .ChangedOutputsAsync(
-                    runId, documentId, period, [.. guards.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct()], carryOver ?? [], ct)
-                .ConfigureAwait(false);
+            var outputs = WithoutCarried(await different().ConfigureAwait(false), documentId, carryOver);
             columns = await ChangedColumnsAsync(documentId, period, previous, outputs, ct).ConfigureAwait(false);
         }
 

@@ -153,12 +153,10 @@ public interface ICalculationResultStore
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month of the run.</param>
     /// <param name="methodologyIds">Methodologies the run recalculated.</param>
-    /// <param name="carried">What the switch carries over unchanged (approved sheets): those methodologies of those tables are not compared.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Empty - no number changed; <c>null</c> - not known (the default, for test doubles).</returns>
     public Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
-        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds,
-        IReadOnlyCollection<ResultCarryOver> carried, CancellationToken ct)
+        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
         => Task.FromResult<IReadOnlyCollection<ChangedOutput>?>(null);
 
     /// <summary>
@@ -246,8 +244,9 @@ public sealed record SupersededRun(long RunId, int PeriodKey, long? DocumentId);
 
 /// <summary>perf-chain-only-months-that-read-changes: an output of a methodology with other numbers than before.</summary>
 /// <param name="MethodologyId">Methodology.</param>
+/// <param name="TableInstanceId">Table of the result; <c>null</c> - a result without one.</param>
 /// <param name="OutputCode">Output.</param>
-public sealed record ChangedOutput(int MethodologyId, string OutputCode);
+public sealed record ChangedOutput(int MethodologyId, long? TableInstanceId, string OutputCode);
 
 /// <summary>✎ B79: where the new run changed the methodology numbers compared with the current ones.</summary>
 /// <param name="MethodologyId">Methodology.</param>

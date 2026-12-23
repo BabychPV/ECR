@@ -58,7 +58,7 @@ public sealed record MonthNumbersHistory(
         }
 
         // Columns of another version, a binding moved to another column: the numbers may be the same and still be read by somebody else.
-        var known = columns is { Count: <= MaxColumns } && previous.Setup == setup && previous.Tables == tables
+        var known = columns is { Count: <= MaxColumns } && setup is not null && tables is not null && previous.Setup == setup && previous.Tables == tables
             ? columns.Distinct().Order().ToList()
             : null;
         var from = previous.CompleteFrom;

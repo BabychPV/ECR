@@ -89,32 +89,17 @@ public sealed partial class CalculationResultStore
 
     /// <summary>
     /// perf-chain-only-months-that-read-changes: the outputs with other numbers than in the current runs. The same comparison, but it says
-    /// which output, because an output is what fills a column. The numbers of an approved table are carried over at the switch, after this
-    /// question: they are in the current run only and are no change.
+    /// which output, because an output is what fills a column.
     /// </summary>
     private const string ChangedOutputsSql = ComparedResultsSql + """
-        SELECT DISTINCT CONCAT(d.MethodologyId, N':', d.OutputCode) AS Value
-          FROM different d
-         WHERE d.TableInstanceId IS NULL
-            OR CONCAT(d.MethodologyId, N':', d.TableInstanceId) NOT IN
-               (SELECT j.[value] COLLATE DATABASE_DEFAULT FROM OPENJSON(@carried) j)
+        SELECT DISTINCT CONCAT(d.MethodologyId, N':', d.TableInstanceId, N':', d.OutputCode) AS Value FROM different d
         """;
 
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
-        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds,
-        IReadOnlyCollection<ResultCarryOver> carried, CancellationToken ct)
+        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(methodologyIds);
-        ArgumentNullException.ThrowIfNull(carried);
-        string[] carriedPairs =
-        [
-            .. from item in carried
-               where item.DocumentId == documentId
-               from methodology in item.MethodologyIds
-               from table in item.TableInstanceIds ?? []
-               select string.Create(CultureInfo.InvariantCulture, $"{methodology}:{table}"),
-        ];
         if (methodologyIds.Count == 0)
         {
             return [];
@@ -126,7 +111,6 @@ public sealed partial class CalculationResultStore
             var changed = await db.Database
                 .SqlQueryRaw<string>(
                     ChangedOutputsSql,
-                    new SqlParameter("@carried", System.Text.Json.JsonSerializer.Serialize(carriedPairs)),
                     new SqlParameter("@periodKey", periodKey),
                     new SqlParameter("@documentId", documentId),
                     new SqlParameter("@newRun", calculationRunId),
@@ -139,9 +123,12 @@ public sealed partial class CalculationResultStore
             {
                 return [.. changed.Select(value =>
                 {
-                    var separator = value.IndexOf(':', StringComparison.Ordinal);
+                    // The code of an output may hold a colon; the two numbers before it cannot.
+                    var parts = value.Split(':', 3);
                     return new ChangedOutput(
-                        int.Parse(value.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture), value[(separator + 1)..]);
+                        int.Parse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture),
+                        parts[1].Length == 0 ? null : long.Parse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture),
+                        parts[2]);
                 })];
             }
         }

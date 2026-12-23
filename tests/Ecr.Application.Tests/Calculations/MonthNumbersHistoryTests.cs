@@ -68,12 +68,16 @@ public sealed class MonthNumbersHistoryTests
     [InlineData("other", "t")]
     [InlineData("s", "other")]
     [InlineData(null, "t")]
+    [InlineData("s", null)]
     public void Another_setup_makes_the_change_unknown(string? setup, string? tables)
     {
         var moved = MonthNumbersHistory.After(First(10), 20, [], setup, tables);
 
         Assert.Null(moved.ChangedAfter(15));
-        Assert.Empty(MonthNumbersHistory.After(moved, 30, [], setup, tables).ChangedAfter(25)!);
+
+        // The same again is known again, but "not known" twice is not "the same".
+        var again = MonthNumbersHistory.After(moved, 30, [], setup, tables).ChangedAfter(25);
+        Assert.Equal(setup is null || tables is null, again is null);
     }
 
     [Fact]

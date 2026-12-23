@@ -736,7 +736,7 @@ public sealed partial class RecalculationJob(
         var sheetLogged = chain ? new HashSet<string>(request.ChainSheetLogged ?? [], StringComparer.Ordinal) : null;
 
         // perf-chain-only-months-that-read-changes: with what each month is calculated, and what the watching has found in this chain so far.
-        var monthSetups = new Dictionary<int, (string? Setup, string Tables)>();
+        var monthSetups = new Dictionary<int, (string? Setup, string? Tables)>();
         var laterMonths = (request.ChainLaterMonths ?? []).ToList();
 
         // ✎ PERF-01/02: відкриті періоди скоупу ланцюжка і рішення плану (одне на виконання кроку).
@@ -1467,10 +1467,29 @@ public sealed partial class RecalculationJob(
 
                                     await HoldMonthOnceAsync(token).ConfigureAwait(false);
 
+                                    // perf-chain-only-months-that-read-changes: the results are compared once per switch; without that
+                                    // rule each caller asks as before.
+                                    IReadOnlyCollection<ChangedOutput>? differentOutputs = null;
+                                    var outputsCompared = false;
+                                    async Task<IReadOnlyCollection<ChangedOutput>?> DifferentAsync()
+                                    {
+                                        if (!outputsCompared && monthSetups.ContainsKey(period))
+                                        {
+                                            differentOutputs = await runs
+                                                .ChangedOutputsAsync(
+                                                    run.Id, request.DocumentId, period,
+                                                    [.. guards.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct()], token)
+                                                .ConfigureAwait(false);
+                                            outputsCompared = true;
+                                        }
+
+                                        return differentOutputs;
+                                    }
+
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.
                                     var attemptChanges = new SubmittedSheetChanges();
-                                    await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
+                                    await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, DifferentAsync, token)
                                         .ConfigureAwait(false);
                                     periodResultChanges = attemptChanges;
 
@@ -1485,7 +1504,7 @@ public sealed partial class RecalculationJob(
                                             || (MarksSinglePeriod(request, chain) && request.PeriodKey == period)))
                                     {
                                         stepNumbersChanged = stepFormulasChanged
-                                            || await StepResultsChangedAsync(run.Id, guards, token).ConfigureAwait(false);
+                                            || await StepResultsChangedAsync(run.Id, guards, DifferentAsync, token).ConfigureAwait(false);
                                         periodUnchanged = stepNumbersChanged == false
                                             && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
@@ -1495,7 +1514,7 @@ public sealed partial class RecalculationJob(
                                     if (monthSetups.TryGetValue(period, out var setup))
                                     {
                                         monthChanges[period] = await RecordMonthChangesAsync(
-                                                run.Id, request.DocumentId, period, profile, guards, carryOvers.GetValueOrDefault(period),
+                                                run.Id, request.DocumentId, period, profile, DifferentAsync, carryOvers.GetValueOrDefault(period),
                                                 setup, token)
                                             .ConfigureAwait(false);
                                     }
@@ -4640,8 +4659,14 @@ public sealed partial class RecalculationJob(
     /// ✎ S1: whether the step's new run changed at least one methodology number (any document of the step) — the same
     /// symmetric difference as <see cref="ResultChangesAsync"/>, before the run switch. No methodologies in the step — no change.
     /// </summary>
-    private async Task<bool> StepResultsChangedAsync(long runId, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
+    private async Task<bool> StepResultsChangedAsync(
+        long runId, IReadOnlyList<SheetGuard> guards, Func<Task<IReadOnlyCollection<ChangedOutput>?>> different, CancellationToken ct)
     {
+        if (guards.Any(g => g.Bindings.Count > 0) && await different().ConfigureAwait(false) is { } outputs)
+        {
+            return outputs.Count > 0;
+        }
+
         foreach (var byDocument in guards.Where(g => g.Bindings.Count > 0).GroupBy(g => g.DocumentId))
         {
             var methodologies = byDocument.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct().ToList();
@@ -4685,7 +4710,7 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private async Task ResultChangesAsync(
         long runId, int period, IReadOnlyList<SheetGuard> guards, SubmittedSheetChanges changes,
-        SubmittedSheetChanges inputClosedFacts, CancellationToken ct)
+        SubmittedSheetChanges inputClosedFacts, Func<Task<IReadOnlyCollection<ChangedOutput>?>> different, CancellationToken ct)
     {
         var recalculated = guards.Where(g => g.Bindings.Count > 0).ToList();
         if (recalculated.Count == 0)
@@ -4732,9 +4757,11 @@ public sealed partial class RecalculationJob(
 
         foreach (var guard in recalculated.Where(g => submittedDocuments.Contains(g.DocumentId)))
         {
-            var changed = await runs
-                .ChangedResultsAsync(runId, guard.DocumentId, [.. guard.Bindings.Select(b => b.MethodologyId).Distinct()], ct)
-                .ConfigureAwait(false);
+            int[] methodologies = [.. guard.Bindings.Select(b => b.MethodologyId).Distinct()];
+            IReadOnlyList<ChangedResultScope> changed = await different().ConfigureAwait(false) is { } outputs
+                ? [.. outputs.Where(o => methodologies.Contains(o.MethodologyId))
+                    .Select(o => new ChangedResultScope(o.MethodologyId, o.TableInstanceId)).Distinct()]
+                : await runs.ChangedResultsAsync(runId, guard.DocumentId, methodologies, ct).ConfigureAwait(false);
 
             foreach (var change in changed)
             {

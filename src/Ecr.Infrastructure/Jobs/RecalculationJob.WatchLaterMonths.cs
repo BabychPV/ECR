@@ -59,7 +59,7 @@ public sealed partial class RecalculationJob
         try
         {
             BeforeWatching?.Invoke(period);
-            verdict = seenUpTo is not { } seen
+            verdict = change.Failed || seenUpTo is not { } seen
                 ? LeftOutUnknown
                 : await NeededBecauseAsync(request, period, change.Previous, open, chain, seen, ct).ConfigureAwait(false)
                   ?? change.Columns switch
