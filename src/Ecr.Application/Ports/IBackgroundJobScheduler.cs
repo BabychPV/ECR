@@ -128,7 +128,7 @@ public interface IBackgroundJobScheduler
     /// у черзі чи виконуваної — нову зараз не ставить і повертає наявну; злиття
     /// з ВИКОНУВАНОЮ позначає її, і після завершення задача ставиться ще раз
     /// (один раз; перерахунок — зі злитим payload цих постановок, як у черзі в базі,
-    /// решта типів — з payload останньої).
+    /// other job types - with the payload of the last one).
     /// </para>
     /// <para>
     /// ⚠ Exception — jobs with a merge array (<see cref="IFormulaRecalculationJob"/>,

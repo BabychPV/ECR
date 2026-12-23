@@ -88,7 +88,10 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="graph">Граф залежностей (споживачі зв'язок); <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="periods">Periods and the project window (<see cref="SourceDataChangedAsync"/>); <c>null</c> (tests) - every month may be recalculated.</param>
-/// <param name="clock">Clock for the time of the next attempt; <c>null</c> (tests) - the minutes to it are not counted.</param>
+/// <param name="clock">
+/// Clock for the time of the next attempt and the limit of a stored recalculation; <c>null</c> (tests) - the minutes are not counted and
+/// the limit never passes.
+/// </param>
 /// <param name="reader">Whose language the name of a methodology is in; <c>null</c> - English.</param>
 /// <param name="problems">Log of the publishes whose plan cannot be made; <c>null</c> - silent.</param>
 /// <param name="configuration">Source of <see cref="HoldMinutesKey"/>; <c>null</c> - the default limit (tests).</param>

@@ -467,7 +467,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:RecalcOutbox:ApprovedOverrideHours` | ні | `24` | Ціле число, не менше 1. how long after the confirmation a delayed recalculation may still rewrite approved months |
 | `Jobs:RecalcOutbox:IntervalSeconds` | ні | `5` | Ціле число, не менше 1. how often recalculations that could not be queued are tried again; one short read when there are none |
 | `Jobs:RecalcOutbox:RetentionDays` | ні | `7` | Ціле число, не менше 1. how long the record of a queued recalculation is kept |
-| `Jobs:RecalcOutbox:SubmitHoldMinutes` | ні | — | Ціле число, не менше 1. how long submit and approve wait for a recalculation that could not be queued yet |
+| `Jobs:RecalcOutbox:SubmitHoldMinutes` | ні | `5` | Ціле число, не менше 1. how long submit and approve wait for a recalculation that could not be queued yet |
 | `Jobs:Recalculation:CellChangeSkewSeconds` | ні | `3600` | Ціле число, не менше 60. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |

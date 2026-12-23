@@ -61,6 +61,9 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Validation/TableValidation.cs"] = "виробник: структура й обов'язковість",
         ["src/Ecr.Application/Documents/Issues/SheetMonthState.cs"] =
             "виробник і кеш (P-1204-ISSUES-ONE-SOURCE): «застаріло» аркуша (FromSheetRefusal) і «перевірка застаріла»; назовні — через ForViewer у ValidateDocumentHandler/GetValidationResultHandler",
+        ["src/Ecr.Application/Workflow/SourceCascadePendingCheck.cs"] =
+            "producer: the warning about a recalculation that is not queued yet; its text and parameters are the period and the minutes, no "
+            + "table, column or value; it leaves through SheetMonthState.LiveGatesAsync (Validate and GetValidationResult)",
         ["src/Ecr.Application/Documents/Issues/CheckIssueCounts.cs"] =
             "only numbers by sheet and keys of rows, saved with the check; the list gives the total to a reader of the whole document only (DocumentSheetVisibility.For), and ValidationResultStore takes the counts off before anyone reads the findings",
         ["src/Ecr.Application/Documents/RequiredInputs/MethodologyRequiredInputs.cs"] =

@@ -106,7 +106,7 @@ public sealed partial class SourceCascadePendingGate
     /// <inheritdoc />
     public async Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct)
     {
-        var intents = new WaitingIntents(clock?.UtcNow ?? DateTime.UtcNow, HoldLimit());
+        var intents = new WaitingIntents(clock?.UtcNow, HoldLimit());
         var reason = await FindReasonAsync(documentId, periodKey, intents, ct).ConfigureAwait(false);
         if (reason == CascadePendingReason.None && intents.OwnSince is { } changed
             && await CalculatedAfterAsync(documentId, periodKey, changed, ct).ConfigureAwait(false))
@@ -193,7 +193,9 @@ public sealed partial class SourceCascadePendingGate
     }
 
     /// <summary>Applies the limit to the intents of one question and remembers what is told to the person.</summary>
-    private sealed class WaitingIntents(DateTime now, TimeSpan limit)
+    /// <param name="now">The time of the question; <c>null</c> (tests) - no clock: every intent counts as just stored, so it holds.</param>
+    /// <param name="limit">How long an intent holds.</param>
+    private sealed class WaitingIntents(DateTime? now, TimeSpan limit)
     {
         private WaitingRecalculation? _ofSources;
 
@@ -216,7 +218,7 @@ public sealed partial class SourceCascadePendingGate
         {
             foreach (var intent in waiting)
             {
-                var age = now - intent.Since;
+                var age = now is { } asked ? asked - intent.Since : TimeSpan.Zero;
                 var found = new WaitingRecalculation(
                     Math.Max(0, (int)age.TotalMinutes), age < limit ? (int)Math.Ceiling((limit - age).TotalMinutes) : 0);
                 Found = Longest(Found, found);
