@@ -85,11 +85,37 @@ public sealed class ScriptCalculatedOwnerPeriodSqlTests(SqlServerFixture sql)
         Assert.Empty(own.Run.ForeignOwnerPeriods);
     }
 
+    /// <summary>
+    /// R4: the column of month 3 is bound no more, but month 3 was approved while it was. The grid and a script opened in another
+    /// month still get the number of month 3; without the approval both get none.
+    /// </summary>
+    /// <remarks>Mutation: read the bindings of the viewed month only, in the grid or in the script - red.</remarks>
+    [Theory]
+    [InlineData(1, true, 33)]
+    [InlineData(3, true, 33)]
+    [InlineData(1, false, null)]
+    [InlineData(3, false, null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_month_column_follows_the_approval_of_the_month_that_owns_it(int viewPeriod, bool approved, int? expected)
+    {
+        var world = await ArrangeAsync();
+        var facts = Facts(world);
+        int? approvedMonth = approved ? 3 : null;
+
+        var grid = await GridValueAsync(world, facts, viewPeriod, month: 3, boundMonths: 2, approvedMonth);
+        var read = await ReadAsync(world, facts, viewPeriod, month: 3, boundMonths: 2, approvedMonth);
+
+        Assert.Equal(expected, grid);
+        Assert.Equal(grid, read.Value);
+    }
+
     // ── сітка й читач ────────────────────────────────────────────────────
 
-    private async Task<decimal?> GridValueAsync(World world, List<YearResult> facts, int view, int month)
+    private async Task<decimal?> GridValueAsync(
+        World world, List<YearResult> facts, int view, int month, int boundMonths = 3, int? approvedMonth = null)
     {
-        var methodologies = Methodologies(world);
+        var methodologies = Methodologies(world, boundMonths, approvedMonth);
         var results = Results(world, facts);
 
         await using var db = world.Builder.CreateContext();
@@ -116,7 +142,7 @@ public sealed class ScriptCalculatedOwnerPeriodSqlTests(SqlServerFixture sql)
     }
 
     private async Task<(decimal? Value, ScriptRunContext Run)> ReadAsync(
-        World world, List<YearResult> facts, int viewPeriod, int month, int boundMonths = 3)
+        World world, List<YearResult> facts, int viewPeriod, int month, int boundMonths = 3, int? approvedMonth = null)
     {
         const string Script = "rows from TA;\noutput Z: one = row.X[MONTH];";
         var text = Script.Replace("MONTH", month.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
@@ -135,7 +161,7 @@ public sealed class ScriptCalculatedOwnerPeriodSqlTests(SqlServerFixture sql)
             new Dictionary<string, UnitRef>(StringComparer.OrdinalIgnoreCase) { ["one"] = new(OneUnit, "one", 1, 1m) },
             new Dictionary<string, int>(StringComparer.Ordinal)));
 
-        var store = Methodologies(world, boundMonths);
+        var store = Methodologies(world, boundMonths, approvedMonth);
         store.GetScriptAsync(ReaderVersionId, Arg.Any<CancellationToken>())
             .Returns(new MethodologyScript(text, null, MethodologyEngine.Script, false, NumericMode.Strict));
         var output = new MethodologyOutput(ReaderVersionId, EcrCode.Create("Z"), OneUnit, 1);
@@ -230,12 +256,23 @@ public sealed class ScriptCalculatedOwnerPeriodSqlTests(SqlServerFixture sql)
         return results;
     }
 
-    private static IMethodologyStore Methodologies(World world, int boundMonths = 3)
+    /// <param name="approvedMonth">Month approved while all three month columns were bound; <c>null</c> - none.</param>
+    private static IMethodologyStore Methodologies(World world, int boundMonths = 3, int? approvedMonth = null)
     {
-        var store = Substitute.For<IMethodologyStore>();
-        store.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns([.. Enumerable.Range(1, boundMonths).Select(m => new ColumnResultBinding(
-                world.Doc.TableDefId, world.MonthColumn(m), SourceMethodologyId, Month(m), "{}", [SourceVersionId]))]);
+        List<ColumnResultBinding> Bound(int months) => [.. Enumerable.Range(1, months).Select(m => new ColumnResultBinding(
+            world.Doc.TableDefId, world.MonthColumn(m), SourceMethodologyId, Month(m), "{}", [SourceVersionId]))];
+
+        var store = Substitute.For<IMethodologyStore, IApprovedResultBindings>();
+        store.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(Bound(boundMonths));
+
+        // Only what is asked for: a reader that forgets the owner months does not get their approvals.
+        ((IApprovedResultBindings)store)
+            .GetResultBindingsAsync(world.Doc.DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>>(), true, Arg.Any<CancellationToken>())
+            .Returns(call => new ResultBindings(
+                Bound(boundMonths),
+                approvedMonth is { } m && call.ArgAt<IReadOnlyCollection<int>>(1).Contains(Period(m))
+                    ? [new ApprovedTableBindings(Period(m), null, world.Doc.TableDefId, Bound(3))]
+                    : []));
         return store;
     }
 
