@@ -262,12 +262,24 @@ public static class ValidationMessageTemplates
             ? language switch { "ru" => t.Ru, "kz" => t.Kz, _ => t.En }
             : null;
 
+    /// <summary>The column of the message in its text.</summary>
+    public const string ColumnParam = "column";
+
+    /// <summary>
+    /// Texts whose <c>{column}</c> is not the column the message stands at: the permit column of a finding at a month, a field of the
+    /// header. Their name is stored in all languages (<see cref="Localization.MessageNames.Store"/>).
+    /// </summary>
+    private static readonly HashSet<string> OtherColumn = new(StringComparer.Ordinal)
+    {
+        PermitPartialMonth, PermitHeaderMonthsNotCovered, PermitHeaderCalculatedNotCovering, PermitHeaderCalculatedNotCoveringOne,
+    };
+
     /// <summary>Готовий текст ключа з підстановками мовою; невідомий ключ — сам ключ.</summary>
     /// <param name="key">Ключ.</param>
     /// <param name="language">Мова.</param>
     /// <param name="parameters">Підстановки.</param>
     public static string Render(string key, string? language, IReadOnlyDictionary<string, string> parameters)
-        => UiStringResolver.Format(Template(key, language) ?? key, Localization.RowKeyText.Humanize(parameters, language));
+        => UiStringResolver.Format(Template(key, language) ?? key, Localization.RowKeyText.Humanize(Localization.MessageNames.FromStorage(parameters, language), language));
 
     /// <summary>
     /// Повідомлення мовою читача: текст каталогу за <see cref="ValidationMessage.MessageKey"/> із підстановками
@@ -277,7 +289,12 @@ public static class ValidationMessageTemplates
     /// <param name="message">Збережене повідомлення (вже пройшло маскування прихованого).</param>
     /// <param name="language">Мова читача.</param>
     /// <param name="catalog">Каталог мови читача; <c>null</c> — лише запасні шаблони.</param>
-    public static ValidationMessage Localize(ValidationMessage message, string? language, Ports.UiStringCatalog? catalog)
+    /// <param name="columnName">
+    /// Name of the column of the message in the language of the reader (<see cref="ValidationColumnHeaders.Reader"/>). The stored one is
+    /// in the language of whoever ran the check, or a code in an older result. <c>null</c> - the column is not in the version any more.
+    /// </param>
+    public static ValidationMessage Localize(
+        ValidationMessage message, string? language, Ports.UiStringCatalog? catalog, string? columnName = null)
     {
         ArgumentNullException.ThrowIfNull(message);
 
@@ -290,9 +307,18 @@ public static class ValidationMessageTemplates
             ? fromCatalog
             : Template(key, language);
 
-        return template is null
-            ? message
-            : message with { Message = UiStringResolver.Format(template, Localization.RowKeyText.Humanize(message.Params, language, catalog)) };
+        if (template is null)
+        {
+            return message;
+        }
+
+        var parameters = Localization.MessageNames.FromStorage(message.Params, language);
+        if (columnName is not null && parameters.ContainsKey(ColumnParam) && !OtherColumn.Contains(key))
+        {
+            parameters = new Dictionary<string, string>(parameters, StringComparer.Ordinal) { [ColumnParam] = columnName };
+        }
+
+        return message with { Message = UiStringResolver.Format(template, Localization.RowKeyText.Humanize(parameters, language, catalog)) };
     }
 
     /// <summary>Підстановка-число: інваріантна культура, як у каталозі помилок.</summary>

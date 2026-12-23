@@ -57,6 +57,11 @@ public sealed class ValidationLocalizedOnReadTests(SqlServerFixture sql)
         Assert.Contains("обязательна", await ReadAsync(client, documentId, period, "ru").ConfigureAwait(true), StringComparison.Ordinal);
         Assert.Contains("міндетті", await ReadAsync(client, documentId, period, "kz").ConfigureAwait(true), StringComparison.Ordinal);
 
+        // fx-names-in-validation: the column by its name in the language of the READER, not by its code or in the language of the check.
+        Assert.Contains("Fuel volume", freshBody, StringComparison.Ordinal);
+        Assert.Contains("Объём топлива", await ReadAsync(client, documentId, period, "ru").ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Contains("Отын көлемі", await ReadAsync(client, documentId, period, "kz").ConfigureAwait(true), StringComparison.Ordinal);
+
         // Назовні лише текст: ні ключа, ні підстановок у контракт не потрапляє.
         // ✎ P-1204-ISSUES-FINAL: поле `messageKey` є в контракті (вид воріт подання, `err.…`), але для знахідки
         // правила таблиці воно порожнє — значення ключа двигуна назовні не йде.
@@ -73,6 +78,35 @@ public sealed class ValidationLocalizedOnReadTests(SqlServerFixture sql)
         var first = doc.RootElement.EnumerateArray().First(m => m.TryGetProperty("MessageKey", out _));
         Assert.Equal("validation.column.required", first.GetProperty("MessageKey").GetString());
         Assert.Equal(JsonValueKind.Object, first.GetProperty("Params").ValueKind);
+    }
+
+    /// <summary>A result stored before: it has the code of the column. The readers see the name all the same.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-names-in-validation")]
+    public async Task An_older_result_with_a_code_is_read_with_the_name_of_the_column()
+    {
+        var (documentId, period, userName) = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = app.CreateClient();
+        (await client.PostAsJsonAsync(new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password })
+            .ConfigureAwait(true)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{documentId}/validate", UriKind.Relative), new { periodKey = period }).ConfigureAwait(true)).EnsureSuccessStatusCode();
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var json = await db.ValidationResults.Where(r => r.DocumentId == documentId).Select(r => r.MessagesJson).SingleAsync().ConfigureAwait(true);
+            var older = json.Replace("Fuel volume", "OLD_CODE", StringComparison.Ordinal);
+            Assert.NotEqual(json, older);
+            await db.ValidationResults.Where(r => r.DocumentId == documentId)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.MessagesJson, older)).ConfigureAwait(true);
+        }
+
+        var ru = await ReadAsync(client, documentId, period, "ru").ConfigureAwait(true);
+
+        Assert.Contains("Объём топлива", ru, StringComparison.Ordinal);
+        Assert.DoesNotContain("OLD_CODE", ru, StringComparison.Ordinal);
     }
 
     private static async Task<string> ReadAsync(HttpClient client, long documentId, int period, string language)
@@ -96,6 +130,7 @@ public sealed class ValidationLocalizedOnReadTests(SqlServerFixture sql)
         // Обов'язкова колонка без значення — повідомлення двигуна із ключем каталогу.
         var column = await db.ColumnDefs.FirstAsync(c => c.TableDefId == document.TableDefId).ConfigureAwait(false);
         column.SetRequired(true);
+        column.Rename(new LocalizedText(new Dictionary<string, string> { ["en"] = "Fuel volume", ["ru"] = "Объём топлива", ["kz"] = "Отын көлемі" }));
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         var userName = $"vloc_{Guid.NewGuid():N}"[..20];
