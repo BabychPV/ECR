@@ -123,6 +123,51 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         Assert.Equal(CascadePendingReason.NotQueued, (await WithIntentAsync(w, changedAgain, DateTime.UtcNow.AddHours(-1))).Source);
     }
 
+    /// <summary>
+    /// The person followed the advice of the warning: the month was calculated after the change, so its numbers are not old although
+    /// the intent still waits. A run that read the data before the change proves nothing, and neither does a run of this document for an
+    /// intent of its source: the consumer keeps the warning until the source is calculated.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Overdue_warning_ends_when_the_month_was_calculated_after_the_change()
+    {
+        var w = await ArrangeAsync();
+        var changed = DateTime.UtcNow.AddHours(-1);
+        var intent = RecalcIntents.ForMethodologyDocument(
+            new PublishRecalculationPart(w.Source.DocumentId, w.Year, [w.Source.PeriodKey.Value]));
+
+        await RunAsync(w.Source, changed.AddMinutes(-1));
+        await RunAsync(w.Consumer, changed.AddMinutes(10));
+        Assert.Equal(
+            (CascadePendingReason.NotQueuedOverdue, CascadePendingReason.NotQueuedOverdue, CascadePendingReason.None),
+            await WithIntentAsync(w, intent, changed));
+
+        await RunAsync(w.Source, changed.AddMinutes(10));
+        Assert.Equal(CascadePendingReason.None, (await WithIntentAsync(w, intent, changed)).Source);
+
+        // The approval of a source sheet: the consumer reads it directly, so its own run is enough.
+        var approval = RecalcIntents.ForSourceApproval(
+            w.Consumer.DocumentId, w.Source.SheetDefId, w.Source.PeriodKey.Value, SourceApprovalChange.Approved, 1, null, changed);
+        Assert.Equal(CascadePendingReason.None, (await WithIntentAsync(w, approval, changed, autoBindings: [])).Consumer);
+        await RunAsync(w.Consumer, changed.AddMinutes(-1));
+        Assert.Equal(CascadePendingReason.NotQueuedOverdue, (await WithIntentAsync(w, approval, changed, autoBindings: [])).Consumer);
+
+        async Task RunAsync(TestDocument document, DateTime startedAt)
+        {
+            await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+            await db.CalculationRuns
+                .Where(r => r.ProjectId == document.ProjectId && r.Status == CalculationRun.CurrentStatus)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
+            var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, startedAt, document.DocumentId);
+            run.Complete("Succeeded", startedAt.AddSeconds(1), "{}", errorMessage: null);
+            run.MakeCurrent();
+            db.CalculationRuns.Add(run);
+            await db.SaveChangesAsync();
+        }
+    }
+
     private static async Task<MethodologyVersion> VersionAsync(EcrDbContext db, DateOnly from, int? methodologyId = null)
     {
         if (methodologyId is null)
