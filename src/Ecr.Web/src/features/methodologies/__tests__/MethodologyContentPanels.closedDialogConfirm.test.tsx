@@ -51,7 +51,7 @@ const Cases: readonly Case[] = [
   {
     name: "прив'язка",
     panel: () => <MethodologyBindingsPanel methodologyId={1} editable />,
-    list: `${Base}/bindings`,
+    list: `${Base}/bindings/page`,
     item: Binding.binding,
     answer: { items: [Binding], nextCursor: null, totalCount: 1 },
     opens: /bindShowAll/,

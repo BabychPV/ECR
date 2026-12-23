@@ -10,7 +10,7 @@ import type {
 
 /** Answers of the two binding reads for the tests of the methodology page. The names are invented. */
 export const SummaryUrl = '/api/v1/methodologies/1/bindings/summary';
-export const ListUrl = '/api/v1/methodologies/1/bindings?';
+export const ListUrl = '/api/v1/methodologies/1/bindings/page?';
 
 const nothing: BindingCountsDto = { tables: 0, outputs: 0, pairs: 0, columns: 0 };
 

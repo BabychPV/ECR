@@ -359,7 +359,7 @@ public sealed class BindingOverviewTests
     private Task<BindingSummaryDto> SummaryAsync() => Summary().HandleAsync(MethodologyId, default);
 
     private Task<PagedResult<BindingRowDto>> ListAsync(BindingListFilter filter, CursorRequest page)
-        => new ListCalculationBindingsHandler(_bindings, _drafts, _store, _access, _user, _clock)
+        => new GetBindingPageHandler(_bindings, _drafts, _store, _access, _user, _clock)
             .HandleAsync(MethodologyId, filter, page, default);
 
     private static BoundTemplateVersion Version(int id, int templateId, TemplateVersionStatus status = TemplateVersionStatus.Published)

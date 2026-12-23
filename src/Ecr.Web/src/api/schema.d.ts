@@ -16589,10 +16589,62 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Прив'язки методології до колонок, сторінками. Право `Calculation.View`.
+         * Прив'язки методології до колонок. Право `Calculation.View`.
          * @description ⚠ Прив'язка живе на МЕТОДОЛОГІЇ, а не на версії: вона переживає всі її
          *     версії одразу і клонуванням не копіюється. Тому маршрут без `vid`.
          */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Методологія. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalculationBindingDto"][];
+                        "text/json": components["schemas"]["CalculationBindingDto"][];
+                        "text/plain": components["schemas"]["CalculationBindingDto"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/methodologies/{id}/bindings/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bindings in pages, for the screen: search, kind and template version. Permission `Calculation.View`. */
         get: {
             parameters: {
                 query?: {
@@ -16609,7 +16661,7 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    /** @description Методологія. */
+                    /** @description Methodology. */
                     id: number;
                 };
                 cookie?: never;

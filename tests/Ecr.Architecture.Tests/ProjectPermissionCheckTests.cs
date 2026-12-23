@@ -149,6 +149,7 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Api.Controllers.MethodologyScriptController::Preview",
                 "Ecr.Api.Controllers.MethodologyScriptController::Validate",
                 "Ecr.Application.Calculations.CompareMethodologyVersionsHandler::HandleAsync",
+                "Ecr.Application.Calculations.GetBindingPageHandler::HandleAsync",
                 "Ecr.Application.Calculations.GetBindingSummaryHandler::HandleAsync",
                 "Ecr.Application.Calculations.GetMethodologyTraceStepsHandler::HandleAsync",
                 "Ecr.Application.Calculations.ListCalculationBindingsHandler::HandleAsync",

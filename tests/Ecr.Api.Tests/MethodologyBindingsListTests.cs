@@ -24,8 +24,8 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// Every template version keeps its own copies of the bindings, so one methodology collects thousands of them. The handler
-/// used to read the code of each bound column with a command of its own. ms-bindings-summary: the list comes in pages, and the
-/// summary above it is short whatever the number of bindings.
+/// used to read the code of each bound column with a command of its own. ms-bindings-summary: the screen reads pages and a
+/// summary that is short whatever the number of bindings; the whole list stays for the scripts in tools.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
@@ -37,7 +37,7 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-methodology-bindings-list AC-P")]
-    public async Task List_runs_the_same_number_of_commands_for_10_and_1000_bindings()
+    public async Task Page_runs_the_same_number_of_commands_for_10_and_1000_bindings()
     {
         var small = await MeasureAsync(await SeedAsync(10).ConfigureAwait(true)).ConfigureAwait(true);
         var large = await MeasureAsync(await SeedAsync(1_000).ConfigureAwait(true)).ConfigureAwait(true);
@@ -93,7 +93,7 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-methodology-bindings-list AC-1")]
-    public async Task List_keeps_its_content_and_order(int count)
+    public async Task Pages_keep_the_content_and_put_the_current_version_first(int count)
     {
         var methodologyId = await SeedAsync(count).ConfigureAwait(true);
 
@@ -153,6 +153,116 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
             Assert.Contains(list, b => !b.IsActive);
             Assert.Single(rows, r => r.State == BindingState.ColumnDeleted);
         }
+    }
+
+    /// <summary>
+    /// The whole list, for the scripts that compare every binding: the same rows, values and order as before, in one answer.
+    /// </summary>
+    /// <param name="count">Number of bindings.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(6_000)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-methodology-bindings-list AC-1")]
+    public async Task List_keeps_its_content_and_order(int count)
+    {
+        var methodologyId = await SeedAsync(count).ConfigureAwait(true);
+
+        await using var db = Context(counter: null);
+        var stored = await db.CalculationBindings.AsNoTracking()
+            .Where(b => b.MethodologyId == methodologyId)
+            .ToListAsync().ConfigureAwait(true);
+        var tableIds = stored.Select(b => b.TableDefId).Distinct().ToList();
+        var tables = await db.TableDefs.AsNoTracking()
+            .Where(t => tableIds.Contains(t.Id))
+            .ToDictionaryAsync(t => t.Id).ConfigureAwait(true);
+        var columns = await db.ColumnDefs.AsNoTracking()
+            .Where(c => tableIds.Contains(c.TableDefId))
+            .ToDictionaryAsync(c => c.Id).ConfigureAwait(true);
+        var expected = stored
+            .OrderBy(b => b.ColumnDefId).ThenBy(b => b.OutputCode, StringComparer.Ordinal)
+            .Select(b => (
+                b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode, b.MatchJson, b.IsActive,
+                (string?)tables[b.TableDefId].Code,
+                tables[b.TableDefId].NameL10n.Get("en"),
+                columns[b.ColumnDefId].IsDeleted ? null : (string?)columns[b.ColumnDefId].Code))
+            .ToList();
+
+        var list = await WholeList(db).HandleAsync(methodologyId, CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal(count, list.Count);
+        Assert.Equal(
+            expected,
+            list.Select(b => (
+                b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode, b.MatchJson, b.IsActive,
+                b.TableCode, b.TableNameL10n?.Get("en"), b.ColumnCode)));
+        if (count > 1)
+        {
+            Assert.Equal(2, list.Select(b => b.TableCode).Distinct().Count());
+            Assert.Contains(list, b => !b.IsActive);
+            Assert.Single(list, b => b.ColumnCode is null);
+        }
+    }
+
+    /// <summary>The whole list costs the same number of commands for 10 and 1 000 bindings.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-methodology-bindings-list AC-P")]
+    public async Task List_runs_the_same_number_of_commands_for_10_and_1000_bindings()
+    {
+        var commands = new List<int>();
+        foreach (var count in new[] { 10, 1_000 })
+        {
+            var methodologyId = await SeedAsync(count).ConfigureAwait(true);
+            var counter = new DbCommandCounter();
+            await using var db = Context(counter);
+            var handler = WholeList(db);
+            await handler.HandleAsync(methodologyId, CancellationToken.None).ConfigureAwait(true);
+            counter.Tally.Reset();
+            Assert.Equal(count, (await handler.HandleAsync(methodologyId, CancellationToken.None).ConfigureAwait(true)).Count);
+            commands.Add(counter.Tally.Snapshot().Total);
+        }
+
+        Assert.Equal(commands[0], commands[1]);
+    }
+
+    /// <summary>
+    /// The old address answers with a plain array of ALL bindings, more than the largest page. The scripts in tools/land and
+    /// tools/hse400 read it so: a page would look like the whole list to them and they would bind the rest again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ms-bindings-summary AC-R")]
+    public async Task The_old_address_answers_with_the_whole_array_and_the_page_has_its_own()
+    {
+        const int count = CursorRequest.MaxLimit + 100;
+        var methodologyId = await SeedAsync(count).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SystemHealthControllerTests
+            .SignedInAsync(sql, app, ListCalculationBindingsHandler.Permission).ConfigureAwait(true);
+
+        var whole = await JsonAsync(client, app, $"/api/v1/methodologies/{methodologyId}/bindings").ConfigureAwait(true);
+        Assert.Equal(JsonValueKind.Array, whole.ValueKind);
+        Assert.Equal(count, whole.GetArrayLength());
+        Assert.Equal(
+            ["columnCode", "columnDefId", "id", "isActive", "matchJson", "methodologyId", "outputCode", "tableCode", "tableDefId", "tableNameL10n"],
+            whole[0].EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+
+        var page = await JsonAsync(client, app, $"/api/v1/methodologies/{methodologyId}/bindings/page").ConfigureAwait(true);
+        Assert.Equal(100, page.GetProperty("items").GetArrayLength());
+        Assert.Equal(count, page.GetProperty("totalCount").GetInt32());
+    }
+
+    private static async Task<JsonElement> JsonAsync(HttpClient client, EcrApiFactory app, string url)
+    {
+        using var response = await client.GetAsync(new Uri(url, UriKind.Relative)).ConfigureAwait(false);
+        var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.IsSuccessStatusCode, $"{url}: {response.StatusCode} {app.ErrorsText}");
+        return JsonDocument.Parse(text).RootElement.Clone();
     }
 
     private async Task<(int Commands, int Rows, string Detail)> MeasureAsync(int methodologyId)
@@ -266,11 +376,17 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
         return methodology.Id;
     }
 
-    private static ListCalculationBindingsHandler Handler(EcrDbContext db)
+    private static GetBindingPageHandler Handler(EcrDbContext db)
     {
         var (access, user) = Reader();
-        return new ListCalculationBindingsHandler(
+        return new GetBindingPageHandler(
             new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), access, user, Clock);
+    }
+
+    private static ListCalculationBindingsHandler WholeList(EcrDbContext db)
+    {
+        var (access, user) = Reader();
+        return new ListCalculationBindingsHandler(new CalculationBindingStore(db), new MethodologyDraftStore(db), access, user);
     }
 
     private static GetBindingSummaryHandler SummaryHandler(EcrDbContext db)

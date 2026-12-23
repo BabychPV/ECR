@@ -44,8 +44,9 @@ public sealed class GetBindingSummaryHandler(
 /// <param name="TemplateVersionId">Template version.</param>
 public sealed record BindingListFilter(string? Search = null, string? State = null, int? TemplateVersionId = null);
 
-/// <summary>Bindings of a methodology to document columns (<c>D-69</c>), in pages.</summary>
-public sealed class ListCalculationBindingsHandler(
+/// <summary>Bindings of a methodology to document columns (<c>D-69</c>), in pages for the screen.</summary>
+/// <remarks>The whole list for scripts stays in <see cref="ListCalculationBindingsHandler"/>: they would take a page for all of it.</remarks>
+public sealed class GetBindingPageHandler(
     ICalculationBindingStore bindings,
     IMethodologyDraftStore drafts,
     IMethodologyStore methodologies,

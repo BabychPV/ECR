@@ -168,7 +168,7 @@ test.describe('Methodology bindings: the summary', () => {
       }
       await bind('C01', 'OUT_A', '{"KIND":"x"}');
       await bind('C02', 'OUT_B', '{}', false);
-      everything = await ok<BindingPage>(await editor.request.get(`${base}/bindings?limit=500`), 'bindings');
+      everything = await ok<BindingPage>(await editor.request.get(`${base}/bindings/page?limit=500`), 'bindings');
     } finally {
       await editor.close();
     }
@@ -180,7 +180,7 @@ test.describe('Methodology bindings: the summary', () => {
     await signIn(page, Editor.userName, Editor.password);
     const lists: string[] = [];
     page.on('request', (request) => {
-      if (/\/methodologies\/\d+\/bindings\?/.test(request.url())) lists.push(request.url());
+      if (/\/methodologies\/\d+\/bindings(\/page)?(\?|$)/.test(request.url())) lists.push(request.url());
     });
     await page.goto(`/admin/methodologies/${String(methodologyId)}/versions`);
 

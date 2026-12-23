@@ -286,7 +286,7 @@ export function calculationBindings(methodologyId: number, filter: BindingFilter
   if (filter.templateVersionId !== null) query.set('templateVersionId', String(filter.templateVersionId));
   if (cursor !== null) query.set('cursor', cursor);
 
-  return apiFetch<BindingPageDto>(`/api/v1/methodologies/${String(methodologyId)}/bindings?${query.toString()}`);
+  return apiFetch<BindingPageDto>(`/api/v1/methodologies/${String(methodologyId)}/bindings/page?${query.toString()}`);
 }
 
 /**

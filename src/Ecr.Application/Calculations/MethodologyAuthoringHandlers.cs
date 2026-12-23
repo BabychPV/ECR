@@ -737,6 +737,64 @@ public sealed class SetMethodologyRowActivityFilterHandler(
 /// <param name="RowActivityFilter"><c>КОД_ДОВІДНИКА:КОД_ЗАПИСУ</c>; <c>null</c> — фільтра немає.</param>
 public sealed record MethodologyRowActivityFilterDto(int MethodologyId, string? RowActivityFilter);
 
+/// <summary>Прив'язки методології до колонок документів (<c>D-69</c>).</summary>
+public sealed class ListCalculationBindingsHandler(
+    ICalculationBindingStore bindings,
+    IMethodologyDraftStore drafts,
+    IAccessDecisionService access,
+    ICurrentUser currentUser)
+{
+    /// <summary>Право на читання (`02-contracts.md` §9).</summary>
+    public const string Permission = "Calculation.View";
+
+    /// <summary>Читає прив'язки методології.</summary>
+    /// <param name="methodologyId">Методологія.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Прив'язки, включно з вимкненими.</returns>
+    /// <exception cref="NotFoundException">Методології немає.</exception>
+    public async Task<IReadOnlyList<CalculationBindingDto>> HandleAsync(
+        int methodologyId, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+
+        var found = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
+
+        // ⛔ B-07: порожній перелік — ще не відповідь «прив'язок немає».
+        // Неіснуюча методологія давала `200 []`, і клієнт показував «жодної
+        // прив'язки» на адресі, якої не існує. Питаємо лише коли порожньо:
+        // методологія з прив'язками існує за побудовою (`FK_CalcBinding_Methodology`).
+        if (found.Count == 0 && await drafts.FindAsync(methodologyId, ct).ConfigureAwait(false) is null)
+        {
+            throw new NotFoundException(
+                "ECR-CALC-0404",
+                $"Методології {methodologyId} не існує.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0404.methodology",
+                    ["methodologyId"] = methodologyId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        // Назви таблиць — одним запитом на весь перелік, не по запиту на прив'язку.
+        var tables = await bindings
+            .ListTableNamesAsync([.. found.Select(b => b.TableDefId).Distinct()], ct)
+            .ConfigureAwait(false);
+
+        // F-21: the column by its code, not a bare `ColumnDefId` ("193 / 6017"). One command for the whole list: a methodology
+        // collects thousands of bindings, because every template version keeps its own copies.
+        var columnCodes = await bindings.ListBoundColumnCodesAsync(methodologyId, ct).ConfigureAwait(false);
+
+        return [.. found.Select(b =>
+        {
+            var dto = MethodologyAuthoringMap.Binding(b) with { ColumnCode = columnCodes.GetValueOrDefault(b.ColumnDefId) };
+
+            return tables.TryGetValue(b.TableDefId, out var table)
+                ? dto with { TableCode = table.Code, TableNameL10n = table.NameL10n }
+                : dto;
+        })];
+    }
+}
+
 /// <summary>
 /// Прив'язує вихід методології до колонки документа — **головний блокер
 /// розрахунку** (директива №09, <c>W6</c> §3).

@@ -67,6 +67,15 @@ public interface ICalculationBindingStore
     public Task<BoundColumnRef?> FindColumnAsync(int columnDefId, CancellationToken ct);
 
     /// <summary>
+    /// Codes of the columns the methodology is bound to, switched-off bindings included, by <c>ColumnDefId</c>: one command
+    /// whatever the number of bindings. A removed column is absent, as in <see cref="FindColumnAsync"/>.
+    /// </summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Column id → code.</returns>
+    public Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct);
+
+    /// <summary>
     /// ms-bindings-summary: all bindings of the methodology, switched-off ones included, with what the automatic rule needs to
     /// know about the column. One command whatever the number of bindings.
     /// </summary>
