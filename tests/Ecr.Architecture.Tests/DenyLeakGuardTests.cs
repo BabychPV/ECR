@@ -194,6 +194,10 @@ public sealed partial class DenyLeakGuardTests
             (2, "⚠ ВІДОМИЙ ВИТІК: те саме, що текст"),
         ["src/Ecr.Adapters.Excel/ExcelImporter.cs | деталь tableCode | tableCode ?? string.Empty"] =
             (1, "OverwriteNotConflict (AN-114): ехо рядка, який людина сама просила перезаписати (overwriteRows із запиту), а не дані бази; рядок, якого немає серед конфліктів, нічого не розкриває"),
+        ["src/Ecr.Adapters.Excel/ExcelImporter.cs | деталь tableCode | tableCode"] =
+            (1, "SplitNotReplaceable: echo of the cell the person marked in the request (overwriteRows), not data; a cell that is not in the preview is refused with the same text whether it exists or not"),
+        ["src/Ecr.Adapters.Excel/ExcelImporter.cs | деталь columnCode | columnCode"] =
+            (1, "the same echo of the request as tableCode"),
         ["src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs | текст | chat.Key.StateCode"] =
             (1, "ETag стрічки чату: ПІСЛЯ ResolveAsync (без доступу до таблиці — 404); код таблиці й аркуша читач назвав сам у запиті"),
         ["src/Ecr.Application/Documents/RecalculateDocumentHandler.cs | текст | periodKey.Value"] =
