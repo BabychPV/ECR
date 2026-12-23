@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Xml.Linq;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -192,6 +193,49 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         var detail = $"1 other: {one}\n50 others, compiled for the small document: {many}";
         Assert.True(one.Rows >= 12 * Large && one.Instances >= 12, detail);
         Assert.True(many.WithinTenPercentOf(one), detail);
+    }
+
+    /// <summary>
+    /// F2, the ceiling of a recalculation: it reads the slices of a yearly document again and again, and the calculated columns come
+    /// from the metadata the store already has. 50 slices look for columns in <c>cfg.ColumnDef</c> no more often than one does.
+    /// </summary>
+    [Fact]
+    public async Task Fifty_slices_read_the_column_definitions_no_more_often_than_one()
+    {
+        var s = await ArrangeAsync(2);
+        await using (var arrange = s.Builder.CreateContext())
+        {
+            await arrange.ColumnDefs.Where(c => c.TableDefId == s.Document.TableDefId)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.DataType, CellDataType.Calculated));
+        }
+
+        var recorder = new ColumnDefReads();
+        await using var db = sql.CreateContext(recorder);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var store = new MonthRoutedCellStore(
+            new NormalizedCellStore(db),
+            new MonthColumnRouter(db, new ConfigurationBuilder().Build(), new YearVersion(s.Document.TemplateVersionId)),
+            new MetadataCache(memory, db),
+            db);
+
+        await ReadAsync(6);
+        var one = recorder.Count;
+        for (var i = 0; i < 49; i++)
+        {
+            await ReadAsync((i % 12) + 1);
+        }
+
+        Assert.True(one > 0, "The metadata of the version was not read: the recorder sees nothing.");
+        Assert.Equal(50, store.OwnerComputedQueryCount);
+        Assert.Equal(one, recorder.Count);
+
+        async Task ReadAsync(int month)
+        {
+            var cells = await store.ReadSliceAsync(s.Instances[month], new PeriodKey(Period(month)), CancellationToken.None);
+            // Every month column shows its own month, so the read under test did return the owners.
+            Assert.Equal(12, cells.Where(c => c.Value.ValueNumeric is { } v && v % 100 > 0 && v % 100 == Math.Floor(v / 100) % 100)
+                .Select(c => c.Address.ColumnDefId).Distinct().Count());
+        }
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
@@ -421,6 +465,33 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private sealed class YearVersion(int templateVersionId) : ITemplateLayoutRegistry
+    {
+        public bool HasAny => true;
+
+        public bool IsYearVersion(int id) => id == templateVersionId;
+
+        public bool IsYearSheet(int sheetDefId) => true;
+
+        public Task RefreshAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    /// <summary>Counts the commands that read <c>cfg.ColumnDef</c>, whoever sends them.</summary>
+    private sealed class ColumnDefReads : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            Count += command.CommandText.Replace("[", "", StringComparison.Ordinal).Replace("]", "", StringComparison.Ordinal)
+                .Contains("cfg.ColumnDef", StringComparison.Ordinal) ? 1 : 0;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     /// <summary>Records the owner reads: only they return a column <c>OwnerPeriodKey</c>.</summary>
     private sealed class Recorder : DbCommandInterceptor
