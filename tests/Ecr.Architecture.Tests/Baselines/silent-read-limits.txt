@@ -86,7 +86,6 @@ screen|src/Ecr.Application/Templates/ColumnUsageHandler.cs|Take(Math.Max(0, Usag
 screen|src/Ecr.Application/Templates/MonthInputAliasesHandler.cs|Take(3)|2|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Templates/PublishChecks.cs|Take(3)|4|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Templates/PublishChecks.cs|Take(5)|2|examples or names in a message; that it says there are more is not proven
-screen|src/Ecr.Application/Workflow/GetWorkflowHistoryHandler.cs|Take(MaxEvents)|1|list shown to a person; not proven that it says it is a part
 screen|src/Ecr.Application/Workflow/ScopedApprovalRouteHandlers.cs|Take(MaxListed)|1|list shown to a person; not proven that it says it is a part
 screen|src/Ecr.Infrastructure/Jobs/CalcSubjectRunJob.cs|Take(5)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Infrastructure/Jobs/DbJobQueuePosition.cs|TOP(200)|1|jobs counted before this one
