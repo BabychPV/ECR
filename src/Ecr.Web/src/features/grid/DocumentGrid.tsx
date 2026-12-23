@@ -3979,12 +3979,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             {t('grid.recalculating')}
           </Text>
         )}
-        {/* Never over an old number: neither while it is being re-read nor while new rows wait for the cell editor to close (`sourceRows`). */}
-        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && sourceRows === rows && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded" title={t('grid.recalculated', { time: recalc.finishedAt })}>
-            {t('grid.recalculated', { time: recalc.finishedAt })}
-          </Text>
-        )}
+        {/* Never over an old number: not while it is being re-read, not when the re-read failed (the error with «Retry» stands above), not
+            while new rows wait for the cell editor to close (`sourceRows`). */}
+        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && (() => {
+          const state = slice.error !== null ? 'notRead' : sourceRows === rows ? 'succeeded' : 'held';
+          const text =
+            state === 'notRead' ? t('grid.recalculatedNotRead') : state === 'held' ? t('grid.recalculatedHeld') : t('grid.recalculated', { time: recalc.finishedAt });
+
+          return (
+            <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status={state} title={text}>
+              {text}
+            </Text>
+          );
+        })()}
         {recalc.outcome === 'failed' && (
           <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed" title={t('grid.recalcFailed')}>
             {t('grid.recalcFailed')}
