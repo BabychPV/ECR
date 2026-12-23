@@ -11,7 +11,7 @@ export function withDecompression(): void {
  * A real (tiny) .xlsx for the tests of the «Mapping» step samples (UX 20.11): a zip with deflated parts (`store` — names kept
  * uncompressed, as some writers do). CRC is not filled: the reader of the step does not check it.
  */
-export function zip(files: Readonly<Record<string, string>>, store: readonly string[] = [], declared: Readonly<Record<string, number>> = {}): Uint8Array {
+export function zip(files: Readonly<Record<string, string>>, store: readonly string[] = [], declared: Readonly<Record<string, number>> = {}): Uint8Array<ArrayBuffer> {
   const encoder = new TextEncoder();
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
@@ -86,7 +86,7 @@ export const SheetXml = `<worksheet xmlns="http://schemas.openxmlformats.org/spr
 </sheetData></worksheet>`;
 
 /** The workbook above as bytes (`declared` — part sizes to declare in the zip directory instead of the real ones). */
-export function sampleWorkbookBytes(declared: Readonly<Record<string, number>> = {}): Uint8Array {
+export function sampleWorkbookBytes(declared: Readonly<Record<string, number>> = {}): Uint8Array<ArrayBuffer> {
   return zip(
     {
       'xl/workbook.xml': WorkbookXml,
