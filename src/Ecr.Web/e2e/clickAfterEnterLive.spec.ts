@@ -48,11 +48,20 @@ interface Place { readonly column: string; readonly row: number }
 
 /** 7 into `from`, Enter (or an arrow), a click on `to` after `delay`, 9, Enter; what is wrong, or nothing. */
 async function round(page: Page, from: Place, to: Place, delay: number, key = 'Enter'): Promise<string | null> {
-  const [fromKey, toKey] = [await keyOf(page, from.row), await keyOf(page, to.row)];
+  const fromKey = await keyOf(page, from.row);
   const box = await (await cell(page, to.column, to.row)).boundingBox();
   await (await cell(page, from.column, from.row)).click();
   await page.waitForTimeout(400);
-  await page.evaluate(() => { (window as unknown as { __standPatches: unknown[] }).__standPatches = []; });
+  // The cell the person clicks is the one under the pointer at the press: when Enter has already scrolled the table, another row is there.
+  await page.evaluate(() => {
+    const stand = window as unknown as { __standPatches: unknown[]; __pressedRow?: string };
+    stand.__standPatches = [];
+    document.addEventListener('mousedown', (event) => {
+      const row = (event.target as Element).closest('.rgCell')?.getAttribute('data-rgrow') ?? '';
+      const code = Array.from(document.querySelectorAll('revo-grid .rgHeaderCell[aria-colindex]')).find((one) => /^CODE\b/.test((one as HTMLElement).innerText.trim()))?.getAttribute('aria-colindex') ?? '';
+      stand.__pressedRow = document.querySelector(`revo-grid revogr-data[type="rgRow"] .rgCell[aria-colindex="${code}"][data-rgrow="${row}"]`)?.textContent?.trim() ?? 'none';
+    }, { capture: true, once: true });
+  });
   if (box === null) throw new Error('the target cell is not on the screen');
   await page.keyboard.press('7');
   await page.keyboard.press(key);
@@ -61,6 +70,7 @@ async function round(page: Page, from: Place, to: Place, delay: number, key = 'E
   await page.keyboard.press('9');
   await page.keyboard.press('Enter');
   const got = (await sent(page)).join(' ');
+  const toKey = await page.evaluate(() => (window as unknown as { __pressedRow?: string }).__pressedRow ?? 'none');
   const want = [`${fromKey}.${from.column}=7`, `${toKey}.${to.column}=9`].sort().join(' ');
 
   return got === want ? null : `${String(delay)} ms: ${got || 'nothing'} instead of ${want}`;
