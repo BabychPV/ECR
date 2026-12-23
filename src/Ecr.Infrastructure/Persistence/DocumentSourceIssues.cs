@@ -129,7 +129,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 keys.RemoveAll(k => approvedKeys.Contains(k) && !withCopies.Contains(k));
             }
 
-            await LoadRecordedAsync(documentId, keys, ct).ConfigureAwait(false);
+            await LoadRecordedAsync([.. keys.Select(k => (documentId, k))], ct).ConfigureAwait(false);
             keys.RemoveAll(k => seen[(documentId, k)].Known is null);
             if (keys.Count == 0)
             {
@@ -345,32 +345,36 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             return cached;
         }
 
-        await LoadRecordedAsync(consumerId, [consumerPeriod], ct).ConfigureAwait(false);
+        await LoadRecordedAsync([(consumerId, consumerPeriod)], ct).ConfigureAwait(false);
         return seen[(consumerId, consumerPeriod)];
     }
 
-    /// <summary>The states of several periods of one consumer, in one query.</summary>
-    private async Task LoadRecordedAsync(long consumerId, IReadOnlyCollection<int> consumerPeriods, CancellationToken ct)
+    /// <summary>The recorded states of consumer months, of one document or of many, in one query.</summary>
+    private async Task LoadRecordedAsync(IReadOnlyCollection<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
-        var missing = consumerPeriods.Where(p => !seen.ContainsKey((consumerId, p))).Distinct().ToList();
+        var missing = months.Where(m => !seen.ContainsKey(m)).Distinct().ToList();
         if (missing.Count == 0)
         {
             return;
         }
 
+        // Every asked document with every asked period; what was not asked for is left out below.
+        var documentIds = missing.Select(m => m.DocumentId).Distinct().ToList();
+        var periodKeys = missing.Select(m => m.PeriodKey).Distinct().ToList();
+
         var rows = await (
                 from d in db.Documents.AsNoTracking()
-                where d.Id == consumerId
+                where documentIds.Contains(d.Id)
                 join r in db.CalculationRuns.AsNoTracking() on d.ProjectId equals r.ProjectId
-                where r.PeriodKey != null && missing.Contains(r.PeriodKey.Value)
+                where r.PeriodKey != null && periodKeys.Contains(r.PeriodKey.Value)
                       && r.Status == Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                      && (r.DocumentId == consumerId || r.DocumentId == null)
-                select new { Period = r.PeriodKey!.Value, r.Id, r.DocumentId, r.SourceStateJson })
+                      && (r.DocumentId == d.Id || r.DocumentId == null)
+                select new { Consumer = d.Id, Period = r.PeriodKey!.Value, r.Id, r.DocumentId, r.SourceStateJson })
             .ToListAsync(ct).ConfigureAwait(false);
-        foreach (var period in missing)
+        foreach (var month in missing)
         {
-            var runs = rows.Where(r => r.Period == period).ToList();
-            var own = runs.Where(r => r.DocumentId == consumerId).MaxBy(r => r.Id);
+            var runs = rows.Where(r => r.Consumer == month.DocumentId && r.Period == month.PeriodKey).ToList();
+            var own = runs.Where(r => r.DocumentId == month.DocumentId).MaxBy(r => r.Id);
             RecordedState result;
             if (own is null || runs.Exists(r => r.DocumentId == null && r.Id > own.Id))
             {
@@ -389,7 +393,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 result = new RecordedState(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(own.SourceStateJson), Legacy: false);
             }
 
-            seen[(consumerId, period)] = result;
+            seen[month] = result;
         }
     }
 
@@ -469,7 +473,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
         if (!judged.ContainsKey((consumerId, consumerPeriod)))
         {
-            await LoadJudgedSheetsAsync(consumerId, consumerPeriods, ct).ConfigureAwait(false);
+            await LoadJudgedSheetsAsync([.. consumerPeriods.Select(p => (consumerId, p))], ct).ConfigureAwait(false);
         }
 
         foreach (var each in judged[(consumerId, consumerPeriod)])
@@ -486,33 +490,35 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     }
 
     /// <summary>
-    /// The sheets of the consumer's months that are not approved - originals and copies, each by its own state - and whose numbers can
+    /// The sheets of consumer months (of one document or of many) that are not approved - originals and copies, each by its own state -
+    /// and whose numbers can
     /// come from a source: a sheet with calculation results or with a formula that reads a source document; none of the two (nothing
     /// tells) - all of them. The same three queries for any number of months.
     /// </summary>
-    private async Task LoadJudgedSheetsAsync(long consumerId, IReadOnlyCollection<int> consumerPeriods, CancellationToken ct)
+    private async Task LoadJudgedSheetsAsync(IReadOnlyCollection<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
-        var periods = consumerPeriods.Distinct().ToList();
+        var documentIds = months.Select(m => m.DocumentId).Distinct().ToList();
+        var periods = months.Select(m => m.PeriodKey).Distinct().ToList();
         var open = await (
                 from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == consumerId && periods.Contains(i.PeriodKeyValue)
+                where documentIds.Contains(i.DocumentId) && periods.Contains(i.PeriodKeyValue)
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                where !db.ApprovalStates.Any(a => a.DocumentId == consumerId && a.PeriodKey == i.PeriodKeyValue
+                where !db.ApprovalStates.Any(a => a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKeyValue
                                                   && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId
                                                   && a.Status == DocumentStatus.Approved)
-                select new { Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId })
+                select new { i.DocumentId, Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         var withResults = await (
                 from c in db.CalculationRuns.AsNoTracking()
-                where c.DocumentId == consumerId && c.PeriodKey != null && periods.Contains(c.PeriodKey.Value)
+                where c.DocumentId != null && documentIds.Contains(c.DocumentId.Value) && c.PeriodKey != null && periods.Contains(c.PeriodKey.Value)
                       && c.Status == Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus
                 join r in db.CalculationResults.AsNoTracking() on c.Id equals r.CalculationRunId
                 where r.PeriodKey == c.PeriodKey
                 join i in db.TableInstances.AsNoTracking() on r.TableInstanceId equals i.Id
-                where i.PeriodKeyValue == r.PeriodKey
+                where i.PeriodKeyValue == r.PeriodKey && i.DocumentId == c.DocumentId
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                select new { Period = r.PeriodKey, t.SheetDefId })
+                select new { i.DocumentId, Period = r.PeriodKey, t.SheetDefId })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         var sheetIds = open.Select(o => o.SheetDefId).Distinct().ToList();
@@ -525,11 +531,13 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
 
-        foreach (var period in periods)
+        foreach (var month in months.Distinct())
         {
-            var sheets = open.Where(o => o.Period == period).Select(o => (o.SheetDefId, CopyId: o.SheetCopyId)).ToList();
-            var reading = withResults.Where(r => r.Period == period).Select(r => r.SheetDefId).Concat(withFormulas).ToHashSet();
-            judged[(consumerId, period)] = reading.Count > 0 ? [.. sheets.Where(s => reading.Contains(s.SheetDefId))] : sheets;
+            var sheets = open.Where(o => o.DocumentId == month.DocumentId && o.Period == month.PeriodKey)
+                .Select(o => (o.SheetDefId, CopyId: o.SheetCopyId)).ToList();
+            var reading = withResults.Where(r => r.DocumentId == month.DocumentId && r.Period == month.PeriodKey).Select(r => r.SheetDefId)
+                .Concat(withFormulas.Where(f => sheets.Exists(x => x.SheetDefId == f))).ToHashSet(); // only this month's own sheets
+            judged[month] = reading.Count > 0 ? [.. sheets.Where(s => reading.Contains(s.SheetDefId))] : sheets;
         }
     }
 
