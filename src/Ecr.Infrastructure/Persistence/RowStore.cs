@@ -1,6 +1,7 @@
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -1398,14 +1399,14 @@ public sealed class RowStore(
         // і Id для PATCH (запис маршрутизується в якір за ключем рядка), без них правка з перегляду місяця неможлива.
         // Комірок у дзеркалах немає (власник — якір), тож rpt-в'юхи бачать їх як порожні рядки місяця — винятку для
         // в'юх v_HSE401 у цьому лейні немає (відкрите питання звіту).
-        var monthTables = (await db.TableDefs
+        var sheetOf = (await db.TableDefs
                 .AsNoTracking()
                 .Where(t => createdIds.Contains(t.Id))
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .Where(monthRouter.AppliesToTable)
-            .Select(t => t.Id)
-            .ToList();
+            .ToDictionary(t => t.Id, t => t.SheetDefId);
+        var monthTables = sheetOf.Keys.ToList();
         if (monthTables.Count == 0)
         {
             return;
@@ -1437,7 +1438,7 @@ public sealed class RowStore(
             .Where(r => r.PeriodKeyValue == anchorKey.Value && anchorIds.Contains(r.TableInstanceId) && !r.IsDeleted)
             .OrderBy(r => r.Ordinal)
             .ThenBy(r => r.Id)
-            .Select(r => new { r.TableInstanceId, r.RowKeyValue, r.Ordinal, r.RowDefId })
+            .Select(r => new { r.TableInstanceId, r.Id, r.RowKeyValue, r.Ordinal, r.RowDefId })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1456,6 +1457,30 @@ public sealed class RowStore(
             return;
         }
 
+        // R4: an approved month gets only the rows it was approved with. The locks of the sheets come first: during an approval
+        // it is not known yet which rows it takes in.
+        var sheets = toAdd.Select(x => sheetOf[anchorTableOf[x.Row.TableInstanceId]]).Distinct().Order().ToList();
+        var states = await (structureGate ?? new SheetEditGate(db))
+            .EnterSheetsAsync(documentId, [.. sheets.Select(s => new SheetPeriod(s, null, periodKey.Value))], ct)
+            .ConfigureAwait(false);
+        if (states.Contains(Domain.Enums.DocumentStatus.Approved))
+        {
+            var approvals = (await SheetMonthApprovals
+                    .OfOriginalsAsync(db, documentId, sheets, [periodKey.Value], ct)
+                    .ConfigureAwait(false))
+                .ToDictionary(a => a.SheetDefId);
+            toAdd.RemoveAll(x =>
+            {
+                var sheet = sheetOf[anchorTableOf[x.Row.TableInstanceId]];
+                return approvals.TryGetValue(sheet, out var approval)
+                       && LateRowRule.IsLate(approval, new RowOfYear(sheet, null, x.Row.Id, NoMirrors));
+            });
+            if (toAdd.Count == 0)
+            {
+                return;
+            }
+        }
+
         var firstRowId = await bulk.ReserveIdsAsync("doc.TableRowSeq", toAdd.Count, ct).ConfigureAwait(false);
         for (var i = 0; i < toAdd.Count; i++)
         {
@@ -1463,6 +1488,21 @@ public sealed class RowStore(
             db.TableRows.Add(new TableRow(
                 periodKey, firstRowId + i, newInstanceId, RowKey.Create(row.RowKeyValue), row.Ordinal, utcNow, row.RowDefId));
         }
+    }
+
+    /// <summary>A month opened for the first time has no mirrors yet.</summary>
+    private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<int>> MonthsApprovedBeforeNewRowsAsync(
+        long documentId, int sheetDefId, IReadOnlyCollection<int> periods, CancellationToken ct)
+    {
+        // A new row takes the next id of the sequence the marks come from, so it is above every mark.
+        var newRow = new RowOfYear(sheetDefId, null, long.MaxValue, NoMirrors);
+        return (await SheetMonthApprovals.OfOriginalsAsync(db, documentId, [sheetDefId], periods, ct).ConfigureAwait(false))
+            .Where(a => LateRowRule.IsLate(a, newRow))
+            .Select(a => a.PeriodKey)
+            .ToHashSet();
     }
 
     /// <inheritdoc />
@@ -1547,6 +1587,15 @@ public sealed class RowStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (anchorRows.TrueForAll(r => present.Contains(r.RowKeyValue)))
+        {
+            return 0;
+        }
+
+        // R4: an approved month lacks every row added after its approval, so without this each opening would take the locks below
+        // for nothing. The answer that counts is the one under the lock.
+        if ((await SheetMonthApprovals
+                .OfOriginalsAsync(db, instance.DocumentId, [sheetDefId], [instance.PeriodKey], ct)
+                .ConfigureAwait(false)).Count > 0)
         {
             return 0;
         }

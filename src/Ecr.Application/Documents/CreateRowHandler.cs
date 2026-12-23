@@ -348,7 +348,10 @@ public sealed class CreateRowHandler(
 
         // Екземпляр, що вже має ключ (розбіжність складу), пропускається (✎ B134: спільне з PATCH/книгою).
         var (batches, present) = await MirroredRowCreation
-            .BatchesAsync(rowStore, instances, [key], ordinal, ct)
+            .BatchesAsync(
+                rowStore, instances, [key], ordinal, ct,
+                new MirroredRowCreation.ApprovedMonths(
+                    table.SheetDefId, [anchorInstance.TableInstanceId, instance.TableInstanceId]))
             .ConfigureAwait(false);
 
         // ✎ B124: екземпляр запиту вже мав ключ (розбіжність складу) — його наявний рядок і є насінням: рядок з'явився в
