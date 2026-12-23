@@ -537,6 +537,8 @@ export type ImportRejection = Schemas['ImportRejection'];
 
 /** Рядок, змінений після експорту, який людина свідомо перезаписує (AN-114, D-338). */
 export type ImportOverwriteRow = Schemas['ImportOverwriteRow'];
+/** fx-import-split-month: a cell of the workbook over a value divided between permits. */
+export type ImportSplitCell = Schemas['ImportSplitCell'];
 
 /** Початок сеансу перегляду чужими правами (`ФВ-6.16`). */
 export type StartSimulationRequest = Schemas['StartSimulationRequest'];

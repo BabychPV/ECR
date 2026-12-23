@@ -8,9 +8,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IPermitBindingStore"/> над <see cref="EcrDbContext"/> (Permits, PM-09).</summary>
 public sealed class PermitBindingStore(EcrDbContext db) : IPermitBindingStore
 {
-    // Прив'язок на версію - одиниці (по одній на таблицю аркуша); стеля лише захищає від вибірки без меж.
-    private const int MaxRows = 5_000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermitBindingView>> ListAsync(int templateVersionId, CancellationToken ct)
     {
@@ -19,7 +16,6 @@ public sealed class PermitBindingStore(EcrDbContext db) : IPermitBindingStore
             .Include(b => b.Columns)
             .Where(b => b.TemplateVersionId == templateVersionId)
             .OrderBy(b => b.Code)
-            .Take(MaxRows)
             .ToListAsync(ct).ConfigureAwait(false);
 
         return await ViewsAsync(bindings, ct).ConfigureAwait(false);
@@ -48,7 +44,6 @@ public sealed class PermitBindingStore(EcrDbContext db) : IPermitBindingStore
             .Include(b => b.Columns)
             .Where(b => ids.Contains(b.SheetTableDefId) && b.IsActive && b.Mode == PermitBindingMode.Rows)
             .OrderBy(b => b.Code)
-            .Take(MaxRows)
             .ToListAsync(ct).ConfigureAwait(false);
 
         return await ViewsAsync(found, ct).ConfigureAwait(false);
@@ -63,7 +58,6 @@ public sealed class PermitBindingStore(EcrDbContext db) : IPermitBindingStore
             .Join(db.PermitTypeDefs.AsNoTracking(), b => b.PermitTypeDefId, t => t.Id,
                 (b, t) => new { b.SheetTableDefId, b.Code, b.Mode, TypeCode = t.Code })
             .OrderBy(x => x.Code)
-            .Take(MaxRows)
             .ToListAsync(ct).ConfigureAwait(false);
 
         return [.. rows.Select(x => new PermitBindingSummary(x.SheetTableDefId, x.Code, x.Mode.ToString(), x.TypeCode))];

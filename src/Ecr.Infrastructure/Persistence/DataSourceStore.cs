@@ -8,16 +8,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IDataSourceStore"/> над <see cref="EcrDbContext"/>.</summary>
 public sealed class DataSourceStore(EcrDbContext db) : IDataSourceStore
 {
-    /// <summary>
-    /// Стеля переліку джерел.
-    /// </summary>
-    /// <remarks>
-    /// ⚠ Джерел у системі одиниці — це підключення до PI AF і до FLERT, а не
-    /// дані. Стеля стоїть не заради гортання, а щоб екран не намагався
-    /// намалювати наслідок помилкового імпорту.
-    /// </remarks>
-    public const int MaxSources = 500;
-
     /// <inheritdoc />
     /// <remarks>
     /// ⚠ Лічильники рахуються ГРУПУВАННЯМ у базі, а не запитом на кожен рядок:
@@ -29,27 +19,23 @@ public sealed class DataSourceStore(EcrDbContext db) : IDataSourceStore
         var sources = await db.DataSources.AsNoTracking()
             .Where(s => s.DeletedAt == null) // ✎ integ-source-delete-cascade: видалені — у кошику
             .OrderBy(s => s.Code)
-            .Take(MaxSources)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // ⚠ Стеля стоїть і на лічильниках: груп не може бути більше, ніж джерел,
-        // але межа має бути записана в запиті, а не у здогадці про дані.
         var entities = await db.SourceEntities.AsNoTracking()
             .Where(e => e.DeletedAt == null)
             .GroupBy(e => e.DataSourceId)
             .Select(g => new { DataSourceId = g.Key, Count = g.Count() })
             .OrderBy(g => g.DataSourceId)
-            .Take(MaxSources)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         var schedules = await (from s in db.CollectionSchedules.AsNoTracking()
                                join e in db.SourceEntities.AsNoTracking() on s.SourceEntityId equals e.Id
+                               where db.DataSources.Any(d => d.Id == e.DataSourceId && d.DeletedAt == null)
                                group s by e.DataSourceId into g
                                select new { DataSourceId = g.Key, Count = g.Count() })
             .OrderBy(g => g.DataSourceId)
-            .Take(MaxSources)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
