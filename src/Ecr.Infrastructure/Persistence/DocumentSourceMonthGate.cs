@@ -61,7 +61,7 @@ public sealed class DocumentSourceMonthGate(
             db,
             graph,
             new SourceEmptyMonths(
-                db, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<Hse400CompositionCache>(),
+                db, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<SourceDocumentCompositionCache>(),
                 mentions: mentions),
             mentions);
     }

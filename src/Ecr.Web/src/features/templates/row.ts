@@ -54,6 +54,12 @@ export interface RowDraft {
   readonly isReadOnly: boolean;
   readonly isNew: boolean;
 
+  /** Formulas fill the row; only such a row has a formula target. */
+  readonly isCalculated: boolean;
+
+  /** Short name by which the formulas fill the row; publishing refuses a new calculated row without its own. */
+  readonly calculationTarget: string;
+
   /** `false` — `labelL10n` here only in the interface language, not all (see the type comment). */
   readonly hasFullLabel: boolean;
 }
@@ -68,6 +74,8 @@ export function emptyRowDraft(nextOrdinal: number): RowDraft {
     parentRowKey: '',
     isReadOnly: false,
     isNew: true,
+    isCalculated: false,
+    calculationTarget: '',
     hasFullLabel: true,
   };
 }
@@ -89,6 +97,8 @@ export function rowDraftOf(row: TemplateRowDto, full?: RowDefDto): RowDraft {
       parentRowKey: full.parentRowKey ?? '',
       isReadOnly: full.isReadOnly,
       isNew: false,
+      isCalculated: isCalculated(full.calculationRole),
+      calculationTarget: full.calculationTarget ?? '',
       hasFullLabel: true,
     };
   }
@@ -101,8 +111,14 @@ export function rowDraftOf(row: TemplateRowDto, full?: RowDefDto): RowDraft {
     parentRowKey: row.parentRowKey ?? '',
     isReadOnly: row.isReadOnly,
     isNew: false,
+    isCalculated: isCalculated(row.calculationRole),
+    calculationTarget: row.calculationTarget ?? '',
     hasFullLabel: false,
   };
+}
+
+function isCalculated(role: Schemas['RowCalculationRole'] | undefined): boolean {
+  return role !== undefined && role !== null && role !== 'None';
 }
 
 /** What exactly prevents saving the draft. */
@@ -126,5 +142,7 @@ export function rowBody(draft: RowDraft): SaveRowDefRequest {
     rowKind: draft.rowKind,
     parentRowKey: draft.parentRowKey.trim().length === 0 ? null : draft.parentRowKey.trim(),
     isReadOnly: draft.isReadOnly,
+    // An absent field keeps the stored value, an empty text removes it.
+    ...(draft.isCalculated ? { calculationTarget: draft.calculationTarget.trim() } : {}),
   };
 }

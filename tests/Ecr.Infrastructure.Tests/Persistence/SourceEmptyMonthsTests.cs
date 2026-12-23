@@ -325,7 +325,7 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
         Assert.Equal(1, twelve.Rows);
         Assert.True(twelve.Queries <= one.Queries, $"12 періодів: {twelve.Queries} звернень, 1 період: {one.Queries}.");
 
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         var cold = await CountAsync(w, [March], cache);
         var warm = await CountAsync(w, [March], cache);
         Assert.Equal((1L, 1L), (cache.Misses, cache.Hits));
@@ -338,7 +338,7 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
     public async Task Заповнений_склад_знімає_проблему_попри_кеш()
     {
         var w = await ArrangeAsync();
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         Assert.Single(await ListAsync(w, cache));
 
         await using (var db = sql.CreateContext())
@@ -469,13 +469,13 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
         SourceIssueWorld.World World, string CompositionCode, string StreamCode, int StreamTableId, string RowKey,
         Func<EcrDbContext, IDependencyGraphProvider> Graph);
 
-    private async Task<IReadOnlyList<SourceEmptyMonthRow>> ListAsync(EmptyWorld w, Hse400CompositionCache? cache = null)
+    private async Task<IReadOnlyList<SourceEmptyMonthRow>> ListAsync(EmptyWorld w, SourceDocumentCompositionCache? cache = null)
     {
         await using var db = sql.CreateContext();
         return await Gate(db, w, cache).ListEmptyMonthsAsync(w.World.Land.DocumentId, [March], CancellationToken.None);
     }
 
-    private static DocumentSourceMonthGate Gate(EcrDbContext db, EmptyWorld w, Hse400CompositionCache? cache = null)
+    private static DocumentSourceMonthGate Gate(EcrDbContext db, EmptyWorld w, SourceDocumentCompositionCache? cache = null)
     {
         var graph = w.Graph(db);
         return new DocumentSourceMonthGate(
@@ -483,7 +483,7 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
             new SourceEmptyMonths(db, graph, Results(), cache));
     }
 
-    private async Task<(int Rows, int Queries)> CountAsync(EmptyWorld w, int[] periods, Hse400CompositionCache? cache)
+    private async Task<(int Rows, int Queries)> CountAsync(EmptyWorld w, int[] periods, SourceDocumentCompositionCache? cache)
     {
         var counter = new DbCommandCounter();
         await using var db = sql.CreateContext(counter);

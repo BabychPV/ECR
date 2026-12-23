@@ -30,6 +30,7 @@ const Kinds = [
   // FR-8.14: "where used" of a methodology constant and a template column.
   'templateFormula',
   'calculationBinding',
+  'methodologyRowFilter',
   'methodologyRule',
   'methodologyRequiredInput',
   // HSE301 U2: PI binding by row window — the target's or source's unit.
