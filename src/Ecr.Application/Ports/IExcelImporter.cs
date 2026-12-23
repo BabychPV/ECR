@@ -161,6 +161,9 @@ public sealed record ImportChange(
     /// </summary>
     public Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n { get; init; }
 
+    /// <summary>Name of the column with the header groups above it, as over the column in the table; <c>null</c> - a refusal of the whole table.</summary>
+    public Ecr.Domain.ValueObjects.LocalizedText? ColumnNameL10n { get; init; }
+
     /// <summary>
     /// ✎ B27: екземпляр таблиці рядка — його клієнт повертає в <see cref="ImportOverwriteRow.TableInstanceId"/>, щоб
     /// перезапис зачепив лише позначений аркуш-копію. <c>null</c> — план до цієї правки.
@@ -203,6 +206,9 @@ public sealed record ImportRejection(
     /// </summary>
     public Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n { get; init; }
 
+    /// <summary>Name of the column with the header groups above it, as over the column in the table; <c>null</c> - a refusal of the whole table.</summary>
+    public Ecr.Domain.ValueObjects.LocalizedText? ColumnNameL10n { get; init; }
+
     /// <summary>
     /// ✎ B27: екземпляр таблиці відмови; для конфлікту «змінено після експорту» клієнт повертає його в
     /// <see cref="ImportOverwriteRow.TableInstanceId"/>. <c>null</c> — відмова поза таблицею книги (екземпляра немає).
@@ -231,6 +237,7 @@ public sealed record ImportRejection(
 /// sees the permits has to decide.
 /// </param>
 /// <param name="ExcelCell">Address of the cell in the workbook: rows that people added have no name of their own.</param>
+/// <param name="ColumnNameL10n">Name of the column with the header groups above it, as over the column in the table.</param>
 public sealed record ImportSplitCell(
     string RowKey,
     string ColumnCode,
@@ -245,7 +252,8 @@ public sealed record ImportSplitCell(
     int TableDefId = 0,
     long? SheetCopyId = null,
     bool PartsHidden = false,
-    string? ExcelCell = null);
+    string? ExcelCell = null,
+    Ecr.Domain.ValueObjects.LocalizedText? ColumnNameL10n = null);
 
 /// <summary>One part of a divided value.</summary>
 /// <param name="PartNo">1 = part A, 2 = part B, … in date order.</param>
