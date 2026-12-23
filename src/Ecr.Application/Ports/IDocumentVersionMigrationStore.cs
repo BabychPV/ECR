@@ -25,7 +25,8 @@ public sealed record VersionMigrationStart(DateTime StartedAt, IReadOnlyList<Cal
 /// <param name="SheetDefId">Аркуш вихідної версії.</param>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
-public sealed record VersionMigrationLockedSheet(long DocumentId, int SheetDefId, int PeriodKey, string Status);
+/// <param name="SheetCopyId">The copy of the sheet the state belongs to; <c>null</c> - the original.</param>
+public sealed record VersionMigrationLockedSheet(long DocumentId, int SheetDefId, int PeriodKey, string Status, long? SheetCopyId = null);
 
 /// <summary>Непорожнє значення шапки документа проєкту (мапа Lookup: вхід планувальника й аудиту).</summary>
 /// <param name="DocumentId">Документ.</param>

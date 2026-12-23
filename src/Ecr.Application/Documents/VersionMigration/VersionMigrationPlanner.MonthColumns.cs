@@ -67,6 +67,19 @@ public sealed partial record VersionMigrationPlan
 
     /// <summary>✎ LAND-YEAR L3 (B-static): скільки екземплярів таблиць створить крок якоря в якорі року.</summary>
     public long NonMonthAnchorInstancesCreated { get; init; }
+
+    /// <summary>
+    /// fx-migration-changes-approved-month: every live non-month column of the target version, entered or calculated. In a year
+    /// template its value belongs to the first month and all months show it, so the move compares it with what a submitted or
+    /// approved month shows now. Only for the move from "a copy per month" to "a year"; empty otherwise. It moves nothing.
+    /// </summary>
+    public IReadOnlyList<ColumnDef> SharedColumns { get; init; } = [];
+
+    /// <summary>
+    /// fx-migration-changes-approved-month: sheets of the source version where the target adds or changes a formula of an existing
+    /// non-month column. In a year template the recalculation after the move writes that column for all months at once.
+    /// </summary>
+    public IReadOnlySet<int> SharedFormulaSheetIds { get; init; } = new HashSet<int>();
 }
 
 /// <summary>
@@ -90,7 +103,19 @@ public sealed record VersionMigrationAnchorFill(
     /// екземпляра в якорі, є <c>arc.TableInstance</c>) — і мали джерело в пізніших місяцях. Нічого в них не пишеться.
     /// </summary>
     public long SkippedArchived { get; init; }
+
+    /// <summary>
+    /// fx-migration-changes-approved-month: submitted or approved months that would show another value after the move (a shared value,
+    /// or a value of their own on a row the first month does not have).
+    /// </summary>
+    public IReadOnlyList<VersionMigrationLockedChange> LockedChanges { get; init; } = [];
 }
+
+/// <summary>A submitted or approved month whose shown values the move would change.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="SheetDefId">Sheet of the TARGET version.</param>
+/// <param name="PeriodKey">Month.</param>
+public sealed record VersionMigrationLockedChange(long DocumentId, int SheetDefId, int PeriodKey);
 
 /// <summary>Пара «документ × таблиця цільової версії × період якоря», куди пише крок якоря.</summary>
 /// <param name="DocumentId">Документ.</param>

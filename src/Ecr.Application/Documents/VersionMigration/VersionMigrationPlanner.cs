@@ -250,6 +250,7 @@ public static partial class VersionMigrationPlanner
         var newRows = new List<VersionMigrationNewRow>();
         var conflicts = new List<string>();
         var formulaChanges = new List<string>();
+        var sharedFormulaSheets = new HashSet<int>();
         var overwrites = new List<GuardedOverwriteItem>();
         var month = monthColumns ? new MonthOutcome(target) : null;
 
@@ -355,6 +356,11 @@ public static partial class VersionMigrationPlanner
                 CompareColumns(items, columns, conflicts, tablePath, table, otherTable, valuesByColumn, columnRenames, month, unitRelabels, derived);
                 CompareRows(items, rows, newRows, tablePath, table, otherTable, valuesByRow);
                 CompareFormulas(formulaChanges, tablePath, table, otherTable, columns, rows);
+                if (ChangesSharedFormula(table, otherTable, columns, rows))
+                {
+                    sharedFormulaSheets.Add(sheet.Id);
+                }
+
                 CompareCellFormulas(items, overwrites, sheet.Code.ToString(), table.Code.ToString(), tablePath, table, otherTable, valuesByCell);
 
                 if (renamedFrom is not null)
@@ -438,6 +444,7 @@ public static partial class VersionMigrationPlanner
             conflicts.Count == 0 ? null : conflicts, touched)
         {
             FormulaChanges = [.. formulaChanges.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            SharedFormulaSheetIds = sharedFormulaSheets,
             LookupRemaps = lookupOutcome.Rows,
             LookupRemappedValues = lookupOutcome.Remapped,
             LookupGuardedValues = lookupOutcome.Guarded,
@@ -466,6 +473,44 @@ public static partial class VersionMigrationPlanner
     private static void CompareFormulas(
         List<string> changed, string tablePath, TableDef from, TableDef to,
         IReadOnlyList<VersionMigrationColumn> columnMap, Dictionary<int, int> rowMap)
+    {
+        if (ChangedFormulas(from, to, columnMap, rowMap).Any())
+        {
+            changed.Add(tablePath);
+            return;
+        }
+
+        // Обчислювана колонка без формули в таблиці (методологія/Calculated) теж лишилась би порожньою:
+        // нова колонка або колонка, що стала обчислюваною.
+        var sourceComputed = Live(from.Columns).ToDictionary(c => c.Id, c => c.IsComputed);
+        var targetToSource = columnMap.ToDictionary(c => c.TargetColumnDefId, c => c.SourceColumnDefId);
+        foreach (var column in Live(to.Columns).Where(c => c.IsComputed))
+        {
+            if (!targetToSource.TryGetValue(column.Id, out var source) || !sourceComputed.GetValueOrDefault(source))
+            {
+                changed.Add(tablePath);
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a new or changed formula writes a non-month column both versions have. A column the target adds is not one: nobody
+    /// has approved a value of it.
+    /// </summary>
+    private static bool ChangesSharedFormula(
+        TableDef from, TableDef to, IReadOnlyList<VersionMigrationColumn> columnMap, Dictionary<int, int> rowMap)
+    {
+        var existing = columnMap.Select(c => c.TargetColumnDefId).ToHashSet();
+        var targetColumns = Live(to.Columns).ToDictionary(c => c.Id);
+        return ChangedFormulas(from, to, columnMap, rowMap)
+            .SelectMany(f => TargetColumnsOf(f, targetColumns))
+            .Any(c => !c.IsMonthColumn && existing.Contains(c.Id));
+    }
+
+    /// <summary>The live formulas of the target table that the source table does not have with the same text and dialect.</summary>
+    private static IEnumerable<FormulaDef> ChangedFormulas(
+        TableDef from, TableDef to, IReadOnlyList<VersionMigrationColumn> columnMap, Dictionary<int, int> rowMap)
     {
         var columns = columnMap.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);
 
@@ -497,29 +542,10 @@ public static partial class VersionMigrationPlanner
             before[(formula.Scope, column, row)] = (formula.Expression.Trim(), formula.Dialect);
         }
 
-        foreach (var formula in to.Formulas.Where(f => !f.IsDeleted))
-        {
-            if (!before.TryGetValue((formula.Scope, formula.ColumnDefId, formula.RowDefId), out var old)
-                || !string.Equals(old.Expression, formula.Expression.Trim(), StringComparison.Ordinal)
-                || old.Dialect != formula.Dialect)
-            {
-                changed.Add(tablePath);
-                return;
-            }
-        }
-
-        // Обчислювана колонка без формули в таблиці (методологія/Calculated) теж лишилась би порожньою:
-        // нова колонка або колонка, що стала обчислюваною.
-        var sourceComputed = Live(from.Columns).ToDictionary(c => c.Id, c => c.IsComputed);
-        var targetToSource = columnMap.ToDictionary(c => c.TargetColumnDefId, c => c.SourceColumnDefId);
-        foreach (var column in Live(to.Columns).Where(c => c.IsComputed))
-        {
-            if (!targetToSource.TryGetValue(column.Id, out var source) || !sourceComputed.GetValueOrDefault(source))
-            {
-                changed.Add(tablePath);
-                return;
-            }
-        }
+        return to.Formulas.Where(f => !f.IsDeleted
+            && (!before.TryGetValue((f.Scope, f.ColumnDefId, f.RowDefId), out var old)
+                || !string.Equals(old.Expression, f.Expression.Trim(), StringComparison.Ordinal)
+                || old.Dialect != f.Dialect));
     }
 
     /// <summary>Нова таблиця (чи аркуш): будь-яка її формула й обчислювана колонка — нова.</summary>

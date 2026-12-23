@@ -1502,7 +1502,8 @@ public sealed class MigrateDocumentVersionHandler(
     }
 
     /// <summary>Розв'язаний обсяг переносу: межа для сховища (0 — увесь проєкт), ефективний початок, попередження.</summary>
-    private sealed record RangeInfo(int FromPeriodKey, int? Effective, IReadOnlyList<VersionMigrationWarning>? Warnings);
+    private sealed record RangeInfo(
+        int FromPeriodKey, int? Effective, IReadOnlyList<VersionMigrationWarning>? Warnings, IReadOnlyList<int> PeriodKeys);
 
     private static BusinessRuleException RangeError(string key, string message, params (string Name, int Value)[] details)
     {
@@ -1546,7 +1547,7 @@ public sealed class MigrateDocumentVersionHandler(
                     $"Проєкт {projectId} має кілька версій шаблону за періодами: перенос усього проєкту недоступний.");
             }
 
-            return new RangeInfo(0, first, null);
+            return new RangeInfo(0, first, null, periodKeys);
         }
 
         if (FromPeriodKey is not { } requested)
@@ -1599,7 +1600,7 @@ public sealed class MigrateDocumentVersionHandler(
         }
 
         // Початок = перший період проєкту дорівнює «увесь проєкт» для сховища (нема періодів до X).
-        return new RangeInfo(effective <= periodKeys[0] ? 0 : effective, effective, warnings);
+        return new RangeInfo(effective <= periodKeys[0] ? 0 : effective, effective, warnings, periodKeys);
     }
 
     /// <summary>Чи є поле шапки (за кодом), яке є у версії-джерелі й відсутнє (або видалене) у цільовій.</summary>
@@ -1746,6 +1747,10 @@ public sealed class MigrateDocumentVersionHandler(
                     .Where(c => !c.IsDeleted && !c.IsMonthColumn && !c.IsComputed)
                     .Select(c => c.Id)
                     .Order()],
+                SharedColumns = [.. to.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted)
+                    .SelectMany(t => t.Columns)
+                    .Where(c => !c.IsDeleted && !c.IsMonthColumn)
+                    .OrderBy(c => c.Id)],
             };
         }
 
@@ -1777,9 +1782,15 @@ public sealed class MigrateDocumentVersionHandler(
         // якорі — вони створюються); місяці не згодні — відмова з переліком, система мовчки не вибирає; значення якоря не
         // чіпається ніколи. Рахується ДО LP-32: запис у поданий/затверджений аркуш якоря — це зачеплений аркуш.
         var anchorFill = VersionMigrationAnchorFill.None;
-        if (yearTransition && plan.AnchorColumns.Count > 0)
+        if (yearTransition && plan.SharedColumns.Count > 0)
         {
             anchorFill = await store.ReadAnchorFillAsync(projectId, plan, MaxItems, ct).ConfigureAwait(false);
+            if (plan.AnchorColumns.Count == 0)
+            {
+                // Only calculated shared columns: the step that fills the first month does not run, the comparison still counts.
+                anchorFill = VersionMigrationAnchorFill.None with { LockedChanges = anchorFill.LockedChanges };
+            }
+
             plan = plan with
             {
                 NonMonthCopiedToAnchor = anchorFill.Copies,
@@ -1792,10 +1803,18 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
-        var locked = ClassifyLocked(scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to));
-        if (locked.Affected > 0)
+        var changedMonths = SourceSheetsOf(anchorFill.LockedChanges.Select(c => (c.DocumentId, c.SheetDefId, c.PeriodKey)), plan);
+        changedMonths.UnionWith(MonthsOfSharedFormulas(scope.LockedSheetRefs, plan, target.Layout, range.PeriodKeys));
+        var locked = ClassifyLocked(scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to), changedMonths);
+        if (locked.Touched > 0)
         {
             refusals.Add("sheetsLocked");
+        }
+
+        // fx-migration-changes-approved-month: the version touches nothing on the sheet, but the month would show another value.
+        if (locked.MonthsChanged > 0)
+        {
+            refusals.Add(LockedMonthsChangeRefusal);
         }
 
         // ✎ V-7 (рішення PO 11.11, варіант А): ручне значення (D-461), яке перенос зняв би (`lostOverrides`), на
@@ -2132,8 +2151,42 @@ public sealed class MigrateDocumentVersionHandler(
             : null;
 
     /// <summary>Розподіл поданих/затверджених пар «аркуш × період» на перенесені без змін і зачеплені планом.</summary>
+    /// <param name="Carried">Carried over without a change.</param>
+    /// <param name="Affected">Refused, for either reason below; a month with both is counted once.</param>
+    /// <param name="Items">The list for the person, the affected ones first.</param>
+    /// <param name="Truncated">The list was cut.</param>
+    /// <param name="Touched">The version changes the sheet, or the move writes into this month.</param>
+    /// <param name="MonthsChanged">The month would show another value (<see cref="LockedMonthsChangeRefusal"/>).</param>
     private sealed record LockedClassification(
-        int Carried, int Affected, IReadOnlyList<LockedSheetItem> Items, bool Truncated);
+        int Carried, int Affected, IReadOnlyList<LockedSheetItem> Items, bool Truncated, int Touched, int MonthsChanged);
+
+    /// <summary>
+    /// Refusal: the move would change a value a submitted or approved month shows. In a year template a non-month value is shared by
+    /// all months, so nothing has to be written into the month itself (owner, 22.12: an approved month never changes by itself).
+    /// </summary>
+    internal const string LockedMonthsChangeRefusal = "lockedMonthsChange";
+
+    /// <summary>
+    /// Approved months a changed formula of a shared column would change: the recalculation after the move writes the column into the
+    /// first month of the year and every month shows it. With the first month of the same sheet approved too nothing writes it.
+    /// </summary>
+    /// <remarks>Only an approved month: a submitted one is recalculated anyway, with a mark (B79).</remarks>
+    private static HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> MonthsOfSharedFormulas(
+        IReadOnlyList<VersionMigrationLockedSheet>? states, VersionMigrationPlan plan, TemplateLayout targetLayout, IReadOnlyList<int> periodKeys)
+    {
+        if (targetLayout != TemplateLayout.YearWithMonthColumns || plan.SharedFormulaSheetIds.Count == 0 || states is null)
+        {
+            return [];
+        }
+
+        var firstOfYear = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
+        var approved = states
+            .Where(s => s.SheetCopyId is null && plan.SharedFormulaSheetIds.Contains(s.SheetDefId)
+                        && string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal))
+            .Select(s => (s.DocumentId, s.SheetDefId, s.PeriodKey))
+            .ToHashSet();
+        return [.. approved.Where(s => !approved.Contains((s.DocumentId, s.SheetDefId, firstOfYear.GetValueOrDefault(s.PeriodKey / 100))))];
+    }
 
     /// <summary>
     /// ✎ LAND-YEAR L3 (B-static): пари «документ × аркуш ВИХІДНОЇ версії × період якоря», куди пише крок якоря (таблиця
@@ -2142,56 +2195,60 @@ public sealed class MigrateDocumentVersionHandler(
     private static HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> AnchorWrittenSheets(
         VersionMigrationAnchorFill fill, VersionMigrationPlan plan, TemplateVersionSnapshot to)
     {
-        var result = new HashSet<(long, int, int)>();
         if (fill.Targets is not { Count: > 0 } targets)
         {
-            return result;
+            return [];
         }
 
         var targetSheetOfTable = to.Sheets.SelectMany(s => s.Tables.Select(t => (t.Id, SheetId: s.Id)))
             .ToDictionary(x => x.Id, x => x.SheetId);
-        var sourceSheetsOf = plan.Sheets.GroupBy(p => p.Value).ToDictionary(g => g.Key, g => g.Select(p => p.Key).ToList());
-        foreach (var target in targets)
-        {
-            if (targetSheetOfTable.TryGetValue(target.TableDefId, out var sheet)
-                && sourceSheetsOf.TryGetValue(sheet, out var sources))
-            {
-                foreach (var source in sources)
-                {
-                    result.Add((target.DocumentId, source, target.PeriodKey));
-                }
-            }
-        }
+        return SourceSheetsOf(
+            targets.Where(t => targetSheetOfTable.ContainsKey(t.TableDefId))
+                .Select(t => (t.DocumentId, targetSheetOfTable[t.TableDefId], t.PeriodKey)),
+            plan);
+    }
 
-        return result;
+    /// <summary>The same months with the sheet of the SOURCE version, as the states of the sheets are kept until the move ends.</summary>
+    private static HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> SourceSheetsOf(
+        IEnumerable<(long DocumentId, int TargetSheetDefId, int PeriodKey)> months, VersionMigrationPlan plan)
+    {
+        var sources = plan.Sheets.ToLookup(p => p.Value, p => p.Key);
+        return [.. months.SelectMany(m => sources[m.TargetSheetDefId].Select(source => (m.DocumentId, source, m.PeriodKey)))];
     }
 
     private static LockedClassification ClassifyLocked(
         VersionMigrationScope scope, VersionMigrationPlan plan, TemplateVersionSnapshot from,
-        HashSet<(long DocumentId, int SheetDefId, int PeriodKey)>? anchorWritten = null)
+        HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> anchorWritten,
+        HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> changedMonths)
     {
         if (scope.LockedSheets == 0)
         {
-            return new LockedClassification(0, 0, [], Truncated: false);
+            return new LockedClassification(0, 0, [], Truncated: false, Touched: 0, MonthsChanged: 0);
         }
 
         // Сховище без переліку (обгортка в тесті): кількість відома, а що саме — ні, тож усе вважається зачепленим
         // і перенос відмовляє, як до LP-32.
         if (scope.LockedSheetRefs is null)
         {
-            return new LockedClassification(0, scope.LockedSheets, [], Truncated: false);
+            return new LockedClassification(0, scope.LockedSheets, [], Truncated: false, Touched: scope.LockedSheets, MonthsChanged: 0);
         }
 
         var codes = from.Sheets.ToDictionary(s => s.Id, s => s.Code.ToString());
         var touched = plan.TouchedSheets;
+        bool Touched(VersionMigrationLockedSheet l)
+            => !plan.Sheets.ContainsKey(l.SheetDefId) || touched.Contains(l.SheetDefId)
+               || anchorWritten.Contains((l.DocumentId, l.SheetDefId, l.PeriodKey));
+
+        // A copy of a sheet keeps and shows the values of each month itself, also in a year template.
+        bool Changed(VersionMigrationLockedSheet l) => l.SheetCopyId is null && changedMonths.Contains((l.DocumentId, l.SheetDefId, l.PeriodKey));
+
         var items = scope.LockedSheetRefs
             .Select(l => new LockedSheetItem(
                 l.DocumentId,
                 codes.GetValueOrDefault(l.SheetDefId) ?? string.Create(CultureInfo.InvariantCulture, $"#{l.SheetDefId}"),
                 l.PeriodKey,
                 l.Status,
-                Affected: !plan.Sheets.ContainsKey(l.SheetDefId) || touched.Contains(l.SheetDefId)
-                          || anchorWritten?.Contains((l.DocumentId, l.SheetDefId, l.PeriodKey)) == true))
+                Affected: Touched(l) || Changed(l)))
             .ToList();
 
         var affected = items.Count(i => i.Affected);
@@ -2205,7 +2262,9 @@ public sealed class MigrateDocumentVersionHandler(
             .Take(MaxLockedItems)
             .ToList();
 
-        return new LockedClassification(items.Count - affected, affected, listed, items.Count > MaxLockedItems);
+        return new LockedClassification(
+            items.Count - affected, affected, listed, items.Count > MaxLockedItems,
+            scope.LockedSheetRefs.Count(Touched), scope.LockedSheetRefs.Count(Changed));
     }
 
     /// <summary>✎ V-7: ручні значення (D-461), що зникли б, на поданих/затверджених парах «документ × аркуш × період».</summary>
@@ -2340,7 +2399,7 @@ public sealed class MigrateDocumentVersionHandler(
         var otherGuardedValues = guardedValues - lookupGuardedValues;
 
         if (dto.Refusals.Contains("projectArchived") || dto.Refusals.Contains("sheetsLocked")
-            || dto.Refusals.Contains("lockedOverridesLost"))
+            || dto.Refusals.Contains(LockedMonthsChangeRefusal) || dto.Refusals.Contains("lockedOverridesLost"))
         {
             // Подане чи затверджене стосувалося СТАРОЇ структури, і зачепити його
             // переносом означало б видати чуже затвердження за нове. Спершу
@@ -2351,7 +2410,9 @@ public sealed class MigrateDocumentVersionHandler(
                 ? "err.ECR-DOC-0409.migrateProjectArchived"
                 : dto.Refusals.Contains("sheetsLocked")
                     ? "err.ECR-DOC-0409.migrateSheetsLocked"
-                    : "err.ECR-DOC-0409.migrateLockedOverrides";
+                    : dto.Refusals.Contains(LockedMonthsChangeRefusal)
+                        ? "err.ECR-DOC-0409.migrateLockedMonths"
+                        : "err.ECR-DOC-0409.migrateLockedOverrides";
             throw new ConcurrencyConflictException(
                 ErrorCodes.DocumentSubmitted,
                 messageKey switch
@@ -2359,6 +2420,8 @@ public sealed class MigrateDocumentVersionHandler(
                     "err.ECR-DOC-0409.migrateProjectArchived" => "Проєкт архівовано: документи архівного проєкту не переносяться.",
                     "err.ECR-DOC-0409.migrateSheetsLocked" =>
                         $"Перенос зачепив би подані або затверджені аркуші: {dto.LockedSheetsAffected}. Спершу поверніть їх у роботу.",
+                    "err.ECR-DOC-0409.migrateLockedMonths" =>
+                        $"The move would change values that submitted or approved months show: {dto.LockedSheetsAffected}. Return them to work first.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
                          + $"{dto.LockedOverridesLost}, аркушів {dto.LockedOverrideItems?.Count ?? 0}. Спершу поверніть їх у роботу.",
                 },

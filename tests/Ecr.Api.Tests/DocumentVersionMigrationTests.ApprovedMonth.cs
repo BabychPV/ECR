@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/DocumentVersionMigrationTests.ApprovedMonth.cs
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -60,7 +61,7 @@ public sealed partial class DocumentVersionMigrationTests
                 await using var db = y.Builder.CreateContext();
                 var cells = await db.CellValues.AsNoTracking().Where(c => c.ColumnDefId == sheets.Target.Value)
                     .OrderBy(c => c.PeriodKeyValue).Select(c => new { c.PeriodKeyValue, c.ValueNumeric }).ToListAsync().ConfigureAwait(false);
-                Assert.Equal([(YearAnchor, (decimal?)55m), (November, 55m)], cells.Select(c => (c.PeriodKeyValue, c.ValueNumeric)));
+                Assert.Equal([(YearAnchor, (decimal?)55m), (November, 55m)], cells.Select(c => (c.PeriodKeyValue, c.ValueNumeric)).ToList());
                 Assert.Equal(DocumentStatus.Approved, await db.ApprovalStates.AsNoTracking()
                     .Where(a => a.DocumentId == y.Doc.DocumentId && a.SheetDefId == sheets.Target.Sheet && a.PeriodKey == November)
                     .Select(a => a.Status).SingleAsync().ConfigureAwait(false));
@@ -151,6 +152,47 @@ public sealed partial class DocumentVersionMigrationTests
             [(November, true)],
             (client, y, _) => AssertAppliedAsync(client, y),
             dynamicRows: true);
+
+    /// <summary>AC-P: the check is part of the statement that plans the first month, whatever the number of approved months.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public async Task One_and_ten_approved_months_take_one_round_trip()
+    {
+        Assert.Equal((1, 1L), await PlanAsync([November]).ConfigureAwait(true));
+        Assert.Equal((10, 1L), await PlanAsync([.. Enumerable.Range(209902, 10)]).ConfigureAwait(true));
+
+        async Task<(int Months, long RoundTrips)> PlanAsync(int[] approved)
+        {
+            var result = (0, 0L);
+            await SharedMoveAsync(
+                [new(YearAnchor, SharedRow, 7m), .. approved.Select(p => new SharedCell(p, SharedRow, 55m))],
+                [.. approved.Select(p => (p, true))],
+                async (_, y, sheets) =>
+                {
+                    await using var db = y.Builder.CreateContext();
+                    var shared = await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == sheets.Target.Value).ConfigureAwait(false);
+                    var plan = new VersionMigrationPlan(
+                        new Dictionary<int, int> { [sheets.Source.Sheet] = sheets.Target.Sheet },
+                        new Dictionary<int, int> { [sheets.Source.Table] = sheets.Target.Table },
+                        [new VersionMigrationColumn(sheets.Source.Value, sheets.Target.Value, sheets.Target.Table)],
+                        new Dictionary<int, int> { [sheets.Source.Row!.Value] = sheets.Target.Row!.Value },
+                        new Dictionary<int, int>(), [], [], 0, 0, 0)
+                    {
+                        AnchorColumns = [shared.Id],
+                        SharedColumns = [shared],
+                    };
+
+                    await db.Database.OpenConnectionAsync().ConfigureAwait(false);
+                    var connection = (Microsoft.Data.SqlClient.SqlConnection)db.Database.GetDbConnection();
+                    connection.StatisticsEnabled = true;
+                    var fill = await new DocumentVersionMigrationStore(db).ReadAnchorFillAsync(y.Doc.ProjectId, plan, 10, CancellationToken.None)
+                        .ConfigureAwait(false);
+                    result = (fill.LockedChanges.Count, (long)connection.RetrieveStatistics()["ServerRoundtrips"]!);
+                }).ConfigureAwait(false);
+            return result;
+        }
+    }
 
     /// <summary>One row of SHM in one month: the shared value, the shared calculated value and the value of its own month.</summary>
     private sealed record SharedCell(int Period, string RowKey, decimal? Value, decimal? Calculated = null, decimal? Month = null);
@@ -305,10 +347,10 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(dry.StatusCode == HttpStatusCode.OK, $"{dry.StatusCode}: {text}");
         var report = JsonDocument.Parse(text).RootElement;
         Assert.False(report.GetProperty("canApply").GetBoolean(), text);
-        Assert.Equal([LockedMonthsChange], report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal([LockedMonthsChange], report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()).ToList());
         Assert.Equal(1, report.GetProperty("lockedSheetsAffected").GetInt32());
         var affected = report.GetProperty("lockedSheetItems").EnumerateArray().Where(i => i.GetProperty("affected").GetBoolean())
-            .Select(i => $"{i.GetProperty("sheetCode").GetString()}|{i.GetProperty("periodKey").GetInt32()}|{i.GetProperty("status").GetString()}");
+            .Select(i => $"{i.GetProperty("sheetCode").GetString()}|{i.GetProperty("periodKey").GetInt32()}|{i.GetProperty("status").GetString()}").ToList();
         Assert.Equal([expected], affected);
 
         var refused = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(false);

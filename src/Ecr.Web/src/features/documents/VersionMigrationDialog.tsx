@@ -37,6 +37,9 @@ export function refusalText(reason: string): string {
       return t('documents.migrateRefusalGuarded');
     case 'sheetsLocked':
       return t('documents.migrateRefusalSheetsLocked');
+    // A shared value of a year template: the month would show another value without anything written into it.
+    case 'lockedMonthsChange':
+      return t('documents.migrateRefusalLockedMonths');
     // ✎ V-7: manual values (D-461) on submitted/approved sheets that the target does not allow.
     case 'lockedOverridesLost':
       return t('documents.migrateRefusalLockedOverrides');
