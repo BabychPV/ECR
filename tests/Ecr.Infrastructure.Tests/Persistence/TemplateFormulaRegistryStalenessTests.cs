@@ -2,6 +2,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -33,10 +34,10 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
         /// <summary>Open month: marked and listed for recalculation.</summary>
         Open,
 
-        /// <summary>Closed month: marked, never listed.</summary>
+        /// <summary>Closed month: marked; listed only while it can be recalculated.</summary>
         Closed,
 
-        /// <summary>Open month with an approved sheet: marked and listed.</summary>
+        /// <summary>Open month with every sheet approved: marked, not listed, because nobody recalculates it.</summary>
         Approved,
     }
 
@@ -44,7 +45,7 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
     [Theory]
     [InlineData(MonthKind.Open, true)]
     [InlineData(MonthKind.Closed, false)]
-    [InlineData(MonthKind.Approved, true)]
+    [InlineData(MonthKind.Approved, false)]
     public async Task Edited_registry_makes_a_document_with_only_template_formulas_out_of_date(MonthKind kind, bool listed)
     {
         var registry = await RegistryAsync();
@@ -55,6 +56,37 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
 
         Assert.True(await StaleAsync(document));
         Assert.Equal(listed ? [document.DocumentId] : [], await ImpactAsync(registry));
+    }
+
+    /// <summary>A closed month is offered by the same rule as for methodologies: the project window, or the month reopened for the document.</summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task A_closed_month_is_offered_while_it_can_be_recalculated(bool windowEnded, bool reopened, bool offered)
+    {
+        var registry = await RegistryAsync();
+        var document = await MonthAsync(registry, MonthKind.Closed);
+        await EditAsync(registry);
+        await using var db = _builder.CreateContext();
+        await db.Projects.Where(p => p.Id == document.ProjectId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Active));
+        var end = await db.Projects.Where(p => p.Id == document.ProjectId).Select(p => p.PeriodEnd).SingleAsync();
+        var now = end.AddYears(windowEnded ? 3 : 0).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        if (reopened)
+        {
+            db.DocumentPeriodReopens.Add(DocumentPeriodReopen.Open(
+                document.DocumentId, document.PeriodKey.Value, now.AddDays(1), "test", 1, now));
+            await db.SaveChangesAsync();
+        }
+
+        var clock = new TestClock(now);
+        var store = new RegistryImpactStore(db, new PeriodStore(db, clock), clock);
+
+        Assert.Equal(offered ? 1 : 0, (await store.ListImpactedAsync(registry.Id, null, 100, CancellationToken.None)).Count);
+
+        // The chosen documents are asked in every state of the month: the trigger decides.
+        Assert.Single(await store.ListImpactedForDocumentsAsync(registry.Id, [document.DocumentId], CancellationToken.None));
     }
 
     /// <summary>A run made after the edit makes the month up to date again; a run of the whole project counts as well.</summary>
