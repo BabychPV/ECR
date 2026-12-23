@@ -191,6 +191,30 @@ test.describe('clickAfterEnter: what is typed after a click goes into the clicke
     expect(wrong, wrong.join(' | ')).toEqual([]);
   });
 
+  test('a value that has to be confirmed and at once a click: it is asked for the whole value, and it goes where it was typed', async ({ page }) => {
+    const wrong: string[] = [];
+    for (const key of ['', '', 'ArrowDown', 'Tab']) {
+      await open(page, '?big=200x20&confirm=1');
+      await (await cell(page, 'QTY', 1)).click();
+      await page.waitForTimeout(400);
+      const box = await (await cell(page, 'QTY', 5)).boundingBox();
+      if (box === null) throw new Error('the target cell is not on the screen');
+      await page.keyboard.press('7');
+      await page.keyboard.press('5');
+      if (key !== '') await page.keyboard.press(key);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible({ timeout: 10_000 });
+      await page.waitForTimeout(500);
+      const early = (await patches(page)).join(' ');
+      await dialog.getByRole('button', { name: /confirmProceed/ }).click();
+      await expect(dialog).toHaveCount(0);
+      const got = (await sent(page)).join(' ');
+      if (early !== '' || got !== 'R2.QTY=75') wrong.push(`${key}: before the answer «${early}», after it «${got}»`);
+    }
+    expect(wrong, wrong.join(' | ')).toEqual([]);
+  });
+
   test('two digits and at once a click on a column header: the whole value or a word, never a part of it', async ({ page }) => {
     const wrong: string[] = [];
     for (let i = 0; i < 6; i += 1) {

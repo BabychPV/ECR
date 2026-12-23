@@ -87,9 +87,11 @@ const BigLists: readonly (readonly [string, (index: number) => number])[] = [
 function bigSlice(size: { readonly rows: number; readonly columns: number }): Record<string, unknown> {
   const groups = new URLSearchParams(window.location.search).get('groups') === '1';
   const numbers = Math.max(size.columns - BigLists.length - 2, 0);
+  // `?confirm=1` - a change of QTY in the second row asks first (`e2e/clickAfterEnterLive.spec.ts`).
+  const confirm = new URLSearchParams(window.location.search).get('confirm') === '1';
 
   return {
-    cellConfirmations: {}, cellPermissions: {}, cellStyles: {}, periodKey: StandPeriodKey, tableInstanceId: StandTableInstanceId,
+    cellConfirmations: confirm ? { 'R2:QTY': 'Outside the permit window' } : {}, cellPermissions: {}, cellStyles: {}, periodKey: StandPeriodKey, tableInstanceId: StandTableInstanceId,
     columns: [
       column('CODE', 0, 'String', true),
       column('QTY', 1, 'Decimal', false),
