@@ -296,7 +296,7 @@ describe('the first rows of a table that is still loading', () => {
     expect(warned).not.toHaveBeenCalled();
   });
 
-  it('a copy that reaches rows or totals not read yet never gives empty cells: it reads them first (`DocumentGrid.copyUnread.test.tsx`); what is here is copied at once', async () => {
+  it('a copy that reaches rows or totals not read yet never gives empty cells: it reads them first (`DocumentGrid.unreadRows.test.tsx`); what is here is copied at once', async () => {
     const table = open(Hers);
     await opened();
     const node = screen.getByTestId('revogrid-stub');

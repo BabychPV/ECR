@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
@@ -14,11 +15,16 @@ import { compactSlice } from '../sliceFetch';
  * portions the server allows, and the whole block goes to the clipboard. The browser lets a page write only within the keypress, so the write is
  * started at once and waits for the text. Escape, closing the table and another copy stop the reading; the rows read for it are not kept.
  */
-interface GridProps { readonly source?: readonly unknown[] }
+interface GridProps { readonly source?: readonly { readonly __rowKey?: string }[]; readonly onBeforekeydown?: (event: { readonly detail: { readonly original: unknown }; readonly preventDefault: () => void }) => void }
+let grid: GridProps = {};
 const said = vi.hoisted(() => ({ warning: vi.fn(), done: vi.fn() }));
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/shared/ui/notify')>()), showWarning: said.warning, showDone: said.done }));
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: GridProps) => <div data-testid="revogrid-stub" data-rows={String(props.source?.length ?? 0)} />,
+  RevoGrid: (props: GridProps) => {
+    grid = props;
+
+    return <div data-testid="revogrid-stub" tabIndex={-1} data-rows={String(props.source?.length ?? 0)} />;
+  },
 }));
 
 const [Total, PageRows, MaxRows] = [900, 50, 200];
@@ -38,13 +44,13 @@ const sliceOf = (from: number, count: number): TableSliceDto =>
 const block = (from: number, to: number): string => Array.from({ length: to - from + 1 }, (_, i) => `${String(from + i + 1)}\t7.5\n`).join('');
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-interface Server { readonly asked: string[]; readonly signals: AbortSignal[]; readonly client: QueryClient; hold: boolean; failing: boolean; readonly arrive: () => void }
+interface Server { readonly asked: string[]; readonly signals: AbortSignal[]; readonly client: QueryClient; readonly show: (readOnly: boolean) => void; hold: boolean; failing: boolean; readonly arrive: () => void }
 
 async function open(readOnly = false): Promise<Server> {
   let arrive = (): void => undefined;
   const arrived = new Promise<void>((resolve) => { arrive = resolve; });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const server: Server = { asked: [], signals: [], client, hold: false, failing: false, arrive: () => arrive() };
+  const server: Server = { asked: [], signals: [], client, show: (value) => shown.rerender(table(value)), hold: false, failing: false, arrive: () => arrive() };
   const rowset = { totalRows: Total, rowsetToken: 't1' };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -70,13 +76,14 @@ async function open(readOnly = false): Promise<Server> {
 
     return json([]);
   }));
-  render(
+  const table = (closed: boolean): JSX.Element => (
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <DocumentGrid documentId={1} tableInstanceId={1} tableDefId={1} periodKey={202609} periodEnd="2026-09-30" readOnly={readOnly} allowsDynamicRows maxDynamicRows={null} />
+        <DocumentGrid documentId={1} tableInstanceId={1} tableDefId={1} periodKey={202609} periodEnd="2026-09-30" readOnly={closed} allowsDynamicRows maxDynamicRows={null} />
       </QueryClientProvider>
-    </MantineProvider>,
+    </MantineProvider>
   );
+  const shown = render(table(readOnly));
   await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset['rows']).toBe(String(Total)));
   await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
 
@@ -119,6 +126,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'clipboard');
   Reflect.deleteProperty(document, 'execCommand');
+  grid = {};
 });
 
 describe('a copy over rows that are not read yet', () => {
@@ -243,5 +251,82 @@ describe('a cut over rows that are not read yet', () => {
     expect(reached, 'the grid would copy empty cells').not.toHaveBeenCalled();
     expect(said.warning.mock.calls).toEqual([['⟦grid.cutLoading⟧']]);
     expect(pendingSlices().flatMap((slice) => slice.edits)).toEqual([]);
+  });
+});
+
+const edits = (): unknown[] => pendingSlices().flatMap((slice) => slice.edits);
+
+describe('a paste that waits for its rows', () => {
+  it('the sheet is closed for editing meanwhile: nothing is pasted, and the person is told why', async () => {
+    const server = await open();
+    server.hold = true;
+    select(600, 600);
+    fireEvent.paste(node(), { clipboardData: { getData: () => '1\n2' } });
+    await waitFor(() => expect(document.querySelector('[data-paste-loading]')).not.toBeNull());
+    server.show(true);
+    server.arrive();
+    await waitFor(() => expect(said.warning.mock.calls).toEqual([['⟦grid.pasteReadOnly⟧']]));
+    expect(edits()).toEqual([]);
+  });
+});
+
+describe('Ctrl+D', () => {
+  // ⛔ RevoGrid knows no fill: it took the letter as typed, opened the cell and put «d» over its value.
+  it.each([[600, 610], [0, 610], [0, 1]])('rows %i-%i: it is not a fill; refused in words, nothing is changed and no «d» is typed', async (from, to) => {
+    await open();
+    select(from, to);
+    const reached = vi.fn();
+    document.addEventListener('keydown', reached);
+    // The key of the letter, whatever the language of the keyboard.
+    expect(fireEvent.keyDown(node(), { key: 'в', code: 'KeyD', ctrlKey: true })).toBe(false);
+    document.removeEventListener('keydown', reached);
+    expect(reached).not.toHaveBeenCalled();
+    expect(said.warning.mock.calls).toEqual([['⟦grid.fillDownNotHere⟧']]);
+    expect(edits()).toEqual([]);
+  });
+
+  it('no other shortcut types its letter into a cell either; those of the grid and typing itself go on', async () => {
+    await open();
+    const typed = (init: KeyboardEventInit): boolean => {
+      const preventDefault = vi.fn();
+      grid.onBeforekeydown?.({ detail: { original: new KeyboardEvent('keydown', init) }, preventDefault });
+
+      return preventDefault.mock.calls.length === 0;
+    };
+    expect(typed({ key: 'f', code: 'KeyF', ctrlKey: true })).toBe(false);
+    expect(typed({ key: 'k', code: 'KeyK', metaKey: true })).toBe(false);
+    for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['Enter', 'Enter'], ['ArrowDown', 'ArrowDown']]) expect(typed({ key, code, ctrlKey: true }), key).toBe(true);
+    expect(typed({ key: 'f', code: 'KeyF' })).toBe(true);
+    expect(typed({ key: '@', code: 'KeyV', ctrlKey: true, altKey: true, modifierAltGraph: true })).toBe(true);
+  });
+});
+
+describe('a quick arrow off a row that is not read yet, and typing at once', () => {
+  const typed: string[] = [];
+  const note = (event: KeyboardEvent): void => { if (event.key.length === 1 && !event.defaultPrevented) typed.push(event.key); };
+  beforeEach(() => { typed.length = 0; document.addEventListener('keydown', note); });
+  afterEach(() => document.removeEventListener('keydown', note));
+  const key = (name: string): boolean => fireEvent.keyDown(node(), { key: name, code: name });
+
+  it('to a loaded row: what was typed lands there, whole', async () => {
+    await open();
+    act(() => node().focus());
+    select(600, 600);
+    key('ArrowUp');
+    for (const one of ['8', '5', '1']) key(one);
+    select(1, 1); // the step of the grid comes later
+    await waitFor(() => expect(typed).toEqual(['8', '5', '1']));
+    expect(said.warning).not.toHaveBeenCalled();
+  });
+
+  it('to another row that is not read either: refused in words, nothing lands', async () => {
+    await open();
+    act(() => node().focus());
+    select(600, 600);
+    key('ArrowUp');
+    for (const one of ['8', '5', '1']) key(one);
+    select(599, 599);
+    await waitFor(() => expect(said.warning.mock.calls).toEqual([['⟦grid.rowLoading⟧']]));
+    expect(typed).toEqual([]);
   });
 });
