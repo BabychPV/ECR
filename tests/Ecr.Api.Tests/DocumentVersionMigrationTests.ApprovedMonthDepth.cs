@@ -227,7 +227,7 @@ public sealed partial class DocumentVersionMigrationTests
                 if (bound && added != "sharedBound")
                 {
                     // A column of a month: a shared one is judged by the results of the table anyway.
-                    column.SetMonth(true, added == "boundInOctober" ? 10 : 11);
+                    column.SetMonth(true, (byte)(added == "boundInOctober" ? 10 : 11));
                 }
 
                 if (added == "default")
