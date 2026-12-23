@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { clearDecisionTarget, pickDecisionMonth } from '@/features/workflow/decisionTarget';
+import { chooseMarkedMonth, clearDecisionTarget, pickDecisionMonth } from '@/features/workflow/decisionTarget';
 import { useActionMonth } from '../useActionMonth';
 
 /**
@@ -54,6 +54,17 @@ describe.each(Sheets)('month from the address, sheet $sheet', ({ sheet, waiting,
     act(() => pickDecisionMonth(Doc, sheet, month(8), 'Submitted'));
     expect(choose).toHaveBeenLastCalledWith(month(8));
     expect(result.current.selected, 'the address decides').toBe(month(11));
+    clearDecisionTarget(Doc, sheet);
+  });
+
+  it('the mark of the month that is the target already works while another month is shown, every time', () => {
+    const { choose } = show(month(11));
+    act(() => pickDecisionMonth(Doc, sheet, waiting[0]!, 'Submitted'));
+    choose.mockClear();
+    act(() => chooseMarkedMonth(Doc, sheet, waiting[0]!, 'Submitted'));
+    expect(choose).toHaveBeenCalledExactlyOnceWith(waiting[0]);
+    act(() => chooseMarkedMonth(Doc, sheet, waiting[0]!, 'Submitted'));
+    expect(choose).toHaveBeenCalledTimes(2);
     clearDecisionTarget(Doc, sheet);
   });
 });

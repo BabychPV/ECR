@@ -152,6 +152,24 @@ test('monthLink: a yearly document opened by a link to a month stands on that mo
   await expectMonth(page, world, 2);
   expect(asked.filter((url) => !/calc-status|\/live|jobs|notifications/.test(url)), 'requests of a click in the strip').toEqual([]);
   await expectApproveAsksAbout(page, world, 2);
+
+  // The table goes with the strip: a month whose column is out of the window comes into it, and back.
+  const header = (month: number) => page.locator('revo-grid revogr-header .rgHeaderCell').filter({ hasText: `Month ${String(month).padStart(2, '0')}` });
+  const strip = (month: number) => page.getByTestId('document-month-strip').locator(`[data-action-month="${String(world.year * 100 + month)}"]`);
+  await strip(12).click();
+  await expectMonth(page, world, 12);
+  await expect(header(12), 'the column of December').toBeInViewport({ ratio: 0.9, timeout: 15_000 });
+  await page.screenshot({ path: `${Shots}/strip-december.png` });
+  await strip(2).click();
+  await expect(header(2), 'the column of February').toBeInViewport({ ratio: 0.9, timeout: 15_000 });
+
+  // The mark of March in its column, while a month without decisions is shown.
+  await strip(6).click();
+  await expectMonth(page, world, 6);
+  await header(3).getByRole('button').click();
+  await expectMonth(page, world, 3);
+  await strip(2).click();
+  await expectMonth(page, world, 2);
   await page.reload();
   await expectMonth(page, world, 2);
 
@@ -163,6 +181,33 @@ test('monthLink: a yearly document opened by a link to a month stands on that mo
   await expectMonth(page, world, 1);
   await expect(page.getByTestId('document-head-status')).toHaveAttribute('data-status', 'Approved');
   await page.screenshot({ path: `${Shots}/list-january.png` });
+});
+
+test('monthLink: opening by a link to a month asks the server for no more than opening without one', async ({ page }) => {
+  await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
+  const world = await arrange(page.request, true);
+  let asked: string[] = [];
+  page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) asked.push(`${request.method()} ${new URL(request.url()).pathname}`); });
+  const count = async (address: string): Promise<string[]> => {
+    await page.goto('about:blank');
+    asked = [];
+    await page.goto(address);
+    await expect(page.getByTestId('document-head-month')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
+    await expect(page.locator('revo-grid revogr-header .rgHeaderCell').first()).toBeVisible({ timeout: 60_000 });
+    await page.waitForLoadState('networkidle');
+
+    return asked;
+  };
+  const base = `/documents/${String(world.documentId)}`;
+  await count(base); // warm: the first opening of a session reads what later ones have
+  const without = await count(base);
+  const withMonth = await count(`${base}?periodKey=${String(world.year * 100 + 3)}&focusMonth=3`);
+  const anchor = await count(`${base}?periodKey=${String(world.year * 100 + 1)}`);
+  const told = `requests: no month ${String(without.length)}, link to March ${String(withMonth.length)}, anchor ${String(anchor.length)}`;
+  test.info().annotations.push({ type: 'requests', description: told });
+  console.log(told, '| only with the link:', withMonth.filter((url) => !without.includes(url)).join(', '));
+  expect(withMonth.length, told).toBeLessThanOrEqual(without.length);
 });
 
 test('monthLink: a document with a copy per month opens as before', async ({ page }) => {

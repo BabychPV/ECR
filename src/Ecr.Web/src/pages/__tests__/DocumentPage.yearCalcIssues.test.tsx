@@ -93,6 +93,8 @@ interface Faults {
    * календаря), місяць колонки — у `monthColumnCodes`.
    */
   readonly yearlyProject?: boolean;
+  /** The sheet has a copy (`sheetCopyId` 77, its own table instance). */
+  readonly copy?: boolean;
 }
 
 const formulaError = (monthNumber: number) => ({
@@ -103,7 +105,7 @@ const formulaError = (monthNumber: number) => ({
 
 function mockFetch(
   layout: string,
-  { calendarFails = false, yearFails = false, targetFails = false, truncated = false, yearlyProject = false }: Faults = {},
+  { calendarFails = false, yearFails = false, targetFails = false, truncated = false, yearlyProject = false, copy = false }: Faults = {},
 ): void {
   requested.length = 0;
   vi.stubGlobal(
@@ -162,6 +164,13 @@ function mockFetch(
             sheetNameL10n: { values: { en: 'General' } }, sheetOrdinal: 0, tableCode: 'T0', tableDefId: 1,
             tableInstanceId: 1, tableNameL10n: { values: { en: 'Table 0' } }, tableOrdinal: 0,
           },
+          ...(copy
+            ? [{
+                allowsDynamicRows: false, maxDynamicRows: null, sheetCode: 'GEN', sheetDefId: 1, sheetCopyId: 77, copyOrdinal: 2, isCopyable: true,
+                sheetNameL10n: { values: { en: 'General' } }, sheetOrdinal: 0, tableCode: 'T0', tableDefId: 1,
+                tableInstanceId: 2, tableNameL10n: { values: { en: 'Table 0' } }, tableOrdinal: 0,
+              }]
+            : []),
         ]);
       }
       if (url.includes('/recall')) return jsonResponse({ canRecall: false });
@@ -345,6 +354,43 @@ describe('DocumentPage: проблеми розрахунку документа
       await waitFor(() => expect(search()).toBe(`?periodKey=${String(Anchor)}&focusMonth=10`), { timeout: 60_000 });
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(navigation.requests).toEqual([]);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'a link to a month the person does not have on the sheet: it is named, and no column of another month is opened',
+    async () => {
+      navigation.requests.length = 0;
+      show('/documents/1?periodKey=209909', 'YearWithMonthColumns');
+
+      const note = await waitFor(() => {
+        const found = document.querySelector('[data-month-missing]');
+        expect(found).not.toBeNull();
+        return found!;
+      }, { timeout: 60_000 });
+      expect(note.textContent).toContain('document.yearLink.unavailable');
+      expect(document.querySelector('[data-year-link-notice]')).toBeNull();
+      expect(navigation.requests).toEqual([]);
+      // Nobody has chosen another one for the person: the address still says what was asked for.
+      expect(search()).toContain('focusMonth=9');
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'a link to a month of a sheet copy: the month and the column are those of the copy',
+    async () => {
+      navigation.requests.length = 0;
+      show(`/documents/1?periodKey=${String(October)}&sheet=GEN~77`, 'YearWithMonthColumns', { copy: true });
+
+      await waitFor(
+        () => expect(navigation.requests).toContainEqual(expect.objectContaining({ tableInstanceId: 2, columnCode: 'M10' })),
+        { timeout: 60_000 },
+      );
+      expect(requested.some((url) => url.includes('/submission-target') && url.includes('sheetCopyId=77'))).toBe(true);
+      expect(search()).toBe(`?periodKey=${String(Anchor)}&sheet=GEN%7E77&focusMonth=10`);
+      expect(navigation.requests.filter((r) => (r as { tableInstanceId?: number }).tableInstanceId === 1)).toEqual([]);
     },
     SlowEnvTimeout,
   );

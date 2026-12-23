@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { pickDecisionMonth, useDecisionPicks } from '@/features/workflow/decisionTarget';
+import { pickDecisionMonth, useDecisionPicks, useMarkedMonth } from '@/features/workflow/decisionTarget';
 import type { SheetActionsModel } from '@/features/workflow/SheetActions';
 
 /** /** What of the action model is needed to choose a month. */
@@ -95,6 +95,15 @@ export function useActionMonth(
     issued.current = null;
     if (next !== null && !echo && next !== selected) setChosen({ sheetDefId, periodKey: next });
   }, [picks.decide, picks.reopen]);
+
+  // A click on the mark of a column, also when that month is the target already.
+  const marked = useMarkedMonth(documentId, sheetDefId);
+  const lastMarked = useRef(marked?.seq ?? 0);
+  useEffect(() => {
+    if (marked === null || marked.seq === lastMarked.current) return;
+    lastMarked.current = marked.seq;
+    if (marked.periodKey !== selected) setChosen({ sheetDefId, periodKey: marked.periodKey });
+  }, [marked]);
 
   return { active, selected, choose: (periodKey) => setChosen({ sheetDefId, periodKey }) };
 }

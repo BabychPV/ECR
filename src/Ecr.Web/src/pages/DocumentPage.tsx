@@ -81,6 +81,7 @@ import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
+import { showMonthColumn } from '@/features/workflow/decisionTarget';
 
 /**
  * Панелі нижче — за `import()`, а не статичним імпортом (`D-132`).
@@ -1056,7 +1057,18 @@ function DocumentPageBody(): JSX.Element {
     },
     [documentId, setFocusMonth],
   );
-  const monthInAddress = useMemo(() => (yearLayout ? { month: chosenMonth, choose: chooseMonth } : null), [yearLayout, chosenMonth, chooseMonth]);
+  // Chosen in the strip, by a column mark, or the next one that waits: the grid shows its column too.
+  const chooseShownMonth = useCallback(
+    (key: number) => {
+      chooseMonth(key);
+      showMonthColumn(documentId, key);
+    },
+    [chooseMonth, documentId],
+  );
+  const monthInAddress = useMemo(
+    () => (yearLayout ? { month: chosenMonth, choose: chooseShownMonth } : null),
+    [yearLayout, chosenMonth, chooseShownMonth],
+  );
   const focusTarget = useQuery({
     queryKey: submissionTargetKey(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
     queryFn: async () => (await loadWorkflowApi()).fetchSubmissionTarget(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
