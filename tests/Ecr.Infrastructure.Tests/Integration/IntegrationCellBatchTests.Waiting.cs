@@ -190,7 +190,7 @@ public sealed partial class IntegrationCellBatchTests
 
     /// <summary>
     /// The states change at every attempt, and the last one finds a month that has just been returned: the cells are neither written nor
-    /// waiting, so they are named as a conflict and the job of the source comes again.
+    /// waiting, so they are named as a conflict and the job of the source comes again. One cell: every instance has a transaction of its own.
     /// </summary>
     [Fact]
     [Trait("Requirement", "fx-held-back-values")]
@@ -201,7 +201,7 @@ public sealed partial class IntegrationCellBatchTests
         {
             var stand = arranged.Stands[0];
             var approved = true;
-            var written = await WriteFromSourceAsync(stand, beforeLocks: async () =>
+            var written = await WriteFromSourceAsync(stand, onlyMonth: true, beforeLocks: async () =>
             {
                 approved = !approved;
                 var status = approved ? DocumentStatus.Approved : DocumentStatus.Draft;
@@ -209,7 +209,7 @@ public sealed partial class IntegrationCellBatchTests
             });
 
             Assert.Equal(0, written.Written!.Applied);
-            Assert.Equal(2, written.Written.WriteConflicts?.Count);
+            Assert.Single(written.Written.WriteConflicts ?? []);
             Assert.Empty(await WaitingAsync(stand));
         }
         finally
@@ -310,7 +310,8 @@ public sealed partial class IntegrationCellBatchTests
     }
 
     private async Task<IntegrationBatchOutcome> WriteFromSourceAsync(
-        Stand stand, decimal add = 0m, Func<Task>? beforeLocks = null, List<string>? commands = null, Func<Task>? beforeRelease = null)
+        Stand stand, decimal add = 0m, Func<Task>? beforeLocks = null, List<string>? commands = null, Func<Task>? beforeRelease = null,
+        bool onlyMonth = false)
     {
         await using var provider = BuildProvider(beforeLocks: beforeLocks, beforeRelease: beforeRelease);
         await using var scope = provider.CreateAsyncScope();
@@ -335,7 +336,7 @@ public sealed partial class IntegrationCellBatchTests
             return Assert.Single(await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationBatchAsync(
                 [new IntegrationInstanceWrite(
                     stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey,
-                    [.. Cells(stand).Select(c => c with { Value = c.Value + add, Waiting = brings })])],
+                    [.. Cells(stand).Skip(onlyMonth ? 1 : 0).Select(c => c with { Value = c.Value + add, Waiting = brings })])],
                 CancellationToken.None));
         }
         finally
