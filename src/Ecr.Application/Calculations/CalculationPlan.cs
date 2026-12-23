@@ -161,6 +161,9 @@ public sealed class ModuleProfile
     /// <summary>✎ integ-recalc-chain: записана область входів (<see cref="RecordInputsScope"/>); <c>null</c> — немає.</summary>
     public string? InputsScope => _inputsScope;
 
+    /// <summary>Which columns of the month got other numbers, run by run; set before the run becomes current.</summary>
+    public MonthNumbersHistory? NumbersHistory { get; set; }
+
     /// <summary>Записує виконання одного модуля.</summary>
     /// <param name="moduleCode">Код модуля.</param>
     /// <param name="elapsed">Витрачений час.</param>
@@ -537,6 +540,11 @@ public sealed class ModuleProfile
         if (_inputsScope is not null)
         {
             root["inputsScope"] = _inputsScope;
+        }
+
+        if (NumbersHistory is { } numbers)
+        {
+            root[MonthNumbersHistory.ProfileKey] = numbers.ToProfile();
         }
 
         return JsonSerializer.Serialize(root);

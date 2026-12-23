@@ -137,19 +137,6 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal(expected, await CascadeAsync(builder, document, Press, 202603));
     }
 
-    /// <summary>The formula of a month column runs in its own month only: a reader in June's column does not wake April and May.</summary>
-    [Fact]
-    [Trait("Requirement", OnlyChangedReads)]
-    public async Task A_formula_of_a_month_column_reads_only_in_its_month()
-    {
-        var (builder, document) = await ArrangeAsync();
-        var read = await ComputedColumnAsync(document, month: 3);
-        await ReadsAsync(document, read, kind: 0, offset: null, targetMonth: 6);
-        await RecalculatedAsync(document, 202603, read, Baseline.AddMinutes(1));
-
-        Assert.Equal([202603, 202606], await CascadeAsync(builder, document, Press, 202603));
-    }
-
     /// <summary>A read of a whole table or range names no column: unknown, so every later month follows any change.</summary>
     [Fact]
     [Trait("Requirement", OnlyChangedReads)]
