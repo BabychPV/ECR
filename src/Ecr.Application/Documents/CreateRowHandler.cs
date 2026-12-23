@@ -325,6 +325,22 @@ public sealed class CreateRowHandler(
                 });
         }
 
+        // R4: the row would be later than the approval of the month on the screen, so the user would not see it there.
+        if (statuses[instance.PeriodKey] == DocumentStatus.Approved)
+        {
+            var month = string.Create(
+                System.Globalization.CultureInfo.InvariantCulture, $"{instance.PeriodKey % 100:00}.{instance.PeriodKey / 100}");
+            throw new Errors.AccessDeniedException(
+                "ECR-ACCS-0403",
+                $"No row can be added while {month} is shown: the sheet is approved for that month.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-ACCS-0403.addRowMonthApproved",
+                    ["reason"] = nameof(EditDenyReason.DocumentApproved),
+                    ["month"] = month,
+                });
+        }
+
         await EnsureAssignmentsHoldAsync(instance, table, profile, assignmentsPresent, sheetCode, ct)
             .ConfigureAwait(false);
 
@@ -350,8 +366,7 @@ public sealed class CreateRowHandler(
         var (batches, present) = await MirroredRowCreation
             .BatchesAsync(
                 rowStore, instances, [key], ordinal, ct,
-                new MirroredRowCreation.ApprovedMonths(
-                    table.SheetDefId, [anchorInstance.TableInstanceId, instance.TableInstanceId]))
+                new MirroredRowCreation.ApprovedMonths(table.SheetDefId, [anchorInstance.TableInstanceId]))
             .ConfigureAwait(false);
 
         // ✎ B124: екземпляр запиту вже мав ключ (розбіжність складу) — його наявний рядок і є насінням: рядок з'явився в

@@ -1473,7 +1473,7 @@ public sealed class RowStore(
             {
                 var sheet = sheetOf[anchorTableOf[x.Row.TableInstanceId]];
                 return approvals.TryGetValue(sheet, out var approval)
-                       && LateRowRule.IsLate(approval, new RowOfYear(sheet, null, x.Row.Id, NoMirrors));
+                       && LateRowRule.IsLate(approval, new RowOfYear(sheet, null, x.Row.Id, NoMirrors) { IsTemplateRow = x.Row.RowDefId is not null });
             });
             if (toAdd.Count == 0)
             {

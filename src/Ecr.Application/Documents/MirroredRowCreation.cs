@@ -18,8 +18,7 @@ internal static class MirroredRowCreation
     /// <summary>Who decides whether an approved month gets a new row (<see cref="BatchesAsync"/>).</summary>
     /// <param name="SheetDefId">Sheet of the table.</param>
     /// <param name="Always">
-    /// Instances that get the row whatever was approved: the first month holds the rows of the whole year, and the opened month
-    /// is the one the user adds the row in.
+    /// Instances that get the row whatever was approved: the first month holds the rows of the whole year.
     /// </param>
     public sealed record ApprovedMonths(int SheetDefId, IReadOnlyCollection<long> Always);
 

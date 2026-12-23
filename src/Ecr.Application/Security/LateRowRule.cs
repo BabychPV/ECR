@@ -37,6 +37,7 @@ public static class LateRowRule
     /// An unknown mark hides nothing: the month stays as it was before the marks. The first month of the year holds the row
     /// itself; another month has its mirror, and a mirror as old as the approval proves that the month was approved with the row
     /// even when the first month got the row again later. A row that gets back into the first month needs a new id for this.
+    /// A row of the template belongs to every month, whatever its id. A row from a permit is a row like any other.
     /// </remarks>
     public static bool IsLate(SheetMonthApproval approval, RowOfYear row)
     {
@@ -44,6 +45,7 @@ public static class LateRowRule
         ArgumentNullException.ThrowIfNull(row);
 
         return approval is { Status: DocumentStatus.Approved, Workflow: not WorkflowMode.None, RowMark: { } mark }
+               && !row.IsTemplateRow
                && row.RowId > mark
                && !(row.MirrorIds.TryGetValue(approval.PeriodKey, out var mirror) && mirror <= mark);
     }
