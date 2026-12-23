@@ -5,7 +5,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
-/// integ-recalc-self-heal, Quartz: a job that waits takes over «a person's edit» and «a changed setting» from the request merged into
+/// integ-recalc-self-heal, Quartz: a job that waits takes over «a person's edit», «a changed setting» and «a full run» from the request merged into
 /// it, as in the queue in the database (<c>DbJobQueue.MergePressFieldsSql</c>): either one is enough, a missing flag means no.
 /// </summary>
 public sealed partial class EditAutoRecalculationQuartzReviewTests
@@ -13,6 +13,7 @@ public sealed partial class EditAutoRecalculationQuartzReviewTests
     [Theory]
     [InlineData("personEdit", "settingsChanged")]
     [InlineData("settingsChanged", "personEdit")]
+    [InlineData("forceFull", "personEdit")]
     [Trait("Card", "integ-recalc-self-heal")]
     public void Flag_of_either_request_stays_in_the_waiting_payload(string flag, string other)
     {
