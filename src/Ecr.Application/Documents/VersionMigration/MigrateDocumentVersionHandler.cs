@@ -332,6 +332,10 @@ public sealed class MigrateDocumentVersionHandler(
     // nothing is marked beyond the row journal.
     IUnlockedMonthRecalculation? unlocked = null,
 
+    // integ-recalc-self-heal (A1): the post-migration recalculation as an intent in T2 (both or neither); `null` (direct
+    // constructor in tests) — the old after-commit enqueue.
+    IRecalcOutbox? recalcOutbox = null,
+
     // Which methodologies read which tables, for the shared columns a move would change. `null` (direct constructor in tests) - none.
     IScriptRuntimeStore? scripts = null)
 {
@@ -1015,6 +1019,7 @@ public sealed class MigrateDocumentVersionHandler(
         var grantedUsers = new GrantedUsers([], Overflow: false);
         var formulaTables = 0;
         IReadOnlyList<CalculationTarget> rowChanges = [];
+        RecalcIntentRef? migrationIntent = null;
 
         // ⛔ Б1 (P1-1/P1-2): ДВІ транзакції з зафіксованим маркером «міграція в процесі» між ними.
         //  T1 — блок проєкту, структура документів, план, відмови; наприкінці ставить маркер і КОМІТИТЬСЯ: відтоді писарі
@@ -1319,6 +1324,13 @@ public sealed class MigrateDocumentVersionHandler(
             {
                 await unlocked.MarkMigratedAsync(projectId, formulaTables > 0 ? null : rowChanges, innerCt).ConfigureAwait(false);
             }
+
+            // integ-recalc-self-heal (A1): the recalculation intent commits with the migration; a lost after-commit enqueue is
+            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate».
+            migrationIntent = recalcOutbox is not null && result is not null && formulaTables > 0
+                ? await recalcOutbox.AddAsync(Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow), innerCt)
+                    .ConfigureAwait(false)
+                : null;
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
@@ -1337,7 +1349,11 @@ public sealed class MigrateDocumentVersionHandler(
         // ⛔ LP-41: нова/змінена формула без перерахунку лишається порожньою до явної дії людини (інкрементний
         // шлях не бере формул поза зміненими комірками). Один coalesced перерахунок проєкту — лише коли план
         // щось додав чи змінив і лише ПІСЛЯ коміту; сухий прогін і перенос без змін формул нічого не ставлять.
-        if (result is not null && formulaTables > 0)
+        if (migrationIntent is { } intent)
+        {
+            await recalcOutbox!.DispatchNowAsync(intent, CancellationToken.None).ConfigureAwait(false);
+        }
+        else if (result is not null && formulaTables > 0)
         {
             await MigrationRecalculation
                 .EnqueueAsync(jobs, log, clock.UtcNow, projectId, formulaTables, CancellationToken.None)

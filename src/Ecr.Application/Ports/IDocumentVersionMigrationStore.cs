@@ -226,7 +226,8 @@ public interface IDocumentVersionMigrationStore
         int projectId, IReadOnlyCollection<int> headerFieldDefIds, int max, CancellationToken ct);
 
     /// <summary>
-    /// Approved months of the documents, of all their months whatever the range of the move: the header belongs to every month. A store
+    /// Approved months of the documents, of all their months whatever the range of the move: the header belongs to every month. Without
+    /// the months of a version that has no approval. A store
     /// without them (a test) has none.
     /// </summary>
     /// <param name="documentIds">Documents.</param>

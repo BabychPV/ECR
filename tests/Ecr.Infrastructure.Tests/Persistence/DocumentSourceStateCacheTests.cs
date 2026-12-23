@@ -120,12 +120,17 @@ public sealed class DocumentSourceStateCacheTests(SqlServerFixture sql)
         using (Ecr.Application.Ports.ReadBatchMemo.Begin())
         {
             var memo = Ecr.Application.Ports.ReadBatchMemo.Current!;
+            var recorder = new Jobs.CommandRecorder();
             for (var sheet = 0; sheet < 20; sheet++)
             {
-                Assert.Equal(outside, await StatesAsync(world.Land.DocumentId));
+                Assert.Equal(outside, await StatesAsync(world.Land.DocumentId, recorder));
             }
 
-            Assert.Equal(19, memo.Hits);
+            // Two values are read by the first sheet and reused by the other 19: the token, and the tables of the source template
+            // (SourceLinks.TableIdsByTemplateAsync).
+            Assert.Single(recorder.Matching("CONCAT(N'R', s.P"));
+            Assert.Single(recorder.Matching("INNER LOOP JOIN cfg.TemplateVersion AS v WITH (FORCESEEK) ON v.TemplateId = t.Id"));
+            Assert.Equal(2 * 19, memo.Hits);
         }
 
         Assert.Null(Ecr.Application.Ports.ReadBatchMemo.Current);
@@ -135,9 +140,9 @@ public sealed class DocumentSourceStateCacheTests(SqlServerFixture sql)
         Assert.Equal(computed + 1, DocumentSourceIssues.StateComputations);
     }
 
-    private async Task<string> StatesAsync(long landDocumentId)
+    private async Task<string> StatesAsync(long landDocumentId, Jobs.CommandRecorder? recorder = null)
     {
-        await using var db = sql.CreateContext();
+        await using var db = recorder is null ? sql.CreateContext() : sql.CreateContext(recorder);
         return await new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db))
             .SourceStatesJsonAsync(landDocumentId, [March / 100], CancellationToken.None);
     }

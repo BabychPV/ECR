@@ -43,6 +43,8 @@ public sealed class MethodologiesController(
     SetMethodologyTraceStepsHandler setTraceSteps,
     RenameMethodologyHandler rename,
     ListCalculationBindingsHandler listBindings,
+    GetBindingSummaryHandler bindingSummary,
+    GetBindingPageHandler bindingPage,
     SaveCalculationBindingHandler saveBinding,
     ListMethodologySubstancesHandler listSubstances,
     SaveMethodologySubstancesHandler saveSubstances,
@@ -504,6 +506,35 @@ public sealed class MethodologiesController(
 
         return Ok(await setTraceSteps.HandleAsync(id, request.Enabled, ct).ConfigureAwait(false));
     }
+
+    /// <summary>Bindings in short: the automatic part in numbers, exceptions and problems as lines. Permission <c>Calculation.View</c>.</summary>
+    /// <param name="id">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("{id:int}/bindings/summary")]
+    [ProducesResponseType<BindingSummaryDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<BindingSummaryDto>> BindingSummary(int id, CancellationToken ct)
+        => Ok(await bindingSummary.HandleAsync(id, ct).ConfigureAwait(false));
+
+    /// <summary>Bindings in pages, for the screen: search, kind and template version. Permission <c>Calculation.View</c>.</summary>
+    /// <param name="id">Methodology.</param>
+    /// <param name="search">Part of a table, column, output or condition.</param>
+    /// <param name="state">Kind, as in the summary; an unknown one is a 422.</param>
+    /// <param name="templateVersionId">Only this template version.</param>
+    /// <param name="limit">Page size 1..500; 100 by default.</param>
+    /// <param name="cursor">Cursor of the previous page.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("{id:int}/bindings/page")]
+    [ProducesResponseType<PagedResult<BindingRowDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<PagedResult<BindingRowDto>>> BindingPage(
+        int id, [FromQuery] string? search, [FromQuery] string? state, [FromQuery] int? templateVersionId,
+        [FromQuery] int limit, [FromQuery] string? cursor, CancellationToken ct)
+        => Ok(await bindingPage
+            .HandleAsync(
+                id, new BindingListFilter(search, state, templateVersionId), new CursorRequest(limit == 0 ? 100 : limit, cursor), ct)
+            .ConfigureAwait(false));
 
     /// <summary>Прив'язки методології до колонок. Право <c>Calculation.View</c>.</summary>
     /// <param name="id">Методологія.</param>

@@ -17,6 +17,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// погоджувача цього аркуша; постановка без поля знімає звільнення (консервативно — позначка).</item>
 /// <item><c>skipIfFresh</c> — лише коли обидві його мають: злитий запит без нього (натискання, хук джерела, збір) має виконатись.</item>
 /// <item><c>adminClosedPeriods</c> (AC-45, P-1201-LIMITS) — ОБ'ЄДНАННЯ: правка адміністратора в закритому періоді не губиться.</item>
+/// <item><c>overrideConfirmedAt</c> - approved months confirmed again while the job waits: the later moment holds, with its author and
+/// reason. The job of a source change carries the same fields and is merged here too.</item>
 /// </list>
 /// </remarks>
 public static class QuartzRecalculationMerge
@@ -25,6 +27,9 @@ public static class QuartzRecalculationMerge
     private const string Approver = "approverSheets";
     private const string SkipIfFresh = "skipIfFresh";
     private const string AdminClosed = "adminClosedPeriods";
+    private const string IncludeApproved = "includeApproved";
+    private const string ConfirmedAt = "overrideConfirmedAt";
+    private static readonly string[] Override = [ConfirmedAt, "overrideUserId", "overrideReason"];
 
     /// <summary>Злиття (тіло задачі, що чекає; тіло нової постановки) → нове тіло.</summary>
     /// <param name="baseJson">Тіло задачі, що чекає.</param>
@@ -83,8 +88,19 @@ public static class QuartzRecalculationMerge
             target[SkipIfFresh] = false;
         }
 
+        if (BoolOf(target[IncludeApproved]) && MomentOf(add[ConfirmedAt]) is { } later && !(MomentOf(target[ConfirmedAt]) >= later))
+        {
+            foreach (var field in Override)
+            {
+                target[field] = add[field]?.DeepClone();
+            }
+        }
+
         return target.ToJsonString();
     }
+
+    private static DateTime? MomentOf(JsonNode? node)
+        => node is JsonValue value && value.TryGetValue<DateTime>(out var moment) ? moment : null;
 
     private static int IntOf(JsonNode? node)
         => node is JsonValue value && value.TryGetValue<int>(out var number) ? number : 0;
