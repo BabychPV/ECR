@@ -208,7 +208,7 @@ public sealed partial class PiSqlClientDataSource
         var changed = roles.ColumnOf(SourceColumnRole.ChangedAt);
 
         var folder = new SourceEventFolder(template, maxEvents);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             var row = Row(reader);
             var id = Text(Column(row, key));

@@ -416,7 +416,7 @@ public sealed record CalcSubjectPeriodDto(
 public sealed record CalcSubjectAttemptDto(long RunId, bool Failed, DateTime FinishedAt, int RowsRejected)
 {
     /// <summary>
-    /// Known cause of the failure: <c>sourceProjectMissing</c> or <c>sourceProjectArchived</c>; <c>null</c> — not failed or not
+    /// Known cause of the failure: <c>sourceProjectMissing</c>, <c>sourceProjectArchived</c> or <c>windowClosed</c>; <c>null</c> — not failed or not
     /// known (also runs stored before the code).
     /// </summary>
     public string? Cause { get; init; }

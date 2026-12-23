@@ -160,6 +160,13 @@ const methodologies = {
   /** Прив'язки методології до колонок документів (`D-69`) — не версії. */
   bindings: (methodologyId: number) => ['methodologies', 'bindings', methodologyId] as const,
 
+  /** `GET …/bindings/summary`; under the prefix of `bindings`, so a saved binding refreshes it too. */
+  bindingSummary: (methodologyId: number) => ['methodologies', 'bindings', methodologyId, 'summary'] as const,
+
+  /** `GET …/bindings` — one search or kind of the full list, in pages. */
+  bindingList: (methodologyId: number, filter: { search: string; state: string | null; templateVersionId: number | null }) =>
+    ['methodologies', 'bindings', methodologyId, 'list', filter] as const,
+
   /** Прапор «трасувати проміжні кроки» методології (`D-565`) — не версії. */
   traceSteps: (methodologyId: number) => ['methodologies', 'traceSteps', methodologyId] as const,
 };

@@ -27,7 +27,47 @@ public interface ISourceCascadePendingGate
     /// <param name="periodKey">Період аркуша, що подають чи затверджують.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct);
+
+    /// <summary>
+    /// integ-recalc-self-heal: which published methodology holds the month and how its recalculation is doing, for the text of the
+    /// refusal. Asked only after <see cref="CascadePendingReason.PublishedMethodology"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The publish; <c>null</c> - no publish holds the month any more.</returns>
+    public Task<PublishHold?> GetPublishHoldAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<PublishHold?>(null);
+
+    /// <summary>
+    /// The numbers of this month were calculated from source data that has changed since, and nothing is queued that would calculate
+    /// them again (the queueing or the job failed, "recalculate dependents" is off). Asked only when nothing is pending.
+    /// </summary>
+    /// <param name="documentId">Consumer document.</param>
+    /// <param name="periodKey">Period of the sheet being submitted.</param>
+    /// <param name="sheetDefId">
+    /// The sheet being submitted: its own last recalculation counts, so recalculating it is enough. <c>null</c> - any sheet of the
+    /// month that is not approved.
+    /// </param>
+    /// <param name="sheetCopyId">The copy of the sheet being submitted; <c>null</c> - the original.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Whether the month must be recalculated before it can be submitted.</returns>
+    public Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
+        => Task.FromResult(false);
 }
+
+/// <summary>A published methodology whose recalculation of a document is not queued yet.</summary>
+/// <param name="IntentId">Stored recalculation, as the service log names it.</param>
+/// <param name="Methodology">Name of the methodology in the language of the reader.</param>
+/// <param name="FailedAttempts">How many attempts to queue it failed; 0 - it only waits for its turn.</param>
+/// <param name="NextAttemptAt">When the system tries again (UTC).</param>
+/// <param name="RetryInMinutes">The same from now, rounded up, at least 1.</param>
+/// <param name="PeriodKeys">Months still to be recalculated; empty - the publish is not divided into documents yet.</param>
+/// <param name="SourceDocument">The source document it waits for («project / key»); <c>null</c> - the document itself.</param>
+/// <param name="SourceDocumentId">Its id: whether the reader may open it, and so see its name, is for the caller to decide.</param>
+public sealed record PublishHold(
+    long IntentId, string Methodology, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes,
+    IReadOnlyList<int> PeriodKeys, string? SourceDocument, long? SourceDocumentId = null);
 
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>
 public enum CascadePendingReason
@@ -40,4 +80,10 @@ public enum CascadePendingReason
 
     /// <summary>Власна жива задача перерахунку чи формул самого документа (натискання, <c>-auto</c>, формули, SHEETNAME…).</summary>
     OwnRecalculation = 2,
+
+    /// <summary>
+    /// integ-recalc-self-heal: a methodology was published and its recalculation of the document, or of a source document, is not
+    /// queued yet (<see cref="ISourceCascadePendingGate.GetPublishHoldAsync"/>).
+    /// </summary>
+    PublishedMethodology = 5,
 }

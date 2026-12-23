@@ -49,17 +49,22 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(refusal);
         var project = refusal.Details is { } details && details.TryGetValue("projectCode", out var code) ? code as string : null;
+
+        // ✎ integ-recalc-self-heal: the window may also close during the run; that run exists (Failed), only its results are dropped.
+        var outcome = refusal.Details is { } all && all.TryGetValue(CalcSubjectWindowGuard.RefusedRunDetail, out var run)
+            ? $"results of run {run} were not written"
+            : "no run was started";
         if (CalcSubjectWindowGuard.IsOutsideProjectsRefusal(refusal))
         {
             return string.Create(
                 System.Globalization.CultureInfo.InvariantCulture,
-                $"skipped: the month is in no linked project (period {request.PeriodKey}); no run was started");
+                $"skipped: the month is in no linked project (period {request.PeriodKey}); {outcome}");
         }
 
         var reason = CalcSubjectWindowGuard.IsRunArchivedRefusal(refusal) ? "project archived" : "project window closed";
         return string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"skipped: {reason} (period {request.PeriodKey}, project {project ?? "?"}); no run was started");
+            $"skipped: {reason} (period {request.PeriodKey}, project {project ?? "?"}); {outcome}");
     }
 
     /// <summary>Межа <c>JobProgress.Message</c> (<c>nvarchar(400)</c>): довше повідомлення валило б задачу ПІСЛЯ записаного прогону.</summary>

@@ -54,6 +54,11 @@ public interface IRegistryImpactRecalculationJob : IBackgroundJob;
 /// лише цього проєкту; <c>null</c> — усі проєкти (зміна налаштувань джерела, старі payload).
 /// </param>
 /// <param name="PersonEdit">integ-recalc-queue: the source changed by a person's edit (merging: either one).</param>
+/// <param name="ApprovedDropped">
+/// integ-recalc-self-heal: approved dependents were asked for, but the confirmation no longer holds, so they are left as they are;
+/// the job tells the person (a target of its own: a merge would lose the message).
+/// </param>
+/// <param name="OverrideConfirmedAt">When the override was confirmed (<see cref="ApprovedRecalculationOverride.ConfirmedAt"/>).</param>
 /// <param name="SettingsChanged">integ-recalc-queue: not a number but the state of the source changed (<see cref="CascadeOrigins"/>; merging: either one).</param>
 public sealed record RegistryImpactRecalculationRequest(
     int RegistryDefId,
@@ -69,7 +74,9 @@ public sealed record RegistryImpactRecalculationRequest(
     int? SourceTemplateId = null,
     int? SourceProjectId = null,
     bool PersonEdit = false,
-    bool SettingsChanged = false)
+    bool SettingsChanged = false,
+    bool ApprovedDropped = false,
+    DateTime? OverrideConfirmedAt = null)
 {
     /// <summary>✎ SGF-flaring AC-3: усі довідники постановки — <see cref="RegistryDefId"/> і <see cref="AlsoRegistryDefIds"/>, без дублів.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -191,11 +198,12 @@ public static class RegistryImpactRecalculationTarget
     /// <param name="month">Місяць; <c>null</c> — увесь рік.</param>
     /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі.</param>
     /// <param name="includeApproved">Перекриття адміністратора («й затверджені»).</param>
+    /// <param name="approvedDropped">The override was asked for and no longer holds (<see cref="RegistryImpactRecalculationRequest.ApprovedDropped"/>).</param>
     /// <returns>Ключ цілі.</returns>
     public static string ForDirectSourceChange(
-        int sourceTemplateId, int year, int? month, int? sourceProjectId, bool includeApproved = false)
+        int sourceTemplateId, int year, int? month, int? sourceProjectId, bool includeApproved = false, bool approvedDropped = false)
         => string.Create(CultureInfo.InvariantCulture, $"src-t{sourceTemplateId}-y{year}")
            + (month is { } m ? string.Create(CultureInfo.InvariantCulture, $"-m{m}") : string.Empty)
            + (sourceProjectId is { } p ? string.Create(CultureInfo.InvariantCulture, $"-p{p}") : string.Empty)
-           + (includeApproved ? "-appr" : string.Empty);
+           + (includeApproved ? "-appr" : approvedDropped ? "-noappr" : string.Empty);
 }

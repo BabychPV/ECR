@@ -44,7 +44,7 @@ public static class DependencyInjection
         // API response SLA in this repository - 30 s was taken as a practical threshold of "slow
         // enough not to wait", not from the vendor's reference.
         services.AddHttpClient<PiWebApiDataSource>()
-            .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(PiWebApiDataSource.RequestTimeoutSeconds))
             .ConfigurePrimaryHttpMessageHandler(
                 () => PiWebApiAuthentication.CreatePrimaryHandler(PiWebApiAuthMode.Bearer));
 
@@ -53,7 +53,7 @@ public static class DependencyInjection
         // so header modes and Windows authentication cannot share
         // one connection pool. The timeout is the same as above (Q-250).
         services.AddHttpClient(PiWebApiAuthentication.NegotiateClientName)
-            .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(PiWebApiDataSource.RequestTimeoutSeconds))
             .ConfigurePrimaryHttpMessageHandler(
                 () => PiWebApiAuthentication.CreatePrimaryHandler(PiWebApiAuthMode.Negotiate));
 

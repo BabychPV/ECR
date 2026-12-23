@@ -229,7 +229,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-INT-0503.controlCharacterInName',  N'en', N'The source object name contains a control character: the query cannot be built.', 1),
     (N'err.ECR-INT-0502.piWebApiUnauthorized',    N'en', N'PI Web API answered {status} on {path}: the source does not accept the credentials.', 1),
     (N'err.ECR-INT-0503.piWebApiErrorStatus',     N'en', N'PI Web API answered {status} on {path}.', 1),
-    (N'err.ECR-INT-0503.piWebApiTimeout',         N'en', N'PI Web API did not answer {path} within {attempts} attempts: request timed out.', 1),
+    (N'err.ECR-INT-0503.piWebApiTimeout',         N'en', N'PI Web API did not answer {path} within {attempts} attempts: request timed out. The server or the network to it is too slow: one attempt waits 30 s, and no setting changes that. Try again later. If this repeats, ask the administrator to check the load of the PI Web API server and the network to it. If a data collection fails this way, the administrator can also lower Collection:ChunkDays in the settings of the ECR service (1 at least), so that one request covers fewer days, and restart the service.', 1),
     (N'err.ECR-INT-0422.sourceUnitMismatch',      N'en', N'Attribute "{sourcePath}" reports unit "{actualUnitCode}", but the mapping declares unit {declaredUnitId}. Collection has stopped.', 1),
     (N'err.ECR-INT-0422.unitMissingFromSnapshot', N'en', N'Unit {unitId} is not in the unit catalog: the conversion at the boundary cannot proceed.', 1),
     (N'err.ECR-INT-0503.sourcePathTooLong',     N'en', N'The entity path is longer than {maxLength} characters, so it cannot be sent to source "{dataSource}". A truncated path is not an error but silence: the source would answer "no such entity".', 1),
@@ -423,12 +423,12 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-JOB-0409.dataSourceChanged',               N'en', N'Someone else changed this data source after you read it: reload it and repeat the change.', 1),
     -- ФВ-13.13: каталог імен джерела для мапінгу; межа очікування коротка.
     (N'err.ECR-REQ-0422.catalogQueryInvalid',             N'en', N'A catalog page holds 1 to 200 items, a search is up to 200 characters, and the cursor must come from the previous page.', 1),
-    (N'err.ECR-INT-0503.catalogTimeout',                  N'en', N'Data source "{code}" did not return its catalog within {timeoutSeconds} s. Try again later.', 1),
+    (N'err.ECR-INT-0503.catalogTimeout',                  N'en', N'Data source "{code}" did not return its catalog within {timeoutSeconds} s. Try again later. The source answers too slowly. If this repeats, ask the administrator to raise Integration:CatalogTimeoutSeconds in the settings of the ECR service above {timeoutSeconds} (60 at most) and to restart the service; if it is 60 already, only a faster answer of the source helps.', 1),
     (N'err.ECR-INT-0503.catalogUnavailable',              N'en', N'Data source "{code}" is unavailable, so its catalog could not be read. Try again later.', 1),
     -- ФВ-13.17: «Перевірити конфігурацію» до першого збору — пробне читання
     -- одного значення; шлях, якого немає в каталозі, дає підказку схожих імен.
     (N'err.ECR-REQ-0422.probePathInvalid',                N'en', N'A probe path is required, from 1 to 500 characters.', 1),
-    (N'err.ECR-INT-0503.probeTimeout',                    N'en', N'Data source "{code}" did not answer the probe within {timeoutSeconds} s. Try again later.', 1),
+    (N'err.ECR-INT-0503.probeTimeout',                    N'en', N'Data source "{code}" did not answer the probe within {timeoutSeconds} s. Try again later. The source answers too slowly. If this repeats, ask the administrator to raise Integration:CatalogTimeoutSeconds in the settings of the ECR service above {timeoutSeconds} (60 at most) and to restart the service; if it is 60 already, only a faster answer of the source helps.', 1),
     (N'err.ECR-INT-0503.probeUnavailable',                N'en', N'Data source "{code}" is unavailable, so the probe could not run. Try again later.', 1),
     (N'err.ECR-INT-0404.sourcePathNotFound',              N'en', N'The path "{path}" was not found in data source "{code}". Check the suggested names.', 1),
     -- Заведення мапінгу поля джерела (`CreateEntityFieldMapHandler`, директива
@@ -1467,7 +1467,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.validFrom', N'en', N'Valid from', 1),
     (N'methodologies.category', N'en', N'Category', 1),
     (N'methodologies.categoryHint', N'en', N'Narrows where the constant applies: default, offshore, a plant name. Empty means it is shared.', 1),
-    (N'methodologies.matchJson', N'en', N'Predicate', 1),
+    (N'methodologies.matchJson', N'en', N'Condition', 1),
     (N'methodologies.active', N'en', N'Active', 1),
     (N'methodologies.requiredInputs', N'en', N'Required input columns', 1),
     (N'methodologies.addRequiredInput', N'en', N'Add required input', 1),
@@ -1498,7 +1498,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.addBinding', N'en', N'Add binding', 1),
     (N'methodologies.bindingSaved', N'en', N'The binding has been saved.', 1),
     (N'methodologies.noBindings', N'en', N'This methodology is bound to no column', 1),
-    (N'methodologies.noBindingsHint', N'en', N'Without a binding recalculation succeeds and computes nothing: an empty set of bindings is not an error.', 1),
+    (N'methodologies.noBindingsHint', N'en', N'Until there is one, recalculation gives no results. Publish the methodology: the program then binds its outputs to the columns itself. Or press “Add binding”.', 1),
     (N'methodologies.tableDefId', N'en', N'Table', 1),
     (N'methodologies.columnDefId', N'en', N'Column', 1),
     (N'methodologies.columnDefIdHint', N'en', N'The receiving column. The table is derived from it: two fields about the same thing drift apart silently.', 1),

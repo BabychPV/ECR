@@ -2409,6 +2409,203 @@
         ],
         "type": "object"
       },
+      "BindingCountsDto": {
+        "description": "Size of a group of bindings.",
+        "properties": {
+          "columns": {
+            "description": "Columns.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "outputs": {
+            "description": "Outputs.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "pairs": {
+            "description": "Pairs of a table and an output; fewer than tables times outputs when not every table has every output.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "tables": {
+            "description": "Tables.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tables",
+          "outputs",
+          "pairs",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "BindingIssueDto": {
+        "description": "An exception or a problem of one kind.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/BindingCountsDto",
+            "description": "Full counts."
+          },
+          "outputCodes": {
+            "description": "The first outputs.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BindingState",
+            "description": "Kind."
+          },
+          "tableCodes": {
+            "description": "Codes of the first tables; empty when the script names no table.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "tableCodes",
+          "outputCodes",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "BindingRowDto": {
+        "description": "A binding in the full list.",
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/CalculationBindingDto",
+            "description": "Binding."
+          },
+          "isCurrentVersion": {
+            "description": "The template version published last.",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BindingState",
+            "description": "Kind."
+          },
+          "templateCode": {
+            "description": "Template code.",
+            "type": "string"
+          },
+          "templateVersion": {
+            "description": "Template version number.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binding",
+          "state",
+          "templateCode",
+          "templateVersion",
+          "isCurrentVersion"
+        ],
+        "type": "object"
+      },
+      "BindingState": {
+        "description": "How a binding, or a result without one, compares with what the program connects by itself.",
+        "enum": [
+          "Automatic",
+          "ColumnDeleted",
+          "OutputMissing",
+          "OutputWithoutColumn",
+          "NotConnected",
+          "SwitchedOff",
+          "Condition",
+          "OtherTable",
+          "FormulaColumn",
+          "OtherName",
+          "NotCompared"
+        ]
+      },
+      "BindingSummaryDto": {
+        "description": "Bindings of a methodology in short: what is automatic, and only what is not in detail.",
+        "properties": {
+          "scriptVersion": {
+            "description": "Script version the bindings are compared with; null when the methodology has none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "templateVersions": {
+            "description": "Template versions, the current ones first, then the newest.",
+            "items": {
+              "$ref": "#/components/schemas/BindingTemplateVersionDto"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "All bindings of the methodology.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scriptVersion",
+          "total",
+          "templateVersions"
+        ],
+        "type": "object"
+      },
+      "BindingTemplateVersionDto": {
+        "description": "Bindings of a methodology in one template version.",
+        "properties": {
+          "automatic": {
+            "$ref": "#/components/schemas/BindingCountsDto",
+            "description": "What the program connected by itself."
+          },
+          "isCurrent": {
+            "description": "The version published last.",
+            "type": "boolean"
+          },
+          "issues": {
+            "description": "Exceptions and problems, equal ones of several tables as one.",
+            "items": {
+              "$ref": "#/components/schemas/BindingIssueDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TemplateVersionStatus",
+            "description": "Status of the version."
+          },
+          "templateCode": {
+            "description": "Template code.",
+            "type": "string"
+          },
+          "templateNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Template name."
+          },
+          "templateVersionId": {
+            "description": "Template version.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "description": "Version number.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "templateVersionId",
+          "templateCode",
+          "templateNameL10n",
+          "version",
+          "status",
+          "isCurrent",
+          "automatic",
+          "issues"
+        ],
+        "type": "object"
+      },
       "CalcActiveJobDto": {
         "description": "Перерахунок документа в черзі чи той, що виконується.",
         "properties": {
@@ -2599,7 +2796,7 @@
         "description": "✎ sync-months-outside-project (AC-D): the last finished run of a month.",
         "properties": {
           "cause": {
-            "description": "Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not\nknown (also runs stored before the code).",
+            "description": "Known cause of the failure: `sourceProjectMissing`, `sourceProjectArchived` or `windowClosed`; `null` — not failed or not\nknown (also runs stored before the code).",
             "type": [
               "null",
               "string"
@@ -12944,9 +13141,14 @@
         "description": "Permit history of a document and how many cells still need a split.",
         "properties": {
           "cellsNeedingSplit": {
-            "description": "Cells with entered data in a month shared by two permits and not split yet.",
+            "description": "Cells with entered data in a month shared by two permits and not split yet, hidden ones included.",
             "format": "int32",
             "type": "integer"
+          },
+          "hasHidden": {
+            "default": false,
+            "description": "The history of a permit cell or a month cell of a listed row is left out: the reader may not see it.",
+            "type": "boolean"
           },
           "header": {
             "description": "Header fields with history.",
@@ -21841,7 +22043,7 @@
             ]
           },
           "allowLockedDocuments": {
-            "description": "Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають\nподані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`\n(`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди\n(`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап.",
+            "description": "Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають\nподані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`\n(`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди\n(`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап. Документ із затвердженим місяцем не переписується і зі згодою: `403 ECR-ACCS-0403` (`headerApprovedMonths`).",
             "type": [
               "null",
               "boolean"
@@ -23336,6 +23538,39 @@
           "label",
           "parents",
           "children"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfBindingRowDto": {
+        "description": "Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —\nперевіряється архітектурним тестом.",
+        "properties": {
+          "items": {
+            "description": "Елементи сторінки.",
+            "items": {
+              "$ref": "#/components/schemas/BindingRowDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Курсор наступної сторінки; `null` — кінець.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totalCount": {
+            "description": "Загальна кількість; `null`, якщо підрахунок дорогий.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "totalCount"
         ],
         "type": "object"
       },
@@ -32021,7 +32256,7 @@
         "type": "object"
       },
       "RegistryImpactItemDto": {
-        "description": "Документ відкритого періоду, зачеплений правкою довідника.",
+        "description": "Документ із місяцем, який можна перерахувати, зачеплений правкою довідника.",
         "properties": {
           "businessKey": {
             "description": "Бізнес-ключ документа.",
@@ -72962,6 +73197,194 @@
           }
         },
         "summary": "Прив'язки методології до колонок. Право `Calculation.View`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/bindings/page": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Methodology.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Part of a table, column, output or condition.",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Kind, as in the summary; an unknown one is a 422.",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this template version.",
+            "in": "query",
+            "name": "templateVersionId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size 1..500; 100 by default.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Cursor of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfBindingRowDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfBindingRowDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfBindingRowDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Bindings in pages, for the screen: search, kind and template version. Permission `Calculation.View`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/bindings/summary": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Methodology.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingSummaryDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingSummaryDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingSummaryDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Bindings in short: the automatic part in numbers, exceptions and problems as lines. Permission `Calculation.View`.",
         "tags": [
           "Methodologies"
         ]

@@ -156,7 +156,13 @@ public sealed class GetCalculationIssuesHandler(
             return null;
         }
 
-        var rows = await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false);
+        // Nothing is written here: the source tables, the chosen document and the tokens of its state are read once for all the parts below.
+        using var once = ReadBatchMemo.Begin();
+        IReadOnlyList<SourceIssueRow> rows =
+        [
+            .. await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false),
+            .. await sourceIssues.ListOutdatedMonthsAsync(documentId, periodKeys, ct).ConfigureAwait(false),
+        ];
         var empty = await VisibleEmptyMonthsAsync(profile, documentId, periodKeys, ct).ConfigureAwait(false);
         if (rows.Count == 0 && empty.Count == 0)
         {
@@ -232,7 +238,27 @@ public sealed class GetCalculationIssuesHandler(
     /// <summary>⚡ b31: проблеми й помилки формул усіх місяців відповіді «за рік», прочитані наперед одним запитом.</summary>
     private sealed record YearRows(
         IReadOnlyDictionary<int, IReadOnlyList<CalculationIssueRow>> Issues,
-        IReadOnlyDictionary<int, IReadOnlyList<FormulaErrorView>>? Errors);
+        IReadOnlyDictionary<int, IReadOnlyList<FormulaErrorView>>? Errors)
+    {
+        /// <summary>Read limits by period: a month is walked twice (collecting, then the answer), and its inputs name other months.</summary>
+        public Dictionary<int, DocumentReadScope> Readable { get; } = [];
+    }
+
+    /// <summary>The limits of the slice in a period: a column whose owner month is closed to the reader is closed here too.</summary>
+    private async Task<DocumentReadScope> ReadableAsync(
+        long documentId, int periodKey, DocumentReadScope anyPeriod, Dictionary<int, DocumentReadScope> known, CancellationToken ct)
+    {
+        if (!known.TryGetValue(periodKey, out var readable))
+        {
+            var key = new PeriodKey(periodKey);
+            readable = key.IsValid
+                ? await MonthOwnerReadScope.InPeriodAsync(monthRouter, metadata, documentId, key, anyPeriod, ct).ConfigureAwait(false)
+                : anyPeriod;
+            known.Add(periodKey, readable);
+        }
+
+        return readable;
+    }
 
     /// <summary>
     /// ⚡ b31 issues-sql: наперед (по одному запиту на ВСІ місяці) — межі періодів, профілі прогонів, екземпляри й рядки, профілі
@@ -250,6 +276,12 @@ public sealed class GetCalculationIssuesHandler(
         if (withRows.Count == 0)
         {
             return;
+        }
+
+        // The limits of each month ask for the version of that month: one query for all of them.
+        if (monthRouter is not null)
+        {
+            await monthRouter.PrimeDocumentsAsync(documentId, months, ct).ConfigureAwait(false);
         }
 
         // Профілі прогонів кроків проблем StepError — один запит на всі місяці (TraceFactsAsync бере з пам'яті).
@@ -335,7 +367,8 @@ public sealed class GetCalculationIssuesHandler(
             shared.ReadScope = anyPeriod;
         }
 
-        var readable = key.IsValid ? anyPeriod.InPeriod(key) : anyPeriod;
+        var known = prefetched?.Readable ?? [];
+        var readable = await ReadableAsync(documentId, periodKey, anyPeriod, known, ct).ConfigureAwait(false);
 
         // Q-17 (G5): межа D-214 періоду-власника колонки — одна область на власника (їх ≤ 13), як OwnerScopeMask.
         var ownerScopes = new Dictionary<PeriodKey, DocumentReadScope>();
@@ -365,7 +398,9 @@ public sealed class GetCalculationIssuesHandler(
         }
 
         var names = await LookupNamesAsync(errorRows, ct).ConfigureAwait(false);
-        var (formulaErrorItems, visibleErrorCount) = FormulaErrorsOf(errorRows, readable, names, currentUser.Language, monthNumber);
+        var (formulaErrorItems, visibleErrorCount) = await FormulaErrorsOfAsync(
+                errorRows, readable, period => ReadableAsync(documentId, period, anyPeriod, known, ct), names, currentUser.Language, monthNumber)
+            .ConfigureAwait(false);
 
         // Підказка «що приймають правила» — лише рядкам без правила: відхиленому рядку (і рядку без входів, AN-164)
         // правило вже підійшло.
@@ -424,8 +459,8 @@ public sealed class GetCalculationIssuesHandler(
     /// ✎ C-1 (D-475): група «Помилки формул» — лише видимі комірки; закриті входи, формула з закритим входом і закрите
     /// джерело не віддаються (S6).
     /// </summary>
-    private static (IReadOnlyList<FormulaErrorIssueDto>? Items, int Total) FormulaErrorsOf(
-        IReadOnlyList<FormulaErrorView> rows, DocumentReadScope readable,
+    private static async Task<(IReadOnlyList<FormulaErrorIssueDto>? Items, int Total)> FormulaErrorsOfAsync(
+        IReadOnlyList<FormulaErrorView> rows, DocumentReadScope readable, Func<int, Task<DocumentReadScope>> readableIn,
         IReadOnlyDictionary<(int ColumnDefId, long EntryId), LocalizedText> names, string language, int? monthNumber)
     {
         // ✎ B78: значення довідникової колонки — назвою запису мовою користувача («Diesel», а не «37»).
@@ -445,7 +480,10 @@ public sealed class GetCalculationIssuesHandler(
             return (null, 0);
         }
 
-        bool CanSee(int tableDefId, int columnDefId) => readable.CanReadTable(tableDefId) && readable.CanReadColumn(columnDefId);
+        // An input or a cause of another period is judged by the limits of THAT period.
+        var limits = new Dictionary<int, DocumentReadScope>();
+        bool CanSee(int periodKey, int tableDefId, int columnDefId)
+            => limits[periodKey].CanReadTable(tableDefId) && limits[periodKey].CanReadColumn(columnDefId);
 
         // ✎ C-1 (координатор 12.11, зручність): ОДИН запис на корінь помилки з кількістю залежних — «не оновлено» може
         // бути в кожному рядку великої таблиці, і перелік по комірці був би непридатним; залежні позначає сітка.
@@ -472,14 +510,23 @@ public sealed class GetCalculationIssuesHandler(
             .Select(pair => (pair.Value[0], pair.Value.Count)));
 
         // ⚠ Payload: стеля записів (коренів мало; записів «невидимих джерел» — не більше джерел).
-        var shown = entries.Take(CalculationIssuesDto.MaxFormulaErrors);
+        var shown = entries.Take(CalculationIssuesDto.MaxFormulaErrors)
+            .Select(e => (e.View, e.Dependents, Inputs: Recalculation.FormulaErrorInputs.Parse(e.View.Row.InputsJson)))
+            .ToList();
+        foreach (var period in shown
+                     .SelectMany(e => e.Inputs.Select(i => e.View.Row.PeriodKey + i.PeriodOffset)
+                         .Append(e.View.Row.SourcePeriodKey ?? e.View.Row.PeriodKey))
+                     .Distinct())
+        {
+            limits[period] = await readableIn(period).ConfigureAwait(false);
+        }
 
         return ([.. shown.Select(entry =>
         {
-            var (v, dependentCount) = entry;
-            var inputs = Recalculation.FormulaErrorInputs.Parse(v.Row.InputsJson);
-            var hidden = inputs.Any(i => !CanSee(i.TableDefId, i.ColumnDefId));
-            var source = v.Row.SourceTableDefId is { } st && v.Row.SourceColumnDefId is { } sc && CanSee(st, sc)
+            var (v, dependentCount, inputs) = entry;
+            var hidden = inputs.Any(i => !CanSee(v.Row.PeriodKey + i.PeriodOffset, i.TableDefId, i.ColumnDefId));
+            var source = v.Row.SourceTableDefId is { } st && v.Row.SourceColumnDefId is { } sc
+                         && CanSee(v.Row.SourcePeriodKey ?? v.Row.PeriodKey, st, sc)
                          && v.SourceTableCode is { } stc && v.SourceColumnCode is { } scc
                 ? new Dto.FormulaErrorSourceDto(
                     stc, v.Row.SourceRowKey ?? string.Empty, scc,
@@ -491,7 +538,7 @@ public sealed class GetCalculationIssuesHandler(
                 v.Row.Kind, v.Row.ErrorCode,
                 hidden ? null : v.Formula,
                 isError
-                    ? [.. inputs.Where(i => CanSee(i.TableDefId, i.ColumnDefId))
+                    ? [.. inputs.Where(i => CanSee(v.Row.PeriodKey + i.PeriodOffset, i.TableDefId, i.ColumnDefId))
                         .Select(i => new FormulaErrorInputDto(
                             i.TableCode ?? string.Empty, i.RowKey, i.ColumnCode ?? string.Empty, i.PeriodOffset, ValueOf(i)))]
                     : null,
