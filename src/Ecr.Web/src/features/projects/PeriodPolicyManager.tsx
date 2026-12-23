@@ -413,49 +413,58 @@ export function PeriodPolicyManager({
             const selected = selectedOf(all);
             return (
               <Stack gap="md">
-                {/* Policy list — selection for editing; numbers are the stored values. */}
-                <Table striped>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>{t('periods.policyCode')}</Table.Th>
-                      <Table.Th>{t('periods.policyOpenOffset')}</Table.Th>
-                      <Table.Th>{t('periods.policyGraceOffset')}</Table.Th>
-                      <Table.Th>{t('periods.policyHardClose')}</Table.Th>
-                      {/* ⚠ `X-29`: the action column — with a name for the screen reader, not an empty cell. */}
-                      <Table.Th>
-                        <VisuallyHidden>{t('common.actions')}</VisuallyHidden>
-                      </Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {all.map((policy) => (
-                      <Table.Tr key={policy.id} data-policy-row={policy.id} data-selected={selected?.id === policy.id ? '' : undefined}>
-                        <Table.Td>
-                          {policy.code}
-                          {policy.id === projectPolicyId && projectCode !== undefined && (
-                            <Text size="xs" c="dimmed">
-                              {t('periods.policyPreview.usedBy', { project: projectCode })}
-                            </Text>
-                          )}
-                        </Table.Td>
-                        <Table.Td>{policy.openOffsetDays}</Table.Td>
-                        <Table.Td>{policy.graceOffsetDays}</Table.Td>
-                        <Table.Td>{policy.hardCloseOffsetDays}</Table.Td>
-                        <Table.Td>
-                          <Button
-                            size="xs"
-                            variant={selected?.id === policy.id ? 'light' : 'subtle'}
-                            aria-pressed={selected?.id === policy.id}
-                            aria-label={t('periods.policyCalendar.editPolicy', { policy: policy.code })}
-                            onClick={() => setSelection(policy.id)}
-                          >
-                            {t('periods.policyCalendar.edit')}
-                          </Button>
-                        </Table.Td>
+                {/* Policy list — selection for editing; numbers are the stored values.
+                    ⛔ It scrolls by itself: the editor under it pins its buttons only while its own top is in the window, so a long
+                    list took Save and Close below the screen (fx-policy-dialog-save-below-768). */}
+                <div className="ecr-policy-list" data-policy-list="">
+                  <Table striped stickyHeader>
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th>{t('periods.policyCode')}</Table.Th>
+                        <Table.Th>{t('periods.policyOpenOffset')}</Table.Th>
+                        <Table.Th>{t('periods.policyGraceOffset')}</Table.Th>
+                        <Table.Th>{t('periods.policyHardClose')}</Table.Th>
+                        {/* ⚠ `X-29`: the action column — with a name for the screen reader, not an empty cell. */}
+                        <Table.Th>
+                          <VisuallyHidden>{t('common.actions')}</VisuallyHidden>
+                        </Table.Th>
                       </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {all.map((policy) => (
+                        <Table.Tr
+                          key={policy.id}
+                          ref={selected?.id === policy.id ? showChosen : undefined}
+                          data-policy-row={policy.id}
+                          data-selected={selected?.id === policy.id ? '' : undefined}
+                        >
+                          <Table.Td>
+                            {policy.code}
+                            {policy.id === projectPolicyId && projectCode !== undefined && (
+                              <Text size="xs" c="dimmed">
+                                {t('periods.policyPreview.usedBy', { project: projectCode })}
+                              </Text>
+                            )}
+                          </Table.Td>
+                          <Table.Td>{policy.openOffsetDays}</Table.Td>
+                          <Table.Td>{policy.graceOffsetDays}</Table.Td>
+                          <Table.Td>{policy.hardCloseOffsetDays}</Table.Td>
+                          <Table.Td>
+                            <Button
+                              size="xs"
+                              variant={selected?.id === policy.id ? 'light' : 'subtle'}
+                              aria-pressed={selected?.id === policy.id}
+                              aria-label={t('periods.policyCalendar.editPolicy', { policy: policy.code })}
+                              onClick={() => setSelection(policy.id)}
+                            >
+                              {t('periods.policyCalendar.edit')}
+                            </Button>
+                          </Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </div>
                 {selected !== undefined && existingEditor(selected, all)}
               </Stack>
             );
@@ -532,4 +541,9 @@ export function PeriodPolicyManager({
       )}
     </>
   );
+}
+
+/** The chosen policy (the project's own at first) is in sight in the list, however long the list is. */
+function showChosen(row: HTMLTableRowElement | null): void {
+  row?.scrollIntoView?.({ block: 'nearest' });
 }

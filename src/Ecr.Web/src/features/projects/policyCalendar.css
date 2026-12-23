@@ -83,6 +83,17 @@
   padding-bottom: 0;
 }
 
+/* The list of policies never takes more than a third of the window: the editor below begins in sight and keeps its buttons there. */
+.ecr-policy-list {
+  max-height: 32dvh;
+  overflow-y: auto;
+}
+
+/* A row scrolled to stands under the pinned header, not behind it. */
+.ecr-policy-list tr {
+  scroll-margin-top: 2.5rem;
+}
+
 .ecr-polcal-footer {
   position: sticky;
   bottom: 0;
