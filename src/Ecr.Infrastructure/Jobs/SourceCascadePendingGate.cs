@@ -339,9 +339,26 @@ public sealed class SourceCascadePendingGate(
     {
         var intents = new WaitingIntents(clock?.UtcNow ?? DateTime.UtcNow, HoldLimit());
         var reason = await FindReasonAsync(documentId, periodKey, intents, ct).ConfigureAwait(false);
+        if (reason == CascadePendingReason.None && intents.OwnSince is { } changed
+            && await CalculatedAfterAsync(documentId, periodKey, changed, ct).ConfigureAwait(false))
+        {
+            intents.DropOwn();
+        }
+
         _last = (documentId, periodKey, reason is CascadePendingReason.None or CascadePendingReason.NotQueued ? intents.Found : null);
         return reason == CascadePendingReason.None && intents.Found is not null ? CascadePendingReason.NotQueuedOverdue : reason;
     }
+
+    /// <summary>
+    /// Whether the numbers of the month come from a run that read its data after the change: somebody has recalculated the document
+    /// although the intent still waits. One statement, asked only for an intent over the limit.
+    /// </summary>
+    private Task<bool> CalculatedAfterAsync(long documentId, int periodKey, DateTime changed, CancellationToken ct)
+        => (from d in db.Documents.AsNoTracking()
+            join r in db.CalculationRuns.AsNoTracking() on (int?)d.ProjectId equals r.ProjectId
+            where d.Id == documentId && r.PeriodKey == periodKey && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
+                  && (r.DocumentId == null || r.DocumentId == documentId) && (r.InputsAsOfUtc ?? r.StartedAt) > changed
+            select r.Id).AnyAsync(ct);
 
     private TimeSpan HoldLimit()
         => TimeSpan.FromMinutes(
@@ -388,13 +405,13 @@ public sealed class SourceCascadePendingGate(
 
         // A stored recalculation the queue has not taken yet: it holds the year like the job it becomes, but only up to the limit.
         var stored = rows.Where(r => r.Kind == "I").Select(StoredIntent.Of).ToList();
-        if (intents.Hold(stored.Where(i => i.Names(documentId, year))))
+        if (intents.Hold(stored.Where(i => i.Names(documentId, year)), own: true))
         {
             return CascadePendingReason.NotQueued;
         }
 
         var unsplit = rows.Exists(r => r.Kind == "W" && r.TargetKey == RecalcIntents.MethodologyPublished);
-        if (unsplit && intents.Hold(await PublishedAsync([(documentId, year)], ct).ConfigureAwait(false)))
+        if (unsplit && intents.Hold(await PublishedAsync([(documentId, year)], ct).ConfigureAwait(false), own: true))
         {
             return CascadePendingReason.NotQueued;
         }
@@ -429,8 +446,11 @@ public sealed class SourceCascadePendingGate(
         var templates = AncestorsOf(upstream, consumer);
 
         // The approval of a source sheet whose consumers are not queued yet: it becomes the job checked above.
-        if (intents.Hold(rows
-                .Where(r => r.Kind == "A" && ApprovalReaches(upstream, templates, consumer, consumerKind, r, periodKey)).Select(StoredIntent.Of)))
+        // It changes the numbers of this document itself, unless the way leads through one of its sources.
+        var approvals = rows
+            .Where(r => r.Kind == "A" && ApprovalReaches(upstream, templates, consumer, consumerKind, r, periodKey))
+            .ToLookup(r => !ApprovalReaches(upstream, templates, consumer: 0, consumerKind, r, periodKey), StoredIntent.Of);
+        if (intents.Hold(approvals[true], own: true) || intents.Hold(approvals[false]))
         {
             return CascadePendingReason.NotQueued;
         }
@@ -970,26 +990,46 @@ public sealed class SourceCascadePendingGate(
     /// <summary>Applies the limit to the intents of one question and remembers what is told to the person.</summary>
     private sealed class WaitingIntents(DateTime now, TimeSpan limit)
     {
+        private WaitingRecalculation? _ofSources;
+
         /// <summary>The intent that holds longest, otherwise the oldest one over the limit; <c>null</c> - none.</summary>
         public WaitingRecalculation? Found { get; private set; }
 
+        /// <summary>The last change behind the intents of the document itself; <c>null</c> - only its sources wait, or nothing.</summary>
+        public DateTime? OwnSince { get; private set; }
+
+        /// <summary>The document was calculated after <see cref="OwnSince"/>: only the intents of its sources are left.</summary>
+        public void DropOwn() => (Found, OwnSince) = (_ofSources, null);
+
         /// <summary>Whether one of the intents still holds the month.</summary>
-        public bool Hold(IEnumerable<StoredIntent> waiting)
+        /// <param name="waiting">Intents that change the numbers of the document.</param>
+        /// <param name="own">They recalculate the document itself, not a source it reads.</param>
+        public bool Hold(IEnumerable<StoredIntent> waiting, bool own = false)
         {
             foreach (var intent in waiting)
             {
                 var age = now - intent.Since;
                 var found = new WaitingRecalculation(
                     Math.Max(0, (int)age.TotalMinutes), age < limit ? (int)Math.Ceiling((limit - age).TotalMinutes) : 0);
-                if (Found is null || found.HeldMinutes > Found.HeldMinutes
-                    || (found.HeldMinutes == Found.HeldMinutes && found.WaitingMinutes > Found.WaitingMinutes))
+                Found = Longest(Found, found);
+                if (own)
                 {
-                    Found = found;
+                    OwnSince = OwnSince is { } known && known > intent.Since ? known : intent.Since;
+                }
+                else
+                {
+                    _ofSources = Longest(_ofSources, found);
                 }
             }
 
             return Found is { HeldMinutes: > 0 };
         }
+
+        private static WaitingRecalculation Longest(WaitingRecalculation? known, WaitingRecalculation next)
+            => known is null || next.HeldMinutes > known.HeldMinutes
+               || (next.HeldMinutes == known.HeldMinutes && next.WaitingMinutes > known.WaitingMinutes)
+                ? next
+                : known;
     }
 
     /// <summary>Рядок відповіді воріт.</summary>
