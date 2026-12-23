@@ -36,6 +36,12 @@ public sealed class ApprovedBindingSetItemConfiguration : IEntityTypeConfigurati
         builder.HasKey(x => new { x.SetId, x.BindingId });
         builder.Property(x => x.OutputCode).HasMaxLength(64).IsRequired();
         builder.Property(x => x.MatchJson).HasColumnType("nvarchar(max)").IsRequired();
+
+        // The report views ask for one table at a time; by the key alone each row of a table instance read the set of the whole
+        // sheet, and the view of a year table the rows of all sets.
+        builder.HasIndex(x => new { x.TableDefId, x.SetId })
+               .HasDatabaseName("IX_ApprovedBindingSetItem_Table")
+               .IncludeProperties(x => new { x.ColumnDefId, x.MethodologyId, x.OutputCode, x.MatchJson });
         builder.HasOne<ApprovedBindingSet>()
                .WithMany()
                .HasForeignKey(x => x.SetId)

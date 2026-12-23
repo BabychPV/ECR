@@ -1172,6 +1172,11 @@ CREATE TABLE cfg.ApprovedBindingSetItem
     CONSTRAINT FK_ApprovedBindingSetItem_Set FOREIGN KEY (SetId) REFERENCES cfg.ApprovedBindingSet (Id)
 );
 GO
+
+-- the report views ask for one table at a time
+CREATE INDEX IX_ApprovedBindingSetItem_Table ON cfg.ApprovedBindingSetItem (TableDefId, SetId)
+    INCLUDE (ColumnDefId, MethodologyId, OutputCode, MatchJson);
+GO
 ```
 
 ---
