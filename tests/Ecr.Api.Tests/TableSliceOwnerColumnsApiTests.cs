@@ -64,6 +64,36 @@ public sealed class TableSliceOwnerColumnsApiTests(SqlServerFixture sql)
         Assert.Equal(FilledParts, PartsNaming(answer.RootElement, s.M11));
     }
 
+    /// <summary>A cell of October waits for a November cell: the mark stays, its source is named only to a reader of November.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_source_of_a_waiting_cell_follows_the_month_of_its_column(bool november)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var waiting = await AddWaitingCellAsync(s).ConfigureAwait(true);
+        using var answer = await ReadAsync(s, november ? s.OctoberNovember : s.OctoberOnly, routing: true, string.Empty).ConfigureAwait(true);
+
+        var mark = answer.RootElement.GetProperty("calcErrors").GetProperty($"{waiting}:{s.M10}");
+        Assert.Equal(FormulaError.BlockedKind, mark.GetProperty("kind").GetString());
+        Assert.Equal(november, mark.GetRawText().Contains(s.M11, StringComparison.Ordinal));
+    }
+
+    /// <summary>Row 2 of October is not updated because of row 1 in November; returns the key of row 2.</summary>
+    private async Task<string> AddWaitingCellAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var ids = s.Doc.RowIds;
+        var keys = await db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == Oct && (r.Id == ids[0] || r.Id == ids[1]))
+            .ToDictionaryAsync(r => r.Id, r => r.RowKeyValue).ConfigureAwait(false);
+        var formula = await db.FormulaDefs.AsNoTracking().Where(f => f.TableDefId == s.Doc.TableDefId).Select(f => f.Id).FirstAsync().ConfigureAwait(false);
+        db.FormulaErrors.Add(new FormulaError(
+            s.Doc.DocumentId, Oct, s.Doc.TableInstanceId, s.Doc.TableDefId, null, ids[1], keys[ids[1]], s.Doc.MonthColumnDefIds[9], formula,
+            FormulaError.BlockedKind, "DIV0", null, Nov, s.Doc.TableDefId, keys[ids[0]], s.Doc.MonthColumnDefIds[10], Now));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return keys[ids[1]];
+    }
+
     [Fact]
     public async Task Without_routing_the_answer_is_unchanged()
     {
