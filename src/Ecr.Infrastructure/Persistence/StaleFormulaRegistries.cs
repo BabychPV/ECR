@@ -75,13 +75,14 @@ internal static class StaleFormulaRegistries
     /// <summary>
     /// <c>x</c>, <c>rd</c> and <c>reads</c> of named documents. ⛔ The registries that changed come first and the tables by an <c>APPLY</c>
     /// with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
+    /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
     /// </summary>
     private static string ChangedOf(string documents, string period) => $"""
         {Months(documents, period)} AS x
           JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > x.Since
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
                         FROM cfg.RegistryUse AS u
-                        JOIN cfg.FormulaDef AS f ON f.Id = u.SourceId AND f.IsDeleted = 0
+                        JOIN cfg.FormulaDef AS f WITH (INDEX(IX_FormulaDef_Table)) ON f.Id = u.SourceId AND f.IsDeleted = 0
                         JOIN doc.TableInstance AS ti
                           ON ti.TableDefId = f.TableDefId AND ti.PeriodKey = {period} AND ti.DocumentId = x.DocumentId
                        WHERE u.SourceKind = 0 AND u.RegistryDefId = rd.Id) AS reads
