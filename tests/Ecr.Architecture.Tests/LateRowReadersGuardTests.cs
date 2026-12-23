@@ -91,6 +91,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] = (Use.Whole, 4, "Counts and deletes the rows of a document."),
         ["src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs"] = (Use.Shown, 1, "Number of formula errors of the month."),
         ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] = (Use.Whole, 1, "Deletes a document."),
+        ["src/Ecr.Infrastructure/Persistence/ApprovedContentMigrationSql.cs"] = (Use.Whole, 6, "Going back and forward again: shows the hidden rows and hides them again."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs"] = (Use.Whole, 1, "Deletes a sheet copy."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] = (Use.Shown, 3, "State of a source month: a late row must not make its consumers out of date."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Writer, 36, "Moves the rows of a document to another template version."),

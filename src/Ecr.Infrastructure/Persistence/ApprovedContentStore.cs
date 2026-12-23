@@ -29,4 +29,8 @@ public sealed class ApprovedContentStore(EcrDbContext db) : IApprovedContentStor
     /// <inheritdoc />
     public async Task<int> CountMissingAsync(CancellationToken ct)
         => (await db.Database.SqlQueryRaw<int>(ApprovedBindingSetSql.CountMissing).ToListAsync(ct).ConfigureAwait(false)).Single();
+
+    /// <inheritdoc />
+    public async Task<int> CountWithoutRowMarkAsync(CancellationToken ct)
+        => (await db.Database.SqlQueryRaw<int>(ApprovedBindingSetSql.CountWithoutRowMark).ToListAsync(ct).ConfigureAwait(false)).Single();
 }
