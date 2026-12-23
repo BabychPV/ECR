@@ -219,6 +219,44 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         Assert.False((await LastReadAsync(recorder.Commands[^1])).ByPrimaryKey);
     }
 
+    /// <summary>
+    /// fx-owner-read-large-month: the primary key reads the calculated cells too, so a table of many columns needs more entered cells.
+    /// The same rows and entered cells are read by the primary key with 14 columns and by the index of entered cells with 72.
+    /// </summary>
+    /// <param name="plainColumns">Columns besides the twelve of the months.</param>
+    /// <param name="byPrimaryKey">The form that must run.</param>
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(60, false)]
+    public async Task A_table_of_many_columns_needs_more_entered_cells_for_the_primary_key(int plainColumns, bool byPrimaryKey)
+    {
+        var s = await ArrangeAsync(3, plainColumns);
+        var command = await PrefetchCommandAsync(s, largeTableRows: 3);
+
+        Assert.Equal(MonthRoutedCellStore.OwnerCellsOfLargeTableSql, command.Text);
+        Assert.Equal(byPrimaryKey, (await LastReadAsync(command)).ByPrimaryKey);
+    }
+
+    /// <summary>
+    /// fx-owner-read-large-month, the ceiling: a large table is read once by the primary key, its rows are visited three times (rows,
+    /// entered cells, values), and the count of entered cells stops at one per row. Other documents add nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_large_table_reads_its_own_cells_once_and_one_more_per_row()
+    {
+        const int Rows = 12 * Large;
+        const int CellsPerRow = 4;
+        var s = await ArrangeAsync(Large);
+        await AddOthersAsync(s, 3);
+        var command = await PrefetchCommandAsync(s, largeTableRows: Large);
+
+        var read = await RowsReadAsync(first: command, measured: command);
+
+        Assert.Equal(MonthRoutedCellStore.OwnerCellsOfLargeTableSql, command.Text);
+        Assert.InRange(read.Cells, Rows * CellsPerRow, Rows * (CellsPerRow + 1));
+        Assert.InRange(read.Rows, Rows, 3 * Rows);
+    }
+
     /// <summary>The read of the cells the replayed command ended with: which of the two forms ran, and its indexes of the cell table.</summary>
     private async Task<(bool ByPrimaryKey, IReadOnlyList<string?> Indexes)> LastReadAsync(Recorded command)
     {
@@ -384,11 +422,11 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     /// A "months in columns" document of 12 instances. Every period holds the input cell of its own month (the owner), a stale copy
     /// of the next month and a value of the plain column; the month after next is a calculated cell.
     /// </summary>
-    private async Task<Scene> ArrangeAsync(int rows)
+    private async Task<Scene> ArrangeAsync(int rows, int plainColumns = 2)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(
-            Period(1), columnCount: 2, rowCount: rows, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+            Period(1), columnCount: plainColumns, rowCount: rows, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
         var instances = new Dictionary<int, long> { [1] = document.TableInstanceId };
         for (var m = 2; m <= 12; m++)
         {
@@ -463,7 +501,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     }
 
     /// <summary>The command by which a year session reads the owner cells of the document.</summary>
-    private async Task<Recorded> PrefetchCommandAsync(Scene s)
+    private async Task<Recorded> PrefetchCommandAsync(Scene s, int largeTableRows = 1_000)
     {
         var recorder = new Recorder();
         await using var db = sql.CreateContext(recorder);

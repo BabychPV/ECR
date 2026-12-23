@@ -387,39 +387,47 @@ public sealed class MonthRoutedCellStore(
     /// <remarks>
     /// <para>
     /// fx-owner-read-large-month: <c>IX_CellValue_Fill</c> holds only the entered cells but not their values, so every entered cell
-    /// needs a second lookup. The primary key has the values but also all calculated cells. Which is cheaper depends on the entered
-    /// cells per row, not on the number of rows (copy of 23.12.2026, reads; CPU median of 6, other work on the PC):
+    /// needs a second lookup. The primary key has the values but also all calculated cells. The number of rows does not decide (317 to
+    /// 6 430 rows of a copy: the same form won at every size), the entered and the calculated cells per row do.
+    /// CPU in ms for 500 rows, least of 20 calls, index / primary key (23.12.2026, a table of its own):
     /// </para>
-    /// <list type="table">
-    /// <item>22 entered cells per row, about half of all: 317, 1 000, 3 000, 6 430 rows - index 24 642, 77 227, 239 366, 479 444;
-    /// primary key 3 768, 7 257, 18 859, 38 337 (6 430 rows: 4.8 s and 1.2 s).</item>
-    /// <item>0.05-0.6 per row, 1-7 % of all: index 2 110, 4 734, 11 314, 23 099; primary key 3 577, 7 001, 16 882, 33 992
-    /// (6 430 rows: 56 and 231 ms).</item>
-    /// <item>0.3 per row, no calculated cells: almost the same, the index a little cheaper.</item>
-    /// </list>
+    /// <code>
+    /// entered per row   calculated: 0    30        100       300
+    ///  1                5 / 4       5 / 9     5 / 20    5 / 44
+    ///  2                8 / 5       8 / 10    8 / 19    8 / 43
+    ///  5               17 / 6      19 / 11   18 / 21   18 / 56
+    /// 10               32 / 8      31 / 12   33 / 19   35 / 47
+    /// 22               56 / 9      61 / 17   62 / 28   61 / 54
+    /// </code>
     /// <para>
-    /// By the cost of one cell in these numbers the two meet at about one entered cell per row (estimated, not measured), so that is
-    /// the question asked here: the count stops at the number of rows and reads only the index. Where the answer is «few», it about doubles
-    /// the reads of a read that is cheap anyway. <c>IsCalculated ^ 1 = 1</c> is
-    /// <c>IsCalculated = 0</c> written so that the filtered index can't answer it; the column is never null.
+    /// One entered cell costs about as much as 16 calculated ones, so the primary key is taken from one entered cell per row and per 16
+    /// columns of the table. The columns stand for the cells of a row, because counting the cells would cost as much as reading them;
+    /// a table with few stored cells may keep the index for nothing. The count of the entered cells stops at that number and reads only
+    /// the index: where the answer is «few», it about doubles the reads of a read that is cheap anyway.
+    /// </para>
+    /// <para>
+    /// <c>IsCalculated ^ 1 = 1</c> is <c>IsCalculated = 0</c> written so that the filtered index can't answer it; the column is never null.
     /// </para>
     /// </remarks>
     internal static readonly string OwnerCellsOfLargeTableSql = OwnerInstancesSql + "\n" + """
-        DECLARE @rows bigint, @entered bigint;
-        SELECT @rows = COUNT_BIG(*)
-          FROM @i AS i
-         INNER LOOP JOIN doc.TableRow AS r
-            ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+        DECLARE @need bigint, @entered bigint;
+        SELECT @need = COALESCE(SUM(t.RowsOfTable * CASE WHEN k.ColumnsOfTable > 16 THEN k.ColumnsOfTable ELSE 16 END) / 16, 0)
+          FROM (SELECT i.TableDefId, COUNT_BIG(*) AS RowsOfTable
+                  FROM @i AS i
+                 INNER LOOP JOIN doc.TableRow AS r
+                    ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+                 GROUP BY i.TableDefId) AS t
+         CROSS APPLY (SELECT COUNT_BIG(*) AS ColumnsOfTable FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = t.TableDefId) AS k
         OPTION (MAXDOP 1);
         SELECT @entered = COUNT_BIG(*)
-          FROM (SELECT TOP (@rows) c.ColumnDefId
+          FROM (SELECT TOP (@need) c.ColumnDefId
                   FROM @i AS i
                  INNER LOOP JOIN doc.TableRow AS r
                     ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
                  INNER LOOP JOIN doc.CellValue AS c
                     ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0) AS e
         OPTION (MAXDOP 1);
-        IF @entered = @rows
+        IF @entered = @need
         """ + "\n" + OwnerCellsSelect.Replace("c.IsCalculated = 0", "c.IsCalculated ^ 1 = 1", StringComparison.Ordinal)
         + "\nELSE\n" + OwnerCellsSelect;
 
