@@ -70,10 +70,10 @@ public sealed class PermitListStoreTopEntriesTests(SqlServerFixture sql)
         var store = new PermitListStore(read);
         await store.ListTopActiveEntriesAsync([bigId], 4, CancellationToken.None); // прогрів EF
 
-        // Pages, not seconds: the work is the same on a busy machine.
+        // Pages, not seconds: the work is the same on a busy machine. (The server names them in the language of the session.)
         var pages = 0L;
         await read.Database.OpenConnectionAsync();
-        await read.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON;");
+        await read.Database.ExecuteSqlRawAsync("SET LANGUAGE us_english; SET STATISTICS IO ON;");
         ((Microsoft.Data.SqlClient.SqlConnection)read.Database.GetDbConnection()).InfoMessage += (_, e) =>
         {
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(e.Message, "logical reads (\\d+)"))
