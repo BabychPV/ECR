@@ -281,6 +281,12 @@ public sealed partial class RecalculationJob(
         var first = Parse(payload);
         await ReadWaitingPartsAsync(first, ct).ConfigureAwait(false);
         using var shared = CalculationJobCache.Begin(first.DocumentId > 0 ? first.DocumentId : null);
+
+        // ✎ PR5 part 2 (AC-1): one owner-read session for the whole press — every month step's FormulasAsync nests under it,
+        // so the owner year is read once, not once per step (as ExecuteInProcessChainAsync already does). Input cells are not
+        // written by a recalculation; a cell edit that lands meanwhile makes the next transition yield (TryContinueInPlaceAsync)
+        // — a new execution, a new session.
+        using var ownerYear = formulas.BeginMultiPeriodOwnerSession();
         var started = Stopwatch.GetTimestamp();
         while (true)
         {

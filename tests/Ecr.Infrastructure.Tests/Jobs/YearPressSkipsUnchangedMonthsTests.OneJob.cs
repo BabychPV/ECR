@@ -50,6 +50,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var (builder, document) = await ArrangeAsync();
         _stepBudget = 600_000;
 
+        // The arranging press runs one month per execution (budget 0): one owner session per step, as before. Only the press
+        // under test is counted.
+        var sessionsBefore = _outerOwnerSessions;
         await using var host = NewHost();
         await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
             RecalculateDocumentHandler.YearScopedTargetOf(document.DocumentId, Year, null),
@@ -59,6 +62,11 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         Assert.Equal(Months, steps);
         Assert.Equal(1, _lastJob!.SourceStateReads);
+
+        // PR5 part 2 (AC-1, integ-recalc-owner-session): one owner-read session for the whole six-month press (the owner year
+        // read once). MUTATION: drop the session in RecalculationJob.ExecuteAsync — red, one per month (6).
+        Assert.Equal(1, _outerOwnerSessions - sessionsBefore);
+        Assert.Equal(0, _ownerSessionDepth);
     }
 
     /// <summary>A cell edit of the document waits in the interactive lane — the press yields after the month, as before.</summary>
