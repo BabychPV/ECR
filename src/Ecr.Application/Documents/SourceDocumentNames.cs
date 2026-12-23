@@ -14,7 +14,7 @@ public static class SourceDocumentNames
     public static Func<long, CancellationToken, Task<bool>> For(IAccessDecisionService access, AccessProfile profile)
         => async (documentId, ct) => (await access.CanReadDocumentAsync(profile, documentId, ct).ConfigureAwait(false)).IsAllowed;
 
-    /// <summary>Those of the documents that may be named: the number of commands doesn't depend on their number.</summary>
+    /// <summary>Those of the documents that may be named: asked together, not one by one.</summary>
     /// <param name="access">Access decisions.</param>
     /// <param name="profile">Rights of the reader.</param>
     /// <param name="documentIds">Source documents.</param>

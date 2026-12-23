@@ -953,7 +953,8 @@ public sealed class AccessDecisionService(
     /// ✎ D-603/D-118: проєкт і власник усіх документів — одним запитом; рішення ролей — те саме
     /// <see cref="ReadDecision"/>. The documents the roles don't open are asked together too, in the order of
     /// <see cref="CanReadDocumentAsync(AccessProfile, long, int?, CancellationToken)"/>: the scope of a narrowed role, then the
-    /// assignments. The number of commands doesn't depend on the number of documents (<c>CanReadDocumentsBatchTests</c>).
+    /// assignments. The number of commands doesn't grow with the number of documents (<c>CanReadDocumentsBatchTests</c>), except
+    /// for assignments of a single period: each of them still asks for the template version of its period (<c>RouteScopeAsync</c>).
     /// </remarks>
     public async Task<IReadOnlyDictionary<long, EditDecision>> CanReadDocumentsAsync(
         AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
@@ -1040,9 +1041,29 @@ public sealed class AccessDecisionService(
 
     /// <inheritdoc />
     public async Task<bool> ParticipatesAsync(AccessProfile profile, long documentId, CancellationToken ct)
-        => (await ParticipatingAsync(profile, [documentId], ct).ConfigureAwait(false)).Count > 0;
+    {
+        ArgumentNullException.ThrowIfNull(profile);
 
-    /// <summary>Those of the documents that an assignment opens to the person (<see cref="ParticipatesAsync"/> for several).</summary>
+        if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter)
+        {
+            return false;
+        }
+
+        var documents = EditAssignmentFactsReader.ParticipatedDocuments(db, profile.UserId, clock.UtcNow);
+        if (!await documents.AnyAsync(id => id == documentId, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        // ⛔ P2-2: надання, чий делегатор втратив право його видавати, видимості не дає (рядок лишається, але не діє).
+        var grants = await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
+        return grants.TryGetValue(documentId, out var active) && active.Count > 0;
+    }
+
+    /// <summary>
+    /// Those of the documents that an assignment opens to the person. The rule of <see cref="ParticipatesAsync"/>, which keeps its own
+    /// statement: one document is asked on every read.
+    /// </summary>
     private async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
         var found = await ParticipatedDocumentsAsync(profile, documentIds, ct).ConfigureAwait(false);
@@ -1051,7 +1072,6 @@ public sealed class AccessDecisionService(
             return [];
         }
 
-        // ⛔ P2-2: надання, чий делегатор втратив право його видавати, видимості не дає (рядок лишається, але не діє).
         var grants = await ParticipationGrantsAsync(profile, found, ct).ConfigureAwait(false);
         return [.. found.Where(id => grants.TryGetValue(id, out var active) && active.Count > 0)];
     }

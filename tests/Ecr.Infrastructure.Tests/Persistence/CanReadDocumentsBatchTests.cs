@@ -18,7 +18,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
 /// The decision about reading several documents: the same answers as one by one, and the number of commands doesn't grow with the
-/// number of documents, also for documents that no project role opens.
+/// number of documents, also for documents that no project role opens (but for assignments of a single period, which ask for the version
+/// of their period one by one).
 /// </summary>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -37,6 +38,9 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         Nothing,
         DeputyOfItsSheet,
         DeputyOfAnotherSheet,
+        ExpiredAssignment,
+        AssignmentInDeniedProject,
+        AssignmentOfOnePeriod,
     }
 
     public void Dispose() => memory.Dispose();
@@ -58,13 +62,84 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
 
             Assert.False(together.ContainsKey(Missing));
             Assert.Equal(
-                [true, true, false, false, true, false],
+                [true, true, false, false, true, false, false, false, true],
                 documents.Select(d => together[d.DocumentId].IsAllowed));
             foreach (var document in documents)
             {
                 var single = await service.CanReadDocumentAsync(profile, document.DocumentId, CancellationToken.None);
                 Assert.Equal((single.IsAllowed, single.Reason), (together[document.DocumentId].IsAllowed, together[document.DocumentId].Reason));
             }
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
+    [Fact]
+    public async Task A_person_without_roles_reads_none_and_an_empty_list_asks_nothing()
+    {
+        var (_, documents) = await ArrangeAsync([Way.ProjectGrant, Way.Nothing]);
+        await using var db = sql.CreateContext();
+        var service = Service(db);
+        var nobody = await service.BuildProfileAsync(await UserAsync(db), CancellationToken.None);
+
+        var decisions = await service.CanReadDocumentsAsync(nobody, [.. documents.Select(d => d.DocumentId)], CancellationToken.None);
+
+        Assert.Equal(2, decisions.Count);
+        foreach (var document in documents)
+        {
+            var single = await service.CanReadDocumentAsync(nobody, document.DocumentId, CancellationToken.None);
+            Assert.False(single.IsAllowed);
+            Assert.Equal((single.IsAllowed, single.Reason), (decisions[document.DocumentId].IsAllowed, decisions[document.DocumentId].Reason));
+        }
+
+        using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value);
+        Measuring.Value = true;
+        try
+        {
+            Assert.Empty(await service.CanReadDocumentsAsync(nobody, [], CancellationToken.None));
+        }
+        finally
+        {
+            Measuring.Value = false;
+        }
+
+        Assert.Equal(0, counter.Tally.Snapshot().Total);
+    }
+
+    /// <summary>More documents than a statement has parameters (2,100), in each of the three questions.</summary>
+    [Fact]
+    public async Task Answers_for_2500_documents_of_a_kind()
+    {
+        const int Many = 2_500;
+        var (reader, documents) = await ArrangeAsync([Way.DeputyOfItsSheet, Way.Nothing, Way.Assignment]);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var (scoped, closed, assigned) = (documents[0], documents[1], documents[2]);
+            foreach (var document in new[] { scoped, closed })
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+                    SELECT d.ProjectId, CONCAT(N'MANY-', n.n), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+                      FROM doc.Document d
+                      CROSS JOIN (SELECT TOP ({Many}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS n FROM sys.all_columns) n
+                     WHERE d.Id = {document.DocumentId};
+                    INSERT doc.DocumentSheet (DocumentId, SheetDefId)
+                    SELECT Id, {document.SheetDefId} FROM doc.Document WHERE ProjectId = {document.ProjectId} AND BusinessKey LIKE N'MANY-%';
+                    """);
+            }
+
+            var ids = await db.Documents.Where(d => d.ProjectId == scoped.ProjectId || d.ProjectId == closed.ProjectId || d.Id == assigned.DocumentId)
+                .Select(d => new { d.Id, d.ProjectId }).ToListAsync();
+            var service = Service(db);
+            var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+
+            var decisions = await service.CanReadDocumentsAsync(profile, [.. ids.Select(d => d.Id)], CancellationToken.None);
+
+            Assert.Equal((2 * (Many + 1)) + 1, decisions.Count);
+            Assert.All(ids, d => Assert.Equal(d.ProjectId != closed.ProjectId, decisions[d.Id].IsAllowed));
         }
         finally
         {
@@ -147,14 +222,23 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
                 case Way.ProjectGrant:
                     db.ResourceGrants.Add(new ResourceGrant(viewer, ResourceKind.Project, document.ProjectId, GrantLevel.Read));
                     break;
-                case Way.Assignment or Way.AssignmentOfPersonWithoutRights:
+                case Way.Assignment or Way.AssignmentOfPersonWithoutRights or Way.ExpiredAssignment or Way.AssignmentInDeniedProject
+                    or Way.AssignmentOfOnePeriod:
                     db.ResourceGrants.Add(new ResourceGrant(managers, ResourceKind.Project, document.ProjectId, GrantLevel.Manage));
-                    var giver = way == Way.Assignment ? manager : former;
+                    var giver = way == Way.AssignmentOfPersonWithoutRights ? former : manager;
+                    var given = way == Way.ExpiredAssignment ? now.AddDays(-2) : now;
                     var assignment = new EditAssignment(
-                        document.DocumentId, EditAssignmentSlice.Create(document.SheetCode, tableCode: null, monthNumber: null, periodKey: null),
-                        isExclusive: false, delegatedByUserId: giver, handoffId: Guid.NewGuid(), createdByUserId: giver, utcNow: now,
-                        level: GrantLevel.Write);
-                    assignment.AddRecipient(reader, giver, now);
+                        document.DocumentId, EditAssignmentSlice.Create(
+                            document.SheetCode, tableCode: null, monthNumber: null,
+                            periodKey: way == Way.AssignmentOfOnePeriod ? document.PeriodKey.Value : null),
+                        isExclusive: false, delegatedByUserId: giver, handoffId: Guid.NewGuid(), createdByUserId: giver, utcNow: given,
+                        expiresAt: way == Way.ExpiredAssignment ? now.AddDays(-1) : null, level: GrantLevel.Write);
+                    assignment.AddRecipient(reader, giver, given);
+                    if (way == Way.AssignmentInDeniedProject)
+                    {
+                        db.ResourceGrants.Add(new ResourceGrant(viewer, ResourceKind.Project, document.ProjectId, GrantLevel.Read, isDeny: true));
+                    }
+
                     new EditAssignmentStore(db).Add(assignment);
                     break;
                 case Way.DeputyOfItsSheet or Way.DeputyOfAnotherSheet:
