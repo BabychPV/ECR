@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/YearLayoutYearModesApiTests.Cost.cs
+using System.Diagnostics;
 using System.Text.Json;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Calculations;
@@ -13,11 +14,11 @@ public sealed partial class YearLayoutYearModesApiTests
 {
     /// <summary>The answer for a whole year: what a month with issues costs in SQL commands.</summary>
     /// <param name="what">Issues without a rule, step errors, or stored results of "Check".</param>
-    /// <param name="tenMoreMonths">Measured ceiling for ten more months; the read limits of a month add nothing to it.</param>
+    /// <param name="tenMoreMonths">Commands of ten more months, measured before the read limits asked for the owner months: they add none.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [InlineData("rule", 35)]
+    [InlineData("rule", 30)]
     [InlineData("step", 0)]
     [InlineData("check", 40)]
     public async Task Commands_of_a_year_answer_for_two_and_twelve_months(string what, int tenMoreMonths)
@@ -64,10 +65,19 @@ public sealed partial class YearLayoutYearModesApiTests
             using var client = await SignInAsync(app, await AddUserAsync(s, Jan, Jan + 11).ConfigureAwait(false)).ConfigureAwait(false);
             var url = $"/api/v1/documents/{s.Doc.DocumentId}/{(what == "check" ? "validation" : "calculation-issues")}?periodKey={Jan}&year=true";
             await GetJsonAsync(app, client, url).ConfigureAwait(false);
-            using var counter = new SqlClientCommandCounter();
-            var answer = await GetJsonAsync(app, client, url).ConfigureAwait(false);
+
+            // The counter sees the whole process, background jobs too: count the commands of this request only, by its trace.
+            var trace = ActivityTraceId.CreateRandom();
+            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Activity.Current?.TraceId == trace);
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(url, UriKind.Relative));
+            request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
+            using var response = await client.SendAsync(request).ConfigureAwait(false);
+            var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            Assert.True(response.IsSuccessStatusCode, $"{url}: {(int)response.StatusCode}\n{text}\n{app.ErrorsText}");
+            using var answer = JsonDocument.Parse(text);
             Assert.Equal(0, counter.UnreadablePayloads);
-            Assert.Equal(months, answer.GetProperty(what == "check" ? "messages" : "items").GetArrayLength());
+            Assert.Equal(months, answer.RootElement.GetProperty(what == "check" ? "messages" : "items").GetArrayLength());
+            counter.AssertObserved();
             return counter.Tally.Snapshot().Total;
         }
         finally
