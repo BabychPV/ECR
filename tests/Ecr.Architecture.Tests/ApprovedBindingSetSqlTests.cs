@@ -36,6 +36,7 @@ public sealed class ApprovedBindingSetSqlTests
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     [InlineData(ApprovedBindingSetSql.Capture)]
     [InlineData(ApprovedBindingSetSql.CountMissing)]
+    [InlineData(ApprovedBindingSetSql.CountWithoutRowMark)]
     [InlineData(ApprovedBindingSetSql.Translate)]
     public void The_statements_have_no_brace(string statement)
         => Assert.DoesNotContain(statement, c => c is '{' or '}');
