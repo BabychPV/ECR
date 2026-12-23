@@ -117,6 +117,24 @@ public sealed class GetCalculationIssuesSourceIssuesTests
         Assert.Equal(sourceVisible ? Source : null, issue.SourceDocumentId);
     }
 
+    /// <summary>Several source documents, one of them closed to the reader: each issue by its own document, one command for all.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "source-month-names")]
+    public async Task Several_source_documents_are_asked_with_one_command()
+    {
+        var other = Changed with { SourceDocumentId = 78, SourceDocumentKey = "OTHER-2099", MonthNumber = 4 };
+        var handler = Arrange([Changed, other, Changed with { MonthNumber = 5 }], sourceVisible: true, out _, out var access);
+
+        var issues = (await handler.HandleAsync(Document, Period, null, CancellationToken.None)).SourceIssues!;
+
+        Assert.Equal([(3, (long?)Source), (4, null), (5, Source)], issues.Select(i => (i.MonthNumber, i.SourceDocumentId)));
+        Assert.Null(issues[1].SourceDocumentKey);
+        await access.Received(1).CanReadDocumentsAsync(
+            Arg.Any<AccessProfile>(), Arg.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new long[] { Source, 78 })), Arg.Any<CancellationToken>());
+        await access.DidNotReceive().CanReadDocumentAsync(Arg.Any<AccessProfile>(), Source, Arg.Any<CancellationToken>());
+    }
+
     /// <summary>Сховищу передається запитаний період; без рядків проблем розрахунку поле все одно рахується.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -155,8 +173,8 @@ public sealed class GetCalculationIssuesSourceIssuesTests
               .Returns(EditDecision.Allow());
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Document, february, Arg.Any<CancellationToken>())
               .Returns(EditDecision.Deny(EditDenyReason.NoGrant));
-        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Source, Arg.Any<CancellationToken>())
-              .Returns(EditDecision.Allow());
+        access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+              .Returns(new Dictionary<long, EditDecision> { [Source] = EditDecision.Allow() });
 
         var issues = Substitute.For<ICalculationIssueStore>();
         issues.ListAsync(Document, Arg.Any<int>(), null, Arg.Any<CancellationToken>()).Returns([]);
@@ -219,18 +237,22 @@ public sealed class GetCalculationIssuesSourceIssuesTests
 
     private static GetCalculationIssuesHandler Arrange(
         IReadOnlyList<SourceIssueRow> rows, bool sourceVisible, out ISourceIssueReader reader)
+        => Arrange(rows, sourceVisible, out reader, out _);
+
+    private static GetCalculationIssuesHandler Arrange(
+        IReadOnlyList<SourceIssueRow> rows, bool sourceVisible, out ISourceIssueReader reader, out IAccessDecisionService access)
     {
         var profile = new AccessBuilder { UserId = 9 }
             .Permission(GetCalculationIssuesHandler.Permission)
             .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
             .Build();
 
-        var access = Substitute.For<IAccessDecisionService>();
+        access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
               .Returns(EditDecision.Allow());
-        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Source, Arg.Any<CancellationToken>())
-              .Returns(sourceVisible ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
+        access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+              .Returns(new Dictionary<long, EditDecision> { [Source] = sourceVisible ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant) });
 
         // Рядків проблем розрахунку немає — поле джерела не залежить від них.
         var issues = Substitute.For<ICalculationIssueStore>();

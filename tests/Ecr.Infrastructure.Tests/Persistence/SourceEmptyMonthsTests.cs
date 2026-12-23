@@ -183,6 +183,8 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
         access.BuildProfileAsync(userId, Arg.Any<CancellationToken>()).Returns(profile);
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(c => real.CanReadDocumentAsync(c.Arg<AccessProfile>(), c.Arg<long>(), CancellationToken.None));
+        access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(c => real.CanReadDocumentsAsync(c.Arg<AccessProfile>(), c.Arg<IReadOnlyCollection<long>>(), CancellationToken.None));
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(c => real.ReadScopeAsync(c.Arg<AccessProfile>(), c.Arg<long>(), CancellationToken.None));
         var issues = Substitute.For<ICalculationIssueStore>();

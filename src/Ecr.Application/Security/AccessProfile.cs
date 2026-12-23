@@ -605,12 +605,21 @@ public sealed class AccessProfile
     public AccessProfile ForSimulation(string cacheKey, int actorUserId)
         => Copy(cacheKey, HasDocumentParticipations, AdministeredProjectIds, journal: null, simulationActorUserId: actorUserId);
 
+    /// <summary>
+    /// The same person for one action whose values come from a source (the refresh from a permit), not from the person: a submitted
+    /// sheet takes them (<see cref="SourceMonthRule"/>). Every other right and ban stays.
+    /// </summary>
+    /// <remarks>⛔ Only for the decision of that action. Never put it into the profile cache or pass it to an edit of cells.</remarks>
+    public AccessProfile ForSourceValues()
+        => Copy(CacheKey, HasDocumentParticipations, AdministeredProjectIds, BypassJournal, bringsSourceValues: true);
+
     private AccessProfile Copy(
         string cacheKey,
         bool hasDocumentParticipations,
         IReadOnlySet<int> administered,
         AdminBypassJournal? journal,
-        int? simulationActorUserId = null)
+        int? simulationActorUserId = null,
+        bool? bringsSourceValues = null)
         => new()
         {
             CacheKey = cacheKey,
@@ -624,6 +633,7 @@ public sealed class AccessProfile
             Scoped = DeclaredScoped,
             IsSimulation = IsSimulation || simulationActorUserId is not null,
             IsIntegrationWriter = IsIntegrationWriter,
+            BringsSourceValues = bringsSourceValues ?? BringsSourceValues,
             SimulatedForUserId = simulationActorUserId is not null ? UserId : SimulatedForUserId,
             SimulationActorUserId = simulationActorUserId ?? SimulationActorUserId,
             HasDocumentParticipations = hasDocumentParticipations,
@@ -696,6 +706,9 @@ public sealed class AccessProfile
     /// значення, відповідальність за звіт лишається на людині.
     /// </remarks>
     public bool IsIntegrationWriter { get; init; }
+
+    /// <summary>The action writes values of a source on behalf of a person (<see cref="ForSourceValues"/>).</summary>
+    public bool BringsSourceValues { get; init; }
 
     /// <summary>Чиїми очима; <c>null</c> поза симуляцією.</summary>
     public int? SimulatedForUserId { get; init; }

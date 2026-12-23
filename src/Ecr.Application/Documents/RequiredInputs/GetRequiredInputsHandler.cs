@@ -23,7 +23,8 @@ public sealed class GetRequiredInputsHandler(
     IMetadataCache metadata,
     RequiredInputsScanner scanner,
     // ✎ Огляд M2: пам'ять переліку на (екземпляр, версії рядків, мова); без неї (тести) — щоразу зріз.
-    Microsoft.Extensions.Caching.Memory.IMemoryCache? memory = null)
+    Microsoft.Extensions.Caching.Memory.IMemoryCache? memory = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>
     /// ✎ Огляд M2: скільки живе перелік у пам'яті. Ключ — найновіша версія рядків екземпляра (будь-яка правка рядка її піднімає),
@@ -48,7 +49,8 @@ public sealed class GetRequiredInputsHandler(
         var instance = await DocumentVisibility
             .ResolveInDocumentAsync(rowStore, documentId, tableInstanceId, ct).ConfigureAwait(false);
         var period = new Domain.ValueObjects.PeriodKey(instance.PeriodKey);
-        var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(period);
+        var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var readable = anyPeriod.InPeriod(period);
         if (!readable.CanReadTable(instance.TableDefId))
         {
             throw DocumentVisibility.DocumentNotFound(documentId);
@@ -65,7 +67,15 @@ public sealed class GetRequiredInputsHandler(
         }
 
         var all = await ScanAsync(tableInstanceId, period, plan, table, snapshot, ct).ConfigureAwait(false);
-        return ToDto(tableInstanceId, all, plan, table, readable);
+        if (!anyPeriod.DependsOnPeriod)
+        {
+            return ToDto(tableInstanceId, all, plan, table, readable);
+        }
+
+        var blocked = await MonthOwnerReadScope
+            .BlockedColumnsAsync(monthRouter, documentId, table, instance.PeriodKey, anyPeriod, ct)
+            .ConfigureAwait(false);
+        return ToDto(tableInstanceId, all, plan, table, readable.Without(blocked));
     }
 
     /// <summary>

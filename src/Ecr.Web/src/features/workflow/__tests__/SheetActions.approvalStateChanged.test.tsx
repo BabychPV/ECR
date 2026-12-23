@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { NothingChangedSinceSubmission, changesAreRead } from '@/test/approveDialog';
 import { MantineProvider } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -48,6 +49,7 @@ function show(refuse: boolean): QueryClient {
       if (url.includes('/source-impact')) {
         return json({ action: 'approve', policy: 'None', required: false, blocked: false, reasonRequired: false, impactHash: 'h', sourceMonths: [], dependentCount: 0, approvedCount: 0, canRecalculateApproved: false, wholeYearReason: null, consumers: [] });
       }
+      if (url.includes('/changes-since-submission')) return json(NothingChangedSinceSubmission);
       if (url.includes('/approver-edit')) return json({ canApproverEdit: true });
       if (url.includes('/api/v1/me')) return json(Me);
       if (url.includes('/recall?')) return json({ canRecall: false });
@@ -103,7 +105,7 @@ function show(refuse: boolean): QueryClient {
 
 async function approveViaDialog(): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: /workflow\.approve\W?$/i }));
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await changesAreRead(await screen.findByRole('dialog'));
   const verbs = Array.from(dialog.querySelectorAll('button')).filter((b) => /workflow\.approve\W?$/i.test(b.textContent ?? ''));
   fireEvent.click(verbs[verbs.length - 1] as HTMLButtonElement);
 }
@@ -167,7 +169,7 @@ describe('SheetActions: approval bound to the state the approver saw (audit BL-1
     const invalidate = vi.spyOn(client, 'invalidateQueries');
 
     fireEvent.click(await screen.findByRole('button', { name: /workflow\.reject\W?$/i }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, { target: { value: 'wrong numbers' } });
     const verbs = Array.from(dialog.querySelectorAll('button')).filter((b) => /workflow\.reject\W?$/i.test(b.textContent ?? ''));
     fireEvent.click(verbs[verbs.length - 1] as HTMLButtonElement);
