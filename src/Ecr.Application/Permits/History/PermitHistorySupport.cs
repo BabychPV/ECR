@@ -126,7 +126,7 @@ internal sealed record PermitHistoryRow(
     /// </summary>
     public async Task EnsureNoApprovedMonthAsync(
         long documentId, DateOnly validFrom, IDocumentDeletionStore workflowFacts, IPeriodStore periods, IAccessDecisionService access,
-        IDocumentStore documents, IMetadataCache metadata, CancellationToken ct)
+        IDocumentStore documents, IMetadataCache metadata, bool undo, CancellationToken ct)
     {
         var facts = await workflowFacts.LockWorkflowFactsAsync(documentId, ct).ConfigureAwait(false);
         if (!facts.SheetStates.Any(s => s.Status == DocumentStatus.Approved && s.SheetCopyId == Instance.SheetCopyId))
@@ -140,7 +140,7 @@ internal sealed record PermitHistoryRow(
         await HeaderApprovalRule.EnsureNoApprovedMonthOfRowAsync(
             access, documents, metadata, Profile, documentId, facts.SheetStates,
             period => !ends.TryGetValue(period, out var end) || end >= validFrom,
-            version.Sheets.First(s => s.Id == Table.SheetDefId).Code, Instance.SheetCopyId, ct).ConfigureAwait(false);
+            version.Sheets.First(s => s.Id == Table.SheetDefId).Code, Instance.SheetCopyId, undo, ct).ConfigureAwait(false);
     }
 }
 

@@ -30,6 +30,15 @@ public static class HeaderApprovalRule
     /// <summary>Only approved months the person can't see.</summary>
     public const string RowPermitHiddenMessageKey = "err.ECR-ACCS-0403.rowPermitHiddenMonths";
 
+    /// <summary>An undo has a text of its own: there is no other date to choose.</summary>
+    public const string RowPermitUndoMessageKey = "err.ECR-ACCS-0403.rowPermitUndoApprovedMonths";
+
+    /// <summary>An undo, and there are more approved months the person can't see.</summary>
+    public const string RowPermitUndoAndHiddenMessageKey = "err.ECR-ACCS-0403.rowPermitUndoApprovedMonthsAndHidden";
+
+    /// <summary>An undo, only approved months the person can't see.</summary>
+    public const string RowPermitUndoHiddenMessageKey = "err.ECR-ACCS-0403.rowPermitUndoHiddenMonths";
+
     /// <summary>
     /// Refuses when an approved month is affected, and names the sheets and months the person can see. Only hidden ones: the
     /// general refusal «submitted», which doesn't tell the state of a hidden sheet. States without force: <see cref="InForceAsync"/>.
@@ -62,14 +71,15 @@ public static class HeaderApprovalRule
     /// <param name="affects">Whether the change reaches the month.</param>
     /// <param name="sheetCode">Code of the row's sheet.</param>
     /// <param name="sheetCopyId">Its copy; <c>null</c> - the original.</param>
+    /// <param name="undo">The last permit is taken back, not a new one added.</param>
     /// <param name="ct">Cancellation.</param>
     /// <exception cref="AccessDeniedException"><c>ECR-ACCS-0403</c>.</exception>
     public static Task EnsureNoApprovedMonthOfRowAsync(
         IAccessDecisionService access, IDocumentStore documents, IMetadataCache metadata, AccessProfile profile, long documentId,
-        IReadOnlyCollection<ApprovalState> states, Func<int, bool> affects, string sheetCode, long? sheetCopyId, CancellationToken ct)
+        IReadOnlyCollection<ApprovalState> states, Func<int, bool> affects, string sheetCode, long? sheetCopyId, bool undo, CancellationToken ct)
         => EnsureAsync(
             access, documents, metadata, profile, documentId, [.. states.Where(s => s.SheetCopyId == sheetCopyId)], affects, sheetCode,
-            RowPermitMessageKey, ct);
+            undo ? RowPermitUndoMessageKey : RowPermitMessageKey, ct);
 
     /// <summary>
     /// The states without those of months whose template version has no submission and approval: they stay from an earlier version,
@@ -110,7 +120,8 @@ public static class HeaderApprovalRule
         var codes = await SheetCodesAsync(documents, metadata, documentId, approved, ct).ConfigureAwait(false);
         if (sheetCode is not null)
         {
-            approved = [.. approved.Where(s => string.Equals(codes.GetValueOrDefault(s.SheetDefId), sheetCode, StringComparison.Ordinal))];
+            // A state whose sheet is not in the version of its month can be the row's sheet: a doubt refuses.
+            approved = [.. approved.Where(s => string.Equals(codes.GetValueOrDefault(s.SheetDefId, sheetCode), sheetCode, StringComparison.Ordinal))];
             if (approved.Count == 0)
             {
                 return;
@@ -119,13 +130,14 @@ public static class HeaderApprovalRule
 
         var hidden = await DocumentSheetVisibility.HiddenStatesAsync(access, profile, documentId, approved, ct).ConfigureAwait(false);
         var months = approved.Except(hidden)
-            .Select(s => (codes.GetValueOrDefault(s.SheetDefId) ?? s.SheetDefId.ToString(CultureInfo.InvariantCulture), s.PeriodKey))
+            .Select(s => (codes.GetValueOrDefault(s.SheetDefId) ?? sheetCode ?? s.SheetDefId.ToString(CultureInfo.InvariantCulture), s.PeriodKey))
             .ToList();
         if (sheetCode is null)
         {
             throw months.Count == 0 ? PatchDocumentHeaderHandler.Locked(EditDenyReason.DocumentSubmitted) : Refusal(months, messageKey);
         }
 
+        var undo = messageKey == RowPermitUndoMessageKey;
         if (months.Count == 0)
         {
             // The person sees the row's sheet, only not these months: say that they exist and whom to ask, not which.
@@ -134,12 +146,12 @@ public static class HeaderApprovalRule
                 "Not changed: approved months that the person can't see.",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = RowPermitHiddenMessageKey,
+                    ["messageKey"] = undo ? RowPermitUndoHiddenMessageKey : RowPermitHiddenMessageKey,
                     ["reason"] = nameof(EditDenyReason.DocumentApproved),
                 });
         }
 
-        throw Refusal(months, hidden.Count == 0 ? messageKey : RowPermitAndHiddenMessageKey);
+        throw Refusal(months, hidden.Count == 0 ? messageKey : undo ? RowPermitUndoAndHiddenMessageKey : RowPermitAndHiddenMessageKey);
     }
 
     /// <summary>Codes of the sheets of the states. A move «from a month» leaves the earlier months on another version, with other sheet ids.</summary>

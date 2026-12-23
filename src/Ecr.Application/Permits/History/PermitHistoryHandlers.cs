@@ -134,7 +134,7 @@ public sealed class AddRowPermitHandler(
         {
             // ✎ B79 (Q9): річне рішення про комірку дозволу — повторно під замками аркушів року, до будь-якого запису.
             await row.EnsureStillEditableAsync(sheetGate, documentId, innerCt).ConfigureAwait(false);
-            await row.EnsureNoApprovedMonthAsync(documentId, request.ValidFrom, workflowFacts, periods, access, documents, metadata, innerCt)
+            await row.EnsureNoApprovedMonthAsync(documentId, request.ValidFrom, workflowFacts, periods, access, documents, metadata, undo: false, innerCt)
                 .ConfigureAwait(false);
 
             // ⛔ D-1: та сама шкала, на якій рахувались дата й розрив, — під UPDLOCK+HOLDLOCK до коміту.
@@ -220,7 +220,7 @@ public sealed class UndoRowPermitHandler(
         {
             // ✎ B79 (Q9): річне рішення — повторно під замками аркушів року.
             await row.EnsureStillEditableAsync(sheetGate, documentId, innerCt).ConfigureAwait(false);
-            await row.EnsureNoApprovedMonthAsync(documentId, last.ValidFrom, workflowFacts, periods, access, documents, metadata, innerCt)
+            await row.EnsureNoApprovedMonthAsync(documentId, last.ValidFrom, workflowFacts, periods, access, documents, metadata, undo: true, innerCt)
                 .ConfigureAwait(false);
 
             PermitHistoryRules.EnsureUnchanged(

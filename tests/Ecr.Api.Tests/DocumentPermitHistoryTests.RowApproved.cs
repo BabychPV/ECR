@@ -22,6 +22,7 @@ namespace Ecr.Api.Tests;
 public sealed partial class DocumentPermitHistoryTests
 {
     private const string RowApprovedKey = "err.ECR-ACCS-0403.rowPermitApprovedMonths";
+    private const string UndoApprovedKey = "err.ECR-ACCS-0403.rowPermitUndoApprovedMonths";
     private const int February = 202602;
     private const int March = 202603;
 
@@ -45,7 +46,7 @@ public sealed partial class DocumentPermitHistoryTests
         using var undo = await UndoRowAsync(client, s).ConfigureAwait(true);
 
         Assert.Equal(before, await RowsOfAsync(client, s, March).ConfigureAwait(true));
-        await AssertApprovedAsync(undo, s, "03.2026", app, RowApprovedKey).ConfigureAwait(true);
+        await AssertApprovedAsync(undo, s, "03.2026", app, UndoApprovedKey).ConfigureAwait(true);
     }
 
     /// <summary>From January on it would reach March; from April on it doesn't.</summary>
@@ -168,10 +169,54 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.True(undo.StatusCode == HttpStatusCode.Forbidden, $"{undo.StatusCode}: {body}\n{app.ErrorsText}");
         var problem = JsonDocument.Parse(body).RootElement;
         Assert.Equal(
-            alsoVisible ? $"{RowApprovedKey}AndHidden" : "err.ECR-ACCS-0403.rowPermitHiddenMonths",
+            alsoVisible ? $"{UndoApprovedKey}AndHidden" : "err.ECR-ACCS-0403.rowPermitUndoHiddenMonths",
             problem.GetProperty("messageKey").GetString());
         Assert.DoesNotContain("03.2026", body, StringComparison.Ordinal);
         Assert.Equal(alsoVisible, body.Contains("02.2026", StringComparison.Ordinal));
+    }
+
+    /// <summary>The person adds a permit and can't see the approved month: refused with the text of an addition.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-permit-undo-approved-months")]
+    public async Task A_permit_is_not_added_over_an_approved_month_the_person_cannot_see()
+    {
+        var s = await ArrangeWithMarchAsync().ConfigureAwait(true);
+        await ApproveAsync(s, March).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, await PeriodUserAsync(s, 202601, 202601).ConfigureAwait(true)).ConfigureAwait(true);
+
+        using var response = await AddRowAsync(client, s, s.MidJanId, "2026-01-15").ConfigureAwait(true);
+
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.Equal(0, await SegmentCountAsync(s).ConfigureAwait(true));
+        Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal(
+            "err.ECR-ACCS-0403.rowPermitHiddenMonths", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+    }
+
+    /// <summary>The approval of March stands on a sheet that the version of March doesn't have: it can be the row's sheet, so it refuses.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-permit-undo-approved-months")]
+    public async Task An_approval_of_an_unknown_sheet_refuses_the_permit_of_a_row()
+    {
+        var s = await ArrangeWithMarchAsync().ConfigureAwait(true);
+        await ApproveAsync(s, March).ConfigureAwait(true);
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE wf.ApprovalState SET SheetDefId = {other.SheetDefId} WHERE DocumentId = {s.DocumentId}").ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        using var response = await AddRowAsync(client, s, s.MidJanId, "2026-01-15").ConfigureAwait(true);
+
+        await AssertApprovedAsync(response, s, "03.2026", app, RowApprovedKey).ConfigureAwait(true);
+        Assert.Equal(0, await SegmentCountAsync(s).ConfigureAwait(true));
     }
 
     /// <summary>A template version without submission and approval: an old «Approved» holds nothing, and nobody could return it to work.</summary>
