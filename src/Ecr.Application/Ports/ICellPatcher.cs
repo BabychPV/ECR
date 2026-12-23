@@ -129,13 +129,20 @@ public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Ex
 /// <c>doc.CellFormulaOverride</c>, а не походження останнього запису <c>aud.CellChange</c>. Людина, що стерла ручне значення
 /// (зняла позначку), повертає комірку PI; за журналом остання зміна людська, і PI не повернувся б ніколи.
 /// </param>
-public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false);
+public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false)
+{
+    /// <summary>Code of the source the value comes from, for the journal of changes; <c>null</c> — not known.</summary>
+    public string? Source { get; init; }
+}
 
 /// <summary>Row from an integration: key and typed column values (HSE301 A5a).</summary>
 /// <param name="RowKey">Row key; for an event — <see cref="EventRowKey"/>.</param>
 /// <param name="Cells">Column values; columns not listed here are not touched.</param>
 public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<IntegrationRowCell> Cells)
 {
+    /// <summary>Code of the source the row comes from, for the journal of changes; <c>null</c> — not known.</summary>
+    public string? Source { get; init; }
+
     /// <summary>Prefix of a row key created from a source event.</summary>
     public const string EventPrefix = "EF-";
 
@@ -261,7 +268,7 @@ public enum IntegrationValueKind
 /// </param>
 /// <param name="SkippedApprovedMonth">
 /// Cells that were not written because of the state of another month: shared columns of a year sheet with an approved month,
-/// and the column of a month for which the sheet is submitted or approved. The rest of the batch was written.
+/// and the column of a month for which the sheet is approved. The rest of the batch was written.
 /// <c>null</c> — there are none.
 /// </param>
 public sealed record IntegrationWriteResult(
@@ -273,7 +280,7 @@ public sealed record IntegrationWriteResult(
     IReadOnlyList<string>? SkippedClosedPeriod = null,
     IReadOnlyList<ApprovedMonthSkip>? SkippedApprovedMonth = null);
 
-/// <summary>A value of a source that waits because of a submitted or approved month.</summary>
+/// <summary>A value of a source that waits because of an approved month.</summary>
 /// <param name="Cell"><c>rowKey:columnCode</c>.</param>
 /// <param name="Value">The value that was not written; <c>null</c> — the source clears the cell.</param>
 /// <param name="Months">The months to return to work, for a person: <c>202601</c>, or <c>SHEET 202601</c> where the refusal names sheets.</param>

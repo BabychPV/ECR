@@ -168,7 +168,7 @@ public sealed class PatchCellsPermitValidityTests
     {
         var entry = new RegistryEntry(
             registryDefId, EcrCode.Create("P7407"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "KZ35VTE00340032" }));
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "KZ55TST00000055" }));
         typeof(Entity<long>).GetProperty("Id")!.SetValue(entry, PermitId);
         entry.SetValidity(validFrom, validTo);
 
@@ -203,7 +203,7 @@ public sealed class PatchCellsPermitValidityTests
 
         Assert.Equal("ECR-CELL-4223", error.ErrorCode);
         Assert.Equal("err.ECR-CELL-4223.permitNotCoveringMonths", error.Details!["messageKey"]);
-        Assert.Equal("KZ35VTE00340032", error.Details["permit"]);
+        Assert.Equal("KZ55TST00000055", error.Details["permit"]);
         Assert.Equal("01.03.2026 – 30.11.2026", error.Details["validity"]);
         Assert.Equal(RowKey, error.Details["rowKey"]);
         Assert.Equal("PermitNumber", error.Details["columnCode"]);

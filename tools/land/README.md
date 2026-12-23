@@ -10,6 +10,21 @@
 зупиняється з поясненням і переліком доступних шаблонів (`GET /api/v1/templates`).
 Шаблон Land створюється імпортом методології: `tools/Ecr.MethodologyImport`.
 
+## Справжні довідники і приклад
+
+Репозиторій публічний, тому довідники замовника (підрядники, об'єкти, райони, номери дозволів, водні об'єкти) у ньому не
+лежать. Скрипти беруть їх із приватної теки `$env:ECR_PRIVATE_DATA`, типово `C:\EcrData\private`:
+
+| Файл | Хто читає |
+|---|---|
+| `land-contract\*.csv` + `header-fields.json` (без `exampleData`) | `Import-ContractDictionaries.ps1`, `Build-LandTemplate.ps1 -Stage Contract`, `tools\make-delivery-bundle.ps1` |
+| `land-template\registry-entries.json` | `Build-LandTemplate.ps1` (довідники моделі з `"exampleData": true`) |
+
+**Без приватної теки скрипти зупиняються** (`LAND-NO-PRIVATE-DATA`): на новому ПК спершу скопіюйте її. Вигаданий приклад тієї ж
+форми з `docs/delivery/reference-data` — лише за явним `-ExampleData`, для нової тестової бази. Його коди мають префікс `EX_`,
+і якщо на початку запуску в базі є хоч один довідник Land, скрипт відмовляє цілком (`LAND-EXAMPLE-REFUSED`), нічого не записавши;
+вимкнути це не можна. Етапи `Registries` і `Contract` з прикладом запускайте разом (`-Stage Registries,Contract` або `All`). Набір видачі прикладу не містить ніколи; `make-delivery-bundle.ps1 -ExampleData` збирає тестовий набір без списків.
+
 ## Порядок
 
 1. Довідники LAND_*: `Import-ContractDictionaries.ps1` (спершу `-DryRun`).

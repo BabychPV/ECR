@@ -50,10 +50,10 @@ public sealed class NaeNodeTypesHttpTests(SqlServerFixture sql)
         using var __ = client;
 
         var nodes = await NodesAsync(client, code);
-        var block = nodes["S_ATYRAU_OFFSHORE_ISLAND_A_BLOCK_2"];
-        Assert.Equal(("SITE", nodes["S_ATYRAU_OFFSHORE_ISLAND_A"].Id), (block.Level, block.Parent));
-        Assert.Equal(("EQUIP", block.Id), (nodes["G_ATYRAU_OFFSHORE_ISLAND_A_BLOCK_2_GEN_1"].Level, nodes["G_ATYRAU_OFFSHORE_ISLAND_A_BLOCK_2_GEN_1"].Parent));
-        Assert.Equal(nodes["G_ATYRAU_OFFSHORE_ISLAND_A_BLOCK_2_GEN_1"].Id, nodes["N_ATYRAU_OFFSHORE_1085"].Parent);
+        var block = nodes["S_ATYRAU_OFFSHORE_ISLET_X_BLOCK_2"];
+        Assert.Equal(("SITE", nodes["S_ATYRAU_OFFSHORE_ISLET_X"].Id), (block.Level, block.Parent));
+        Assert.Equal(("EQUIP", block.Id), (nodes["G_ATYRAU_OFFSHORE_ISLET_X_BLOCK_2_GEN_1"].Level, nodes["G_ATYRAU_OFFSHORE_ISLET_X_BLOCK_2_GEN_1"].Parent));
+        Assert.Equal(nodes["G_ATYRAU_OFFSHORE_ISLET_X_BLOCK_2_GEN_1"].Id, nodes["N_ATYRAU_OFFSHORE_1085"].Parent);
 
         var values = await ValuesAsync(client, code, nodes["N_ATYRAU_OFFSHORE_1085"].Id);
         Assert.Equal(("1085", "ATYRAU", "OFFSHORE"), (values.GetProperty("NaeCode").GetString(), values.GetProperty("RegionCode").GetString(), values.GetProperty("AreaCode").GetString()));
@@ -159,7 +159,7 @@ public sealed class NaeNodeTypesHttpTests(SqlServerFixture sql)
         Assert.True(!values.TryGetProperty("AfPath", out var af) || af.ValueKind == JsonValueKind.Null, values.ToString());
 
         // Into the other area: refused, the source keeps its scope.
-        using (var across = await MoveAsync(client, code, id, nodes["S_ATYRAU_OFFSHORE_ISLAND_A"].Id))
+        using (var across = await MoveAsync(client, code, id, nodes["S_ATYRAU_OFFSHORE_ISLET_X"].Id))
         {
             Assert.Equal(HttpStatusCode.UnprocessableEntity, across.StatusCode);
             Assert.Equal("err.ECR-REG-0422.naeMoveChangesScope", (await ProblemAsync(across)).GetProperty("messageKey").GetString());
@@ -562,15 +562,15 @@ public sealed class NaeNodeTypesHttpTests(SqlServerFixture sql)
     private static NaeAfElement El(string relative, string? template, string? en = null)
         => new($@"{Root}\{relative}", relative.Split('\\')[^1], en, null, null, null, null, template);
 
-    /// <summary>Atyrau: Offshore/Island_A/Block_2/Gen_1/1085 (site in site, unit), Onshore/Plant; Mangistau (no areas): ZPK_1/1085.</summary>
+    /// <summary>Atyrau: Offshore/Islet_X/Block_2/Gen_1/1085 (site in site, unit), Onshore/Plant; Mangistau (no areas): ZPK_1/1085.</summary>
     private static List<NaeAfElement> Standard() =>
     [
         El(@"Atyrau", "Air_Region"),
         El(@"Atyrau\Offshore", "Air_OnShoreOffShore"),
-        El(@"Atyrau\Offshore\Island_A", "Air_Area", "Island A"),
-        El(@"Atyrau\Offshore\Island_A\Block_2", "Air_Area", "Block 2"),
-        El(@"Atyrau\Offshore\Island_A\Block_2\Gen_1", "Air_Unit", "Generator 1"),
-        El(@"Atyrau\Offshore\Island_A\Block_2\Gen_1\1085", "Equipment", "Stack 1085"),
+        El(@"Atyrau\Offshore\Islet_X", "Air_Area", "Area 015"),
+        El(@"Atyrau\Offshore\Islet_X\Block_2", "Air_Area", "Block 2"),
+        El(@"Atyrau\Offshore\Islet_X\Block_2\Gen_1", "Air_Unit", "Generator 1"),
+        El(@"Atyrau\Offshore\Islet_X\Block_2\Gen_1\1085", "Equipment", "Stack 1085"),
         El(@"Atyrau\Onshore", "Air_OnShoreOffShore"),
         El(@"Atyrau\Onshore\Plant", "Air_Area", "Plant"),
         El(@"Mangistau", "Air_Region"),

@@ -106,7 +106,20 @@ div.ecr-doc-actions {
     flex-wrap: nowrap;
     margin-bottom: 0.625rem;
   }
+}
 
+/*
+ * fx-table-moves-after-edit: a page beside another window (641-1180 px) has the state on a row of its own and the actions under it. ⛔ The state wrapped
+ * there: «1 unsaved change», «Recalculating», «Calculated with issues» came and went after every edit, the head grew by 18-52 px, and the next click
+ * landed on another cell or on a column header. Now it is one row of constant height as on a wide page, and gives up what does not fit (`useHeadFit`).
+ */
+@media (min-width: 641px) and (max-width: 1180px) {
+  body div.ecr-doc-left {
+    flex-basis: 100%;
+  }
+}
+
+@media (min-width: 641px) {
   /* The container of the queries is the left part: `inline-size` containment on the state itself would take its content width away. */
   body div.ecr-doc-left {
     align-items: center;

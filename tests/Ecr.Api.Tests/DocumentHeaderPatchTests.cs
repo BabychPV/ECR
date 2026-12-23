@@ -66,6 +66,49 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         Assert.Equal(0, await HeaderEventsAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>A template version without submission and approval: an old state of a sheet doesn't hold the header.</summary>
+    [Theory]
+    [InlineData(DocumentStatus.Submitted)]
+    [InlineData(DocumentStatus.Approved)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-header-entry-approved-month")]
+    public async Task An_old_state_of_a_version_without_approval_does_not_hold_the_header(DocumentStatus status)
+    {
+        var s = await ArrangeAsync(sheetStatus: status).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var version = await db.HeaderFieldDefs.Where(f => f.Id == s.AreaFieldId).Select(f => f.TemplateVersionId).SingleAsync().ConfigureAwait(true);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET WorkflowMode = {(byte)WorkflowMode.None} WHERE Id = {version}").ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        using var response = await PatchAsync(client, s.DocumentId, "Tengiz", await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        Assert.True(response.IsSuccessStatusCode, $"{await response.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        Assert.Equal("Tengiz", await StoredAreaAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>Clearing a field that has no value changes nothing: there is nothing to refuse.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-header-entry-approved-month")]
+    public async Task Clearing_an_empty_field_of_an_approved_document_is_not_refused()
+    {
+        var s = await ArrangeAsync(sheetStatus: DocumentStatus.Approved).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        using var response = await PatchAsync(client, s.DocumentId, null, await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        Assert.True(response.IsSuccessStatusCode, $"{await response.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        Assert.Equal(0, await HeaderEventsAsync(s).ConfigureAwait(true));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -90,7 +133,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Зміна_шапки_лягає_в_журнал_зі_старим_і_новим_значенням()
     {
-        var s = await ArrangeAsync(initialArea: "Kashagan").ConfigureAwait(true);
+        var s = await ArrangeAsync(initialArea: "Nordfield").ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
@@ -112,7 +155,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         Assert.Equal(s.DocumentId, details.GetProperty("documentId").GetInt64());
         var field = Assert.Single(details.GetProperty("fields").EnumerateArray());
         Assert.Equal(AreaCode, field.GetProperty("code").GetString());
-        Assert.Equal("Kashagan", field.GetProperty("oldValue").GetString());
+        Assert.Equal("Nordfield", field.GetProperty("oldValue").GetString());
         Assert.Equal("Tengiz", field.GetProperty("newValue").GetString());
     }
 
@@ -128,7 +171,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
 
         var version = await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true);
 
-        var first = await PatchAsync(client, s.DocumentId, "Kashagan", version).ConfigureAwait(true);
+        var first = await PatchAsync(client, s.DocumentId, "Nordfield", version).ConfigureAwait(true);
         Assert.True(first.StatusCode == HttpStatusCode.OK, $"{first.StatusCode}: {app.ErrorsText}");
 
         var second = await PatchAsync(client, s.DocumentId, "Tengiz", version).ConfigureAwait(true);
@@ -137,7 +180,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         Assert.Equal("ECR-DOC-0409", problem.GetProperty("errorCode").GetString());
         Assert.Equal("err.ECR-DOC-0409.headerStale", problem.GetProperty("messageKey").GetString());
 
-        Assert.Equal("Kashagan", await StoredAreaAsync(s).ConfigureAwait(true));
+        Assert.Equal("Nordfield", await StoredAreaAsync(s).ConfigureAwait(true));
         Assert.Equal(1, await HeaderEventsAsync(s).ConfigureAwait(true));
     }
 
@@ -158,21 +201,21 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
 
         var initial = await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true);
 
-        var first = await PatchAsync(client, s.DocumentId, "Kashagan", initial).ConfigureAwait(true);
+        var first = await PatchAsync(client, s.DocumentId, "Nordfield", initial).ConfigureAwait(true);
         var firstBody = await first.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(first.StatusCode == HttpStatusCode.OK, $"{first.StatusCode}: {firstBody}\n{app.ErrorsText}");
         var current = JsonDocument.Parse(firstBody).RootElement.GetProperty("version").GetString()!;
         Assert.NotEqual(initial, current);
 
         // Те саме значення з версією з відповіді попереднього PATCH: 200 і та сама версія.
-        var again = await PatchAsync(client, s.DocumentId, "Kashagan", current).ConfigureAwait(true);
+        var again = await PatchAsync(client, s.DocumentId, "Nordfield", current).ConfigureAwait(true);
         var againBody = await again.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(again.StatusCode == HttpStatusCode.OK, $"{again.StatusCode}: {againBody}\n{app.ErrorsText}");
         Assert.Equal(current, JsonDocument.Parse(againBody).RootElement.GetProperty("version").GetString());
         Assert.Equal(1, await HeaderEventsAsync(s).ConfigureAwait(true));
 
         // Те саме значення зі СТАРОЮ версією (взятою з GET до першого PATCH): 409 headerStale.
-        var stale = await PatchAsync(client, s.DocumentId, "Kashagan", initial).ConfigureAwait(true);
+        var stale = await PatchAsync(client, s.DocumentId, "Nordfield", initial).ConfigureAwait(true);
         var problem = await ProblemAsync(stale, HttpStatusCode.Conflict, app).ConfigureAwait(true);
         Assert.Equal("err.ECR-DOC-0409.headerStale", problem.GetProperty("messageKey").GetString());
         Assert.Equal(1, await HeaderEventsAsync(s).ConfigureAwait(true));
@@ -199,7 +242,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         var version = await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true);
 
         var responses = await Task.WhenAll(
-            PatchAsync(client, s.DocumentId, "Kashagan", version),
+            PatchAsync(client, s.DocumentId, "Nordfield", version),
             PatchAsync(client, s.DocumentId, "Tengiz", version)).ConfigureAwait(true);
 
         var statuses = responses.Select(r => r.StatusCode).OrderBy(c => (int)c).ToArray();
@@ -316,12 +359,12 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
     private static Uri HeaderUri(long documentId)
         => new($"/api/v1/documents/{documentId.ToString(CultureInfo.InvariantCulture)}/header", UriKind.Relative);
 
-    private static Task<HttpResponseMessage> PatchAsync(HttpClient client, long documentId, string area, string? baseVersion)
+    private static Task<HttpResponseMessage> PatchAsync(HttpClient client, long documentId, string? area, string? baseVersion)
         => client.PatchAsJsonAsync(
             HeaderUri(documentId),
             new
             {
-                fields = new[] { new { code = AreaCode, value = (object?)area, isEmpty = false } },
+                fields = new[] { new { code = AreaCode, value = (object?)area, isEmpty = area is null } },
                 baseVersion,
             });
 

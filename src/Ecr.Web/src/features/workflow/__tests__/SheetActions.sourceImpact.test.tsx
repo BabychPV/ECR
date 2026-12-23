@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { NothingChangedSinceSubmission, changesAreRead } from '@/test/approveDialog';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { components } from '@/api/schema';
@@ -99,6 +100,7 @@ function show(options: {
       if (url.includes('/submission-target') && options.monthColumns !== undefined) {
         return json({ periods: [], monthColumns: options.monthColumns });
       }
+      if (url.includes('/changes-since-submission')) return json(NothingChangedSinceSubmission);
       if (url.includes('/approver-edit')) return json({ canApproverEdit: true });
       if (url.includes('/api/v1/me')) return json(Me);
       if (url.includes('/recall?')) return json({ canRecall: false });
@@ -150,7 +152,7 @@ const ReopenButton = /workflow\.reopen\W?$/i;
 
 async function approveViaDialog(): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: ApproveButton }));
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await changesAreRead(await screen.findByRole('dialog'));
   // Confirm button of the first dialog — the last "workflow.approve" in the dialog.
   const verbs = Array.from(dialog.querySelectorAll('button')).filter((b) => /workflow\.approve\W?$/i.test(b.textContent ?? ''));
   fireEvent.click(verbs[verbs.length - 1] as HTMLButtonElement);
@@ -269,7 +271,7 @@ describe('SheetActions: вплив Approve на залежні документ�
 describe('SheetActions: вплив Reopen із затвердженого на залежні документи (B80 N5)', () => {
   async function reopenViaDialogs(reason: string): Promise<void> {
     fireEvent.click(await screen.findByRole('button', { name: ReopenButton }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, { target: { value: reason } });
     const verbs = Array.from(dialog.querySelectorAll('button')).filter((b) => /workflow\.reopen\W?$/i.test(b.textContent ?? ''));
     fireEvent.click(verbs[verbs.length - 1] as HTMLButtonElement);

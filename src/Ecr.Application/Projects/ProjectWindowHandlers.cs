@@ -388,6 +388,7 @@ public sealed class ChangeProjectWindowHandler(
                 ? null
                 : await unlocked.MarkAsync(new UnlockedMonths(projectId, PeriodKeys: locked), innerCt).ConfigureAwait(false);
 
+            // After the jobs of the opened months: every change takes the locks of the job queue first and those of the outbox last.
             openedIntent = await recalcOutbox
                 .TryAddAsync(
                     openedRecalculation is null || toRecalculate.Count == 0

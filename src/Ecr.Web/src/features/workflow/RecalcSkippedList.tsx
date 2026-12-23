@@ -5,6 +5,7 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
+import { monthParams } from '@/shared/documentMonth';
 
 /** A sheet that recalculation skipped (approved): `02-contracts.md`, UAT-recalc-ux. */
 export type SkippedSheet = components['schemas']['SkippedSheet'];
@@ -23,7 +24,7 @@ export function skippedSheetHref(
 ): string {
   // ✎ Debt 09.11: a sheet copy is its own tab (`code~id`, `sheetTabKey`).
   const query = new URLSearchParams({
-    periodKey: String(sheet.periodKey),
+    ...monthParams(sheet.periodKey),
     sheet: sheetTabKey(sheet.sheetCode, sheet.sheetCopyId ?? null),
   });
   return `/documents/${String(sheet.documentId)}?${query.toString()}`;

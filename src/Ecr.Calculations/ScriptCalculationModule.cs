@@ -436,7 +436,7 @@ public sealed class ScriptCalculationModule(
 
         var program = await LoadProgramAsync(methodology, onDate, options: null, ct).ConfigureAwait(false);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var monthly = new List<string>();
+        var monthly = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var script in ScriptRuntime.AllScripts(program))
         {
             foreach (var field in script.RowFields)
@@ -444,7 +444,7 @@ public sealed class ScriptCalculationModule(
                 names.Add(field.Name);
                 if (field.IsMonthly)
                 {
-                    monthly.Add(field.Name + "_M");
+                    monthly.Add(field.Name);
                 }
             }
         }
@@ -459,8 +459,7 @@ public sealed class ScriptCalculationModule(
             foreach (var column in TemplateStructureIndex.For(snapshot).Columns(instance.TableDefId))
             {
                 if (!column.IsDeleted && column.DataType == CellDataType.Calculated
-                    && (set.Contains(column.Code)
-                        || monthly.Any(p => column.Code.StartsWith(p, StringComparison.OrdinalIgnoreCase))))
+                    && ScriptRuntime.IsRead(column, snapshot, set, monthly))
                 {
                     wanted.Add((column.TableDefId, column.Id, instance.TableInstanceId));
                 }

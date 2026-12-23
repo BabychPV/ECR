@@ -112,37 +112,59 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
             return null;
         }
 
-        var documentId = await (
-                from i in db.TableInstances.AsNoTracking()
-                where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
-                      && i.PeriodKeyValue >= yearStart && i.PeriodKeyValue < yearEnd
-                join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                where projectId == null || d.ProjectId == projectId
-                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                where !p.ExcludeFromSources
-                select (long?)i.DocumentId)
-            .MaxAsync(ct).ConfigureAwait(false);
-        if (documentId is not { } chosen)
+        // By key instead of a scan of the instances: the documents of the source's templates from the largest Id down, and for each one a
+        // seek per month (UQ_TableInstance); the first document that has a table of the source in the year ends the search. A document that
+        // names no template (the main one of its project) is asked too. The second branch finds a key of the year that is not
+        // month 1-12 (normally none). The template version is the newest one among the document's tables of that year.
+        var tables = System.Text.Json.JsonSerializer.Serialize(tableIds.Order());
+        var months = System.Text.Json.JsonSerializer.Serialize(Enumerable.Range(1, 12).Select(m => yearStart + m));
+        var gaps = System.Text.Json.JsonSerializer.Serialize(new[] { new[] { yearStart, yearStart }, new[] { yearStart + 13, yearStart + 99 } });
+        var found = await SourceLinks.ReadOnceAsync($"source-choice|{year}|{projectId}|{tables}", () => db.Database.SqlQuery<ChosenRow>($"""
+                WITH tables AS (SELECT j.Id FROM OPENJSON({tables}) WITH (Id int '$') AS j),
+                     src AS (SELECT d.Id, p.PeriodKind
+                               FROM doc.Document AS d
+                               JOIN doc.Project AS p ON p.Id = d.ProjectId
+                              WHERE (d.TemplateId IS NULL
+                                     OR d.TemplateId IN (SELECT v.TemplateId
+                                                           FROM tables AS t
+                                                           JOIN cfg.TableDef AS td ON td.Id = t.Id
+                                                           JOIN cfg.SheetDef AS s ON s.Id = td.SheetDefId
+                                                           JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId))
+                                AND ({projectId} IS NULL OR d.ProjectId = {projectId}) AND p.ExcludeFromSources = 0)
+                SELECT TOP (1) src.Id AS DocumentId, src.PeriodKind, latest.WorkflowMode
+                  FROM src
+                 CROSS APPLY (SELECT TOP (1) v.Id, v.WorkflowMode
+                                FROM (SELECT i.TableDefId
+                                        FROM OPENJSON({months}) WITH (PeriodKey int '$') AS k
+                                       INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                             ON i.PeriodKey = k.PeriodKey AND i.DocumentId = src.Id
+                                       WHERE i.SheetCopyId IS NULL
+                                      UNION ALL
+                                      SELECT i.TableDefId
+                                        FROM OPENJSON({gaps}) WITH (Lo int '$[0]', Hi int '$[1]') AS g
+                                       INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
+                                             ON i.PeriodKey >= g.Lo AND i.PeriodKey <= g.Hi AND i.DocumentId = src.Id
+                                       WHERE i.SheetCopyId IS NULL) AS x
+                                JOIN tables AS t ON t.Id = x.TableDefId
+                                JOIN cfg.TableDef AS td ON td.Id = x.TableDefId
+                                JOIN cfg.SheetDef AS s ON s.Id = td.SheetDefId
+                                JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                               ORDER BY v.Id DESC) AS latest
+                 ORDER BY src.Id DESC
+                """).ToListAsync(ct)).ConfigureAwait(false);
+        if (found.Count > 0)
         {
-            // ✎ project-window (етап 7, §10.6 п. 4): рік, перенесений в архів, — гарячих екземплярів немає; джерело
-            // шукається в `arc.TableInstance` (лише читання), інакше перевірка казала б «проєкту-джерела немає».
-            return await ArchivedSourceDocumentAsync(tableIds, yearStart, yearEnd, projectId, ct).ConfigureAwait(false);
+            return new SourceDocumentFacts(
+                found[0].DocumentId, (Domain.Enums.PeriodKind)found[0].PeriodKind, (Domain.Enums.WorkflowMode)found[0].WorkflowMode);
         }
 
-        // Версія шаблону — та, на якій стоять екземпляри таблиць зв'язки цього року (найновіша, якщо їх кілька).
-        return await (
-                from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == chosen && tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
-                      && i.PeriodKeyValue >= yearStart && i.PeriodKeyValue < yearEnd
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                orderby v.Id descending
-                select new SourceDocumentFacts(d.Id, p.PeriodKind, v.WorkflowMode))
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // ✎ project-window (етап 7, §10.6 п. 4): рік, перенесений в архів, — гарячих екземплярів немає; джерело
+        // шукається в `arc.TableInstance` (лише читання), інакше перевірка казала б «проєкту-джерела немає».
+        return await ArchivedSourceDocumentAsync(tableIds, yearStart, yearEnd, projectId, ct).ConfigureAwait(false);
     }
+
+    /// <summary>The chosen source document of a year.</summary>
+    private sealed record ChosenRow(long DocumentId, byte PeriodKind, byte WorkflowMode);
 
     /// <summary>
     /// Обраний документ-джерело року, перенесеного в архів (✎ project-window, етап 7, §10.6 п. 4): те саме правило, що й

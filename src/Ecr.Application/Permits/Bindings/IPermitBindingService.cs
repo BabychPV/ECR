@@ -82,12 +82,14 @@ public interface IPermitBindingService
     /// fx-shared-value-edit-in-approved-month: the approved months, with their sheets, that protect the value of (row key, column) of an
     /// EXISTING row; such a cell stays as it is, with the warning <c>approvedMonths</c>. Empty or <c>null</c> — not protected.
     /// </param>
+    /// <param name="keepRows">The sheet is submitted: values of its rows are refreshed, new rows wait, with a warning.</param>
     /// <remarks>
     /// ⚠ Кличеться ВСЕРЕДИНІ транзакції запису, під замком структури й аркуша (обробник перевірив права й стан).
     /// </remarks>
     public Task<PermitRefreshResult> RefreshAsync(
         long documentId, PeriodKey periodKey, long tableInstanceId, PermitBindingView view, PermitBindingPlan plan, CancellationToken ct,
-        int? actorUserId = null, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null);
+        int? actorUserId = null, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null,
+        bool keepRows = false);
 }
 
 /// <summary>Підсумок оновлення екземпляра з дозволу.</summary>

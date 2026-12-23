@@ -107,7 +107,7 @@ public static class RecalcIntents
             ? null
             : Create(
                 DocumentPeriods,
-                Invariant($"project{projectId}:{string.Join(';', documents.Select(d => Invariant($"{d.DocumentId}={string.Join(',', d.PeriodKeys)}")))}"),
+                ProjectKey(projectId, string.Join(';', documents.Select(d => Invariant($"{d.DocumentId}={string.Join(',', d.PeriodKeys)}")))),
                 new DocumentPeriodsPayload(projectId, documents));
     }
 
@@ -118,8 +118,17 @@ public static class RecalcIntents
         => JsonSerializer.Deserialize<T>(json, Json) ?? throw new InvalidOperationException($"Empty {typeof(T).Name} payload.");
 
     private static RecalcIntent Create<T>(string kind, string key, T payload)
-        => new(kind, key.Length <= 200 ? key : "sha:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))),
-            JsonSerializer.Serialize(payload, Json));
+        => new(kind, Short(key, 200), JsonSerializer.Serialize(payload, Json));
+
+    /// <summary>The project stays readable in a long key too: the submit gate looks for the intents of a project by the start of the key.</summary>
+    private static string ProjectKey(int projectId, string work)
+    {
+        var start = Invariant($"project{projectId}:");
+        return start + Short(work, 200 - start.Length);
+    }
+
+    private static string Short(string key, int longest)
+        => key.Length <= longest ? key : "sha:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 

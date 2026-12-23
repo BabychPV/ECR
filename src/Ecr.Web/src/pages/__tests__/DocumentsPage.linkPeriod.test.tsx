@@ -135,7 +135,7 @@ describe('DocumentsPage: посилання несе обраний період
       // а не на поточний місяць. Мутація «рік — завжди поточний» дає `data-month` іншого року — і тут червоне.
       for (const id of [7, 1]) {
         const cell = document.querySelector(`[data-month="${String(PastPeriod)}"][href^="/documents/${String(id)}?"]`);
-        expect(cell?.getAttribute('href')).toBe(`/documents/${String(id)}?periodKey=${String(PastPeriod)}`);
+        expect(cell?.getAttribute('href')).toBe(`/documents/${String(id)}?periodKey=${String(PastPeriod)}&focusMonth=${String(PastPeriod % 100)}`);
       }
 
       // ⚠ Страховка від хибнозеленого: період тесту НЕ дорівнює поточному

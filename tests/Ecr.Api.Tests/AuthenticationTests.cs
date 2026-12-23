@@ -32,7 +32,7 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 public sealed class AuthenticationTests(SqlServerFixture sql)
 {
-    private const string Password = "Kashagan-2026-Winter!";
+    private const string Password = "Nordfield-2026-Winter!";
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]

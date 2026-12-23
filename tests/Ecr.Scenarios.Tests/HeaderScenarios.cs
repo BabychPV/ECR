@@ -75,7 +75,7 @@ public sealed class HeaderScenarios(SqlServerFixture sql)
             new Uri($"/api/v1/documents/{doc.DocumentId}/header", UriKind.Relative),
             new
             {
-                fields = new[] { new { code = "Area", value = (object?)"Kashagan", isEmpty = false } },
+                fields = new[] { new { code = "Area", value = (object?)"Nordfield", isEmpty = false } },
                 baseVersion = beforeBody.GetProperty("version").GetString(),
             });
         Assert.True(
@@ -85,7 +85,7 @@ public sealed class HeaderScenarios(SqlServerFixture sql)
         var patched = await patchHeader.Content.ReadFromJsonAsync<JsonElement>();
         var patchedField = patched.GetProperty("fields").EnumerateArray()
             .First(f => f.GetProperty("code").GetString() == "Area");
-        Assert.Equal("Kashagan", patchedField.GetProperty("value").GetString());
+        Assert.Equal("Nordfield", patchedField.GetProperty("value").GetString());
 
         // 4. Перерахунок — ЯВНИЙ і ПОВНИЙ. Формула HdrEcho не має жодної
         //    коміркової залежності (лише HDR.Area), тому інкрементний прогін
@@ -103,11 +103,11 @@ public sealed class HeaderScenarios(SqlServerFixture sql)
         var jobText = job.ValueKind == JsonValueKind.Undefined ? "стан не прочитався" : job.GetRawText();
 
         // 5. ГОЛОВНЕ ТВЕРДЖЕННЯ: клітинка HdrEcho першого рядка стає РІВНО
-        //    "Kashagan" — те саме значення, що щойно записане в шапку, а не
+        //    "Nordfield" — те саме значення, що щойно записане в шапку, а не
         //    null/порожньо (заглушка) і не будь-який інший текст.
         var value = await AwaitTextCellAsync(
-            app, admin.Client, doc.DocumentId, tableInstanceId, doc.RowKeys[0], "HdrEcho", "Kashagan", jobId, jobText);
-        Assert.Equal("Kashagan", value);
+            app, admin.Client, doc.DocumentId, tableInstanceId, doc.RowKeys[0], "HdrEcho", "Nordfield", jobId, jobText);
+        Assert.Equal("Nordfield", value);
 
         // 6. Симетрія з (2): GET .../header тепер віддає те саме значення, що
         //    щойно прочитала формула — той самий словник, що бачить
@@ -116,7 +116,7 @@ public sealed class HeaderScenarios(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.OK, after.StatusCode);
         var afterField = (await after.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("fields").EnumerateArray().First(f => f.GetProperty("code").GetString() == "Area");
-        Assert.Equal("Kashagan", afterField.GetProperty("value").GetString());
+        Assert.Equal("Nordfield", afterField.GetProperty("value").GetString());
     }
 
     [Fact]

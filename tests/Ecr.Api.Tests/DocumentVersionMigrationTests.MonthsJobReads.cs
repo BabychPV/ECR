@@ -38,7 +38,7 @@ public sealed partial class DocumentVersionMigrationTests
                            CASE WHEN n.[value] > 100 THEN CONCAT(N'IRecalculationJob~doc', 900000000 + n.[value], N'-y2026-dependents')
                                 ELSE CONCAT(N'IProjectMonthsRecalculationJob~project', 900000000 + n.[value], N'-months-', {{mark}}) END,
                            CONCAT(N'{"projectId":1,"documents":[{"document":1,"months":[202601]}],"filler":"', REPLICATE(CAST(N'x' AS nvarchar(max)), 20000), N'"}')
-                      FROM GENERATE_SERIES(1, 500) AS n;
+                      FROM (SELECT TOP (500) CAST(ROW_NUMBER() OVER (ORDER BY o.object_id) AS int) AS [value] FROM sys.all_objects AS o) AS n;
                     """).ConfigureAwait(true);
             }
 

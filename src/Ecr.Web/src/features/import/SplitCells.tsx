@@ -27,11 +27,12 @@ export function splitKey(cell: ImportSplitCell): string {
 function placeOf(cell: ImportSplitCell): string {
   const table = localized(cell.tableNameL10n);
   const sheet = localized(cell.sheetNameL10n);
+  const column = localized(cell.columnNameL10n);
 
   // A row that people added has a long code instead of a name, so the address in the file tells more.
   const row = typeof cell.excelCell === 'string' ? `${t('import.excelCell')} ${cell.excelCell}` : cell.rowKey;
 
-  return [sheet, table !== '' ? table : (cell.tableCode ?? ''), cell.columnCode, row].filter((part) => part !== '').join(' · ');
+  return [sheet, table !== '' ? table : (cell.tableCode ?? ''), column !== '' ? column : cell.columnCode, row].filter((part) => part !== '').join(' · ');
 }
 
 function openSplit(cell: ImportSplitCell, scope: SplitScope): void {

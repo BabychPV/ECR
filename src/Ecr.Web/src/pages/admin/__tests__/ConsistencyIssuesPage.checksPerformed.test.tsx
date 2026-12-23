@@ -119,7 +119,7 @@ describe('ConsistencyIssuesPage: перевірки останнього про�
     show();
 
     const document = await screen.findByRole('link', { name: '⟦consistency.openDocument (documentId=96, period=202609)⟧' });
-    expect(document.getAttribute('href')).toBe('/documents/96?periodKey=202609');
+    expect(document.getAttribute('href')).toBe('/documents/96?periodKey=202609&focusMonth=9');
     const methodology = screen.getByRole('link', { name: '⟦consistency.openMethodology (methodology=ECW_C11_03)⟧' });
     expect(methodology.getAttribute('href')).toBe('/admin/methodologies/17/versions');
     // Rule name — both in the finding row and in the checks block.

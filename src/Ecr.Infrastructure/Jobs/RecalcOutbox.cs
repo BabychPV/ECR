@@ -30,6 +30,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// (<see cref="RecalcIntent"/>), and two waiting rows of one key are not allowed.
 /// </para>
 /// <para>
+/// ⛔ Lock order: a change takes the queue first and writes its intent last; the dispatcher claims the intent first, because only its
+/// payload says which jobs to queue. The two may therefore deadlock (error 1205) when a change holds the queue key of the job and writes
+/// the key next to the claimed intent. Nothing is lost: each side is one transaction, the victim is rolled back whole and run again by
+/// its execution strategy, and an intent that still fails keeps waiting for the next cycle.
+/// </para>
+/// <para>
 /// Cost (AC-P): an idle cycle is ONE statement (<c>IX_RecalcOutbox_Pending</c>). A due intent adds two of the outbox (claim,
 /// mark) plus those of its handler, up to <see cref="BatchSize"/> intents per cycle: linear in the DUE intents. In the
 /// number of documents every intent is constant: a methodology publish (A3) only writes one intent per document and year of the

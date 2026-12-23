@@ -22,7 +22,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>The query that finds the months migrated after their last calculation: what it finds and what it reads.</summary>
 [Collection("SqlServer")]
-public sealed class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed partial class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private static readonly DateTime Created = new(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Migrated = Created.AddDays(1);
@@ -347,7 +347,8 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifeti
     }
 
     /// <summary>Marks the months of the project; the number of entries and the statement that wrote them.</summary>
-    private async Task<(int Marks, (string Text, SqlParameter[] Parameters) Statement)> MarkAsync(int project, bool opened, bool commit = true)
+    private async Task<(int Marks, (string Text, SqlParameter[] Parameters) Statement)> MarkAsync(
+        int project, bool opened, bool commit = true, Func<CalculationTarget, bool>? open = null)
     {
         var capture = new Capture();
         await using var db = new EcrDbContext(
@@ -355,7 +356,7 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifeti
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var trigger = Substitute.For<ICalculationTrigger>();
         _ = trigger.FilterRecalculableAsync(Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<IReadOnlyCollection<CalculationTarget>>().ToList());
+            .Returns(call => call.Arg<IReadOnlyCollection<CalculationTarget>>().Where(open ?? (_ => true)).ToList());
         var clock = Substitute.For<IClock>();
         _ = clock.UtcNow.Returns(DateTime.UtcNow);
         var service = new UnlockedMonthRecalculation(db, trigger, jobs, Substitute.For<IRecalcOutbox>(), clock);
@@ -437,6 +438,34 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifeti
 
     private async Task<Cost> CostAsync(IReadOnlyList<(string Text, SqlParameter[] Parameters)> statements, string? hint)
     {
+        var steps = await StepsAsync(statements, hint);
+        Assert.NotEmpty(steps);
+        var most = steps.Where(s => TableOf(s) is null).MaxBy(s => Sum([s], "ActualRows"))!;
+        return new Cost(
+            Sum(Of("[CalculationRun]"), "ActualRowsRead", "ActualRows"), Sum(Of("[CalculationRun]"), "ActualLogicalReads"),
+            Sum(Of("[TableInstance]"), "ActualRowsRead", "ActualRows"), Sum(Of("[RowChange]"), "ActualRowsRead", "ActualRows"),
+            Sum([most], "ActualRows"), $"{(string?)most.Attribute("PhysicalOp")} {(string?)most.Attribute("LogicalOp")}");
+
+        IEnumerable<XElement> Of(string table) => steps.Where(s => TableOf(s) == table && !IsInsert(s));
+    }
+
+    private static readonly XNamespace Plan = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+
+    private static string? TableOf(XElement op) => ObjectOf(op, "Table");
+
+    private static string? ObjectOf(XElement op, string attribute)
+        => op.Elements().SelectMany(e => e.Elements(Plan + "Object")).Select(o => (string?)o.Attribute(attribute)).FirstOrDefault();
+
+    private static bool IsInsert(XElement op) => ((string)op.Attribute("LogicalOp")!).Contains("Insert", StringComparison.Ordinal);
+
+    private static long Sum(IEnumerable<XElement> of, params string[] names) => of
+        .SelectMany(op => op.Elements(Plan + "RunTimeInformation").Elements(Plan + "RunTimeCountersPerThread"))
+        .Sum(c => long.Parse(
+            names.Select(n => (string?)c.Attribute(n)).FirstOrDefault(v => v is not null) ?? "0", CultureInfo.InvariantCulture));
+
+    /// <summary>The steps of the actual plans of the statements, which run in a transaction that is rolled back.</summary>
+    private async Task<List<XElement>> StepsAsync(IReadOnlyList<(string Text, SqlParameter[] Parameters)> statements, string? hint)
+    {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
@@ -445,7 +474,6 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifeti
             await on.ExecuteNonQueryAsync();
         }
 
-        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var steps = new List<XElement>();
         foreach (var (text, parameters) in statements)
         {
@@ -461,29 +489,14 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifeti
                 {
                     if (reader.FieldCount == 1 && reader.GetValue(0) is string plan && plan.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
                     {
-                        steps.AddRange(XDocument.Parse(plan).Descendants(ns + "RelOp"));
+                        steps.AddRange(XDocument.Parse(plan).Descendants(Plan + "RelOp"));
                     }
                 }
             }
             while (await reader.NextResultAsync());
         }
 
-        Assert.NotEmpty(steps);
-        var most = steps.Where(s => TableOf(s) is null).MaxBy(s => Sum([s], "ActualRows"))!;
-        return new Cost(
-            Sum(Of("[CalculationRun]"), "ActualRowsRead", "ActualRows"), Sum(Of("[CalculationRun]"), "ActualLogicalReads"),
-            Sum(Of("[TableInstance]"), "ActualRowsRead", "ActualRows"), Sum(Of("[RowChange]"), "ActualRowsRead", "ActualRows"),
-            Sum([most], "ActualRows"), $"{(string?)most.Attribute("PhysicalOp")} {(string?)most.Attribute("LogicalOp")}");
-
-        string? TableOf(XElement op) => op.Elements().SelectMany(e => e.Elements(ns + "Object")).Select(o => (string?)o.Attribute("Table")).FirstOrDefault();
-
-        IEnumerable<XElement> Of(string table) => steps.Where(s => TableOf(s) == table
-            && !((string)s.Attribute("LogicalOp")!).Contains("Insert", StringComparison.Ordinal));
-
-        long Sum(IEnumerable<XElement> of, params string[] names) => of
-            .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
-            .Sum(c => long.Parse(
-                names.Select(n => (string?)c.Attribute(n)).FirstOrDefault(v => v is not null) ?? "0", CultureInfo.InvariantCulture));
+        return steps;
     }
 
     private sealed class Capture : DbCommandInterceptor

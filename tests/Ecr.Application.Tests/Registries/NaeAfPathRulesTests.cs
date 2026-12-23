@@ -61,8 +61,8 @@ public sealed class NaeAfPathRulesTests
     public void Build__configured_list_keeps_the_former_built_in_behaviour()
     {
         var plan = NaeAfTreeBuilder.Build(
-            new NaeAfSnapshot([E(@"Atyrau_Air\Air\Offshore\Off\Island_A\1085", "Atyrau", "Offshore")], true), Root, AirTestSettings.NaePath);
+            new NaeAfSnapshot([E(@"Atyrau_Air\Air\Offshore\Off\Islet_X\1085", "Atyrau", "Offshore")], true), Root, AirTestSettings.NaePath);
 
-        Assert.Equal(["Island_A"], Sites(plan));
+        Assert.Equal(["Islet_X"], Sites(plan));
     }
 }

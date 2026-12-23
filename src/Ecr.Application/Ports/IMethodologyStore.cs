@@ -2,6 +2,7 @@
 
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 
 namespace Ecr.Application.Ports;
 
@@ -272,6 +273,11 @@ public interface IMethodologyStore
     /// <returns>Таблиці за кодом шаблону; порожньо — такої таблиці немає ні в одному опублікованому шаблоні.</returns>
     public Task<IReadOnlyList<LiveTable>> FindLiveTablesByCodeAsync(
         string tableCode, string? templateCode, CancellationToken ct);
+
+    /// <summary><see cref="FindLiveTablesByCodeAsync"/> for several codes and any template, with the same number of commands as for one.</summary>
+    /// <param name="tableCodes">Table codes.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<LiveTable>> FindLiveTablesByCodesAsync(IReadOnlyCollection<string> tableCodes, CancellationToken ct);
 
     /// <summary>
     /// ✎ fx-script-check-external-streams: суб'єкти зовнішнього розрахунку (<c>calc.CalcSubject</c>) з цим кодом — з
@@ -746,7 +752,19 @@ public sealed record LiveTable(
     int TableDefId,
     string TableCode,
     IReadOnlyList<LiveColumn> Columns,
-    IReadOnlyList<string> MonthAliases);
+    IReadOnlyList<string> MonthAliases)
+{
+    /// <summary>The same links with their columns (<c>cfg.MonthInputAlias</c>): the name and which column holds it in a month.</summary>
+    public IReadOnlyList<MonthLink> MonthLinks { get; init; } = [];
+
+    /// <summary>Which name each month column of the table holds.</summary>
+    /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
+    public MonthColumnNames MonthNames(MonthColumnCodes monthCodes)
+    {
+        var live = Columns.Select(c => c.Id).ToHashSet();
+        return new MonthColumnNames(MonthLinks.Where(l => live.Contains(l.ColumnDefId)), monthCodes);
+    }
+}
 
 /// <summary>✎ fx-script-check-external-streams: суб'єкт зовнішнього розрахунку як джерело рядків скрипта.</summary>
 /// <param name="SubjectId">Суб'єкт.</param>

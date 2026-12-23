@@ -218,7 +218,7 @@ public sealed class AirTypeStartupTests
         }
     }
 
-    /// <summary>AF with one NAE source under Atyrau / Offshore / Island_A.</summary>
+    /// <summary>AF with one NAE source under Atyrau / Offshore / Islet_X.</summary>
     private sealed class OneSourceAf : INaeAfReader
     {
         public const string Root = @"\\AF\ECR\ECR_01_Air Equipment";
@@ -227,8 +227,8 @@ public sealed class AirTypeStartupTests
             => Task.FromResult(new NaeAfSnapshot(
             [
                 new NaeAfElement($@"{Root}\Atyrau_Air", "Atyrau_Air", null, null, null, null, null),
-                new NaeAfElement($@"{Root}\Atyrau_Air\Offshore\Island_A", "Island_A", null, null, null, null, null),
-                new NaeAfElement($@"{Root}\Atyrau_Air\Offshore\Island_A\9001", "9001", "Start NAE", null, null, "Atyrau", "Offshore"),
+                new NaeAfElement($@"{Root}\Atyrau_Air\Offshore\Islet_X", "Islet_X", null, null, null, null, null),
+                new NaeAfElement($@"{Root}\Atyrau_Air\Offshore\Islet_X\9001", "9001", "Start NAE", null, null, "Atyrau", "Offshore"),
             ], true));
     }
 

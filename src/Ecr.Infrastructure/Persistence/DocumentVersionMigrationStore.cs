@@ -337,7 +337,9 @@ public sealed partial class DocumentVersionMigrationStore(
         var months = await (
                 from state in db.ApprovalStates.AsNoTracking()
                 join sheet in db.SheetDefs.AsNoTracking() on state.SheetDefId equals sheet.Id
+                join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
                 where state.Status == DocumentStatus.Approved && ids.Contains(state.DocumentId)
+                      && version.WorkflowMode != WorkflowMode.None   // without approval an old state holds nothing
                 select new { state.DocumentId, sheet.Code, state.PeriodKey })
             .Distinct()   // a copy of a sheet has a state of its own
             .ToListAsync(ct)
