@@ -25,6 +25,15 @@ public static class SourceCascadePendingCheck
     /// </summary>
     public const string OwnRecalculationMessageKey = "err.ECR-SUB-4221.ownRecalculationPending";
 
+    /// <summary>Catalog key: the recalculation is stored but not queued yet, the system tries again (<see cref="CascadePendingReason.NotQueued"/>).</summary>
+    public const string NotQueuedMessageKey = "err.ECR-SUB-4221.recalculationNotQueued";
+
+    /// <summary>
+    /// Catalog key of a WARNING, not of a refusal: the recalculation has not been queued for longer than the limit
+    /// (<see cref="CascadePendingReason.NotQueuedOverdue"/>).
+    /// </summary>
+    public const string OverdueMessageKey = "err.ECR-SUB-4221.recalculationOverdue";
+
     /// <summary>Кидає <see cref="BusinessRuleException"/>, якщо місяць документа ще чекає каскаду від зміни джерела.</summary>
     /// <param name="gate">Ворота; <c>null</c> (тестові фабрики обробників) — перевірки немає.</param>
     /// <param name="documentId">Документ-споживач.</param>
@@ -54,9 +63,25 @@ public static class SourceCascadePendingCheck
         }
 
         var reason = await gate.GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        if (reason == CascadePendingReason.None)
+        if (reason is CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue)
         {
             return null;
+        }
+
+        if (reason == CascadePendingReason.NotQueued)
+        {
+            var waiting = await gate.GetWaitingAsync(documentId, periodKey, ct).ConfigureAwait(false);
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Refused: the recalculation of period {periodKey} of document {documentId} is stored but not queued yet."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = NotQueuedMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    ["minutes"] = Math.Max(1, waiting?.HeldMinutes ?? 1).ToString(CultureInfo.InvariantCulture),
+                });
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
@@ -74,6 +99,40 @@ public static class SourceCascadePendingCheck
             {
                 ["messageKey"] = own ? OwnRecalculationMessageKey : MessageKey,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            });
+    }
+
+    /// <summary>
+    /// The warning of "Validate" after <see cref="FindAsync"/> found no refusal: a stored recalculation waits longer than it may hold
+    /// the month, so nothing stops the submission although the numbers may be old.
+    /// </summary>
+    /// <param name="gate">The gate; <c>null</c> - no check.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The warning; <c>null</c> - nothing waits, or it still holds.</returns>
+    public static async Task<Validation.ValidationMessage?> FindOverdueAsync(
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, CancellationToken ct)
+    {
+        if (gate is null
+            || await gate.GetWaitingAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { HeldMinutes: 0 } waiting)
+        {
+            return null;
+        }
+
+        return new Validation.ValidationMessage(
+            Domain.Enums.ValidationSeverity.Warning,
+            ErrorCodes.SubmitBlocked,
+            "The recalculation of this document is stored but could not be queued yet; the numbers may be out of date.",
+            TableDefId: 0,
+            RowKey: null,
+            ColumnCode: null,
+            BlocksSave: false,
+            MessageKey: OverdueMessageKey,
+            Params: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                ["minutes"] = waiting.WaitingMinutes.ToString(CultureInfo.InvariantCulture),
             });
     }
 }

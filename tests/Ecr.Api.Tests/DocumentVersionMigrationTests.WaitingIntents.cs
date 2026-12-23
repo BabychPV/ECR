@@ -1,8 +1,11 @@
 // tests/Ecr.Api.Tests/DocumentVersionMigrationTests.WaitingIntents.cs
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
+using Ecr.Application.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -129,6 +132,12 @@ public sealed partial class DocumentVersionMigrationTests
 
             await StoreIntentAsync(intent, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
             Assert.False(await HeldAsync(app, s.Doc.DocumentId, month).ConfigureAwait(true));
+            using var validated = await client.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/validate", UriKind.Relative),
+                new { periodKey = month }).ConfigureAwait(true);
+            Assert.Contains(
+                SourceCascadePendingCheck.OverdueMessageKey, await validated.Content.ReadAsStringAsync().ConfigureAwait(true),
+                StringComparison.Ordinal);
         }
         finally
         {

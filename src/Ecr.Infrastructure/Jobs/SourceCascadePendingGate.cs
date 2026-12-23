@@ -3,12 +3,14 @@ using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.DocumentDependencies;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Binding;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -74,8 +76,21 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="graph">Граф залежностей (споживачі зв'язок); <c>null</c> — ланок джерел не перевіряти (тести).</param>
 public sealed class SourceCascadePendingGate(
-    EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null) : ISourceCascadePendingGate
+    EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null, IClock? clock = null,
+    IConfiguration? configuration = null, IBackgroundJobScheduler? jobs = null) : ISourceCascadePendingGate
 {
+    /// <summary>Configuration key: how long a recalculation that is stored but not queued yet holds submit and approve, minutes.</summary>
+    public const string HoldMinutesKey = "Jobs:RecalcOutbox:SubmitHoldMinutes";
+
+    /// <summary>
+    /// Default of <see cref="HoldMinutesKey"/>: the first three retries (5 s, 30 s, 2 min) fit in, so a short failure of the queue
+    /// never lets old numbers through, and a long one does not stop the work of people.
+    /// </summary>
+    public const int DefaultHoldMinutes = 5;
+
+    /// <summary>What the last question found, so <see cref="GetWaitingAsync"/> needs no second read.</summary>
+    private (long Document, int Period, WaitingRecalculation? Waiting)? _last;
+
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
     // TargetKey, Lane і Payload, а JobId = `{тип}~{ціль}~{guid N}` (QuartzJobScheduler.TargetPrefixOf). Ціль такого рядка —
     // JobId без хвоста `~{guid}`: та сама форма, що TargetKey черги в базі. Рядок черги в базі — як доти (TargetKey).
@@ -110,7 +125,43 @@ public sealed class SourceCascadePendingGate(
         UNION ALL
         SELECT N'M', migrated.TargetKey, migrated.[State], NULL, NULL, NULL, NULL, NULL, @doc, @period / 100
           FROM (
-        """ + "\n" + ProjectMonthsJobs.LiveMigratedProjectSql + "\n) AS migrated";
+        """ + "\n" + ProjectMonthsJobs.LiveMigratedProjectSql + "\n) AS migrated\nUNION ALL\n" + WaitingIntentsSql + ClaimedPlace;
+
+    // Kind I: recalculations stored with their change (itg.RecalcOutbox) and not queued yet. TargetKey - kind of the intent, State -
+    // when it was stored, Payload - its months. Only the kinds that name documents of this project; the parts of a methodology publish
+    // are of another kind and are not read, however many of them wait. A key longer than 200 characters is a hash: there the project
+    // is compared in the payload.
+    private const string WaitingIntentsSql = $"""
+        SELECT N'I', o.Kind, CONVERT(nvarchar(30), o.CreatedAt, 126), CAST(NULL AS nvarchar(max)), NULL, NULL, NULL, NULL, NULL, NULL
+          FROM doc.Document AS d
+          JOIN itg.RecalcOutbox AS o WITH (INDEX(UX_RecalcOutbox_Dedup), FORCESEEK)
+            ON o.Kind = '{RecalcIntents.MigrationRecalc}' AND o.DedupKey = CONCAT(N'project', d.ProjectId)
+         WHERE d.Id = @doc AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
+        UNION ALL
+        SELECT N'I', o.Kind, CONVERT(nvarchar(30), o.CreatedAt, 126), o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
+          FROM doc.Document AS d
+          JOIN itg.RecalcOutbox AS o WITH (INDEX(UX_RecalcOutbox_Dedup), FORCESEEK)
+            ON o.Kind IN ('{RecalcIntents.OpenedPeriod}', '{RecalcIntents.DocumentPeriods}')
+           AND (o.DedupKey LIKE CONCAT(N'project', d.ProjectId, N':%')
+                OR (o.DedupKey LIKE N'sha:%' AND JSON_VALUE(o.PayloadJson, '$.projectId') = CAST(d.ProjectId AS nvarchar(10))))
+         WHERE d.Id = @doc AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
+        """;
+
+    private const string ClaimedPlace = "\n/* claimed intents */\n";
+
+    // An intent the dispatcher holds right now. With the queue in the database the claim commits together with the job, so nobody ever
+    // sees one; with another queue it is visible until the job is there (after a crash up to RecalcOutbox.Lease).
+    private const string ClaimedIntentsSql = $"""
+
+        UNION ALL
+        SELECT N'I', o.Kind, CONVERT(nvarchar(30), o.CreatedAt, 126), o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
+          FROM doc.Document AS d
+          JOIN itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
+            ON o.Kind IN ('{RecalcIntents.MigrationRecalc}', '{RecalcIntents.OpenedPeriod}', '{RecalcIntents.DocumentPeriods}')
+           AND JSON_VALUE(o.PayloadJson, '$.projectId') = CAST(d.ProjectId AS nvarchar(10))
+         WHERE d.Id = @doc AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL
+
+        """;
 
     // ⛔ Огляд b9: ціль у черзі в базі — `{тип задачі}~{ціль}` (DbBackgroundJobScheduler.TargetKeyOf).
     private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";
@@ -193,10 +244,40 @@ public sealed class SourceCascadePendingGate(
 
     /// <inheritdoc />
     public async Task<bool> IsPendingAsync(long documentId, int periodKey, CancellationToken ct)
-        => await GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false) != CascadePendingReason.None;
+        => await GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false)
+            is not (CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue);
+
+    /// <inheritdoc />
+    public async Task<WaitingRecalculation?> GetWaitingAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        if (_last is not { } known || known.Document != documentId || known.Period != periodKey)
+        {
+            await GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        }
+
+        return _last?.Waiting;
+    }
 
     /// <inheritdoc />
     public async Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        var intents = new WaitingIntents(clock?.UtcNow ?? DateTime.UtcNow, HoldLimit());
+        var reason = await FindReasonAsync(documentId, periodKey, intents, ct).ConfigureAwait(false);
+        _last = (documentId, periodKey, reason is CascadePendingReason.None or CascadePendingReason.NotQueued ? intents.Found : null);
+        return reason == CascadePendingReason.None && intents.Found is not null ? CascadePendingReason.NotQueuedOverdue : reason;
+    }
+
+    private TimeSpan HoldLimit()
+        => TimeSpan.FromMinutes(
+            int.TryParse(
+                configuration?[HoldMinutesKey], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                out var set) && set > 0
+                ? set
+                : DefaultHoldMinutes);
+
+    /// <summary>The reason that holds the month; an intent over the limit is only remembered in <paramref name="intents"/>.</summary>
+    private async Task<CascadePendingReason> FindReasonAsync(
+        long documentId, int periodKey, WaitingIntents intents, CancellationToken ct)
     {
         var year = periodKey / 100;
         var documentPrefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-");
@@ -206,7 +287,8 @@ public sealed class SourceCascadePendingGate(
 
         var rows = await db.Database
             .SqlQueryRaw<GateRow>(
-                upstream is null ? CascadeSql : ExtendedSql,
+                (upstream is null ? CascadeSql : ExtendedSql).Replace(
+                    ClaimedPlace, jobs is { EnlistsInCallerTransaction: true } ? "\n" : ClaimedIntentsSql, StringComparison.Ordinal),
                 new SqlParameter("@doc", documentId),
                 new SqlParameter("@period", periodKey),
                 new SqlParameter("@recalcCode", JobListKinds.RecalculationJobCode),
@@ -226,6 +308,13 @@ public sealed class SourceCascadePendingGate(
             return own.Exists(r => IsDependentsCascade(r, documentPrefix))
                 ? CascadePendingReason.SourceCascade
                 : CascadePendingReason.OwnRecalculation;
+        }
+
+        // A stored recalculation the queue has not taken yet: it holds the year like the job it becomes, but only up to the limit.
+        var stored = rows.Where(r => r.Kind == "I").Select(StoredIntent.Of).ToList();
+        if (intents.Hold(stored.Where(i => i.Names(documentId, year))))
+        {
+            return CascadePendingReason.NotQueued;
         }
 
         if (upstream is null || rows.Find(r => r.Kind == "T") is not { ConsumerTemplateId: { } consumer } self)
@@ -262,7 +351,8 @@ public sealed class SourceCascadePendingGate(
                 : r.Kind == "S" && SourceChangeReachesTemplates(upstream, templates, r))
             .ToList();
         List<string> projectJobs = templates.Count == 0 ? [] : [.. rows.Where(r => r.Kind == "P").Select(r => r.Payload!)];
-        if (candidates.Count == 0 && projectJobs.Count == 0)
+        var ofOthers = templates.Count == 0 ? [] : stored.Where(i => i.Documents is not null && !i.Names(documentId, year)).ToList();
+        if (candidates.Count == 0 && projectJobs.Count == 0 && ofOthers.Count == 0)
         {
             return CascadePendingReason.None;
         }
@@ -274,9 +364,15 @@ public sealed class SourceCascadePendingGate(
         }
 
         // A source that a job of its project will queue: the same as a live job of the source document.
-        return projectJobs.Count > 0 && sources.Count > 0
-               && await ProjectMonthsJobs.NameAnyAsync(db, projectJobs, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false)
-            ? CascadePendingReason.SourceCascade
+        if (projectJobs.Count > 0 && sources.Count > 0
+            && await ProjectMonthsJobs.NameAnyAsync(db, projectJobs, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false))
+        {
+            return CascadePendingReason.SourceCascade;
+        }
+
+        // A source whose recalculation is stored and not queued: its change reaches this document only after that.
+        return intents.Hold(ofOthers.Where(i => sources.Any(s => i.Names(s.DocumentId, s.Year))))
+            ? CascadePendingReason.NotQueued
             : CascadePendingReason.None;
     }
 
@@ -721,6 +817,58 @@ public sealed class SourceCascadePendingGate(
     /// при поверненні в чергу): воріт вона тримає місяць, поки задача жива.
     /// </summary>
     internal const string ReaderPassMergedField = "readerPassMerged";
+
+    /// <summary>A stored recalculation (<see cref="RecalcIntents"/>) that is not queued yet.</summary>
+    /// <param name="Since">When it was stored (UTC).</param>
+    /// <param name="Periods">Its periods for every document of the project; <c>null</c> - all, or <paramref name="Documents"/>.</param>
+    /// <param name="Documents">Its documents with their periods; <c>null</c> - every document of the project.</param>
+    private sealed record StoredIntent(
+        DateTime Since, IReadOnlyList<int>? Periods, IReadOnlyList<RecalcIntents.DocumentPeriodsItem>? Documents)
+    {
+        public static StoredIntent Of(GateRow row)
+        {
+            var since = DateTime.Parse(
+                row.State!, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal);
+            return row.TargetKey switch
+            {
+                RecalcIntents.OpenedPeriod => new(since, RecalcIntents.Read<RecalcIntents.OpenedPeriodPayload>(row.Payload!).PeriodKeys, null),
+                RecalcIntents.DocumentPeriods => new(since, null, RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(row.Payload!).Documents),
+                _ => new(since, null, null),
+            };
+        }
+
+        /// <summary>Whether the document waits for it in the year (the gate holds whole years, see above).</summary>
+        public bool Names(long documentId, int year)
+            => Documents is { } named
+                ? named.Any(d => d.DocumentId == documentId && d.PeriodKeys.Any(p => p / 100 == year))
+                : Periods is null || Periods.Any(p => p / 100 == year);
+    }
+
+    /// <summary>Applies the limit to the intents of one question and remembers what is told to the person.</summary>
+    private sealed class WaitingIntents(DateTime now, TimeSpan limit)
+    {
+        /// <summary>The intent that holds longest, otherwise the oldest one over the limit; <c>null</c> - none.</summary>
+        public WaitingRecalculation? Found { get; private set; }
+
+        /// <summary>Whether one of the intents still holds the month.</summary>
+        public bool Hold(IEnumerable<StoredIntent> waiting)
+        {
+            foreach (var intent in waiting)
+            {
+                var age = now - intent.Since;
+                var found = new WaitingRecalculation(
+                    Math.Max(0, (int)age.TotalMinutes), age < limit ? (int)Math.Ceiling((limit - age).TotalMinutes) : 0);
+                if (Found is null || found.HeldMinutes > Found.HeldMinutes
+                    || (found.HeldMinutes == Found.HeldMinutes && found.WaitingMinutes > Found.WaitingMinutes))
+                {
+                    Found = found;
+                }
+            }
+
+            return Found is { HeldMinutes: > 0 };
+        }
+    }
 
     /// <summary>Рядок відповіді воріт.</summary>
     /// <param name="Kind"><c>C</c> — задача каскаду документа; <c>U</c> — ланка джерела; <c>T</c> — шаблон документа.</param>

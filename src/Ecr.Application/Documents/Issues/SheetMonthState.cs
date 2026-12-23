@@ -273,6 +273,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             .ToList();
         result.AddRange(liveStale);
         result.AddRange(liveGates ?? []);
+        DropCoveredOverdueWarning(result);
         if (cache.Outdated)
         {
             result.Add(OutdatedNote(cache, revealChangedAt));
@@ -341,6 +342,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.NotQueuedMessageKey,
+        Workflow.SourceCascadePendingCheck.OverdueMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
         Workflow.SourceMonthApprovalCheck.ProjectMissingMessageKey,
     };
@@ -363,6 +366,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.NotQueuedMessageKey,
+        Workflow.SourceCascadePendingCheck.OverdueMessageKey,
     };
 
     /// <summary>Whether the message is a short-lived gate (<see cref="ShortLivedGateKeys"/>).</summary>
@@ -403,8 +408,27 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
         }
+        else if (await Workflow.SourceCascadePendingCheck.FindOverdueAsync(cascadeGate, documentId, periodKey, ct).ConfigureAwait(false)
+                 is { } overdue)
+        {
+            gates.Add(overdue);
+        }
 
         return gates;
+    }
+
+    /// <summary>
+    /// Leaves out the warning "the recalculation is not queued" where the refusal "the results are out of date" is already there: it
+    /// says the same about the numbers and stops the submission.
+    /// </summary>
+    /// <param name="messages">Findings of one month.</param>
+    public static void DropCoveredOverdueWarning(List<ValidationMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (messages.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey))
+        {
+            messages.RemoveAll(m => m.MessageKey == Workflow.SourceCascadePendingCheck.OverdueMessageKey);
+        }
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

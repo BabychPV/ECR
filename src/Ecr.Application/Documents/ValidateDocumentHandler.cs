@@ -408,5 +408,6 @@ public sealed class ValidateDocumentHandler(
                 snapshot, instances[0].TemplateVersionId, instances.Select(i => i.TableDefId).ToHashSet(),
                 documentId, periodKey.Value, ct)
             .ConfigureAwait(false));
+        Issues.SheetMonthState.DropCoveredOverdueWarning(messages);
     }
 }

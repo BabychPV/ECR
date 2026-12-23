@@ -27,7 +27,24 @@ public interface ISourceCascadePendingGate
     /// <param name="periodKey">Період аркуша, що подають чи затверджують.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct);
+
+    /// <summary>
+    /// The stored recalculation behind <see cref="CascadePendingReason.NotQueued"/> and
+    /// <see cref="CascadePendingReason.NotQueuedOverdue"/>: how long it waits and how long it still holds the month. Asked right
+    /// after <see cref="GetPendingReasonAsync"/> for the same month it costs no command.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The waiting recalculation; <c>null</c> - none waits.</returns>
+    public Task<WaitingRecalculation?> GetWaitingAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<WaitingRecalculation?>(null);
 }
+
+/// <summary>A recalculation stored with the change that needs it (<see cref="IRecalcOutbox"/>) and not queued yet.</summary>
+/// <param name="WaitingMinutes">Whole minutes since the change.</param>
+/// <param name="HeldMinutes">Submit and approve wait at most this many minutes more; 0 - they do not wait any longer.</param>
+public sealed record WaitingRecalculation(int WaitingMinutes, int HeldMinutes);
 
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>
 public enum CascadePendingReason
@@ -40,4 +57,16 @@ public enum CascadePendingReason
 
     /// <summary>Власна жива задача перерахунку чи формул самого документа (натискання, <c>-auto</c>, формули, SHEETNAME…).</summary>
     OwnRecalculation = 2,
+
+    /// <summary>
+    /// A stored recalculation of the document (or of a source it reads) is not queued yet: the queue failed and the system tries
+    /// again. It holds the month like a job, but only for a limited time.
+    /// </summary>
+    NotQueued = 3,
+
+    /// <summary>
+    /// The same, but it waits longer than the limit. It holds NOTHING (<see cref="ISourceCascadePendingGate.IsPendingAsync"/> is
+    /// <c>false</c>): people must not be blocked for as long as the queue is broken. "Validate" warns about it.
+    /// </summary>
+    NotQueuedOverdue = 4,
 }

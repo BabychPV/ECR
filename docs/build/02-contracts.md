@@ -7547,7 +7547,12 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   ✎ b11 (огляд b11-2 (A) + огляд координатора 24.11): ворота тримають рік і тоді, коли жива ВЛАСНА задача перерахунку чи
   формул документа (натискання, `-auto`, прохід читача, формули, SHEETNAME); тоді той самий 422 `ECR-SUB-4221` несе
   `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** (перерахунок документа в черзі або йде). Так само тримає
-  перерахунок проєкту після переносу версії (`project{id}-migrate-recalc`), доки не поставить завдань документів. Каскад залежних
+  перерахунок проєкту після переносу версії (`project{id}-migrate-recalc`), доки не поставить завдань документів.
+  integ-recalc-self-heal: a recalculation stored with its change (`itg.RecalcOutbox`: `MigrationRecalc`, `OpenedPeriod`, `DocumentPeriods`) and
+  not queued yet holds the documents it names, and their consumers, the same way with `messageKey`
+  **`err.ECR-SUB-4221.recalculationNotQueued`** (`minutes`: at most so long). After `Jobs:RecalcOutbox:SubmitHoldMinutes` (default 5) it
+  holds nothing; `POST /documents/{id}/validate` then returns the warning **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how
+  long it waits), unless the refusal `staleMethodologyResults` is already there. Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
 - ✎ B80 N4 (R3.2) — `GET /documents/{id}/calculation-issues` (і `?year=true`): нове необов'язкове поле
   **`sourceIssues`** (`SourceIssueDto[] | null`, лише додаванням) у `CalculationIssuesDto`. Запис: `kind`, `monthNumber`
