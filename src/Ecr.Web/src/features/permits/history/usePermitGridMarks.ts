@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ColumnRegular } from '@revolist/revogrid';
 import type { TableSliceDto } from '@/api/types';
+import type { PendingEdit } from '@/features/grid/cellPatchRequest';
 import type { DocumentPermitHistory } from './api';
 import type { SplitTarget } from './splitRequest';
 
@@ -27,6 +28,8 @@ export interface GridPermitMarks {
     table: Omit<SplitTarget, 'rowKey' | 'columnCode'>,
     rowKeyOf: (model: unknown) => string,
   ) => SplitTarget | null;
+  /** The edit with the divided values the table shows in its cell: clearing the cell removes them (`expectedParts`). */
+  readonly withSeenParts: (edit: PendingEdit) => PendingEdit;
 }
 
 /** `null` — nothing to mark in this table (or the history has not arrived). `tableDefId === undefined` — no permit column. */
@@ -46,7 +49,12 @@ export function usePermitGridMarks(
     // ⛔ The marks are drawn when their code comes; which cell may be edited does not wait for it: a month shared by two permits is
     // never opened in the plain editor (`DocumentGrid.permitMarksLazy.test.tsx`).
     if (marks === null) {
-      return { mark: (columns) => [...columns], splitTarget: (detail, table, rowKeyOf) => sharedMonthOf(history, sheetCopyId, detail, table, rowKeyOf) };
+      return {
+        mark: (columns) => [...columns],
+        splitTarget: (detail, table, rowKeyOf) => sharedMonthOf(history, sheetCopyId, detail, table, rowKeyOf),
+        // Nothing is drawn yet, so nothing was seen: the server refuses to clear divided values and names them.
+        withSeenParts: (edit) => edit,
+      };
     }
     const found = marks.permitGridMarksOf(history, tableDefId, sheetCopyId);
     if (found.rows.size === 0) return null;
@@ -54,6 +62,11 @@ export function usePermitGridMarks(
     return {
       mark: (columns, slice, rowKeyOf) => marks.withPermitMarks(columns, slice, found, rowKeyOf),
       splitTarget: (detail, table, rowKeyOf) => marks.splitTargetOfEditStart(found, detail, table, rowKeyOf),
+      withSeenParts: (edit) => {
+        const cell = found.cells.get(marks.cellKey(edit.rowKey, edit.columnCode))?.cell;
+
+        return cell == null ? edit : { ...edit, beforeParts: cell.parts.map(marks.wireDecimal) };
+      },
     };
   }, [marks, history, tableDefId, sheetCopyId]);
 }

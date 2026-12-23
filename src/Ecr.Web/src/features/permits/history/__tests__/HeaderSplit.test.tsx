@@ -203,20 +203,18 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
     await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
     expect(saveCellSplits).toHaveBeenCalledWith(3, {
       periodKey: 202602,
-      items: [{ tableInstanceId: 51, rowKey: 'NO2', columnCode: 'Feb', baseVersion: 'V1', parts: ['12.6', '14.1'], expected: { value: null } }],
+      items: [{ tableInstanceId: 51, rowKey: 'NO2', columnCode: 'Feb', baseVersion: 'V1', parts: ['12.6', '14.1'], expected: { value: null }, expectedParts: [null, null] }],
     });
   });
 
-  it('#1473: a month value changed by somebody else while the dialog is open - the save says what the person saw; a row not read yet waits', async () => {
+  it('a row on a page that was never loaded: Save waits for its version and value, then sends them', async () => {
     saveCellSplits.mockResolvedValue(history);
     const line = headerSplitLinesOf(history, tables).find((candidate) => candidate.row.rowKey === 'NO2')!;
-    const slicesWith = (version: string, value: string): ReadonlyMap<number, TableSliceDto> =>
-      new Map([[51, { columns: [], rows: [{ rowKey: 'NO2', rowVersion: version, cells: { Feb: value } }] } as unknown as TableSliceDto]]);
     const queries = client();
     const dialogOver = (slices: ReadonlyMap<number, TableSliceDto>) => (
       <MantineProvider theme={testTheme}>
         <QueryClientProvider client={queries}>
-          <HeaderSplitDialog documentId={3} periodKey={202602} lines={[line]} slices={slices} onClose={vi.fn()} />
+          <HeaderSplitDialog documentId={3} periodKey={202602} lines={[line]} current={[line]} slices={slices} onClose={vi.fn()} />
         </QueryClientProvider>
       </MantineProvider>
     );
@@ -225,13 +223,58 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
     fireEvent.change(within(screen.getByRole('dialog')).getAllByRole('textbox')[0]!, { target: { value: '12.6' } });
     expect(save().disabled).toBe(true);
 
-    rerender(dialogOver(slicesWith('V1', '26.7')));
+    rerender(dialogOver(new Map([[51, { columns: [], rows: [{ rowKey: 'NO2', rowVersion: 'V1', cells: { Feb: '26.7' } }] } as unknown as TableSliceDto]])));
     expect(save().disabled).toBe(false);
-    rerender(dialogOver(slicesWith('V2', '50')));
     fireEvent.click(save());
     await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
 
     expect((saveCellSplits.mock.calls[0]?.[1] as { items: unknown[] }).items[0]).toMatchObject({ baseVersion: 'V1', expected: { value: '26.7' } });
+  });
+
+  it('somebody saves one of two typed rows: both sets are shown, the other row stays as typed, the choice is per row', async () => {
+    const queries = client();
+    saveCellSplits.mockResolvedValue(history);
+    wrap(<HeaderSplitBanner documentId={3} periodKey={202602} tables={tables} readOnly={false} />, queries);
+    fireEvent.click(screen.getByRole('button', { name: 'permits.header.splitAll' }));
+    const dialog = screen.getByRole('dialog');
+    const field = (row: string, part: string): HTMLInputElement =>
+      within(dialog).getByLabelText(new RegExp(`^${row} · permits\\.split\\.part \\{"part":"${part}"\\}`));
+    for (const [row, a, b] of [['Nitrogen dioxide', '12', '14'], ['Sulphur dioxide', '3', '4']] as const) {
+      fireEvent.change(field(row, 'A'), { target: { value: a } });
+      fireEvent.change(field(row, 'B'), { target: { value: b } });
+    }
+
+    act(() => {
+      queries.setQueryData(permitHistoryKey(3, 202602), {
+        ...history,
+        rows: history.rows.map((row) =>
+          row.rowKey !== 'NO2'
+            ? row
+            : {
+                ...row,
+                splitMonths: row.splitMonths.map((month) => ({
+                  ...month,
+                  cells: month.cells.map((cell) => ({ ...cell, parts: ['20', '6.7'], isSplit: true })),
+                })),
+              },
+        ),
+      });
+    });
+
+    await waitFor(() => expect(dialog.querySelectorAll('[data-header-split-conflict]')).toHaveLength(1));
+    const conflict = dialog.querySelector<HTMLElement>('[data-header-split-conflict="NO2"]')!;
+    expect(conflict.textContent).toContain('"value":"20 + 6.7"');
+    expect(conflict.textContent).toContain('"value":"12 + 14"');
+    const save = within(dialog).getByRole('button', { name: 'permits.split.save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    fireEvent.click(within(conflict).getByRole('button', { name: 'permits.split.conflictTakeSaved' }));
+    expect([field('Nitrogen dioxide', 'A').value, field('Nitrogen dioxide', 'B').value]).toEqual(['20', '6.7']);
+    expect(field('Sulphur dioxide', 'A').value).toBe('3');
+    fireEvent.click(save);
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+    const body = saveCellSplits.mock.calls[0]?.[1] as { items: { rowKey: string }[] };
+    expect(body.items.map((item) => item.rowKey)).toEqual(['SO2']);
   });
 
   it('the history emptying while the dialog is open (the last save) keeps the same dialog: typed values stay, the save callback can still close it', async () => {

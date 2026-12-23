@@ -3,10 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
-import { putPendingEdit, resetPending } from '@/features/grid/pendingStore';
 import { renderWithQuery, testTheme } from '@/test/render';
 import { CellSplitDialog } from '../CellSplitDialog';
-import { permitGridMarksOf } from '../splitModel';
+import type { JSX } from 'react';
+import { permitGridMarksOf, type SplitCellMark } from '../splitModel';
 import { historyOf, seaWaterRow } from './historyFixture';
 
 /**
@@ -27,7 +27,6 @@ vi.mock('@/features/permits/history/api', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
-  resetPending();
   saveCellSplits.mockReset();
 });
 
@@ -95,7 +94,71 @@ describe('CellSplitDialog (j2)', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saveCellSplits).toHaveBeenCalledWith(3, {
       periodKey: 202602,
-      items: [{ tableInstanceId: 41, rowKey: 'R1', columnCode: 'Feb', baseVersion: 'AAAB', parts: ['5.8', '6.6'], expected: { value: '12.4000000000' } }],
+      items: [{ tableInstanceId: 41, rowKey: 'R1', columnCode: 'Feb', baseVersion: 'AAAB', parts: ['5.8', '6.6'], expected: { value: '12.4' }, expectedParts: [null, null] }],
+    });
+  });
+
+  describe('somebody saves the month while the dialog is open', () => {
+    const cell = (parts: (string | null)[], total: string): SplitCellMark => {
+      const mark = permitGridMarksOf(historyOf(seaWaterRow()), 701, null).cells.get('R1:Feb')!;
+
+      return { ...mark, cell: { columnCode: 'Feb', total, parts, isSplit: parts.every((part) => part !== null) } };
+    };
+    const ui = (mark: SplitCellMark, seen: string, onClose = vi.fn()): JSX.Element => (
+      <CellSplitDialog target={target} mark={mark} historyPending={false} rowLabel="Sea Water Intake" unit={null} baseVersion="V" seen={seen} onClose={onClose} />
+    );
+    const save = (dialog: HTMLElement): HTMLButtonElement =>
+      within(dialog).getByRole('button', { name: 'permits.split.save' });
+
+    function typedThenChanged(): HTMLElement {
+      const { rerender } = renderWithQuery(ui(cell([null, null], '12.4'), '12.4'));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.change(parts(dialog)[0]!, { target: { value: '4' } });
+      fireEvent.change(parts(dialog)[1]!, { target: { value: '8' } });
+      rerender(ui(cell(['5.0000', '7.0000'], '12.0000'), '12.0000'));
+
+      return dialog;
+    }
+
+    it('shows both sets, keeps what was typed and saves nothing until one is chosen', () => {
+      const dialog = typedThenChanged();
+
+      expect(dialog.querySelector('[data-split-conflict-saved]')?.textContent).toContain('"value":"5 + 7"');
+      expect(dialog.querySelector('[data-split-conflict-mine]')?.textContent).toContain('"value":"4 + 8"');
+      expect(parts(dialog).map((input) => input.value)).toEqual(['4', '8']);
+      expect(save(dialog).disabled).toBe(true);
+      fireEvent.submit(dialog.querySelector('form')!);
+      expect(saveCellSplits).not.toHaveBeenCalled();
+    });
+
+    it('«Keep mine» saves the typed parts over the ones just shown', async () => {
+      saveCellSplits.mockResolvedValue(historyOf());
+      const dialog = typedThenChanged();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'permits.split.conflictKeepMine' }));
+      fireEvent.click(save(dialog));
+
+      await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+      expect(saveCellSplits.mock.calls[0]?.[1]).toMatchObject({
+        items: [{ parts: ['4', '8'], expected: { value: '12.0000' }, expectedParts: ['5', '7'] }],
+      });
+    });
+
+    it('«Take the saved values» puts them into the fields', () => {
+      const dialog = typedThenChanged();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'permits.split.conflictTakeSaved' }));
+
+      expect(parts(dialog).map((input) => input.value)).toEqual(['5', '7']);
+      expect(dialog.querySelector('[data-split-conflict]')).toBeNull();
+      expect(save(dialog).disabled).toBe(false);
+    });
+
+    it('the same values written differently are no conflict', () => {
+      const { rerender } = renderWithQuery(ui(cell(['5', null], '12.4'), '12.4'));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.change(parts(dialog)[1]!, { target: { value: '7' } });
+      rerender(ui(cell(['5.0000', null], '12.4000'), '12.4000'));
+
+      expect(dialog.querySelector('[data-split-conflict]')).toBeNull();
     });
   });
 
@@ -125,34 +188,6 @@ describe('CellSplitDialog (j2)', () => {
     };
   }
   const sentItem = (): unknown => (saveCellSplits.mock.calls[0]?.[1] as { items: unknown[] }).items[0];
-
-  it('#1473: the month value changed by somebody else while the dialog is open - the save says what the person saw', async () => {
-    const dialog = openOver({ version: 'V1', seen: '12.4' });
-    dialog.reread({ version: 'V2', seen: '50' });
-    dialog.save();
-    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
-
-    expect(sentItem()).toMatchObject({ baseVersion: 'V1', expected: { value: '12.4' } });
-  });
-
-  it('another cell of the row was saved meanwhile (own autosave): the current version, no conflict', async () => {
-    const dialog = openOver({ version: 'V1', seen: '12.4' });
-    dialog.reread({ version: 'V2', seen: '12.4000000000' });
-    dialog.save();
-    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
-
-    expect(sentItem()).toMatchObject({ baseVersion: 'V2', expected: { value: '12.4000000000' } });
-  });
-
-  it('the person\'s own unsaved value of the month is saved while the dialog is open: no conflict', async () => {
-    putPendingEdit(41, 202602, { rowKey: 'R1', columnCode: 'Feb', value: '13', isEmpty: false, baseVersion: 'V1', before: '12.4' });
-    const dialog = openOver({ version: 'V1', seen: '12.4' });
-    dialog.reread({ version: 'V2', seen: '13' });
-    dialog.save();
-    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
-
-    expect(sentItem()).toMatchObject({ baseVersion: 'V2', expected: { value: '13' } });
-  });
 
   it('the row is not read yet (a page never loaded): Save waits for it instead of saying «the cell was empty»', async () => {
     const dialog = openOver({ version: null, seen: null });

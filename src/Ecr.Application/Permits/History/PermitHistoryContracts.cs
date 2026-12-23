@@ -76,9 +76,11 @@ public sealed record SaveCellSplitsRequest(int PeriodKey, IReadOnlyList<CellSpli
 /// <param name="BaseVersion">Row version the user started from (as in <c>PATCH …/cells</c>).</param>
 /// <param name="Parts">Part values A, B, … in date order; <c>null</c> — not entered yet.</param>
 /// <param name="Expected">The month value the user saw, as in <c>PATCH …/cells</c>: the sum of the parts replaces it.</param>
+/// <param name="ExpectedParts">The part values the user saw (A, B, …; <c>null</c> — not entered). Other stored parts are
+/// <c>409 ECR-CELL-0409</c>, and so is a request without this field, unless the parts are stored already.</param>
 public sealed record CellSplitItem(
     long TableInstanceId, string RowKey, string ColumnCode, string BaseVersion, IReadOnlyList<decimal?> Parts,
-    ExpectedCellValue? Expected = null);
+    ExpectedCellValue? Expected = null, IReadOnlyList<decimal?>? ExpectedParts = null);
 
 /// <summary>Permit history of one row's permit cell.</summary>
 /// <param name="TableDefId">Table.</param>

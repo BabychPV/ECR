@@ -9,7 +9,7 @@ import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
  * F5 (human decision "Forbid while recalculation is in progress"): the server refuses to submit and approve a month that
- * awaits a cascade from an HSE400 source change — `422 ECR-SUB-4221` with `messageKey = err.ECR-SUB-4221.sourceCascadePending`.
+ * awaits a cascade from a source document change — `422 ECR-SUB-4221` with `messageKey = err.ECR-SUB-4221.sourceCascadePending`.
  *
  * ⛔ Buttons are not disabled in advance: the "awaiting cascade" state lives seconds to a minute, and no existing page request
  * carries it (polling the queue for the sake of a button is a new request and growth of the `DocumentPage` bundle). We prove that the refusal reaches
@@ -95,7 +95,8 @@ describe('SheetActions: відмова Submit, поки місяць чекає 
     const text = catalogText(CascadeKey);
 
     expect(text, `seed/features: немає ключа ${CascadeKey} (en)`).not.toBeNull();
-    expect(text).toContain('HSE400');
+    expect(text).toContain('change of the source');
+    expect(text, 'no name of one source template').not.toContain('HSE400');
     expect(text?.toLowerCase()).toContain('recalculation');
     expect(text?.toLowerCase()).toContain('minute');
   });

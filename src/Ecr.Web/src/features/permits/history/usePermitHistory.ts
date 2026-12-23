@@ -1,4 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { EcrApiError } from '@/api/client';
+import { ensureRows } from '@/features/grid/paging/pagedRows';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
@@ -97,6 +99,20 @@ export function useSaveCellSplits(documentId: number) {
   return useMutation({
     meta: { handled: true },
     mutationFn: (body: SaveCellSplitsRequest) => saveCellSplits(documentId, body),
+    // Refused because somebody saved the month in between: the dialog shows both sets, so it needs the stored one. Awaited:
+    // the refusal reaches the dialog together with the fresh values.
+    onError: async (error, body) => {
+      if (!(error instanceof EcrApiError) || error.conflicts.length === 0) return;
+      const rowsOf = new Map<number, string[]>();
+      for (const item of body.items) rowsOf.set(item.tableInstanceId, [...(rowsOf.get(item.tableInstanceId) ?? []), item.rowKey]);
+      await Promise.all([
+        // By key, not the table again: the row may lie on a page the grid does not show, and nobody would read that one.
+        ...[...rowsOf].map(([tableInstanceId, rowKeys]) =>
+          ensureRows(queryClient, documentId, { tableInstanceId, periodKey: body.periodKey }, rowKeys, { fresh: true }).catch(() => undefined),
+        ),
+        queryClient.refetchQueries({ queryKey: permitHistoryKey(documentId, body.periodKey) }),
+      ]);
+    },
     onSuccess: (history, body) => {
       queryClient.setQueryData(permitHistoryKey(documentId, body.periodKey), history);
 

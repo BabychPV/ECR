@@ -5,6 +5,7 @@ import { CellSplitDialog } from './CellSplitDialog';
 import { rowDisplayName } from './rowName';
 import { cellKey, permitGridMarksOf } from './splitModel';
 import { closeCellSplit, type SplitTarget } from './splitRequest';
+import { useRowsRevision } from './rowsRevision';
 import { usePermitHistory } from './usePermitHistory';
 
 /**
@@ -17,18 +18,16 @@ export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }
   const history = usePermitHistory(target.documentId, target.periodKey);
   // ✎ Paging (DESIGN §6 R2): the row from a loaded page, else read by key; the column from the frame.
   const at = { tableInstanceId: target.tableInstanceId, periodKey: target.periodKey };
-  const [, setRead] = useState(0);
+  // Subscribed: after a conflict the save needs the NEW row version, which may arrive later than the history that has just redrawn
+  // this window.
+  useRowsRevision(queryClient, String(target.tableInstanceId), target.periodKey);
   const [readError, setReadError] = useState<unknown>(null);
   useEffect(() => {
     let live = true;
     if (findLoadedRow(queryClient, at, target.rowKey, true) !== undefined) return undefined;
-    void ensureRows(queryClient, target.documentId, at, [target.rowKey])
-      .catch((error: unknown) => {
-        if (live) setReadError(error);
-      })
-      .then(() => {
-        if (live) setRead((n) => n + 1);
-      });
+    void ensureRows(queryClient, target.documentId, at, [target.rowKey]).catch((error: unknown) => {
+      if (live) setReadError(error);
+    });
     return () => {
       live = false;
     };

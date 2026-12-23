@@ -6345,6 +6345,13 @@
               "string"
             ]
           },
+          "theirParts": {
+            "description": "The stored values divided between permits (A, B, …; `null` - not entered), when they are what differs; otherwise `null`.",
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "theirUser": {
             "description": "Відображуване ім'я автора останньої зміни. Правка в сітці (`UserEdit`)\nта імпорт книги Excel (`Import`, `ImportOverwrite`) — ім'я людини,\nяка їх зробила; `system` — зміна не людини (перерахунок, інтеграція,\nміграція); `null` — автор невідомий. Ніколи не логін і не SID\n(R-A2, D-86).",
             "type": [
@@ -6939,6 +6946,13 @@
                 "$ref": "#/components/schemas/ExpectedCellValue",
                 "description": "The month value the user saw, as in `PATCH …/cells`: the sum of the parts replaces it."
               }
+            ]
+          },
+          "expectedParts": {
+            "description": "The part values the user saw (A, B, …; `null` — not entered). Other stored parts are\n            `409 ECR-CELL-0409`, and so is a request without this field, unless the parts are stored already.",
+            "type": [
+              "null",
+              "array"
             ]
           },
           "parts": {
@@ -24005,6 +24019,13 @@
                 "$ref": "#/components/schemas/ExpectedCellValue",
                 "description": "The value the user saw in the cell when he changed it (raw, as the slice gave it, not as it is displayed). Compared with\nthe stored one where the row version cannot protect the cell: it is kept in another month's row (a month column of a\ntable with months in columns, a column shared by the whole year). A different value is `409 ECR-CELL-0409`; such a\ncell without this field is refused too. For any other cell the row version decides, as before."
               }
+            ]
+          },
+          "expectedParts": {
+            "description": "Only when a cell is cleared: the values divided between permits that the user saw in it (A, B, …; `null` - not entered;\nan empty list - none). Clearing removes them, so other stored ones are `409 ECR-CELL-0409`, and so is a request without\nthis field if there are any.",
+            "type": [
+              "null",
+              "array"
             ]
           },
           "isEmpty": {
@@ -42852,27 +42873,17 @@
       "SystemFactsCalculationsDto": {
         "description": "Прапори розрахунків цього процесу (B105).",
         "properties": {
-          "hse400ApprovedMonths": {
-            "description": "B80: затверджених місяців обраного документа HSE400 поточного року (0–12); `null` — зв'язки або документа\nпоточного року немає.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "hse400SourceState": {
-            "description": "B80 (N1): стан-ворота джерела HSE400 — `any` або `approvedOnly`; `null` — джерела немає.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hse400SourceWarning": {
-            "default": false,
-            "description": "B80: `true` — документ HSE400 поточного року є і зв'язка або ще на `any` (Land читає й незатверджене), або\nна `approvedOnly`, а місяць із введеними даними не затверджений (Land цього місяця без складу).",
-            "type": "boolean"
+          "sourceDocuments": {
+            "description": "One item per source template that a formula or methodology reads, ordered by template code; empty when nothing is read.",
+            "items": {
+              "$ref": "#/components/schemas/SystemFactsSourceDocumentDto"
+            },
+            "type": "array"
           }
         },
+        "required": [
+          "sourceDocuments"
+        ],
         "type": "object"
       },
       "SystemFactsDbDto": {
@@ -42994,6 +43005,38 @@
           "db",
           "about",
           "calculations"
+        ],
+        "type": "object"
+      },
+      "SystemFactsSourceDocumentDto": {
+        "description": "State of one source template in the current year.",
+        "properties": {
+          "approvedMonths": {
+            "description": "Approved months of the chosen source document (0-12); `null` - no document this year.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "state": {
+            "description": "Gate of the source: `any` or `approvedOnly`.",
+            "type": "string"
+          },
+          "templateCode": {
+            "description": "Code of the source template.",
+            "type": "string"
+          },
+          "warning": {
+            "description": "`true` - the document exists and either the gate is still `any`, or it is `approvedOnly` and a month with entered data is\nnot approved.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "templateCode",
+          "state",
+          "approvedMonths",
+          "warning"
         ],
         "type": "object"
       },

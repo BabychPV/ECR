@@ -91,8 +91,8 @@ public sealed partial class DocumentVersionMigrationTests
                 parts.Select(p => (p.PeriodKeyValue, p.PartNo, p.ColumnDefId, p.TableDefId, p.ValueNumeric)).ToList());
 
             // Читач історії дозволів за Id ЦІЛЬОВОЇ версії бачить обидві частини вересня на F_M09.
-            var read = await new PermitHistoryStore(check).CellPartsAsync(
-                209909, y.Doc.DocumentId, y.TargetTableDefId, null, y.Row1Key, y.TargetFMonths[9], default).ConfigureAwait(true);
+            var read = await new PermitHistoryStore(check).LockCellPartsAsync(
+                y.Doc.DocumentId, y.TargetTableDefId, null, [209909], [y.Row1Key], [y.TargetFMonths[9]], default).ConfigureAwait(true);
             Assert.Equal([((byte)1, 40m), ((byte)2, 50m)], read.Select(p => (p.PartNo, p.ValueNumeric ?? 0m)));
         }
         finally

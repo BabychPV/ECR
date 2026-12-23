@@ -863,16 +863,16 @@ public static class DependencyInjection
         // RT: expressions
         // RT-22; HSE400: склад газу LAND_HSE400_COMPOSITION за прапором читається з документа, а не з довідника.
         services.AddScoped<RegistrySnapshotLoader>();
-        services.AddSingleton<Hse400CompositionCache>(); // PERF-11
+        services.AddSingleton<SourceDocumentCompositionCache>(); // PERF-11
         services.AddScoped<IYearEditWindowFacts, YearEditWindowFacts>(); // b14 D-579: вікно року — правка й перерахунок
         services.AddScoped<IRegistrySnapshotLoader>(sp => sp.GetRequiredService<RegistrySnapshotLoader>()); // P4: без шару підміни складу HSE400
 
         // ✎ hse400-direct-ref P1: DOCVALUE — документ HSE400 ПРОЄКТУ документа прогону (той самий кеш PERF-11, область з проєктом).
-        services.AddScoped<ISourceDocumentValues>(sp => new Hse400DocumentReader(
+        services.AddScoped<ISourceDocumentValues>(sp => new SourceDocumentReader(
             sp.GetRequiredService<EcrDbContext>(),
             sp.GetRequiredService<ICalculationResultStore>(),
-            sp.GetRequiredService<Hse400CompositionCache>(),
-            sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionReader>>()));
+            sp.GetRequiredService<SourceDocumentCompositionCache>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<SourceDocumentCompositionReader>>()));
 
         // PERMITS: types — типи дозволів над реєстрами (PM-03)
         services.AddScoped<IPermitTypeStore, PermitTypeStore>();

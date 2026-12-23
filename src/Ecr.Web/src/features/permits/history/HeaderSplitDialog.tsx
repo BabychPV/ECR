@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { Fragment, useMemo, useState, type JSX } from 'react';
 import { Alert, Button, Group, Modal, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { ensureRows, loadedSliceOf, missingRowKeys } from '@/features/grid/paging/pagedRows';
-import { queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
+import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { decimalTextOf } from '@/features/grid/rounding';
@@ -13,8 +13,10 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { rowKeyOfLine, type HeaderSplitLine } from './headerSplitModel';
 import { rowDisplayName } from './rowName';
-import { useSeenCells } from './seenCell';
-import { dayMonth, dottedDate, shortDecimal, splitUnitLabel, totalOfParts, wireDecimal } from './splitModel';
+import { useRowsRevision } from './rowsRevision';
+import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
+import { SplitConflictNotice } from './SplitConflictNotice';
+import { dayMonth, dottedDate, shortDecimal, splitUnitLabel, totalOfParts, wireDecimal, type SplitCellValue } from './splitModel';
 import { useSaveCellSplits } from './usePermitHistory';
 
 const PartLetters = 'ABCDEFGH';
@@ -41,17 +43,7 @@ export function useLineSlices(documentId: number, periodKey: number, lines: read
   const idsKey = ids.join(',');
 
   // Rows of these tables are written by the grid and by the reads below: re-render on each such change.
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const watched = new Set(idsKey === '' ? [] : idsKey.split(',').map(Number));
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (event.type !== 'updated' && event.type !== 'added' && event.type !== 'removed') return;
-      const address = sliceAddressOf(event.query.queryKey);
-      if (address === null || address.periodKey !== periodKey || !watched.has(address.tableInstanceId)) return;
-      if (slicePartOf(event.query.queryKey) !== 'page' && slicePartOf(event.query.queryKey) !== 'frame') return;
-      setRevision((revision) => revision + 1);
-    });
-  }, [queryClient, idsKey, periodKey]);
+  const revision = useRowsRevision(queryClient, idsKey, periodKey);
 
   useQueries({
     queries: ids.map((id) => {
@@ -88,6 +80,8 @@ export interface HeaderSplitDialogProps {
   readonly documentId: number;
   readonly periodKey: number;
   readonly lines: readonly HeaderSplitLine[];
+  /** The same cells as the history holds them now: somebody else may save them while the dialog is open. */
+  readonly current: readonly HeaderSplitLine[];
   readonly slices: ReadonlyMap<number, TableSliceDto>;
   readonly onClose: () => void;
 }
@@ -97,10 +91,12 @@ export interface HeaderSplitDialogProps {
  * one input per permit and the total; a row not split yet shows «was X» (its single value). ⛔ ECR never divides by days:
  * nothing is pre-computed here. Partial save: only the rows typed are sent; Submit stays blocked until all are split.
  */
-export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClose }: HeaderSplitDialogProps): JSX.Element {
+export function HeaderSplitDialog({ documentId, periodKey, lines, current, slices, onClose }: HeaderSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(documentId);
   const saveLoading = usePendingLoading(save.isPending);
   const [texts, setTexts] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
+  // What the dialog showed: the cells it was opened with, then the ones the person has chosen in a conflict.
+  const [chosen, setChosen] = useState<ReadonlyMap<string, SeenCell>>(new Map());
 
   const first = lines[0];
   const parts = first?.month.parts ?? [];
@@ -110,8 +106,39 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
   const rowKeys = [...new Set(lines.map(rowKeyOfLine))];
   const rowCount = rowKeys.length;
 
+  const rowOf = (line: HeaderSplitLine): TableSliceDto['rows'][number] | undefined =>
+    slices.get(line.table?.tableInstanceId ?? 0)?.rows.find((candidate) => candidate.rowKey === line.row.rowKey);
+  const rawOf = (line: HeaderSplitLine): SeenCell['total'] => {
+    const row = rowOf(line);
+
+    return row === undefined ? null : { value: row.cells[line.columnCode] ?? null };
+  };
+  const seenOf = (line: HeaderSplitLine): SeenCell => chosen.get(lineKey(line)) ?? seenNow(line.cell, null);
+  const nowOf = (line: HeaderSplitLine): SplitCellValue | null | undefined =>
+    current.find((candidate) => lineKey(candidate) === lineKey(line))?.cell;
+  // Only what was typed is saved, so only there does it matter. An own save changes the history too, just before the close.
+  const conflictOf = (line: HeaderSplitLine): boolean => {
+    const now = nowOf(line);
+
+    return (
+      !save.isPending && !save.isSuccess && texts.has(lineKey(line)) && now !== undefined && changedSince(seenOf(line).cell, now, parts.length)
+    );
+  };
+  const choose = (line: HeaderSplitLine, keepMine: boolean): void => {
+    setChosen((before) => new Map(before).set(lineKey(line), seenNow(nowOf(line) ?? null, rawOf(line))));
+    if (!keepMine) {
+      setTexts((before) => {
+        const next = new Map(before);
+        next.delete(lineKey(line));
+
+        return next;
+      });
+    }
+    save.reset();
+  };
+
   const valuesOf = (line: HeaderSplitLine): readonly string[] =>
-    texts.get(lineKey(line)) ?? parts.map((_, index) => shortDecimal(wireDecimal(line.cell?.parts[index])) ?? '');
+    texts.get(lineKey(line)) ?? parts.map((_, index) => shortDecimal(wireDecimal(seenOf(line).cell?.parts[index])) ?? '');
   const parsedOf = (line: HeaderSplitLine): readonly (string | null)[] =>
     valuesOf(line).map((text) => (text.trim().length === 0 ? null : decimalTextOf(text)));
   const invalidOf = (line: HeaderSplitLine): boolean =>
@@ -121,27 +148,24 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
     lines.filter((line) => rowKeyOfLine(line) === key).every((line) => totalOfParts(parsedOf(line)) !== null),
   ).length;
   const anyInvalid = lines.some(invalidOf);
+  const anyConflict = lines.some(conflictOf);
 
-  // Every line on each render: what is kept is the value of the moment the row was first shown, not of the moment of the save.
-  const seen = useSeenCells();
-  const basisOf = new Map(
-    lines.map((line) => {
-      const tableInstanceId = line.table?.tableInstanceId ?? 0;
-      const row = slices.get(tableInstanceId)?.rows.find((candidate) => candidate.rowKey === line.row.rowKey);
-      return [lineKey(line), seen({ tableInstanceId, periodKey }, line.columnCode, row)] as const;
-    }),
-  );
   const typed = lines.filter((line) => line.table !== null && texts.has(lineKey(line)));
-  const unread = typed.some((line) => basisOf.get(lineKey(line)) === null);
+  // A row on a page that was never loaded: until it is read there is no version and no value to save over.
+  const unread = typed.some((line) => rowOf(line) === undefined);
 
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — a second submit sent a second PUT.
-    if (save.isPending) return;
-    const items = typed.flatMap((line) => {
-      const basis = basisOf.get(lineKey(line));
-      if (basis == null) return [];
-      return [{ tableInstanceId: line.table?.tableInstanceId ?? 0, rowKey: line.row.rowKey, columnCode: line.columnCode, parts: [...parsedOf(line)], ...basis }];
-    });
+    if (save.isPending || unread || anyConflict) return;
+    const items = typed.map((line) => ({
+      tableInstanceId: line.table?.tableInstanceId ?? 0,
+      rowKey: line.row.rowKey,
+      columnCode: line.columnCode,
+      baseVersion: rowOf(line)?.rowVersion ?? '',
+      expected: { value: (seenOf(line).total ?? rawOf(line))?.value ?? null },
+      expectedParts: [...storedParts(seenOf(line).cell, parts.length)],
+      parts: [...parsedOf(line)],
+    }));
     if (items.length === 0) {
       onClose();
       return;
@@ -189,11 +213,12 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
                   const values = valuesOf(line);
                   const parsed = parsedOf(line);
                   const total = totalOfParts(parsed);
-                  const was = shortDecimal(wireDecimal(line.cell?.total));
+                  const was = shortDecimal(wireDecimal(seenOf(line).cell?.total));
                   const multi = lines.filter((other) => other.row === line.row).length > 1;
 
                   return (
-                    <Table.Tr key={lineKey(line)} data-header-split-line={line.row.rowKey} data-split-pending={total === null ? '' : undefined}>
+                    <Fragment key={lineKey(line)}>
+                    <Table.Tr data-header-split-line={line.row.rowKey} data-split-pending={total === null ? '' : undefined}>
                       <Table.Td>{line.table === null ? line.row.tableCode : localized(line.table.tableNameL10n) || line.row.tableCode}</Table.Td>
                       <Table.Td>{multi ? `${rowName} · ${column?.code ?? line.columnCode}` : rowName}</Table.Td>
                       {parts.map((part, index) => (
@@ -207,7 +232,9 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
                             onChange={(event) => {
                               const next = [...values];
                               next[index] = event.currentTarget.value;
-                              setTexts((current) => new Map(current).set(lineKey(line), next));
+                              // The value the grid held when the typing began, not the one it may hold at the save.
+                              if (!texts.has(lineKey(line))) setChosen((before) => new Map(before).set(lineKey(line), { cell: seenOf(line).cell, total: rawOf(line) }));
+                              setTexts((before) => new Map(before).set(lineKey(line), next));
                               if (save.error !== null) save.reset();
                             }}
                             error={values[index]?.trim().length !== 0 && parsed[index] === null ? t('permits.split.notNumber') : undefined}
@@ -226,12 +253,25 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
                       </Table.Td>
                       <Table.Td>{column?.unitSymbol ?? ''}</Table.Td>
                     </Table.Tr>
+                    {conflictOf(line) && (
+                      <Table.Tr data-header-split-conflict={line.row.rowKey}>
+                        <Table.Td colSpan={parts.length + 4}>
+                          <SplitConflictNotice
+                            saved={nowOf(line) ?? null}
+                            mine={parsed}
+                            onTakeSaved={() => choose(line, false)}
+                            onKeepMine={() => choose(line, true)}
+                          />
+                        </Table.Td>
+                      </Table.Tr>
+                    )}
+                    </Fragment>
                   );
                 })}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          <ErrorAlert error={save.error} />
+          {!anyConflict && <ErrorAlert error={save.error} />}
           <Group justify="space-between" wrap="nowrap" align="flex-start">
             <Text size="xs" c="dimmed" role="status" aria-live="polite" data-header-split-progress="">
               <Text span fw={600} c="var(--mantine-color-text)" size="xs">
@@ -243,7 +283,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
               <Button variant="default" onClick={onClose}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" loading={saveLoading} disabled={anyInvalid || unread}>
+              <Button type="submit" loading={saveLoading} disabled={anyInvalid || unread || anyConflict}>
                 {t('permits.split.save')}
               </Button>
             </Group>
