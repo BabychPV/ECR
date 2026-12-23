@@ -2888,6 +2888,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("0", "DF_RegField_Rel");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<int?>("UnitId")
                         .HasColumnType("int");
 
@@ -2900,6 +2904,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("RegistryDefId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_RegistryFieldDef");
+
+                    b.HasIndex("RegistryDefId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RegistryFieldDef_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL");
 
                     b.ToTable("RegistryFieldDef", "cfg", t =>
                         {
