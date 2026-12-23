@@ -208,7 +208,12 @@ public static partial class MethodologyPublishRecalculation
 /// <param name="DocumentId">Document.</param>
 /// <param name="Year">Year.</param>
 /// <param name="PeriodKeys">Its periods in the range of the version.</param>
-public sealed record PublishRecalculationPart(long DocumentId, int Year, IReadOnlyList<int> PeriodKeys);
+/// <param name="MethodologyId">The published methodology: the refusal of submit names it.</param>
+/// <param name="SettledPeriodKeys">
+/// Periods which another recalculation of the whole document has done meanwhile. All of them - the part is closed without a job.
+/// </param>
+public sealed record PublishRecalculationPart(
+    long DocumentId, int Year, IReadOnlyList<int> PeriodKeys, int? MethodologyId = null, IReadOnlyList<int>? SettledPeriodKeys = null);
 
 /// <summary>
 /// What the recalculation after a methodology publish queued (fx-publish-failed-run-counts AC-2): shown to the publisher

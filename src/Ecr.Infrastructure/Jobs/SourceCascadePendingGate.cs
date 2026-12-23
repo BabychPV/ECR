@@ -76,8 +76,13 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="graph">Граф залежностей (споживачі зв'язок); <c>null</c> — ланок джерел не перевіряти (тести).</param>
 public sealed class SourceCascadePendingGate(
-    EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null) : ISourceCascadePendingGate
+    EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null,
+    Ecr.Domain.Abstractions.IClock? clock = null, Ecr.Application.Common.ICurrentUser? reader = null, PublishPlanProblems? problems = null)
+    : ISourceCascadePendingGate
 {
+    // Declared for the tests; the next commits use them.
+    private readonly object?[] _later = [clock, reader, problems];
+
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
     // TargetKey, Lane і Payload, а JobId = `{тип}~{ціль}~{guid N}` (QuartzJobScheduler.TargetPrefixOf). Ціль такого рядка —
     // JobId без хвоста `~{guid}`: та сама форма, що TargetKey черги в базі. Рядок черги в базі — як доти (TargetKey).

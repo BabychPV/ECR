@@ -129,8 +129,8 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
         foreach (var state in new[] { Intent.Waiting, Intent.Claimed, Intent.LeaseExpired })
         {
             await SetAsync(id, state);
-            Assert.True(CascadePendingReason.SourceCascade == await ReasonAsync(calculated), $"{state}: not held");
-            Assert.True(CascadePendingReason.SourceCascade == await ReasonAsync(calculated, 202601), $"{state}: the year is not held");
+            Assert.True(CascadePendingReason.PublishedMethodology == await ReasonAsync(calculated), $"{state}: not held");
+            Assert.True(CascadePendingReason.PublishedMethodology == await ReasonAsync(calculated, 202601), $"{state}: the year is not held");
             Assert.True(CascadePendingReason.None == await ReasonAsync(calculated, 202703), $"{state}: another year is held");
             Assert.True(CascadePendingReason.None == await ReasonAsync(never), $"{state}: a never calculated document is held");
         }
@@ -169,7 +169,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
         await InsertAsync(await PublishedAsync(new DateOnly(Year, 1, 1)), Intent.Waiting);
         Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Consumer));
         await InsertAsync(await PublishedAsync(new DateOnly(Year, 1, 1), w.Source), Intent.Waiting);
-        Assert.Equal(CascadePendingReason.SourceCascade, await ConsumerReasonAsync(w, w.Consumer));
+        Assert.Equal(CascadePendingReason.PublishedMethodology, await ConsumerReasonAsync(w, w.Consumer));
         Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Other));
     }
 
@@ -333,6 +333,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
         await using var db = _builder.CreateContext();
         var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, DateTime.UtcNow, document.DocumentId);
         run.Complete("Succeeded", run.StartedAt.AddSeconds(5), null, null);
+        run.MakeCurrent();
         db.CalculationRuns.Add(run);
         await db.SaveChangesAsync();
     }

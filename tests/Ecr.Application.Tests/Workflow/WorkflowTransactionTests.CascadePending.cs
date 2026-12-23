@@ -128,6 +128,55 @@ public sealed partial class WorkflowTransactionTests
         Assert.NotEqual(DocumentStatus.Submitted, await StatusAsync(world).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// integ-recalc-self-heal: submit and approve refuse with the text of the published methodology; the right to recalculate is the one
+    /// of the person who acts, in the project of the document.
+    /// </summary>
+    [Theory]
+    [InlineData(true, SourceCascadePendingCheck.PublishFailingMessageKey)]
+    [InlineData(false, SourceCascadePendingCheck.PublishFailingNoRightMessageKey)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Failing_publish_refuses_submit_and_approve_with_the_way_out(bool mayRecalculate, string key)
+    {
+        var gate = CascadeGate(CascadePendingReason.PublishedMethodology);
+        gate.GetPublishHoldAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new PublishHold(7, "Flaring", 5, Now, 10, [PeriodKeyValue], null));
+        AccessBuilder Person(int userId)
+        {
+            var person = new AccessBuilder { UserId = userId }.Permission("Document.View");
+            return mayRecalculate ? person.Permission("Calculation.Recalculate") : person;
+        }
+
+        var draft = await ArrangeAsync().ConfigureAwait(true);
+        var access = Access();
+        access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => Person(call.Arg<int>()).Build());
+        await using (var db = CreateContext())
+        {
+            AssertCascadeRefusal(
+                await Assert.ThrowsAsync<BusinessRuleException>(
+                    () => Submit(draft, db, access, cascadeGate: gate)
+                        .HandleAsync(draft.DocumentId, draft.SheetDefId, PeriodKeyValue, CancellationToken.None)).ConfigureAwait(true),
+                key);
+        }
+
+        var submitted = await ArrangeAsync(submitted: true).ConfigureAwait(true);
+        var approver = AccessAt(Step(2, null));
+        approver.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => Person(call.Arg<int>()).Build());
+        await using (var db = CreateContext())
+        {
+            AssertCascadeRefusal(
+                await Assert.ThrowsAsync<BusinessRuleException>(
+                    () => new ApproveSheetHandler(
+                            new WorkflowStore(db), approver, new UnitOfWork(db), Approver(), new TestClock(Now), new AuditWriter(db),
+                            Documents(submitted), cascadeGate: gate)
+                        .HandleAsync(submitted.DocumentId, submitted.SheetDefId, PeriodKeyValue, true, null, CancellationToken.None))
+                    .ConfigureAwait(true),
+                key);
+        }
+    }
+
     private static ISourceCascadePendingGate CascadeGate(bool pending)
         => CascadeGate(pending ? CascadePendingReason.SourceCascade : CascadePendingReason.None);
 

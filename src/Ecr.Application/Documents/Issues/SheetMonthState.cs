@@ -343,6 +343,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
         Workflow.SourceMonthApprovalCheck.ProjectMissingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
     };
 
     /// <summary>Чи це тимчасові ворота подання (<see cref="TransientGateKeys"/>).</summary>
@@ -363,6 +368,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
     };
 
     /// <summary>Whether the message is a short-lived gate (<see cref="ShortLivedGateKeys"/>).</summary>
@@ -382,9 +392,10 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
-        CancellationToken ct)
+        CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {
@@ -398,7 +409,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));
         }
 
-        if (await Workflow.SourceCascadePendingCheck.FindAsync(cascadeGate, documentId, periodKey, "Подання", ct).ConfigureAwait(false)
+        if (await Workflow.SourceCascadePendingCheck.FindAsync(cascadeGate, documentId, periodKey, "Подання", ct, mayRecalculate).ConfigureAwait(false)
             is { } cascade)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
