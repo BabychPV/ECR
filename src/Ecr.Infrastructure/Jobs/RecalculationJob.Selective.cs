@@ -395,7 +395,7 @@ public sealed partial class RecalculationJob
 
         // (4) Документні входи D-562: зміна в момент T будить місяці з межею ≤ T — межі за зростанням, двійковий пошук.
         var bySince = open.OrderBy(Since).ToList();
-        var (docLevel, sourceMonths) = await DocumentLevelProbeAsync(projectId, documentId, year, ct).ConfigureAwait(false);
+        var (docLevel, sourceMonths) = await DocumentLevelProbeAsync(projectId, documentId, year, ct, probe).ConfigureAwait(false);
         int lo = 0, hi = bySince.Count;
         while (lo < hi)
         {
@@ -841,7 +841,7 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task<(Func<DateTime, Task<bool>> DocumentLevel,
             Func<IReadOnlyList<(int Month, DateTime Since)>, Task<HashSet<int>>>? SourceMonths)>
-        DocumentLevelProbeAsync(int projectId, long documentId, int year, CancellationToken ct)
+        DocumentLevelProbeAsync(int projectId, long documentId, int year, CancellationToken ct, MonthProbe? probe = null)
     {
         var versions = await (
                 from i in DocumentInstancesQuery(db, documentId)
@@ -882,7 +882,7 @@ public sealed partial class RecalculationJob
 
         return (documentLevel, sourceDocuments.Length == 0
             ? null
-            : months => SourceMonthsProbe(projectId, documentId, year, sources, months, ct));
+            : months => SourceMonthsProbe(projectId, documentId, year, sources, months, ct, probe));
     }
 
     /// <summary>
@@ -897,7 +897,7 @@ public sealed partial class RecalculationJob
     /// next time (safe) rather than a skip.
     /// </remarks>
     private async Task<SeenSourceStates?> SourceWatermarksAsync(
-        long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct)
+        long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct, MonthProbe? probe)
     {
         if (dependencyGraph is null)
         {
@@ -906,8 +906,8 @@ public sealed partial class RecalculationJob
 
         int[] periods = [.. months.Select(m => m.Month).Distinct()];
         var recorded = (await db.CalculationRuns.AsNoTracking()
-                .Where(r => r.DocumentId == documentId && r.PeriodKey != null && periods.Contains(r.PeriodKey.Value)
-                            && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
+                .Where(CurrentAsOf(probe))
+                .Where(r => r.DocumentId == documentId && r.PeriodKey != null && periods.Contains(r.PeriodKey.Value))
                 .Select(r => new { r.Id, Period = r.PeriodKey!.Value, r.SourceStateJson })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
@@ -964,7 +964,7 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task<HashSet<int>> SourceMonthsProbe(
         int projectId, long documentId, int year, IReadOnlyList<(int ConsumerTemplateId, NightlySource Source)> sources,
-        IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct)
+        IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct, MonthProbe? probe = null)
     {
         var woken = new HashSet<int>();
         if (months.Count == 0)
@@ -992,7 +992,7 @@ public sealed partial class RecalculationJob
             .ToDictionary(g => g.Key, g => g.ToList());
 
         var rows = new HashSet<(int P, DateTime Since, long Document, int? Covering, int? Anchor)>();
-        var seen = await SourceWatermarksAsync(documentId, year, months, ct).ConfigureAwait(false);
+        var seen = await SourceWatermarksAsync(documentId, year, months, ct, probe).ConfigureAwait(false);
         foreach (var (consumerTemplateId, source) in sources)
         {
             var edges = snapshot?.TemplateDependencies
