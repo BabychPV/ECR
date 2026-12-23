@@ -42,6 +42,25 @@ public sealed class ProjectMonthsRecalculationJobTests
         Assert.Single(world.Jobs);
     }
 
+    /// <summary>The trigger is asked once for 2 and once for 20 documents with several months; every document and month is in the call.</summary>
+    /// <remarks>MUTATION: <c>BatchesOf</c> gives each of these documents a call of its own - red.</remarks>
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(20, 1)]
+    [InlineData(250, 3)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "perf-window-months-one-batch")]
+    public async Task Documents_with_several_months_are_asked_together(int documents, int calls)
+    {
+        var world = new World();
+
+        await world.RunAsync(RequestOf(documents, months: 12));
+
+        Assert.Equal(calls, world.Calls);
+        Assert.Equal(Enumerable.Range(1, documents).Select(d => ((long)d, 12)), world.Queued);
+        Assert.Empty(world.Jobs);
+    }
+
     /// <summary>
     /// A document that always fails: the others are asked once, three more jobs try it after 30, 60 and 120 seconds, and the last
     /// one fails for good, without a new job and without retries of the worker.
@@ -120,15 +139,16 @@ public sealed class ProjectMonthsRecalculationJobTests
 
         public World()
         {
-            _trigger.RequestSourceCascadeAsync(default, default, default!, default, default, default).ReturnsForAnyArgs(call =>
+            // The months wait for another template version: a chain that already runs must not take them over (SettingsChanged).
+            _trigger.RequestSourceCascadesAsync(default!, default, default, default).ReturnsForAnyArgs(call =>
             {
-                // The months wait for another template version: a chain that already runs must not take them over.
                 Assert.Equal(CascadeOrigins.SettingsChanged, call.Arg<CascadeOrigins>());
-                var document = call.ArgAt<long>(0);
-                var periods = call.ArgAt<IReadOnlyCollection<int>>(2);
-                ThrowIfFailing(document);
-                Queued.Add((document, periods.Count));
-                return Task.FromResult(new SourceCascadeEnqueued("job", [.. periods]));
+                var byDocument = call.ArgAt<IReadOnlyCollection<CalculationTarget>>(0).GroupBy(t => t.DocumentId).ToList();
+                Calls++;
+                byDocument.ForEach(d => ThrowIfFailing(d.Key));
+                Queued.AddRange(byDocument.Select(d => (d.Key, d.Count())));
+                return Task.FromResult<IReadOnlyList<SourceCascadeEnqueued>>(
+                    [.. byDocument.Select(d => new SourceCascadeEnqueued("job", [.. d.Select(t => t.PeriodKey.Value)]))]);
             });
             _trigger.RequestManyAsync(default!, default, default).ReturnsForAnyArgs(call =>
             {
@@ -153,6 +173,9 @@ public sealed class ProjectMonthsRecalculationJobTests
         public ListLogger Log { get; } = new();
 
         public long FailingDocument { get; set; }
+
+        /// <summary>Calls of the trigger for documents with several months.</summary>
+        public int Calls { get; private set; }
 
         public List<(long Document, int Months)> Queued { get; } = [];
 

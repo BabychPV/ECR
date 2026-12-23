@@ -555,7 +555,18 @@ public sealed class CalculationTrigger(
             return new SourceCascadeEnqueued(null, []);
         }
 
-        var payload = new
+        var jobId = await jobs
+            .EnqueueCoalescedDelayedAsync<IRecalculationJob>(
+                SourceCascadeTargetOf(documentId, year), SourceCascadePayload(documentId, year, periods, seeds, sourceHop, origins),
+                CascadeDebounce, ct, createdByUserId: null)
+            .ConfigureAwait(false);
+        return new SourceCascadeEnqueued(jobId, periods);
+    }
+
+    /// <summary>Payload of the cascade job, one definition for one document and for many.</summary>
+    private static object SourceCascadePayload(
+        long documentId, int year, List<int> periods, List<int> seeds, int sourceHop, CascadeOrigins origins)
+        => new
         {
             DocumentId = documentId,
             PeriodKey = (int?)null,
@@ -570,11 +581,59 @@ public sealed class CalculationTrigger(
             SettingsChanged = origins.HasFlag(CascadeOrigins.SettingsChanged),
         };
 
-        var jobId = await jobs
-            .EnqueueCoalescedDelayedAsync<IRecalculationJob>(
-                SourceCascadeTargetOf(documentId, year), payload, CascadeDebounce, ct, createdByUserId: null)
-            .ConfigureAwait(false);
-        return new SourceCascadeEnqueued(jobId, periods);
+    /// <inheritdoc />
+    /// <remarks>
+    /// The rule is the one of <see cref="RequestSourceCascadeAsync"/>: which months may be written (<see cref="FilterRecalculableAsync"/>,
+    /// the same rule over batched reads), and a month that already waits in a job «with approved ones» goes as a seed. Compared with it by
+    /// <c>CalculationTriggerBatchTests</c>. The in-memory queue is asked document by document, as before.
+    /// </remarks>
+    public async Task<IReadOnlyList<SourceCascadeEnqueued>> RequestSourceCascadesAsync(
+        IReadOnlyCollection<CalculationTarget> targets, int sourceHop, CascadeOrigins origins, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        List<IGrouping<(long DocumentId, int Year), CalculationTarget>> byYear =
+        [
+            .. targets.Distinct().GroupBy(t => (t.DocumentId, t.PeriodKey.Year)).OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year),
+        ];
+        var answers = new List<SourceCascadeEnqueued>(byYear.Count);
+        if (!CoalescesCascadePeriods || !jobs.EnqueuesInBatch)
+        {
+            foreach (var months in byYear)
+            {
+                answers.Add(await RequestSourceCascadeAsync(
+                        months.Key.DocumentId, months.Key.Year, [.. months.Select(t => t.PeriodKey.Value)], sourceHop, origins, ct)
+                    .ConfigureAwait(false));
+            }
+
+            return answers;
+        }
+
+        var writable = (await FilterRecalculableAsync(targets, ct).ConfigureAwait(false)).ToHashSet();
+        var covered = writable.Count == 0
+            ? new Dictionary<string, string>()
+            : await jobs
+                .FindQueuedManyAsync<IRecalculationJob>([.. writable.Select(t => DependentsApprovedTargetOf(t.DocumentId, t.PeriodKey))], ct)
+                .ConfigureAwait(false);
+
+        var items = new List<(string TargetKey, object? Payload)>();
+        foreach (var months in byYear)
+        {
+            var (documentId, year) = months.Key;
+            var parts = months.Where(writable.Contains).OrderBy(t => t.PeriodKey.Value)
+                .ToLookup(t => covered.ContainsKey(DependentsApprovedTargetOf(documentId, t.PeriodKey)), t => t.PeriodKey.Value);
+            List<int> periods = [.. parts[false]];
+            List<int> seeds = [.. parts[true]];
+            var asked = periods.Count > 0 || seeds.Count > 0;
+            answers.Add(new SourceCascadeEnqueued(asked ? string.Empty : null, periods));
+            if (asked)
+            {
+                items.Add((SourceCascadeTargetOf(documentId, year), SourceCascadePayload(documentId, year, periods, seeds, sourceHop, origins)));
+            }
+        }
+
+        var jobIds = await jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(items, ct, createdByUserId: null, CascadeDebounce).ConfigureAwait(false);
+        var next = 0;
+        return answers.ConvertAll(a => a.JobId is null ? a : a with { JobId = jobIds[next++] });
     }
 
     /// <summary>
