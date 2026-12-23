@@ -86,8 +86,10 @@ public sealed class DocumentYearStatesStoreTests(SqlServerFixture sql)
         // ✎ g4: позначка застарілості за рік — ще ОДИН запит періодів року з актуальним прогоном (прогонів немає — і все);
         // ✎ 10.11: діючі винятки «місяць відкрито для документа» (`reopenedPeriods`) — ще ОДИН запит на сторінку.
         // ✎ B147: ключі «без погодження» року (`WorkflowNoneScope`) — ще ОДИН запит на сторінку, незалежно від даних.
+        // fx-doc-list-year-issue-counts: the year list now has the number of issues (before, it had none) — ONE command for the page,
+        // whatever the number of documents and months (`DocumentListYearIssuesTests.Commands_do_not_depend_on_the_number_of_documents`).
         Assert.Equal(3, page.Items.Count);
-        Assert.True(counter.Tally.Snapshot().Total == withoutYear + 7, $"без року {withoutYear}; " + counter.Tally.Snapshot().Format());
+        Assert.True(counter.Tally.Snapshot().Total == withoutYear + 8, $"без року {withoutYear}; " + counter.Tally.Snapshot().Format());
 
         // Аркуш 2 схований від читача (S18): січень документа A — «подано», а не «частково».
         IReadOnlyCollection<(int, int)> hidden = [(chain.ProjectId, sheet2)];
@@ -197,7 +199,10 @@ public sealed class DocumentYearStatesStoreTests(SqlServerFixture sql)
 
         // Агрегат станів — один запит; ✎ g4: плюс один запит періодів року з актуальним прогоном (лічильник застарілих
         // за рік); прогонів немає — далі жодного запиту. ✎ B147: плюс один запит ключів «без погодження» року.
-        Assert.True(counter.Tally.Snapshot().Total == 3, counter.Tally.Snapshot().Format());
+        // fx-doc-list-year-issue-counts: plus ONE command for «With issues», the same one as for the numbers in the rows, so that the two
+        // cannot differ. Before, the aggregate looked up the last check of each document and month itself. It does not depend on the
+        // number of documents (`DocumentListYearIssuesTests.Commands_do_not_depend_on_the_number_of_documents`).
+        Assert.True(counter.Tally.Snapshot().Total == 4, counter.Tally.Snapshot().Format());
 
         // Та сама відповідь, що дає фільтр стану переліку за рік (одне правило — одне число).
         await using var read = builder.CreateContext();
