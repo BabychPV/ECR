@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/ValidationLocalizedOnReadTests.cs
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -58,9 +59,10 @@ public sealed class ValidationLocalizedOnReadTests(SqlServerFixture sql)
         Assert.Contains("міндетті", await ReadAsync(client, documentId, period, "kz").ConfigureAwait(true), StringComparison.Ordinal);
 
         // fx-names-in-validation: the column by its name in the language of the READER, not by its code or in the language of the check.
-        Assert.Contains("Fuel volume", freshBody, StringComparison.Ordinal);
-        Assert.Contains("Объём топлива", await ReadAsync(client, documentId, period, "ru").ConfigureAwait(true), StringComparison.Ordinal);
-        Assert.Contains("Отын көлемі", await ReadAsync(client, documentId, period, "kz").ConfigureAwait(true), StringComparison.Ordinal);
+        // In the SENTENCE: the header beside it (ColumnHeader) was there before.
+        Assert.Contains("\"Fuel volume\"", Sentences(freshBody), StringComparison.Ordinal);
+        Assert.Contains("«Объём топлива»", Sentences(await ReadAsync(client, documentId, period, "ru").ConfigureAwait(true)), StringComparison.Ordinal);
+        Assert.Contains("«Отын көлемі»", Sentences(await ReadAsync(client, documentId, period, "kz").ConfigureAwait(true)), StringComparison.Ordinal);
 
         // Назовні лише текст: ні ключа, ні підстановок у контракт не потрапляє.
         // ✎ P-1204-ISSUES-FINAL: поле `messageKey` є в контракті (вид воріт подання, `err.…`), але для знахідки
@@ -97,16 +99,54 @@ public sealed class ValidationLocalizedOnReadTests(SqlServerFixture sql)
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
             var json = await db.ValidationResults.Where(r => r.DocumentId == documentId).Select(r => r.MessagesJson).SingleAsync().ConfigureAwait(true);
-            var older = json.Replace("Fuel volume", "OLD_CODE", StringComparison.Ordinal);
-            Assert.NotEqual(json, older);
+            var findings = JsonNode.Parse(json)!.AsArray();
+            var finding = findings.Single(f => (string?)f!["MessageKey"] == "validation.column.required")!;
+            finding["Params"] = new JsonObject { ["column"] = "OLD_CODE" };
+            finding["Message"] = "Column \"OLD_CODE\" is required.";
+            var older = findings.ToJsonString();
             await db.ValidationResults.Where(r => r.DocumentId == documentId)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.MessagesJson, older)).ConfigureAwait(true);
         }
 
-        var ru = await ReadAsync(client, documentId, period, "ru").ConfigureAwait(true);
+        var ru = Sentences(await ReadAsync(client, documentId, period, "ru").ConfigureAwait(true));
 
-        Assert.Contains("Объём топлива", ru, StringComparison.Ordinal);
+        Assert.Contains("«Объём топлива»", ru, StringComparison.Ordinal);
         Assert.DoesNotContain("OLD_CODE", ru, StringComparison.Ordinal);
+    }
+
+    /// <summary>The sentences of the findings in an answer, wherever they stand in it.</summary>
+    private static string Sentences(string body)
+    {
+        using var answer = JsonDocument.Parse(body);
+        var found = new List<string>();
+        Collect(answer.RootElement, found);
+
+        return string.Join('\n', found);
+    }
+
+    private static void Collect(JsonElement element, List<string> found)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                Collect(item, found);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in element.EnumerateObject())
+            {
+                if (property.NameEquals("message") && property.Value.ValueKind == JsonValueKind.String)
+                {
+                    found.Add(property.Value.GetString()!);
+                }
+                else
+                {
+                    Collect(property.Value, found);
+                }
+            }
+        }
     }
 
     private static async Task<string> ReadAsync(HttpClient client, long documentId, int period, string language)

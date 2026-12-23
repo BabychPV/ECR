@@ -265,6 +265,8 @@ public static class ValidationMessageTemplates
     /// <summary>The column of the message in its text.</summary>
     public const string ColumnParam = "column";
 
+    private const string SourceParam = "source";
+
     /// <summary>
     /// Texts whose <c>{column}</c> is not the column the message stands at: the permit column of a finding at a month, a field of the
     /// header. Their name is stored in all languages (<see cref="Localization.MessageNames.Store"/>).
@@ -279,7 +281,7 @@ public static class ValidationMessageTemplates
     /// <param name="language">Мова.</param>
     /// <param name="parameters">Підстановки.</param>
     public static string Render(string key, string? language, IReadOnlyDictionary<string, string> parameters)
-        => UiStringResolver.Format(Template(key, language) ?? key, Localization.RowKeyText.Humanize(Localization.MessageNames.FromStorage(parameters, language), language));
+        => UiStringResolver.Format(Template(key, language) ?? key, Readable(key, Localization.MessageNames.FromStorage(parameters, language), language, null));
 
     /// <summary>
     /// Повідомлення мовою читача: текст каталогу за <see cref="ValidationMessage.MessageKey"/> із підстановками
@@ -318,7 +320,29 @@ public static class ValidationMessageTemplates
             parameters = new Dictionary<string, string>(parameters, StringComparer.Ordinal) { [ColumnParam] = columnName };
         }
 
-        return message with { Message = UiStringResolver.Format(template, Localization.RowKeyText.Humanize(parameters, language, catalog)) };
+        return message with { Message = UiStringResolver.Format(template, Readable(key, parameters, language, catalog)) };
+    }
+
+    /// <summary>
+    /// Parameters without service keys of rows. The cell a formula error came from ends with its row in <c>{source}</c>; everywhere
+    /// else a parameter of that name is something different (a checksum, a document), so only this text is treated so.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string> Readable(
+        string key, IReadOnlyDictionary<string, string> parameters, string? language, Ports.UiStringCatalog? catalog)
+    {
+        var readable = Localization.RowKeyText.Humanize(parameters, language, catalog);
+        if (key != FormulaErrorBlocked || !readable.TryGetValue(SourceParam, out var source) || !Localization.RowKeyText.ContainsOpaqueKey(source))
+        {
+            return readable;
+        }
+
+        var row = Localization.RowKeyText.Humanize(
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["row"] = source }, language, catalog)["row"];
+
+        return new Dictionary<string, string>(readable, StringComparer.Ordinal)
+        {
+            [SourceParam] = row.Replace("((", "(", StringComparison.Ordinal).Replace("))", ")", StringComparison.Ordinal),
+        };
     }
 
     /// <summary>Підстановка-число: інваріантна культура, як у каталозі помилок.</summary>

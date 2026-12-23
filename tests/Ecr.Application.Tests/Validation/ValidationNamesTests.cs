@@ -30,6 +30,23 @@ public sealed class ValidationNamesTests
         Assert.Contains(source, read, StringComparison.Ordinal);
     }
 
+    /// <summary>The source is in a row added by a person: its service key is not shown, neither when made nor when read.</summary>
+    [Theory]
+    [InlineData("en", "Fuel · Mass (added by a user)")]
+    [InlineData("ru", "Топливо · Масса (добавлена пользователем)")]
+    public void The_service_key_of_the_source_row_is_not_shown(string language, string source)
+    {
+        const string rowKey = "0123456789abcdef0123456789abcdef";
+        var (_, message) = Blocked(rowKey);
+
+        var read = ValidationMessageTemplates.Localize(message, language, catalog: null).Message;
+
+        Assert.Contains(source, read, StringComparison.Ordinal);
+        Assert.DoesNotContain("((", read, StringComparison.Ordinal);
+        Assert.DoesNotContain(rowKey, read, StringComparison.Ordinal);
+        Assert.DoesNotContain(rowKey, message.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A stored finding whose column is not in the version any more keeps the name it was stored with.</summary>
     [Fact]
     public void Without_the_column_in_the_version_the_stored_name_stays()
@@ -55,7 +72,7 @@ public sealed class ValidationNamesTests
         Assert.DoesNotContain("Февраль", read, StringComparison.Ordinal);
     }
 
-    private static (TemplateVersionSnapshot Snapshot, ValidationMessage Message) Blocked()
+    private static (TemplateVersionSnapshot Snapshot, ValidationMessage Message) Blocked(string sourceRow = "R7")
     {
         var template = new TemplateBuilder();
         var sheet = template.Sheet("S");
@@ -69,7 +86,7 @@ public sealed class ValidationNamesTests
         var snapshot = template.Build();
 
         var cell = new FormulaErrorCell(
-            table.Id, SheetCopyId: null, "R1", volume.Id, FormulaError.BlockedKind, "#REF", SourcePeriodKey: null, fuel.Id, "R7", mass.Id);
+            table.Id, SheetCopyId: null, "R1", volume.Id, FormulaError.BlockedKind, "#REF", SourcePeriodKey: null, fuel.Id, sourceRow, mass.Id);
 
         return (snapshot, Assert.Single(FormulaErrorIssues.Messages([cell], new Dictionary<int, TableDef> { [fuel.Id] = fuel, [table.Id] = table }, "en")));
     }
