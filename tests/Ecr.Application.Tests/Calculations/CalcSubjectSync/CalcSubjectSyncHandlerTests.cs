@@ -1277,11 +1277,14 @@ public sealed partial class CalcSubjectSyncHandlerTests
         var sync = handler.SyncAsync(SubjectId, null, default);
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-        // The sync waits for the read it has given up. (Exactly TimeoutException: of this wait, not of the sync.)
+        // The sync waits for the read it has given up: it neither ends nor opens the next one (the half of the month).
+        // (Exactly TimeoutException: of this wait, not of the sync.)
         await Assert.ThrowsAsync<TimeoutException>(() => sync.WaitAsync(TimeSpan.FromMilliseconds(250)));
+        Assert.Single(source.Calls);
 
         release.SetResult();
         await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => sync);
+        Assert.Equal(1, source.MaxConcurrent);
     }
 
     /// <summary>✎ integ-pi-sync-chunked: місяць, що не прочитався за тайм-аут шматка, — синк невдалий, записане лишається.</summary>
