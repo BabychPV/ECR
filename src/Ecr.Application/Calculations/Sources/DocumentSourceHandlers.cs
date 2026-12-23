@@ -244,7 +244,8 @@ public sealed class SwitchDocumentSourceStateHandler(
                             CultureInfo.InvariantCulture,
                             $"{source.Code}: source state {DocumentSources.StateName(old)} -> {DocumentSources.StateName(target)}"),
                         year,
-                        SourceTemplateId: id));
+                        SourceTemplateId: id,
+                        SettingsChanged: true));
                 pending.Add((year, pendingJob.Item1, pendingJob.Item2));
 
                 // ✎ D-557: черга в базі приєднується до транзакції; Quartz — ні (див. нижче, після коміту).

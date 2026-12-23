@@ -94,7 +94,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
             CalculationTrigger.DependentsApprovedTargetOf(document.DocumentId, new PeriodKey(202604)),
             new { document.DocumentId, PeriodKey = 202604, IncludeApproved = true }, TimeSpan.FromHours(1), CancellationToken.None);
 
-        var queued = await OpenTrigger(scheduler).RequestSourceCascadeAsync(document.DocumentId, Year, edited, 1, CancellationToken.None);
+        var queued = await OpenTrigger(scheduler).RequestSourceCascadeAsync(document.DocumentId, Year, edited, 1, CascadeOrigins.System, CancellationToken.None);
         Assert.NotNull(queued.JobId);
         await ExecAsync(
             "UPDATE itg.JobProgress SET AvailableAt = DATEADD(second, -1, SYSUTCDATETIME()) WHERE JobId = @id AND [State] = 'Queued';",
@@ -130,7 +130,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var steps = new List<int>();
         await StepAsync(builder, host, Press, steps, null);
 
-        var queued = await OpenTrigger(scheduler).RequestSourceCascadeAsync(document.DocumentId, Year, [202604], 1, CancellationToken.None);
+        var queued = await OpenTrigger(scheduler).RequestSourceCascadeAsync(document.DocumentId, Year, [202604], 1, CascadeOrigins.System, CancellationToken.None);
         Assert.Equal(jobId, queued.JobId);
         while (await StepAsync(builder, host, Press, steps, null))
         {
