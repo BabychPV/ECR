@@ -264,7 +264,8 @@ public sealed partial class WorkflowTransactionTests
         db.ColumnDefs.AddRange(columns);
         await db.SaveChangesAsync();
 
-        var bindings = outputs.Select((o, i) => new CalculationBinding(table.Id, columns[i].Id, 1, o, """{"rowKey":"$row"}""")).ToList();
+        var methodologyId = await ApprovedMonths.MethodologyIdAsync(db);
+        var bindings = outputs.Select((o, i) => new CalculationBinding(table.Id, columns[i].Id, methodologyId, o, """{"rowKey":"$row"}""")).ToList();
         db.CalculationBindings.AddRange(bindings);
         await db.SaveChangesAsync();
         return bindings.ToDictionary(b => b.OutputCode, b => b.Id);

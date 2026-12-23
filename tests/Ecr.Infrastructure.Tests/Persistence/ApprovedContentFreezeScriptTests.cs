@@ -165,7 +165,8 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
     private async Task<int> BindAsync(TestDocument doc)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var binding = new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[0], 1, "FIRST", "{}");
+        var binding = new CalculationBinding(
+            doc.TableDefId, doc.ColumnDefIds[0], await ApprovedMonths.MethodologyIdAsync(db), "FIRST", "{}");
         db.CalculationBindings.Add(binding);
         await db.SaveChangesAsync();
         return binding.Id;

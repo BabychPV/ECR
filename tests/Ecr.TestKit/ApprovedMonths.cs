@@ -1,4 +1,5 @@
 // tests/Ecr.TestKit/ApprovedMonths.cs
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -10,6 +11,22 @@ namespace Ecr.TestKit;
 public static class ApprovedMonths
 {
     private static readonly DateTime Now = new(2026, 2, 5, 9, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// A methodology of its own for a binding. A made-up id finds, sooner or later, the methodology of another test in the shared
+    /// database, and that one then has bindings it never made.
+    /// </summary>
+    /// <param name="db">Context of the test database.</param>
+    public static async Task<int> MethodologyIdAsync(EcrDbContext db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var code = $"R4_{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        var methodology = new Methodology(
+            EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return methodology.Id;
+    }
 
     /// <summary>Approves a sheet month the way the approval does: the bindings are stored in its transaction.</summary>
     /// <param name="sql">Test database.</param>

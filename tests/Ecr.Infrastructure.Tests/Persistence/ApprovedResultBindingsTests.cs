@@ -158,7 +158,8 @@ public sealed class ApprovedResultBindingsTests(SqlServerFixture sql)
     private async Task<int> BindAsync(TestDocument doc, string output, int column = 0)
     {
         await using var db = sql.CreateContext();
-        var binding = new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[column], 1, output, "{}");
+        var binding = new CalculationBinding(
+            doc.TableDefId, doc.ColumnDefIds[column], await ApprovedMonths.MethodologyIdAsync(db), output, "{}");
         db.CalculationBindings.Add(binding);
         await db.SaveChangesAsync();
         return binding.Id;
