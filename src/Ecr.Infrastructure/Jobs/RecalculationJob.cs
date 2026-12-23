@@ -4688,6 +4688,7 @@ public sealed partial class RecalculationJob(
     /// <param name="guards">Аркуші, які прогін перерахував методологіями, за документами.</param>
     /// <param name="changes">Куди скласти змінені подані аркуші.</param>
     /// <param name="inputClosedFacts">✎ recalc-window: набір прогону з місяцями, закритими для вводу (<see cref="RefusedPeriodsAsync"/>).</param>
+    /// <param name="different">The comparison of the old and the new results, made once per switch; <c>null</c> as answer - ask here.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// <para>
