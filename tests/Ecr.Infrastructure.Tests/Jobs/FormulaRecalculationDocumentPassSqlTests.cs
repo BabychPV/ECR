@@ -352,6 +352,40 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
     }
 
     /// <summary>
+    /// April is being submitted, so the pass is postponed after March is committed - twice. The dependents hear about March from the
+    /// first pass on: a third attempt may never come.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_postponed_pass_tells_the_dependents_about_the_months_it_has_written()
+    {
+        var world = await ArrangeAsync(Chain);
+        await SetInputAsync(world, 3, 100m);
+        var request = new FormulaRecalculationRequest(
+            world.Instance(3).InstanceId, Period(3), [Seed(world, 3)], world.Doc.DocumentId);
+        var told = new List<int[]>();
+        var hook = Substitute.For<IRecalculationCompletionHook>();
+        hook.OnCellsEditedAsync(
+                Arg.Do<IReadOnlyDictionary<long, int[]>>(s => told.Add(s[world.Doc.DocumentId])), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        var periods = Periods(world);
+        periods.FindPeriodStateAsync(world.Doc.DocumentId, Period(4), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<PeriodState?>(new Ecr.Application.Errors.ConcurrencyConflictException(
+                "ECR-DOC-4091", "busy",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-4091.sheetBeingSubmitted" })));
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            await using var db = world.Builder.CreateContext();
+            await Assert.ThrowsAsync<JobDeferredException>(() => Job(db, world, Substitute.For<IBackgroundJobScheduler>(), periods, hook)
+                .ExecuteAsync(request, new CapturingJobProgress(), CancellationToken.None));
+        }
+
+        Assert.NotEmpty(told);
+        Assert.All(told, months => Assert.Equal([Period(3)], months)); // never April: it was not written
+    }
+
+    /// <summary>
     /// The write of formula numbers raises the version of the table instance of each month where a number changed, and of no other;
     /// the rows keep theirs. The same recalculation once more writes nothing and raises nothing.
     /// </summary>

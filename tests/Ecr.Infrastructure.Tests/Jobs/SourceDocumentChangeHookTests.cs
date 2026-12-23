@@ -113,6 +113,26 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         Assert.Equal(1, queued);
     }
 
+    /// <summary>
+    /// A source job that is postponed twice and then succeeds announces its month three times; one job waits in the queue.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_month_announced_by_every_attempt_of_a_postponed_job_is_queued_once()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (registryId, _) = world.Link();
+        var source = await world.DocumentAsync([Month]);
+        var bindingId = await world.BindingAsync(source.TemplateId, registryId);
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await RunHookAsync(source, [Month], hop: 0);
+        }
+
+        Assert.Single(await ParentRowsAsync(bindingId));
+    }
+
     /// <summary>Документ не шаблону-джерела — нічого.</summary>
     [Fact]
     public async Task Документ_іншого_шаблону_нічого_не_ставить()

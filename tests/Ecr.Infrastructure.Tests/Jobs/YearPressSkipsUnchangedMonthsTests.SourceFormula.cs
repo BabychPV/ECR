@@ -25,7 +25,10 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 {
     private const string Finding = "fx-source-state-misses-computed-cell";
 
-    /// <summary>The next press calculates March again, and only once.</summary>
+    /// <summary>
+    /// The next press calculates March again, and only once. This is also the process crash between the commit of the source's
+    /// numbers and the queueing of its dependents: nothing was queued.
+    /// </summary>
     /// <param name="dependents">The setting "recalculate dependents" of the source template: off, nobody but the state can tell.</param>
     [Theory]
     [Trait("Finding", Finding)]
@@ -167,6 +170,29 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var run = await PressAsync(builder, document, screen: 202601, SeenSource.AddMinutes(5));
 
         Assert.Equal([202601], run.Steps);
+    }
+
+    /// <summary>
+    /// The source job of a year is postponed twice: its attempts announce March, then March and April, then all three. Each consumer
+    /// month is calculated once.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", Finding)]
+    public async Task Months_announced_again_by_a_postponed_source_job_are_calculated_once()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await using var host = NewHost();
+        await EnqueueCascadeAsync(document, 202603);
+        await EnqueueCascadeAsync(document, 202603, 202604);
+        await EnqueueCascadeAsync(document, 202603, 202604, 202605);
+
+        var steps = new List<int>();
+        while (await ClaimAsync(host) is { } claim)
+        {
+            await RunClaimedAsync(builder, host, claim, SeenSource, steps, null);
+        }
+
+        Assert.Equal([202603, 202604, 202605], steps);
     }
 
     /// <summary><see cref="SeenSourceAsync"/> with a formula in the March column of the source, holding 100, already seen by the consumer.</summary>
