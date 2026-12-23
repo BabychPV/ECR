@@ -101,7 +101,7 @@ internal static class CalcSubjectMonthProbe
     private static CalcSubjectStore Store(EcrDbContext db, DateTime now)
     {
         var results = new CalculationResultStore(db, new TestClock(now));
-        return new CalcSubjectStore(db, results, new Hse400DocumentReader(db, results));
+        return new CalcSubjectStore(db, results, new SourceDocumentReader(db, results));
     }
 
     private static IAccessDecisionService Access()

@@ -222,11 +222,60 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// January of the year sheet is approved, October is open: the collection writes the October value, leaves the shared
+    /// value (it belongs to January too) as it is, and says so in the coverage log. The job does not fail, now or on the
+    /// next collection.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    public async Task Approved_month_keeps_the_shared_value_and_the_open_month_is_still_collected()
+    {
+        var october = new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc);
+        var from = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = new DateTime(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc);
+        var pi = new FakePi();
+        pi.Set(Flow, october, 3m);
+        pi.Set("E1|Plain", october, 9m);
+
+        var stand = await ArrangeAsync(pi, routing: true);
+        using var app = stand.App;
+
+        try
+        {
+            await stand.ReadColumnAByFormulaAsync();
+            await stand.CollectAsync(from, to);
+            Assert.Equal([(202601, 9m)], await stand.StoredAsync(stand.ColumnA));
+
+            await stand.ApproveAsync(202601);
+            pi.Set(Flow, october, 5m);
+            pi.Set("E1|Plain", october, 12m);
+            await stand.CollectAsync(from, to);
+
+            Assert.Equal([(202610, 5m)], await stand.StoredAsync(stand.MonthColumn!.Value));
+            Assert.Equal([(202601, 9m)], await stand.StoredAsync(stand.ColumnA));
+            var events = await stand.CoverageEventsAsync(Ecr.Domain.Entities.Integration.CollectionCoverage.SkippedWriteConflict);
+            var kept = Assert.Single(events, e => e.Contains(stand.ColumnACode, StringComparison.Ordinal));
+
+            // The person who looks after the document reads which cell, which value is waiting and which month to return.
+            Assert.True(Ecr.Application.Ports.JobProgressMessageCodec.TryDecode(kept, out var message));
+            Assert.Equal("coverageEvents.approvedMonth", message.Key);
+            Assert.EndsWith(":" + stand.ColumnACode, message.Params!["cell"], StringComparison.Ordinal);
+            Assert.Equal("12", message.Params["value"]);
+            Assert.Contains("202601", message.Params["months"], StringComparison.Ordinal);
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
     /// ✎ D-462 (Q-17, варіант A рішення власника продукту): якір року ЗАКРИТИЙ — колонка відкритого жовтня
     /// записується, колонка якоря не чіпається, у журналі покриття подія з коміркою й періодом, прогін не падає.
     /// </summary>
     /// <remarks>
-    /// ⛔ МУТАЦІЯ: прибрати <c>ClosedOwnersAsync</c> у патчері — обробник відхиляє батч цілком (403 PeriodClosed),
+    /// ⛔ МУТАЦІЯ: прибрати <c>LockedOwnersAsync</c> у патчері — обробник відхиляє батч цілком (403 PeriodClosed),
     /// задача матеріалізації падає, і жовтень теж лишається порожнім.
     /// </remarks>
     [Fact]
@@ -270,7 +319,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     /// пишеться (обробник запису її приймає), події «пропущено: період закрито» немає.
     /// </summary>
     /// <remarks>
-    /// ⛔ Червоне без зміни: <c>ClosedOwnersAsync</c> читав <c>doc.Period.State = Closed</c> і знімав комірку з батча —
+    /// ⛔ Червоне без зміни: <c>LockedOwnersAsync</c> читав <c>doc.Period.State = Closed</c> і знімав комірку з батча —
     /// колонка якоря лишалась порожньою, а в журналі покриття була подія. Парний тест
     /// <see cref="Закритий_якір_року_колонка_місяця_пишеться_колонка_якоря_ні_і_є_подія"/> (без винятку) лишається зеленим.
     /// </remarks>
@@ -312,7 +361,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     /// порожня, подія «пропущено: період закрито», колонка жовтня записана; другому документу записано обидві колонки.
     /// </summary>
     /// <remarks>
-    /// ⛔ Червоне без зміни: <c>ClosedOwnersAsync</c> читав збережений стан періоду ПРОЄКТУ (відкритий) і лишав комірку якоря
+    /// ⛔ Червоне без зміни: <c>LockedOwnersAsync</c> читав збережений стан періоду ПРОЄКТУ (відкритий) і лишав комірку якоря
     /// в батчі першого документа — обробник запису (правило шаблону) відхиляв батч цілком, матеріалізація падала, і жовтень
     /// теж лишався порожнім. Годинник хоста зафіксовано (<see cref="RuleNow"/>): стан за правилом шаблону рахується від
     /// дат, і тест не має залежати від дня запуску.
@@ -755,6 +804,31 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             await using var db = builder.CreateContext();
             var state = new Ecr.Domain.Entities.Workflow.ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
             state.Submit(userId, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        /// <summary>A formula of December reads column A: an approved month then refuses its edit (B79).</summary>
+        public async Task ReadColumnAByFormulaAsync()
+        {
+            await using var db = builder.CreateContext();
+            var formula = new Ecr.Domain.Entities.Configuration.FormulaDef(
+                doc.TableDefId, FormulaScope.Column, $"[{ColumnACode}] * 2", ExpressionDialect.Template);
+            formula.AssignColumn(doc.MonthColumnDefIds[11]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+            db.FormulaDependencies.Add(Ecr.Domain.Entities.Configuration.FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: 0, doc.TableDefId, rowKey: null, ColumnA, filterJson: null, periodOffset: null, sortOrder: 0));
+            await db.SaveChangesAsync();
+        }
+
+        /// <summary>The sheet of the document is approved for the month <paramref name="periodKey"/>.</summary>
+        public async Task ApproveAsync(int periodKey)
+        {
+            await using var db = builder.CreateContext();
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(doc.DocumentId, doc.SheetDefId, periodKey);
+            state.Submit(userId, DateTime.UtcNow);
+            state.Approve(userId, DateTime.UtcNow);
             db.ApprovalStates.Add(state);
             await db.SaveChangesAsync();
         }

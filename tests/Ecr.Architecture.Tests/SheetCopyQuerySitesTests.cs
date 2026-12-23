@@ -49,6 +49,12 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] =
             "огляд року: екземпляри документа (усі копії) за Id з будівника; зведення групує за (TableDefId, SheetCopyId) — копія окремою таблицею",
         ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = "стан і крок маршруту — своєї копії (SheetKey)",
+        ["src/Ecr.Infrastructure/Security/FormulaOverrideFacts.cs"] =
+            "manual marks of a table: an instance by its id (the original and a copy each have their own); the marks kept in another "
+            + "month are looked for in originals only (SheetCopyId IS NULL), because a copy keeps every cell in its own month",
+        ["src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs"] =
+            "moves misplaced marks of originals only, to the original of the owner's month (SheetCopyId IS NULL on both sides); the "
+            + "marks of a copy were never misplaced",
         ["src/Ecr.Infrastructure/Persistence/RowLockStore.cs"] =
             "B75: наявні рядки блокування — екземпляр САМЕ своєї копії (SheetCopyId = запиту; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/WorkflowStore.cs"] =
@@ -69,6 +75,8 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs"] = "OriginalOnly",
+        ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = "OriginalOnly",
+        ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.SharedValues.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] =
             "огляд b11 №3: обраний документ-джерело зв'язки за рік — лише екземпляри оригіналу (SheetCopyId = NULL), як DocumentSourceStore",
         ["src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs"] =
@@ -91,9 +99,9 @@ public sealed partial class SheetCopyQuerySitesTests
 
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] =
             "hse400-direct-ref P1: чи є в проєкті документ шаблону-джерела за рік — екземпляри оригіналу (SheetCopyId == null), як у читачі складу",
-        ["src/Ecr.Infrastructure/Persistence/Hse400DocumentReader.cs"] =
-            "✎ огляд #1111: остання зміна документа-джерела — лише оригінал (SheetCopyId IS NULL), як читання складу в Hse400CompositionReader",
-        ["src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs"] =
+        ["src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs"] =
+            "✎ огляд #1111: остання зміна документа-джерела — лише оригінал (SheetCopyId IS NULL), як читання складу в SourceDocumentCompositionReader",
+        ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] =
             "HSE400: склад газу для Land — лише екземпляри оригіналу (SheetCopyId == null); копії аркуша складу не дають",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs"] =
             "B80: ворота «лише затверджене» — стан оригіналу аркуша (ApprovalState.SheetCopyId == null), як у завантажувачі складу",
@@ -103,7 +111,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80 N4: затвердження місяця споживача — стани оригіналів аркушів (ApprovalState.SheetCopyId == null); копії не враховуються",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
-            + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (Hse400CompositionReader, DocumentSourceStore): "
+            + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "
             + "a change to a copy does not change what the consumer reads and must not wake its recalculation",
         ["src/Ecr.Infrastructure/Jobs/StaleApprovedDependentCheck.cs"] =
             "B80 N4: кандидати STALE_APPROVED_DEPENDENT — затверджені стани оригіналу аркуша (SheetCopyId == null), як у DocumentSourceIssues",
@@ -163,7 +171,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "зміни екземплярів і повернення затвердженого — будь-яка копія будить документ (надмножина, «сумніваєшся — рахуй»)",
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] =
             "читачі за (таблиця, колонка); вид розрізняє прогін періоду-читача; Distinct за періодами",
-        ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId",
+        ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId; "
+            + "marks kept in another month (ReadRoutedInstanceAsync) - originals only (SheetCopyId IS NULL), a copy is never read this way",
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = "Q-17 для копій не діє: екземпляр копії не «маршрутизований»",
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = "Q-17 — лише оригінали (OriginalOnly)",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = "заповненість — лише оригінали (OriginalOnly), копії не входять",

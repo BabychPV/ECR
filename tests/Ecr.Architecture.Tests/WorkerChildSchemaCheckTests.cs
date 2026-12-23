@@ -43,4 +43,20 @@ public sealed class WorkerChildSchemaCheckTests
         Assert.Contains("SchemaValidator.SchemaReleaseMismatchAsync(", helper, StringComparison.Ordinal);
         Assert.Contains("catch (DbException", helper, StringComparison.Ordinal);
     }
+
+    /// <summary>The services start side by side: the worker moves misplaced manual marks itself, before its first job.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void The_child_moves_manual_marks_before_its_first_job()
+    {
+        var source = File.ReadAllText(Path.Combine(SourceTree.Root, "src", "Ecr.Worker", "WorkerProgram.cs"));
+        var schema = source.IndexOf("return ExitSchemaIncompatible;", StringComparison.Ordinal);
+        var move = source.IndexOf("await MoveManualMarksAsync(host.Services", StringComparison.Ordinal);
+        var refuse = source.IndexOf("return ExitManualMarksNotMoved;", StringComparison.Ordinal);
+        var run = source.IndexOf("await RunBuiltChildAsync(host,", StringComparison.Ordinal);
+
+        Assert.True(schema > 0 && move > schema && refuse > move && run > refuse);
+        Assert.Contains("new OverrideMarkOwnerRepair(", source, StringComparison.Ordinal);
+    }
 }

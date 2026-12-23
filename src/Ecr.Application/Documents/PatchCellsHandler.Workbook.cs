@@ -866,7 +866,9 @@ public sealed partial class PatchCellsHandler
         // ✎ D-461: позначки ручних значень — тією самою транзакцією й ПЕРЕД значеннями (див. поштучний шлях).
         foreach (var item in active)
         {
-            await ApplyFormulaOverrideMarksAsync(item.Context, item.Applied!, now, ct).ConfigureAwait(false);
+            await ApplyFormulaOverrideMarksAsync(
+                    item.Context, item.Applied!, routedItems.GetValueOrDefault(item.Id), now, ct)
+                .ConfigureAwait(false);
         }
 
         IReadOnlyDictionary<long, IReadOnlyDictionary<long, string>> written;
@@ -931,7 +933,7 @@ public sealed partial class PatchCellsHandler
         // ✎ Feature (j): cells the workbook clears take their split parts with them — the book's transaction.
         foreach (var item in active)
         {
-            await ClearPartsOfClearedCellsAsync(item.Context, item.Applied!, ct).ConfigureAwait(false);
+            await ClearPartsOfClearedCellsAsync(item.Context, item.Applied!, seenByPerson: false, ct).ConfigureAwait(false);
         }
 
         // Попередні значення для аудиту: фізичні адреси власників додаються до прочитаних на вході.

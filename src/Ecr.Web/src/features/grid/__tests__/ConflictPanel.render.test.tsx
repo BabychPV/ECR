@@ -46,12 +46,14 @@ describe('ConflictPanel: рядок без підпису не показує GU
     expect(screen.getByTestId('grid-conflict').textContent ?? '').not.toContain(Guid);
   });
 
-  it('з відомим номером рядка — «Row N», автор і значення на місці', () => {
+  // ✎ fx-message-bar-covers-inspector: «Row» каже саме речення («Row {row}, column …») — інакше «Row Row 4».
+  it('з відомим номером рядка — лише номер, автор і значення на місці', () => {
     show(() => 4);
 
     const text = screen.getByTestId('grid-conflict').textContent ?? '';
     expect(text).not.toContain(Guid);
-    expect(text).toContain('⟦grid.rowLabelHeader⟧ 4');
+    expect(text).toContain('row=4,');
+    expect(text).not.toContain('grid.rowLabelHeader');
     expect(text).toContain('A. Serikbayev');
     expect(text).toContain('12.4');
   });

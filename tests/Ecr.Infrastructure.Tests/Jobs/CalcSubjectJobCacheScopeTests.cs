@@ -11,8 +11,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// ✎ integ-recalc-coalesce (D1, п. 5): задачі суб'єктів розрахунку відкривають кеш виконання (<see cref="CalculationJobCache"/>),
-/// як <c>RecalculationJob</c>, — тоді опис шаблону-джерела (<c>Hse400CompositionReader.PerJobAsync</c>) читається раз на виконання.
-/// Що під областю опис читається раз, а дані щоразу (лічильник команд), — <c>Hse400CompositionCacheTests</c>
+/// як <c>RecalculationJob</c>, — тоді опис шаблону-джерела (<c>SourceDocumentCompositionReader.PerJobAsync</c>) читається раз на виконання.
+/// Що під областю опис читається раз, а дані щоразу (лічильник команд), — <c>SourceDocumentCompositionCacheTests</c>
 /// («У_задачі_перерахунку_опис_шаблону_читається_раз_а_дані_щоразу»); тут — що задачі цю область справді відкривають і закривають.
 /// </summary>
 public sealed class CalcSubjectJobCacheScopeTests

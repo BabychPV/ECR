@@ -40,4 +40,19 @@ internal static class StaleInputChanges
                             WHERE rc.PeriodKey = {period}
                               AND rc.Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql})) AS c
         """;
+
+    /// <summary>
+    /// The same changes as <c>c</c>, only of the document <c>x.DocumentId</c> after the start of its run <c>r</c>: a <c>CROSS APPLY</c>.
+    /// </summary>
+    /// <param name="period">As in <see cref="Journal"/>.</param>
+    /// <remarks>
+    /// ⛔ <c>TOP (2147483647)</c> cuts nothing, it is a barrier for the optimizer: joined as a plain table the journals were read for the
+    /// whole month and spooled for every document when the plan came from a small month (2.1 million spooled rows for 400 documents).
+    /// </remarks>
+    public static string JournalOfRun(string period) => $"""
+        CROSS APPLY (SELECT TOP (2147483647) c.ChangedAt AS ChangedAt, c.ChangedByUserId AS ChangedByUserId
+                         FROM {Journal(period)}
+                        WHERE c.DocumentId = x.DocumentId
+                          AND c.ChangedAt > r.StartedAt) AS c
+        """;
 }

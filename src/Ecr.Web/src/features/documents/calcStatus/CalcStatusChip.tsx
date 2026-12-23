@@ -217,6 +217,8 @@ export function CalcStatusChip({
               bg={look.bg}
               styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 500, cursor: detail === null ? 'default' : 'pointer', border: `1px solid ${look.border}`, ...(previousState ? { minWidth: 'min-content' } : {}) }, ...(previousState ? { label: KeepsLastWords } : {}) }}
               data-testid="calc-status-chip"
+              // The words may be hidden for lack of room (`useHeadFit`): the hint says them.
+              title={label}
               aria-describedby={detail === null ? undefined : detailId}
             >
               {previousState ? (
@@ -250,7 +252,7 @@ export function CalcStatusChip({
       {detail !== null && <VisuallyHidden id={detailId}>{detail}</VisuallyHidden>}
       {action !== null && recalculate !== null && (
         <DisabledReason reason={recalculate.blockedReason}>
-          <Button size="xs" variant="subtle" loading={recalculate.loading} onClick={recalculate.run} aria-keyshortcuts="F9" data-testid="calc-status-action">
+          <Button size="xs" variant="subtle" loading={recalculate.loading} onClick={recalculate.run} aria-keyshortcuts="F9" title={action} data-testid="calc-status-action">
             {action}
           </Button>
         </DisabledReason>

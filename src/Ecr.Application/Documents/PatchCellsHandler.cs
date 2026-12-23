@@ -304,6 +304,7 @@ public sealed partial class PatchCellsHandler(
         {
             await StepAsync(item, isolate, async () =>
             {
+                await EnsureRequiredValuesKeptAsync(item.Context, item.Request, item.Changes, previous, ct).ConfigureAwait(false);
                 await EnsureManualTextMatchesFormulaAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
                 await EnsureRegistryReferencesExistAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
                 await EnsurePermitValidityCoversDataAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
@@ -1063,6 +1064,21 @@ public sealed partial class PatchCellsHandler(
         /// аркуша кожного з них перечитується; <c>IsLateEdit</c> рахується і за ними.
         /// </summary>
         public SortedSet<int> ColumnPeriods { get; } = [];
+
+        /// <summary>
+        /// fx-integration-approved-month: months whose column an integration writes from another month
+        /// (<see cref="EditDecision.IntegrationMonths"/>); empty for a person.
+        /// </summary>
+        public SortedSet<int> IntegrationOwnerMonths { get; } = [];
+
+        /// <summary>The same: months that share a value an integration writes.</summary>
+        public SortedSet<int> IntegrationSharedMonths { get; } = [];
+
+        /// <summary>
+        /// The shared values an integration writes, by what protects them: the sheets that read the column and the approvals that
+        /// are older than the row. Kept apart, not merged: an old row and a row added after an approval may be in one write.
+        /// </summary>
+        public List<(HashSet<int> Readers, IReadOnlySet<(int SheetDefId, int Period)>? OlderApprovals)> IntegrationShared { get; } = [];
 
         /// <summary>P2-A: у батчі є комірка (чи новий рядок), яку керує період САМОГО екземпляра.</summary>
         public bool OwnPeriodWritten { get; set; }
@@ -1877,6 +1893,20 @@ public sealed partial class PatchCellsHandler(
     /// </summary>
     private static void NoteGoverningPeriod(RequestContext context, EditDecision decision)
     {
+        if (decision.IntegrationMonths is { } months)
+        {
+            (months.Shared ? context.IntegrationSharedMonths : context.IntegrationOwnerMonths).UnionWith(months.Periods);
+            context.DependentReaderSheets.UnionWith(decision.DependentReaderSheets ?? []);
+            if (months.Shared)
+            {
+                var readers = (decision.DependentReaderSheets ?? []).Select(r => r.SheetDefId).ToHashSet();
+                if (!context.IntegrationShared.Exists(s => ReferenceEquals(s.OlderApprovals, decision.ApprovedBeforeRow) && s.Readers.SetEquals(readers)))
+                {
+                    context.IntegrationShared.Add((readers, decision.ApprovedBeforeRow));
+                }
+            }
+        }
+
         if (decision.AnnualPeriods is { } annualPeriods)
         {
             context.AnnualPeriods.UnionWith(annualPeriods);
@@ -2672,18 +2702,7 @@ public sealed partial class PatchCellsHandler(
         var blocking = messages.Where(m => m.BlocksSave).ToList();
         if (blocking.Count > 0)
         {
-            throw new BusinessRuleException(
-                "ECR-CELL-0422",
-                $"Валідація відхилила запис: комірок із помилкою — {blocking.Count}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-CELL-0422.validationBlocked",
-                    ["cellCount"] = blocking.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["cells"] = blocking
-                        .Where(visible)
-                        .Select(m => new { m.RowKey, m.ColumnCode, m.RuleCode, m.Message })
-                        .ToList(),
-                });
+            throw ValidationBlocked(blocking, visible);
         }
 
         var blockingRequiredInputs = requiredInputMessages.Where(m => m.BlocksSave).ToList();
@@ -3646,17 +3665,17 @@ public sealed partial class PatchCellsHandler(
                 var changes = await MaterializeNewRowsAsync(item.Request, item.Context, item.Changes, now, innerCt)
                     .ConfigureAwait(false);
 
-                // ✎ D-461: позначки ручних значень — тією самою транзакцією, і ПЕРЕД значеннями: перерахунок бере
-                // блокування позначок (`IFormulaOverrideStore.LockKeysAsync`) до свого MERGE, тож або він чекає на коміт
-                // цієї правки й бачить позначку, або правка чекає на нього й пише ручне значення ПІСЛЯ — ручне не
-                // перезаписується ніколи. Порядок «позначки → рядки → комірки» однаковий у обох — без циклу (AN-139).
-                await ApplyFormulaOverrideMarksAsync(item.Context, changes, now, innerCt).ConfigureAwait(false);
-
                 // ✎ Q-17: комірки колонок з іншим власником (місячний m / якір року) йдуть в екземпляр власника, решта
                 // — як і раніше. `null` — прапор вимкнено або чужих комірок у батчі немає: старий шлях БЕЗ змін.
                 item.Routed = await RouteForeignOwnersAsync(
                         item.Context, changes, item.IsLateEdit, previous, item.Request.Origin, innerCt)
                     .ConfigureAwait(false);
+
+                // ✎ D-461: позначки ручних значень — тією самою транзакцією, і ПЕРЕД значеннями: перерахунок бере
+                // блокування позначок (`IFormulaOverrideStore.LockKeysAsync`) до свого MERGE, тож або він чекає на коміт
+                // цієї правки й бачить позначку, або правка чекає на нього й пише ручне значення ПІСЛЯ — ручне не
+                // перезаписується ніколи. Порядок «позначки → рядки → комірки» однаковий у обох — без циклу (AN-139).
+                await ApplyFormulaOverrideMarksAsync(item.Context, changes, item.Routed, now, innerCt).ConfigureAwait(false);
                 item.Applied = changes;
             }
 
@@ -3722,7 +3741,8 @@ public sealed partial class PatchCellsHandler(
 
                 // ✎ Feature (j) P2: a cleared month cell of a row with permit history takes its split parts with it — the
                 // same transaction (no parts without the value they split).
-                await ClearPartsOfClearedCellsAsync(item.Context, item.Applied, innerCt).ConfigureAwait(false);
+                await ClearPartsOfClearedCellsAsync(
+                        item.Context, item.Applied, seenByPerson: !item.Context.Profile.IsIntegrationWriter, innerCt).ConfigureAwait(false);
             }
 
             writing.Item = null;
@@ -3917,8 +3937,16 @@ public sealed partial class PatchCellsHandler(
         // правки в каноничному порядку (аркуш ↑, копія ↑, період ↑); власні кроки — як були, у своєму місці порядку.
         var plan = DependentReaderLocks.Plan(
             context.Table.SheetDefId, context.Instance.SheetCopyId, AllInvolvedPeriods(context),
-            context.DependentReaderSheets, context.AnnualPeriods);
-        var readerStatuses = await DependentReaderLocks
+            context.DependentReaderSheets, context.AnnualPeriods.Concat(context.IntegrationSharedMonths));
+        var together = await EnterIntegrationSheetsAsync(context, plan, ct).ConfigureAwait(false);
+        foreach (var (step, locked) in together.Where(s => !s.Key.Reader))
+        {
+            lockedStatuses[step.Period] = locked;
+        }
+
+        var readerStatuses = together.Count > 0
+            ? together.Where(s => s.Key.Reader).ToDictionary(s => (s.Key.SheetDefId, s.Key.CopyId, s.Key.Period), s => s.Value)
+            : await DependentReaderLocks
             .EnterAsync(
                 sheetGate, context.Instance.DocumentId, plan,
                 async lockedPeriod =>
@@ -3964,6 +3992,55 @@ public sealed partial class PatchCellsHandler(
         DependentReaderLocks.ThrowIfLocked(
             context.DependentReaderSheets, context.AnnualPeriods, readerStatuses,
             changes.Upserts.Count + changes.Deletes.Count, context.ApprovedBeforeRows);
+
+        EnsureIntegrationMonthsUnchanged(context, lockedStatuses, readerStatuses);
+    }
+
+    /// <summary>
+    /// The whole plan of locks of an integration write in ONE call: its shared value belongs to every month and to every sheet
+    /// that reads it. Empty: a person's write, or new rows with locks of their own; those take the plan step by step.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<DependentReaderLocks.Step, DocumentStatus>> EnterIntegrationSheetsAsync(
+        RequestContext context, IReadOnlyList<DependentReaderLocks.Step> plan, CancellationToken ct)
+    {
+        if ((context.IntegrationSharedMonths.Count == 0 && context.IntegrationOwnerMonths.Count == 0)
+            || CreatesRowsUnderCeiling(context) || context.MirrorInstances is { Count: > 0 })
+        {
+            return new Dictionary<DependentReaderLocks.Step, DocumentStatus>();
+        }
+
+        var statuses = await sheetGate
+            .EnterSheetsAsync(context.Instance.DocumentId, [.. plan.Select(s => new SheetPeriod(s.SheetDefId, s.CopyId, s.Period))], ct)
+            .ConfigureAwait(false);
+        return plan.Zip(statuses).ToDictionary(s => s.First, s => s.Second);
+    }
+
+    /// <summary>
+    /// fx-integration-approved-month: a month submitted or approved between the decision and the locks. The answer is a
+    /// conflict, not a refusal: the integration plans the write again from the present states, leaves the cells of that month
+    /// out and writes the rest.
+    /// </summary>
+    private static void EnsureIntegrationMonthsUnchanged(
+        RequestContext context, Dictionary<int, DocumentStatus> lockedStatuses,
+        Dictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus> readerStatuses)
+    {
+        if (context.IntegrationOwnerMonths.Any(p => SourceMonthRule.Keeps(lockedStatuses[p]))
+            || context.IntegrationShared.Exists(shared =>
+                context.IntegrationSharedMonths.Any(p => DependentMonthsRule.Blocks(lockedStatuses[p])
+                                                         && shared.OlderApprovals?.Contains((context.Table.SheetDefId, p)) != true)
+                || readerStatuses.Any(r => DependentMonthsRule.Blocks(r.Value)
+                                           && shared.Readers.Contains(r.Key.SheetDefId)
+                                           && shared.OlderApprovals?.Contains((r.Key.SheetDefId, r.Key.Period)) != true)))
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.CellConflict,
+                "The state of a month the write belongs to was changed while it was being prepared.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CELL-0409.batchStale",
+                    ["rowCount"] = "0",
+                });
+        }
     }
 
     /// <summary>
@@ -3976,6 +4053,8 @@ public sealed partial class PatchCellsHandler(
            && context.ColumnPeriods.Count == 0
            && context.AnnualPeriods.Count == 0
            && context.DependentReaderSheets.Count == 0
+           && context.IntegrationOwnerMonths.Count == 0
+           && context.IntegrationSharedMonths.Count == 0
            && context.Instance.PeriodKey == context.PeriodKey.Value;
 
     /// <summary>Q-17: власний період + періоди колонок + річні періоди — без повторів, за зростанням ключа.</summary>
@@ -3983,6 +4062,8 @@ public sealed partial class PatchCellsHandler(
     {
         var all = new SortedSet<int>(context.ColumnPeriods);
         all.UnionWith(context.AnnualPeriods);
+        all.UnionWith(context.IntegrationOwnerMonths);
+        all.UnionWith(context.IntegrationSharedMonths);
         all.Add(context.PeriodKey.Value);
         if (context.MirrorInstances is { } mirror)
         {
@@ -4626,6 +4707,69 @@ public sealed partial class PatchCellsHandler(
 
         return messages;
     }
+
+    /// <summary>The refusal of a save by the checks of its cells: one answer that names every refused cell.</summary>
+    private static BusinessRuleException ValidationBlocked(
+        List<Validation.ValidationMessage> blocking, Func<Validation.ValidationMessage, bool> visible)
+        => new(
+            "ECR-CELL-0422",
+            $"Валідація відхилила запис: комірок із помилкою — {blocking.Count}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-CELL-0422.validationBlocked",
+                ["cellCount"] = blocking.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["cells"] = blocking
+                    .Where(visible)
+                    .Select(m => new { m.RowKey, m.ColumnCode, m.RuleCode, m.Message })
+                    .ToList(),
+            });
+
+    /// <summary>
+    /// fx-clear-required-cell: a stored value of a required column may be replaced, not removed, whatever empty is sent as: an
+    /// explicit empty is refused by the check of the column itself, a deletion and a blank text are refused here.
+    /// </summary>
+    /// <remarks>
+    /// A cell that has no value yet may stay without one: a row may be unfinished while it is being filled in, and submitting
+    /// the sheet checks it. A manual value over a formula may be removed, the formula takes its place. An integration keeps its
+    /// behaviour: a source that has no value any more removes the cell.
+    /// </remarks>
+    private async Task EnsureRequiredValuesKeptAsync(
+        RequestContext context, PatchCellsRequest request, CellChangeLists changes,
+        IReadOnlyDictionary<CellAddress, CellValueData> previous, CancellationToken ct)
+    {
+        if (context.Profile.IsIntegrationWriter)
+        {
+            return;
+        }
+
+        var blocking = new List<Validation.ValidationMessage>();
+        foreach (var address in changes.Deletes.Concat(changes.Upserts.Where(u => IsBlankText(u.Value)).Select(u => u.Address)))
+        {
+            if (!context.Snapshot.ColumnsById.TryGetValue(address.ColumnDefId, out var column)
+                || !column.IsRequired || column.IsComputed
+                || !previous.TryGetValue(address, out var stored) || stored.IsEmpty || IsBlankText(stored))
+            {
+                continue;
+            }
+
+            var rowKey = changes.RowKeyById.GetValueOrDefault(address.TableRowId);
+            blocking.AddRange(validation
+                .ValidateCell(
+                    column, CellValueData.Empty, [], new Dictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>(),
+                    currentUser.Language, null, false)
+                .Where(m => m.BlocksSave)
+                .Select(m => m with { RowKey = rowKey }));
+        }
+
+        if (blocking.Count > 0)
+        {
+            throw ValidationBlocked(
+                blocking, await VisibleMessagesFilterAsync(context, request, blocking, ct).ConfigureAwait(false));
+        }
+    }
+
+    private static bool IsBlankText(CellValueData value)
+        => value.ValueString is { } text && string.IsNullOrWhiteSpace(text);
 
     /// <summary>Значення рядка з самого запиту — без звернення до сховища.</summary>
     /// <remarks>

@@ -12,7 +12,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// <para>
 /// ⛔ Коректність важливіша за швидкість: запис кешу читається лише за ТОЧНОГО збігу відбитка, який
-/// <c>Hse400CompositionReader</c> рахує на кожному виклику дешевими запитами (екземпляри, рядки, описи, актуальні
+/// <c>SourceDocumentCompositionReader</c> рахує на кожному виклику дешевими запитами (екземпляри, рядки, описи, актуальні
 /// прогони, затверджені місяці — без читання комірок). Жодного TTL і жодної ручної інвалідації: інше значення будь-якого
 /// входу — інший відбиток, старий запис просто перестає адресуватися.
 /// </para>
@@ -36,7 +36,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <see cref="MaxScopes"/> bounds the number of scopes.
 /// </para>
 /// </remarks>
-public sealed class Hse400CompositionCache
+public sealed class SourceDocumentCompositionCache
 {
     /// <summary>Скільки областей тримати (база × шаблон × довідник); понад — кеш скидається цілком.</summary>
     public const int MaxScopes = 16;
@@ -60,7 +60,7 @@ public sealed class Hse400CompositionCache
     /// <param name="fingerprint">Відбиток входів.</param>
     /// <param name="value">Склад і роки документів.</param>
     /// <returns><c>true</c> — збіг відбитка.</returns>
-    internal bool TryGet(string scope, string fingerprint, out Hse400Composition value)
+    internal bool TryGet(string scope, string fingerprint, out SourceDocumentComposition value)
     {
         if (_entries.TryGetValue(scope, out var states))
         {
@@ -88,7 +88,7 @@ public sealed class Hse400CompositionCache
     /// <param name="scope">Область.</param>
     /// <param name="fingerprint">Відбиток входів.</param>
     /// <param name="value">Склад і роки документів (незмінні записи).</param>
-    internal void Set(string scope, string fingerprint, Hse400Composition value)
+    internal void Set(string scope, string fingerprint, SourceDocumentComposition value)
     {
         if (_entries.Count >= MaxScopes && !_entries.ContainsKey(scope))
         {
@@ -152,14 +152,14 @@ public sealed class Hse400CompositionCache
         text.Append('\n');
     }
 
-    private sealed record Entry(string Fingerprint, Hse400Composition Value);
+    private sealed record Entry(string Fingerprint, SourceDocumentComposition Value);
 }
 
 /// <summary>Склад газу з документів HSE400 разом із місяцями, де він «введений нулями».</summary>
 /// <param name="Rows">Рядки складу.</param>
 /// <param name="Years">Роки, за які є документ.</param>
-/// <param name="EmptyMonths">✎ land-gas-silent-zero: місяці потоків, де все введене - нулі (<see cref="Hse400EmptyMonths"/>).</param>
-internal readonly record struct Hse400Composition(
-    IReadOnlyList<Hse400CompositionRow> Rows,
+/// <param name="EmptyMonths">✎ land-gas-silent-zero: місяці потоків, де все введене - нулі (<see cref="SourceDocumentEmptyMonths"/>).</param>
+internal readonly record struct SourceDocumentComposition(
+    IReadOnlyList<SourceDocumentCompositionRow> Rows,
     IReadOnlyCollection<int> Years,
-    IReadOnlyList<Hse400EmptyMonth> EmptyMonths);
+    IReadOnlyList<SourceDocumentEmptyMonth> EmptyMonths);

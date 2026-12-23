@@ -83,7 +83,7 @@ public sealed class CalculationTrigger(
     /// Сторож рівності зі старим поштучним шляхом — <c>CalculationTriggerBatchTests</c>.
     /// </remarks>
     public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
-        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+        IReadOnlyCollection<CalculationTarget> targets, CascadeOrigins origins, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(targets);
         var queued = new Dictionary<CalculationTarget, string>();
@@ -170,7 +170,7 @@ public sealed class CalculationTrigger(
         if (jobs.EnqueuesInBatch && pending.Count > 0)
         {
             var jobIds = await jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(
-                    [.. pending.Select(t => (AutoTargetOf(t.DocumentId, t.PeriodKey), SubmittedPayload(t.DocumentId, t.PeriodKey)))],
+                    [.. pending.Select(t => (AutoTargetOf(t.DocumentId, t.PeriodKey), SubmittedPayload(t.DocumentId, t.PeriodKey, origins: origins)))],
                     ct, createdByUserId: null)
                 .ConfigureAwait(false);
             for (var i = 0; i < pending.Count; i++)
@@ -184,7 +184,7 @@ public sealed class CalculationTrigger(
         foreach (var target in pending)
         {
             queued[target] = await EnqueueSubmittedAsync(
-                    AutoTargetOf(target.DocumentId, target.PeriodKey), target.DocumentId, target.PeriodKey, ct)
+                    AutoTargetOf(target.DocumentId, target.PeriodKey), target.DocumentId, target.PeriodKey, ct, origins: origins)
                 .ConfigureAwait(false);
         }
 
@@ -298,6 +298,9 @@ public sealed class CalculationTrigger(
             SkipIfFresh = sheetDefId is null,
             ApproverSheets = approver,
             AdminClosedPeriods = adminClosed ? new[] { periodKey.Value } : null,
+
+            // integ-recalc-queue: a cascade this run causes comes from a person's edit.
+            PersonEdit = true,
         };
 
         return await jobs
@@ -333,6 +336,17 @@ public sealed class CalculationTrigger(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int> sourceMonths, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(sourceMonths);
+        return await RequestSourceAsync(documentId, periodKey, sourceMonths, personEdit: false, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<string?> RequestAfterPersonEditAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? sourceMonths, CancellationToken ct)
+        => RequestSourceAsync(documentId, periodKey, sourceMonths ?? [], personEdit: true, ct);
+
+    private async Task<string?> RequestSourceAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int> sourceMonths, bool personEdit, CancellationToken ct)
+    {
         if (!await WritableAsync(documentId, periodKey, ct).ConfigureAwait(false))
         {
             return null;
@@ -340,7 +354,9 @@ public sealed class CalculationTrigger(
 
         // ✎ PERF-06b (D-572, live Quartz): і Quartz зливає місяці об'єднанням (QuartzSourceMonths) — не лише черга в базі.
         int[]? months = jobs.MergesSourceMonths && sourceMonths.Count > 0 ? [.. sourceMonths.Distinct().Order()] : null;
-        return await EnqueueSubmittedAsync(AutoTargetOf(documentId, periodKey), documentId, periodKey, ct, sourceMonths: months)
+        return await EnqueueSubmittedAsync(
+                AutoTargetOf(documentId, periodKey), documentId, periodKey, ct, sourceMonths: months,
+                origins: personEdit ? CascadeOrigins.PersonEdit : CascadeOrigins.System)
             .ConfigureAwait(false);
     }
 
@@ -472,7 +488,7 @@ public sealed class CalculationTrigger(
     /// </para>
     /// </remarks>
     public async Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
-        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
         if (!CoalescesCascadePeriods)
@@ -541,6 +557,8 @@ public sealed class CalculationTrigger(
             SourceHop = sourceHop,
             CascadePeriods = periods.ToArray(),
             CascadeSeeds = seeds.Count > 0 ? seeds.ToArray() : null,
+            PersonEdit = origins.HasFlag(CascadeOrigins.PersonEdit),
+            SettingsChanged = origins.HasFlag(CascadeOrigins.SettingsChanged),
         };
 
         var jobId = await jobs
@@ -777,9 +795,10 @@ public sealed class CalculationTrigger(
     /// </remarks>
     private Task<string> EnqueueSubmittedAsync(
         string target, long documentId, PeriodKey periodKey, CancellationToken ct, int sourceHop = 0,
-        ApprovedRecalculationOverride? approvedOverride = null, TimeSpan delay = default, int[]? sourceMonths = null)
+        ApprovedRecalculationOverride? approvedOverride = null, TimeSpan delay = default, int[]? sourceMonths = null,
+        CascadeOrigins origins = CascadeOrigins.System)
     {
-        var payload = SubmittedPayload(documentId, periodKey, sourceHop, approvedOverride, sourceMonths);
+        var payload = SubmittedPayload(documentId, periodKey, sourceHop, approvedOverride, sourceMonths, origins);
 
         // Без відкладення — та сама постановка, що доти (PSS-07 відкладає лише каскад).
         return delay > TimeSpan.Zero
@@ -790,8 +809,22 @@ public sealed class CalculationTrigger(
     /// <summary>Payload системного перерахунку (<see cref="EnqueueSubmittedAsync"/>) — один для поштучної й пакетної постановки.</summary>
     private static object SubmittedPayload(
         long documentId, PeriodKey periodKey, int sourceHop = 0, ApprovedRecalculationOverride? approvedOverride = null,
-        int[]? sourceMonths = null)
+        int[]? sourceMonths = null, CascadeOrigins origins = CascadeOrigins.System)
         =>
+            // integ-recalc-queue: the document's own recalculation with what caused it (with or without the edit months).
+            origins != CascadeOrigins.System
+                ? (object)new
+                {
+                    DocumentId = documentId,
+                    PeriodKey = periodKey.Value,
+                    TriggeredByUserId = (int?)null,
+                    SheetDefId = (int?)null,
+                    RecalculateSubmitted = true,
+                    SourceMonths = sourceMonths,
+                    PersonEdit = origins.HasFlag(CascadeOrigins.PersonEdit),
+                    SettingsChanged = origins.HasFlag(CascadeOrigins.SettingsChanged),
+                }
+                :
             // ✎ PERF-06b (D-572): власний перерахунок річного/квартального джерела з місяцями правки.
             sourceMonths is not null
                 ? (object)new

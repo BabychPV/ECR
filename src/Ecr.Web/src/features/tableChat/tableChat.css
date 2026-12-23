@@ -9,7 +9,8 @@
   position: fixed;
   top: var(--app-shell-header-offset, 0px);
   right: 0;
-  bottom: 0;
+  /* Above the message bar while it is there (`notices.css`). */
+  bottom: var(--ecr-notice-bar, 0px);
   z-index: 150;
   width: 400px;
   max-width: 100%;
