@@ -1,7 +1,9 @@
 // tests/Ecr.Architecture.Tests/SourceTimeoutTextTests.cs
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Adapters.PiAf;
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Integration;
 using Ecr.TestKit;
 using Xunit;
 
@@ -57,4 +59,65 @@ public sealed class SourceTimeoutTextTests
             Assert.Equal(settings.Length, Regex.Count(text, "PiSqlClient:"));
         }
     }
+
+    /// <summary>
+    /// Catalogue, probe and preview share one setting. Its ceiling is named too: past it the advice to raise the setting would be empty.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "fx-source-timeout-text-next-step")]
+    [InlineData("err.ECR-INT-0503.catalogTimeout")]
+    [InlineData("err.ECR-INT-0503.probeTimeout")]
+    [InlineData(CalcSubjectStreamService.PreviewTimeoutKey)]
+    public void The_text_of_a_read_on_screen_names_the_setting_and_its_ceiling(string key)
+    {
+        foreach (var (lang, words) in new[]
+                 {
+                     ("en", new[] { "ask the administrator", "restart the service", "({0} at most)" }),
+                     ("ru", new[] { "попросите администратора", "перезапустить службу", "не больше {0}" }),
+                     ("kz", new[] { "әкімшіден", "қайта іске қосуды", "(ең көбі {0})" }),
+                 })
+        {
+            var text = Current(key, lang);
+
+            Assert.All(words, w => Assert.Contains(
+                w.Replace("{0}", SourceCatalogPolicy.MaxTimeoutSeconds.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal),
+                text,
+                StringComparison.Ordinal));
+            Assert.Contains(SourceCatalogPolicy.TimeoutSecondsKey, text, StringComparison.Ordinal);
+            Assert.Contains("{timeoutSeconds}", text, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// The wait of a PI Web API attempt is not a setting: the text says so, with the number the client uses, and names what can be changed.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "fx-source-timeout-text-next-step")]
+    public void The_text_of_PI_Web_API_names_its_fixed_wait_and_the_setting_that_helps()
+    {
+        foreach (var (lang, words) in new[]
+                 {
+                     ("en", new[] { "waits {0} s", "no setting", "ask the administrator", "restart the service" }),
+                     ("ru", new[] { "ждёт {0} с", "настройкой это не меняется", "попросите администратора", "перезапустить службу" }),
+                     ("kz", new[] { "{0} с күтеді", "баптаумен өзгертуге болмайды", "әкімшіден", "қайта іске қоса" }),
+                 })
+        {
+            var text = Current("err.ECR-INT-0503.piWebApiTimeout", lang);
+
+            Assert.All(words, w => Assert.Contains(
+                w.Replace("{0}", PiWebApiDataSource.RequestTimeoutSeconds.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal),
+                text,
+                StringComparison.Ordinal));
+            Assert.Contains(CollectionRunnerOptions.ChunkDaysKey, text, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The value of the catalogue: a row of the changed texts has the old value on the next line and does not match.</summary>
+    private static string Current(string key, string lang)
+        => Assert.Single(Regex.Matches(SeedSql.Text, $@"\(N'{Regex.Escape(key)}', +N'{lang}', N'((?:[^']|'')*)'[,)]")
+            .Select(m => m.Groups[1].Value));
 }
