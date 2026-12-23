@@ -55,13 +55,23 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         var bindingId = await world.BindingAsync(source.TemplateId, registryId, DocumentSourceState.ApprovedOnly);
         await ArrangeAsync(source, first, bindingId);
 
-        var (getTrips, getMs, get) = await MeasureAsync(source, withPlan: true);
-        var (checkTrips, checkMs, check) = await MeasureAsync(source, withPlan: false);
+        var (getTrips, getMs, get, _) = await MeasureAsync(source, withPlan: true);
+        var (checkTrips, checkMs, check, checkCost) = await MeasureAsync(source, withPlan: false);
 
         output.WriteLine(
             $"D-581 M1: consumers={Consumers}; GET (plan) SQL round trips={getTrips}, {getMs} ms, listed={get.Consumers.Count}, " +
             $"recalculated={get.Consumers.Count(c => c.WillRecalculate)}; check (policy only) SQL round trips={checkTrips}, {checkMs} ms, " +
             $"listed={check.Consumers.Count}; hash equal={get.Hash == check.Hash}");
+
+        // The check inside the approval with more tables in every consumer: what the server reads and computes for the same answer.
+        await AddTablesAsync(first, source.ProjectId, 5);
+        await MeasureAsync(source, withPlan: false); // Pays for the plans of the grown tables.
+        var (tablesTrips, tablesMs, tables, tablesCost) = await MeasureAsync(source, withPlan: false);
+        output.WriteLine(
+            $"source-impact-versions: check, consumers={Consumers}, 12 months; 1 table: {checkCost}, {checkMs} ms; " +
+            $"6 tables: {tablesCost}, {tablesMs} ms, round trips={tablesTrips}");
+        Assert.Equal(check.Hash, tables.Hash);
+        Assert.Equal(checkTrips, tablesTrips);
 
         Assert.Equal(get.Hash, check.Hash);
         Assert.Equal(Consumers * 10, get.Consumers.Count(c => c.WillRecalculate)); // березень + 9 пізніших читачів [Period:-1]
@@ -69,7 +79,7 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         Assert.True(getTrips <= GetCeiling, $"GET round trips {getTrips} > {GetCeiling}");
     }
 
-    private async Task<(int Trips, long Ms, SourceImpact Impact)> MeasureAsync(TestDocument source, bool withPlan)
+    private async Task<(int Trips, long Ms, SourceImpact Impact, string Cost)> MeasureAsync(TestDocument source, bool withPlan)
     {
         await using var db = Sql.CreateContext();
         await db.Database.OpenConnectionAsync();
@@ -83,6 +93,7 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
             new RecalculationJob(db, new NoopRunner(), RunHandler(), FormulaService(), new TestClock(Now)),
             new CalculationTrigger(jobs, new PeriodStore(db), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db)),
             periodStore: new PeriodStore(db, new TestClock(Now)));
+        var (readsBefore, cpuBefore) = await SessionAsync(connection);
         connection.StatisticsEnabled = true;
         connection.ResetStatistics();
         var watch = Stopwatch.StartNew();
@@ -91,7 +102,48 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
             ? await assessor.AssessAsync(source.DocumentId, source.SheetDefId, period, SourceApprovalChange.Approved, null, CancellationToken.None)
             : await assessor.AssessAsync(source.DocumentId, source.SheetDefId, period, SourceApprovalChange.Approved, CancellationToken.None);
         watch.Stop();
-        return ((int)(long)connection.RetrieveStatistics()["ServerRoundtrips"]!, watch.ElapsedMilliseconds, impact);
+        var trips = (int)(long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
+        var (readsAfter, cpuAfter) = await SessionAsync(connection);
+        return (trips, watch.ElapsedMilliseconds, impact, $"logical reads={readsAfter - readsBefore}, cpu={cpuAfter - cpuBefore} ms");
+    }
+
+    /// <summary>Logical reads and CPU of the session so far, as the server counts them.</summary>
+    private static async Task<(long Reads, long CpuMs)> SessionAsync(Microsoft.Data.SqlClient.SqlConnection connection)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT s.logical_reads, CAST(s.cpu_time AS bigint) FROM sys.dm_exec_sessions s WHERE s.session_id = @@SPID;";
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        return (reader.GetInt64(0), reader.GetInt64(1));
+    }
+
+    /// <summary>More tables on the sheet of the consumer template, with an instance for every month of every consumer.</summary>
+    private async Task AddTablesAsync(TestDocument first, int projectId, int count)
+    {
+        await using var db = Sql.CreateContext();
+        var documents = await db.Documents.Where(d => d.ProjectId == projectId && d.TemplateId == first.TemplateId).Select(d => d.Id).ToListAsync();
+        Assert.Equal(Consumers, documents.Count);
+        var loader = new BulkCellLoader(Sql.ConnectionString, 1000);
+        for (var i = 1; i <= count; i++)
+        {
+            var code = $"SIP_{i}";
+            var table = new TableDef(
+                first.SheetDefId, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }), 100 + i,
+                TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            db.TableDefs.Add(table);
+            await db.SaveChangesAsync();
+            var next = await loader.ReserveIdsAsync("doc.TableInstanceSeq", documents.Count * 12, CancellationToken.None);
+            foreach (var documentId in documents)
+            {
+                for (var m = 1; m <= 12; m++)
+                {
+                    db.TableInstances.Add(new TableInstance(new PeriodKey(SourceDependencyWorld.Period(m)), next++, documentId, table.Id, Now));
+                }
+            }
+
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
     }
 
     /// <summary>Таблиця складу на аркуші джерела; [Period:-1] у шаблоні споживача; ще 199 документів того самого шаблону.</summary>
