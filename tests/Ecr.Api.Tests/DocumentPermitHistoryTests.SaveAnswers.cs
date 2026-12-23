@@ -119,7 +119,7 @@ public sealed partial class DocumentPermitHistoryTests
         }
     }
 
-    /// <summary>What an answer names costs no SQL command of its own: the numbers are those of a save before the names followed the month.</summary>
+    /// <summary>What an answer names costs one SQL command at most, and a refused save none.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
