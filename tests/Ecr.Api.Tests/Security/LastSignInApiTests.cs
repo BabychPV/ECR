@@ -20,7 +20,7 @@ namespace Ecr.Api.Tests.Security;
 [Collection("SqlServer")]
 public sealed class LastSignInApiTests(SqlServerFixture sql)
 {
-    private const string Password = "Kashagan-2026-Winter!";
+    private const string Password = "Nordfield-2026-Winter!";
 
     private readonly string _tag = Guid.NewGuid().ToString("N")[..8];
 

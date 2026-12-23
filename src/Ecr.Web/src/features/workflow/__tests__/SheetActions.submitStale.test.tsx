@@ -144,7 +144,7 @@ describe('SheetActions: відмова Submit через застарілі ре
     const text = catalogText(StaleKey);
 
     expect(text, `09-seed.sql: у MERGE немає ключа ${StaleKey} (en)`).not.toBeNull();
-    expect(text?.toLowerCase()).toContain('stale');
+    expect(text?.toLowerCase()).toContain('out of date');
     expect(text?.toLowerCase()).toContain('recalculate');
   });
 

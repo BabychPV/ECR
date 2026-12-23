@@ -1,0 +1,163 @@
+using System.Text.RegularExpressions;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Architecture.Tests;
+
+/// <summary>
+/// fx-reopen-after-version-migration: since when a run vouches for the whole month of its document is decided only by
+/// <c>FullCalculation</c> (<c>Ecr.Infrastructure.Persistence</c>). A second place would drift from it: the opened months, the
+/// staleness marks and the registries would disagree about a run of one sheet.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Every line of code that names the scope of a run (<c>inputsScope</c>, <c>ReadInputsScope</c>, <c>DocumentInputsScope</c>) or the
+/// later column <c>FullAsOfUtc</c> must be in <see cref="Reviewed"/>, with the number of such lines: one more line in a reviewed file
+/// is a finding too, so a large file does not hide a second decider. Comments do not count.
+/// </para>
+/// <para>
+/// The scanned code is C# and SQL of <c>src</c> (views, seeds and migrations included), <c>installer</c> and <c>tools</c>. Generated
+/// migration models (<c>*.Designer.cs</c>, the model snapshot) are skipped: they only repeat the names of columns.
+/// </para>
+/// </remarks>
+public sealed class FullCalculationSingleSourceGuardTests
+{
+    private const string NamedPlace = "src/Ecr.Infrastructure/Persistence/FullCalculation.cs";
+
+    /// <summary>File → how many lines of its code name the scope, and why that is not a second decision.</summary>
+    private static readonly Dictionary<string, (int Lines, string Reason)> Reviewed = new(StringComparer.Ordinal)
+    {
+        [NamedPlace] = (1, "the named place: the only decision"),
+        ["src/Ecr.Application/Calculations/CalculationPlan.cs"] =
+            (10, "ModuleProfile: definition of the key, its record in the profile and its parsing; decides nothing"),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (3, "the writer: the run records what it calculated"),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
+            (3, "PlanningInputsAsync: does this run cover what the same request would calculate again (one sheet included) - "
+                + "a question about the request, not about the whole month"),
+    };
+
+    private static readonly string[] ScannedDirectories = ["src", "installer", "tools"];
+
+    private static readonly Regex Scope = new(
+        "InputsScope|FullAsOfUtc", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public void Only_the_named_place_decides_since_when_a_month_is_calculated_in_full()
+    {
+        var files = ProductionFiles().ToList();
+
+        Assert.Contains(files, f => f.Path == NamedPlace);
+        Assert.Contains(files, f => f.Path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase));
+
+        var findings = Findings(files, Reviewed);
+        Assert.True(
+            findings.Count == 0,
+            $"The scope of a run is read outside {NamedPlace}. Use FullCalculation; if the line is not a decision about the whole "
+            + "month, add it to the reviewed list with a reason:\n" + string.Join("\n", findings));
+    }
+
+    /// <summary>The guard bites: a second decider in a new file, C# or SQL, by the key of the profile or by the later column.</summary>
+    /// <param name="path">File of the second decider.</param>
+    /// <param name="text">Its text.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    [InlineData("src/X/Second.cs", "var sql = \"JSON_VALUE(r.ModulesProfileJson, '$.inputsScope') = N'doc'\";")]
+    [InlineData("src/X/Second.cs", "if (ModuleProfile.ReadInputsScope(run.ModulesProfileJson) == \"doc\")")]
+    [InlineData("src/X/Second.cs", "var full = profile.InputsScope == ModuleProfile.DocumentInputsScope;")]
+    [InlineData("src/X/Second.cs", "var since = run.FullAsOfUtc ?? run.StartedAt;")]
+    [InlineData("src/X/Sql/view.sql", "SELECT COALESCE(r.FullAsOfUtc, r.StartedAt) FROM calc.CalculationRun AS r")]
+    [InlineData("src/X/Sql/view.sql", "WHERE JSON_VALUE(r.ModulesProfileJson, '$.inputsScope') = N'doc'")]
+    public void Second_decider_is_found(string path, string text)
+    {
+        var finding = Assert.Single(Findings([new SourceFile(path, "-- first line\n" + text)], []));
+
+        Assert.StartsWith($"{path}:2:", finding, StringComparison.Ordinal);
+    }
+
+    /// <summary>One more line in a reviewed file is a finding, and so is a reviewed line that is gone.</summary>
+    /// <param name="lines">Lines of the file that name the scope.</param>
+    /// <param name="findings">Expected number of findings.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    [InlineData(2, 2)]
+    public void Reviewed_file_holds_exactly_its_reviewed_lines(int lines, int findings)
+    {
+        const string path = "src/X/Reviewed.cs";
+        var text = string.Join("\n", Enumerable.Repeat("var scope = ModuleProfile.ReadInputsScope(json);", lines));
+
+        var found = Findings(
+            [new SourceFile(path, text)],
+            new Dictionary<string, (int Lines, string Reason)> { [path] = (1, "reviewed") });
+
+        Assert.Equal(findings, found.Count);
+    }
+
+    /// <summary>Comments and other names are not findings.</summary>
+    /// <param name="path">File.</param>
+    /// <param name="line">Its line.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    [InlineData("src/X/Other.cs", "/// The key <c>inputsScope</c> of the profile.")]
+    [InlineData("src/X/Other.sql", "-- FullAsOfUtc is written by the run")]
+    [InlineData("src/X/Other.cs", "MAX({{FullCalculation.Since(\"r\")}}) AS CalculatedAt")]
+    [InlineData("src/X/Other.cs", "COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf")]
+    public void Comments_and_users_of_the_named_place_are_not_findings(string path, string line)
+        => Assert.Empty(Findings([new SourceFile(path, line)], []));
+
+    /// <summary>Lines outside the reviewed list, and reviewed files whose number of lines changed.</summary>
+    private static List<string> Findings(
+        IEnumerable<SourceFile> files, Dictionary<string, (int Lines, string Reason)> reviewed)
+    {
+        var findings = new List<string>();
+        var missing = new HashSet<string>(reviewed.Keys, StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            var hits = file.Text.Split('\n')
+                .Select((text, index) => (Line: index + 1, Text: text.Trim()))
+                .Where(l => !IsComment(l.Text) && Scope.IsMatch(l.Text))
+                .Select(l => $"{file.Path}:{l.Line}: {l.Text}")
+                .ToList();
+            var expected = reviewed.TryGetValue(file.Path, out var entry) ? entry.Lines : 0;
+            missing.Remove(file.Path);
+            if (hits.Count > expected)
+            {
+                findings.AddRange(hits);
+            }
+            else if (hits.Count < expected)
+            {
+                findings.Add($"{file.Path}: {expected} reviewed lines, found {hits.Count} - update the reviewed list");
+            }
+        }
+
+        findings.AddRange(missing.Select(path => $"{path}: reviewed, but there is no such file"));
+        return findings;
+    }
+
+    private static IEnumerable<SourceFile> ProductionFiles()
+        => ScannedDirectories
+            .Select(d => Path.Combine(SourceTree.Root, d))
+            .Where(Directory.Exists)
+            .SelectMany(SourceTree.Walk)
+            .Where(f => f.EndsWith(".sql", StringComparison.OrdinalIgnoreCase)
+                        || (f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                            && !f.EndsWith(".Designer.cs", StringComparison.OrdinalIgnoreCase)
+                            && !f.EndsWith("ModelSnapshot.cs", StringComparison.OrdinalIgnoreCase)))
+            .Select(f => new SourceFile(Path.GetRelativePath(SourceTree.Root, f).Replace('\\', '/'), File.ReadAllText(f)));
+
+    private static bool IsComment(string line)
+        => line.StartsWith("//", StringComparison.Ordinal)
+            || line.StartsWith("--", StringComparison.Ordinal)
+            || line.StartsWith("/*", StringComparison.Ordinal)
+            || line.StartsWith('*');
+}

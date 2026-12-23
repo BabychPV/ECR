@@ -97,6 +97,12 @@ public static class SheetActivityKinds
 
     /// <summary><c>Action</c> рядка <see cref="RowChange"/>: рядок відновлено (зарезервовано).</summary>
     public const string RowRestored = "RowRestored";
+
+    /// <summary>
+    /// <c>Action</c> of an entry without a row: the template version of the sheet changed after its last calculation, its results are
+    /// out of date until the next one.
+    /// </summary>
+    public const string ResultsOutOfDate = "ResultsOutOfDate";
 }
 
 /// <summary>Вже авторизований запит до <see cref="SheetActivityQuery"/>: що саме читач має право бачити.</summary>
@@ -369,7 +375,7 @@ public sealed class SheetActivityQuery(
             {
                 RowChangeAction.Added => SheetActivityKinds.RowAdded,
                 RowChangeAction.Deleted => SheetActivityKinds.RowDeleted,
-                _ => SheetActivityKinds.RowRestored,
+                _ => r.RowKey.Length == 0 ? SheetActivityKinds.ResultsOutOfDate : SheetActivityKinds.RowRestored,
             },
             FromState: null, ToState: null, Reason: null);
 

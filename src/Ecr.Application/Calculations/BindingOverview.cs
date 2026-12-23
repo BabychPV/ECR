@@ -6,6 +6,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Scripting;
 
 namespace Ecr.Application.Calculations;
@@ -27,8 +28,13 @@ public sealed class BindingOverview
     public const int MaxNames = 20;
 
     private readonly ScriptRule? _script;
+    private readonly MonthColumnCodes _monthCodes;
 
-    private BindingOverview(ScriptRule? script) => _script = script;
+    private BindingOverview(ScriptRule? script, MonthColumnCodes monthCodes)
+    {
+        _script = script;
+        _monthCodes = monthCodes;
+    }
 
     /// <summary>Script version the bindings are compared with; null when the methodology has no script.</summary>
     public string? ScriptVersion => _script?.Version;
@@ -48,6 +54,7 @@ public sealed class BindingOverview
     /// <param name="bindings">Bindings.</param>
     /// <param name="drafts">Methodologies with their versions.</param>
     /// <param name="methodologies">Tables of the script.</param>
+    /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
     /// <param name="today">Date the script version is chosen for.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="NotFoundException">There is no such methodology.</exception>
@@ -57,6 +64,7 @@ public sealed class BindingOverview
         ICalculationBindingStore bindings,
         IMethodologyDraftStore drafts,
         IMethodologyStore methodologies,
+        MonthColumnCodes monthCodes,
         DateOnly today,
         CancellationToken ct)
     {
@@ -80,6 +88,12 @@ public sealed class BindingOverview
         var facts = await bindings.ListBindingFactsAsync(methodologyId, ct).ConfigureAwait(false);
         var tables = (await bindings.ListBoundTablesAsync([.. facts.Select(f => f.TableDefId).Distinct()], ct).ConfigureAwait(false))
             .ToDictionary(t => t.TableDefId);
+        var links = (await bindings
+                .ListOutputMonthLinksAsync(
+                    [.. tables.Keys], [.. facts.Select(f => f.OutputCode).Distinct(StringComparer.OrdinalIgnoreCase)], ct)
+                .ConfigureAwait(false))
+            .ToLookup(l => l.TableDefId, l => l.Link);
+        var monthNames = tables.Keys.ToDictionary(id => id, id => new MonthColumnNames(links[id], monthCodes));
         IReadOnlyList<LiveTable> live = withLiveTables && script is { RowTables.Count: > 0 }
             ? await methodologies
                 .FindLiveTablesByCodesAsync(
@@ -92,7 +106,7 @@ public sealed class BindingOverview
                 .ConfigureAwait(false))
             .ToDictionary(v => v.TemplateId);
 
-        return new BindingOverview(script)
+        return new BindingOverview(script, monthCodes)
         {
             Current = current,
             LiveTables = script is null ? [] : script.TablesOf(live, [.. tables.Values.Select(t => t.Version.TemplateId)]),
@@ -100,7 +114,8 @@ public sealed class BindingOverview
             [
                 .. facts
                     .Where(f => tables.ContainsKey(f.TableDefId))
-                    .Select(f => new ClassifiedBinding(f, tables[f.TableDefId], StateOf(f, tables[f.TableDefId], script)))
+                    .Select(f => new ClassifiedBinding(f, tables[f.TableDefId], StateOf(
+                        f, tables[f.TableDefId], script, monthNames[f.TableDefId])))
                     .OrderByDescending(b => IsCurrent(b.Table.Version, current))
                     .ThenByDescending(b => b.Table.Version.PublishedAt)
                     .ThenByDescending(b => b.Table.Version.Id)
@@ -151,7 +166,8 @@ public sealed class BindingOverview
     private static bool IsCurrent(BoundTemplateVersion version, IReadOnlyDictionary<int, BoundTemplateVersion> current)
         => current.TryGetValue(version.TemplateId, out var latest) && latest.Id == version.Id;
 
-    private static BindingState StateOf(BindingFact fact, BoundTable table, ScriptRule? script)
+    private static BindingState StateOf(
+        BindingFact fact, BoundTable table, ScriptRule? script, MonthColumnNames monthNames)
     {
         if (fact.IsColumnDeleted || table.IsDeleted)
         {
@@ -189,7 +205,10 @@ public sealed class BindingOverview
             return BindingState.FormulaColumn;
         }
 
-        return ScriptOutputColumns.IsColumnOf(fact.OutputCode, fact.ColumnCode, fact.DataType, fact.IsMonthColumn, fact.MonthNumber)
+        return ScriptOutputColumns.IsColumnOf(
+            fact.OutputCode,
+            new LiveColumn(fact.ColumnDefId, fact.ColumnCode, fact.DataType, fact.IsMonthColumn, fact.MonthNumber, UnitId: null),
+            monthNames)
             ? BindingState.Automatic
             : BindingState.OtherName;
     }
@@ -222,9 +241,16 @@ public sealed class BindingOverview
             var pairs = bound
                 .Select(b => (b.Fact.ColumnDefId, b.Fact.OutputCode.ToUpperInvariant()))
                 .ToHashSet();
+            var monthNames = table.MonthNames(_monthCodes);
+            var ownerless = table.Columns
+                .Where(c => c is { DataType: CellDataType.Calculated, IsMonthColumn: true, MonthNumber: not null }
+                            && monthNames.NamesOf(c.Id, c.Code, c.MonthNumber).Count == 0
+                            && !_script.OutputCodes.Contains(c.Code))
+                .Select(c => (int)c.MonthNumber!.Value)
+                .ToHashSet();
             foreach (var output in _script.Outputs)
             {
-                var columns = ScriptOutputColumns.Of(table, output).ToList();
+                var columns = ScriptOutputColumns.Of(table, output, monthNames).ToList();
                 var free = columns.Count(c => !pairs.Contains((c.Id, output.ToUpperInvariant())));
                 if (free > 0)
                 {
@@ -233,6 +259,16 @@ public sealed class BindingOverview
                 else if (columns.Count == 0 && !shown.Contains(output))
                 {
                     yield return new Finding(BindingState.OutputWithoutColumn, table.TableCode, output, 0);
+                }
+
+                // The template links the output for some months only. The other months have result columns that belong to nobody: the
+                // result of such a month is neither shown nor read, whatever the code of the column looks like.
+                var unlinked = columns.Count > 0 && monthNames.IsLinked(output)
+                    ? ownerless.Where(m => monthNames.LinkedColumnOf(output, m) is null).Order().ToArray()
+                    : [];
+                if (unlinked.Length > 0)
+                {
+                    yield return new Finding(BindingState.MonthNotLinked, table.TableCode, output, 0) { Months = unlinked };
                 }
             }
         }
@@ -249,9 +285,9 @@ public sealed class BindingOverview
         =>
         [
             .. findings
-                .GroupBy(f => (f.State, Table: f.Table?.ToUpperInvariant()))
-                .Select(g => (g.Key.State, Items: g.ToList(), Outputs: Distinct(g.Select(f => f.Output))))
-                .GroupBy(t => (t.State, Outputs: string.Join('\u0001', t.Outputs).ToUpperInvariant()))
+                .GroupBy(f => (f.State, Table: f.Table?.ToUpperInvariant(), Months: string.Join(',', f.Months)))
+                .Select(g => (g.Key.State, g.Key.Months, Items: g.ToList(), Outputs: Distinct(g.Select(f => f.Output))))
+                .GroupBy(t => (t.State, t.Months, Outputs: string.Join('\u0001', t.Outputs).ToUpperInvariant()))
                 .Select(g =>
                 {
                     var items = g.SelectMany(t => t.Items).ToList();
@@ -259,7 +295,8 @@ public sealed class BindingOverview
                         g.Key.State,
                         [.. Distinct(items.Select(f => f.Table).OfType<string>()).Take(MaxNames)],
                         [.. g.First().Outputs.Take(MaxNames)],
-                        CountsOf(items));
+                        CountsOf(items),
+                        items[0].Months);
                 })
                 .OrderBy(i => i.State)
                 .ThenByDescending(i => i.Counts.Pairs)
@@ -358,5 +395,9 @@ public sealed class BindingOverview
             => version is { Engine: MethodologyEngine.Script, ScriptText.Length: > 0 };
     }
 
-    private readonly record struct Finding(BindingState State, string? Table, string Output, int Columns);
+    private sealed record Finding(BindingState State, string? Table, string Output, int Columns)
+    {
+        /// <summary>Months the finding is about; empty when it is about the output as a whole.</summary>
+        public IReadOnlyList<int> Months { get; init; } = [];
+    }
 }

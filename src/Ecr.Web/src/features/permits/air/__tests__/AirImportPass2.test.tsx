@@ -79,7 +79,7 @@ function mount(): void {
     <TestProviders>
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <AirImportWizard permitId={5} typeCode="AIR" permitNumber="KZ87VCZ14622157" mayImport mayEditProfile />
+          <AirImportWizard permitId={5} typeCode="AIR" permitNumber="KZ09TST00000009" mayImport mayEditProfile />
         </MemoryRouter>
       </QueryClientProvider>
     </TestProviders>,
@@ -219,7 +219,7 @@ describe('Air pass2: missing NAE are a warning group, not file errors', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: text('permits.air.import.replace.confirm') }));
     expect(button('permits.air.import.apply').disabled).toBe(true);
 
-    await pick(text('permits.air.import.missing.createAllUnder'), /DC05_Island/);
+    await pick(text('permits.air.import.missing.createAllUnder'), /TC05_Island/);
     fireEvent.click(screen.getByRole('button', { name: fill('permits.air.import.missing.createAll', { count: '2' }) }));
     // Decided, but the preview is stale: still no Apply until it is run again.
     expect(button('permits.air.import.apply').disabled).toBe(true);

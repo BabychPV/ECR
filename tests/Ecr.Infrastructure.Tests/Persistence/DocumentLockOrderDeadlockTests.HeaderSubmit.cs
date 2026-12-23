@@ -65,7 +65,7 @@ public sealed partial class DocumentLockOrderDeadlockTests
         // ── T2: правка шапки в тому самому вікні ──
         var operation = Task.Run(() => patch.HandleAsync(
             doc.DocumentId,
-            new PatchDocumentHeaderRequest([new PatchHeaderField(field.Code, "Kashagan")], baseVersion),
+            new PatchDocumentHeaderRequest([new PatchHeaderField(field.Code, "Nordfield")], baseVersion),
             CancellationToken.None));
         var waiter = await WaitForAsync(() => BlockedByAsync(monitor, submitSpid), () => operation.IsCompleted);
 

@@ -26,7 +26,7 @@ public sealed class AirScopeMatcherTests
     [InlineData("Atyrau", "Offshore complex", "ATYRAU", "OFFSHORE")]
     [InlineData("Atyrau", "Onshore complex", "ATYRAU", "ONSHORE")]
     [InlineData("Atyrau", "ONSHORE", "ATYRAU", "ONSHORE")]
-    [InlineData("Atyrau", "Bautino base", "ATYRAU", null)]
+    [InlineData("Atyrau", "Area 004", "ATYRAU", null)]
     [InlineData("Mangistau", "Offshore", "MANGISTAU", null)]
     [InlineData("Mangistau", null, "MANGISTAU", null)]
     [InlineData("Kyzylorda", "Offshore", null, null)]
@@ -44,7 +44,7 @@ public sealed class AirScopeMatcherTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [InlineData("Offshore complex", "OFFSHORE")]
     [InlineData("Onshore", "ONSHORE")]
-    [InlineData("Island A", null)]
+    [InlineData("Area 015", null)]
     public void Area_code_is_found_in_any_tree_region_with_areas(string area, string? expected)
         => Assert.Equal(expected, AirScopeMatcher.AreaCode(area, Tree));
 

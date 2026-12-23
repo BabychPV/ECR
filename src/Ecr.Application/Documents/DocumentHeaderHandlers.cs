@@ -82,7 +82,7 @@ internal static class HeaderVersion
     /// хешу чесний і безпечний: правка, що повернула рівно те саме значення
     /// (A → B → A), конфліктом не вважається — затирати тут нічого.
     ///
-    /// ⚠ Рядок кодується з довжиною (<c>7:Kashagan</c>), а число —
+    /// ⚠ Рядок кодується з довжиною (<c>7:Nordfield</c>), а число —
     /// нормалізованим: «12.5» і «12.5000000000000000» — одне значення.
     /// </remarks>
     public static string Of(IReadOnlyDictionary<int, Domain.ValueObjects.DocumentHeaderValueData> values)

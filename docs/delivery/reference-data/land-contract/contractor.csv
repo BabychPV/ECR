@@ -1,61 +1,61 @@
 code,NAME,display_en,display_ru,ordinal
-CTR_001,Shtokprom,Shtokprom,,1
-CTR_002,KIOSTECHFLOW,KIOSTECHFLOW,,2
-CTR_003,YKR,YKR,,3
-CTR_004,AEW,AEW,,4
-CTR_005,"""Zher Ana"" LLP","""Zher Ana"" LLP",,5
-CTR_006,AGP Holding,AGP Holding,,6
-CTR_007,AGS,AGS,,7
-CTR_008,Ak barys,Ak barys,,8
-CTR_009,Aksai Operating LLP,Aksai Operating LLP,,9
-CTR_010,Arna United,Arna United,,10
-CTR_011,BUE,BUE,,11
-CTR_012,Canadian Helicopter Company,Canadian Helicopter Company,,12
-CTR_013,Caspian Mainport Limited,Caspian Mainport Limited,,13
-CTR_014,Caspian Ocean,Caspian Ocean,,14
-CTR_015,Caspian Offshore Construction LLC,Caspian Offshore Construction LLC,,15
-CTR_016,Caspiy Ak Jhelken,Caspiy Ak Jhelken,,16
-CTR_017,Caspyisky Buksir,Caspyisky Buksir,,17
-CTR_018,CDMC,CDMC,,18
-CTR_019,DenHolmZholdaz,DenHolmZholdaz,,19
-CTR_020,Eco Trans Engineering,Eco Trans Engineering,,20
-CTR_021,ENKA,ENKA,,21
-CTR_022,ErSai,ErSai,,22
-CTR_023,Halliburton,Halliburton,,23
-CTR_024,Intra,Intra,,24
-CTR_025,Isker,Isker,,25
-CTR_026,Isker KSS LLP,Isker KSS LLP,,26
-CTR_027,Istek,Istek,,27
-CTR_028,Kaz - MI,Kaz - MI,,28
-CTR_029,Kaz Munai Service,Kaz Munai Service,,29
-CTR_030,KCA Deutag,KCA Deutag,,30
-CTR_031,KCOI,KCOI,,31
-CTR_032,KIF Aksai,KIF Aksai,,32
-CTR_033,KIOS,KIOS,,33
-CTR_034,KKS-Sicim LLP,KKS-Sicim LLP,,34
-CTR_035,KMTF,KMTF,,35
-CTR_036,KSI,KSI,,36
-CTR_037,KZF,KZF,,37
-CTR_038,NASAR Solutions,NASAR Solutions,,38
-CTR_039,NCOC N.V.,NCOC N.V.,,39
-CTR_040,NSS,NSS,,40
-CTR_041,PETROFAC-ISKER,PETROFAC-ISKER,,41
-CTR_042,PSI,PSI,,42
-CTR_043,Saipem,Saipem,,43
-CTR_044,Schlumberger Logelco Inc,Schlumberger Logelco Inc,,44
-CTR_045,Sicim,Sicim,,45
-CTR_046,SM-SMS,SM-SMS,,46
-CTR_047,Teniz Service ltd,Teniz Service ltd,,47
-CTR_048,TKA,TKA,,48
-CTR_049,Tupkaragan Subsidiary,Tupkaragan Subsidiary,,49
-CTR_050,Van Oord,Van Oord,,50
-CTR_051,Wagenborg,Wagenborg,,51
-CTR_052,Weatherford,Weatherford,,52
-CTR_053,West Dala LLP,West Dala LLP,,53
-CTR_054,YKK,YKK,,54
-CTR_055,Azotniy Zavod,Azotniy Zavod,,55
-CTR_056,Veritas Marine LLP,Veritas Marine LLP,,56
-CTR_057,SAURIDA OIL AND GAS LLP,SAURIDA OIL AND GAS LLP,,57
-CTR_058,Caspian Sea Support LLP,Caspian Sea Support LLP,,58
-CTR_059,JSC MontazhspetsStroy,JSC MontazhspetsStroy,,59
-CTR_060,Caspian Marine Group LLP,Caspian Marine Group LLP,,60
+EX_CTR_001,Contractor 001,Contractor 001,,1
+EX_CTR_002,Contractor 002,Contractor 002,,2
+EX_CTR_003,Contractor 003,Contractor 003,,3
+EX_CTR_004,Contractor 004,Contractor 004,,4
+EX_CTR_005,"Contractor 005, ""Sample"" LLP (branch)","Contractor 005, ""Sample"" LLP (branch)",,5
+EX_CTR_006,Contractor 006,Contractor 006,,6
+EX_CTR_007,Contractor 007,Contractor 007,,7
+EX_CTR_008,Contractor 008,Contractor 008,,8
+EX_CTR_009,Contractor 009,Contractor 009,,9
+EX_CTR_010,Contractor 010,Contractor 010,,10
+EX_CTR_011,Contractor 011,Contractor 011,,11
+EX_CTR_012,Contractor 012,Contractor 012,,12
+EX_CTR_013,Contractor 013,Contractor 013,,13
+EX_CTR_014,Contractor 014,Contractor 014,,14
+EX_CTR_015,Contractor 015,Contractor 015,,15
+EX_CTR_016,Contractor 016,Contractor 016,,16
+EX_CTR_017,Contractor 017,Contractor 017,,17
+EX_CTR_018,Contractor 018,Contractor 018,,18
+EX_CTR_019,Contractor 019,Contractor 019,,19
+EX_CTR_020,Contractor 020,Contractor 020,,20
+EX_CTR_021,Contractor 021,Contractor 021,,21
+EX_CTR_022,Contractor 022,Contractor 022,,22
+EX_CTR_023,Contractor 023,Contractor 023,,23
+EX_CTR_024,Contractor 024,Contractor 024,,24
+EX_CTR_025,Contractor 025,Contractor 025,,25
+EX_CTR_026,Contractor 026,Contractor 026,,26
+EX_CTR_027,Contractor 027,Contractor 027,,27
+EX_CTR_028,Contractor 028 - Branch,Contractor 028 - Branch,,28
+EX_CTR_029,Contractor 029,Contractor 029,,29
+EX_CTR_030,Contractor 030,Contractor 030,,30
+EX_CTR_031,Contractor 031,Contractor 031,,31
+EX_CTR_032,Contractor 032,Contractor 032,,32
+EX_CTR_033,Contractor 033,Contractor 033,,33
+EX_CTR_034,Contractor 034,Contractor 034,,34
+EX_CTR_035,Contractor 035,Contractor 035,,35
+EX_CTR_036,Contractor 036,Contractor 036,,36
+EX_CTR_037,Contractor 037,Contractor 037,,37
+EX_CTR_038,Contractor 038,Contractor 038,,38
+EX_CTR_039,Contractor 039,Contractor 039,,39
+EX_CTR_040,Contractor 040,Contractor 040,,40
+EX_CTR_041,Contractor 041,Contractor 041,,41
+EX_CTR_042,Contractor 042,Contractor 042,,42
+EX_CTR_043,Contractor 043,Contractor 043,,43
+EX_CTR_044,Contractor 044,Contractor 044,,44
+EX_CTR_045,Contractor 045,Contractor 045,,45
+EX_CTR_046,Contractor 046,Contractor 046,,46
+EX_CTR_047,Contractor 047,Contractor 047,,47
+EX_CTR_048,Contractor 048,Contractor 048,,48
+EX_CTR_049,Contractor 049,Contractor 049,,49
+EX_CTR_050,Contractor 050,Contractor 050,,50
+EX_CTR_051,Contractor 051,Contractor 051,,51
+EX_CTR_052,Contractor 052,Contractor 052,,52
+EX_CTR_053,Contractor 053,Contractor 053,,53
+EX_CTR_054,Contractor 054,Contractor 054,,54
+EX_CTR_055,Contractor 055,Contractor 055,,55
+EX_CTR_056,Contractor 056,Contractor 056,,56
+EX_CTR_057,Contractor 057,Contractor 057,,57
+EX_CTR_058,Contractor 058,Contractor 058,,58
+EX_CTR_059,Contractor 059,Contractor 059,,59
+EX_CTR_060,Contractor 060,Contractor 060,,60

@@ -239,9 +239,11 @@ test.describe('Recalculation skips approved sheets and marks recalculated submit
 
     const link = skipped.locator('[data-recalc-skipped-link]');
     await expect(link).toHaveCount(1);
+    // The link names the month (`focusMonth`, `shared/documentMonth.ts`): in a year document the period alone does not say that a month was meant.
+    // A monthly document takes it out of its address again, so the address after the click is without it.
     await expect(link).toHaveAttribute(
       'href',
-      `/documents/${id}?periodKey=${period}&sheet=${encodeURIComponent(approved.sheetCode)}`,
+      `/documents/${id}?periodKey=${period}&focusMonth=${String(periodKey % 100)}&sheet=${encodeURIComponent(approved.sheetCode)}`,
     );
 
     // ── Поданий аркуш перераховано й позначено (журнал → картка) ────────────────────────────────

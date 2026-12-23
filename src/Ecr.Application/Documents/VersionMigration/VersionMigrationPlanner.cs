@@ -1,3 +1,4 @@
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -95,6 +96,12 @@ public sealed partial record VersionMigrationPlan(
     /// без перерахунку лишаться порожніми, тож обробник ставить один перерахунок проєкту.
     /// </summary>
     public IReadOnlyList<string> FormulaChanges { get; init; } = [];
+
+    /// <summary>
+    /// Months whose added template rows go to the row journal (and so mark the results out of date): those a recalculation may
+    /// write at the time of the migration; the store adds every month of a draft project. <c>null</c> - every month. Set right before the version switch, not part of the plan hash.
+    /// </summary>
+    public IReadOnlyList<CalculationTarget>? AddedRowMonths { get; init; }
 
     /// <summary>
     /// ACC-OW: комірки, на які цільова версія кладе НОВУ комірочну формулу і де вже лежать введені значення —

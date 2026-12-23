@@ -409,6 +409,9 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         /// <summary>LP-32: усі колонки й рядки ті самі, додана лише нова колонка C4 (план нічого не зачіпає).</summary>
         AddsC4Only,
 
+        /// <summary>fx-stale-on-row-delete: the target has no R2 (an empty row): the migration removes the document row.</summary>
+        DropsRow2,
+
         /// <summary>LP-32: колонки ті самі, додано лише рядок R3 фіксованої таблиці (склад рядків поданого міняється).</summary>
         AddsRowOnly,
 
@@ -520,7 +523,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         db.CellValues.Add(new CellValue(
             new CellAddress(key, doc.RowIds[0], doc.ColumnDefIds[2]), doc.TableDefId, new CellValueData { IsEmpty = true }));
 
-        if (target is Target.AddsCellFormulaOnInput or Target.AddsCellFormulaAndNarrowsScale)
+        if (target is Target.AddsCellFormulaOnInput or Target.AddsCellFormulaAndNarrowsScale or Target.DropsRow2)
         {
             // ACC-OW: у бойовій фіксованій таблиці рядок документа посилається на RowDef шаблону; фабрика цього
             // не робить, а без цього план не знає, яку комірку (колонка × RowDef) займає введене значення.
@@ -620,7 +623,8 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
             Column("C4", 4, CellDataType.Formula);
         }
 
-        var rowKeys = target is Target.DropsC3AddsC4AndRow or Target.AddsRowOnly ? new[] { 1, 2, 3 } : [1, 2];
+        var rowKeys = target is Target.DropsC3AddsC4AndRow or Target.AddsRowOnly ? new[] { 1, 2, 3 }
+            : target == Target.DropsRow2 ? [1] : [1, 2];
         var rowDefs = rowKeys
             .Select(i => new RowDef(table.Id, RowKey.Create($"R{i}_{tag}"), i, Name($"Row {i}"), RowKind.Item))
             .ToList();

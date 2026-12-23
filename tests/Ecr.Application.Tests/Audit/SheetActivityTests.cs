@@ -319,6 +319,24 @@ public sealed class SheetActivityTests
         Assert.Equal((SheetActivityKinds.RowChange, SheetActivityKinds.RowDeleted, "ROW7"), (item.Kind, item.Action, item.RowKey));
     }
 
+    /// <summary>An entry without a row is the mark of a whole sheet after a version change, not a restored row without a name.</summary>
+    [Theory]
+    [InlineData("", "ResultsOutOfDate")]
+    [InlineData("ROW7", "RowRestored")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Entry_without_a_row_says_that_the_results_are_out_of_date(string rowKey, string action)
+    {
+        var rows = Substitute.For<IRowChangeAudit>();
+        rows.ReadRowChangesAsync(default!, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<RowChangeView>>(
+            [new RowChangeView(7, Base, PeriodValue, rowKey, RowChangeAction.Restored, 0, null, "VersionMigration", "T201", Text("T"))]));
+        var handler = Handler(Reader(), FakeAudit([]), FakeWorkflow([]), rows);
+
+        var page = await handler.HandleAsync(DocumentId, SheetId, PeriodValue, null, true, 0, null, CancellationToken.None);
+
+        var item = Assert.Single(page.Items);
+        Assert.Equal((action, SheetActivityQuery.SystemActor), (item.Action, item.ByDisplayName));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Закритий_аркуш_не_читає_журнал_рядків()

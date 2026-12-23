@@ -89,7 +89,7 @@ async function toMapping(file: File = xlsx()): Promise<void> {
     <TestProviders>
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <AirImportWizard permitId={5} typeCode="AIR" permitNumber="KZ87VCZ14622157" mayImport mayEditProfile />
+          <AirImportWizard permitId={5} typeCode="AIR" permitNumber="KZ09TST00000009" mayImport mayEditProfile />
         </MemoryRouter>
       </QueryClientProvider>
     </TestProviders>,

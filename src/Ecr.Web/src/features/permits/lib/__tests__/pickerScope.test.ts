@@ -30,7 +30,7 @@ describe('pickerScope: три області списків', () => {
   describe('optionsFor', () => {
     const sources = {
       shared: { Substances: ['Soot', 'Xylene'], Sites: ['Hangar'] },
-      permitTables: { StoragePlaces: ['Site 1 · Bolashak', 'Site 1 · Kashagan'] },
+      permitTables: { StoragePlaces: ['Site 1 · Plantfield', 'Site 1 · Nordfield'] },
     };
 
     it('список типу — з самого стовпця', () => {
@@ -48,8 +48,8 @@ describe('pickerScope: три області списків', () => {
 
     it('таблиця перміта береться з permitTables, а не з shared', () => {
       expect(optionsFor({ type: 'link', ref: 'StoragePlaces (this permit)' }, sources).map((o) => o.label)).toEqual([
-        'Site 1 · Bolashak',
-        'Site 1 · Kashagan',
+        'Site 1 · Plantfield',
+        'Site 1 · Nordfield',
       ]);
       expect(optionsFor({ type: 'link', ref: 'Substances (this permit)' }, sources)).toEqual([]);
     });

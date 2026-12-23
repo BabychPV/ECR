@@ -210,6 +210,7 @@ public sealed class MethodologyPublishRecalculationTests
         public Task<BoundColumnRef?> FindColumnAsync(int columnDefId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<BindingFact>> ListBindingFactsAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TableMonthLink>> ListOutputMonthLinksAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<string> outputCodes, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<BoundTable>> ListBoundTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<BoundTemplateVersion>> ListCurrentTemplateVersionsAsync(IReadOnlyCollection<int> templateIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> ListColumnCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
@@ -240,6 +241,10 @@ public sealed class MethodologyPublishRecalculationTests
 
         public Task<string?> RequestAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
             => throw new InvalidOperationException("per-period enqueue is not used: one job per document and year");
+
+        public Task<IReadOnlyList<CalculationTarget>> FilterRecalculableAsync(
+            IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+            => throw new NotSupportedException();
 
         public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
             long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)

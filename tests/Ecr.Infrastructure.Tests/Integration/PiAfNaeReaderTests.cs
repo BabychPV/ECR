@@ -25,7 +25,7 @@ public sealed class PiAfNaeReaderTests(SqlServerFixture sql)
 {
     private const string Root = @"\\AF\ECR\ECR_01_Air";
 
-    private static readonly string[] Names = ["Atyrau", "Offshore", "Island_A", "Block_2", "1086", "1085"];
+    private static readonly string[] Names = ["Atyrau", "Offshore", "Islet_X", "Block_2", "1086", "1085"];
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -38,9 +38,9 @@ public sealed class PiAfNaeReaderTests(SqlServerFixture sql)
         {
             [Root] = [El(@"Atyrau", "Air_Region")],
             [$@"{Root}\Atyrau"] = [El(@"Atyrau\Offshore", "Air_OnShoreOffShore")],
-            [$@"{Root}\Atyrau\Offshore"] = [El(@"Atyrau\Offshore\Island_A", "Air_Area")],
-            [$@"{Root}\Atyrau\Offshore\Island_A"] = [El(@"Atyrau\Offshore\Island_A\Block_2", "Air_Area"), El(@"Atyrau\Offshore\Island_A\1086", "Equipment")],
-            [$@"{Root}\Atyrau\Offshore\Island_A\Block_2"] = [El(@"Atyrau\Offshore\Island_A\Block_2\1085", "Equipment")],
+            [$@"{Root}\Atyrau\Offshore"] = [El(@"Atyrau\Offshore\Islet_X", "Air_Area")],
+            [$@"{Root}\Atyrau\Offshore\Islet_X"] = [El(@"Atyrau\Offshore\Islet_X\Block_2", "Air_Area"), El(@"Atyrau\Offshore\Islet_X\1086", "Equipment")],
+            [$@"{Root}\Atyrau\Offshore\Islet_X\Block_2"] = [El(@"Atyrau\Offshore\Islet_X\Block_2\1085", "Equipment")],
         };
         adapter.DiscoverElementsAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => new SourceElementsResult(children.GetValueOrDefault(call.ArgAt<string>(1)) ?? [], true));
@@ -70,7 +70,7 @@ public sealed class PiAfNaeReaderTests(SqlServerFixture sql)
         Assert.Equal(("Air_Area", "Equipment"), (byName["Block_2"].Template, byName["1085"].Template));
 
         // No request for the children of an NAE source.
-        await adapter.DidNotReceive().DiscoverElementsAsync(Arg.Any<int>(), $@"{Root}\Atyrau\Offshore\Island_A\1086", Arg.Any<CancellationToken>());
+        await adapter.DidNotReceive().DiscoverElementsAsync(Arg.Any<int>(), $@"{Root}\Atyrau\Offshore\Islet_X\1086", Arg.Any<CancellationToken>());
     }
 
     [Fact]

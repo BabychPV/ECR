@@ -160,7 +160,7 @@ describe('DocumentYearStrip (g3)', () => {
       'approved', 'locked', 'locked', 'locked', 'locked', 'locked', 'locked', 'locked', 'locked',
       'submitted', 'late', 'notOpen',
     ]);
-    expect(links[10]!.getAttribute('href')).toBe('/documents/5?periodKey=202611');
+    expect(links[10]!.getAttribute('href')).toBe('/documents/5?periodKey=202611&focusMonth=11');
     expect(links[10]!.getAttribute('data-current')).toBe('true');
     expect(links[10]!.getAttribute('aria-label')).toContain('documents.strip.late');
     expect(links[10]!.textContent).toBe('!');

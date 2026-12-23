@@ -154,14 +154,14 @@ describe('Water lock: причина червоного рядка словам�
     const problems = rowLookupProblemsOf(
       dto,
       (registryId, id) =>
-        registryId === 50 && id === 7 ? { label: 'KZ35VTE00340032', validFrom: '2026-03-01', validTo: null } : undefined,
+        registryId === 50 && id === 7 ? { label: 'KZ55TST00000055', validFrom: '2026-03-01', validTo: null } : undefined,
       (registryId) => registryId === 50,
     );
 
     expect([...problems.keys()]).toEqual(['R1']);
     const reason = rowAttentionReason(dto, 'R1', problems.get('R1')) ?? '';
     expect(reason).toContain('grid.rowAttention.permitNotCovering');
-    expect(reason).toContain('permit=KZ35VTE00340032');
+    expect(reason).toContain('permit=KZ55TST00000055');
     expect(reason).toContain('validity=01.03.2026 – …');
     expect(reason).toMatch(/period=[^,)]*2026/);
     expect(reason).not.toContain('grid.rowAttention.orphaned');
@@ -174,8 +174,8 @@ describe('Water lock: причина червоного рядка словам�
     );
     const template = columns[0]?.cellTemplate as unknown as (create: typeof h, cell: { model: Record<string, unknown> }) => Node;
     const node = template(h, { model: { __rowKey: 'R1', __rowLabel: 'Sea Water Intake' } });
-    expect(textOf(find(node, 'ecr-row-attention-reason'))).toContain('permit=KZ35VTE00340032');
-    expect(tableAttentionOf(dto, problems).rows[0]?.reason).toContain('permit=KZ35VTE00340032');
+    expect(textOf(find(node, 'ecr-row-attention-reason'))).toContain('permit=KZ55TST00000055');
+    expect(tableAttentionOf(dto, problems).rows[0]?.reason).toContain('permit=KZ55TST00000055');
   });
 
   it('чинність: validTo — виключна межа (як на сервері); запис, що покриває місяць, — не проблема', () => {

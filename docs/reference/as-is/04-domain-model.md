@@ -53,10 +53,10 @@ Project (рік, напр. "2026")           ← PeriodPolicy з offsets
 
 | AF Attribute | Комірка | Приклад | Тип |
 |--------------|---------|---------|-----|
-| `Area` | B6 | `Island A - Острів А` | dropdown `Contract_Area` |
-| `Contractor_Or_Company` | B7 | `AGS` | dropdown `Contract_Contractor` |
+| `Area` | B6 | `Area 015 - Ділянка 015` | dropdown `Contract_Area` |
+| `Contractor_Or_Company` | B7 | `Contractor 007` | dropdown `Contract_Contractor` |
 | `Region` | B8 | `Mangistau - Мангистау` | dropdown `Contract_Region` |
-| `Location` | B9 | `Akku-1 barge - Баржа Акку-1` | dropdown `Contract_Location_Facility` |
+| `Location` | B9 | `Location 010 - Объект 010` | dropdown `Contract_Location_Facility` |
 | `Onshore_Offshore` | B10 | `Onshore - На суші` | dropdown |
 | `Filled_In_By` | B11 | `TEST` | текст |
 | `Contract_Holder` | B12 | `TEST1` | текст |
@@ -64,7 +64,7 @@ Project (рік, напр. "2026")           ← PeriodPolicy з offsets
 | `Type_Of_Activity` | B14 | `Operation - Експлуатація` | dropdown |
 | `Processed_On` | B15 | `Version 2026.001 - 4.6.2026` | текст (парситься!) |
 | `File_Number` | B16 | `test` | **бізнес-ключ**, зміна -> amendment flow |
-| `Permit_Number` | B17 | `KZ06VCZ14825472` | dropdown -> резолвиться в `PermitId` (GUID) |
+| `Permit_Number` | B17 | `KZ01TST00000001` | dropdown -> резолвиться в `PermitId` (GUID) |
 | `Version` | B18 | `1.0.0.0` | текст |
 
 Важливо: `Permit_Number` **записується в AF як GUID `PermitId`**, а не як номер
@@ -100,7 +100,7 @@ Project (рік, напр. "2026")           ← PeriodPolicy з offsets
 | Колонка | Поле |
 |---------|------|
 | AW | `PermitId` (GUID у AF) |
-| AX | `Permit_Number` (напр. `KZ89VTE00309960`) |
+| AX | `Permit_Number` (напр. `KZ51TST00000051`) |
 | AY | `Start_Date` |
 | AZ | `Actual_End_Date` |
 

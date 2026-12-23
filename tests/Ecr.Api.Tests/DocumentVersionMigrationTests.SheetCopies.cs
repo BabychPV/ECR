@@ -122,7 +122,13 @@ public sealed partial class DocumentVersionMigrationTests
         var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == s.Doc.DocumentId).ConfigureAwait(false);
         document.IncludeSheet(sheet.Id);
 
-        // Копії додає Document.Create, таблиці читає Document.View — окрема роль із грантом Write на проєкт.
+        await GrantSheetCopiesAsync(db, s).ConfigureAwait(false);
+        return (sheet.Id, table.Id);
+    }
+
+    /// <summary>Копії додає Document.Create, таблиці читає Document.View — окрема роль із грантом Write на проєкт.</summary>
+    private static async Task GrantSheetCopiesAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, Scenario s)
+    {
         var role = new Role(EcrCode.Create($"MIGR_{Guid.NewGuid():N}"), Name("Sheet copies"));
         db.Roles.Add(role);
         await db.SaveChangesAsync().ConfigureAwait(false);
@@ -131,8 +137,6 @@ public sealed partial class DocumentVersionMigrationTests
         db.RoleAssignments.Add(new RoleAssignment(role.Id, s.UserId, null));
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.Doc.ProjectId, GrantLevel.Write));
         await db.SaveChangesAsync().ConfigureAwait(false);
-
-        return (sheet.Id, table.Id);
     }
 
     /// <summary>Копія аркуша через API копій (як у <c>DocumentSheetCopyApiTests</c>).</summary>
