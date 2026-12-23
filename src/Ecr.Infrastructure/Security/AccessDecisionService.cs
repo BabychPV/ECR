@@ -951,8 +951,9 @@ public sealed class AccessDecisionService(
     /// <inheritdoc />
     /// <remarks>
     /// ✎ D-603/D-118: проєкт і власник усіх документів — одним запитом; рішення ролей — те саме
-    /// <see cref="ReadDecision"/>. Документ, який ролі не відкривають (область ролі, надання учасника), — поштучним
-    /// <see cref="CanReadDocumentAsync(AccessProfile, long, int?, CancellationToken)"/>, як і доти.
+    /// <see cref="ReadDecision"/>. The documents the roles don't open are asked together too, in the order of
+    /// <see cref="CanReadDocumentAsync(AccessProfile, long, int?, CancellationToken)"/>: the scope of a narrowed role, then the
+    /// assignments. The number of commands doesn't depend on the number of documents (<c>CanReadDocumentsBatchTests</c>).
     /// </remarks>
     public async Task<IReadOnlyDictionary<long, EditDecision>> CanReadDocumentsAsync(
         AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
@@ -976,10 +977,26 @@ public sealed class AccessDecisionService(
 
         foreach (var owner in owners)
         {
-            var byRoles = ReadDecision(profile, owner.ProjectId, owner.CreatedByUserId, participates: false);
-            result[owner.Id] = byRoles.IsAllowed
-                ? byRoles
-                : await CanReadDocumentAsync(profile, owner.Id, periodKey: null, ct).ConfigureAwait(false);
+            result[owner.Id] = ReadDecision(profile, owner.ProjectId, owner.CreatedByUserId, participates: false);
+        }
+
+        var closed = owners.Where(o => !result[o.Id].IsAllowed).ToList();
+        var narrowed = closed.Where(o => profile.HasDocumentRoleScopeIn(o.ProjectId)).Select(o => o.Id).ToList();
+        if (narrowed.Count > 0)
+        {
+            foreach (var id in await DocumentsWithinRoleScopeAsync(profile, narrowed, periodKey: null, ct).ConfigureAwait(false))
+            {
+                result[id] = EditDecision.Allow();
+            }
+        }
+
+        if (profile.HasDocumentParticipations)
+        {
+            var rest = closed.Where(o => !result[o.Id].IsAllowed && !profile.DeniesProject(o.ProjectId)).Select(o => o.Id).ToList();
+            foreach (var id in await ParticipatingAsync(profile, rest, ct).ConfigureAwait(false))
+            {
+                result[id] = EditDecision.Allow();
+            }
         }
 
         return result;
@@ -1023,23 +1040,20 @@ public sealed class AccessDecisionService(
 
     /// <inheritdoc />
     public async Task<bool> ParticipatesAsync(AccessProfile profile, long documentId, CancellationToken ct)
+        => (await ParticipatingAsync(profile, [documentId], ct).ConfigureAwait(false)).Count > 0;
+
+    /// <summary>Those of the documents that an assignment opens to the person (<see cref="ParticipatesAsync"/> for several).</summary>
+    private async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-
-        if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter)
+        var found = await ParticipatedDocumentsAsync(profile, documentIds, ct).ConfigureAwait(false);
+        if (found.Count == 0)
         {
-            return false;
-        }
-
-        var documents = EditAssignmentFactsReader.ParticipatedDocuments(db, profile.UserId, clock.UtcNow);
-        if (!await documents.AnyAsync(id => id == documentId, ct).ConfigureAwait(false))
-        {
-            return false;
+            return [];
         }
 
         // ⛔ P2-2: надання, чий делегатор втратив право його видавати, видимості не дає (рядок лишається, але не діє).
-        var grants = await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
-        return grants.TryGetValue(documentId, out var active) && active.Count > 0;
+        var grants = await ParticipationGrantsAsync(profile, found, ct).ConfigureAwait(false);
+        return [.. found.Where(id => grants.TryGetValue(id, out var active) && active.Count > 0)];
     }
 
     /// <inheritdoc />
