@@ -26044,6 +26044,16 @@
       "PermitPreviewWarningDto": {
         "description": "Попередження перегляду.",
         "properties": {
+          "args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values of the catalogue text of the case (how many cells, which months); `null` — it has none.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "code": {
             "description": "Стабільний код.",
             "type": "string"

@@ -9,6 +9,7 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -403,6 +404,7 @@ public sealed partial class RowWindowFetchJob(
         var applied = await WriteAsync(view, instance, periodKey, items, ct).ConfigureAwait(false);
         await RecordAsync(view, instance, items, context, now, ct).ConfigureAwait(false);
         await JournalStaleAsync(map, periodKey, items, ct).ConfigureAwait(false);
+        await JournalWaitingAsync(periodKey, items, ct).ConfigureAwait(false);
 
         foreach (var item in items)
         {
@@ -600,6 +602,10 @@ public sealed partial class RowWindowFetchJob(
         Mark(items, written.KeptManual, RowWindowValueStatus.KeptManual, null);
         Mark(items, written.WriteConflicts ?? [], RowWindowValueStatus.SourceError, WriteConflictCode);
         Mark(items, written.AwaitingConfirmation ?? [], RowWindowValueStatus.SourceError, NeedsConfirmationCode);
+        foreach (var skip in written.SkippedApprovedMonth ?? [])
+        {
+            Mark(items, [skip.Cell], RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied, skip);
+        }
     }
 
     private static void MarkRejected(List<Item> items, string rowKey, Exception ex)
@@ -614,7 +620,8 @@ public sealed partial class RowWindowFetchJob(
                 _ => TransportMissingCode,
             });
 
-    private static void Mark(List<Item> items, IReadOnlyList<string> entries, RowWindowValueStatus status, string? code)
+    private static void Mark(
+        List<Item> items, IReadOnlyList<string> entries, RowWindowValueStatus status, string? code, ApprovedMonthSkip? waiting = null)
     {
         foreach (var entry in entries)
         {
@@ -623,6 +630,7 @@ public sealed partial class RowWindowFetchJob(
             foreach (var item in items.Where(i => string.Equals(i.RowKey, key, StringComparison.OrdinalIgnoreCase)))
             {
                 item.Override(status, code);
+                item.Waiting = waiting;
             }
         }
     }
@@ -651,6 +659,28 @@ public sealed partial class RowWindowFetchJob(
                 periodKey,
                 CollectionCoverage.SkippedNoData,
                 CoverageDetails.RowWindowStale(i.RowKey, map.Id, i.Status)))
+            .ToList();
+
+        await coverage.RecordManyAsync(events, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// fx-integration-approved-month: a value that waits for the return of a month is told with the value and the month, as in a
+    /// collection; the provenance keeps only an error code. Once per value: a repeated run with the same number adds nothing.
+    /// </summary>
+    private async Task JournalWaitingAsync(PeriodKey periodKey, List<Item> items, CancellationToken ct)
+    {
+        if (coverage is null)
+        {
+            return;
+        }
+
+        var events = items
+            .Where(i => i is { Abandoned: false, Waiting: not null }
+                        && !(i.Previous is { Status: RowWindowValueStatus.SourceError, ErrorCode: ErrorCodes.AccessDenied } previous
+                             && previous.ValueTarget == i.Fold?.ValueTarget))
+            .Select(i => new CoverageEvent(
+                i.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.ApprovedMonth(i.Waiting!)))
             .ToList();
 
         await coverage.RecordManyAsync(events, ct).ConfigureAwait(false);
@@ -799,6 +829,9 @@ public sealed partial class RowWindowFetchJob(
 
         /// <summary>Чинний запис провенансу комірки ДО цього прогону; <c>null</c> — не підтягували.</summary>
         public RowWindowValue? Previous { get; set; }
+
+        /// <summary>The value was not written because a submitted or approved month shows the cell.</summary>
+        public ApprovedMonthSkip? Waiting { get; set; }
 
         public RowWindowValueStatus Status { get; private set; } = fold?.Status ?? RowWindowValueStatus.InvalidWindow;
 

@@ -11,6 +11,8 @@ export interface InfiniteListFooterProps {
   readonly shown: number;
   /** How many in total, if the server knows (`totalCount` of the first page); otherwise `null`. */
   readonly total?: number | null | undefined;
+  /** Rows of a search, not of the whole list: says so instead of «all shown» (how many match, of how many). */
+  readonly found?: string | undefined;
 }
 
 /**
@@ -19,7 +21,7 @@ export interface InfiniteListFooterProps {
  *
  * ⚠ The caller sets `key` = the result key: a new filter — a new footer (the chain counter from zero).
  */
-export function InfiniteListFooter({ pager, shown, total }: InfiniteListFooterProps): JSX.Element {
+export function InfiniteListFooter({ pager, shown, total, found }: InfiniteListFooterProps): JSX.Element {
   const { sentinelRef, pause, loadMore } = useInfiniteScroll(pager, shown);
   // FR-14.26: the spinner only after the threshold (not from the first frame) — `usePendingLoading`.
   const loading = usePendingLoading(pager.isFetchingNextPage);
@@ -35,14 +37,15 @@ export function InfiniteListFooter({ pager, shown, total }: InfiniteListFooterPr
     }
   }, [hasNextPage, buttonFocused]);
 
+  const progress = typeof total === 'number' ? t('common.shownOf', { shown, total }) : t('common.shownSoFar', { shown });
   const text =
     shown === 0
       ? ''
       : hasNextPage
-        ? typeof total === 'number'
-          ? t('common.shownOf', { shown, total })
-          : t('common.shownSoFar', { shown })
-        : t('list.allShown', { shown });
+        ? found === undefined
+          ? progress
+          : `${progress}. ${found}`
+        : (found ?? t('list.allShown', { shown }));
 
   return (
     <Box mt="md" data-infinite-footer="" data-auto-pause={pause ?? 'none'}>

@@ -43,6 +43,8 @@ public sealed partial class PermitBindingService(
     IPeriodStore periods,
     ICellStore cells,
     IAuditWriter audit,
+    IRowChangeAudit rowAudit,
+    ISheetEditGate sheetGate,
     IClock clock,
     ILogger<PermitBindingService>? log = null)
     : IPermitBindingService
@@ -95,6 +97,25 @@ public sealed partial class PermitBindingService(
             .ToDictionaryAsync(t => t.TableDefId, t => t.Id, ct)
             .ConfigureAwait(false);
 
+        var sheetOf = await db.TableDefs.AsNoTracking()
+            .Where(t => createdTableDefIds.Contains(t.Id))
+            .ToDictionaryAsync(t => t.Id, t => t.SheetDefId, ct)
+            .ConfigureAwait(false);
+
+        // fx-integration-approved-month: a table may appear in a month that is submitted or approved already (a move to another
+        // template version). The month stays what was approved: no rows. The state is read under the lock of the sheet, which
+        // is held to the end of the caller's transaction; the sheets go in the order of all writers.
+        var locked = new HashSet<int>();
+        foreach (var sheet in views.Where(v => instanceIds.ContainsKey(v.Binding.SheetTableDefId))
+                     .Select(v => sheetOf[v.Binding.SheetTableDefId]).Distinct().Order())
+        {
+            if (await sheetGate.EnterEditAsync(documentId, sheet, periodKey, ct).ConfigureAwait(false) is { } status
+                && Application.Security.SourceMonthRule.Keeps(status))
+            {
+                locked.Add(sheet);
+            }
+        }
+
         // Знімок довідників - раз на виклик (за набором довідників і датою).
         var cache = new Dictionary<string, IRegistrySnapshot>(StringComparer.Ordinal);
 
@@ -102,6 +123,14 @@ public sealed partial class PermitBindingService(
         {
             if (!instanceIds.TryGetValue(view.Binding.SheetTableDefId, out var instanceId))
             {
+                continue;
+            }
+
+            if (locked.Contains(sheetOf[view.Binding.SheetTableDefId]))
+            {
+                warnings.Add(Warning(
+                    "binding.warning.sheetLocked",
+                    $"The sheet is submitted or approved for the month: no rows of the permit were created for binding '{view.Binding.Code}'."));
                 continue;
             }
 
@@ -253,11 +282,15 @@ public sealed partial class PermitBindingService(
 
         var upserts = new List<CellRecord>();
         var audits = new List<CellChangeRecord>();
+        var added = new List<RowChangeRecord>(fresh.Count);
         for (var i = 0; i < fresh.Count; i++)
         {
             var planned = fresh[i];
             var rowId = firstId + i;
             db.TableRows.Add(new TableRow(periodKey, rowId, instanceId, RowKey.Create(planned.RowKey), ++ordinal, now));
+            added.Add(new RowChangeRecord(
+                now, documentId, periodKey.Value, instanceId, tableDefId, rowId, planned.RowKey, RowChangeAction.Added,
+                author, CellChangeOrigins.Permit, CorrelationId: null));
 
             foreach (var (code, value) in planned.Cells)
             {
@@ -287,6 +320,9 @@ public sealed partial class PermitBindingService(
         // Рядки мають бути в базі до комірок (FK) - у цій самій транзакції викликача.
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
+        // The row journal goes with the rows, in the same transaction: a rollback takes both.
+        await rowAudit.WriteRowChangesAsync(added, ct).ConfigureAwait(false);
+
         if (upserts.Count > 0)
         {
             await cells.ApplyAsync(
@@ -301,7 +337,7 @@ public sealed partial class PermitBindingService(
     /// <inheritdoc />
     public async Task<PermitRefreshResult> RefreshAsync(
         long documentId, PeriodKey periodKey, long tableInstanceId, PermitBindingView view, PermitBindingPlan plan, CancellationToken ct,
-        int? actorUserId = null, Func<string, int, bool>? isProtected = null)
+        int? actorUserId = null, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null)
     {
         var author = actorUserId ?? SystemUserId;
         ArgumentNullException.ThrowIfNull(view);
@@ -343,7 +379,7 @@ public sealed partial class PermitBindingService(
                 documentId, periodKey, tableInstanceId, view, plan.Rows, existingKeys, warnings, changed, ct, author)
             .ConfigureAwait(false);
         var updated = await UpdateExistingAsync(
-                documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author, isProtected)
+                documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author, protectedBy)
             .ConfigureAwait(false);
 
         return new PermitRefreshResult(added, updated, removed, warnings, changed);
@@ -367,7 +403,7 @@ public sealed partial class PermitBindingService(
         List<(long RowId, int ColumnId)> changed,
         CancellationToken ct,
         int author = SystemUserId,
-        Func<string, int, bool>? isProtected = null)
+        Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null)
     {
         var live = existing.Where(r => !r.IsDeleted).ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
         var targets = plan.Rows.Where(p => live.ContainsKey(p.RowKey)).ToList();
@@ -409,6 +445,7 @@ public sealed partial class PermitBindingService(
         var touchedRows = new HashSet<long>();
         var notFromPermit = 0;
         var ofApprovedMonth = 0;
+        var approvedMonths = new HashSet<(string Sheet, int Period)>();
 
         foreach (var target in targets)
         {
@@ -452,9 +489,10 @@ public sealed partial class PermitBindingService(
                 }
 
                 // fx-shared-value-edit-in-approved-month: a value that an approved month shows stays as it was approved.
-                if (isProtected?.Invoke(target.RowKey, column.Id) == true)
+                if (protectedBy?.Invoke(target.RowKey, column.Id) is { Count: > 0 } months)
                 {
                     ofApprovedMonth++;
+                    approvedMonths.UnionWith(months);
                     continue;
                 }
 
@@ -486,9 +524,15 @@ public sealed partial class PermitBindingService(
 
         if (ofApprovedMonth > 0)
         {
-            warnings.Add(Warning(
+            var months = Application.Security.DependentMonthsRule.Describe(approvedMonths);
+            warnings.Add(new PermitBindingIssue(
                 "binding.warning.approvedMonths",
-                $"{ofApprovedMonth} cells were not updated: approved months of the year show them."));
+                new Dictionary<string, string>
+                {
+                    ["count"] = ofApprovedMonth.ToString(CultureInfo.InvariantCulture),
+                    ["months"] = months,
+                },
+                $"{ofApprovedMonth} cells were not updated: approved months ({months}) show them."));
         }
 
         if (audits.Count == 0)

@@ -1471,7 +1471,8 @@ public sealed class MigrateDocumentVersionHandler(
     /// не січня зсувається на січень цього року (рішення людини 30.10) - попередження.
     /// </summary>
     private async Task<RangeInfo> ResolveRangeAsync(
-        int projectId, TemplateVersion target, TemplateVersionSnapshot from, TemplateVersionSnapshot to, CancellationToken ct)
+        int projectId, TemplateVersion source, TemplateVersion target, TemplateVersionSnapshot from, TemplateVersionSnapshot to,
+        CancellationToken ct)
     {
         if (target.Status != TemplateVersionStatus.Published)
         {
@@ -1508,8 +1509,12 @@ public sealed class MigrateDocumentVersionHandler(
             throw RangeError("err.ECR-SCHM-0422.migrateFromMonthInvalid", $"Period {requested} does not belong to project {projectId}.", ("periodKey", requested));
         }
 
-        var hasMonths = from.Sheets.Concat(to.Sheets).SelectMany(s => s.Tables)
-            .Any(t => !t.IsDeleted && t.LayoutKind == TableLayoutKind.MonthsInColumns);
+        // A version of the year layout keeps one copy of EVERY table for the year, also with no "months in columns" table: split
+        // between two versions, the values in the anchor month and the approvals of the later months would not see each other.
+        var hasMonths = source.Layout == TemplateLayout.YearWithMonthColumns
+                        || target.Layout == TemplateLayout.YearWithMonthColumns
+                        || from.Sheets.Concat(to.Sheets).SelectMany(s => s.Tables)
+                            .Any(t => !t.IsDeleted && t.LayoutKind == TableLayoutKind.MonthsInColumns);
         var (effective, shifted) = Ecr.Domain.ValueObjects.ProjectVersionTimeline.EffectiveFrom(requested, hasMonths);
 
         // Січень року X міг бути до початку проєкту: беремо перший наявний період не раніше за нього.
@@ -1662,7 +1667,7 @@ public sealed class MigrateDocumentVersionHandler(
         var from = await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
         var to = await metadata.GetAsync(target.Id, ct).ConfigureAwait(false);
         EnsureRangeAllowed();   // також для фонової задачі: прапор могли вимкнути між постановкою і стартом
-        var range = await ResolveRangeAsync(projectId, target, from, to, ct).ConfigureAwait(false);
+        var range = await ResolveRangeAsync(projectId, source, target, from, to, ct).ConfigureAwait(false);
         var scope = await store.ReadScopeAsync(projectId, range.FromPeriodKey, ct).ConfigureAwait(false);
 
         // Без мап нових читань немає: шлях і кількість запитів як до мап Lookup.
