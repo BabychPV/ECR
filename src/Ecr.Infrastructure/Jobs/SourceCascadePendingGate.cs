@@ -178,7 +178,9 @@ public sealed class SourceCascadePendingGate(
     /// <inheritdoc />
     public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
         => graph is not null
-           && (await new DocumentSourceIssues(db, graph).ListAsync(documentId, [periodKey], ct, drafts: true, sheetDefId: sheetDefId).ConfigureAwait(false)).Count > 0;
+           && (await new DocumentSourceIssues(db, graph) { CacheInTransaction = true }
+                   .ListAsync(documentId, [periodKey], ct, drafts: true, sheet: sheetDefId is { } id ? (id, sheetCopyId) : null)
+                   .ConfigureAwait(false)).Count > 0;
 
     /// <inheritdoc />
     public async Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct)

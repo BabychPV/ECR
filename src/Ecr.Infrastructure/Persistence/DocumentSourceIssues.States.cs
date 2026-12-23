@@ -40,13 +40,18 @@ internal sealed partial class DocumentSourceIssues
 
     /// <summary>
     /// The instance part: the versions of the source's table instances, which a formula write raises (it leaves the rows alone).
-    /// Only for sources with formulas; the text of all others stays as it was. A state recorded before this part existed is
+    /// Only for sources with formulas in the tables the document has in that period - the tables of the template include those of
+    /// its other versions, drafts too; the text of all others stays as it was. A state recorded before this part existed is
     /// different from one with it, so for a source with formulas it counts as changed once.
     /// </summary>
     /// <remarks>Expects <c>s</c> (document D, period P) and <c>t</c> (document D, table T) of the statement around it.</remarks>
     private const string InstancePart =
         """
-        CASE WHEN EXISTS (SELECT 1 FROM t JOIN cfg.FormulaDef AS f ON f.TableDefId = t.T AND f.IsDeleted = 0 WHERE t.D = s.D)
+        CASE WHEN EXISTS (SELECT 1 FROM t
+                            JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T
+                                                       AND i.SheetCopyId IS NULL
+                            JOIN cfg.FormulaDef AS f ON f.TableDefId = i.TableDefId AND f.IsDeleted = 0
+                           WHERE t.D = s.D)
              THEN CONCAT(N'|I:', (SELECT SUM(CAST(CAST(i.RowVersion AS bigint) AS decimal(38, 0)))
                                     FROM t
                                     JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T
@@ -182,6 +187,12 @@ internal sealed partial class DocumentSourceIssues
     }
 
     /// <summary>
+    /// The caller's transaction writes no source document (a submission), so its reads see committed source data and the cache may be
+    /// used: the token is read in the transaction, only the fingerprint comes from the cache.
+    /// </summary>
+    internal bool CacheInTransaction { get; init; }
+
+    /// <summary>
     /// "Now" fingerprints of each source document by its periods: validity tokens in one query for all sources; fingerprints
     /// of sources whose token changed (or that are not in the cache) in one query for all such sources. In a transaction - no cache (the reader
     /// sees its own uncommitted writes).
@@ -205,7 +216,7 @@ internal sealed partial class DocumentSourceIssues
 
         var misses = sources;
         Dictionary<long, string>? tokens = null;
-        if (db.Database.CurrentTransaction is null)
+        if (db.Database.CurrentTransaction is null || CacheInTransaction)
         {
             // ✎ perf-live-doc96: within a batch of view targets (20 sheets of a yearly document) the tokens are shared by the batch.
             var memo = Ecr.Application.Ports.ReadBatchMemo.Current;

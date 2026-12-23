@@ -69,7 +69,9 @@ public sealed class DocumentSourceMonthGate(
     {
         var rows = (await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, drafts: true).ConfigureAwait(false))
             .ConvertAll(f => f.Row);
-        if (pending is null)
+        // Without any live job nothing can be pending: one query instead of one per month.
+        if (pending is null || rows.Count == 0
+            || !await db.JobProgresses.AsNoTracking().AnyAsync(j => j.State == "Queued" || j.State == "Running", ct).ConfigureAwait(false))
         {
             return rows;
         }

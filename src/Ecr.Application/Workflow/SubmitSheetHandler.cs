@@ -239,6 +239,12 @@ public sealed class SubmitSheetHandler(
         // зрізу: інакше правка між валідацією і зрізом дала б зріз, якого
         // валідація не бачила. Ціна — правки ЦЬОГО аркуша за ЦЕЙ період чекають
         // секунди подання; правки сусідніх аркушів і інших періодів — ні.
+        // The state of the source documents is taken before the locks: under them the check below reads only its token.
+        if (cascadeGate is not null)
+        {
+            await cascadeGate.SourceDataChangedAsync(documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
+        }
+
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {

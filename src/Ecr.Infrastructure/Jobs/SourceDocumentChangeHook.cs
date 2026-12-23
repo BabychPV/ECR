@@ -44,22 +44,29 @@ internal static class DependentsNotQueued
     /// <summary>Catalog key.</summary>
     public const string Key = "jobs.dependentsNotQueued";
 
+    /// <summary>Catalog key when the job has a summary of its own: it follows as <c>{message}</c>.</summary>
+    public const string WithMoreKey = "jobs.dependentsNotQueuedMore";
+
     /// <summary>Longest document name the summary shows: the column of the message is short.</summary>
     private const int NameShown = 60;
 
-    /// <summary>Writes the summary into the job.</summary>
+    /// <summary>Writes the summary into the job, in front of the one it has.</summary>
     /// <param name="progress">Progress of the job.</param>
+    /// <param name="own">The summary the job has anyway; <c>null</c> - none. Left out only if both do not fit the column.</param>
     /// <param name="name">Name of the document.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static Task ReportAsync(IJobProgress progress, string name, CancellationToken ct)
-        => progress.ReportKeyAsync(
+    public static Task ReportAsync(IJobProgress progress, JobProgressMessageEnvelope? own, string name, CancellationToken ct)
+    {
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["document"] = name.Length <= NameShown ? name : string.Concat(name.AsSpan(0, NameShown - 1), "…"),
+        };
+        var both = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(own is null ? Key : WithMoreKey, parameters, own));
+        return progress.ReportAsync(
             100,
-            Key,
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["document"] = name.Length <= NameShown ? name : string.Concat(name.AsSpan(0, NameShown - 1), "…"),
-            },
+            both.Length <= JobProgressMessageCodec.MaxEncodedLength ? both : JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(Key, parameters)),
             ct);
+    }
 }
 
 /// <summary>

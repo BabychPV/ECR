@@ -6,7 +6,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'inspector.issues.calc.sourceOutdated.problem', N'en', N'Source data for {months} changed after the last calculation', 1),
     (N'inspector.issues.calc.sourceOutdated.why', N'en', N'The numbers of this month use older source data and cannot be submitted yet. Recalculate each sheet you are going to submit.', 1),
     (N'document.calcIssues.source.outdated.title', N'en', N'Source data for {months} changed after the last calculation — recalculate this month', 1),
-    (N'jobs.dependentsNotQueued', N'en', N'Document "{document}" is calculated, but the documents that use its data could not be queued for recalculation. Open each of them and choose "Recalculate".', 1)
+    (N'jobs.dependentsNotQueued', N'en', N'Document "{document}" is calculated, but the documents that use its data could not be queued for recalculation. Open each of them and choose "Recalculate".', 1),
+    (N'jobs.dependentsNotQueuedMore', N'en', N'Document "{document}" is calculated, but the documents that use its data could not be queued for recalculation. Open each of them and choose "Recalculate". {message}', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -23,7 +24,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.calcIssues.source.outdated.title', N'ru', N'Данные источника за {months} изменились после последнего расчёта — пересчитайте этот месяц'),
     (N'document.calcIssues.source.outdated.title', N'kz', N'{months} үшін бастапқы деректер соңғы есептен кейін өзгерді — осы айды қайта есептеңіз'),
     (N'jobs.dependentsNotQueued', N'ru', N'Документ «{document}» пересчитан, но документы, использующие его данные, не удалось поставить в очередь на пересчёт. Откройте каждый из них и нажмите «Пересчитать».'),
-    (N'jobs.dependentsNotQueued', N'kz', N'«{document}» құжаты есептелді, бірақ оның деректерін қолданатын құжаттарды қайта есептеу кезегіне қою мүмкін болмады. Олардың әрқайсысын ашып, «Қайта есептеу» түймесін басыңыз.')
+    (N'jobs.dependentsNotQueued', N'kz', N'«{document}» құжаты есептелді, бірақ оның деректерін қолданатын құжаттарды қайта есептеу кезегіне қою мүмкін болмады. Олардың әрқайсысын ашып, «Қайта есептеу» түймесін басыңыз.'),
+    (N'jobs.dependentsNotQueuedMore', N'ru', N'Документ «{document}» пересчитан, но документы, использующие его данные, не удалось поставить в очередь на пересчёт. Откройте каждый из них и нажмите «Пересчитать». {message}'),
+    (N'jobs.dependentsNotQueuedMore', N'kz', N'«{document}» құжаты есептелді, бірақ оның деректерін қолданатын құжаттарды қайта есептеу кезегіне қою мүмкін болмады. Олардың әрқайсысын ашып, «Қайта есептеу» түймесін басыңыз. {message}')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

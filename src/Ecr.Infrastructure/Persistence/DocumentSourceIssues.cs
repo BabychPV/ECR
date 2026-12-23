@@ -45,7 +45,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     private readonly Dictionary<(long DocumentId, int PeriodKey, DateTime Since, long ConsumerId, int ConsumerPeriod), DateTime?> changes = [];
     private readonly Dictionary<(long DocumentId, int PeriodKey), RecordedState> seen = [];
     private readonly Dictionary<(long DocumentId, int PeriodKey, bool Legacy), string> now = [];
-    private readonly Dictionary<(long DocumentId, int PeriodKey), IReadOnlyList<int>> judged = [];
+    private readonly Dictionary<(long DocumentId, int PeriodKey), IReadOnlyList<(int SheetDefId, long? CopyId)>> judged = [];
     private (bool ApprovedOnly, bool Any)? kindsCache;
 
     /// <summary>✎ F5-R (D-570): причина <c>SourceChangedAfterApproval</c> за <c>Any</c> — дані місяця джерела змінено після затвердження.</summary>
@@ -76,7 +76,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// Only the months that are NOT approved, of links in the state <c>Any</c>: those calculated from source data that has changed
     /// since (<c>SourceChangedAfterCalculation</c>). <c>false</c> - everything else, as before.
     /// </param>
-    /// <param name="sheetDefId">With <paramref name="drafts"/>: judge only this sheet; <c>null</c> - every sheet that is not approved.</param>
+    /// <param name="sheet">With <paramref name="drafts"/>: judge only this sheet (the original or a copy); <c>null</c> - every one that is not approved.</param>
     /// <returns>За зростанням періоду й місяця; без повторів (кілька зв'язок одного місяця — один рядок).</returns>
     /// <remarks>
     /// ✎ F5-R (D-570, рішення людини P-1122-4): і зв'язки в стані <c>Any</c> — для ЗАТВЕРДЖЕНОГО періоду споживача, чиї дані
@@ -86,7 +86,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// </remarks>
     public async Task<List<SourceIssueFinding>> ListAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct,
-        IReadOnlyCollection<OwnTemplate>? owners = null, bool drafts = false, int? sheetDefId = null)
+        IReadOnlyCollection<OwnTemplate>? owners = null, bool drafts = false,
+        (int SheetDefId, long? CopyId)? sheet = null)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
 
@@ -116,7 +117,18 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         if (drafts)
         {
             // A draft is compared with the source state its numbers were calculated from: it needs a run that recorded one.
-            keys.RemoveAll(Approved);
+            // A month with approved originals can still have copies that are drafts.
+            var approvedKeys = keys.Where(Approved).ToList();
+            if (approvedKeys.Count > 0)
+            {
+                var withCopies = await db.TableInstances.AsNoTracking()
+                    .Where(i => i.DocumentId == documentId && approvedKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId != null)
+                    .Select(i => i.PeriodKeyValue)
+                    .Distinct()
+                    .ToListAsync(ct).ConfigureAwait(false);
+                keys.RemoveAll(k => approvedKeys.Contains(k) && !withCopies.Contains(k));
+            }
+
             await LoadRecordedAsync(documentId, keys, ct).ConfigureAwait(false);
             keys.RemoveAll(k => seen[(documentId, k)].Known is null);
             if (keys.Count == 0)
@@ -145,7 +157,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
             var own = states.Where(s => s.PeriodKey == periodKey).ToList();
             var approved = Approved(periodKey);
-            var approvedAt = approved ? own.Min(s => s.ApprovedAt) : null;
+            var approvedAt = approved && !drafts ? own.Min(s => s.ApprovedAt) : null;
             var stateId = own.Count == 0 ? (long?)null : own.Min(s => s.Id);
             var year = periodKey / 100;
 
@@ -188,7 +200,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     if (drafts)
                     {
                         (kind, reason) = await DraftOutdatedAsync(
-                                binding.Link.StatePrefix, source, year, month, documentId, periodKey, sheetDefId, ct).ConfigureAwait(false)
+                                binding.Link.StatePrefix, source, year, month, documentId, periodKey, keys, sheet, ct).ConfigureAwait(false)
                             ? (ISourceIssueReader.SourceChangedAfterCalculation, ReasonOutdatedDraft)
                             : (null, null);
                     }
@@ -441,10 +453,12 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// <param name="month">Month of the source.</param>
     /// <param name="consumerId">Consumer document.</param>
     /// <param name="consumerPeriod">Period of the consumer.</param>
-    /// <param name="sheetDefId">The sheet asked about; <c>null</c> - any that is not approved.</param>
+    /// <param name="consumerPeriods">All periods asked about: their sheets are read together.</param>
+    /// <param name="sheet">The sheet asked about; <c>null</c> - any that is not approved.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task<bool> DraftOutdatedAsync(
-        string sourceKey, SourceYear source, int year, int month, long consumerId, int consumerPeriod, int? sheetDefId, CancellationToken ct)
+        string sourceKey, SourceYear source, int year, int month, long consumerId, int consumerPeriod,
+        IReadOnlyCollection<int> consumerPeriods, (int SheetDefId, long? CopyId)? sheet, CancellationToken ct)
     {
         if (!await SourceStateChangedAsync(sourceKey, source, year, month, consumerId, consumerPeriod, ct).ConfigureAwait(false))
         {
@@ -453,10 +467,15 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
         var recorded = (await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false)).Known!;
         var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
-        foreach (var sheet in await JudgedSheetsAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false))
+        if (!judged.ContainsKey((consumerId, consumerPeriod)))
         {
-            if ((sheetDefId is null || sheet == sheetDefId)
-                && (!recorded.TryGetValue(SheetPrefix(sheet) + key, out var was)
+            await LoadJudgedSheetsAsync(consumerId, consumerPeriods, ct).ConfigureAwait(false);
+        }
+
+        foreach (var each in judged[(consumerId, consumerPeriod)])
+        {
+            if ((sheet is null || each == sheet)
+                && (!recorded.TryGetValue(SheetPrefix(each) + key, out var was)
                     || await DiffersFromNowAsync(was, source, year, month, ct).ConfigureAwait(false)))
             {
                 return true;
@@ -467,43 +486,57 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     }
 
     /// <summary>
-    /// The sheets of a consumer month (originals, not approved) whose numbers can come from a source: those with calculation results;
-    /// a document without any (only formulas read the source) - all of them.
+    /// The sheets of the consumer's months that are not approved - originals and copies, each by its own state - and whose numbers can
+    /// come from a source: a sheet with calculation results or with a formula that reads a source document; none of the two (nothing
+    /// tells) - all of them. The same three queries for any number of months.
     /// </summary>
-    private async Task<IReadOnlyList<int>> JudgedSheetsAsync(long consumerId, int consumerPeriod, CancellationToken ct)
+    private async Task LoadJudgedSheetsAsync(long consumerId, IReadOnlyCollection<int> consumerPeriods, CancellationToken ct)
     {
-        if (judged.TryGetValue((consumerId, consumerPeriod), out var cached))
-        {
-            return cached;
-        }
-
+        var periods = consumerPeriods.Distinct().ToList();
         var open = await (
                 from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == consumerId && i.PeriodKeyValue == consumerPeriod && i.SheetCopyId == null
+                where i.DocumentId == consumerId && periods.Contains(i.PeriodKeyValue)
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                where !db.ApprovalStates.Any(a => a.DocumentId == consumerId && a.PeriodKey == consumerPeriod
-                                                  && a.SheetDefId == t.SheetDefId && a.SheetCopyId == null
+                where !db.ApprovalStates.Any(a => a.DocumentId == consumerId && a.PeriodKey == i.PeriodKeyValue
+                                                  && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId
                                                   && a.Status == DocumentStatus.Approved)
-                select t.SheetDefId)
+                select new { Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         var withResults = await (
                 from c in db.CalculationRuns.AsNoTracking()
-                where c.DocumentId == consumerId && c.PeriodKey == consumerPeriod
+                where c.DocumentId == consumerId && c.PeriodKey != null && periods.Contains(c.PeriodKey.Value)
                       && c.Status == Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                join r in db.CalculationResults.AsNoTracking() on c.Id equals r.CalculationRunId
-                where r.PeriodKey == consumerPeriod
-                join i in db.TableInstances.AsNoTracking() on r.TableInstanceId equals i.Id
-                where i.PeriodKeyValue == consumerPeriod && i.SheetCopyId == null
+                join r in db.CalculationResults.AsNoTracking()
+                    on new { Run = c.Id, Period = c.PeriodKey!.Value } equals new { Run = r.CalculationRunId, Period = r.PeriodKey }
+                join i in db.TableInstances.AsNoTracking()
+                    on new { Instance = r.TableInstanceId, Period = r.PeriodKey } equals new { Instance = (long?)i.Id, Period = i.PeriodKeyValue }
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                select new { Period = r.PeriodKey, t.SheetDefId })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        var sheetIds = open.Select(o => o.SheetDefId).Distinct().ToList();
+        var withFormulas = await (
+                from t in db.TableDefs.AsNoTracking()
+                where sheetIds.Contains(t.SheetDefId)
+                join f in db.FormulaDefs.AsNoTracking() on t.Id equals f.TableDefId
+                where !f.IsDeleted && db.FormulaDependencies.Any(d => d.FormulaDefId == f.Id && d.SourceTemplateId != null)
                 select t.SheetDefId)
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
-        return judged[(consumerId, consumerPeriod)] = withResults.Count > 0 ? [.. open.Intersect(withResults)] : open;
+
+        foreach (var period in periods)
+        {
+            var sheets = open.Where(o => o.Period == period).Select(o => (o.SheetDefId, CopyId: o.SheetCopyId)).ToList();
+            var reading = withResults.Where(r => r.Period == period).Select(r => r.SheetDefId).Concat(withFormulas).ToHashSet();
+            judged[(consumerId, period)] = reading.Count > 0 ? [.. sheets.Where(s => reading.Contains(s.SheetDefId))] : sheets;
+        }
     }
 
-    private static string SheetPrefix(int sheetDefId)
-        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"s{sheetDefId}/");
+    private static string SheetPrefix((int SheetDefId, long? CopyId) sheet)
+        => string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"s{sheet.SheetDefId}{(sheet.CopyId is { } copy ? $"c{copy}" : string.Empty)}/");
 
     /// <summary>
     /// The state a partial run records: the one of the month before it (<paramref name="previous"/>; its other numbers come from
@@ -512,7 +545,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// </summary>
     /// <param name="previous">State of the previous current run; <c>null</c> or unknown stays as it is.</param>
     /// <param name="current">State the run has seen.</param>
-    /// <param name="sheets">Sheets it calculated.</param>
+    /// <param name="sheets">Sheets it calculated: originals and copies.</param>
     internal static string? WithSheets(string? previous, string? current, IReadOnlyCollection<(int SheetDefId, long? CopyId)> sheets)
     {
         if (sheets.Count == 0 || Jobs.SeenSourceStates.Parse(previous) is not { } before || Jobs.SeenSourceStates.Parse(current) is not { } now)
@@ -520,7 +553,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             return previous;
         }
 
-        var prefixes = sheets.Select(s => SheetPrefix(s.SheetDefId)).ToList();
+        var prefixes = sheets.Select(SheetPrefix).ToList();
         var states = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in before.Where(p => !prefixes.Exists(x => p.Key.StartsWith(x, StringComparison.Ordinal))))
         {

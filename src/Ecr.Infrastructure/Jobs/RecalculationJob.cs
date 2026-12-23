@@ -723,6 +723,7 @@ public sealed partial class RecalculationJob(
         // The approved sheets this run leaves out, by period: the rest of a partly calculated month records the source state per sheet.
         IReadOnlyDictionary<int, HashSet<int>> leftOut = new Dictionary<int, HashSet<int>>();
         var formulaPeriods = new HashSet<int>();
+        JobProgressMessageEnvelope? summary = null;
 
         async Task<(Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)> RunForAsync(int periodKey)
         {
@@ -1597,6 +1598,7 @@ public sealed partial class RecalculationJob(
                     refusedMonths, outcome ?? lastIssue, await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false));
             }
 
+            summary = outcome;
             if (outcome is not null)
             {
                 await progress.ReportAsync(100, JobProgressMessageCodec.Encode(outcome), ct).ConfigureAwait(false);
@@ -1801,6 +1803,7 @@ public sealed partial class RecalculationJob(
                 await DependentsNotQueued
                     .ReportAsync(
                         progress,
+                        summary,
                         request.DocumentId > 0
                             ? await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false)
                             : string.Join(", ", completed.Keys.Order()),
@@ -4914,21 +4917,23 @@ public sealed partial class RecalculationJob(
             return previous;
         }
 
-        // A sheet approved while the run was calculating keeps its numbers too, so it is not up to date either.
+        // An approved sheet, also one approved while the run was calculating, keeps its numbers: it is not up to date.
         var skipped = leftOut.GetValueOrDefault(period) ?? [];
         var sheets = await (
                 from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == request.DocumentId && i.PeriodKeyValue == period && i.SheetCopyId == null
+                where i.DocumentId == request.DocumentId && i.PeriodKeyValue == period
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
                 where (request.SheetDefId == null || t.SheetDefId == request.SheetDefId)
                       && !db.ApprovalStates.Any(x => x.DocumentId == request.DocumentId && x.PeriodKey == period
-                                                     && x.SheetDefId == t.SheetDefId && x.SheetCopyId == null
+                                                     && x.SheetDefId == t.SheetDefId && x.SheetCopyId == i.SheetCopyId
                                                      && x.Status == Domain.Enums.DocumentStatus.Approved)
-                select t.SheetDefId)
+                select new { t.SheetDefId, i.SheetCopyId })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return DocumentSourceIssues.WithSheets(previous, current, [.. sheets.Where(s => !skipped.Contains(s)).Select(s => (s, (long?)null))]);
+        return DocumentSourceIssues.WithSheets(
+            previous, current,
+            [.. sheets.Where(s => s.SheetCopyId is not null || !skipped.Contains(s.SheetDefId)).Select(s => (s.SheetDefId, s.SheetCopyId))]);
     }
 
     /// <summary>✎ PR5: source states of the press (<see cref="SourceStatesAsync"/>), valid for one job cache and generation.</summary>

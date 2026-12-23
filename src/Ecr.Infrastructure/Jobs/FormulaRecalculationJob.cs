@@ -389,7 +389,16 @@ public sealed partial class FormulaRecalculationJob(
         {
             // Cancelled: the job may never run again, and its token is of no use any more.
             db.ChangeTracker.Clear();
-            await AnnounceAsync(writtenPeriods, CancellationToken.None).ConfigureAwait(false);
+            using var limit = new CancellationTokenSource(CancelledAnnouncementLimit);
+            try
+            {
+                await AnnounceAsync(writtenPeriods, limit.Token).ConfigureAwait(false);
+            }
+            catch (Exception) when (limit.IsCancellationRequested)
+            {
+                // No answer in time: the recorded source state still marks the months (DocumentSourceIssues), the stop goes on.
+            }
+
             throw;
         }
 
@@ -425,18 +434,15 @@ public sealed partial class FormulaRecalculationJob(
             throw deferral;
         }
 
-        await progress
-            .ReportKeyAsync(
-                100,
-                FormulaRecalcOutcome.DoneKey,
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    [FormulaRecalcOutcome.WrittenParam] = written.ToString(CultureInfo.InvariantCulture),
-                    [FormulaRecalcOutcome.PeriodsParam] =
-                        string.Join(',', writtenPeriods.Select(p => p.ToString(CultureInfo.InvariantCulture))),
-                },
-                ct)
-            .ConfigureAwait(false);
+        var summary = new JobProgressMessageEnvelope(
+            FormulaRecalcOutcome.DoneKey,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [FormulaRecalcOutcome.WrittenParam] = written.ToString(CultureInfo.InvariantCulture),
+                [FormulaRecalcOutcome.PeriodsParam] =
+                    string.Join(',', writtenPeriods.Select(p => p.ToString(CultureInfo.InvariantCulture))),
+            });
+        await progress.ReportAsync(100, JobProgressMessageCodec.Encode(summary), ct).ConfigureAwait(false);
 
         // B179 L2 (Q1): УСПІШНИЙ прохід — документ-джерело змінився в періодах насіння й записаних; хук сам вирішує, чи
         // документ — джерело зв'язки за Any. Інші проходи кажуть лише про записані місяці (вище). Ланка — 0: правка
@@ -448,7 +454,7 @@ public sealed partial class FormulaRecalculationJob(
         if (completionHook?.QueueingFailed == true)
         {
             await DependentsNotQueued
-                .ReportAsync(progress, await RecalculationJob.DocumentNameAsync(db, documentId, ct).ConfigureAwait(false), ct)
+                .ReportAsync(progress, summary, await RecalculationJob.DocumentNameAsync(db, documentId, ct).ConfigureAwait(false), ct)
                 .ConfigureAwait(false);
         }
 
@@ -475,6 +481,9 @@ public sealed partial class FormulaRecalculationJob(
                 .ConfigureAwait(false);
         }
     }
+
+    /// <summary>How long a cancelled job may still tell the dependents about the months it has written: a service that stops waits for it.</summary>
+    private static readonly TimeSpan CancelledAnnouncementLimit = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// RS: насіння періоду, розкладене за «видами» — оригінал і кожна копія аркуша (екземпляр-представник + його насіння).
