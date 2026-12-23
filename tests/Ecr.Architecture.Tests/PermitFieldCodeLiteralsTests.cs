@@ -31,10 +31,23 @@ public sealed class PermitFieldCodeLiteralsTests
     public void The_scan_sees_the_codes_in_the_creation_file()
         => Assert.Equal(Codes.Length, Find(SourceTree.Production().Where(f => f.Path == CreationDefaults)).Count);
 
-    private static List<string> Find(IEnumerable<SourceFile> files)
+    /// <summary>
+    /// integ-registry-field-roles: the substance code, the NAE code and the facility of a document are found by role too. The NAE
+    /// tree is created by the system, so its own schema may name the field.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Registry_and_document_header_field_codes_are_not_written_in_the_application()
+    {
+        var found = Find(SourceTree.Production().Where(f => !f.Path.EndsWith("/Nae/NaeTreeSchema.cs", StringComparison.Ordinal)),
+            ["SUBSTANCE_CODE", "NaeCode", "Facility"]);
+        Assert.True(found.Count == 0, "Find the field by its role (RegistryFieldRoles, DocumentHeaderRoles), not by its code:\n" + string.Join('\n', found));
+    }
+
+    private static List<string> Find(IEnumerable<SourceFile> files, IReadOnlyList<string>? codes = null)
         => [.. from file in files
                from line in file.Text.Split('\n').Select((text, index) => (text, number: index + 1))
                where !line.text.TrimStart().StartsWith("//", StringComparison.Ordinal)
-                     && Codes.Any(c => line.text.Contains($"\"{c}\"", StringComparison.Ordinal))
+                     && (codes ?? Codes).Any(c => line.text.Contains($"\"{c}\"", StringComparison.Ordinal))
                select $"{file.Path}:{line.number}"];
 }
