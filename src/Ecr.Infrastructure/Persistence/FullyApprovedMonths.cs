@@ -57,25 +57,17 @@ internal static class FullyApprovedMonths
             .Select(d => new { d.Id, d.ProjectId, d.TemplateId })
             .ToDictionaryAsync(d => d.Id, ct)
             .ConfigureAwait(false);
-        var versions = (await db.Documents.AsNoTracking()
-                .Where(d => ids.Contains(d.Id))
-                .Select(d => new { d.ProjectId, d.TemplateId })
-                .Distinct()
-                .SelectMany(
-                    g => db.Periods.Where(p => p.ProjectId == g.ProjectId && keys.Contains(p.PeriodKeyValue)),
-                    (g, p) => new
-                    {
-                        g.ProjectId,
-                        g.TemplateId,
-                        PeriodKey = p.PeriodKeyValue,
-                        // No version for the month - the function gives NULL.
-                        VersionId = (int?)(g.TemplateId == null
-                            ? EcrDbContext.VersionOf(g.ProjectId, p.PeriodKeyValue)
-                            : EcrDbContext.TemplateVersionOf(g.ProjectId, g.TemplateId.Value, p.PeriodKeyValue)),
-                    })
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .ToDictionary(v => (v.ProjectId, v.TemplateId, v.PeriodKey), v => v.VersionId);
+        var versions = await MonthTemplateVersions.FindAsync(
+                db,
+                db.Documents.AsNoTracking()
+                    .Where(d => ids.Contains(d.Id))
+                    .Select(d => new { d.ProjectId, d.TemplateId })
+                    .Distinct()
+                    .SelectMany(
+                        g => db.Periods.Where(p => p.ProjectId == g.ProjectId && keys.Contains(p.PeriodKeyValue)),
+                        (g, p) => new ProjectTemplateMonth { ProjectId = g.ProjectId, TemplateId = g.TemplateId, PeriodKey = p.PeriodKeyValue }),
+                ct)
+            .ConfigureAwait(false);
         var withoutApproval = (await db.NoneVersionIdsAsync(ct).ConfigureAwait(false)).ToHashSet();
         var composition = (await ApprovalSheetScope.RowsAsync(db, ids, ct).ConfigureAwait(false)).ToLookup(r => r.DocumentId);
         var versionIds = versions.Values.OfType<int>().Distinct().ToList();
