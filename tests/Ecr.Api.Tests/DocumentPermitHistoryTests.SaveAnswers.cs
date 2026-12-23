@@ -79,7 +79,7 @@ public sealed partial class DocumentPermitHistoryTests
                 app, client, s, s.AnchorInstanceId, YearAnchor, s.PermitColumnCode, permit, HttpStatusCode.UnprocessableEntity)
                 .ConfigureAwait(true);
 
-            Assert.Contains("err.ECR-CELL-4223.permitNotCoveringMonths", body, StringComparison.Ordinal);
+            Assert.True(body.Contains("err.ECR-CELL-4223.permitNotCoveringMonths", StringComparison.Ordinal), body);
             Assert.Contains("KZ-YL-H", body, StringComparison.Ordinal);
             Assert.Equal(named, body.Contains("Sep 2099", StringComparison.Ordinal));
         }
@@ -108,7 +108,7 @@ public sealed partial class DocumentPermitHistoryTests
                 app, client, s, s.SeptemberInstanceId, YearSeptember, s.SepColumnCode, "12", HttpStatusCode.UnprocessableEntity)
                 .ConfigureAwait(true);
 
-            Assert.Contains("err.ECR-CELL-4223.permitNotCoveringMonths", body, StringComparison.Ordinal);
+            Assert.True(body.Contains("err.ECR-CELL-4223.permitNotCoveringMonths", StringComparison.Ordinal), body);
             Assert.Contains("Sep 2099", body, StringComparison.Ordinal);
             Assert.Equal(named, body.Contains("KZ-YL-H", StringComparison.Ordinal));
             Assert.Equal(named, body.Contains(s.PermitColumnCode, StringComparison.Ordinal));
