@@ -94,6 +94,26 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 table: "ApprovalState",
                 sql: "Status = 2 OR (ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL)");
 
+            migrationBuilder.CreateTable(
+                name: "ApprovedHiddenRow",
+                schema: "wf",
+                columns: table => new
+                {
+                    ApprovalStateId = table.Column<long>(type: "bigint", nullable: false),
+                    TableRowId = table.Column<long>(type: "bigint", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ApprovedHiddenRow", x => new { x.ApprovalStateId, x.TableRowId });
+                    table.ForeignKey(
+                        name: "FK_ApprHiddenRow_State",
+                        column: x => x.ApprovalStateId,
+                        principalSchema: "wf",
+                        principalTable: "ApprovalState",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
             migrationBuilder.Sql(ApprovedContentMigrationSql.TakeCopiesBack);
         }
 
@@ -101,6 +121,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(ApprovedContentMigrationSql.KeepCopies);
+
+            migrationBuilder.DropTable(
+                name: "ApprovedHiddenRow",
+                schema: "wf");
 
             migrationBuilder.DropIndex(
                 name: "IX_CalculationBinding_Table",
