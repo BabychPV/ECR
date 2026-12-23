@@ -137,12 +137,13 @@ public sealed class LandExampleDataGuardTests
     public void Template_build_checks_the_example_once_before_any_registry_is_written()
     {
         var build = File.ReadAllText(Path.Combine(SourceTree.Root, "tools", "land", "Build-LandTemplate.ps1"));
-        var order = new[]
-        {
+        string[] steps =
+        [
             "$exampleChecked = $checkExample -and (Test-ExampleTarget)", "if (Want 'Accounts') { Stage-Accounts }",
             "-not $exampleChecked -and -not (Test-ExampleTarget)", "if ($checkExample -and (Want 'Contract')) { Stage-Contract }",
             "if (Want 'Registries') { Stage-Registries }", "if (-not $checkExample -and (Want 'Contract')) { Stage-Contract }",
-        }.Select(part => build.IndexOf(part, StringComparison.Ordinal)).ToArray();
+        ];
+        var order = steps.Select(part => build.IndexOf(part, StringComparison.Ordinal)).ToArray();
 
         Assert.DoesNotContain(-1, order);
         Assert.Equal(order.Order(), order);

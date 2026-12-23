@@ -60,7 +60,8 @@ public sealed class ContractDictionaryDataTests
     {
         // Коми, лапки, «ялинки», дужки, скісна риска й дуже довга назва - те, на чому ламається розбір CSV.
         var files = LoadFiles();
-        var names = new[] { "area.csv", "contractor.csv", "location.csv" }
+        string[] lists = ["area.csv", "contractor.csv", "location.csv"];
+        var names = lists
             .SelectMany(f => ContractDictionaryChecker.ParseCsv(Encoding.UTF8.GetString(files[f])).Skip(1))
             .Select(r => r[1]).ToList();
         foreach (var mark in new[] { ",", "\"", "«", "(", "/" })
