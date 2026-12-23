@@ -1,0 +1,221 @@
+import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+
+/**
+ * fx-month-link-selects-month: a link to a month of a yearly document shows that month everywhere - strip, title, grid, decisions, address -
+ * and never offers a decision about another one. Run: `tools/e2e-stand.ps1 … -Grep monthLink`, workflow `e2e-stand`.
+ *
+ * The document is the test's own. January, February and March are submitted and wait for a decision, so without a link the page offers the
+ * oldest one, January: whoever follows a link to March must not find January's buttons.
+ * ⛔ Without a stand the file FAILS, it does not skip (honesty-guard).
+ */
+test.describe.configure({ timeout: 300_000 });
+
+const Admin = { userName: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
+const Shots = 'test-results/month-link';
+const MonthNames = ['January', 'February', 'March', 'April'] as const;
+
+async function ok<T>(response: APIResponse, what: string): Promise<T> {
+  const body = await response.text();
+  expect(response.status(), `${what}: ${String(response.status())} ${body.slice(0, 1000)}`).toBeLessThan(300);
+
+  return (body.length > 0 ? JSON.parse(body) : {}) as T;
+}
+
+/** A submission or a decision waits for the recalculation of what was just saved. */
+async function post(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const response = await request.post(url, { data });
+    if (response.status() !== 422 || !(await response.text()).includes('recalculated')) return void (await ok(response, what));
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  throw new Error(`${what}: still being recalculated`);
+}
+
+interface World {
+  readonly documentId: number;
+  readonly sheetDefId: number;
+  readonly projectId: number;
+  readonly businessKey: string;
+  readonly year: number;
+}
+
+async function arrange(request: APIRequestContext, yearly: boolean): Promise<World> {
+  const year = new Date().getUTCFullYear() - 1;
+  const stamp = `${String(Date.now())}${randomBytes(2).toString('hex')}`;
+  const template = await ok<{ templateId: number }>(
+    await request.post('/api/v1/templates', { data: { code: `E2EML${stamp}`, nameL10n: { en: `E2E month link ${stamp}` } } }), 'template');
+  const version = await ok<{ versionId: number }>(
+    await request.post(`/api/v1/templates/${String(template.templateId)}/versions`, { data: { versionNumber: '1.0.0.0', cloneFromVersionId: null } }), 'version');
+  const base = `/api/v1/template-versions/${String(version.versionId)}`;
+  if (yearly) await ok(await request.put(`${base}/layout`, { data: { layout: 'YearWithMonthColumns' } }), 'layout');
+  await ok(await request.put(`${base}/sheets/WATER`, { data: { nameL10n: { en: 'Water' }, ordinal: 1, isMandatory: true, isVisible: true, sheetGroup: null } }), 'sheet');
+  const table = await ok<{ id: number }>(
+    await request.put(`${base}/sheets/WATER/tables/METERS`, {
+      data: { nameL10n: { en: 'Meters' }, ordinal: 0, layoutKind: yearly ? 'MonthsInColumns' : 'Static', rowMode: 'Dynamic', maxDynamicRows: 20 },
+    }), 'table');
+  const column = (ordinal: number, header: string, month: number | null): Record<string, unknown> => ({
+    headerL10n: { en: header }, ordinal, dataType: 'Decimal', isRequired: false, isReadOnly: false, isHidden: false, precision: 18, scale: 2,
+    defaultValue: null, displayFormat: null, lookupFilter: null, lookupRegistryDefId: null, styleId: null, unitId: null,
+    ...(month === null ? {} : { isMonthColumn: true, monthNumber: month }),
+  });
+  const columnUrl = (code: string): string => `${base}/tables/${String(table.id)}/columns/${code}`;
+  if (!yearly) await ok(await request.put(columnUrl('VAL'), { data: column(0, 'Value', null) }), 'column');
+  for (let m = 1; yearly && m <= 12; m += 1) await ok(await request.put(columnUrl(`M${String(m).padStart(2, '0')}`), { data: column(m, `Month ${String(m).padStart(2, '0')}`, m) }), 'month column');
+  await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: link to a month' } }), 'publish');
+
+  const policy = await ok<{ id: number }>(
+    await request.post('/api/v1/projects/period-policies', {
+      data: { code: `E2EMLP${stamp}`, openOffsetDays: 0, graceOffsetDays: 3000, hardCloseOffsetDays: 3600, yearGraceOffsetDays: 3600 },
+    }), 'policy');
+  const project = await ok<{ projectId: number }>(
+    await request.post('/api/v1/projects', {
+      data: {
+        documentAccessMode: 'Legacy', code: `E2EMLPrj${stamp}`, nameL10n: { en: `E2E month link ${stamp}` }, periodKind: 'Monthly', timeZoneId: 'UTC',
+        templateVersionId: version.versionId, periodPolicyId: policy.id, year,
+      },
+    }), 'project');
+  await ok(await request.put(`/api/v1/projects/${String(project.projectId)}/window`, { data: { offsetDays: 3600, reason: 'e2e: wide project window' } }), 'window');
+  await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'activation');
+  const structure = await ok<{ sheets: { id: number }[] }>(await request.get(`${base}/structure`), 'structure');
+  const sheetDefId = structure.sheets[0]?.id ?? 0;
+  const document = await ok<{ documentId: number }>(
+    await request.post('/api/v1/documents', { data: { projectId: project.projectId, sheetDefIds: [sheetDefId], templateVersionId: version.versionId } }), 'document');
+  const api = `/api/v1/documents/${String(document.documentId)}`;
+  let instance = 0;
+  for (let m = 12; m >= 1; m -= 1) {
+    const tables = await ok<{ tableInstanceId: number }[]>(await request.get(`${api}/tables?periodKey=${String(year * 100 + m)}`), 'tables');
+    instance = tables[0]?.tableInstanceId ?? 0;
+  }
+  // One row: the grid has a cell of the month to go to.
+  await ok(await request.post(`${api}/rows`, { data: { tableInstanceId: instance, rowKey: 'METER_1' } }), 'row');
+  for (const m of [1, 2, 3]) await post(request, `${api}/submit`, { sheetDefId, periodKey: year * 100 + m, acknowledgeWarnings: true }, `submit ${String(m)}`);
+  const card = await ok<{ businessKey: string }>(await request.get(`${api}?periodKey=${String(year * 100 + 1)}`), 'card');
+
+  return { documentId: document.documentId, sheetDefId, projectId: project.projectId, businessKey: card.businessKey, year };
+}
+
+/** The month as every part of the page tells it. */
+async function expectMonth(page: Page, world: World, month: number): Promise<void> {
+  const key = String(world.year * 100 + month);
+  const strip = page.getByTestId('document-month-strip');
+  await expect(strip).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
+  await expect(strip.locator('[aria-pressed="true"]'), 'strip').toHaveAttribute('data-action-month', key, { timeout: 30_000 });
+  await expect(page.getByTestId('document-head-month'), 'title').toHaveAttribute('data-period-key', key);
+  await expect(page, 'address').toHaveURL(new RegExp(`[?&]focusMonth=${String(month)}(&|$)`));
+}
+
+/** The dialog of the decision names the month and the request carries it; nothing is decided. */
+async function expectApproveAsksAbout(page: Page, world: World, month: number): Promise<void> {
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(`${MonthNames[month - 1] ?? ''} ${String(world.year)}`);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+}
+
+test('monthLink: a yearly document opened by a link to a month stands on that month everywhere', async ({ page }) => {
+  await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
+  const world = await arrange(page.request, true);
+  const open = (month: number): string => `/documents/${String(world.documentId)}?periodKey=${String(world.year * 100 + month)}`;
+  mkdirSync(Shots, { recursive: true });
+  await page.setViewportSize({ width: 1366, height: 900 });
+
+  // March, though January and February wait as well.
+  await page.goto(open(3));
+  await expectMonth(page, world, 3);
+  await expect(page.locator('revo-grid revogr-header .rgHeaderCell').filter({ hasText: 'Month 03' })).toBeInViewport({ timeout: 30_000 });
+  await page.screenshot({ path: `${Shots}/link-march.png` });
+  await expectApproveAsksAbout(page, world, 3);
+
+  // Reloaded, and gone away and back: the same month.
+  await page.reload();
+  await expectMonth(page, world, 3);
+  await page.goto('/');
+  await page.goBack();
+  await expectMonth(page, world, 3);
+
+  // A month with nothing to decide has no buttons of another month.
+  await page.goto(open(6));
+  await expectMonth(page, world, 6);
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Return for edits', exact: true })).toHaveCount(0);
+
+  // Choosing a month in the strip is in the address at once and asks the server for nothing.
+  const asked: string[] = [];
+  page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) asked.push(request.url()); });
+  await page.waitForLoadState('networkidle');
+  asked.length = 0;
+  await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(world.year * 100 + 2)}"]`).click();
+  await expectMonth(page, world, 2);
+  expect(asked.filter((url) => !/calc-status|\/live|jobs|notifications/.test(url)), 'requests of a click in the strip').toEqual([]);
+  await expectApproveAsksAbout(page, world, 2);
+
+  // The table goes with the strip: a month whose column is out of the window comes into it, and back.
+  const header = (month: number) => page.locator('revo-grid revogr-header .rgHeaderCell').filter({ hasText: `Month ${String(month).padStart(2, '0')}` });
+  const strip = (month: number) => page.getByTestId('document-month-strip').locator(`[data-action-month="${String(world.year * 100 + month)}"]`);
+  await strip(12).click();
+  await expectMonth(page, world, 12);
+  await expect(header(12), 'the column of December').toBeInViewport({ ratio: 0.9, timeout: 15_000 });
+  await page.screenshot({ path: `${Shots}/strip-december.png` });
+  await strip(2).click();
+  await expect(header(2), 'the column of February').toBeInViewport({ ratio: 0.9, timeout: 15_000 });
+
+  // The mark of March in its column, while a month without decisions is shown.
+  await strip(6).click();
+  await expectMonth(page, world, 6);
+  await header(3).getByRole('button').click();
+  await expectMonth(page, world, 3);
+  await strip(2).click();
+  await expectMonth(page, world, 2);
+  await page.reload();
+  await expectMonth(page, world, 2);
+
+  // The strip of the document list names January too, though it is also the anchor of the year: not "the default month".
+  await post(page.request, `/api/v1/documents/${String(world.documentId)}/approve`,
+    { sheetDefId: world.sheetDefId, periodKey: world.year * 100 + 1, approved: true, reason: null }, 'approve January');
+  await page.goto(`/?projectId=${String(world.projectId)}&year=${String(world.year)}`);
+  await page.locator(`[data-document-row="${world.businessKey}"] [data-month="${String(world.year * 100 + 1)}"]`).click();
+  await expectMonth(page, world, 1);
+  await expect(page.getByTestId('document-head-status')).toHaveAttribute('data-status', 'Approved');
+  await page.screenshot({ path: `${Shots}/list-january.png` });
+});
+
+test('monthLink: opening by a link to a month asks the server for no more than opening without one', async ({ page }) => {
+  await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
+  const world = await arrange(page.request, true);
+  let asked: string[] = [];
+  page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) asked.push(`${request.method()} ${new URL(request.url()).pathname}`); });
+  const count = async (address: string): Promise<string[]> => {
+    await page.goto('about:blank');
+    asked = [];
+    await page.goto(address);
+    await expect(page.getByTestId('document-head-month')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
+    await expect(page.locator('revo-grid revogr-header .rgHeaderCell').first()).toBeVisible({ timeout: 60_000 });
+    await page.waitForLoadState('networkidle');
+
+    return asked;
+  };
+  const base = `/documents/${String(world.documentId)}`;
+  await count(base); // warm: the first opening of a session reads what later ones have
+  const without = await count(base);
+  const withMonth = await count(`${base}?periodKey=${String(world.year * 100 + 3)}&focusMonth=3`);
+  const anchor = await count(`${base}?periodKey=${String(world.year * 100 + 1)}`);
+  const told = `requests: no month ${String(without.length)}, link to March ${String(withMonth.length)}, anchor ${String(anchor.length)}`;
+  test.info().annotations.push({ type: 'requests', description: told });
+  console.log(told, '| only with the link:', withMonth.filter((url) => !without.includes(url)).join(', '));
+  expect(withMonth.length, told).toBeLessThanOrEqual(without.length);
+});
+
+test('monthLink: a document with a copy per month opens as before', async ({ page }) => {
+  await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
+  const world = await arrange(page.request, false);
+  const key = String(world.year * 100 + 3);
+  await page.goto(`/documents/${String(world.documentId)}?periodKey=${key}&focusMonth=3`);
+  await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', key, { timeout: 60_000 });
+  await expect(page).toHaveURL(new RegExp(`periodKey=${key}`));
+  await expect(page, 'the month is the period itself').not.toHaveURL(/focusMonth/);
+});

@@ -123,6 +123,6 @@ describe('SheetActions: Recalculate whole document', () => {
 
     // ⚠ The list is a native `<details>` (collapsed): the links are in the document, but outside the accessibility tree until expanded.
     const links = await screen.findAllByRole('link', { name: /DOC-1 · (Land|LAND) · 202401/, hidden: true }, { timeout: 5000 });
-    expect(links[0]?.getAttribute('href')).toBe('/documents/1?periodKey=202401&sheet=LAND');
+    expect(links[0]?.getAttribute('href')).toBe('/documents/1?periodKey=202401&focusMonth=1&sheet=LAND');
   });
 });

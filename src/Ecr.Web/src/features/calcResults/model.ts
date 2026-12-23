@@ -8,6 +8,7 @@ import type {
   CalculationYearTable,
   CalculationYearUnit,
 } from './api';
+import { monthParams } from '@/shared/documentMonth';
 
 /**
  * Model of the "Calculation results" screen (CALC-RESULTS.md): a flat row list for the virtualized grid — bands
@@ -172,7 +173,7 @@ export function latestRunMonth(months: readonly CalculationYearMonth[]): number 
  * those read by `DocumentPage` (`periodKey`, `sheet` = sheet code or `code~copy`, `table` = table code).
  */
 export function documentHref(documentId: number, periodKey: number, row?: ResultRow | undefined): string {
-  const params = new URLSearchParams({ periodKey: String(periodKey) });
+  const params = new URLSearchParams(monthParams(periodKey));
   const table = row?.table;
   if (table !== undefined && table.tableDefId !== 0) {
     const copy = table.sheetCopyId;

@@ -211,7 +211,7 @@ describe('DocumentPage «рік» L7a: адреса місяця → якір, �
     async () => {
       show('/documents/1?periodKey=209910', { layout: 'YearWithMonthColumns' });
 
-      await waitFor(() => expect(search()).toBe(`?periodKey=${String(Anchor)}`), { timeout: SlowEnvTimeout });
+      await waitFor(() => expect(search()).toBe(`?periodKey=${String(Anchor)}&focusMonth=10`), { timeout: SlowEnvTimeout });
       await actionsRow();
       expect(await screen.findByTestId('doc-cr-year', {}, { timeout: SlowEnvTimeout })).toBeTruthy();
       expect(screen.queryByTestId('doc-cr-month')).toBeNull();

@@ -80,6 +80,8 @@ import { registerHeldEditRevealer, useSettledAction } from '@/features/grid/sett
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
+import { monthQuery } from '@/shared/documentMonth';
+import { showMonthColumn } from '@/features/workflow/decisionTarget';
 
 /**
  * Панелі нижче — за `import()`, а не статичним імпортом (`D-132`).
@@ -379,15 +381,16 @@ function DocumentPageBody(): JSX.Element {
 
   // ⛔ Період і аркуш — в адресі (`ФВ-14.29`). Посилання на документ без них
   // відкриває інший період і інший аркуш, ніж той, про який ішлося.
-  const [urlPeriod, setUrlPeriod] = useUrlNumber('periodKey');
+  const [urlPeriod] = useUrlNumber('periodKey');
   const [sheet, setSheet] = useUrlState('sheet');
   // `UI-22`: вибрана таблиця й режим показу читаються тут лише для заглушки чанка сітки.
   const [tableParam] = useUrlState('table');
   const [viewParam] = useUrlState('view');
   // ✎ D-6: місяць із посилання черги погодження — `?periodKey` річної сторінки нормалізується до якоря, тож місяць окремо.
   const [decideParam, setDecideParam] = useUrlNumber('decide');
-  // ✎ Огляд M4 (4): місяць із посилання на річний документ (`?periodKey=202610`) — адреса нормалізується до якоря, а
-  // місяць зберігається тут, щоб сітка перейшла до його колонки (одноразово, потім прибирається з адреси).
+  // fx-month-link-selects-month: the chosen month of a yearly document (1–12). `periodKey` of such a document is the key of the year's one copy
+  // (its anchor), so the month lives here: the strip, the title, the decisions and the grid read it from this one place. It stays in
+  // the address: a reload, Back and a copied link show the same month. None — nobody has chosen, the page offers the oldest one that waits.
   const [focusMonth, setFocusMonth] = useUrlNumber('focusMonth');
   const setUrlParams = useUrlParamsSetter();
   const periodKey = urlPeriod ?? currentPeriodKey();
@@ -395,9 +398,10 @@ function DocumentPageBody(): JSX.Element {
   const setPeriodKey = useCallback(
     (value: number | null) => {
       rememberScrollBeforePeriodSwitch(documentId);
-      setUrlPeriod(value);
+      // The month belongs to the year it was chosen in.
+      setUrlParams({ periodKey: value, focusMonth: null });
     },
-    [documentId, setUrlPeriod],
+    [documentId, setUrlParams],
   );
 
   const summary = useQuery({
@@ -775,14 +779,14 @@ function DocumentPageBody(): JSX.Element {
     const found = await findSourceDocument(projectId, Math.trunc(target / 100), documentId, target, templateCode);
     if (found === null) return false;
     // ✎ Огляд b11 (G): місяць — явно (`focusMonth`): річний документ веде до колонки й тоді, коли місяць — якір.
-    void navigate(`/documents/${String(found)}?periodKey=${String(target)}&focusMonth=${String(target % 100)}`);
+    void navigate(`/documents/${String(found)}?${monthQuery(target)}`);
 
     return true;
   }, [documentId, navigate, projectId]);
   // ✎ B80 N4: «Відкрити HSE400» причини джерела — місяць документа-джерела, який назвав сервер.
   const openSource = useCallback(
     (sourceId: number, sourcePeriod: number) =>
-      void navigate(`/documents/${String(sourceId)}?periodKey=${String(sourcePeriod)}&focusMonth=${String(sourcePeriod % 100)}`),
+      void navigate(`/documents/${String(sourceId)}?${monthQuery(sourcePeriod)}`),
     [navigate],
   );
 
@@ -1038,31 +1042,51 @@ function DocumentPageBody(): JSX.Element {
     [summary.data?.sourceChangedPeriods, issuePanels],
   );
 
-  // ✎ Огляд M4 (4): посилання на місяць річного документа — сітка переходить до колонки цього місяця в першій таблиці
-  // аркуша, що її має (місяці колонок — з `submission-target` аркуша, той самий запит, що в рядку дій), на перший рядок.
-  const focusPending = yearLayout && focusMonth !== null && yearAnchor === periodKey && active !== undefined;
-  const focusIssued = useRef<string | null>(null);
+  // A link to a month: the grid goes to the column of this month in the first table of the sheet that has one, once per link. A month chosen
+  // on this page (strip, column mark, issue) does not move the grid. Months of the columns come with the sheet's `submission-target`, the
+  // same request as in the action row.
+  const monthOpen = yearLayout && focusMonth !== null && yearAnchor === periodKey;
+  const chosenMonth = monthOpen ? Math.trunc(periodKey / 100) * 100 + focusMonth : null;
+  const [settledMonth, setSettledMonth] = useState<string | null>(null);
+  const linkKey = chosenMonth === null ? null : `${String(documentId)}:${String(chosenMonth)}`;
+  const jumpPending = linkKey !== null && linkKey !== settledMonth && active !== undefined;
+  const chooseMonth = useCallback(
+    (key: number) => {
+      setSettledMonth(`${String(documentId)}:${String(key)}`);
+      setFocusMonth(key % 100);
+    },
+    [documentId, setFocusMonth],
+  );
+  // Chosen in the strip, by a column mark, or the next one that waits: the grid shows its column too.
+  const chooseShownMonth = useCallback(
+    (key: number) => {
+      chooseMonth(key);
+      showMonthColumn(documentId, key);
+    },
+    [chooseMonth, documentId],
+  );
+  const monthInAddress = useMemo(
+    () => (yearLayout ? { month: chosenMonth, choose: chooseShownMonth } : null),
+    [yearLayout, chosenMonth, chooseShownMonth],
+  );
   const focusTarget = useQuery({
     queryKey: submissionTargetKey(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
     queryFn: async () => (await loadWorkflowApi()).fetchSubmissionTarget(documentId, active?.sheetDefId ?? 0, periodKey, active?.sheetCopyId ?? null),
-    enabled: focusPending,
+    enabled: jumpPending,
   });
   useEffect(() => {
-    // ✎ Огляд b11 (G): `submission-target` відмовив — прибрати `focusMonth`, щоб він не спрацював пізніше (інший аркуш).
-    if (focusPending && focusTarget.isError) {
-      setFocusMonth(null);
+    if (!jumpPending || active === undefined) return;
+    // The request was refused: the month stays chosen, only the jump is given up, so that it does not happen later on another sheet.
+    if (focusTarget.isError) {
+      setSettledMonth(linkKey);
       return;
     }
-    if (!focusPending || active === undefined || focusTarget.data === undefined) return;
+    if (focusTarget.data === undefined) return;
     // ✎ W15z M4 (репетиція): статуси `monthColumns` має лише МІСЯЧНИЙ календар — річний проєкт HSE400 (PeriodKind.Yearly)
     // їх не має (порожньо), тож місяць колонки — з `monthColumnCodes` (факт шаблону); старіший сервер — `monthColumns`.
     const months = focusTarget.data.monthColumnCodes ?? focusTarget.data.monthColumns;
     if (!Array.isArray(months)) return;
-    setFocusMonth(null);
-    // Одноразово: поки адреса ще несе `focusMonth` (оновлення не застосовано), ефект може спрацювати вдруге.
-    const issued = `${String(documentId)}:${String(periodKey)}:${String(focusMonth)}`;
-    if (focusIssued.current === issued) return;
-    focusIssued.current = issued;
+    setSettledMonth(linkKey);
     const table = active.tables.find((candidate) =>
       months.some((month) => month.tableDefId === candidate.tableDefId && month.monthNumber === focusMonth),
     );
@@ -1076,11 +1100,20 @@ function DocumentPageBody(): JSX.Element {
         columnCode: column.columnCode,
       }),
     );
-  }, [focusPending, focusTarget.data, focusTarget.isError, active, focusMonth, setFocusMonth, documentId, periodKey]);
-  // Новий запит переходу (інша адреса з `focusMonth`) — знову дозволено.
-  useEffect(() => {
-    if (focusMonth === null) focusIssued.current = null;
-  }, [focusMonth]);
+  }, [jumpPending, linkKey, focusTarget.data, focusTarget.isError, active, focusMonth]);
+  // The sheet has no such month for this person: the page shows another one, and says so.
+  const knownMonths = focusTarget.data?.monthColumns;
+  const monthMissing =
+    chosenMonth !== null && Array.isArray(knownMonths) && knownMonths.length > 0 && !knownMonths.some((month) => month.periodKey === chosenMonth);
+  /** The person goes to a cell of a month (issue, history): this is the month the page stands on from now on. */
+  const chooseMonthOf = (tableDefId: number | undefined, columnCode: string | null | undefined, periodOfFinding?: number | null): void => {
+    if (!yearLayout) return;
+    const column = Array.isArray(knownMonths)
+      ? knownMonths.find((month) => month.tableDefId === tableDefId && month.columnCode === columnCode)?.periodKey
+      : undefined;
+    const month = column ?? periodOfFinding ?? null;
+    if (month !== null && Math.trunc(month / 100) === Math.trunc(periodKey / 100)) chooseMonth(month);
+  };
   // ✎ Огляд b11 (G): документ не «рік» — `focusMonth` нічого не значить, прибрати з адреси.
   const layoutKnown = (summary.data ?? baseSummary.data) !== undefined;
   useEffect(() => {
@@ -1246,7 +1279,12 @@ function DocumentPageBody(): JSX.Element {
               <Suspense fallback={null}>
                 <YearLayoutChips periodKey={periodKey} />
               </Suspense>
-              {yearLinkMonth !== null && (
+              {monthMissing && chosenMonth !== null && (
+                <Text size="xs" c="statusWarning" data-month-missing="">
+                  {t('document.yearLink.unavailable', { month: formatPeriodKey(chosenMonth) })}
+                </Text>
+              )}
+              {!monthMissing && yearLinkMonth !== null && (
                 <Text size="xs" c="dimmed" data-year-link-notice="">
                   {t('document.yearLink.notice', { month: formatPeriodKey(yearLinkMonth), year: Math.floor(yearLinkMonth / 100) })}
                 </Text>
@@ -1326,6 +1364,7 @@ function DocumentPageBody(): JSX.Element {
             periodAction={periodReopen.lockAction}
             yearLayout={yearLayout}
             decideMonth={decideParam}
+            monthInAddress={monthInAddress}
             // ✎ D-6 (п. 9): `?decide` діє один раз — застосовано (чи аркуш змінився) — прибрати з адреси.
             onDecideConsumed={() => setDecideParam(null)}
             workflowOff={document.workflowMode === 'None'}
@@ -1533,7 +1572,10 @@ function DocumentPageBody(): JSX.Element {
           sheetStates={summary.data?.sheetStates}
           activeSheetKey={active?.key ?? null}
           activeCopyId={active?.sheetCopyId ?? null}
-          onRevealCell={revealFromIssues}
+          onRevealCell={(tableInstanceId, rowKey, columnCode) => {
+            chooseMonthOf(tables.data?.find((table) => table.tableInstanceId === tableInstanceId)?.tableDefId, columnCode);
+            revealFromIssues(tableInstanceId, rowKey, columnCode);
+          }}
           onOpenSourceDocument={openSourceDocument}
           onOpenSource={openSource}
           canViewCalculation={can(session.data, 'Calculation.View')}
@@ -1553,6 +1595,7 @@ function DocumentPageBody(): JSX.Element {
             );
             if (table === undefined) return;
 
+            chooseMonthOf(table.tableDefId, target.columnCode);
             void import('@/features/grid/cellNavigation').then((module) =>
               module.requestCellNavigation({
                 tableDefId: table.tableDefId,
@@ -1578,6 +1621,7 @@ function DocumentPageBody(): JSX.Element {
             // активному аркуші вона нічого не дає, крім зайвого рендеру сторінки.
             const targetKey = sheetTabKey(target.sheetCode, copyFieldsOf(target).sheetCopyId);
             if (targetKey !== active?.key) setSheet(targetKey);
+            chooseMonthOf(finding.tableDefId, finding.columnCode, finding.periodKey);
             void import('@/features/grid/cellNavigation').then((module) =>
               module.requestCellNavigation(finding),
             );
