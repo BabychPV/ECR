@@ -101,6 +101,76 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         Assert.Equal(offered ? 1 : 0, rows.Count);
     }
 
+    /// <summary>A month with every sheet approved is never recalculated, so it is not offered (it would stay in the list for ever).</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    [InlineData(DocumentStatus.Submitted, true, 1)]
+    [InlineData(DocumentStatus.Approved, true, 0)]
+    [InlineData(DocumentStatus.Approved, false, 0)]
+    public async Task A_month_with_every_sheet_approved_is_not_offered(DocumentStatus status, bool composition, int offered)
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using var db = Context();
+        if (composition)
+        {
+            db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(f.Document.DocumentId, f.Document.SheetDefId));
+        }
+
+        var state = new Ecr.Domain.Entities.Workflow.ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Document.PeriodKey.Value);
+        state.Submit(userId: 5, Now);
+        if (status == DocumentStatus.Approved)
+        {
+            state.Approve(userId: 6, Now);
+        }
+
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        Assert.Equal(composition, await db.DocumentSheets.AnyAsync(s => s.DocumentId == f.Document.DocumentId && s.IsIncluded));
+
+        Assert.Equal(offered, (await ImpactAsync(f.RegistryId)).Count);
+    }
+
+    /// <summary>The screen reads at most <c>MaxRows</c> rows, a recalculation (<c>int.MaxValue</c>) all of them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task A_recalculation_reads_all_rows_the_screen_a_limited_number()
+    {
+        const int Extra = Ecr.Application.Ports.IRegistryImpactStore.MaxRows + 5;
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using var db = Context();
+        var (document, period) = (f.Document.DocumentId, f.Document.PeriodKey.Value);
+
+        // The same result of as many methodologies: a row is document x month x methodology.
+        var methodologies = Enumerable.Range(1, Extra)
+            .Select(i => new Methodology(
+                EcrCode.Create($"LIM{_tag}_{i}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" })))
+            .ToList();
+        db.Methodologies.AddRange(methodologies);
+        await db.SaveChangesAsync();
+        var added = methodologies.Select(m => new MethodologyVersion(m.Id, "1.0", CalculationLevel.Configuration, 1, Now)).ToList();
+        db.MethodologyVersions.AddRange(added);
+        await db.SaveChangesAsync();
+        var versions = added.Select(v => v.Id).ToList();
+        db.RegistryUses.AddRange(versions.Select(v => RegistryUse.ForMethodologyFormula(v, "F1", f.RegistryId, "X")));
+        var run = await db.CalculationRuns.Where(r => r.DocumentId == document && r.PeriodKey == period).Select(r => r.Id).SingleAsync();
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        await new CalculationResultStore(db, new TestClock(Now)).WriteResultsAsync(
+            run,
+            [new Ecr.Application.Ports.CalculationOutput(
+                document, "R-1", [.. versions.Select(v => new Ecr.Application.Ports.CalculationOutputValue(v, null, "tons", 1m, unit))], [])],
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        var store = new RegistryImpactStore(db);
+        Assert.Equal(
+            Ecr.Application.Ports.IRegistryImpactStore.MaxRows, (await store.ListImpactedAsync(f.RegistryId, null, 5_000, CancellationToken.None)).Count);
+        Assert.Equal(Extra + 1, (await store.ListImpactedAsync(f.RegistryId, null, int.MaxValue, CancellationToken.None)).Count);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

@@ -170,6 +170,37 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         }
     }
 
+    /// <summary>
+    /// Review L1 of #1516: closed months of a project whose window has ended are left out before the trigger, which would read four
+    /// times per document and year only to refuse them; a month reopened for the document stays.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task Closed_months_after_the_end_of_the_window_are_left_out_first(bool windowEnded, bool reopened, bool asked)
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var closed = await world.DocumentAsync([Month]);
+        await world.CloseAsync(closed, Month);
+        await ActivateAsync(closed);
+        var now = windowEnded ? Now.AddYears(100) : Now;
+        var period = SourceDependencyWorld.Period(Month);
+        await using var db = Sql.CreateContext();
+        if (reopened)
+        {
+            db.DocumentPeriodReopens.Add(Ecr.Domain.Entities.Documents.DocumentPeriodReopen.Open(
+                closed.DocumentId, period, now.AddDays(1), "test", 1, now));
+            await db.SaveChangesAsync();
+        }
+
+        var clock = new TestClock(now);
+        var rows = await new RegistryImpactStore(db, new PeriodStore(db, clock), clock).ListTemplateConsumersAsync(
+            [closed.TemplateId], int.MinValue, int.MaxValue, null, CancellationToken.None);
+
+        Assert.Equal(asked, rows.Any(r => r.DocumentId == closed.DocumentId));
+    }
+
     /// <summary>The project of the document has a window: active, its year has not ended.</summary>
     private async Task ActivateAsync(TestDocument document)
     {
