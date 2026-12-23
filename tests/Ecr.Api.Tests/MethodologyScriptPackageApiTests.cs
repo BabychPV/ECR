@@ -679,8 +679,8 @@ public sealed class MethodologyScriptPackageApiTests(SqlServerFixture sql)
             var other = new RegistryDef(EcrCode.Create($"SO{Guid.NewGuid():N}"[..20]), Text("other"), isTemporal: false);
             db.RegistryDefs.AddRange(air, other);
             await db.SaveChangesAsync().ConfigureAwait(true);
-            var airField = new RegistryFieldDef(air.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1);
-            var otherField = new RegistryFieldDef(other.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1);
+            var airField = new RegistryFieldDef(air.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1).InRole("substance.code");
+            var otherField = new RegistryFieldDef(other.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1).InRole("substance.code");
             db.RegistryFieldDefs.AddRange(airField, otherField);
             await db.SaveChangesAsync().ConfigureAwait(true);
             var airEntry = new RegistryEntry(air.Id, EcrCode.Create($"E{number}"), Text(number));

@@ -148,12 +148,14 @@ public sealed class LandHse400SubstanceRegistryTests(SqlServerFixture sql)
         // Словник показників: код запису C<код>, первинний ключ - SUBSTANCE_CODE (як у моделі Land).
         var substance = await AddRegistryAsync(db, $"LAND_HSE400_SUBSTANCE_{tag}");
         var substanceCode = await AddFieldAsync(db, substance, "SUBSTANCE_CODE", CellDataType.String, 1, required: true);
+        substanceCode.AssignSystemRole("substance.code");
         var substanceIndicator = await AddFieldAsync(db, substance, "INDICATOR", CellDataType.String, 2);
         await AddPrimaryKeyAsync(db, substance, substanceCode);
 
         // Довідник речовин імпорту: код запису E<код>, SUBSTANCE_CODE - поле, первинного ключа немає.
         var air = await AddRegistryAsync(db, $"LAND_AIR_SUBSTANCE_{tag}");
         var airCode = await AddFieldAsync(db, air, "SUBSTANCE_CODE", CellDataType.String, 1, required: true);
+        airCode.AssignSystemRole("substance.code");
 
         var n = 0;
         var entry = await AddEntryAsync(db, stream.Id, "S_FGI", ++n);

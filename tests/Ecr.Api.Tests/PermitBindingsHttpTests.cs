@@ -194,7 +194,7 @@ public sealed class PermitBindingsHttpTests(SqlServerFixture sql)
         limit.SetNumericFormat(12, 3);
         var free = new ColumnDef(table.Id, EcrCode.Create($"F_{_tag}"), name, 3, CellDataType.String);
         db.ColumnDefs.AddRange(key, limit, free);
-        db.HeaderFieldDefs.Add(new HeaderFieldDef(version.Id, EcrCode.Create("Facility"), name, 1, CellDataType.String));
+        db.HeaderFieldDefs.Add(new HeaderFieldDef(version.Id, EcrCode.Create("Facility"), name, 1, CellDataType.String).InRole("document.facility"));
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         return new OpenStand(version.Id, sheet.Code, table.Id, table.Code, key.Id, key.Code, limit.Id, free.Code);
@@ -268,7 +268,7 @@ public sealed class PermitBindingsHttpTests(SqlServerFixture sql)
         limit.SetReadOnly(true);
         limit.SetNumericFormat(12, 3);
         db.HeaderFieldDefs.Add(new HeaderFieldDef(
-            doc.TemplateVersionId, EcrCode.Create("Facility"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Facility" }), 1, CellDataType.String));
+            doc.TemplateVersionId, EcrCode.Create("Facility"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Facility" }), 1, CellDataType.String).InRole("document.facility"));
         var second = new TableDef(
             doc.SheetDefId, EcrCode.Create($"TB2_{_tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "B" }), 2,
             TableLayoutKind.PerPeriodInstance, TableRowMode.Dynamic);

@@ -17529,6 +17529,12 @@
           "ordinal": {
             "format": "int32",
             "type": "integer"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -32150,6 +32156,13 @@
             "$ref": "#/components/schemas/LocalizedText",
             "description": "Підпис мовами каталогу."
           },
+          "systemRole": {
+            "description": "Роль поля для застосунку; `null` — звичайне поле (або відповідь, що ролей не віддає).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitId": {
             "description": "Одиниця для числових полів; `null` — безрозмірне.",
             "format": "int32",
@@ -32242,6 +32255,13 @@
                 "$ref": "#/components/schemas/RegistryRelationKind",
                 "description": "Посилання чи композиція (`D-155`) — лише для нового поля `Lookup`; `null` —\nпосилання (для наявного поля — без змін). У наявного не змінюється."
               }
+            ]
+          },
+          "systemRole": {
+            "description": "Роль поля для застосунку (`substance.code`, `nae.code`): за нею поле знаходять, яким би не був його код. Порожній рядок —\nзняти роль; `null` — без змін. Одна роль — одне поле довідника.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "unitId": {
@@ -36439,6 +36459,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "systemRole": {
+            "description": "Роль поля для застосунку (`document.facility`); порожній рядок — зняти, `null` — без змін.",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -45664,6 +45691,12 @@
           "ordinal": {
             "format": "int32",
             "type": "integer"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -46134,6 +46167,12 @@
           },
           "relationKind": {
             "$ref": "#/components/schemas/RegistryRelationKind"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "unit": {
             "type": [

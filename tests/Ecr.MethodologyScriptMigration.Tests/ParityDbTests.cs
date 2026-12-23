@@ -414,7 +414,7 @@ public sealed class ParityDbTests(SqlServerFixture sql)
         var e301 = new RegistryEntry(substances.Id, EcrCode.Create("E301"), Name("NO2"));
         var e304 = new RegistryEntry(substances.Id, EcrCode.Create("E304"), Name("NO"));
         db.RegistryEntries.AddRange(e301, e304);
-        var codeField = new RegistryFieldDef(substances.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1);
+        var codeField = new RegistryFieldDef(substances.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1).InRole("substance.code");
         db.RegistryFieldDefs.Add(codeField);
         await db.SaveChangesAsync();
         var v301 = new RegistryValue(e301.Id, codeField.Id);

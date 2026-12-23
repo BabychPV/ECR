@@ -233,7 +233,7 @@ internal sealed class PermitBindingHarness : IAsyncDisposable
         note.SetReadOnly(true);
         db.ColumnDefs.Add(note);
 
-        var facility = new HeaderFieldDef(doc.TemplateVersionId, EcrCode.Create("Facility"), PermitHarness.Text("Facility"), 1, CellDataType.String);
+        var facility = new HeaderFieldDef(doc.TemplateVersionId, EcrCode.Create("Facility"), PermitHarness.Text("Facility"), 1, CellDataType.String).InRole("document.facility");
         db.HeaderFieldDefs.Add(facility);
         await db.SaveChangesAsync().ConfigureAwait(false);
 

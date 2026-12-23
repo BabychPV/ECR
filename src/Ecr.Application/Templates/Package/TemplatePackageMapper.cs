@@ -65,7 +65,7 @@ public static class TemplatePackageMapper
                 .OrderBy(f => f.Ordinal).ThenBy(f => f.Code, StringComparer.Ordinal)
                 .Select(f => new TemplatePackageHeaderFieldDto(
                     f.Code, f.LabelL10n, f.Ordinal, f.DataType, f.IsRequired,
-                    context.Registry(f.LookupRegistryDefId, $"поле шапки {f.Code}")))],
+                    context.Registry(f.LookupRegistryDefId, $"поле шапки {f.Code}"), f.SystemRole))],
             [.. source.SheetGroupRules
                 .OrderBy(r => r.SheetGroup, StringComparer.Ordinal)
                 .ThenBy(r => r.RuleKind)
@@ -637,7 +637,8 @@ public static class TemplatePackageMapper
                     Registry(f.RefRegistryDefId, $"{owner}, поле {f.Code}"),
                     f.RelationKind,
                     f.OnParentDelete,
-                    Level(f.LevelId, $"{owner}, поле {f.Code}")))
+                    Level(f.LevelId, $"{owner}, поле {f.Code}"),
+                    f.SystemRole))
                 .ToList();
 
             var levels = registry.Levels

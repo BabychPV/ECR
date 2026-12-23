@@ -828,7 +828,7 @@ public sealed class TemplateVersionsController(
                 code,
                 new SaveHeaderFieldDefCommand(
                     request.LabelL10n, request.Ordinal, request.DataType,
-                    request.IsRequired, request.LookupRegistryDefId),
+                    request.IsRequired, request.LookupRegistryDefId, request.SystemRole),
                 ct)
             .ConfigureAwait(false));
     }
@@ -1363,12 +1363,14 @@ public sealed record SaveColumnBatchItem(
 /// <param name="DataType">Тип даних; незмінний після створення.</param>
 /// <param name="IsRequired">Обов'язковість заповнення.</param>
 /// <param name="LookupRegistryDefId">Довідник; лише для поля типу <c>Lookup</c>.</param>
+/// <param name="SystemRole">Роль поля для застосунку (<c>document.facility</c>); порожній рядок — зняти, <c>null</c> — без змін.</param>
 public sealed record SaveHeaderFieldDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
     Ecr.Domain.Enums.CellDataType DataType,
     bool IsRequired,
-    int? LookupRegistryDefId);
+    int? LookupRegistryDefId,
+    string? SystemRole = null);
 
 /// <summary>Оформлення стилю чернетки (директива registry-lookup / cell-style, Частина B).</summary>
 /// <param name="FontName"><c>null</c>/порожнє — шрифт теми за замовчуванням.</param>

@@ -142,6 +142,7 @@ public sealed class CurrentSubstanceSymbolSqlTests(SqlServerFixture sql)
         // Довідник речовин: код запису E301, число - у полі SUBSTANCE_CODE (EcrCode вимагає літери першою).
         var substances = await AddRegistryAsync(db, $"AIRSUB_{tag}");
         var substanceCode = await AddFieldAsync(db, substances, "SUBSTANCE_CODE", CellDataType.String, 1);
+        substanceCode.AssignSystemRole("substance.code");
         var e301 = await AddEntryAsync(db, substances.Id, "E301", 1);
         var e304 = await AddEntryAsync(db, substances.Id, "E304", 2);
         await SetAsync(db, e301, substanceCode.Id, CellDataType.String, "301");

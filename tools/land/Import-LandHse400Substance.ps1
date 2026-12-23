@@ -85,7 +85,8 @@ if (-not ($dry -and $created)) {
             $fields = @(); $o = 1
             foreach ($f in $spec.Fields) {
                 $fields += @{ id = $null; code = $f.Code; nameL10n = @{ values = @{ en = $f.Code } }; dataType = $f.DataType; ordinal = $o++
-                    isRequired = $f.IsKey; isKey = $f.IsKey; lookupRegistryDefId = $null; unitId = $null }
+                    isRequired = $f.IsKey; isKey = $f.IsKey; lookupRegistryDefId = $null; unitId = $null
+                systemRole = $(if ($f.Code -eq 'SUBSTANCE_CODE') { 'substance.code' }) }
             }
             $keys = @()
             foreach ($k in $spec.Keys) {

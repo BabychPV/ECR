@@ -49259,6 +49259,7 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** Format: int32 */
             ordinal: number;
+            systemRole?: null | string;
         };
         /** @description Група у запиті заміни дерева. */
         HeaderGroupInputDto: {
@@ -56404,6 +56405,8 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** @description Підпис мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
+            /** @description Роль поля для застосунку; `null` — звичайне поле (або відповідь, що ролей не віддає). */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця для числових полів; `null` — безрозмірне.
@@ -56445,6 +56448,11 @@ export interface components {
              */
             ordinal: number;
             relationKind?: null | components["schemas"]["RegistryRelationKind"];
+            /**
+             * @description Роль поля для застосунку (`substance.code`, `nae.code`): за нею поле знаходять, яким би не був його код. Порожній рядок —
+             *     зняти роль; `null` — без змін. Одна роль — одне поле довідника.
+             */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця значення.
@@ -58293,6 +58301,8 @@ export interface components {
              * @description `null` — нове поле стає останнім за порядком.
              */
             ordinal: null | number;
+            /** @description Роль поля для застосунку (`document.facility`); порожній рядок — зняти, `null` — без змін. */
+            systemRole?: null | string;
         };
         /** @description Body of `PUT /api/v1/air-limits/import-profiles/{code}` (create or replace). */
         SaveImportProfileRequest: {
@@ -62417,6 +62427,7 @@ export interface components {
             lookupRegistry: null | string;
             /** Format: int32 */
             ordinal: number;
+            systemRole?: null | string;
         };
         /** @description Група заголовків колонок. */
         TemplatePackageHeaderGroupDto: {
@@ -62534,6 +62545,7 @@ export interface components {
             ordinal: number;
             refRegistry: null | string;
             relationKind: components["schemas"]["RegistryRelationKind"];
+            systemRole?: null | string;
             unit: null | string;
         };
         /** @description Ключ довідника. */

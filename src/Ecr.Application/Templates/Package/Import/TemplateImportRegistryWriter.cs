@@ -192,7 +192,8 @@ public sealed class TemplateImportRegistryWriter(
                 : catalogue.Units.TryGetValue(field.Unit, out var u) ? u.Id : throw new InvalidOperationException($"Одиниці {field.Unit} немає.");
             fields.Add(new RegistryFieldSaveDto(
                 null, field.Code, field.NameL10n, field.DataType.ToString(), nextOrdinal++, field.IsRequired, field.IsKey,
-                lookup, unit, field.RelationKind, field.OnParentDelete, field.Level));
+                lookup, unit, field.RelationKind, field.OnParentDelete, field.Level,
+                field.SystemRole is { } role && RegistryFieldRoles.Allowed.ContainsKey(role) ? role : null));
         }
 
         var keys = (current.Keys ?? [])

@@ -1954,6 +1954,7 @@ public sealed partial class AirLimitsImportHttpTests(SqlServerFixture sql, ITest
                             {
                                 id = (int?)null, code = "SUBSTANCE_CODE", nameL10n = new { values = new Dictionary<string, string> { ["en"] = "Code" } },
                                 dataType = "String", ordinal = 1, isRequired = true, isKey = true, lookupRegistryDefId = (int?)null, unitId = (int?)null,
+                                systemRole = "substance.code",
                             },
                         },
                         rules = Array.Empty<object>(),

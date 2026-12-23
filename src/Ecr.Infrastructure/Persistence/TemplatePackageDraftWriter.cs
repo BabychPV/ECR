@@ -185,6 +185,7 @@ public sealed class TemplatePackageDraftWriter(
         {
             var field = new HeaderFieldDef(version.Id, EcrCode.Create(f.Code), f.LabelL10n, f.Ordinal, f.DataType);
             field.SetRequired(f.IsRequired);
+            field.AssignSystemRole(f.SystemRole);
             if (f.LookupRegistry is not null)
             {
                 field.SetLookup(Registry(f.LookupRegistry));

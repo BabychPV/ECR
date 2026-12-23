@@ -34,7 +34,7 @@ public sealed class SubstanceCodeFromFieldStoreTests(SqlServerFixture sql)
         db.RegistryDefs.AddRange(withField, withoutField);
         await db.SaveChangesAsync();
 
-        var field = new RegistryFieldDef(withField.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1);
+        var field = new RegistryFieldDef(withField.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1).InRole("substance.code");
         db.RegistryFieldDefs.Add(field);
         await db.SaveChangesAsync();
 

@@ -98,13 +98,13 @@ public static class PermitBindingValidator
         }
 
         var facility = context.HeaderFields.FirstOrDefault(
-            h => string.Equals(h.Code, PermitBindingFacility.HeaderFieldCode, StringComparison.OrdinalIgnoreCase));
+            h => string.Equals(h.Role, Registries.DocumentHeaderRoles.Facility, StringComparison.Ordinal));
         if (facility is null)
         {
             errors.Add(Issue(
                 "err.ECR-PRM-0422.bindingFacilityFieldMissing",
-                $"Для вибору дозволу за об'єктом шапка шаблону має містити поле «{PermitBindingFacility.HeaderFieldCode}».",
-                ("fieldCode", PermitBindingFacility.HeaderFieldCode)));
+                $"Для вибору дозволу за об'єктом шапка шаблону має містити поле з роллю «{Registries.DocumentHeaderRoles.Facility}».",
+                ("role", Registries.DocumentHeaderRoles.Facility)));
         }
         else if (facility.DataType is not (CellDataType.String or CellDataType.Lookup))
         {

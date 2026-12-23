@@ -112,7 +112,8 @@ public sealed class GetRegistryDefinitionHandler(
                     f.UnitId,
                     f.LevelId,
                     f.LevelId is { } levelId ? levelCodes.GetValueOrDefault(levelId) : null,
-                    naeTree && Nae.NaeTreeSchema.ReadOnlyFields.Contains(f.Code)))
+                    naeTree && Nae.NaeTreeSchema.ReadOnlyFields.Contains(f.Code),
+                    f.SystemRole))
                 .ToList(),
             Relations(definition, fields, byId, linkKinds, profile),
             rules
@@ -647,6 +648,7 @@ public sealed class SaveRegistryDefinitionHandler(
         await GuardLookupRetargetAsync(definition, dto.Fields, profile, ct).ConfigureAwait(false);
 
         ApplyFields(definition, dto.Fields, newFieldsMayBeRequired);
+        ApplyFieldRoles(definition, dto.Fields);
         await BindLevelsAsync(definition, dto.Fields, ct).ConfigureAwait(false);
 
         IReadOnlyList<RegistryDef>? graph = null;
@@ -1312,6 +1314,66 @@ public sealed class SaveRegistryDefinitionHandler(
         }
     }
 
+    /// <summary>
+    /// Дає полям ролі (integ-registry-field-roles): <c>SystemRole</c> — роль, порожній рядок — зняти, <c>null</c> — без змін.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Перенесена роль міняє те, що читають розрахунки (код речовини), тож ревізія даних зростає — і результати за цим
+    /// довідником стають застарілими тим самим шляхом, що й після зміни значень.
+    /// </remarks>
+    /// <exception cref="BusinessRuleException"><c>422 fieldRoleUnknown</c>, <c>fieldRoleType</c>, <c>fieldRoleTaken</c>.</exception>
+    private static void ApplyFieldRoles(RegistryDef definition, IReadOnlyList<RegistryFieldSaveDto> wanted)
+    {
+        var changed = false;
+        foreach (var w in wanted.Where(w => w.SystemRole is not null))
+        {
+            var field = definition.Fields.First(f => string.Equals(f.Code, w.Code, StringComparison.Ordinal));
+            var role = w.SystemRole!.Trim() is { Length: > 0 } text ? text : null;
+            if (string.Equals(field.SystemRole, role, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // Ролі шапки дозволу веде публікація типу: тут їх не дають і не знімають.
+            var touched = role ?? field.SystemRole!;
+            if (!RegistryFieldRoles.Allowed.TryGetValue(touched, out var types))
+            {
+                throw FieldRole("err.ECR-REG-0422.fieldRoleUnknown", field.Code, touched, string.Join(", ", RegistryFieldRoles.Allowed.Keys));
+            }
+
+            if (role is not null && !types.Contains(field.DataType))
+            {
+                throw FieldRole("err.ECR-REG-0422.fieldRoleType", field.Code, role, string.Join(", ", types));
+            }
+
+            field.AssignSystemRole(role);
+            changed = true;
+        }
+
+        if (definition.Fields.Where(f => f.SystemRole is not null).GroupBy(f => f.SystemRole!, StringComparer.Ordinal)
+                .FirstOrDefault(g => g.Count() > 1) is { } twice)
+        {
+            throw FieldRole("err.ECR-REG-0422.fieldRoleTaken", twice.First().Code, twice.Key, string.Join(", ", twice.Select(f => f.Code)));
+        }
+
+        if (changed)
+        {
+            definition.BumpDataRevision();
+        }
+    }
+
+    private static BusinessRuleException FieldRole(string messageKey, string fieldCode, string role, string allowed)
+        => new(
+            "ECR-REG-0422",
+            $"Роль «{role}» поля «{fieldCode}» не прийнято ({allowed}).",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = messageKey,
+                ["fieldCode"] = fieldCode,
+                ["role"] = role,
+                ["allowed"] = allowed,
+            });
+
     /// <summary>Застосовує перелік полів до опису.</summary>
     /// <param name="definition">Довідник.</param>
     /// <param name="wanted">Поля після правки.</param>
@@ -1624,6 +1686,7 @@ public sealed class SaveRegistryDefinitionHandler(
                     // Типи вузлів НАЕ (03.11): прив'язка поля до рівня — частина опису; без неї журнал не пояснював би, чому
                     // поле перестало вимагатися (чи показуватися) на іншому рівні.
                     f.LevelId,
+                    f.SystemRole,
                 })
                 .ToList(),
             keys,

@@ -131,6 +131,7 @@ public sealed class SubstanceApplicabilitySqlTests(SqlServerFixture sql)
         // Довідник речовин: код запису E301, число - у полі SUBSTANCE_CODE.
         var substances = await AddRegistryAsync(db, $"AIRSUB_{tag}");
         var substanceCode = await AddFieldAsync(db, substances, "SUBSTANCE_CODE", CellDataType.String, 1);
+        substanceCode.AssignSystemRole("substance.code");
         var e301 = await AddEntryAsync(db, substances.Id, "E301", 1);
         var e304 = await AddEntryAsync(db, substances.Id, "E304", 2);
         var e415 = await AddEntryAsync(db, substances.Id, "E415", 3);
@@ -147,6 +148,7 @@ public sealed class SubstanceApplicabilitySqlTests(SqlServerFixture sql)
         var kind = await AddFieldAsync(db, appl, "SELECTOR_KIND", CellDataType.String, 2, required: true);
         var value = await AddFieldAsync(db, appl, "SELECTOR_VALUE", CellDataType.String, 3, required: true);
         var code = await AddFieldAsync(db, appl, "SUBSTANCE_CODE", CellDataType.String, 4, required: true);
+        code.AssignSystemRole("substance.code");
         db.RegistryKeyDefs.Add(new RegistryKeyDef(
             appl.Id, EcrCode.Create("PK"), Text("PK"), [scope, kind, value, code],
             isPrimary: true, ignoreCase: false, 1, DateTime.UtcNow));

@@ -74,6 +74,25 @@ internal sealed class AirTables
         return PermitHeaderRoles.Of(Header).Find(PermitFieldRoles.Number) is { } field ? permit.Text(field.Code) : null;
     }
 
+    /// <summary>Id of the field with a role.</summary>
+    /// <param name="def">Registry.</param>
+    /// <param name="role">Role (<see cref="Registries.RegistryFieldRoles"/>).</param>
+    /// <exception cref="BusinessRuleException"><c>ECR-REG-0422 fieldRoleMissing</c>: which registry, which role, where to set it.</exception>
+    public static int FieldOfRole(RegistryDef def, string role)
+    {
+        ArgumentNullException.ThrowIfNull(def);
+        return Registries.RegistryFieldRoles.Find(def, role)?.Id
+               ?? throw new BusinessRuleException(
+                   "ECR-REG-0422",
+                   $"Registry {def.Code} has no field with the role {role}.",
+                   new Dictionary<string, object?>
+                   {
+                       ["messageKey"] = "err.ECR-REG-0422.fieldRoleMissing",
+                       ["registryCode"] = def.Code,
+                       ["role"] = role,
+                   });
+    }
+
     /// <summary>Id of a field by code.</summary>
     public static int Field(RegistryDef def, string code)
         => def.Fields.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))?.Id
@@ -221,7 +240,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
         }
 
         var wanted = codes.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var codeField = AirTables.Field(tables.Nae, NaeTreeSchema.NaeCodeField);
+        var codeField = AirTables.FieldOfRole(tables.Nae, Registries.RegistryFieldRoles.NaeCode);
         var codeValues = (await FieldValuesAsync(codeField, ct).ConfigureAwait(false))
             .Where(v => v.Text is not null && wanted.Contains(NaeCodeNormalizer.Normalize(v.Text) ?? v.Text))
             .ToList();
@@ -237,7 +256,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
                 continue;
             }
 
-            var code = NaeCodeNormalizer.Normalize(row.Text(NaeTreeSchema.NaeCodeField));
+            var code = NaeCodeNormalizer.Normalize(row.Text(tables.Nae.Fields.First(f => f.Id == codeField).Code));
             if (code is not null)
             {
                 result.TryAdd(code, row.Entry.Id);
@@ -257,7 +276,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
             return result;
         }
 
-        var field = AirTables.Field(registry, AirLimitsSchema.SubstanceCodeField);
+        var field = AirTables.FieldOfRole(registry, Registries.RegistryFieldRoles.SubstanceCode);
         var wanted = codes.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var values = (await FieldValuesAsync(field, ct).ConfigureAwait(false))
             .Select(v => (v.RegistryEntryId, Code: NaeCodeNormalizer.Normalize(v.Text ?? v.Numeric?.ToString(System.Globalization.CultureInfo.InvariantCulture))))
@@ -283,7 +302,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
             return result;
         }
 
-        var field = AirTables.Field(registry, AirLimitsSchema.SubstanceCodeField);
+        var field = AirTables.FieldOfRole(registry, Registries.RegistryFieldRoles.SubstanceCode);
         var idSet = ids as ISet<long> ?? ids.ToHashSet();
         foreach (var v in await FieldValuesAsync(field, ct).ConfigureAwait(false))
         {
@@ -306,7 +325,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
             return result;
         }
 
-        var field = AirTables.Field(tables.Nae, NaeTreeSchema.NaeCodeField);
+        var field = AirTables.FieldOfRole(tables.Nae, Registries.RegistryFieldRoles.NaeCode);
         var idSet = ids as ISet<long> ?? ids.ToHashSet();
         foreach (var v in await FieldValuesAsync(field, ct).ConfigureAwait(false))
         {

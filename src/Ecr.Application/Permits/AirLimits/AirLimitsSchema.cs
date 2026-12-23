@@ -7,7 +7,7 @@ namespace Ecr.Application.Permits.AirLimits;
 /// <summary>Registry codes the air-limits permit points at (found by system role, creation codes in configuration section
 /// <c>SystemRegistries</c>; ✎ no-hardcode-sources AC-5 — no customer registry code in code, tests use their own).</summary>
 /// <param name="NaeRegistryCode">NAE tree registry.</param>
-/// <param name="SubstanceRegistryCode">Substance registry (records <c>E&lt;code&gt;</c> with field <c>SUBSTANCE_CODE</c>).</param>
+/// <param name="SubstanceRegistryCode">Substance registry (records <c>E&lt;code&gt;</c> with the code in the field of role <c>substance.code</c>).</param>
 /// <param name="RegionRegistryCode">✎ AIR-ON-AIR: default registry of the REGION scope column (role <c>air.region</c>).</param>
 /// <param name="AreaRegistryCode">Default registry of the AREA scope column (role <c>air.area</c>).</param>
 /// <param name="AreaCreateCode">✎ no-hardcode: the code provisioning creates the Area registry with when it is absent (configuration
@@ -62,9 +62,6 @@ public static class AirLimitsSchema
 
     /// <summary>Table of substances (one row per NAE and substance).</summary>
     public const string SubstancesTable = "AIR_SOURCE_SUBSTANCES";
-
-    /// <summary>Field of the substance registry that holds the numeric substance code.</summary>
-    public const string SubstanceCodeField = "SUBSTANCE_CODE";
 
     /// <summary>Built-in import profile code.</summary>
     public const string ProfileCode = RegistryImport.BuiltInImportProfiles.EraTable33Code;

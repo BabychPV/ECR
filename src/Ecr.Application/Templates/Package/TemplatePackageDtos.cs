@@ -119,7 +119,8 @@ public sealed record TemplatePackageHeaderFieldDto(
     int Ordinal,
     CellDataType DataType,
     bool IsRequired,
-    string? LookupRegistry);
+    string? LookupRegistry,
+    string? SystemRole = null);
 
 /// <summary>Правило складу групи аркушів.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -369,7 +370,8 @@ public sealed record TemplatePackageRegistryFieldDto(
     string? RefRegistry,
     RegistryRelationKind RelationKind,
     ParentDeletePolicy OnParentDelete,
-    string? Level);
+    string? Level,
+    string? SystemRole = null);
 
 /// <summary>Рівень ієрархічного довідника.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

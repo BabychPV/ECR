@@ -82,7 +82,7 @@ export async function ensureSubstances(api: APIRequestContext): Promise<void> {
     await api.put(`/api/v1/registries/${Substances}/definition`, {
       headers: { 'If-Match': '1' },
       data: {
-        fields: [{ id: null, code: 'SUBSTANCE_CODE', nameL10n: name('Code'), dataType: 'String', ordinal: 1, isRequired: true, isKey: true, lookupRegistryDefId: null, unitId: null }],
+        fields: [{ id: null, code: 'SUBSTANCE_CODE', nameL10n: name('Code'), dataType: 'String', ordinal: 1, isRequired: true, isKey: true, lookupRegistryDefId: null, unitId: null, systemRole: 'substance.code' }],
         rules: [], reason: 'e2e fixture: substances',
       },
     }),
