@@ -238,6 +238,54 @@ public sealed class CalculationJobCacheTests
     }
 
     /// <summary>
+    /// perf-registry-definition-repeat-reads, the ceiling: the methodologies of a job name the same few registries, each its own set of
+    /// them. A registry is looked up by its code once per job, not once per methodology; so is a code nobody has.
+    /// </summary>
+    /// <param name="methodologies">Methodologies of the job.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    public async Task A_registry_is_looked_up_by_its_code_once_per_job_however_many_methodologies_name_it(int methodologies)
+    {
+        var store = Substitute.For<IRegistryStore>();
+        var gas = new Ecr.Domain.Entities.Configuration.RegistryDef(
+            EcrCode.Create("GAS"), new LocalizedText(new Dictionary<string, string> { ["en"] = "gas" }), false);
+        typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(gas, 11);
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        store.FindDefinitionsAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                foreach (var code in (IReadOnlyCollection<string>)ci[0])
+                {
+                    asked.Enqueue(code.ToUpperInvariant());
+                }
+
+                return (IReadOnlyList<Ecr.Domain.Entities.Configuration.RegistryDef>)[gas];
+            });
+        store.FindEntriesByCodesAsync(11, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(ci => (IReadOnlyList<Ecr.Domain.Entities.Dictionaries.RegistryEntry>)[.. ((IReadOnlyCollection<string>)ci[1]).Select(c =>
+                new Ecr.Domain.Entities.Dictionaries.RegistryEntry(
+                    11, EcrCode.Create(c), new LocalizedText(new Dictionary<string, string> { ["en"] = c })))]);
+
+        for (var job = 1; job <= 2; job++)
+        {
+            asked.Clear();
+            using (CalculationJobCache.Begin())
+            {
+                await Parallel.ForEachAsync(Enumerable.Range(1, methodologies), async (n, ct) =>
+                {
+                    // The first names one registry, the others also one that does not exist; the letter case differs.
+                    (string, string)[] refs = n == 1 ? [("GAS", "E1")] : [("gas", $"E{n}"), ("NOPE", "X")];
+                    Assert.Single(await ScriptCalculationModule.EntriesBatchAsync(store, refs, ct));
+                });
+            }
+
+            // The second job asks again: a registry changed in between must be seen.
+            Assert.Equal(methodologies == 1 ? ["GAS"] : ["GAS", "NOPE"], asked.Order(StringComparer.Ordinal));
+        }
+    }
+
+    /// <summary>
     /// ✎ debts-1216 (огляд #1284 LOW, SourceDocumentCompositionReader.PerJobAsync): спільне завантаження почала гілка A своїм токеном;
     /// A скасовано — гілка B (свій токен живий) не падає слідом, а дочитує значення своїм завантажувачем.
     /// </summary>
