@@ -139,7 +139,7 @@ public sealed class CalculationYearViewBuilder(
         IReadOnlySet<int>? visibleRunMonths = null;
         if (narrowed)
         {
-            var visible = await NarrowingAsync(instances, monthScopes, ct).ConfigureAwait(false);
+            var visible = await NarrowingAsync(documentId, instances, monthScopes, ct).ConfigureAwait(false);
             results = [.. results.Where(r => visible(r.PeriodKey, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode))];
             resultMonths = [.. resultMonths
                 .Select(r => r with { Months = Narrow(r.Months, keys, p => visible(p, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode)) })
@@ -192,43 +192,51 @@ public sealed class CalculationYearViewBuilder(
     /// кожне число (раніше — перебір прив'язок на кожне з сотень тисяч чисел).
     /// </remarks>
     private async Task<Func<int, long?, int, string, bool>> NarrowingAsync(
+        long documentId,
         IReadOnlyList<TableInstanceRef> instances,
         IReadOnlyDictionary<int, DocumentReadScope> monthScopes,
         CancellationToken ct)
     {
         var tableIds = monthScopes.Values.SelectMany(s => s.TableIds()).Distinct().ToList();
-        var bindings = await methodologies.GetColumnResultBindingsAsync(tableIds, ct).ConfigureAwait(false);
+
+
+        // R4: an approved month - the bindings of its approval, read for all months in one command.
+        var bindings = await ResultBindings.ReadAsync(methodologies, documentId, [.. monthScopes.Keys], tableIds, ct).ConfigureAwait(false);
 
         // ✎ P6b: прив'язки знімка — лише для місяців із маркером (маркери кешовані; запит прив'язок — на такий місяць).
-        var snapshotBindings = new Dictionary<int, IReadOnlyList<ColumnResultBinding>>();
+        var snapshotBindings = new Dictionary<int, ResultBindings>();
         if (snapshot is not null)
         {
             foreach (var period in monthScopes.Keys)
             {
                 if (await snapshot.IsSnapshotPeriodAsync(period, ct).ConfigureAwait(false))
                 {
-                    snapshotBindings[period] = await snapshot.GetColumnResultBindingsAsync(period, tableIds, ct).ConfigureAwait(false);
+                    snapshotBindings[period] = bindings.WithPresent(
+                        await snapshot.GetColumnResultBindingsAsync(period, tableIds, ct).ConfigureAwait(false));
                 }
             }
         }
 
-        var defByInstance = instances.ToDictionary(i => i.TableInstanceId, i => i.TableDefId);
-        var decided = new Dictionary<(int Period, int? TableDefId, int Version, string Output), bool>();
+        var byInstance = instances.ToDictionary(i => i.TableInstanceId);
+        var decided = new Dictionary<(int Period, int? TableDefId, long? SheetCopyId, int Version, string Output), bool>();
 
         return (period, instanceId, version, output) =>
         {
-            int? tableDefId = instanceId is { } id && defByInstance.TryGetValue(id, out var def) ? def : null;
-            var key = (period, tableDefId, version, output);
+            var instance = instanceId is { } id ? byInstance.GetValueOrDefault(id) : null;
+            var key = (period, instance?.TableDefId, instance?.SheetCopyId, version, output);
             if (decided.TryGetValue(key, out var known))
             {
                 return known;
             }
 
             var scope = monthScopes[period];
-            var matching = snapshotBindings.GetValueOrDefault(period, bindings).Where(b =>
+            var ofPeriod = snapshotBindings.GetValueOrDefault(period, bindings);
+            var candidates = instance is null
+                ? ofPeriod.OfMonth(period)
+                : ofPeriod.Of(period, instance.SheetCopyId, instance.TableDefId);
+            var matching = candidates.Where(b =>
                 string.Equals(b.OutputCode, output, StringComparison.OrdinalIgnoreCase)
-                && b.VersionIds.Contains(version)
-                && (tableDefId is not { } t || b.TableDefId == t)).ToList();
+                && b.VersionIds.Contains(version)).ToList();
             var visible = matching.Count > 0 && matching.All(b => scope.CanReadColumn(b.ColumnDefId));
             decided.Add(key, visible);
             return visible;

@@ -200,7 +200,7 @@ INSERT @MvKnownDoc VALUES
  (N'doc.CellStyle'),(N'doc.CellFormulaOverride'),(N'doc.SheetPeriodWaiver'),
  (N'ext.SourceEventMap'),(N'ext.RowWindowValue'),(N'ext.SourceEventLink'),(N'ext.CellSourceValue'),
  (N'itg.JobProgress'),(N'itg.JobRunHistory'),(N'itg.DocumentRecalcMark'),
- (N'wf.ApprovalEvent'),(N'wf.ApprovalState'),(N'wf.ValidationResult');
+ (N'wf.ApprovalEvent'),(N'wf.ApprovalState'),(N'wf.ApprovedHiddenRow'),(N'wf.ValidationResult');
 -- project-bound: not moved (calendar, bindings, route, grants of the source stay with it and go with the purge)
 DECLARE @MvKnownPrj TABLE (Name sysname COLLATE DATABASE_DEFAULT PRIMARY KEY);
 INSERT @MvKnownPrj VALUES

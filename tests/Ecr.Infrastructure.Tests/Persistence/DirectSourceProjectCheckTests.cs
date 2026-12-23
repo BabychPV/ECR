@@ -68,6 +68,34 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
         Assert.Equal($"SCRSRC{_tag}", blocked.SourceDocumentKey);
     }
 
+    /// <summary>R4: the results of an approved month came from the methodology it was approved with, so its source still counts there.</summary>
+    /// <remarks>Mutation: drop the approvals from the query - the approved month is red.</remarks>
+    [Fact]
+    public async Task A_source_of_a_binding_switched_off_later_still_counts_in_the_approved_month()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var consumer = await builder.BuildAsync(PeriodKeyValue);
+        await builder.AddPeriodInstanceAsync(consumer, new PeriodKey(PeriodKeyValue + 1));
+        await ScriptMethodologyAsync(consumer, $"rows from T1;\noutput OUT_A : one = DOCVALUE(\"APPSRC{_tag}\", \"FG_Internal\", \"Density20\");");
+        await using (var db = sql.CreateContext())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var content = await new ApprovedContentStore(db).CaptureAsync(consumer.SheetDefId, CancellationToken.None);
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(consumer.DocumentId, consumer.SheetDefId, PeriodKeyValue);
+            state.Submit(1, Now);
+            state.Approve(1, Now);
+            state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {consumer.TableDefId}");
+            await tx.CommitAsync();
+        }
+
+        await using var read = sql.CreateContext();
+        Assert.Equal([$"APPSRC{_tag}"], (await DirectSourceProjectCheck.FindAsync(read, consumer.DocumentId, PeriodKeyValue, CancellationToken.None)).Missing);
+        Assert.Empty((await DirectSourceProjectCheck.FindAsync(read, consumer.DocumentId, PeriodKeyValue + 1, CancellationToken.None)).Missing);
+    }
+
     [Fact]
     [Trait("Requirement", "hse400-direct-ref-AC-18")]
     public async Task Проблеми_12_періодів_не_дорожчі_за_один()

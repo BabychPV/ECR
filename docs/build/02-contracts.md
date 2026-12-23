@@ -4970,6 +4970,20 @@ public interface IWorkflowStore
 }
 ```
 
+#### `IApprovedContentStore`
+
+R4: з чим затверджено аркуш. `CaptureAsync` зберігає активні прив'язки результатів аркуша (один набір на різний вміст) і межу
+рядків; лише в транзакції остаточного затвердження, під винятковим блокуванням аркуша. `CountMissingAsync` — скільки
+затверджених аркушів такого запису не мають (картка `approvedcontent`; хто змінює прив'язки сам, чекає нуля). Сигнатури — у
+`src/Ecr.Application/Ports/IApprovedContentStore.cs`.
+
+#### `IApprovedResultBindings`
+
+R4: прив'язки результатів місяців документа: для затвердженого аркуша — ті, з якими його затверджено, для решти — теперішні.
+Реалізує те саме сховище, що й `IMethodologyStore`; усі читачі результатів ідуть через `ResultBindings.ReadAsync`.
+`IMethodologyStore.GetColumnResultBindingsAsync` дає теперішні прив'язки й призначений для роботи з шаблоном чи методологією.
+Сигнатури — у `src/Ecr.Application/Ports/IApprovedResultBindings.cs`.
+
 #### `ISheetEditGate`
 
 Серіалізація подання аркуша і правок його комірок на ключі «документ × аркуш × період» (`sp_getapplock`, власник — транзакція). Правка бере спільне блокування першою дією транзакції запису і перевіряє стан аркуша під ним; подання — виняткове, від перевірки прав до коміту зрізу. Закриває стан «правку прийнято й зажурналізовано, а в `calc.SubmissionSnapshot` її немає» (`SubmitEditRaceTests`). Сигнатури — у `src/Ecr.Application/Ports/ISheetEditGate.cs`.

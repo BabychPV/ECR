@@ -90,8 +90,14 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
                         JOIN   doc.TableInstance AS t ON t.PeriodKey = s.PeriodKey AND t.Id = s.TableInstanceId
                         WHERE  s.CalculationRunId IN (SELECT CAST(o.[value] AS bigint) FROM OPENJSON({old}) AS o)
                           AND  s.TableInstanceId NOT IN (SELECT CAST(v.[value] AS bigint) FROM OPENJSON({evaluated}) AS v)
-                          AND  EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b
-                                       WHERE b.TableDefId = t.TableDefId AND b.MethodologyId = s.MethodologyId AND b.IsActive = 1)
+                          -- R4: an approved sheet keeps the statuses of the methodologies it was approved with.
+                          AND  (EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b
+                                        WHERE b.TableDefId = t.TableDefId AND b.MethodologyId = s.MethodologyId AND b.IsActive = 1)
+                                OR EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                           JOIN cfg.ApprovedBindingSetItem AS f ON f.SetId = a.ApprovedBindingSetId
+                                           WHERE a.DocumentId = t.DocumentId AND a.PeriodKey = t.PeriodKey AND a.Status = 2
+                                             AND (a.SheetCopyId = t.SheetCopyId OR (a.SheetCopyId IS NULL AND t.SheetCopyId IS NULL))
+                                             AND f.TableDefId = t.TableDefId AND f.MethodologyId = s.MethodologyId))
                           AND  NOT EXISTS (SELECT 1 FROM calc.CalculationRowStatus AS x
                                            WHERE x.CalculationRunId = {calculationRunId} AND x.TableInstanceId = s.TableInstanceId
                                              AND x.RowKey = s.RowKey AND x.MethodologyId = s.MethodologyId)
@@ -115,7 +121,13 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
             JOIN   doc.TableInstance AS t ON t.PeriodKey = s.PeriodKey AND t.Id = s.TableInstanceId
             WHERE  run.Status = N'Current' AND s.MethodologyId = {methodologyId} AND t.TableDefId = {tableDefId}
               AND  NOT EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b
-                               WHERE b.TableDefId = {tableDefId} AND b.MethodologyId = {methodologyId} AND b.IsActive = 1);
+                               WHERE b.TableDefId = {tableDefId} AND b.MethodologyId = {methodologyId} AND b.IsActive = 1)
+              -- R4: not in a month that was approved with this binding.
+              AND  NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                       JOIN cfg.ApprovedBindingSetItem AS f ON f.SetId = a.ApprovedBindingSetId
+                       WHERE a.DocumentId = t.DocumentId AND a.PeriodKey = t.PeriodKey AND a.Status = 2
+                         AND (a.SheetCopyId = t.SheetCopyId OR (a.SheetCopyId IS NULL AND t.SheetCopyId IS NULL))
+                         AND f.TableDefId = t.TableDefId AND f.MethodologyId = s.MethodologyId);
             """,
             ct);
 
