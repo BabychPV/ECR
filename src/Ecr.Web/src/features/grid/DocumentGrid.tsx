@@ -2789,6 +2789,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (data === undefined || readOnly || !isRangeEdit(event.detail)) return;
 
       const detail = event.detail;
+      // Delete over several cells of the total row: they must not even look empty until the next drawing.
+      if (Object.values(detail.models).some(isTotalsRow)) {
+        event.preventDefault();
+        return;
+      }
       const { captured } = captureRange(data, detail, rowKeyOf);
 
       // ✎ D-461: formula cells in a range (drag, Delete on several cells).
@@ -3323,7 +3328,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           selection.current = next;
           // ✎ UI-23: the status row under the grid reads the selection from the store.
           publishSelection(tableInstanceId, periodKey, next.range);
-        }, () => pinnedStartRef.current, (columns) => { totalsSelection.current = columns; }),
+        }, () => pinnedStartRef.current, (columns) => {
+          totalsSelection.current = columns;
+          // ⛔ The buttons read the stores: with the cell of before in them «Restore formula», the colours or «Delete row» acted on a row that is
+          // no longer selected. Now they are off, with their reason.
+          if (columns === null) return;
+          publishSelection(tableInstanceId, periodKey, null);
+          publishFocus(tableInstanceId, periodKey, null);
+        }),
 
         // ⛔ `UI-08`: focus is published to the STORE, not to component state.
         // State here would cost a rebuild of the whole column description (`gridColumns`,

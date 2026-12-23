@@ -6,6 +6,9 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+import { focusedCell } from '../focusStore';
+import { selectedRange } from '../selectionStore';
+import { TotalsRowKey } from '../gridTotals';
 // The grid loads it when it mounts; here it must be ready at the first paste.
 import '../pastePlan';
 
@@ -30,8 +33,10 @@ import '../pastePlan';
  * arrives from the library in the real application.
  */
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void }) => (
-    <div data-testid="revogrid-stub">
+  RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void; onBeforerangeedit?: (event: unknown) => void }) => {
+    beforeRange.run = props.onBeforerangeedit;
+
+    return (<div data-testid="revogrid-stub">
       <button
         type="button"
         onClick={(event) =>
@@ -168,8 +173,8 @@ vi.mock('@revolist/react-datagrid', () => ({
       >
         select-range-label-included
       </button>
-    </div>
-  ),
+    </div>);
+  },
 }));
 
 function column(code: string, ordinal: number): ColumnDto {
@@ -190,6 +195,7 @@ function column(code: string, ordinal: number): ColumnDto {
   };
 }
 
+const beforeRange = vi.hoisted<{ run: ((event: unknown) => void) | undefined }>(() => ({ run: undefined }));
 const warned = vi.hoisted(() => vi.fn());
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/shared/ui/notify')>()), showWarning: warned }));
 
@@ -366,6 +372,40 @@ describe('DocumentGrid: the total row is selected', () => {
     await waitFor(() => expect(patched).toHaveLength(1));
     expect(patched[0]?.rowKey).toBe('r3');
     expect(warned).toHaveBeenCalledTimes(1);
+  });
+
+  it('no button and no line of the table acts on the cell selected before', async () => {
+    mockServer();
+    show();
+    await screen.findByTestId('revogrid-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'focus-r3-c2' }));
+    expect(focusedCell(1, 202609)).not.toBeNull();
+    expect(selectedRange(1, 202609)).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'focus-total-c2' }));
+    expect(focusedCell(1, 202609)).toBeNull();
+    expect(selectedRange(1, 202609)).toBeNull();
+    const fill = await screen.findByRole('button', { name: /grid\.cellColor\.fill/ });
+    await waitFor(() => expect(fill.getAttribute('aria-disabled')).toBe('true'));
+    expect(fill.title).toBe('⟦grid.cellColor.noSelection⟧');
+
+    // Back in the table everything acts again, on the cell seen as selected.
+    fireEvent.click(screen.getByRole('button', { name: 'focus-r3-c2' }));
+    expect(focusedCell(1, 202609)).toEqual({ rowIndex: 2, columnIndex: 1 });
+    await waitFor(() => expect(fill.getAttribute('aria-disabled')).toBeNull());
+  });
+
+  it('Delete over several totals is refused before the grid draws them empty; in the table it is not', async () => {
+    mockServer();
+    show();
+    await screen.findByTestId('revogrid-stub');
+    const refused = (model: object): boolean => {
+      const event = { detail: { data: { 0: { C1: '' } }, models: { 0: model } }, preventDefault: vi.fn() };
+      beforeRange.run?.(event);
+
+      return event.preventDefault.mock.calls.length > 0;
+    };
+    expect(refused({ __rowKey: TotalsRowKey, C1: '4' })).toBe(true);
+    expect(refused({ __rowKey: 'r1', C1: '4' })).toBe(false);
   });
 
   it('a copy gives the total, not the cell selected in the table before', async () => {
