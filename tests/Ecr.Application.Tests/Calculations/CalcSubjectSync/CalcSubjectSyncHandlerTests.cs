@@ -1287,6 +1287,157 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Equal(1, source.MaxConcurrent);
     }
 
+    /// <summary>
+    /// A read that ran out of time is not a success because it ends in the moment it is cancelled, whichever is seen first: it may
+    /// hold a part of the rows, and the rest would be taken as deleted in the source.
+    /// </summary>
+    /// <remarks>
+    /// The order is forced. Read first: callbacks of a token run last registered first, so this one runs before the wait gives up, and
+    /// it holds the cancellation until the read has ended. Wait first: the read ends only when the wait has been given up.
+    /// Mutation: without the look at the token after the wait - the first case writes the day.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-flaky-subject-sync-timeout")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_read_that_ends_when_it_is_cancelled_is_not_a_success(bool readIsSeenFirst)
+    {
+        // One day: it is not split, so there is one read and one timeout.
+        var oneDay = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 1), "UTC", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [oneDay], options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(600), TimeSpan.Zero));
+        source.BeforeRead = async (_, _, ct) =>
+        {
+            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (readIsSeenFirst)
+            {
+                await Task.Delay(100, CancellationToken.None);
+                _ = ct.Register(() =>
+                {
+                    ended.TrySetResult();
+                    Thread.Sleep(300);
+                });
+            }
+            else
+            {
+                _ = ct.Register(() => Task.Delay(300, CancellationToken.None).ContinueWith(_ => ended.TrySetResult(), TaskScheduler.Default));
+            }
+
+            await ended.Task;
+        };
+        // The read brings one of the two events that are stored: a part of the interval, with no sign that it is a part.
+        var (start, end) = (Utc(2026, 2, 1, 3), Utc(2026, 2, 1, 4));
+        source.Rows = [["E1", start, end, 1m]];
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+            [new CalcSubjectRowHead("E1", "E1", start, 202602, "x"), new CalcSubjectRowHead("E2", "E2", start, 202602, "x")]);
+        var writes = Capture(store);
+
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        // Nothing is written and nothing deleted; the state of the stream does not move, so the next sync reads the interval again.
+        Assert.NotEmpty(source.Calls);
+        Assert.Empty(writes);
+
+        // The person sees that the source did not answer in time, and what happens next.
+        var message = (string)error.Details![CalcSubjectSyncHandler.StateMessageDetail]!;
+        Assert.Contains("extcalc.syncTimeout.restart", message, StringComparison.Ordinal);
+        await store.Received(1).RecordSyncFailureAsync(SubjectId, message, Now, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// A driver that never returns from its cancel call (review of #1533, H1): it runs inside the cancellation of the token, so nothing
+    /// that waits for the token alone is ever released. The sync still ends, and so does a sync a person cancels.
+    /// </summary>
+    /// <remarks>Mutation: the wait on the token only - the test ends by its own limit.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-flaky-subject-sync-timeout")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cancel_call_that_never_returns_does_not_hold_the_sync(bool cancelledByPerson)
+    {
+        var oneDay = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 1), "UTC", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(
+            links: [oneDay],
+            options: new CalcSubjectSyncOptions(cancelledByPerson ? TimeSpan.FromMinutes(10) : TimeSpan.FromMilliseconds(400), TimeSpan.Zero)
+            {
+                CancelGrace = TimeSpan.FromMilliseconds(200),
+                AbandonLimit = TimeSpan.FromMilliseconds(100),
+            });
+        var driver = new ManualResetEventSlim(false); // not disposed: the threads that wait for it end after the test
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.BeforeRead = async (_, _, ct) =>
+        {
+            await Task.Delay(100, CancellationToken.None); // registered after the wait of the sync, so it runs before it
+            _ = ct.Register(() => driver.Wait());
+            reading.TrySetResult();
+            await Task.Run(() => driver.Wait(), CancellationToken.None); // deaf to the cancellation on purpose
+        };
+        var writes = Capture(store);
+        using var person = new CancellationTokenSource();
+        try
+        {
+            var sync = handler.SyncAsync(SubjectId, null, person.Token);
+            await reading.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            if (cancelledByPerson)
+            {
+                _ = Task.Run(person.Cancel);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sync.WaitAsync(TimeSpan.FromSeconds(30)));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => sync.WaitAsync(TimeSpan.FromSeconds(30)));
+            }
+
+            Assert.Empty(writes);
+        }
+        finally
+        {
+            driver.Set();
+        }
+    }
+
+    /// <summary>
+    /// The same for a query that is read by whole intervals (review of #1533, M1): the list of IDs that decides what is deleted, and the
+    /// read of the changes after it. A part of either is not the interval.
+    /// </summary>
+    /// <remarks>Mutation: either read past the common method - the case writes.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-flaky-subject-sync-timeout")]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_whole_interval_that_was_not_read_in_time_deletes_nothing(int lateRead)
+    {
+        var oneDay = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 1), "UTC", 0, 0, 0, []);
+        var subject = Subject with { SourceQuery = WholeQuery };
+        var (handler, store, source, _) = Create(
+            links: [oneDay], subject: subject,
+            options: new CalcSubjectSyncOptions(TimeSpan.FromSeconds(1), TimeSpan.Zero));
+        var start = Utc(2026, 2, 1, 3);
+        source.Rows = lateRead == 1 ? [Row("E1", start)] : [Row("E1", start), Row("E2", start)];
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+            [new CalcSubjectRowHead("E1", "E1", start, 202602, "x"), new CalcSubjectRowHead("E2", "E2", start, 202602, "x")]);
+        if (lateRead == 2)
+        {
+            // With a watermark the changes are read apart from the IDs.
+            store.FindSyncStateAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(new CalcSubjectSyncStateInfo(
+                Sig([oneDay], subject: subject), Utc(2026, 1, 1, 0), null, null, "Succeeded", 0, 0, 0, 0, 0, null));
+        }
+
+        var reads = 0;
+        source.BeforeRead = (_, _, ct) => Interlocked.Increment(ref reads) == lateRead ? CancelledAsync(ct) : Task.CompletedTask;
+        var writes = Capture(store);
+
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.Equal(lateRead, source.Calls.Count);
+        Assert.Empty(writes);
+        var message = (string)error.Details![CalcSubjectSyncHandler.StateMessageDetail]!;
+        Assert.Contains("extcalc.syncTimeout.whole", message, StringComparison.Ordinal);
+        await store.Received(1).RecordSyncFailureAsync(SubjectId, message, Now, Arg.Any<CancellationToken>());
+    }
+
     /// <summary>✎ integ-pi-sync-chunked: місяць, що не прочитався за тайм-аут шматка, — синк невдалий, записане лишається.</summary>
     /// <remarks>Мутація: без переведення скасування за тайм-аутом у TimeoutException — невдачу не записано.</remarks>
     [Fact]

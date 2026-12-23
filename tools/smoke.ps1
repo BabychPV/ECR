@@ -661,6 +661,8 @@ try {
     $row = $slice.rows[0]
 
     Step 'запис комірок через HTTP'
+    # `expected` - the value this script has just read. In a table with months in columns a cell of another month or of the whole year lies
+    # in another month's row, and since #1473 the server refuses it without the value read (409 ECR-CELL-0409, reloadPage).
     Call PATCH "/api/v1/documents/$documentId/cells" @{
         tableInstanceId = $instance
         periodKey       = $periodKey
@@ -669,8 +671,8 @@ try {
             rowKey      = $row.rowKey
             baseVersion = $row.rowVersion
             cells       = @(
-                @{ columnCode = $numCol; value = $writtenNumber },
-                @{ columnCode = $textCol; value = $writtenText })
+                @{ columnCode = $numCol; value = $writtenNumber; expected = @{ value = $row.cells.$numCol } },
+                @{ columnCode = $textCol; value = $writtenText; expected = @{ value = $row.cells.$textCol } })
         })
     } | Out-Null
 
