@@ -12082,6 +12082,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What changed in a submitted sheet since its submission: totals, rows added and removed (removed ones first, with their
+         *     values), then one entry per cell, the submitted value against the present one. A sheet that is not submitted — an empty list.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period. */
+                    periodKey?: number;
+                    /** @description Copy of the sheet; without it — the original. */
+                    sheetCopyId?: number;
+                    /** @description Page size; `0` — 50, at most 100. */
+                    limit?: number;
+                    /** @description Cursor of the next page. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                    /** @description Sheet. */
+                    sheetDefId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChangesSinceSubmissionPage"];
+                        "text/json": components["schemas"]["ChangesSinceSubmissionPage"];
+                        "text/plain": components["schemas"]["ChangesSinceSubmissionPage"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/sheets/{sheetDefId}/copies": {
         parameters: {
             query?: never;
@@ -41495,6 +41572,12 @@ export interface components {
             /** @description Причина; обов'язкова при відхиленні. */
             reason: null | string;
             /**
+             * @description `token` of `GET …/sheets/{sheetDefId}/changes-since-submission` the person had on the screen: numbers written after it
+             *     was read refuse the approval (`409 err.ECR-DOC-0409.changedSinceSeen` with `count`). Optional: without it the server
+             *     doesn't compare.
+             */
+            seenChanges?: null | string;
+            /**
              * Format: int64
              * @description RS: копія аркуша; `null` — оригінал.
              */
@@ -44271,6 +44354,35 @@ export interface components {
             level: null | components["schemas"]["StreamEnforcement"];
             /** @description Причина; обов'язкова. */
             reason: null | string;
+        };
+        /** @description A page of what changed in a sheet since it was submitted. */
+        ChangesSinceSubmissionPage: {
+            /**
+             * Format: int32
+             * @description Cells whose value differs from the submitted one.
+             */
+            cellCount: number;
+            /** @description Removed rows, added rows, then cells; newest first within each. */
+            items: components["schemas"]["SheetActivityItem"][];
+            /** @description Cursor of the next page; `null` — the end. */
+            nextCursor: null | string;
+            /**
+             * Format: int32
+             * @description Rows added.
+             */
+            rowsAdded: number;
+            /**
+             * Format: int32
+             * @description Rows removed.
+             */
+            rowsRemoved: number;
+            /**
+             * Format: date-time
+             * @description Moment of the submission; `null` — the sheet is not submitted, nothing to show.
+             */
+            submittedAt: null | string;
+            /** @description What the reader has seen; goes back with the approval. `null` — the sheet is not submitted. */
+            token: null | string;
         };
         /** @description Запит кратності приєднання. */
         CheckReportDatasetJoinRequest: {
@@ -56594,6 +56706,14 @@ export interface components {
             /** @description Причина видалення; обов'язкова, іде в журнал. */
             reason: null | string;
         };
+        /** @description Value of a row at the moment it was removed. */
+        RemovedRowValue: {
+            /** @description Column. */
+            columnCode: null | string;
+            columnHeaderL10n: null | components["schemas"]["LocalizedText"];
+            /** @description The value, as in the journal of changes. */
+            value: string;
+        };
         /** @description Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename). */
         RenameMethodologyRequest: {
             /** @description Нова назва; порожня чи `null` — назвою стає код. */
@@ -59089,6 +59209,8 @@ export interface components {
             periodKey: number;
             /** @description Лише процес: коментар (причина відхилення, повернення, відкликання); звичайний текст. */
             reason: null | string;
+            /** @description Only a removed row in the list of changes since the submission: its last values. */
+            removedValues?: null | components["schemas"]["RemovedRowValue"][];
             /**
              * @description ✎ Борги 27.11 (п. 5): рядок правки додала людина (ключ поза рядками шаблону) — без мітки й номера клієнт показує «рядок,
              *     доданий користувачем», а не технічний ключ (bool CellChangeView.RowAddedByUser).
@@ -59103,6 +59225,8 @@ export interface components {
              * @description Лише правка: номер рядка на екрані (як int? CellChangeView.RowOrdinal).
              */
             rowOrdinal?: null | number;
+            /** @description Code of the source a value came from; `null` — not a value of a source. */
+            source?: null | string;
             /** @description Правка й рядок: код таблиці. */
             tableCode: null | string;
             tableNameL10n: null | components["schemas"]["LocalizedText"];

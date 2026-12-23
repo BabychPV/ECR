@@ -3,6 +3,7 @@ import { Badge, Box, Button, Checkbox, Group, Text } from '@mantine/core';
 import { auditValueText, rowText } from '@/features/audit/auditValue';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/api';
+import { sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -117,7 +118,8 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
   );
 }
 
-function SheetLogRow({
+/** One line of the log; also the list of changes since the submission in the approval dialog. */
+export function SheetLogRow({
   item,
   sheetCode,
   onOpenCell,
@@ -125,7 +127,7 @@ function SheetLogRow({
 }: {
   item: SheetActivityItem;
   sheetCode: string;
-  onOpenCell: ((target: SheetLogTarget) => void) | undefined;
+  onOpenCell?: ((target: SheetLogTarget) => void) | undefined;
   year: boolean;
 }): JSX.Element {
   const month = year ? <MonthTag periodKey={item.periodKey} /> : null;
@@ -178,6 +180,13 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
       <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }} data-inspector-row-where="">
         {where}
       </Text>
+      {(item.removedValues ?? []).length > 0 && (
+        <Text size="xs" style={{ overflowWrap: 'anywhere' }} data-inspector-removed-values="">
+          {(item.removedValues ?? [])
+            .map((v) => `${localized(v.columnHeaderL10n) || (v.columnCode ?? '')}: ${auditValueText(v.value, null, null, null)}`)
+            .join(' · ')}
+        </Text>
+      )}
       <Group gap="xs">
         <Badge size="xs" variant="default" radius="sm" tt="none">
           {`${t('audit.origin')}: ${item.origin ?? ''}`}
@@ -274,6 +283,11 @@ function CellEditRow({
         <Badge size="xs" variant="default" radius="sm" tt="none">
           {`${t('audit.origin')}: ${item.origin ?? ''}`}
         </Badge>
+        {(item.source ?? '') !== '' && (
+          <Badge size="xs" variant="default" radius="sm" tt="none" data-inspector-source="">
+            {`${t('audit.source')}: ${item.source ?? ''}`}
+          </Badge>
+        )}
       </Group>
     </>
   );
@@ -301,7 +315,7 @@ function CellEditRow({
 }
 
 function WorkflowRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const reason = item.reason ?? '';
+  const reason = item.action === 'SourceRefreshed' ? sourceRefreshText(item.reason) : (item.reason ?? '');
   const clipped = reason.length > SheetLogReasonMax ? `${reason.slice(0, SheetLogReasonMax)}…` : reason;
 
   return (
@@ -342,6 +356,8 @@ function eventActionLabel(action: string): string {
       return t('workflow.eventAction.Reopen');
     case 'Recall':
       return t('workflow.eventAction.Recall');
+    case 'SourceRefreshed':
+      return t('workflow.eventAction.SourceRefreshed');
     default:
       return action;
   }

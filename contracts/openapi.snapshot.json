@@ -1730,6 +1730,13 @@
               "string"
             ]
           },
+          "seenChanges": {
+            "description": "`token` of `GET …/sheets/{sheetDefId}/changes-since-submission` the person had on the screen: numbers written after it\nwas read refuse the approval (`409 err.ECR-DOC-0409.changedSinceSeen` with `count`). Optional: without it the server\ndoesn't compare.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sheetCopyId": {
             "description": "RS: копія аркуша; `null` — оригінал.",
             "format": "int64",
@@ -7529,6 +7536,65 @@
         "required": [
           "level",
           "reason"
+        ],
+        "type": "object"
+      },
+      "ChangesSinceSubmissionPage": {
+        "description": "A page of what changed in a sheet since it was submitted.",
+        "properties": {
+          "cellCount": {
+            "description": "Cells whose value differs from the submitted one.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Removed rows, added rows, then cells; newest first within each.",
+            "items": {
+              "$ref": "#/components/schemas/SheetActivityItem"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Cursor of the next page; `null` — the end.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowsAdded": {
+            "description": "Rows added.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowsRemoved": {
+            "description": "Rows removed.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "submittedAt": {
+            "description": "Moment of the submission; `null` — the sheet is not submitted, nothing to show.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "token": {
+            "description": "What the reader has seen; goes back with the approval. `null` — the sheet is not submitted.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "submittedAt",
+          "token",
+          "cellCount",
+          "rowsAdded",
+          "rowsRemoved",
+          "items",
+          "nextCursor"
         ],
         "type": "object"
       },
@@ -33073,6 +33139,39 @@
         ],
         "type": "object"
       },
+      "RemovedRowValue": {
+        "description": "Value of a row at the moment it was removed.",
+        "properties": {
+          "columnCode": {
+            "description": "Column.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columnHeaderL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Its title."
+              }
+            ]
+          },
+          "value": {
+            "description": "The value, as in the journal of changes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "columnCode",
+          "columnHeaderL10n",
+          "value"
+        ],
+        "type": "object"
+      },
       "RenameMethodologyRequest": {
         "description": "Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename).",
         "properties": {
@@ -38756,6 +38855,16 @@
               "string"
             ]
           },
+          "removedValues": {
+            "description": "Only a removed row in the list of changes since the submission: its last values.",
+            "items": {
+              "$ref": "#/components/schemas/RemovedRowValue"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "rowAddedByUser": {
             "default": false,
             "description": "✎ Борги 27.11 (п. 5): рядок правки додала людина (ключ поза рядками шаблону) — без мітки й номера клієнт показує «рядок,\nдоданий користувачем», а не технічний ключ (bool CellChangeView.RowAddedByUser).",
@@ -38785,6 +38894,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "source": {
+            "description": "Code of the source a value came from; `null` — not a value of a source.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "tableCode": {
@@ -67061,6 +67177,135 @@
         "summary": "Маркер змін даних аркуша за період. Право `Document.View`; доступ — як на читання аркуша.",
         "tags": [
           "SheetChanges"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sheet.",
+            "in": "path",
+            "name": "sheetDefId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Copy of the sheet; without it — the original.",
+            "in": "query",
+            "name": "sheetCopyId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size; `0` — 50, at most 100.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Cursor of the next page.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesSinceSubmissionPage"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesSinceSubmissionPage"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesSinceSubmissionPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "What changed in a submitted sheet since its submission: totals, rows added and removed (removed ones first, with their\nvalues), then one entry per cell, the submitted value against the present one. A sheet that is not submitted — an empty list.",
+        "tags": [
+          "DocumentWorkflowHistory"
         ]
       }
     },

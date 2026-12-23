@@ -1,5 +1,6 @@
 import { createElement, type JSX, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NothingChangedSinceSubmission, changesAreRead } from '@/test/approveDialog';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
@@ -116,6 +117,7 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
       const url = String(input);
       gets.push(url);
 
+      if (url.includes('/changes-since-submission')) return json(NothingChangedSinceSubmission);
       if (url.includes('/approver-edit')) return json({ canApproverEdit: options.approverEdit ?? true });
       if (url.includes('/api/v1/me')) return json(options.user ?? CurrentUser);
 
@@ -311,7 +313,7 @@ describe('річний документ: Approve над поданим міся�
 
     fireEvent.click(approve);
     // Діалог називає місяць.
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     expect(within(dialog).getByText(/workflow\.approvePeriodTitle \(period=April 2026\)/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
 
@@ -326,7 +328,7 @@ describe('річний документ: Approve над поданим міся�
     show({ 4: 'Submitted' });
 
     fireEvent.click(await rejectButton('April 2026'));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     expect(within(dialog).getByText(/workflow\.rejectPeriodTitle \(period=April 2026\)/)).toBeTruthy();
 
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'wrong figures' } });
@@ -350,7 +352,7 @@ describe('річний документ: Approve над поданим міся�
     expect(screen.queryByTestId('document-approve')).toBeNull();
 
     fireEvent.click(reopen);
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     expect(within(dialog).getByText(/workflow\.reopenPeriodTitle \(period=March 2026\)/)).toBeTruthy();
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'revise' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.reopen⟧$/ }));
@@ -440,7 +442,7 @@ describe('відкликання по місяцях (рецензія №4)', (
     expect(screen.queryByRole('button', { name: /workflow\.approve/ })).toBeNull();
 
     fireEvent.click(items[0] as HTMLElement);
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     expect(within(dialog).getByText(/workflow\.recallPeriodTitle \(period=May 2026\)/)).toBeTruthy();
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'typo' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.recall⟧$/ }));
@@ -705,7 +707,7 @@ describe('вибір місяця: ▾ і посилання «Review» (D-6)', 
     expect(mayApprove.textContent).toBe('⟦workflow.approve⟧');
 
     fireEvent.click(mayApprove);
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
     await waitFor(() => expect(approvePosts()).toHaveLength(1));
     expect(approvePosts()[0]?.body).toMatchObject({ periodKey: May });
@@ -763,7 +765,7 @@ describe('відмова 409 — стани місяців перечитуют�
     show({ 4: 'Submitted' }, { postStatus: 409 });
 
     fireEvent.click(await approveButton('April 2026'));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     const before = targetGets();
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
 
@@ -777,7 +779,7 @@ describe('відмова 409 — стани місяців перечитуют�
     await waitFor(() => expect(targetGets()).toBeGreaterThan(0));
     await openMore();
     fireEvent.click((await screen.findAllByTestId('document-recall'))[0] as HTMLElement);
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'typo' } });
     const before = targetGets();
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.recall⟧$/ }));
@@ -940,14 +942,14 @@ describe('«Reject» над місяцем закритого періоду (UX
     );
 
     fireEvent.click(await rejectButton('April 2026'));
-    const aprDialog = await screen.findByRole('dialog');
+    const aprDialog = await changesAreRead(await screen.findByRole('dialog'));
     expect(aprDialog.textContent).not.toContain('workflow.rejectClosedPeriodNote');
     fireEvent.click(within(aprDialog).getByRole('button', { name: /^⟦common\.cancel⟧$|cancel/i }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     await chooseMonth('May 2026');
     fireEvent.click(await rejectButton('May 2026'));
-    const mayDialog = await screen.findByRole('dialog');
+    const mayDialog = await changesAreRead(await screen.findByRole('dialog'));
     expect(mayDialog.textContent).toContain('workflow.rejectClosedPeriodNote (period=May 2026)');
     // Відхилення — як завжди: причина й запит за травнем.
     fireEvent.change(within(mayDialog).getByRole('textbox'), { target: { value: 'wrong' } });
@@ -1045,7 +1047,7 @@ describe('звичайний документ без розкладки «рік
     expect(screen.queryByRole('button', { name: /workflow\.approvePeriod/ })).toBeNull();
 
     fireEvent.click(approve);
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     expect(within(dialog).getByText('⟦workflow.approveTitle⟧')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
 
@@ -1201,7 +1203,7 @@ describe('заголовок місячної колонки (D-6)', () => {
     expect(col('APR').className).not.toContain('ecr-header-decision-target');
 
     fireEvent.click(approve);
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     expect(within(dialog).getByText(/workflow\.approvePeriodTitle \(period=May 2026\)/)).toBeTruthy();
   });
 
@@ -1366,7 +1368,7 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
     show(months, { submit: { targetPeriodKey: null, periods: [] } });
 
     fireEvent.click(await approveButton('February 2026'));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
     months[2] = 'Approved';
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
 
@@ -1383,7 +1385,7 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
 
     fireEvent.click(await approveButton('February 2026'));
     months[2] = 'Approved';
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
+    fireEvent.click(within(await changesAreRead(await screen.findByRole('dialog'))).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
     await screen.findByTestId('document-head-result');
     await waitFor(() => expect(screen.queryByTestId('document-head-undo-hint')).not.toBeNull());
 
@@ -1398,7 +1400,7 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
 
     fireEvent.click(await approveButton('February 2026'));
     months[2] = { status: 'Approved', ret: false };
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
+    fireEvent.click(within(await changesAreRead(await screen.findByRole('dialog'))).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
     await screen.findByTestId('document-head-result');
     await waitFor(() => expect(approvePosts()).toHaveLength(1));
     expect(screen.queryByTestId('document-head-undo-hint')).toBeNull();

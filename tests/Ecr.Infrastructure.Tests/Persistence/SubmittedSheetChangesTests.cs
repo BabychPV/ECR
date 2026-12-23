@@ -99,10 +99,37 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         Assert.Empty(await store.ReadRowsAsync(scope with { TableDefIds = [] }, 50, null, CancellationToken.None));
     }
 
-    private async Task<(TestDocument Doc, EcrDbContext Db)> ArrangeAsync()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(500)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task One_command_per_read_whatever_the_number_of_cells(int cells)
+    {
+        var (doc, db) = await ArrangeAsync(rows: cells, period: 202502);
+        await using var _ = db;
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, cells).Select(row => Cell(doc, row, 1, 1, "1", "2"))]);
+        var store = new AuditReader(db);
+        var own = $"{doc.DocumentId}";
+
+        using var counter = new SqlClientCommandCounter(
+            new CommandTally(),
+            command => command.Parameters.Contains("@documentId")
+                       && Convert.ToString(command.Parameters["@documentId"].Value, System.Globalization.CultureInfo.InvariantCulture) == own);
+        var totals = await store.CountAsync(Scope(doc), CancellationToken.None);
+        var page = await store.ReadCellsAsync(Scope(doc), 50, null, CancellationToken.None);
+        await store.ReadRowsAsync(Scope(doc), 50, null, CancellationToken.None);
+
+        Assert.Equal(cells, totals.Cells);
+        Assert.Equal(Math.Min(cells, 50), page.Count);
+        Assert.Equal(3, counter.Tally.Snapshot().Total);
+    }
+
+    private async Task<(TestDocument Doc, EcrDbContext Db)> ArrangeAsync(int rows = 3, int period = 202601)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var doc = await builder.BuildAsync(columnCount: 2, rowCount: 3, ct: CancellationToken.None);
+        var doc = await builder.BuildAsync(periodKey: period, columnCount: 2, rowCount: rows, ct: CancellationToken.None);
         return (doc, builder.CreateContext());
     }
 

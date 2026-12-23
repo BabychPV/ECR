@@ -22,7 +22,7 @@ import { refreshSheetWorkflow } from './refreshSheetWorkflow';
 import { useStatusStale } from './statusStale';
 import { acknowledgeApprovalRevision, forgetApprovalRevision, seenApprovalRevision } from './approvalRevision';
 import { can, useSession, type MeDto } from '@/shared/session/useSession';
-import { LazyConfirmModal, LazyReasonModal, LazySourceImpactModal } from './lazyDialogs';
+import { LazyApproveModal, LazyConfirmModal, LazyReasonModal, LazySourceImpactModal } from './lazyDialogs';
 import { pendingSlices, usePendingCount } from '@/features/grid/pendingStore';
 import {
   editedMonths,
@@ -38,6 +38,7 @@ import {
 } from './sourceImpact';
 import { Hint } from '@/shared/ui/Hint';
 import { notificationCloseButtonProps, showApiError, showDone, showWarning } from '@/shared/ui/notify';
+import { changesSinceSubmissionKey } from './changesSinceSubmission';
 import {
   submissionTargetKey,
   useApproverEditAvailability,
@@ -544,6 +545,14 @@ function changedSinceOpened(error: unknown): { readonly revision: string | null 
   return { revision: typeof revision === 'string' ? revision : null };
 }
 
+/** How many numbers came after the person had read the list of changes since the submission; `null` - another failure. */
+function changedSinceSeen(error: unknown): number | null {
+  if (!(error instanceof EcrApiError) || error.problem.status !== 409) return null;
+  const extensions = error.problem.extensions2;
+
+  return extensions?.['messageKey'] === 'err.ECR-DOC-0409.changedSinceSeen' ? Number(extensions['count'] ?? 1) : null;
+}
+
 /** ✎ Audit BL-1: the failure key for approving/rejecting a sheet that changed after opening. */
 const ApprovalStateChangedKey = 'err.ECR-DOC-0409.approvalStateChanged';
 
@@ -781,6 +790,10 @@ export function useSheetActions({
   // ⚠ The address the dialog was opened for: the confirmation applies to the sheet that was asked about, not to the one open
   // at the moment of confirmation (the tab can be switched even under the dialog - browser history, hotkeys).
   const askedAt = useRef<ActionTarget>(here);
+  // Numbers that came while the person was reading the list in the approval dialog; the last approval was refused because of them.
+  const [newerChanges, setNewerChanges] = useState<number | null>(null);
+  // The sheet the list in that dialog belongs to (state, not `askedAt`: a ref isn't read during render).
+  const [approving, setApproving] = useState<ActionTarget>(here);
 
   // ✎ B80 N5 (D-554): the impact of the action on dependent documents - a dialog awaiting confirmation; `null` - none.
   const [impactAsk, setImpactAsk] = useState<ImpactAsk | null>(null);
@@ -794,6 +807,8 @@ export function useSheetActions({
     const at = { ...here, periodKey: targetPeriod };
     askedAt.current = at;
     setAskedPeriod(at.periodKey);
+    setApproving(at);
+    setNewerChanges(null);
     setAsking(action);
   };
 
@@ -898,7 +913,13 @@ export function useSheetActions({
 
   const decide = useMutation({
     mutationFn: (
-      verdict: ActionTarget & { approved: boolean; reason: string | null; confirmedImpact?: ConfirmedImpact | undefined },
+      verdict: ActionTarget & {
+        approved: boolean;
+        reason: string | null;
+        confirmedImpact?: ConfirmedImpact | undefined;
+        /** Token of the list of changes since the submission the person read; the server refuses if anything came after it. */
+        seenChanges?: string | null;
+      },
     ) =>
       apiFetch(`/api/v1/documents/${documentId}/approve`, {
         method: 'POST',
@@ -910,6 +931,7 @@ export function useSheetActions({
           reason: verdict.reason,
           ...impactPart(verdict.confirmedImpact),
           ...revisionPart(seenApprovalRevision(documentId, verdict.sheetDefId, verdict.periodKey, verdict.sheetCopyId)),
+          ...(verdict.seenChanges == null ? {} : { seenChanges: verdict.seenChanges }),
         } satisfies ApproveSheetRequest),
       }),
     onSuccess: async (_result, verdict) => {
@@ -922,6 +944,20 @@ export function useSheetActions({
     // ✎ B80 N5: a refusal because of the impact on dependents (the server requires confirmation or forbids) - the impact dialog on refusal.
     onError: (error, verdict) => {
       refreshMonthsOnConflict(error);
+      // Numbers came after the person had read the list: not approved; the dialog stays (or comes back after the impact dialog)
+      // with how many and the list read again.
+      const newer = changedSinceSeen(error);
+      if (newer !== null) {
+        setImpactAsk(null);
+        askedAt.current = verdict;
+        setApproving(verdict);
+        setNewerChanges(newer);
+        setAsking('approve');
+        void queryClient.invalidateQueries({
+          queryKey: changesSinceSubmissionKey(documentId, verdict.sheetDefId, verdict.periodKey, verdict.sheetCopyId),
+        });
+        return;
+      }
       // ✎ Audit BL-1: the sheet changed since the approver opened it (recalled and resubmitted, another step…) - the decision
       // was not accepted; the dialog closes, the sheet state and data are reread, and only then the screen "sees" the new revision again.
       const changed = changedSinceOpened(error);
@@ -1882,18 +1918,22 @@ export function useSheetActions({
         onClose={() => setAsking(null)}
       />
 
-      <LazyConfirmModal
+      <LazyApproveModal
         opened={asking === 'approve'}
+        documentId={documentId}
+        sheetDefId={approving.sheetDefId}
+        periodKey={approving.periodKey}
+        sheetCopyId={approving.sheetCopyId}
+        sheetCode={sheetCode ?? ''}
+        newerChanges={newerChanges}
         title={monthly ? t('workflow.approvePeriodTitle', { period: periodLabel(askedPeriod) }) : t('workflow.approveTitle')}
         text={t('workflow.approveHint')}
         consequences={issueConsequences}
-        verb={t('workflow.approve')}
-        danger={false}
         isPending={decide.isPending || settled.settling || impactChecking}
-        onConfirm={() =>
+        onConfirm={(seenChanges) =>
           settled.run(() =>
             guardImpact('approve', askedAt.current, (confirmed) =>
-              decide.mutateAsync({ ...askedAt.current, approved: true, reason: null, confirmedImpact: confirmed }),
+              decide.mutateAsync({ ...askedAt.current, approved: true, reason: null, confirmedImpact: confirmed, seenChanges }),
             ),
           )
         }
