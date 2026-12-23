@@ -34,9 +34,8 @@ public sealed class RoleNameInListApiTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app).ConfigureAwait(true);
 
-        // ⛔ Детермінований відтворювач флейка: у спільній базі CI ролей більше
-        // за межу ListRolesAsync (Take(500) за Code). Заповнювачі сортуються
-        // ПЕРЕД кодом тесту й прибираються наприкінці.
+        // ⛔ The shared CI database may have more than 500 roles, where the list once stopped. The fillers stand before the
+        // role of the test by code and are removed at the end.
         await SeedFillerRolesAsync(520).ConfigureAwait(true);
         try
         {
@@ -73,9 +72,8 @@ public sealed class RoleNameInListApiTests(SqlServerFixture sql)
 
     private static async Task RunAsync(EcrApiFactory app, HttpClient admin)
     {
-        // ⛔ "A__" сортується першим за Code (підкреслення йде перед літерами),
-        // тож роль завжди в межах Take(500) навіть у «брудній» спільній базі.
-        var code = $"A__{Guid.NewGuid():N}"[..12];
+        // After all the fillers by code: the list is read whole.
+        var code = $"Zz_{Guid.NewGuid():N}"[..12];
         var created = await admin.PostAsJsonAsync(
             new Uri("/api/v1/roles", UriKind.Relative),
             new { code, nameL10n = new Dictionary<string, string> { ["en"] = "Flare operators" }, permissionCodes = Array.Empty<string>() })

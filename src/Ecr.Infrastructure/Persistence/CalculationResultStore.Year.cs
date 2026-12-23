@@ -295,16 +295,13 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     private static string ResultsOf(RunGroup group, bool seek = false)
         => group.Snapshot ? "arc.CalculationResult AS r" : seek ? $"calc.CalculationResult AS r {ResultSeek}" : "calc.CalculationResult AS r";
 
-    /// <summary>Ceiling of instances per period - the same as in <c>RowStore.GetTableInstancesAsync</c>.</summary>
-    private const int MaxTableInstancesPerPeriod = 1000;
-
     /// <inheritdoc />
     /// <remarks>
     /// ⚠ Before that the overview builder called <c>IRowStore.GetTableInstancesAsync</c> for each of the 12 months: 12 hot seeks
     /// and one more <c>arc.TableInstance</c> for each month without instances (future months of the year) - up to 23 round trips
     /// per summary and page. Here - one: hot instances of all periods by a <c>UQ_TableInstance</c> seek and
     /// archive ones only for periods where there are no hot ones (<c>NOT EXISTS</c>) - the same F-13 rule as in
-    /// <c>RowStore</c>, applied to each period separately. Order and ceiling per period - as in per-item reading.
+    /// <c>RowStore</c>, applied to each period separately. Order - as in per-item reading.
     /// </remarks>
     public async Task<IReadOnlyList<TableInstanceRef>> ReadTableInstancesAsync(
         long documentId, IReadOnlyList<int> periodKeys, CancellationToken ct)
@@ -345,12 +342,10 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
              INNER JOIN doc.Document AS d ON d.Id = x.DocumentId
              ORDER BY x.PeriodKey, x.SheetCopyId, x.TableInstanceId
             """;
-        var all = await db.Database
+        return await db.Database
             .SqlQueryRaw<TableInstanceRef>(sql, new SqlParameter("@documentId", documentId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-
-        return [.. all.GroupBy(i => i.PeriodKey).SelectMany(g => g.Take(MaxTableInstancesPerPeriod))];
     }
 
     /// <summary>
