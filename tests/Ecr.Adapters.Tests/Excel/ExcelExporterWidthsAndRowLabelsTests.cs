@@ -60,16 +60,16 @@ public sealed class ExcelExporterWidthsAndRowLabelsTests
     }
 
     // ✎ 2026-12-23: the scale-padded format is fixed ("0.000000#########"), so Excel does not shorten the text as "General" does -
-    // a column narrower than "12.000000" shows ######. Checked in Excel: width 8 -> ######, width 9 -> 12.000000.
+    // a column narrower than "12.000000" shows ######. Checked in Excel: 12.000000 needs width 9 (8 -> ######), so 123456.000000 needs about 14.
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Ширина_вміщує_нулі_доповнення_до_scale_а_не_лише_цифри_числа()
     {
-        using var workbook = await ExportAsync(qtyScale: 6, qtyValue: 12m);
+        using var workbook = await ExportAsync(qtyScale: 6, qtyValue: 123456m);
         var worksheet = workbook.Worksheet("Sheet");
 
         Assert.Equal("0.000000#########", worksheet.Cell(3, 2).Style.NumberFormat.Format);
-        Assert.True(worksheet.Column(2).Width >= "12.000000".Length + 1, $"B = {worksheet.Column(2).Width}");
+        Assert.True(worksheet.Column(2).Width >= "123456.000000".Length + 1, $"B = {worksheet.Column(2).Width}");
     }
 
     [Fact]
