@@ -200,8 +200,8 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifeti
         return await db.Database
             .SqlQuery<UnlockedMonthRecalculation.MonthRow>(FormattableStringFactory.Create($$"""
                 SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey,
-                       CONVERT(nvarchar(30), run.CalculatedAt, 126) AS CalculatedAt,
-                       CONVERT(nvarchar(30), run.LastRunAt, 126) AS LastRunAt
+                       run.CalculatedAt AS CalculatedAt,
+                       run.LastRunAt AS LastRunAt
                   FROM doc.Period AS p
                   JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
                   OUTER APPLY (SELECT MAX(r.StartedAt) AS LastRunAt,
