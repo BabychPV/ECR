@@ -41,10 +41,10 @@ public sealed class DocumentCardStaleYearRuleTests
         user.UserId.Returns(UserId);
 
         var documents = Substitute.For<IDocumentStore>();
-        documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
+        documents.FindWithoutStalenessAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
             .Returns(new DocumentSummary(
                 DocumentId, AccessBuilder.ProjectId, "DOC-L3", DateTime.UnixEpoch, 1, new Dictionary<string, string>(),
-                ResultsStale: true, PeriodKind: nameof(PeriodKind.Monthly), TemplateLayout: currentLayout));
+                PeriodKind: nameof(PeriodKind.Monthly), TemplateLayout: currentLayout));
 
         var methodologies = Substitute.For<IMethodologyStore>();
         methodologies.GetCalculationFreshnessAsync(DocumentId, Arg.Any<int>(), Arg.Is<IReadOnlyCollection<int>?>(x => x == null), Arg.Any<CancellationToken>())

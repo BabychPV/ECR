@@ -133,8 +133,14 @@ public sealed class DocumentStore(
     }
 
     /// <inheritdoc />
-    public async Task<DocumentSummary?> FindAsync(
-        long documentId, PeriodKeyFilter period, CancellationToken ct)
+    public Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, CancellationToken ct)
+        => FindAsync(documentId, period, withStaleness: true, ct);
+
+    /// <inheritdoc />
+    public Task<DocumentSummary?> FindWithoutStalenessAsync(long documentId, PeriodKeyFilter period, CancellationToken ct)
+        => FindAsync(documentId, period, withStaleness: false, ct);
+
+    private async Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, bool withStaleness, CancellationToken ct)
     {
         // ✎ B147: період картки для режиму погодження; без періоду (0) значення не використовується.
         var modePeriod = period.Value ?? 0;
@@ -259,9 +265,11 @@ public sealed class DocumentStore(
         // місячних входів лежать у місяцях-власниках: застарілість — АБО за 12 місяцями, «відколи» — найраніший момент.
         // ✎ B2 L1 (знахідка 3): розкладка версії ПЕРІОДУ картки; версії періоду немає (чи період не вказано) — типової версії.
         var templateLayout = document.PeriodLayout ?? document.VersionFacts?.Layout;
-        var stale = templateLayout == TemplateLayout.YearWithMonthColumns
-                    && document.ProjectPeriodKind == PeriodKind.Monthly
-                    && period.Value is { } viewKey
+        var stale = !withStaleness
+            ? null
+            : templateLayout == TemplateLayout.YearWithMonthColumns
+              && document.ProjectPeriodKind == PeriodKind.Monthly
+              && period.Value is { } viewKey
             ? await StaleResultsYearCardAsync(documentId, document.ProjectId, viewKey / 100, ct).ConfigureAwait(false)
             : await StaleResultsDirectAsync([documentId], period, ct).ConfigureAwait(false);
 
