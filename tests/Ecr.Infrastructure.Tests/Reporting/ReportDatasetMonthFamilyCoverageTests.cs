@@ -30,6 +30,8 @@ public sealed class ReportDatasetMonthFamilyCoverageTests(SqlServerFixture sql)
     [InlineData("Volume_M01", null)]
     [InlineData("Volume_M01", "Volume")]
     [InlineData("Volume_M01", "Density")]
+    [InlineData("JanVolume", "Volume")]
+    [InlineData("Volume_M05", "Volume")]
     public async Task Month_columns_of_the_value_are_not_reported_as_a_missing_column(string january, string? link)
         => Assert.DoesNotContain("rds.coverage.columnGone", await EvaluateAsync(january, month: 1, link));
 
