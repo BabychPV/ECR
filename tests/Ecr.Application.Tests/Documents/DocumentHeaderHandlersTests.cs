@@ -229,12 +229,12 @@ public sealed class DocumentHeaderHandlersTests
         _headers.GetValuesAsync(DocumentId, Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, DocumentHeaderValueData>
             {
-                [_area.Id] = new() { ValueString = "Kashagan" },
+                [_area.Id] = new() { ValueString = "Nordfield" },
             });
 
         var result = await Get().HandleAsync(DocumentId, CancellationToken.None);
 
-        Assert.Equal("Kashagan", Assert.Single(result.Fields, f => f.Code == "Area").Value);
+        Assert.Equal("Nordfield", Assert.Single(result.Fields, f => f.Code == "Area").Value);
     }
 
     /// <summary>
@@ -272,18 +272,18 @@ public sealed class DocumentHeaderHandlersTests
     public async Task PATCH_записує_значення_і_повертає_оновлений_стан()
     {
         var version = await VersionOfAsync([]);
-        Values([], new() { [_area.Id] = new() { ValueString = "Kashagan" } });
+        Values([], new() { [_area.Id] = new() { ValueString = "Nordfield" } });
 
         var result = await Patch().HandleAsync(
-            DocumentId, Request(version, new PatchHeaderField("Area", "Kashagan", false)), CancellationToken.None);
+            DocumentId, Request(version, new PatchHeaderField("Area", "Nordfield", false)), CancellationToken.None);
 
         await _headers.Received(1).SaveValuesAsync(
             DocumentId,
             Arg.Is<IReadOnlyDictionary<int, DocumentHeaderValueData>>(
-                d => d.Count == 1 && d[_area.Id].ValueString == "Kashagan"),
+                d => d.Count == 1 && d[_area.Id].ValueString == "Nordfield"),
             Arg.Any<CancellationToken>());
 
-        Assert.Equal("Kashagan", Assert.Single(result.Fields, f => f.Code == "Area").Value);
+        Assert.Equal("Nordfield", Assert.Single(result.Fields, f => f.Code == "Area").Value);
         Assert.Equal(PermitRegistryDefId, Assert.Single(result.Fields, f => f.Code == "Permit").LookupRegistryDefId);
         Assert.NotEqual(version, result.Version);
     }
@@ -692,7 +692,7 @@ public sealed class DocumentHeaderHandlersTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task PATCH_явна_порожнеча_стирає_значення()
     {
-        var before = new Dictionary<int, DocumentHeaderValueData> { [_area.Id] = new() { ValueString = "Kashagan" } };
+        var before = new Dictionary<int, DocumentHeaderValueData> { [_area.Id] = new() { ValueString = "Nordfield" } };
         var version = await VersionOfAsync(before);
         Values(before, new() { [_area.Id] = DocumentHeaderValueData.Empty });
 
@@ -821,7 +821,7 @@ public sealed class DocumentHeaderHandlersTests
         _headers.GetValuesAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(current);
 
         var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => Patch().HandleAsync(
-            DocumentId, Request(stale, new PatchHeaderField("Area", "Kashagan", false)), CancellationToken.None));
+            DocumentId, Request(stale, new PatchHeaderField("Area", "Nordfield", false)), CancellationToken.None));
 
         Assert.Equal("ECR-DOC-0409", error.ErrorCode);
         Assert.Equal("err.ECR-DOC-0409.headerStale", error.Details!["messageKey"]);
@@ -883,12 +883,12 @@ public sealed class DocumentHeaderHandlersTests
     public async Task PATCH_того_самого_значення_не_пише_журналу_й_не_ставить_перерахунку()
     {
         AddPeriod(202601, PeriodState.Open);
-        var before = new Dictionary<int, DocumentHeaderValueData> { [_area.Id] = new() { ValueString = "Kashagan" } };
+        var before = new Dictionary<int, DocumentHeaderValueData> { [_area.Id] = new() { ValueString = "Nordfield" } };
         var version = await VersionOfAsync(before);
         Values(before, before);
 
         var result = await Patch().HandleAsync(
-            DocumentId, Request(version, new PatchHeaderField("Area", "Kashagan", false)), CancellationToken.None);
+            DocumentId, Request(version, new PatchHeaderField("Area", "Nordfield", false)), CancellationToken.None);
 
         Assert.Equal(version, result.Version);
         await AssertNothingWrittenAsync();
@@ -1150,12 +1150,12 @@ public sealed class DocumentHeaderHandlersTests
     public async Task B35_PATCH_без_змін_повертає_порожній_перелік_задач_а_GET_null()
     {
         AddPeriod(202601, PeriodState.Open);
-        var before = new Dictionary<int, DocumentHeaderValueData> { [_area.Id] = new() { ValueString = "Kashagan" } };
+        var before = new Dictionary<int, DocumentHeaderValueData> { [_area.Id] = new() { ValueString = "Nordfield" } };
         var version = await VersionOfAsync(before);
         Values(before, before);
 
         var result = await Patch().HandleAsync(
-            DocumentId, Request(version, new PatchHeaderField("Area", "Kashagan", false)), CancellationToken.None);
+            DocumentId, Request(version, new PatchHeaderField("Area", "Nordfield", false)), CancellationToken.None);
 
         Assert.NotNull(result.RecalculationJobs);
         Assert.Empty(result.RecalculationJobs);
