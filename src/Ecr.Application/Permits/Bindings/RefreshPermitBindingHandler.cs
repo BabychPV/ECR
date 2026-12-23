@@ -4,6 +4,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -51,7 +52,10 @@ public sealed class RefreshPermitBindingHandler(
     IEditAssignmentStore? assignments = null,
 
     // ✎ B75: блокування рядків — повторно під замком аркуша (`RowLockRecheck`). `null` — прямі конструктори тестів.
-    IRowLockStore? rowLocks = null)
+    IRowLockStore? rowLocks = null,
+
+    // fx-submitted-sheet-source-data: the refresh of a submitted sheet is a row in its history with the name of the person.
+    IWorkflowStore? workflow = null)
 {
     /// <summary>Оновлює таблицю документа з дозволу.</summary>
     /// <param name="documentId">Документ.</param>
@@ -242,6 +246,17 @@ public sealed class RefreshPermitBindingHandler(
         if (result.Added > 0 || result.Updated > 0)
         {
             await documents.TouchAsync(instance.DocumentId, profile.UserId, clock.UtcNow, ct).ConfigureAwait(false);
+        }
+
+        if (status == DocumentStatus.Submitted && workflow is not null && result.ChangedCells.Count > 0)
+        {
+            await workflow
+                .AddEventAsync(
+                    ApprovalEvent.SourceRefreshed(
+                        instance.DocumentId, table.SheetDefId, instance.PeriodKey, instance.SheetCopyId,
+                        SourceRefreshWords.PermitCells, result.ChangedCells.Count, profile.UserId, clock.UtcNow),
+                    ct)
+                .ConfigureAwait(false);
         }
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);

@@ -202,6 +202,16 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             Assert.NotEqual(first.RunId, refreshed.RunId);
             Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
 
+            // The history says what came and when, the journal of changes from which source.
+            var (reason, by, sources) = await stand.SourceTraceAsync();
+            Assert.Equal(["cells=1"], reason);
+            Assert.Equal([null], by);
+            Assert.Equal([stand.SourceCode], sources);
+
+            // Nothing new in the source: no new row in the history.
+            await stand.CollectAsync(From, To);
+            Assert.Single((await stand.SourceTraceAsync()).Reasons);
+
             // A person still cannot edit the submitted sheet (P-1201-SUBMIT-LOCK).
             var human = await stand.HumanPatchAsync(stand.ColumnACode, 100m);
             var body = await human.Content.ReadAsStringAsync();
@@ -1065,6 +1075,26 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 .Where(s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId && s.PeriodKey == doc.PeriodKey.Value)
                 .Select(s => s.Status)
                 .SingleAsync();
+        }
+
+        /// <summary>Code of the source of the stand.</summary>
+        public string SourceCode { get; private set; } = string.Empty;
+
+        /// <summary>History rows about values of a source, and the sources named for the changes after the submission.</summary>
+        public async Task<(List<string?> Reasons, List<int?> By, List<string?> Sources)> SourceTraceAsync()
+        {
+            await using var db = builder.CreateContext();
+            SourceCode = await db.SourceEntities.AsNoTracking().Where(e => e.Id == entityId).Select(e => e.Code).SingleAsync();
+            var submittedAt = await db.ApprovalStates.AsNoTracking()
+                .Where(s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId).Select(s => s.SubmittedAt).SingleAsync();
+            var events = await db.ApprovalEvents.AsNoTracking()
+                .Where(e => e.DocumentId == doc.DocumentId && e.Action == Ecr.Domain.Entities.Workflow.ApprovalAction.SourceRefreshed)
+                .Select(e => new { e.Reason, e.ByUserId }).ToListAsync();
+            var sources = await db.Database
+                .SqlQuery<string?>(
+                    $"SELECT Reason AS Value FROM aud.CellChange WHERE DocumentId = {doc.DocumentId} AND Origin = N'Integration' AND ChangedAt > {submittedAt}")
+                .ToListAsync();
+            return ([.. events.Select(e => e.Reason)], [.. events.Select(e => e.ByUserId)], sources);
         }
 
         /// <summary>A person's PATCH of one cell of the stand row; the response as is.</summary>

@@ -9,6 +9,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 
@@ -107,7 +108,11 @@ public sealed partial class PatchCellsHandler(
 
     // ✎ D-603 (крок 5): прив'язки комірок до PI і значення PI — ручне значення замість PI й повернення до PI. `null`
     // (прямий конструктор у тестах) — прив'язок немає, поведінка до D-603.
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+
+    // fx-submitted-sheet-source-data: a submitted sheet that receives values of a source gets a row in its history, in the
+    // transaction of the values. `null` (direct constructor in tests) — no row.
+    IWorkflowStore? workflow = null)
 {
     /// <summary>Застосовує зміни.</summary>
     /// <exception cref="ConcurrencyConflictException">
@@ -1043,6 +1048,12 @@ public sealed partial class PatchCellsHandler(
         /// ⚠ Лише оновлення наявних комірок: у нових рядків адреси ще немає.
         /// </remarks>
         public HashSet<CellAddress> OutOfWindow { get; } = [];
+
+        /// <summary>
+        /// Months of the sheet found SUBMITTED under the lock, in this attempt: values of a source written into them are named in
+        /// the history of the sheet.
+        /// </summary>
+        public HashSet<int> SubmittedPeriods { get; } = [];
 
         /// <summary>
         /// <c>ColumnDefId</c> колонок, комірки яких дозволено САМЕ передачею зрізу
@@ -3779,9 +3790,9 @@ public sealed partial class PatchCellsHandler(
             // ✎ D-603 (пакет): записи всіх екземплярів — одним викликом журналу.
             if (writers.Count > 0)
             {
-                await audit.WriteCellChangesAsync(
-                    [.. writers.SelectMany(i => AuditRecordsOf(i, now, previous))],
-                    innerCt).ConfigureAwait(false);
+                var journal = writers.Select(i => (Item: i, Records: AuditRecordsOf(i, now, previous))).ToList();
+                await audit.WriteCellChangesAsync([.. journal.SelectMany(j => j.Records)], innerCt).ConfigureAwait(false);
+                await AddSourceRefreshedAsync(journal, now, innerCt).ConfigureAwait(false);
             }
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
@@ -3805,6 +3816,37 @@ public sealed partial class PatchCellsHandler(
             }
 
             item.Changes = item.Applied!;
+        }
+    }
+
+    /// <summary>
+    /// Values of a source written into a submitted sheet: one row in the history of the sheet and month per transaction, with the
+    /// number of cells that really changed. The sheet stays submitted.
+    /// </summary>
+    private async Task AddSourceRefreshedAsync(
+        IReadOnlyList<(PatchItem Item, List<CellChangeRecord> Records)> journal, DateTime now, CancellationToken ct)
+    {
+        if (workflow is null)
+        {
+            return;
+        }
+
+        var sheets = journal
+            .SelectMany(j => j.Records
+                .Where(r => j.Item.Context.SubmittedPeriods.Contains(r.Address.PeriodKey.Value))
+                .Select(r => (j.Item.Context.Instance.DocumentId, j.Item.Context.Table.SheetDefId,
+                    j.Item.Context.Instance.SheetCopyId, PeriodKey: r.Address.PeriodKey.Value)))
+            .GroupBy(s => s);
+        foreach (var sheet in sheets)
+        {
+            await workflow
+                .AddEventAsync(
+                    ApprovalEvent.SourceRefreshed(
+                        sheet.Key.DocumentId, sheet.Key.SheetDefId, sheet.Key.PeriodKey, sheet.Key.SheetCopyId,
+                        SourceRefreshWords.Cells, sheet.Count(),
+                        byUserId: null, now),
+                    ct)
+                .ConfigureAwait(false);
         }
     }
 
@@ -3909,6 +3951,8 @@ public sealed partial class PatchCellsHandler(
                 CheckSheetStatus(lockedStatus, changes, context.Profile);
             }
 
+            NoteSubmitted(context, [new(context.PeriodKey.Value, lockedStatus)]);
+
             CheckLockedColumnPeriods(
                 new Dictionary<int, DocumentStatus> { [context.PeriodKey.Value] = lockedStatus },
                 context.ColumnPeriods, context.AnnualPeriods, changes, context.Profile, context.AnnualTextOnly, context.DependentInputWritten,
@@ -3975,6 +4019,7 @@ public sealed partial class PatchCellsHandler(
             .ConfigureAwait(false);
 
         var status = lockedStatuses[context.PeriodKey.Value];
+        NoteSubmitted(context, lockedStatuses);
 
         // ✎ P2-A: стан аркуша ПЕРІОДУ ЕКЗЕМПЛЯРА керує записом, лише коли в батчі є його комірка; комірки місячних
         // колонок інших місяців підлягають станам своїх періодів (нижче). Блокування періоду екземпляра береться
@@ -4289,6 +4334,16 @@ public sealed partial class PatchCellsHandler(
     /// <summary>✎ B75: код аркуша таблиці контексту; <c>null</c> — невідомий (перевірка блокувань тоді fail-closed).</summary>
     private static string? SheetCodeOf(RequestContext context)
         => context.Snapshot.Sheets.FirstOrDefault(s => s.Id == context.Table.SheetDefId)?.Code;
+
+    /// <summary>Remembers the submitted months of this attempt (a repeat of the transaction starts anew).</summary>
+    private static void NoteSubmitted(RequestContext context, IEnumerable<KeyValuePair<int, DocumentStatus>> locked)
+    {
+        context.SubmittedPeriods.Clear();
+        if (context.Profile.IsIntegrationWriter)
+        {
+            context.SubmittedPeriods.UnionWith(locked.Where(s => s.Value == DocumentStatus.Submitted).Select(s => s.Key));
+        }
+    }
 
     /// <summary>
     /// Аркуш, поданий чи затверджений під блокуванням, — відмова. A submitted one lets values of a source through
@@ -4969,6 +5024,10 @@ public sealed partial class PatchCellsHandler(
         bool IsOverwriteOf(string rowKey) =>
             overwrittenRowKeys is not null && overwrittenRowKeys.Contains(rowKey);
 
+        // The code of the source that brought the value (origin Integration only: a person has no source here).
+        string? SourceOf(CellAddress address) => request.Sources?.GetValueOrDefault(
+            (rowKeyById.GetValueOrDefault(address.TableRowId, string.Empty), address.ColumnDefId));
+
         foreach (var u in upserts)
         {
             // ⛔ `U-22`: правка, що НІЧОГО не змінила, рядка в журналі не дає.
@@ -5015,7 +5074,7 @@ public sealed partial class PatchCellsHandler(
                 CorrelationId: correlationId,
                 IsOutOfWindow: outOfWindow?.Contains(u.Address) == true,
                 IsOverwrite: IsOverwriteOf(rowKeyById.GetValueOrDefault(u.Address.TableRowId, string.Empty)),
-                Reason: overrideReason));
+                Reason: overrideReason ?? SourceOf(u.Address)));
         }
 
         foreach (var d in deletes)
@@ -5039,7 +5098,8 @@ public sealed partial class PatchCellsHandler(
                 isLateEdit,
                 CorrelationId: correlationId,
                 IsOutOfWindow: outOfWindow?.Contains(d) == true,
-                IsOverwrite: IsOverwriteOf(rowKeyById.GetValueOrDefault(d.TableRowId, string.Empty))));
+                IsOverwrite: IsOverwriteOf(rowKeyById.GetValueOrDefault(d.TableRowId, string.Empty)),
+                Reason: SourceOf(d)));
         }
 
         return records;

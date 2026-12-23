@@ -129,13 +129,20 @@ public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Ex
 /// <c>doc.CellFormulaOverride</c>, а не походження останнього запису <c>aud.CellChange</c>. Людина, що стерла ручне значення
 /// (зняла позначку), повертає комірку PI; за журналом остання зміна людська, і PI не повернувся б ніколи.
 /// </param>
-public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false);
+public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false)
+{
+    /// <summary>Code of the source the value comes from, for the journal of changes; <c>null</c> — not known.</summary>
+    public string? Source { get; init; }
+}
 
 /// <summary>Row from an integration: key and typed column values (HSE301 A5a).</summary>
 /// <param name="RowKey">Row key; for an event — <see cref="EventRowKey"/>.</param>
 /// <param name="Cells">Column values; columns not listed here are not touched.</param>
 public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<IntegrationRowCell> Cells)
 {
+    /// <summary>Code of the source the row comes from, for the journal of changes; <c>null</c> — not known.</summary>
+    public string? Source { get; init; }
+
     /// <summary>Prefix of a row key created from a source event.</summary>
     public const string EventPrefix = "EF-";
 

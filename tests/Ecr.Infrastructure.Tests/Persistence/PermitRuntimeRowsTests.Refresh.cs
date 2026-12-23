@@ -128,6 +128,12 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.Equal(
             DocumentStatus.Submitted,
             (await check.ApprovalStates.AsNoTracking().SingleAsync(s => s.DocumentId == scene.DocumentId)).Status);
+
+        // The history names the person who clicked and says that the values are the permit's.
+        var note = await check.ApprovalEvents.AsNoTracking().SingleAsync(e => e.DocumentId == scene.DocumentId);
+        Assert.Equal(ApprovalAction.SourceRefreshed, note.Action);
+        Assert.Equal(profile.UserId, note.ByUserId);
+        Assert.StartsWith("permitCells=", note.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -382,7 +388,7 @@ public sealed partial class PermitRuntimeRowsTests
         return new RefreshPermitBindingHandler(
             NewStore(db, permits: true), new DocumentStore(db), new PermitBindingStore(db), new PeriodStore(db), NewService(db),
             new PermitTypeStore(db), new MetadataCache(memory, db), decided, new UnitOfWork(db), clock, gate ?? new SheetEditGate(db), jobs,
-            new EditAssignmentStore(db), new RowLockStore(db));
+            new EditAssignmentStore(db), new RowLockStore(db), new WorkflowStore(db));
     }
 
     /// <summary>Користувач із записом у проєкт; період відкрито, а рядки з дозволу вже заведені відкриттям документа.</summary>

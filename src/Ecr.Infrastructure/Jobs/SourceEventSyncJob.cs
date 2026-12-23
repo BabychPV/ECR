@@ -13,6 +13,7 @@ using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Domain.Errors;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -81,6 +82,9 @@ public sealed partial class SourceEventSyncJob(
     private Dictionary<int, int> _confirmedRemovals = [];
     private int _actorUserId;
 
+    /// <summary>Code of the source of this run, for the journal of changes.</summary>
+    private string? _sourceCode;
+
     // D-465: зв'язки, зняті цим мапінгом без рядка (передача братньому шаблону, зниклі без рядка) — їхні значення
     // атрибутів знімаються разом із записом значень мапінгу.
     private readonly List<long> _droppedLinkIds = [];
@@ -138,6 +142,8 @@ public sealed partial class SourceEventSyncJob(
                          $"Source entity {request.SourceEntityId} does not exist or is disabled: nothing to synchronize.",
                          "err.ECR-INT-0503.sourceEntityUnavailable",
                          ("sourceEntityId", request.SourceEntityId.ToString(CultureInfo.InvariantCulture)));
+
+        _sourceCode = entity.Code;
 
         // ⛔ Q-1 (людина 06.11, «а»): шаблон `…_Day` — добова КОПІЯ кореневих подій із власними ID. Його події не
         // пишуться ніколи — ні як свої (подвоєння рядків), ні як братні (передача рядка копії, яка не синхронізується).
@@ -1418,6 +1424,8 @@ public sealed partial class SourceEventSyncJob(
                     deleted.Add(item);
                 }
 
+                await NoteRemovedAsync(connection, tx, map.DocumentId, sheetDefId, foreignSheets, deleted, innerCt).ConfigureAwait(false);
+
                 // ⛔ F2-04: постановка перерахунку — останнім оператором транзакції, за кожен зачеплений період
                 // (черга зливає дублікати, `EnqueueCoalescedAsync`). Черга поза базою (Quartz) тут НЕ ставить —
                 // її задача стартувала б до коміту; для неї лишається постановка після коміту (`finally` прогону).
@@ -1702,6 +1710,50 @@ public sealed partial class SourceEventSyncJob(
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Rows removed from a submitted sheet: one row in its history per month, in the transaction of the removal. The months go
+    /// in one command, whatever their number.
+    /// </summary>
+    private async Task NoteRemovedAsync(
+        Microsoft.Data.SqlClient.SqlConnection connection,
+        Microsoft.Data.SqlClient.SqlTransaction tx,
+        long documentId,
+        int sheetDefId,
+        Dictionary<int, int> foreignSheets,
+        List<PendingRemoval> deleted,
+        CancellationToken ct)
+    {
+        if (deleted.Count == 0)
+        {
+            return;
+        }
+
+        var months = deleted
+            .GroupBy(d => d.State.PeriodKey!.Value)
+            .Select(g => new
+            {
+                p = g.Key,
+                s = foreignSheets.TryGetValue(g.Key, out var old) ? old : sheetDefId,
+                r = string.Create(CultureInfo.InvariantCulture, $"{SourceRefreshWords.RowsRemoved}={g.Count()}"),
+            });
+        await using var note = connection.CreateCommand();
+        note.Transaction = tx;
+        note.CommandText = """
+            INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, ByUserId, [At], Reason)
+            SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status, a.Status, @action, NULL, @now, m.r
+              FROM OPENJSON(@months) WITH (p int, s int, r nvarchar(100)) AS m
+              JOIN wf.ApprovalState AS a
+                ON a.DocumentId = @document AND a.SheetDefId = m.s AND a.PeriodKey = m.p AND a.SheetCopyId IS NULL
+             WHERE a.Status = @submitted;
+            """;
+        note.Parameters.AddWithValue("@months", JsonSerializer.Serialize(months));
+        note.Parameters.AddWithValue("@document", documentId);
+        note.Parameters.AddWithValue("@action", (byte)ApprovalAction.SourceRefreshed);
+        note.Parameters.AddWithValue("@submitted", (byte)DocumentStatus.Submitted);
+        note.Parameters.Add("@now", System.Data.SqlDbType.DateTime2).Value = clock.UtcNow;
+        await note.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2181,7 +2233,7 @@ public sealed partial class SourceEventSyncJob(
 
                 if (built.Cells.Count > 0)
                 {
-                    rows.Add(new IntegrationRowUpsert(item.RowKey, built.Cells));
+                    rows.Add(new IntegrationRowUpsert(item.RowKey, built.Cells) { Source = _sourceCode });
                 }
             }
 

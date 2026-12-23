@@ -1655,6 +1655,9 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         Assert.Equal(1, await JournalCountAsync(stand));
         Assert.NotEmpty(trigger.ReceivedCalls());
         Assert.Equal(
+            "cells=4,rowsRemoved=1",
+            await ScalarAsync($"SELECT STRING_AGG(Reason, N',') WITHIN GROUP (ORDER BY Reason) FROM wf.ApprovalEvent WHERE DocumentId = {stand.DocumentId} AND Action = 7"));
+        Assert.Equal(
             (int)DocumentStatus.Submitted,
             Convert.ToInt32(
                 await ScalarAsync(
