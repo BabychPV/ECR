@@ -11,8 +11,9 @@ namespace Ecr.Api.Tests;
 public sealed partial class MethodologyScriptEndToEndTests
 {
     /// <summary>
-    /// The enqueue fails right after the publish committed. The publisher sees the failure as before; with the outbox it is
-    /// enqueued again within the bound, with the old after-commit path (<c>false</c>) nothing ever is.
+    /// The enqueue fails after the publish committed. With the outbox the request only plans the work, the dispatcher enqueues it
+    /// and tries again within the bound; with the old after-commit path (<c>false</c>) the publisher sees the failure and nothing
+    /// is ever enqueued again.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -44,8 +45,9 @@ public sealed partial class MethodologyScriptEndToEndTests
             await u.Publisher.PostAsJsonAsync(
                 new Uri(Root(a) + "/publish", UriKind.Relative), new { changeReason = "self-heal", effectiveFrom = "2099-01-01" }).ConfigureAwait(true),
             HttpStatusCode.OK).ConfigureAwait(true);
-        Assert.Equal(1, plan.Failures);
-        Assert.Equal(1, published.GetProperty("recalculation").GetProperty("failedPeriods").GetInt32());
+        var recalculation = published.GetProperty("recalculation");
+        Assert.Equal(outbox ? 0 : 1, recalculation.GetProperty("failedPeriods").GetInt32());
+        Assert.Equal(outbox ? 1 : 0, recalculation.GetProperty("queuedPeriods").GetInt32());
 
         await FailFirstEnqueue.AssertHealedAsync(plan, outbox).ConfigureAwait(true);
     }

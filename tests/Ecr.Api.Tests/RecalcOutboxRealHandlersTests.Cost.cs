@@ -37,7 +37,10 @@ public sealed partial class RecalcOutboxRealHandlersTests
         Assert.True(fifty <= idle + (RecalcOutbox.BatchSize * (one - idle)), $"{site}: 1 → {one}, 50 → {fifty}");
     }
 
-    /// <summary>AC-P: statements of one A3 intent for a methodology bound to 1 and to 10 documents.</summary>
+    /// <summary>
+    /// AC-P: statements of a publish itself (the fast path runs inside the publish request, in one transaction) for a methodology bound
+    /// to 1 and to 10 documents - the same. The documents are enqueued later, each in its own short transaction.
+    /// </summary>
     [Fact]
     [Trait("AC", "AC-P")]
     public async Task Publish_intent_cost_by_documents()
@@ -45,15 +48,15 @@ public sealed partial class RecalcOutboxRealHandlersTests
         var costs = new Dictionary<int, int>();
         foreach (var documents in new[] { 1, 10 })
         {
-            var target = await ArrangeAsync("A3", documents);
+            var target = await ArrangeAsync("A3 publish", documents);
             var clock = new TestClock(Now);
             await using var app = Provider(clock);
             await MeasureAsync(app, clock, target, 1);
             costs[documents] = await MeasureAsync(app, clock, target, 1);
         }
 
-        output.WriteLine($"A3: 1 document {costs[1]}, 10 documents {costs[10]} statements");
-        Assert.InRange(costs[10], costs[1], 10 * costs[1]);
+        output.WriteLine($"A3 publish: 1 document {costs[1]}, 10 documents {costs[10]} statements");
+        Assert.Equal(costs[1], costs[10]);
     }
 
     /// <summary>AC-P: statements of one A2 intent for a project with 1 and with 20 documents in the opened month — the same.</summary>

@@ -204,6 +204,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
                     $"{nameof(IRecalculationJob)}~{CalculationTrigger.AutoTargetOf(doc.DocumentId, doc.PeriodKey)}");
 
             case "A3":
+            case "A3 publish":
             {
                 await using var db = _builder.CreateContext();
                 var methodology = new Methodology(

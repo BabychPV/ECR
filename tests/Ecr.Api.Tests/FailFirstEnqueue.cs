@@ -45,13 +45,14 @@ internal class FailFirstEnqueue : DispatchProxy
     /// <param name="outbox">Whether the application has the outbox.</param>
     public static async Task AssertHealedAsync(Plan plan, bool outbox)
     {
-        Xunit.Assert.Equal(1, plan.Failures);
         var deadline = DateTime.UtcNow + (outbox ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(30));
         while (DateTime.UtcNow < deadline && plan.Enqueued.IsEmpty)
         {
             await Task.Delay(250).ConfigureAwait(false);
         }
 
+        // After the wait: a publish leaves its enqueues to the dispatcher, so the first one fails there and not in the request.
+        Xunit.Assert.Equal(1, plan.Failures);
         Xunit.Assert.Equal(outbox ? 1 : 0, plan.Enqueued.Count);
     }
 
