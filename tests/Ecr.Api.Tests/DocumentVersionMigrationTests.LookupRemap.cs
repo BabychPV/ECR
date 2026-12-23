@@ -568,6 +568,29 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal((l.NewField, (long?)l.GoodNew), await StoredLookupAsync(l).ConfigureAwait(true));
     }
 
+    /// <summary>A source version without submission and approval: an old «Approved» doesn't hold the entry of the header.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-header-entry-approved-month")]
+    public async Task An_old_approval_of_a_version_without_approval_does_not_hold_the_entry_of_the_header()
+    {
+        var l = await ArrangeLookupAsync(submitted: true, approved: true).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET WorkflowMode = {(byte)WorkflowMode.None} WHERE Id = {l.S.Doc.TemplateVersionId}")
+                .ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, l.S.UserName).ConfigureAwait(true);
+
+        var dry = await ReadJsonAsync(await PostRemapAsync(client, l, dryRun: true, allowLocked: true, pairs: [(l.OldEntry, l.GoodNew)])
+            .ConfigureAwait(true)).ConfigureAwait(true);
+
+        Assert.DoesNotContain("headerEntryApproved", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+    }
+
     /// <summary>
     /// Owner, 23.12 (instead of the decision of 21.10): with an approved month the entry of the header stays, whatever the person
     /// agreed to; the months are reopened first. The preview lists them.

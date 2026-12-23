@@ -156,6 +156,8 @@ public sealed class GetCalculationIssuesHandler(
             return null;
         }
 
+        // Nothing is written here: the source tables, the chosen document and the tokens of its state are read once for all the parts below.
+        using var once = ReadBatchMemo.Begin();
         IReadOnlyList<SourceIssueRow> rows =
         [
             .. await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false),
