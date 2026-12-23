@@ -674,6 +674,10 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     /// <summary>PATCH, що СТВОРЮЄ рядок (<c>baseVersion = null</c>, R-B2) з числовими комірками.</summary>
     private static Task<HttpResponseMessage> PatchNewRowAsync(
         HttpClient client, Scenario s, int period, string rowKey, params (string Alias, decimal Value)[] cells)
+        => PatchNewRowsAsync(client, s, period, [rowKey], cells);
+
+    private static Task<HttpResponseMessage> PatchNewRowsAsync(
+        HttpClient client, Scenario s, int period, string[] rowKeys, params (string Alias, decimal Value)[] cells)
     {
         var instanceId = period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
         return client.PatchAsJsonAsync(
@@ -683,19 +687,16 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
                 tableInstanceId = instanceId,
                 periodKey = period,
                 origin = "UserEdit",
-                rows = new[]
+                rows = rowKeys.Select(rowKey => new
                 {
-                    new
+                    rowKey,
+                    baseVersion = (string?)null,
+                    cells = cells.Select(c => new
                     {
-                        rowKey,
-                        baseVersion = (string?)null,
-                        cells = cells.Select(c => new
-                        {
-                            columnCode = s.ColumnCodes[c.Alias],
-                            value = (object)c.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        }).ToArray(),
-                    },
-                },
+                        columnCode = s.ColumnCodes[c.Alias],
+                        value = (object)c.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    }).ToArray(),
+                }).ToArray(),
             });
     }
 

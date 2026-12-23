@@ -80,22 +80,79 @@ public sealed partial class MonthMirrorRowsApiTests
         await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "HERE")).ConfigureAwait(true);
     }
 
-    /// <summary>A new row with values (PATCH, workbook) from the view of an approved month: still added to the year.</summary>
-    [Fact]
+    /// <summary>
+    /// The same with values typed or pasted into the new row (PATCH): refused as a whole, with the month and the rows, and nothing is
+    /// written. From a month that is not approved the row goes in, but not into the approved months.
+    /// </summary>
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "R4-approved-rows")]
-    public async Task Row_with_values_from_the_view_of_an_approved_month_is_added_to_the_year()
+    [InlineData(11, true, "PLAIN")]
+    [InlineData(11, false, "PLAIN")]
+    [InlineData(11, true, "M11")] // the value of the approved month itself
+    [InlineData(1, true, "PLAIN")] // the first month of the year, which holds the rows of all months
+    public async Task Row_with_values_is_not_added_while_an_approved_month_is_shown(int month, bool markIsKnown, string column)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
-        await ApproveAsync(s, 11, markIsKnown: true).ConfigureAwait(true);
+        await ApproveAsync(s, month, markIsKnown).ConfigureAwait(true);
         var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
         using var _ = app;
         using var __ = client;
 
-        await ExpectAsync(app, HttpStatusCode.OK, PatchNewRowAsync(client, s, 202611, "HERE", ("PLAIN", 4m))).ConfigureAwait(true);
+        var body = await ExpectAsync(
+            app, HttpStatusCode.Forbidden, PatchNewRowAsync(client, s, 202600 + month, "HERE", (column, 4m))).ConfigureAwait(true);
 
-        Assert.Superset(new HashSet<int> { 202601, Oct }, (await LiveRowsAsync(s, "HERE").ConfigureAwait(true)).Select(r => r.Period).ToHashSet());
+        Assert.Contains("err.ECR-ACCS-0403.addRowsMonthApproved", body, StringComparison.Ordinal);
+        Assert.Contains($"{month:00}.2026", body, StringComparison.Ordinal);
+        Assert.Contains("HERE", JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        // With a reason the grid would show its short text instead of this one, without the month and the ways out.
+        Assert.False(JsonDocument.Parse(body).RootElement.TryGetProperty("reason", out var reason), reason.ToString());
+        Assert.Empty(await LiveRowsAsync(s, "HERE").ConfigureAwait(true));
+
+        await ExpectAsync(app, HttpStatusCode.OK, PatchNewRowAsync(client, s, Oct, "HERE", ("PLAIN", 4m))).ConfigureAwait(true);
+        // The first month holds the rows of the year whatever was approved; without a mark nothing in the month counts as later.
+        int[] expected = month == 11 && markIsKnown ? [202601, Oct] : [202601, Oct, 202611];
+        Assert.Equal(expected, (await LiveRowsAsync(s, "HERE").ConfigureAwait(true)).Select(r => r.Period));
+    }
+
+    /// <summary>A new row with values: the approved months and the number of new rows change nothing in the number of commands.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    public async Task Adding_rows_with_values_takes_the_same_number_of_commands_for_more_approved_months()
+    {
+        var one = await MeasurePatchAsync([2], "ONE").ConfigureAwait(true);
+        var many = await MeasurePatchAsync([2, 3, 4], "ONE", "TWO", "THREE").ConfigureAwait(true);
+
+        output.WriteLine($"1 approved, 1 row = {one.Total}; 3 approved, 3 rows = {many.Total}\n{one.Format()}");
+        Assert.True(one.Total == many.Total, $"{one.Total} and {many.Total}\n--- one:\n{one.Format()}\n--- many:\n{many.Format()}");
+    }
+
+    private async Task<CommandTallySnapshot> MeasurePatchAsync(int[] approved, params string[] keys)
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 2, 3, 4, 10, 11]).ConfigureAwait(false);
+        foreach (var month in approved)
+        {
+            await ApproveAsync(s, month, markIsKnown: true).ConfigureAwait(false);
+        }
+
+        var (app, client) = await BootAsync(s, flag: true, measured: true).ConfigureAwait(false);
+        using var _ = app;
+        using var __ = client;
+        await ExpectAsync(app, HttpStatusCode.OK, PatchNewRowAsync(client, s, Oct, "WARMUP", ("PLAIN", 1m))).ConfigureAwait(false);
+
+        var seen = await MeasureAsync(() => ExpectAsync(app, HttpStatusCode.OK, PatchNewRowsAsync(client, s, Oct, keys, ("PLAIN", 2m))))
+            .ConfigureAwait(false);
+        foreach (var key in keys)
+        {
+            Assert.Equal(
+                new[] { 1, 2, 3, 4, 10, 11 }.Except(approved).Select(m => 202600 + m),
+                (await LiveRowsAsync(s, key).ConfigureAwait(false)).Select(r => r.Period));
+        }
+
+        return seen;
     }
 
     /// <summary>The number of commands does not depend on how many months the table was opened in or approved in.</summary>
