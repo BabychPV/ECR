@@ -38,8 +38,11 @@ public sealed class ScriptMaterializer(
     IUnitCatalog units,
     ICalculationBindingStore bindings,
     IRegistryStore? registries = null,
-    IRegistryUseStore? registryUses = null)
+    IRegistryUseStore? registryUses = null,
+    MonthColumnCodes? monthCodes = null)
 {
+    private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
+
     /// <summary>Ім'я «формули» в ребрах <c>cfg.RegistryUse</c>: скрипт — одна одиниця читання довідників.</summary>
     public const string RegistryUseSource = "script";
 
@@ -343,7 +346,7 @@ public sealed class ScriptMaterializer(
             foreach (var output in script.Outputs)
             {
                 // ms-bindings-summary: the same rule tells the methodology page which bindings are automatic.
-                foreach (var column in ScriptOutputColumns.Of(table, output.Code))
+                foreach (var column in ScriptOutputColumns.Of(table, output.Code, _monthCodes))
                 {
                     if (existing.Any(b => b.ColumnDefId == column.Id
                                           && b.MethodologyId == methodologyId

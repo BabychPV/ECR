@@ -22,6 +22,7 @@ internal sealed record ScriptDataAccess(
     IScriptRuntimeStore? Templates,
     ScriptRunContext? Run,
     CalculationLimits Limits,
+    MonthColumnCodes MonthCodes,
     IMonthColumnRouter? MonthRouter = null);
 
 /// <summary>Екземпляр таблиці, який читає скрипт: структура, карти місячних колонок, результати інших методологій.</summary>
@@ -79,7 +80,7 @@ public sealed class ScriptRuntime
     private readonly Lazy<Task<IReadOnlyList<TableInstanceRef>>> _documentInstances;
     private readonly Dictionary<string, long> _entries;
     private readonly HashSet<string> _wantedNames;
-    private readonly List<string> _monthlyPrefixes;
+    private readonly HashSet<string> _monthlyNames;
     private long _aliasCells;
     private MethodologyPhaseReadCache? _phaseReads;
     private MethodologyResolver? _tables;
@@ -119,7 +120,7 @@ public sealed class ScriptRuntime
                 : _data.Rows.GetTableInstancesAsync(_documentId, _periodKey, CancellationToken.None));
 
         _wantedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _monthlyPrefixes = [];
+        _monthlyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var script in AllScripts(program))
         {
             foreach (var field in script.RowFields)
@@ -127,7 +128,7 @@ public sealed class ScriptRuntime
                 _wantedNames.Add(field.Name);
                 if (field.IsMonthly)
                 {
-                    _monthlyPrefixes.Add(field.Name + "_M");
+                    _monthlyNames.Add(field.Name);
                 }
             }
 
@@ -261,24 +262,41 @@ public sealed class ScriptRuntime
         foreach (var column in columns.Where(c => c is { IsMonthColumn: true, MonthNumber: not null }))
         {
             var month = column.MonthNumber!.Value;
-            var suffix = "_M" + month.ToString("00", CultureInfo.InvariantCulture);
-            if (column.Code.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && column.Code.Length > suffix.Length)
+            if (_data.MonthCodes.NameOf(column.Code, month) is { } name)
             {
-                months.TryAdd((column.Code[..^suffix.Length].ToUpperInvariant(), month), column.Code);
+                months.TryAdd((name.ToUpperInvariant(), month), column.Code);
             }
         }
 
         var table = structure.Table(reference.TableDefId);
-        var calculated = await LoadCalculatedAsync(reference, table, columns, ct).ConfigureAwait(false);
+        var calculated = await LoadCalculatedAsync(reference, table, columns, snapshot, ct).ConfigureAwait(false);
         return new InstanceData(reference, tableCode, codes, months, calculated);
     }
 
     internal static string TableCodeOf(TemplateVersionSnapshot snapshot, int tableDefId)
         => TemplateStructureIndex.For(snapshot).Table(tableDefId)?.Code ?? string.Empty;
 
-    private bool IsWanted(string columnCode)
-        => _wantedNames.Contains(columnCode)
-           || _monthlyPrefixes.Any(p => columnCode.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// Whether the script reads the column: by its code, or by the name whose month it holds (<c>row.X[m]</c>). The name comes from the
+    /// links of the template, without a link from the naming of month columns: the same order as in <see cref="LoadInstanceAsync"/>.
+    /// </summary>
+    /// <param name="column">Column.</param>
+    /// <param name="snapshot">Template version with its links.</param>
+    /// <param name="names">Fields the script reads.</param>
+    /// <param name="monthlyNames">Fields the script reads with a month.</param>
+    /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
+    internal static bool IsRead(
+        ColumnDef column,
+        TemplateVersionSnapshot snapshot,
+        IReadOnlySet<string> names,
+        IReadOnlySet<string> monthlyNames,
+        MonthColumnCodes monthCodes)
+        => names.Contains(column.Code)
+           || (monthlyNames.Count > 0
+               && column is { IsMonthColumn: true, MonthNumber: { } month }
+               && ((monthCodes.NameOf(column.Code, month) is { } name && monthlyNames.Contains(name))
+                   || snapshot.MonthInputAliasesFor(column.TableDefId, month)
+                       .Any(a => a.ColumnDefId == column.Id && monthlyNames.Contains(a.Alias))));
 
     /// <summary>
     /// Результати ІНШИХ методологій для колонок <c>Calculated</c>, які читає скрипт (§13.9): значення за правилом
@@ -291,10 +309,11 @@ public sealed class ScriptRuntime
     /// інший прогін, тож поточний прогін його не рахує: «в прогоні» для такої колонки не буває.
     /// </remarks>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<CalculationArgument>>> LoadCalculatedAsync(
-        TableInstanceRef reference, TableDef? table, IReadOnlyList<ColumnDef> columns, CancellationToken ct)
+        TableInstanceRef reference, TableDef? table, IReadOnlyList<ColumnDef> columns, TemplateVersionSnapshot snapshot, CancellationToken ct)
     {
         var wanted = columns
-            .Where(c => c.DataType == CellDataType.Calculated && IsWanted(c.Code))
+            .Where(c => c.DataType == CellDataType.Calculated
+                        && IsRead(c, snapshot, _wantedNames, _monthlyNames, _data.MonthCodes))
             .ToDictionary(c => c.Id);
         if (wanted.Count == 0)
         {

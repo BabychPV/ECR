@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -76,8 +77,10 @@ public sealed class ScriptCalculationModule(
     CalculationLimits? limits = null,
     IMonthColumnRouter? monthRouter = null,
     ISourceDocumentValues? sourceDocuments = null,
-    ICalcSubjectReferenceRows? referenceRows = null) : ICalculationModule
+    ICalcSubjectReferenceRows? referenceRows = null,
+    MonthColumnCodes? monthCodes = null) : ICalculationModule
 {
+    private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
     private readonly ScriptProgramLoader _loader = new(methodologies, programs);
     private readonly Evaluator _strict = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Strict));
     private readonly Evaluator _legacy = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Legacy));
@@ -214,7 +217,7 @@ public sealed class ScriptCalculationModule(
 
         var runtime = new ScriptRuntime(
             program,
-            new ScriptDataAccess(rows, cells, metadata, inputBuilder, methodologies, results, scriptStore, runContext, _limits, monthRouter),
+            new ScriptDataAccess(rows, cells, metadata, inputBuilder, methodologies, results, scriptStore, runContext, _limits, _monthCodes, monthRouter),
             methodology,
             documentId,
             periodKey,
@@ -436,7 +439,7 @@ public sealed class ScriptCalculationModule(
 
         var program = await LoadProgramAsync(methodology, onDate, options: null, ct).ConfigureAwait(false);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var monthly = new List<string>();
+        var monthly = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var script in ScriptRuntime.AllScripts(program))
         {
             foreach (var field in script.RowFields)
@@ -444,7 +447,7 @@ public sealed class ScriptCalculationModule(
                 names.Add(field.Name);
                 if (field.IsMonthly)
                 {
-                    monthly.Add(field.Name + "_M");
+                    monthly.Add(field.Name);
                 }
             }
         }
@@ -459,8 +462,7 @@ public sealed class ScriptCalculationModule(
             foreach (var column in TemplateStructureIndex.For(snapshot).Columns(instance.TableDefId))
             {
                 if (!column.IsDeleted && column.DataType == CellDataType.Calculated
-                    && (set.Contains(column.Code)
-                        || monthly.Any(p => column.Code.StartsWith(p, StringComparison.OrdinalIgnoreCase))))
+                    && ScriptRuntime.IsRead(column, snapshot, set, monthly, _monthCodes))
                 {
                     wanted.Add((column.TableDefId, column.Id, instance.TableInstanceId));
                 }

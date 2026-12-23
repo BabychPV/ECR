@@ -24,12 +24,16 @@ public sealed record ScriptEnvironment(
 /// <param name="drafts">Сховище чернеток (коди методологій для пояснення циклу).</param>
 /// <param name="units">Довідник одиниць.</param>
 /// <param name="registries">Довідники.</param>
+/// <param name="monthCodes">Naming of month columns that the template does not link.</param>
 public sealed class ScriptEnvironmentChecker(
     IMethodologyStore methodologies,
     IMethodologyDraftStore drafts,
     IUnitCatalog units,
-    IRegistryStore registries)
+    IRegistryStore registries,
+    MonthColumnCodes? monthCodes = null)
 {
+    private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
+
     /// <summary>Перевіряє скомпільований скрипт.</summary>
     /// <param name="script">Скрипт.</param>
     /// <param name="text">Текст (для місць, яких компілятор не позначив).</param>
@@ -263,7 +267,7 @@ public sealed class ScriptEnvironmentChecker(
         }
     }
 
-    private static void CheckRowFields(
+    private void CheckRowFields(
         CompiledScript script, List<LiveTable> rowTables, HashSet<string> streams, List<ScriptDiagnostic> diagnostics, List<UsedCalculated> used)
     {
         if (rowTables.Count == 0)
@@ -308,7 +312,7 @@ public sealed class ScriptEnvironmentChecker(
         }
     }
 
-    private static void CheckAliasColumns(
+    private void CheckAliasColumns(
         CompiledScript script,
         Dictionary<string, LiveTable> resolved,
         List<ScriptDiagnostic> diagnostics,
@@ -620,8 +624,16 @@ public sealed class ScriptEnvironmentChecker(
     }
 
     /// <summary>Розв'язання входу в колонку живої таблиці (план 13.2: псевдонім місяця, колонка <c>X_Mmm</c>).</summary>
-    private static Resolution Resolve(LiveTable table, string name, bool monthly)
+    private Resolution Resolve(LiveTable table, string name, bool monthly)
     {
+        // Result columns the template links to the name, by month.
+        var results = table.MonthLinks
+            .Where(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(l => l.Month)
+            .Select(l => table.Columns.FirstOrDefault(c => c.Id == l.ColumnDefId))
+            .Where(c => c?.DataType == CellDataType.Calculated)
+            .ToList();
+
         if (!monthly)
         {
             var column = table.Columns.FirstOrDefault(c => string.Equals(c.Code, name, StringComparison.OrdinalIgnoreCase));
@@ -631,12 +643,19 @@ public sealed class ScriptEnvironmentChecker(
             }
 
             if (DerivedArgumentNames.All.Contains(name, StringComparer.OrdinalIgnoreCase)
-                || table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase))
+                || (results.Count == 0 && table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase)))
             {
                 return new Resolution(true, null);
             }
 
+            // A linked result has no value without a month: `row.X[m]` reads it, as with the usual codes.
             return new Resolution(false, null);
+        }
+
+        if (results.Count > 0)
+        {
+            // ⛔ Not "found, an input": the read of a result makes a dependency, and the search for cycles starts from it.
+            return new Resolution(true, results[0]);
         }
 
         if (table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase))
@@ -649,7 +668,7 @@ public sealed class ScriptEnvironmentChecker(
             c.IsMonthColumn
             && c.MonthNumber is { } month
             && string.Equals(
-                c.Code, name + "_M" + month.ToString("00", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase));
+                c.Code, _monthCodes.CodeOf(name, month), StringComparison.OrdinalIgnoreCase));
         return new Resolution(found is not null, found is not null && found.DataType == CellDataType.Calculated ? found : null);
     }
 

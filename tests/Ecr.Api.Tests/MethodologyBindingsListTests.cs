@@ -380,7 +380,7 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
     {
         var (access, user) = Reader();
         return new GetBindingPageHandler(
-            new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), access, user, Clock);
+            new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), MonthColumnCodes.Default, access, user, Clock);
     }
 
     private static ListCalculationBindingsHandler WholeList(EcrDbContext db)
@@ -393,7 +393,7 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
     {
         var (access, user) = Reader();
         return new GetBindingSummaryHandler(
-            new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), access, user, Clock);
+            new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), MonthColumnCodes.Default, access, user, Clock);
     }
 
     private static readonly TestClock Clock = new(new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc));

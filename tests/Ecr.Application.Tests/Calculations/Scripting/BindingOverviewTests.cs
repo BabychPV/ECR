@@ -48,6 +48,13 @@ public sealed class BindingOverviewTests
         _bindings.ListBindingFactsAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(_ => _facts);
         _bindings.ListBoundTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => _tables.Where(t => call.Arg<IReadOnlyCollection<int>>().Contains(t.TableDefId)).ToList());
+        _bindings.ListResultMonthLinksAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => _live
+                .Where(t => call.Arg<IReadOnlyCollection<int>>().Contains(t.TableDefId))
+                .SelectMany(t => t.MonthLinks
+                    .Where(l => t.Columns.Any(c => c.Id == l.ColumnDefId && c.DataType == CellDataType.Calculated))
+                    .Select(l => new ResultMonthLink(t.TableDefId, l.Name, l.ColumnDefId)))
+                .ToList());
         _bindings.ListCurrentTemplateVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<IReadOnlyCollection<int>>().Select(id => Version(Current, id)).ToList());
         _store.FindLiveTablesByCodesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -389,12 +396,12 @@ public sealed class BindingOverviewTests
             new ScriptMaterializeOptions(Publish: true), default);
     }
 
-    private GetBindingSummaryHandler Summary() => new(_bindings, _drafts, _store, _access, _user, _clock);
+    private GetBindingSummaryHandler Summary() => new(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock);
 
     private Task<BindingSummaryDto> SummaryAsync() => Summary().HandleAsync(MethodologyId, default);
 
     private Task<PagedResult<BindingRowDto>> ListAsync(BindingListFilter filter, CursorRequest page)
-        => new GetBindingPageHandler(_bindings, _drafts, _store, _access, _user, _clock)
+        => new GetBindingPageHandler(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock)
             .HandleAsync(MethodologyId, filter, page, default);
 
     private static BoundTemplateVersion Version(int id, int templateId, TemplateVersionStatus status = TemplateVersionStatus.Published)

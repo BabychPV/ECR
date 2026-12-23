@@ -89,6 +89,14 @@ public interface ICalculationBindingStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<BoundTable>> ListBoundTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
+    /// <summary>
+    /// Links of the named tables that lead to a calculated column of their month (<c>cfg.MonthInputAlias</c>): which output the column
+    /// holds, whatever its code. One command.
+    /// </summary>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<ResultMonthLink>> ListResultMonthLinksAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>The current version of each named template: the one published last, as for the tables a publication binds; one command.</summary>
     /// <param name="templateIds">Templates.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -350,6 +358,12 @@ public sealed record BindingFact(
     string OutputCode,
     string MatchJson,
     bool IsActive);
+
+/// <summary>A month column of a result, linked to its output by the template.</summary>
+/// <param name="TableDefId">Table.</param>
+/// <param name="Name">Output.</param>
+/// <param name="ColumnDefId">Column.</param>
+public sealed record ResultMonthLink(int TableDefId, string Name, int ColumnDefId);
 
 /// <summary>A bound table with its template version.</summary>
 /// <param name="TableDefId">Table.</param>

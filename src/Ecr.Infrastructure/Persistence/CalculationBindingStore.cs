@@ -119,6 +119,24 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ResultMonthLink>> ListResultMonthLinksAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => tableDefIds.Count == 0
+            ? []
+            : await (
+                    from link in db.MonthInputAliases.AsNoTracking()
+                    where tableDefIds.Contains(link.TableDefId)
+                    join column in db.ColumnDefs.AsNoTracking() on link.ColumnDefId equals column.Id
+                    where column.TableDefId == link.TableDefId
+                          && column.DataType == CellDataType.Calculated
+                          && column.IsMonthColumn
+                          && column.MonthNumber == link.MonthNumber
+                          && !column.IsDeleted
+                    orderby link.TableDefId, link.ColumnDefId
+                    select new ResultMonthLink(link.TableDefId, link.Alias, link.ColumnDefId))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<BoundTemplateVersion>> ListCurrentTemplateVersionsAsync(
         IReadOnlyCollection<int> templateIds, CancellationToken ct)
     {

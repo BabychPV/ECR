@@ -257,6 +257,7 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         string templateCode;
         string tableCode;
         int calculatedId;
+        int resultId;
 
         await using (var seed = builder.CreateContext())
         {
@@ -269,11 +270,15 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
             // Колонка-результат і видалена колонка (її у відповіді бути не має).
             var calc = new ColumnDef(doc.TableDefId, EcrCode.Create($"CALC_{templateId}"), Name("calc"), 20, CellDataType.Calculated);
             var gone = new ColumnDef(doc.TableDefId, EcrCode.Create($"GONE_{templateId}"), Name("gone"), 21, CellDataType.Decimal);
-            seed.ColumnDefs.AddRange(calc, gone);
+            var result = new ColumnDef(doc.TableDefId, EcrCode.Create($"MAR_{templateId}"), Name("march"), 22, CellDataType.Calculated);
+            result.SetMonth(true, 3);
+            seed.ColumnDefs.AddRange(calc, gone, result);
             await seed.SaveChangesAsync();
             calculatedId = calc.Id;
+            resultId = result.Id;
             gone.SoftDelete(1, Now);
 
+            seed.MonthInputAliases.Add(new MonthInputAlias(doc.TableDefId, "OUT", 3, result.Id));
             seed.MonthInputAliases.Add(new MonthInputAlias(doc.TableDefId, "Hours", 1, doc.MonthColumnDefIds[0]));
             seed.MonthInputAliases.Add(new MonthInputAlias(doc.TableDefId, "Hours", 2, doc.MonthColumnDefIds[1]));
 
@@ -290,10 +295,17 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         Assert.Equal(doc.TableDefId, one.TableDefId);
         Assert.Equal(doc.TemplateVersionId, one.TemplateVersionId);
         Assert.Equal(templateCode, one.TemplateCode);
-        Assert.Equal(["Hours"], one.MonthAliases);
+        Assert.Equal(["Hours", "OUT"], one.MonthAliases.Order(StringComparer.Ordinal));
+        Assert.Contains(new MonthColumnLink("OUT", 3, resultId), one.MonthLinks);
+        Assert.Equal(3, one.MonthLinks.Count);
+
+        // Of the three links only the one to a result column says where an output is shown.
+        Assert.Equal(
+            new ResultMonthLink(doc.TableDefId, "OUT", resultId),
+            Assert.Single(await new CalculationBindingStore(read).ListResultMonthLinksAsync([doc.TableDefId], default)));
         Assert.DoesNotContain(one.Columns, c => c.Code.StartsWith("GONE_", StringComparison.Ordinal));
 
-        var calculated = Assert.Single(one.Columns, c => c.DataType == CellDataType.Calculated);
+        var calculated = Assert.Single(one.Columns, c => c.DataType == CellDataType.Calculated && !c.IsMonthColumn);
         Assert.Equal(calculatedId, calculated.Id);
 
         var month = Assert.Single(one.Columns, c => c.IsMonthColumn && c.MonthNumber == 2);
