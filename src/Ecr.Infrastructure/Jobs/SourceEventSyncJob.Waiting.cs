@@ -89,7 +89,10 @@ public sealed partial class SourceEventSyncJob
         UnitCatalogSnapshot? units,
         CancellationToken ct)
     {
-        var locked = waiting is null ? [] : plan.Items.Where(i => i.Action == SourceEventAction.SheetLocked).ToList();
+        // Only a sheet that keeps its values: a sheet that merely keeps its set of rows has a notice of its own.
+        var locked = waiting is null
+            ? []
+            : plan.Items.Where(i => i.Action == SourceEventAction.SheetLocked && i.Target is { SheetLocked: true }).ToList();
         if (locked.Count == 0)
         {
             return;
