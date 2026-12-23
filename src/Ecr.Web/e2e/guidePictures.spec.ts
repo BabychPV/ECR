@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { openDocumentMore } from './documentMore';
 import { openNoticeDetails } from './notices';
+import { overSeen, type SeenRow } from './seenCell';
 
 /**
  * The pictures of the guide (`docs/user/guide/<language>/img/**`) that show documents, permits, people or the journal: taken from the stand,
@@ -161,7 +162,7 @@ async function arrangeDocument(request: APIRequestContext, stamp: string): Promi
     for (const item of Equipment) {
       await ok(await request.post(`${api}/rows`, { data: { tableInstanceId: table.tableInstanceId, rowKey: null } }), `row ${item.name}`);
     }
-    const slice = await ok<{ rows: { rowKey: string; rowVersion: string }[] }>(await request.get(`${api}/tables/${String(table.tableInstanceId)}`), 'rows');
+    const slice = await ok<{ rows: SeenRow[] }>(await request.get(`${api}/tables/${String(table.tableInstanceId)}`), 'rows');
     await ok(
       await request.patch(`${api}/cells`, {
         data: {
@@ -170,8 +171,8 @@ async function arrangeDocument(request: APIRequestContext, stamp: string): Promi
             rowKey: row.rowKey, baseVersion: row.rowVersion,
             cells: [
               { columnCode: 'NAME', value: Equipment[i]?.name }, { columnCode: 'TYPE', value: Equipment[i]?.type },
-              ...[1, 2, 3, 4].map((m) => ({ columnCode: `M0${String(m)}`, value: Number(((Equipment[i]?.base ?? 1) * (1 + m / 20)).toFixed(2)) })),
-            ],
+              ...[1, 2, 3, 4].map((m) => ({ columnCode: `M0${String(m)}`, value: ((Equipment[i]?.base ?? 1) * (1 + m / 20)).toFixed(2) })),
+            ].map((cell) => overSeen(row, { ...cell, isEmpty: false })),
           })),
         },
       }),
