@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -285,8 +286,9 @@ public static class ProjectArchiving
     public static ConcurrencyConflictException SubmittedNotApproved(int projectId, IReadOnlyList<SheetPeriodStatus> sheets)
     {
         ArgumentNullException.ThrowIfNull(sheets);
-        var listed = sheets.Take(MaxListedSheets).Select(Describe).ToList();
+        var listed = sheets.Take(MaxListedSheets).ToList();
         var more = sheets.Count - listed.Count;
+        var rest = more > 0 ? string.Create(CultureInfo.InvariantCulture, $" … (+{more})") : string.Empty;
 
         return new ConcurrencyConflictException(
             "ECR-PRD-0409",
@@ -296,7 +298,8 @@ public static class ProjectArchiving
                 ["messageKey"] = "err.ECR-PRD-0409.archiveSubmittedNotApproved",
                 ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
                 ["count"] = sheets.Count.ToString(CultureInfo.InvariantCulture),
-                ["sheets"] = more > 0 ? string.Join(", ", listed) + string.Create(CultureInfo.InvariantCulture, $" … (+{more})") : string.Join(", ", listed),
+                ["sheets"] = MessageNames.Compose(
+                    listed.Select(s => s.SheetName), language => string.Join(", ", listed.Select(s => Describe(s, language))) + rest),
                 ["items"] = sheets.Take(MaxListedSheets)
                     .Select(s => new { documentId = s.DocumentId, document = s.DocumentName, sheet = s.SheetCode, periodKey = s.PeriodKey })
                     .ToList(),
@@ -320,8 +323,8 @@ public static class ProjectArchiving
     }
 
     /// <summary>«Документ / аркуш (РРРРММ)» — рядок переліку у відмові.</summary>
-    private static string Describe(SheetPeriodStatus sheet)
+    private static string Describe(SheetPeriodStatus sheet, string language)
         => string.Create(
             CultureInfo.InvariantCulture,
-            $"{sheet.DocumentName} / {sheet.SheetCode}{(sheet.CopyOrdinal > 1 ? $" #{sheet.CopyOrdinal}" : string.Empty)} ({sheet.PeriodKey})");
+            $"{sheet.DocumentName} / {MessageNames.Text(sheet.SheetName, language, sheet.SheetCode)}{(sheet.CopyOrdinal > 1 ? $" #{sheet.CopyOrdinal}" : string.Empty)} ({sheet.PeriodKey})");
 }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -320,10 +321,12 @@ public sealed class ArchiveReadinessHandlers(
                     {
                         ["messageKey"] = "err.ECR-PRD-0409.waiverSubmittedOrApproved",
                         ["count"] = refused.Count.ToString(CultureInfo.InvariantCulture),
-                        ["sheets"] = string.Join(
-                            ", ",
-                            refused.Take(ProjectArchiving.MaxListedSheets).Select(s => string.Create(
-                                CultureInfo.InvariantCulture, $"{s.SheetCode} ({s.PeriodKey})"))),
+                        ["sheets"] = MessageNames.Compose(
+                            refused.Take(ProjectArchiving.MaxListedSheets).Select(s => s.SheetName),
+                            language => string.Join(
+                                ", ",
+                                refused.Take(ProjectArchiving.MaxListedSheets).Select(s => string.Create(
+                                    CultureInfo.InvariantCulture, $"{MessageNames.Text(s.SheetName, language, s.SheetCode)} ({s.PeriodKey})")))),
                     });
             }
 

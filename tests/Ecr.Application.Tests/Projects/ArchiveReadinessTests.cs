@@ -64,7 +64,7 @@ public sealed class ArchiveReadinessTests
         int status, bool waived = false, bool noWorkflow = false, long documentId = 1, long sheetId = 100, int periodKey = 202601,
         bool everSubmitted = true)
         => new(
-            documentId, $"DOC-{documentId}", sheetId, "F1", new LocalizedText(new Dictionary<string, string> { ["en"] = "F1" }),
+            documentId, $"DOC-{documentId}", sheetId, "F1", new LocalizedText(new Dictionary<string, string> { ["en"] = "Pumps", ["ru"] = "Насосы" }),
             1, periodKey, status, noWorkflow, waived, everSubmitted);
 
     private static ArchiveReadinessData Data(
@@ -244,7 +244,9 @@ public sealed class ArchiveReadinessTests
 
         Assert.Equal("err.ECR-PRD-0409.archiveSubmittedNotApproved", error.Details!["messageKey"]);
         Assert.Equal("1", error.Details["count"]);
-        Assert.Equal("DOC-7 / F1 (202603)", error.Details["sheets"]);
+        var sheets = Assert.IsType<LocalizedText>(error.Details["sheets"]);
+        Assert.Equal("DOC-7 / Pumps (202603)", sheets.Get("en"));
+        Assert.Equal("DOC-7 / Насосы (202603)", sheets.Get("ru"));
         Assert.Equal(ProjectStatus.Active, project.Status);
         await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
@@ -472,6 +474,7 @@ public sealed class ArchiveReadinessTests
             var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
                 () => Waivers().CreateAsync(project.Id, request, CancellationToken.None));
             Assert.Equal("err.ECR-PRD-0409.waiverSubmittedOrApproved", error.Details!["messageKey"]);
+            Assert.Equal("Pumps (202601)", Assert.IsType<LocalizedText>(error.Details["sheets"]).Get("en"));
             _store.DidNotReceive().Add(Arg.Any<SheetPeriodWaiver>());
             await _audit.DidNotReceive().WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>());
             return;
@@ -499,7 +502,7 @@ public sealed class ArchiveReadinessTests
         var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
             () => Waivers().CreateAsync(project.Id, new CreateSheetWaiverRequest(1, null, null, "Closed"), CancellationToken.None));
 
-        Assert.Equal("F1 (202602)", error.Details!["sheets"]);
+        Assert.Equal("Pumps (202602)", Assert.IsType<LocalizedText>(error.Details!["sheets"]).Get("en"));
     }
 
     [Fact]
