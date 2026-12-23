@@ -194,7 +194,8 @@ public sealed partial class UnlockedMonthRecalculation(
         // sheet copy in its own month, and only when a month of the year is approved. There every added row without a value gets one,
         // whether the newest row is filled in or not; only a table whose newest template row is not new has no added rows to look for.
         // A calculated value counts here as a value: a run moves ModifiedAt of an old row too, and such a row must not look added.
-        // ⛔ The entry of a row has the time of the ROW (ModifiedAt), not of the opening: with the time of the opening a row that was already
+        // ⛔ The entry of a row has the time of the ROW (ModifiedAt, but not later than the last migration, which alone adds rows of the
+        // template: a value typed in and removed again moves the time of the row), not of the opening: with the time of the opening a row that was already
         // there when a month was approved would look added after that approval, and could be changed. For the same reason a row that has an
         // entry, of whatever time, never gets a second one: the rules take the latest. So for these months the journal is read from its
         // start (Since), not from the last calculation. That the results are out of date is said by the entry of the table.
@@ -249,10 +250,10 @@ public sealed partial class UnlockedMonthRecalculation(
                 OPTION (RECOMPILE);
 
                 DECLARE @tables TABLE (d bigint NOT NULL, p int NOT NULL, i bigint NOT NULL, t int NOT NULL, s int NOT NULL,
-                                       CreatedAt datetime2(3) NOT NULL, GotRows bit NOT NULL, IsOlder bit NOT NULL, KeepsRows bit NOT NULL,
+                                       CreatedAt datetime2(3) NOT NULL, MigratedAt datetime2(3) NOT NULL, GotRows bit NOT NULL, IsOlder bit NOT NULL, KeepsRows bit NOT NULL,
                                        PRIMARY KEY (d, p, i));
-                INSERT @tables (d, p, i, t, s, CreatedAt, GotRows, IsOlder, KeepsRows)
-                SELECT m.d, m.p, ti.Id, ti.TableDefId, t.SheetDefId, ti.CreatedAt,
+                INSERT @tables (d, p, i, t, s, CreatedAt, MigratedAt, GotRows, IsOlder, KeepsRows)
+                SELECT m.d, m.p, ti.Id, ti.TableDefId, t.SheetDefId, ti.CreatedAt, ti.ModifiedAt,
                        CASE WHEN added.IsEmpty = 1 THEN 1
                             WHEN {addedRows} = CAST(1 AS bit)
                                  AND EXISTS (SELECT 1 FROM @journal AS k
@@ -304,9 +305,9 @@ public sealed partial class UnlockedMonthRecalculation(
                 OPTION (RECOMPILE);
 
                 DECLARE @rows TABLE (d bigint NOT NULL, p int NOT NULL, i bigint NOT NULL, r bigint NOT NULL, t int NOT NULL,
-                                     RowKey nvarchar(100) NOT NULL, ModifiedAt datetime2(3) NOT NULL, PRIMARY KEY (d, p, i, r));
-                INSERT @rows (d, p, i, r, t, RowKey, ModifiedAt)
-                SELECT x.d, x.p, x.i, r.Id, x.t, r.RowKey, r.ModifiedAt
+                                     RowKey nvarchar(100) NOT NULL, AddedAt datetime2(3) NOT NULL, PRIMARY KEY (d, p, i, r));
+                INSERT @rows (d, p, i, r, t, RowKey, AddedAt)
+                SELECT x.d, x.p, x.i, r.Id, x.t, r.RowKey, CASE WHEN r.ModifiedAt > x.MigratedAt THEN x.MigratedAt ELSE r.ModifiedAt END
                   FROM @tables AS x
                   JOIN @months AS m ON m.d = x.d AND m.p = x.p
                  CROSS APPLY (SELECT TOP (2147483647) w.Id, w.RowKey, w.ModifiedAt
@@ -335,7 +336,7 @@ public sealed partial class UnlockedMonthRecalculation(
 
                 INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                       Action, ChangedByUserId, Origin, CorrelationId)
-                SELECT v.ModifiedAt, v.d, v.p, v.i, v.t, v.r, v.RowKey, 1, 0, {CellChangeOrigins.VersionMigration}, NULL
+                SELECT v.AddedAt, v.d, v.p, v.i, v.t, v.r, v.RowKey, 1, 0, {CellChangeOrigins.VersionMigration}, NULL
                   FROM @rows AS v
                 OPTION (RECOMPILE);
                 """,
