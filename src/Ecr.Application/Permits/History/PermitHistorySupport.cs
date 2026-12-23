@@ -373,8 +373,8 @@ internal static class PermitHistoryReader
 
     /// <summary>The history of the row just written.</summary>
     public static async Task<RowPermitHistoryDto> RowAsync(
-        IPermitHistoryStore store, IRegistryStore registries, PermitHistoryRow row, string? language, CancellationToken ct,
-        DocumentReadScope readable, PeriodBounds? bounds = null)
+        IPermitHistoryStore store, IRegistryStore registries, PermitHistoryRow row, string? language, DocumentReadScope readable,
+        CancellationToken ct, PeriodBounds? bounds = null)
     {
         // ✎ B2 (L5, дефект 2): сегменти — за Id версії сегментів (`SegmentTarget`), частини місяця — за версією екземпляра.
         var segments = await store
