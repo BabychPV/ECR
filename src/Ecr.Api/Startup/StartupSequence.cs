@@ -37,7 +37,8 @@ public static partial class StartupSequence
     /// <summary>Whether this start is for the seed only (<see cref="SeedOnlyKey"/>).</summary>
     /// <param name="configuration">The configuration of the host.</param>
     /// <returns><c>true</c> - the host must not run.</returns>
-    public static bool IsSeedOnly(IConfiguration configuration) => configuration.GetValue<bool>(SeedOnlyKey);
+    public static bool IsSeedOnly(IConfiguration configuration)
+        => bool.TryParse(configuration[SeedOnlyKey], out var value) && value; // an empty value is «not set», not a crash
 
     /// <summary>Виконує кроки старту в порядку, заданому B01 §6.3.</summary>
     public static async Task RunEcrStartupSequenceAsync(this WebApplication app)
@@ -391,7 +392,7 @@ public static partial class StartupSequence
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: seed only (Startup:SeedOnly) - done, no background jobs; the process ends.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Startup: seed only (Startup:SeedOnly) - done, no background jobs; the process ends.")]
     private static partial void LogSeedOnlyDone(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Startup: delayed enqueues lost by a restart, re-enqueued: {Count}.")]

@@ -664,7 +664,7 @@ if ($Documents -gt 0 -or $Upgrade) {
 
             if ($api.HasExited) {
                 if ($Upgrade -and $api.ExitCode -eq 0) { $ready = $true; break }
-                throw "Застосунок завершився з кодом $($api.ExitCode). Лог: $log"
+                throw "Застосунок завершився з кодом $($api.ExitCode). Лог: $log ; помилки: $log.err (останні рядки: $((Get-Content -LiteralPath "$log.err" -Tail 5 -ErrorAction SilentlyContinue) -join ' | '))"
             }
 
             if ($Upgrade) { continue }
@@ -716,6 +716,11 @@ if ($Documents -gt 0 -or $Upgrade) {
             Where-Object { $_ -match 'Seed: ' })
         foreach ($line in $seedLines) { Write-Host "  $($line.Trim())" }
         if ($seedLines.Count -eq 0) { Write-Host "  (рядків «Seed: …» у журналі старту немає; лог: $log)" }
+        # Steps that do not stop the start (methodology arguments, marks, AIR) only warn; the next start repeats them. Print them (not the exit notice itself).
+        foreach ($m in @(Select-String -Path $log -Pattern '^(warn|fail|crit):' -Context 0, 1 -ErrorAction SilentlyContinue)) {
+            $text = ($m.Line.Trim() + ' ' + (@($m.Context.PostContext) -join ' ').Trim())
+            if ($text -notmatch 'seed only \(Startup:SeedOnly\)') { Write-Host "  $text" }
+        }
     }
     else {
         # ⚠ Рік проєкту стенда — від годинника, у поясі проєкту DataGen (`Asia/Aqtau`, UTC+5 без переходів на
