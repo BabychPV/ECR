@@ -156,6 +156,19 @@ public interface IMonthColumnRouter
     /// <remarks>Порожній перелік — таблиця не платить нічого понад звичайне читання.</remarks>
     public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsAsync(
         MonthRoutingDocument document, TableDef table, PeriodKey viewPeriod, CancellationToken ct);
+
+    /// <summary>
+    /// The same by the table alone, calculated columns included when they are routed: a table belongs to one template version,
+    /// so the version of the opened month is known without asking for the document.
+    /// </summary>
+    /// <param name="projectId">Project of the document.</param>
+    /// <param name="table">The table of the opened month, with its columns.</param>
+    /// <param name="viewPeriod">The opened month.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Empty when the table is not routed or the project does not go by months.</returns>
+    /// <remarks>No command but the calendar of the year, which the router reads once per request.</remarks>
+    public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsOfTableAsync(int projectId, TableDef table, PeriodKey viewPeriod, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<ForeignColumn>>([]);
 }
 
 /// <summary>Документ місячного проєкту, до якого застосовна маршрутизація.</summary>

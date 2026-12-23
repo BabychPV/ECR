@@ -37,6 +37,9 @@ public static class JobDeferral
     /// <summary>Ключ каталогу причини «відкладення вичерпано».</summary>
     public const string ExhaustedKey = "jobs.deferralExhausted";
 
+    /// <summary>The same limit, reached because old manual marks could not be moved (<c>IManualMarkProtection</c>).</summary>
+    public const string ManualMarksKey = "jobs.manualMarksNotMoved";
+
     /// <summary>Властивість payload черги в базі з моментом першого відкладення (ISO 8601, UTC).</summary>
     public const string PayloadProperty = "ecrDeferredSince";
 
@@ -117,6 +120,31 @@ public static class JobDeferral
                 ["resource"] = resource ?? "—",
                 ["waited"] = Format(waited),
             }));
+
+    /// <summary>The summary of a job stopped at the limit: its own reason when it has one, else the held resource.</summary>
+    /// <param name="deferred">The last deferral.</param>
+    /// <param name="waited">How long the job was deferred.</param>
+    public static string Envelope(JobDeferredException deferred, TimeSpan waited)
+    {
+        ArgumentNullException.ThrowIfNull(deferred);
+
+        return deferred.ExhaustedKey is { } key
+            ? JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+                key, new Dictionary<string, string>(StringComparer.Ordinal) { ["waited"] = Format(waited) }))
+            : Envelope(deferred.Resource, waited);
+    }
+
+    /// <summary>The same for the error of the job, in English.</summary>
+    /// <param name="deferred">The last deferral.</param>
+    /// <param name="waited">How long the job was deferred.</param>
+    public static string ErrorText(JobDeferredException deferred, TimeSpan waited)
+    {
+        ArgumentNullException.ThrowIfNull(deferred);
+
+        return deferred.ExhaustedKey is null
+            ? $"The job was deferred for {Format(waited)} waiting for resource {deferred.Resource ?? "—"} and was stopped."
+            : $"The job was deferred for {Format(waited)} and was stopped: {deferred.Message}";
+    }
 
     /// <summary>Тривалість для тексту: <c>hh:mm:ss</c> без дробу секунд.</summary>
     public static string Format(TimeSpan waited)

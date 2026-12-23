@@ -63,7 +63,7 @@ public sealed class GetDocumentListSummaryHandler(
             var readable = ListDocumentsHandler.ListedProjects(profile, ListDocumentsHandler.Permission);
 
             // ⚠ Межі читача без періоду (ключ 0) — рівно як перелік за рік (`ListDocumentsHandler.ReaderBoundsAsync`).
-            var yearRestrictions = await RestrictionsAsync(profile, projectId, readable, null, ct).ConfigureAwait(false);
+            var yearRestrictions = await RestrictionsAsync(profile, projectId, readable, null, ct, year).ConfigureAwait(false);
 
             return await summary
                 .SummarizeYearAsync(projectId, year!.Value, readable, yearRestrictions, profile.UserId, ct)
@@ -97,7 +97,7 @@ public sealed class GetDocumentListSummaryHandler(
     /// <summary><c>null</c> — читач без обмежень (нуль запитів); інакше межі по кожному його проєкту.</summary>
     private async Task<SummaryRestrictions?> RestrictionsAsync(
         AccessProfile profile, int? projectId, IReadOnlyCollection<int> visibleProjects, int? periodKey,
-        CancellationToken ct)
+        CancellationToken ct, int? year = null)
     {
         // ✎ P-1201-LIMITS (R3): межа звуженої ролі — та сама, що в переліку (`ListDocumentsHandler.RoleScopeOf`).
         var roleScope = ListDocumentsHandler.RoleScopeOf(profile, visibleProjects, periodKey);
@@ -122,14 +122,14 @@ public sealed class GetDocumentListSummaryHandler(
         {
             var codes = scope.HiddenSheetCodes();
             hidden.AddRange(codes.Select(c => (slice, c)));
-            if (DocumentSheetVisibility.IsProjectNarrowed(scope))
+            if (DocumentSheetVisibility.IsProjectNarrowed(scope) || DocumentSheetVisibility.HidesInSomeMonth(profile, scope, year))
             {
                 narrowed.Add(slice);
             }
         }
 
         return new SummaryRestrictions(
-            hidden, narrowed, await ParticipantsAsync(access, profile, periodKey ?? 0, ct).ConfigureAwait(false),
+            hidden, narrowed, await ParticipantsAsync(access, profile, periodKey ?? 0, year, ct).ConfigureAwait(false),
             ownedInScope.Count > 0 ? ownedInScope : null,
             roleScope);
     }
@@ -142,9 +142,10 @@ public sealed class GetDocumentListSummaryHandler(
     /// <param name="access">Служба доступу.</param>
     /// <param name="profile">Профіль читача.</param>
     /// <param name="periodKey">Період зведення.</param>
+    /// <param name="year">Year of a summary without a period.</param>
     /// <param name="ct">Токен скасування.</param>
     private static async Task<ParticipantSummaryScope?> ParticipantsAsync(
-        IAccessDecisionService access, AccessProfile profile, int periodKey, CancellationToken ct)
+        IAccessDecisionService access, AccessProfile profile, int periodKey, int? year, CancellationToken ct)
     {
         var scopes = await DocumentSheetVisibility.ParticipantScopesAsync(access, profile, periodKey, ct).ConfigureAwait(false);
         if (scopes.Count == 0)
@@ -156,12 +157,13 @@ public sealed class GetDocumentListSummaryHandler(
         // схований документ-надання з фільтра `resultsStale` у переліку).
         // ✎ P45: «З зауваженнями» — за правилом лічильника помилок рядка (`DocumentSheetVisibility.For`, `IsNarrowed`):
         // жодної схованої таблиці чи колонки тут, а схований аркуш СКЛАДУ документа запит відкидає сам (склад знає база).
+        var limited = scopes.Where(s => DocumentSheetVisibility.HidesInSomeMonth(profile, s.Value, year)).Select(s => s.Key).ToHashSet();
         return new ParticipantSummaryScope(
             [.. scopes.Keys],
             profile.DeniedProjectIds(),
             [.. scopes.SelectMany(s => s.Value.HiddenSheetCodes().Select(code => (s.Key, code)))],
-            [.. scopes.Where(s => !DocumentSheetVisibility.IsProjectNarrowed(s.Value)).Select(s => s.Key).Order()],
-            [.. scopes.Where(s => s.Value.HiddenTableIds().Count == 0 && s.Value.HiddenColumnIds().Count == 0)
+            [.. scopes.Where(s => !DocumentSheetVisibility.IsProjectNarrowed(s.Value) && !limited.Contains(s.Key)).Select(s => s.Key).Order()],
+            [.. scopes.Where(s => s.Value.HiddenTableIds().Count == 0 && s.Value.HiddenColumnIds().Count == 0 && !limited.Contains(s.Key))
                 .Select(s => s.Key).Order()]);
     }
 }
