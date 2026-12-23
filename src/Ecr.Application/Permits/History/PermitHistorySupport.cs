@@ -179,8 +179,27 @@ internal readonly record struct RowSegmentTarget(int TableDefId, int ColumnDefId
 /// <summary>A header permit field resolved for a history write.</summary>
 internal sealed record PermitHistoryHeader(
     AccessProfile Profile, int ProjectId, int TemplateVersionId, TemplateVersionSnapshot Snapshot, HeaderFieldDef Field,
-    long BaseEntryId)
+    long BaseEntryId, IReadOnlyList<Domain.Entities.Documents.Period> ProjectPeriods)
 {
+    /// <summary>
+    /// First in the transaction of a history write, in the order of a header write: the structure, the header, the states of the
+    /// sheets. A change from <paramref name="validFrom"/> on is refused when an approved month ends on or after that day; an earlier
+    /// approved month keeps its permit and doesn't matter.
+    /// </summary>
+    public async Task EnterWriteAsync(
+        long documentId, DateOnly validFrom, ISheetEditGate gate, IDocumentDeletionStore workflowFacts, IAccessDecisionService access,
+        IDocumentStore documents, IMetadataCache metadata, CancellationToken ct)
+    {
+        DocumentStructure.EnsureUnchanged(
+            await gate.EnterStructureAsync(documentId, exclusive: false, ct).ConfigureAwait(false), TemplateVersionId, documentId);
+        await gate.EnterHeaderAsync(documentId, exclusive: true, ct).ConfigureAwait(false);
+        var facts = await workflowFacts.LockWorkflowFactsAsync(documentId, ct).ConfigureAwait(false);
+        var ends = ProjectPeriods.ToDictionary(p => p.PeriodKeyValue, p => p.PeriodEnd);
+        await HeaderApprovalRule.EnsureNoApprovedMonthAsync(
+            access, documents, metadata, Profile, documentId, facts.SheetStates,
+            period => !ends.TryGetValue(period, out var end) || end >= validFrom, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Visibility (404), the header write right (403), the permit field and its base permit.</summary>
     public static async Task<PermitHistoryHeader> ResolveAsync(
         long documentId, string fieldCode, IDocumentStore documents, IDocumentHeaderStore headers, IMetadataCache metadata,
@@ -230,7 +249,7 @@ internal sealed record PermitHistoryHeader(
             throw PermitHistoryRules.TargetInvalid("У полі шапки ще не обрано дозвіл.");
         }
 
-        return new PermitHistoryHeader(profile, document.ProjectId, templateVersionId, snapshot, field, baseId);
+        return new PermitHistoryHeader(profile, document.ProjectId, templateVersionId, snapshot, field, baseId, [.. project.Periods]);
     }
 }
 
@@ -373,8 +392,8 @@ internal static class PermitHistoryReader
 
     /// <summary>The history of the row just written.</summary>
     public static async Task<RowPermitHistoryDto> RowAsync(
-        IPermitHistoryStore store, IRegistryStore registries, PermitHistoryRow row, string? language, CancellationToken ct,
-        PeriodBounds? bounds = null)
+        IPermitHistoryStore store, IRegistryStore registries, PermitHistoryRow row, string? language, DocumentReadScope readable,
+        CancellationToken ct, PeriodBounds? bounds = null)
     {
         // ✎ B2 (L5, дефект 2): сегменти — за Id версії сегментів (`SegmentTarget`), частини місяця — за версією екземпляра.
         var segments = await store
@@ -391,7 +410,7 @@ internal static class PermitHistoryReader
             .ToDictionary(e => e.Id);
         var months = SplitUnits(target.Table, target.Period, bounds, target.Spans).Select(u => u.PartKey).ToList();
         var parts = await store.PartsAsync(row.Instance.DocumentId, months, ct).ConfigureAwait(false);
-        return RowDto(target, entries, parts, language);
+        return RowDto(target, entries, parts, readable, language).Dto;
     }
 
     /// <summary>The history of the header field just written.</summary>
@@ -409,11 +428,15 @@ internal static class PermitHistoryReader
             field.Code, Items(spans, segments, segments.ToDictionary(s => s.Id, _ => (string?)null), entries, language));
     }
 
-    /// <summary>A row's DTO: the history and the months still to split.</summary>
-    public static RowPermitHistoryDto RowDto(
-        RowTarget row, IReadOnlyDictionary<long, RegistryEntry> entries, IReadOnlyList<CellPermitPart> parts, string? language)
+    /// <summary>A row's DTO: the history and the months still to split, with the cells of the columns the reader sees.</summary>
+    /// <returns>The DTO; the cells still to split, hidden ones included; whether a cell of the row was left out.</returns>
+    public static (RowPermitHistoryDto Dto, int Pending, bool Hidden) RowDto(
+        RowTarget row, IReadOnlyDictionary<long, RegistryEntry> entries, IReadOnlyList<CellPermitPart> parts, DocumentReadScope readable,
+        string? language)
     {
         var split = new List<SplitMonthDto>();
+        var pendingCount = 0;
+        var anyHidden = false;
         foreach (var unit in SplitUnits(row.Table, row.Period, row.Bounds, row.Spans))
         {
             var monthKey = unit.PartKey;
@@ -436,8 +459,8 @@ internal static class PermitHistoryReader
                 .ToHashSet();
             var pending = DataCellsInUnit(row.Table, row.Period, row.Cells, new HashSet<int> { row.PermitColumnId }, unit)
                 .Where(c => !done.Contains(c.Id))
-                .Select(c => c.Code)
                 .ToList();
+            pendingCount += pending.Count;
 
             // The cells of the month: the month column of a month table, or the numeric cells holding data or parts.
             var monthColumns = PermitMonthCoverage.MonthColumns(row.Table);
@@ -448,7 +471,9 @@ internal static class PermitHistoryReader
                                 && (rowParts.ContainsKey(c.Id)
                                     || DataCellsInUnit(row.Table, row.Period, row.Cells, new HashSet<int>(), unit).Any(d => d.Id == c.Id)))
                     .ToList();
+            anyHidden |= pending.Concat(cellColumns).Any(c => !readable.CanReadColumn(c.Id));
             var cellValues = cellColumns
+                .Where(c => readable.CanReadColumn(c.Id))
                 .Select(c => new CellSplitValueDto(
                     c.Code,
                     row.Cells.TryGetValue(c.Id, out var v) && !v.IsEmpty ? v.ValueNumeric : null,
@@ -457,13 +482,15 @@ internal static class PermitHistoryReader
                         : null)],
                     done.Contains(c.Id)))
                 .ToList();
-            split.Add(new SplitMonthDto(unit.First, pending, spans, cellValues, unit.IsSingleMonth ? null : unit.Last));
+            List<string> pendingCodes = [.. pending.Where(c => readable.CanReadColumn(c.Id)).Select(c => c.Code)];
+            split.Add(new SplitMonthDto(unit.First, pendingCodes, spans, cellValues, unit.IsSingleMonth ? null : unit.Last));
         }
 
-        return new RowPermitHistoryDto(
+        var dto = new RowPermitHistoryDto(
             row.Table.Id, row.Table.Code, row.SheetCopyId, row.RowKey, row.PermitCode,
             Items(row.Spans, row.Segments, row.AddedBy, entries, language), split,
             row.Column is null ? "header" : "row");
+        return (dto, pendingCount, anyHidden);
     }
 
     /// <summary>History items: the base permit, then each segment with who added it.</summary>

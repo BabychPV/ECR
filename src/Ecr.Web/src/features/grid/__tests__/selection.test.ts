@@ -206,6 +206,27 @@ describe('trackSelection: підписка на події, що виходят�
     document.body.removeChild(container);
   });
 
+  it('the total row: told apart from the table, and never taken for its first row', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const report = vi.fn();
+    const onTotals = vi.fn();
+    const stop = trackSelection(container, report, () => 0, onTotals);
+    const send = (type: string, detail: unknown): boolean => container.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }));
+
+    send('focuscell', { rowType: 'rowPinEnd', colType: 'rgCol', focus: { x: 2, y: 0 }, end: { x: 2, y: 0 } });
+    expect(onTotals).toHaveBeenLastCalledWith({ from: 2, to: 2 });
+    send('setrange', { type: 'rowPinEnd', x: 1, y: 0, x1: 3, y1: 0 });
+    expect(onTotals).toHaveBeenLastCalledWith({ from: 1, to: 3 });
+    expect(report).not.toHaveBeenCalled();
+
+    send('focuscell', { rowType: 'rgRow', colType: 'rgCol', focus: { x: 2, y: 5 }, end: { x: 2, y: 5 } });
+    expect(onTotals).toHaveBeenLastCalledWith(null);
+    expect(report).toHaveBeenCalledTimes(1);
+    stop();
+    container.remove();
+  });
+
   it('закріплені колонки: `setrange` бере в\'юпорт зі шляху події, зсув читається щоразу', () => {
     const container = document.createElement('div');
     container.innerHTML =

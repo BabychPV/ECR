@@ -1078,6 +1078,12 @@ public sealed class MigrateDocumentVersionHandler(
                 documentId, projectId, current, target, mode, archived, dryRun: false, renames,
                 acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt).ConfigureAwait(false);
             var (dto, plan, foreignKeys) = (planned.Dto, planned.Plan, planned.ForeignKeys);
+            // The one refusal of every way that writes the header. An archived project says more about itself.
+            if (planned.HeaderMonths is { Count: > 0 } headerMonths && !dto.Refusals.Contains("projectArchived"))
+            {
+                throw HeaderApprovalRule.Refusal(headerMonths.Select(m => (m.SheetCode, m.PeriodKey)));
+            }
+
             ThrowIfRefused(
                 dto, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
                 planned.AssignmentConflicts);
@@ -1716,7 +1722,8 @@ public sealed class MigrateDocumentVersionHandler(
         IReadOnlyList<HeaderLookupValueRow> LookupRows,
         IReadOnlySet<int> LockedSheets,
         int AssignmentConflicts = 0,
-        bool YearTransition = false);
+        bool YearTransition = false,
+        IReadOnlyList<ApprovedSheetMonth>? HeaderMonths = null);
 
     /// <summary>Підготовлені мапи Lookup: вхід планувальника, прочитані значення, цілі поза парою версій.</summary>
     private sealed record LookupPrepared(
@@ -1850,6 +1857,36 @@ public sealed class MigrateDocumentVersionHandler(
             {
                 refusals.Add("lookupLockedDocuments");
             }
+        }
+
+        // Owner, 23.12: with an approved month the entry stays, also with the consent above, which is left for submitted ones. The
+        // header belongs to every month, so months before the start of a move «from a month» count too.
+        IReadOnlyList<ApprovedSheetMonth> headerMonths = [];
+        if (lockedDocumentCount > 0)
+        {
+            var remapped = plan.LookupRemaps.Select(r => (r.HeaderFieldDefId, r.OldEntryId)).ToHashSet();
+            headerMonths = await store.ListApprovedMonthsAsync(
+                [.. lookup.Rows.Where(r => r.Locked && r.EntryId is { } e && remapped.Contains((r.HeaderFieldDefId, e)))
+                    .Select(r => r.DocumentId).Distinct()], ct).ConfigureAwait(false);
+        }
+
+        if (headerMonths.Count > 0)
+        {
+            refusals.Add(HeaderEntryApprovedRefusal);
+
+            // The person sees them in the list of affected sheets; a month that is there already is not listed twice.
+            var known = locked.Items.Where(i => i.Affected).Select(i => (i.DocumentId, i.SheetCode, i.PeriodKey)).ToHashSet();
+            var added = headerMonths.Where(m => !known.Contains((m.DocumentId, m.SheetCode, m.PeriodKey)))
+                .Select(m => new LockedSheetItem(m.DocumentId, m.SheetCode, m.PeriodKey, nameof(DocumentStatus.Approved), Affected: true)).ToList();
+            var replaced = added.Select(i => (i.DocumentId, i.SheetCode, i.PeriodKey)).ToHashSet();
+            List<LockedSheetItem> all = [.. added, .. locked.Items.Where(i => !replaced.Contains((i.DocumentId, i.SheetCode, i.PeriodKey)))];
+            locked = locked with
+            {
+                Affected = locked.Affected + added.Count,
+                Carried = Math.Max(0, locked.Carried - added.Count),
+                Items = [.. all.OrderByDescending(i => i.Affected).Take(MaxLockedItems)],
+                Truncated = locked.Truncated || all.Count > MaxLockedItems,
+            };
         }
 
         if (archived)
@@ -2023,8 +2060,11 @@ public sealed class MigrateDocumentVersionHandler(
 
         return new PlannedMigration(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
-            (scope.LockedSheetRefs ?? []).Select(l => l.SheetDefId).ToHashSet(), assignmentConflicts, yearTransition);
+            (scope.LockedSheetRefs ?? []).Select(l => l.SheetDefId).ToHashSet(), assignmentConflicts, yearTransition, headerMonths);
     }
+
+    /// <summary>Refusal: the move would replace an entry in the header of a document with approved months.</summary>
+    internal const string HeaderEntryApprovedRefusal = "headerEntryApproved";
 
     /// <summary>
     /// Готує вхід планувальника з мап запиту: читає значення шапки (один запит), перевіряє, що старі записи з

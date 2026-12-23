@@ -27,7 +27,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Directive", "B80")]
 [Trait("Decision", "D-570")]
-public sealed class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
+public sealed partial class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
 {
     private const int March = SourceIssueWorld.March;
     private static readonly DateTime Approved = new(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc);

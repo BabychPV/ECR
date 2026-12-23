@@ -124,8 +124,10 @@ describe('R-01: комірка Unit', () => {
 
     expect(template(null, { value: 21 })).toBe('kg');
     expect(template(null, { value: null })).toBe('');
-    // ⚠ The unit is not in the list - what lies in the cell is shown.
-    expect(unitCellDisplay(99, Units)).toBe('99');
+    // The unit is not in the list.
+    // Never the identifier (owner 23.12, fx-head-preview-raw-codes): in words, or «…» while the list is on its way.
+    expect(unitCellDisplay(99, Units)).toBe('⟦grid.nameUnknown⟧');
+    expect(unitCellDisplay(99, null)).toBe('…');
   });
 
   it('перелік одиниць ще їде — «завантаження»', () => {

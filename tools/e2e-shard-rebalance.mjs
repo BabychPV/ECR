@@ -13,6 +13,7 @@
 // Використання (потрібен `gh` з доступом до репозиторію):
 //   node tools/e2e-shard-rebalance.mjs <run-id>            - показати розклад «було / стане»
 //   node tools/e2e-shard-rebalance.mjs <run-id> --write    - і переписати план
+//   ... --newer <run-id>   - a targeted run (`grep`) of specs changed since: their times replace those of the full run
 //
 // Коли запускати: шард 1 у повному прогоні помітно довший за решту (тривалість шардів - у переліку jobs).
 
@@ -21,9 +22,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [run, flag] = process.argv.slice(2);
-if (!/^\d+$/.test(run ?? '') || (flag && flag !== '--write')) {
-  console.error('Використання: node tools/e2e-shard-rebalance.mjs <run-id> [--write]');
+const args = process.argv.slice(2);
+const at = args.indexOf('--newer');
+const newer = at < 0 ? null : args.splice(at, 2)[1] ?? '';
+const [run, flag] = args;
+if (!/^\d+$/.test(run ?? '') || (flag && flag !== '--write') || args.length > 2 || (newer !== null && !/^\d+$/.test(newer))) {
+  console.error('Використання: node tools/e2e-shard-rebalance.mjs <run-id> [--write] [--newer <run-id>]');
   process.exit(2);
 }
 
@@ -39,22 +43,32 @@ const pinned = new Set(plan.pinnedToShard1 ?? []);
 // Рядок репортера list: «✓  12 [chromium] › e2e/file.spec.ts:10:3 › назва (1.2s)».
 const row = /[✓✘]\s+\d+ \[chromium\] › e2e[\\/]([^:]+):\d+:\d+ › .* \(([0-9.]+)(ms|s|m)\)\s*$/u;
 const seconds = { ms: 0.001, s: 1, m: 60 };
-const byShard = new Map(); // шард -> файл -> секунди
-const jobs = JSON.parse(gh('api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`)).jobs;
-for (const job of jobs) {
-  const shard = Number(/shard (\d+)\//.exec(job.name)?.[1]);
-  if (!shard) continue;
-  if (job.conclusion !== 'success') {
-    console.error(`Шард ${shard} прогону ${run} не зелений (${job.conclusion}) - тривалості ненадійні.`);
-    process.exit(1);
+/** shard -> file -> seconds of a green run. */
+function timesOf(id) {
+  const result = new Map();
+  for (const job of JSON.parse(gh('api', `repos/${repo}/actions/runs/${id}/jobs?per_page=100`)).jobs) {
+    const shard = Number(/shard (\d+)\//.exec(job.name)?.[1]);
+    if (!shard) continue;
+    if (job.conclusion !== 'success') {
+      console.error(`Шард ${shard} прогону ${id} не зелений (${job.conclusion}) - тривалості ненадійні.`);
+      process.exit(1);
+    }
+    const files = new Map();
+    const log = gh('api', `repos/${repo}/actions/jobs/${job.id}/logs`, '--allow-escape-sequences');
+    for (const line of log.split('\n')) {
+      const hit = row.exec(line.replace(/\x1b\[[0-9;]*m/g, '').trimEnd());
+      if (hit) files.set(hit[1], (files.get(hit[1]) ?? 0) + Number(hit[2]) * seconds[hit[3]]);
+    }
+    result.set(shard, files);
   }
-  const files = new Map();
-  const log = gh('api', `repos/${repo}/actions/jobs/${job.id}/logs`, '--allow-escape-sequences');
-  for (const line of log.split('\n')) {
-    const hit = row.exec(line.replace(/\x1b\[[0-9;]*m/g, '').trimEnd());
-    if (hit) files.set(hit[1], (files.get(hit[1]) ?? 0) + Number(hit[2]) * seconds[hit[3]]);
-  }
-  byShard.set(shard, files);
+  return result;
+}
+
+const byShard = timesOf(run);
+for (const [file, sec] of newer === null ? [] : [...timesOf(newer).values()].flatMap((files) => [...files])) {
+  const holders = [...byShard.values()].filter((files) => files.has(file));
+  // A file that is split between parts keeps its measured shares.
+  if (holders.length === 1) holders[0].set(file, sec);
 }
 if (byShard.size !== shards.length + 1 || !byShard.has(1)) {
   console.error(`У прогоні ${run} шардів ${byShard.size}, а план описує ${shards.length + 1}: потрібен ПОВНИЙ прогін на цьому плані.`);
