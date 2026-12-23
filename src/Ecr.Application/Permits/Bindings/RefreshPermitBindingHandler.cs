@@ -134,7 +134,7 @@ public sealed class RefreshPermitBindingHandler(
         }
 
         var decisions = await access
-            .CanCreateRowsAsync(profile, instance.TableInstanceId, keys, ct)
+            .CanCreateRowsAsync(profile.ForSourceValues(), instance.TableInstanceId, keys, ct)
             .ConfigureAwait(false);
         var assignmentsPresent = false;
 
@@ -215,13 +215,8 @@ public sealed class RefreshPermitBindingHandler(
 
         var (status, protectedBy) = await EnterSheetsAsync(instance, table.SheetDefId, sheetCode ?? string.Empty, decisions, ct).ConfigureAwait(false);
 
-        // Поданий і затверджений аркуш не оновлюється (ті самі причини, що й у створення рядка).
-        if (status == DocumentStatus.Submitted)
-        {
-            throw AddRowDenied(EditDenyReason.DocumentSubmitted);
-        }
-
-        if (status == DocumentStatus.Approved)
+        // An approved sheet is not refreshed. A submitted one is: the values are the permit's, not the person's.
+        if (SourceMonthRule.Keeps(status))
         {
             throw AddRowDenied(EditDenyReason.DocumentApproved);
         }

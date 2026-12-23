@@ -3906,12 +3906,12 @@ public sealed partial class PatchCellsHandler(
                                ?? throw new InvalidOperationException("Пакет блокувань: стан аркуша не прочитано.");
             if (context.InstancePeriodGoverns)
             {
-                CheckSheetStatus(lockedStatus, changes);
+                CheckSheetStatus(lockedStatus, changes, context.Profile);
             }
 
             CheckLockedColumnPeriods(
                 new Dictionary<int, DocumentStatus> { [context.PeriodKey.Value] = lockedStatus },
-                context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly, context.DependentInputWritten,
+                context.ColumnPeriods, context.AnnualPeriods, changes, context.Profile, context.AnnualTextOnly, context.DependentInputWritten,
                 context.Table.SheetDefId, context.ApprovedBeforeRows);
             return;
         }
@@ -3981,11 +3981,11 @@ public sealed partial class PatchCellsHandler(
         // завжди — порядок блокувань незмінний.
         if (context.InstancePeriodGoverns)
         {
-            CheckSheetStatus(status, changes);
+            CheckSheetStatus(status, changes, context.Profile);
         }
 
         CheckLockedColumnPeriods(
-            lockedStatuses, context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly,
+            lockedStatuses, context.ColumnPeriods, context.AnnualPeriods, changes, context.Profile, context.AnnualTextOnly,
             context.DependentInputWritten, context.Table.SheetDefId, context.ApprovedBeforeRows);
 
         // ✎ B79 (квіз 16.11): місяць аркуша-читача, затверджений між рішенням і цим замком, відхиляє запис (з `sheets`).
@@ -4081,6 +4081,7 @@ public sealed partial class PatchCellsHandler(
         IEnumerable<int> columnPeriods,
         IReadOnlyCollection<int> annualPeriods,
         CellChangeLists changes,
+        AccessProfile profile,
         bool annualTextOnly = false,
         bool dependentInputWritten = false,
         int sheetDefId = 0,
@@ -4088,7 +4089,7 @@ public sealed partial class PatchCellsHandler(
     {
         foreach (var columnPeriod in columnPeriods)
         {
-            CheckSheetStatus(lockedStatuses[columnPeriod], changes);
+            CheckSheetStatus(lockedStatuses[columnPeriod], changes, profile);
         }
 
         if (annualPeriods.Count > 0)
@@ -4113,7 +4114,7 @@ public sealed partial class PatchCellsHandler(
                 return;
             }
 
-            CheckSheetStatus(aggregate, changes);
+            CheckSheetStatus(aggregate, changes, profile);
         }
     }
 
@@ -4122,7 +4123,7 @@ public sealed partial class PatchCellsHandler(
     /// <c>Submitted</c>/<c>Approved</c> → та сама відмова, що й у <see cref="CheckSheetStatus"/>.
     /// </summary>
     private async Task EnsureColumnPeriodsEditableAsync(
-        long documentId, int sheetDefId, IEnumerable<int> columnPeriods, CellChangeLists changes, CancellationToken ct,
+        long documentId, int sheetDefId, IEnumerable<int> columnPeriods, CellChangeLists changes, AccessProfile profile, CancellationToken ct,
         IReadOnlyCollection<int>? annualPeriods = null,
         bool annualTextOnly = false,
         bool dependentInputWritten = false,
@@ -4147,7 +4148,7 @@ public sealed partial class PatchCellsHandler(
             .ConfigureAwait(false);
 
         CheckLockedColumnPeriods(
-            lockedStatuses, columnPeriods, annual, changes, annualTextOnly, dependentInputWritten, sheetDefId, approvedBeforeRow);
+            lockedStatuses, columnPeriods, annual, changes, profile, annualTextOnly, dependentInputWritten, sheetDefId, approvedBeforeRow);
         DependentReaderLocks.ThrowIfLocked(
             readers, annual, readerStatuses, changes.Upserts.Count + changes.Deletes.Count, approvedBeforeRow);
     }
@@ -4289,9 +4290,17 @@ public sealed partial class PatchCellsHandler(
     private static string? SheetCodeOf(RequestContext context)
         => context.Snapshot.Sheets.FirstOrDefault(s => s.Id == context.Table.SheetDefId)?.Code;
 
-    /// <summary>Аркуш, поданий чи затверджений під блокуванням, — відмова.</summary>
-    private static void CheckSheetStatus(DocumentStatus status, CellChangeLists changes)
+    /// <summary>
+    /// Аркуш, поданий чи затверджений під блокуванням, — відмова. A submitted one lets values of a source through
+    /// (<see cref="SourceMonthRule"/>).
+    /// </summary>
+    private static void CheckSheetStatus(DocumentStatus status, CellChangeLists changes, AccessProfile profile)
     {
+        if (SourceMonthRule.LetsThrough(profile, status))
+        {
+            return;
+        }
+
         var reason = status switch
         {
             DocumentStatus.Submitted => (EditDenyReason?)EditDenyReason.DocumentSubmitted,

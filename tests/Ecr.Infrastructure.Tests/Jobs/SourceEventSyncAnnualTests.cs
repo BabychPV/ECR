@@ -82,12 +82,12 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-464")]
-    public async Task Поданий_річний_аркуш_без_шуму_а_після_повернення_негайний_синк_пише_й_видаляє()
+    public async Task Затверджений_річний_аркуш_без_шуму_а_після_повернення_негайний_синк_пише_й_видаляє()
     {
         await using var stand = await ArrangeAsync();
         var source = new FakeEventSource(Ev("FEB", Feb, 1m), Ev("MAY", May, 1m));
         await RunAsync(stand, source);
-        await SubmitSheetAsync(stand);
+        await ApproveSheetAsync(stand);
 
         source.Result = new SourceEventResult([Ev("MAY", May, 5m), Ev("JUL", Jul, 1m)], false, null);
         await RunAsync(stand, source);
@@ -442,12 +442,13 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
-    private async Task SubmitSheetAsync(Stand stand)
+    private async Task ApproveSheetAsync(Stand stand)
     {
         await using var db = sql.CreateContext();
         var userId = await db.Users.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
         var state = new ApprovalState(stand.DocumentId, stand.SheetDefId, 202601);
         state.Submit(userId, Now);
+        state.Approve(userId, Now);
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
     }

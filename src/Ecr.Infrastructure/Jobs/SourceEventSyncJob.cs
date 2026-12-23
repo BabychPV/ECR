@@ -2360,7 +2360,7 @@ public sealed partial class SourceEventSyncJob(
             .AsNoTracking()
             .OriginalOnly() // RS: стан КОПІЇ не замикає запис в оригінал
             .Where(a => a.DocumentId == documentId && sheetIds.Contains(a.SheetDefId)
-                        && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
+                        && SourceMonthRule.KeepingStates.Contains(a.Status))
             .Select(a => new { a.PeriodKey, a.SheetDefId, a.Status })
             .ToListAsync(ct)
             .ConfigureAwait(false);

@@ -1162,9 +1162,9 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     {
         // ⛔ L6-02 (писар): аркуш таблиці читається ПІСЛЯ блокування `doc-structure`, а не до нього. Перенос версії,
         // що зафіксувався, поки видалення чекало, міняє аркуш таблиці; прочитаний до очікування `sheetDefId` був би
-        // застарілим, і гард «аркуш поданий» перевіряв би не той аркуш.
+        // застарілим, і гард «аркуш затверджений» перевіряв би не той аркуш.
         // Жорстке видалення cfg.TableDef неможливе (14 зовнішніх ключів), тому перенос моделюємо його реальним
-        // наслідком: таблиця переїжджає на інший аркуш (нова версія шаблону), де період уже ПОДАНО. Повторне
+        // наслідком: таблиця переїжджає на інший аркуш (нова версія шаблону), де період уже ЗАТВЕРДЖЕНО. Повторне
         // читання після блокування бачить новий аркуш і відмовляє; читання до блокування видалило б рядок.
         // Мутація: перенести ReadSheetDefIdAsync перед TryAppLockAsync(StructureResourceOf) — тест червоний.
         await using var stand = await ArrangeAsync();
@@ -1189,6 +1189,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
 
             var state = new ApprovalState(stand.DocumentId, newSheetId, 202601);
             state.Submit(stand.HumanId, Now);
+            state.Approve(stand.HumanId, Now);
             db.ApprovalStates.Add(state);
             await db.SaveChangesAsync();
         }

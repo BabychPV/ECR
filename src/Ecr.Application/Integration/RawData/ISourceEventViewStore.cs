@@ -108,7 +108,7 @@ public sealed record PiEventMapField(
 /// <param name="ColumnScales">Масштаб колонок за Id.</param>
 /// <param name="Units">Довідник одиниць; <c>null</c> — жодне поле не має одиниці джерела.</param>
 /// <param name="Periods">Періоди проєкту з межами в UTC.</param>
-/// <param name="LockedPeriods">Періоди, у яких аркуш таблиці поданий чи затверджений.</param>
+/// <param name="LockedPeriods">Періоди, у яких аркуш таблиці затверджений.</param>
 public sealed record PiEventMapContext(
     IReadOnlyList<SourceEventFieldPlan> Fields,
     IReadOnlyDictionary<int, byte?> ColumnScales,

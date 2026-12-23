@@ -43,7 +43,6 @@ public sealed class IntegrationWriterEditRulesTests
     [Trait("Finding", "P0-integration-writer")]
     [InlineData("closed", EditDenyReason.PeriodClosed)]
     [InlineData("scheduled", EditDenyReason.PeriodNotOpenYet)]
-    [InlineData("submitted", EditDenyReason.DocumentSubmitted)]
     [InlineData("approved", EditDenyReason.DocumentApproved)]
     [InlineData("computed", EditDenyReason.CalculatedCell)]
     [InlineData("columnReadOnly", EditDenyReason.ColumnReadOnly)]
@@ -56,7 +55,6 @@ public sealed class IntegrationWriterEditRulesTests
         {
             "closed" => AccessBuilder.Cell(period: PeriodState.Closed),
             "scheduled" => AccessBuilder.Cell(period: PeriodState.Scheduled),
-            "submitted" => AccessBuilder.Cell(sheet: DocumentStatus.Submitted),
             "approved" => AccessBuilder.Cell(sheet: DocumentStatus.Approved),
             "computed" => AccessBuilder.Cell(computed: true),
             "columnReadOnly" => AccessBuilder.Cell(columnReadOnly: true),
@@ -124,6 +122,33 @@ public sealed class IntegrationWriterEditRulesTests
         Assert.True(EditRules.CanSubmit(human, AccessBuilder.Cell(), hasBlockingErrors: false).IsAllowed);
         Assert.True(EditRules.CanApprove(human, AccessBuilder.Cell(sheet: DocumentStatus.Submitted)).IsAllowed);
         Assert.True(EditRules.CanReopen(human, AccessBuilder.Cell(sheet: DocumentStatus.Submitted)).IsAllowed);
+    }
+
+    /// <summary>
+    /// fx-submitted-sheet-source-data (owner, 21.12): a submitted sheet takes values of a source, from a job or from a person who
+    /// refreshes from a permit; an approved one takes none, and an edit of a person is refused in both.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public void A_submitted_sheet_takes_values_of_a_source_and_no_edit_of_a_person()
+    {
+        var submitted = AccessBuilder.Cell(sheet: DocumentStatus.Submitted);
+        var approved = AccessBuilder.Cell(sheet: DocumentStatus.Approved);
+        var person = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage).Build();
+
+        Assert.True(EditRules.CanEdit(Integration(), submitted).IsAllowed);
+        Assert.True(EditRules.CanEdit(person.ForSourceValues(), submitted).IsAllowed);
+        Assert.Equal(EditDenyReason.DocumentSubmitted, EditRules.CanEdit(person, submitted).Reason);
+        Assert.All(
+            [Integration(), person.ForSourceValues(), person],
+            p => Assert.Equal(EditDenyReason.DocumentApproved, EditRules.CanEdit(p, approved).Reason));
+
+        // The other bans stay: a person without a grant gets none by refreshing, a computed cell belongs to its formula.
+        Assert.Equal(EditDenyReason.NoGrant, EditRules.CanEdit(new AccessBuilder().Build().ForSourceValues(), submitted).Reason);
+        Assert.Equal(
+            EditDenyReason.CalculatedCell,
+            EditRules.CanEdit(Integration(), AccessBuilder.Cell(sheet: DocumentStatus.Submitted, computed: true)).Reason);
     }
 
     /// <summary>Профіль автора задачі інтеграції поверх звичайного профілю.</summary>
