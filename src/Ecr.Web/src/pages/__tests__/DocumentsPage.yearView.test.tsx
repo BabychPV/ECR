@@ -210,7 +210,7 @@ describe('DocumentsPage: перегляд року зі смугою 12 міся
       fireEvent.click(march);
       await screen.findByTestId('document-page');
       expect(pathname).toBe('/documents/42');
-      expect(search).toBe('?periodKey=202603');
+      expect(search).toBe('?periodKey=202603&focusMonth=3');
     },
     Slow,
   );
