@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryObserver, useQuery, useQueryClient, type Query, type UseQueryResult } from '@tanstack/react-query';
 import { queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
-import { keepWanted, KeyedView, loadedPages, loadedRowKeys, missedWhileHidden, pageEntriesOf, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
+import { keepWanted, KeyedView, loadedPages, missedWhileHidden, pageEntriesOf, rowsLoaded, rowsOutdated, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
 import { fetchRowsPage, type SliceFrame, type SlicePage } from './pageFetch';
 import { composeSlice, composeView } from './pagedSource';
 import { createPageLoader, type PageLoader } from './pageLoader';
@@ -142,8 +142,7 @@ export function usePagedSlice(
           const inView = viewRef.current;
           if (inView !== null) {
             // The view's order is its own: a page is there when every row of it is loaded, whichever page brought it.
-            const loaded = loadedRowKeys(client, at, state?.isInvalidated === true);
-            return inView.order.slice(n * current.pageRows, (n + 1) * current.pageRows).every((rowKey) => loaded.has(rowKey));
+            return rowsLoaded(client, at, inView.order.slice(n * current.pageRows, (n + 1) * current.pageRows), state?.isInvalidated === true);
           }
           const entry = loadedPages(client, at, current.rowsetToken).get(n);
           if (entry === undefined || !entry.complete) return false;
@@ -206,9 +205,7 @@ export function usePagedSlice(
     if (inView === null) {
       return setOutdated([...loadedPages(client, at, current.rowsetToken)].some(([n, entry]) => entry.stale && n >= Math.floor(first / current.pageRows) && n <= Math.floor(last / current.pageRows)));
     }
-    const fresh = loadedRowKeys(client, at, false);
-    const any = loadedRowKeys(client, at, true);
-    setOutdated(inView.order.slice(first, last + 1).some((rowKey) => any.has(rowKey) && !fresh.has(rowKey)));
+    setOutdated(rowsOutdated(client, at, inView.order.slice(first, last + 1)));
   };
   const checkRef = useRef(checkOutdated);
   checkRef.current = checkOutdated;

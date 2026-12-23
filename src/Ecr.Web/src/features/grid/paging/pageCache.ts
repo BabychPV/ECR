@@ -232,15 +232,35 @@ export function dropView(client: QueryClient, at: SliceAddress, viewToken: strin
   client.removeQueries({ predicate: isPageOf(at, viewToken) });
 }
 
-/** Keys of the rows loaded in any page and not stale (`any` - stale ones too). */
-export function loadedRowKeys(client: QueryClient, at: SliceAddress, any: boolean): Set<string> {
-  const keys = new Set<string>();
-  for (const query of pagesOf(client, at)) {
-    if (!any && (query.state.isInvalidated || query.state.status === 'error')) continue;
-    for (const row of (query.state.data as SlicePage | undefined)?.slice.rows ?? []) keys.add(row.rowKey);
-  }
+/** Row keys of a page, collected once: a view asks about its rows on every scroll event. Weak: they leave with the page. */
+const keysOfPage = new WeakMap<SlicePage, ReadonlySet<string>>();
+
+function rowKeysOf(query: Query): ReadonlySet<string> {
+  const page = query.state.data as SlicePage | undefined;
+  if (page === undefined) return new Set();
+  let keys = keysOfPage.get(page);
+  if (keys === undefined) keysOfPage.set(page, (keys = new Set(page.slice.rows.map((row) => row.rowKey))));
 
   return keys;
+}
+
+const isStale = (query: Query): boolean => query.state.isInvalidated || query.state.status === 'error';
+
+/** Whether every one of `rowKeys` is loaded in some page that is not stale (`any` - stale ones count too). */
+export function rowsLoaded(client: QueryClient, at: SliceAddress, rowKeys: readonly string[], any: boolean): boolean {
+  const pages = pagesOf(client, at).filter((query) => any || !isStale(query)).map(rowKeysOf);
+
+  return rowKeys.every((rowKey) => pages.some((keys) => keys.has(rowKey)));
+}
+
+/** Whether some of `rowKeys` are loaded in stale pages only. No stale page, the usual case: no row is looked at. */
+export function rowsOutdated(client: QueryClient, at: SliceAddress, rowKeys: readonly string[]): boolean {
+  const pages = pagesOf(client, at);
+  const stale = pages.filter(isStale).map(rowKeysOf);
+  if (stale.length === 0) return false;
+  const fresh = pages.filter((query) => !isStale(query)).map(rowKeysOf);
+
+  return rowKeys.some((rowKey) => stale.some((keys) => keys.has(rowKey)) && !fresh.some((keys) => keys.has(rowKey)));
 }
 
 /** Every page entry of the table (all views, by-key rows too) becomes stale without a request: the next read takes fresh rows. */
