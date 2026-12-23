@@ -4135,6 +4135,21 @@ public interface IFormulaOverrideStore
 спільним замком рядка прив'язки `ext.CellSourceBinding` (`HOLDLOCK, ROWLOCK`: знята чи без «Дозволити ручне значення» —
 відмова, та сама команда). `FormulaOverrideMark`/`ProjectFormulaOverride` віддають вид (і прив'язку).
 
+#### `IManualMarkProtection`
+
+Позначки ручних значень, які старі версії лишили в іншому місяці, ніж значення (річна розкладка). Доки їх не перенесено, жоден
+перерахунок не виконується (`EnsureAsync` на початку обчислення; команди немає, якщо старт переніс усе) і проєкт з архіву не
+відкривається (`MoveAsync`). Не вдалося — `409 ECR-DOC-4091`, `messageKey = err.ECR-DOC-4091.manualMarksNotMoved`; задача
+відкладається, як за зайнятого документа.
+
+```csharp
+public interface IManualMarkProtection
+{
+    public Task EnsureAsync(CancellationToken ct);
+    public Task MoveAsync(CancellationToken ct);
+}
+```
+
 #### `ICellSourceCatalog`
 
 ✎ D-603 (крок 5): прив'язки комірок до PI й останні значення PI для доступу (`CellAccessContext.CellIsSourced`), запису
@@ -4231,6 +4246,9 @@ public interface IMonthColumnRouter
         MonthRoutingDocument document, TableDef table, ColumnDef column, PeriodKey viewPeriod, CancellationToken ct);
     public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsAsync(
         MonthRoutingDocument document, TableDef table, PeriodKey viewPeriod, CancellationToken ct);
+    // Те саме за самою таблицею (вона належить рівно одній версії): без читання документа.
+    public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsOfTableAsync(
+        int projectId, TableDef table, PeriodKey viewPeriod, CancellationToken ct);
 }
 ```
 

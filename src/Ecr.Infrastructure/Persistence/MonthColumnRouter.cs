@@ -418,12 +418,10 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             return cached;
         }
 
+        // Whether the project goes by months: in the same command.
+        var monthly = _db.Projects.AsNoTracking().Where(p => p.Id == projectId && p.PeriodKind == PeriodKind.Monthly);
         var rows = await PeriodCalendar.YearPeriods(_db, projectId, year)
-            .Select(p => new
-            {
-                p.PeriodKeyValue,
-                Monthly = _db.Projects.Any(x => x.Id == p.ProjectId && x.PeriodKind == PeriodKind.Monthly),
-            })
+            .Select(p => new { p.PeriodKeyValue, Monthly = monthly.Any() })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var keys = rows.ConvertAll(r => r.PeriodKeyValue);
