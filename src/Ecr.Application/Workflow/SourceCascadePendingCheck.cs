@@ -43,6 +43,12 @@ public static class SourceCascadePendingCheck
     /// <summary>The publish could not even be divided into documents: a recalculation by hand does not help.</summary>
     public const string PublishNotPreparedMessageKey = "err.ECR-SUB-4221.publishNotPrepared";
 
+    /// <summary>The recalculation of the document after a change of its project cannot be queued.</summary>
+    public const string QueueFailingMessageKey = "err.ECR-SUB-4221.queueFailing";
+
+    /// <summary>The same for a recalculation after a change of a source document.</summary>
+    public const string QueueSourceFailingMessageKey = "err.ECR-SUB-4221.queueSourceFailing";
+
     /// <summary>All texts about a published methodology.</summary>
     public static IReadOnlyList<string> PublishMessageKeys { get; } =
     [
@@ -153,6 +159,24 @@ public static class SourceCascadePendingCheck
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
+        if (await gate.GetQueueHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } failing)
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{action}: period {periodKey} of document {documentId} waits for a recalculation that could not be queued (intent {failing.IntentId}, failed attempts: {failing.FailedAttempts})."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = own ? QueueFailingMessageKey : QueueSourceFailingMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    ["attempts"] = failing.FailedAttempts.ToString(CultureInfo.InvariantCulture),
+                    ["minutes"] = failing.RetryInMinutes.ToString(CultureInfo.InvariantCulture),
+                    ["nextAttemptAt"] = failing.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                    ["intentId"] = failing.IntentId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
         var message = own
             ? string.Create(
                 CultureInfo.InvariantCulture,

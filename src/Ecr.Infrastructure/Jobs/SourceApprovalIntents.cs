@@ -30,9 +30,9 @@ internal static class SourceApprovalIntents
          WHERE t.SourceState = {(int)DocumentSourceState.ApprovedOnly} AND t.SourceRecalculateDependents = 1
         """;
 
-    /// <summary>Rows <c>(TargetKey)</c> of the unclaimed intents.</summary>
+    /// <summary>Rows <c>(TargetKey, Id, Attempts, AvailableAt)</c> of the unclaimed intents.</summary>
     public static readonly string WaitingSql = $"""
-        SELECT approval.TargetKey
+        SELECT approval.TargetKey, o.Id, o.Attempts, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))
          CROSS APPLY ({TargetSql}) AS approval
          WHERE o.Kind = '{RecalcIntents.SourceApproval}' AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL

@@ -1,6 +1,7 @@
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Xunit;
 
@@ -133,6 +134,82 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
 
         await SetAsync(id, Intent.Dispatched);
         Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Consumer));
+    }
+
+    /// <summary>
+    /// The attempts and the next one come with the question, without a further command. The first attempt still ahead, or a live job beside
+    /// the failed intent: the recalculation is on its way, and nothing is said about failures.
+    /// </summary>
+    [Theory]
+    [InlineData("migration")]
+    [InlineData("rows")]
+    [InlineData("source approval")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Failed_attempts_are_known_until_a_job_lives(string change)
+    {
+        var w = await ArrangeConsumerAsync();
+        var approval = change == "source approval";
+        if (approval)
+        {
+            await ExecuteAsync(
+                sql.ConnectionString,
+                FormattableString.Invariant($"""
+                    UPDATE cfg.Template SET SourceState = 1, SourceRecalculateDependents = 1 WHERE Id = {w.Source.TemplateId};
+                    UPDATE doc.Document SET ProjectId = {w.Consumer.ProjectId}, TemplateId = {w.Source.TemplateId} WHERE Id = {w.Source.DocumentId};
+                    """));
+        }
+
+        var document = approval ? w.Consumer : w.Source;
+        var id = await InsertAsync(
+            approval
+                ? RecalcIntents.ForSourceApproval(
+                    w.Source.DocumentId, w.Source.SheetDefId, March, SourceApprovalChange.Approved, 7, null, DateTime.UtcNow)
+                : ProjectIntent(change, w.Source.ProjectId, w.Source.DocumentId, March),
+            Intent.Waiting);
+        async Task<QueueHold?> HoldAsync(bool jobLives = false)
+        {
+            var recorder = new Recorder();
+            await using var db = Context(sql.ConnectionString, recorder);
+            var edge = -w.Source.TemplateId;
+            var gate = new SourceCascadePendingGate(db, gateCache: null, Graph(w.Source.TemplateId, w.Consumer.TemplateId), clock: new TestClock(HoldNow))
+            {
+                AutoBindingsProbe = _ => Edges(edge),
+                ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Edge, int Year), long>>(
+                    new Dictionary<(int Edge, int Year), long> { [(edge, Year)] = w.Source.DocumentId }),
+            };
+            Assert.Equal(
+                approval || jobLives ? CascadePendingReason.SourceCascade : CascadePendingReason.OwnRecalculation,
+                await gate.GetPendingReasonAsync(document.DocumentId, March, CancellationToken.None));
+            var commands = recorder.Commands.Count;
+            var hold = await gate.GetQueueHoldAsync(document.DocumentId, March, CancellationToken.None);
+            Assert.Equal(commands, recorder.Commands.Count);
+            return hold;
+        }
+
+        Assert.Null(await HoldAsync());
+
+        await ScheduleAsync(id, attempts: 5, HoldNow.AddSeconds(570), claimed: false);
+        Assert.Equal(new QueueHold(id, 5, HoldNow.AddSeconds(570), 10), await HoldAsync());
+
+        // The attempt that runs at this moment has not failed.
+        await ScheduleAsync(id, attempts: 1, HoldNow, claimed: true);
+        Assert.Null(await HoldAsync());
+
+        await ScheduleAsync(id, attempts: 5, HoldNow.AddSeconds(570), claimed: false);
+        await ExecuteAsync(sql.ConnectionString, FormattableString.Invariant($"""
+            INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt, DocumentId, TargetKey, Payload)
+            VALUES (N'queue-hold-{id}', N'Ecr.Test.QueueHold', N'Running', 0, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(),
+                    {document.DocumentId}, N'IRecalculationJob~doc{document.DocumentId}-y{Year}-dependents', N'null');
+            """));
+        try
+        {
+            Assert.Null(await HoldAsync(jobLives: true));
+        }
+        finally
+        {
+            await ExecuteAsync(sql.ConnectionString, FormattableString.Invariant($"DELETE FROM itg.JobProgress WHERE JobId = N'queue-hold-{id}';"));
+        }
     }
 
     private static RecalcIntent ProjectIntent(string change, int projectId, long documentId, int periodKey) => change switch
