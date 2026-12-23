@@ -148,6 +148,76 @@ public sealed partial class EditAutoRecalculationQuartzReviewTests
         Assert.Equal<int?>([null, 7], authors);
     }
 
+    /// <summary>
+    /// Memory: however many requests arrive, one merged body is held for the job, and none after its end - after a success, a final
+    /// failure, a cancel during the run and between attempts, and when the requeue itself keeps failing.
+    /// </summary>
+    [Theory]
+    [InlineData("success")]
+    [InlineData("failure")]
+    [InlineData("cancel")]
+    [InlineData("cancel-between-attempts")]
+    [InlineData("requeue-fails")]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Merged_body_is_held_once_and_let_go_with_the_job(string end)
+    {
+        var queued = 0;
+        var progress = Substitute.For<IJobProgressStore>();
+        progress.QueueAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>(), Arg.Any<int?>(),
+                Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<string?>())
+            .Returns(_ => Interlocked.Increment(ref queued) > 1 && end == "requeue-fails"
+                ? Task.FromException(new InvalidOperationException("Synthetic failure."))
+                : Task.CompletedTask);
+        var job = new GatedPayloadJob
+        {
+            Failure = end switch
+            {
+                "failure" => new InsufficientExecutionStackException(),
+                "cancel-between-attempts" => new InvalidOperationException("Synthetic failure."),
+                _ => null,
+            },
+        };
+        await using var world = await RunningWorldAsync(job, progress);
+        var (jobs, target, running) = await StartedAsync<IRecalculationJob>(world, job);
+
+        for (var month = 1; month <= 12; month++)
+        {
+            await jobs.EnqueueCoalescedAsync<IRecalculationJob>(
+                target, new { ScreenPeriods = new[] { 202600 + month } }, CancellationToken.None);
+        }
+
+        Assert.Equal(1, QuartzJobScheduler.HeldRequeues(quartz!));
+
+        if (end == "cancel")
+        {
+            await jobs.CancelAsync(running, CancellationToken.None);
+        }
+        else
+        {
+            job.Release.TrySetResult();
+        }
+
+        if (end == "cancel-between-attempts")
+        {
+            await BetweenAttemptsAsync(running);
+            Assert.Equal(1, QuartzJobScheduler.HeldRequeues(quartz!));
+            await jobs.CancelAsync(running, CancellationToken.None);
+        }
+
+        var deadline = DateTime.UtcNow + Safety;
+        while (QuartzJobScheduler.HeldRequeues(quartz!) > 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(0, QuartzJobScheduler.HeldRequeues(quartz!));
+        if (end != "requeue-fails")
+        {
+            Assert.Equal(12, JsonNode.Parse(await job.Second.Task.WaitAsync(Safety))!["screenPeriods"]!.AsArray().Count);
+        }
+    }
+
     private async Task RunningAsWaitingAsync<TJob>(string first, string second, string third, string expected)
         where TJob : IBackgroundJob
     {
