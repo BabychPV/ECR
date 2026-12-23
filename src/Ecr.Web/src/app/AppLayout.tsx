@@ -386,12 +386,12 @@ export function AppLayout(): JSX.Element {
   // `t('app.loading')` тут показав би `⟦app.loading⟧`: цей ключ живе в
   // ПУБЛІЧНІЙ області, якої на цьому шляху ніхто не вантажив (`D-138`).
   //
-  // ⛔ fx-first-request-language: і мова людини мусить бути відома. Вона приходить налаштуваннями, а не профілем: сторінка, відкрита
-  // раніше, встигала спитати сервер мовою профілю (`en`), і відповідь лишалась англійською. Налаштування й каталог їдуть
-  // одночасно, тож звичайне відкриття не довшає й запитів не додається. Одне правило для всіх запитів, а не перелік.
-  // ⚠ Лише до першого показу: мова, обрана пізніше, відкриту сторінку не забирає.
+  // fx-first-request-language: the language of the person must be known too. It comes with the settings, not with the profile: a page opened
+  // earlier asked the server in the language of the profile (`en`), and the answer stayed English. Settings and texts are asked for at
+  // the same time, so an ordinary opening is not longer and sends no more requests. One rule for all requests, not a list.
+  // Only until the page is first shown: a language chosen later never takes an open page away.
   const [shown, setShown] = useState(false);
-  // Після межі очікування - як і до цього правила: щойно є тексти мовою профілю (налаштування чи їхній каталог не відповіли).
+  // After the longest wait, as before this rule: as soon as the texts of the profile's language are there (the settings or their texts did not answer).
   const ready =
     me === undefined ||
     (languageKnown && isCatalogResolved(language(), 'private')) ||
