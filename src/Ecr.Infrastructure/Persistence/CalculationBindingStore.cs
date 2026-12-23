@@ -506,8 +506,13 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// nothing to refresh). One query.
     /// </para>
     /// </remarks>
-    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+    public Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
+        => ListBoundDocumentPeriodsAsync(methodologyId, endFrom, endBefore, documentIds: null, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+        int methodologyId, DateOnly endFrom, DateOnly? endBefore, IReadOnlyCollection<long>? documentIds, CancellationToken ct)
     {
         var methodologyIds = new HashSet<int> { methodologyId };
         var frontier = new List<int> { methodologyId };
@@ -527,13 +532,20 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
         }
 
         var ids = methodologyIds.ToList();
+        var instances = db.TableInstances.AsNoTracking();
+        if (documentIds is not null)
+        {
+            var documents = documentIds.ToList();
+            instances = instances.Where(i => documents.Contains(i.DocumentId));
+        }
+
         var boundYears =
-            from instance in db.TableInstances.AsNoTracking()
+            from instance in instances
             where db.CalculationBindings.Any(b => b.IsActive && ids.Contains(b.MethodologyId) && b.TableDefId == instance.TableDefId)
             select new { instance.DocumentId, Year = instance.PeriodKeyValue / 100 };
 
         var rows = await (
-                from instance in db.TableInstances.AsNoTracking()
+                from instance in instances
                 where boundYears.Any(y => y.DocumentId == instance.DocumentId && y.Year == instance.PeriodKeyValue / 100)
                 join document in db.Documents.AsNoTracking() on instance.DocumentId equals document.Id
                 join period in db.Periods.AsNoTracking()

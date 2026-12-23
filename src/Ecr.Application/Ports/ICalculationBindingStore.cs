@@ -291,6 +291,21 @@ public interface ICalculationBindingStore
     public Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<BoundDocumentPeriod>>([]);
+
+    /// <summary>The same document periods, read only for some documents.</summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="endFrom">Lower bound of the period end date (inclusive).</param>
+    /// <param name="endBefore">Upper bound of the period end date (exclusive); null - open.</param>
+    /// <param name="documentIds">Documents of interest; <c>null</c> - all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Distinct (document, period) pairs.</returns>
+    /// <remarks>Default - filters the full list (test fakes); the real store narrows its query.</remarks>
+    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+        int methodologyId, DateOnly endFrom, DateOnly? endBefore, IReadOnlyCollection<long>? documentIds, CancellationToken ct)
+    {
+        var all = await ListBoundDocumentPeriodsAsync(methodologyId, endFrom, endBefore, ct).ConfigureAwait(false);
+        return documentIds is null ? all : [.. all.Where(p => documentIds.Contains(p.DocumentId))];
+    }
 }
 
 /// <summary>Receiver column of a binding: everything that needs to be known about it on write.</summary>
