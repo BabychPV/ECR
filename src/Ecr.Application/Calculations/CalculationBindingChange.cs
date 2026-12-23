@@ -45,7 +45,8 @@ public static class CalculationBindingChange
     public static IReadOnlyList<string> MarkingMonths { get; } = [CreatePublished, UpdatePublished];
 
     /// <summary>
-    /// Entity type of a change of the row activity filter of a methodology; the identifier is <c>calc.Methodology.Id</c>. ⛔ Not <c>calc.Methodology</c>: the trace setting writes that and alters no number.
+    /// Entity type of a change of the row activity filter of a methodology; the identifier is <c>calc.Methodology.Id</c>.
+    /// ⛔ Not <c>calc.Methodology</c>: the trace setting writes that and alters no number.
     /// </summary>
     public const string RowFilterEntityType = "calc.MethodologyRowFilter";
 

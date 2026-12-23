@@ -70,12 +70,21 @@ internal static class StaleBindingChanges
     private static string CalculatedAsOf(string run, string sheet, string sheetDefId)
         => VouchedSince(run, sheet, sheetDefId, $"""
             COALESCE((SELECT MAX(e.At)
-                        FROM (SELECT {VouchedSince("er", sheet, sheetDefId, "NULL")} AS At
-                                FROM calc.CalculationRun AS er
-                               WHERE er.ProjectId = {run}.ProjectId AND er.PeriodKey = {run}.PeriodKey AND er.Id < {run}.Id
-                                 AND er.Status IN (N'Current', N'Superseded')
-                                 AND (er.DocumentId = {run}.DocumentId OR er.DocumentId IS NULL)) AS e), CAST('19000101' AS datetime2(3)))
+                        FROM ({EarlierRuns(run, sheet, sheetDefId, $"er.DocumentId = {run}.DocumentId")}
+                              UNION ALL
+                              {EarlierRuns(run, sheet, sheetDefId, "er.DocumentId IS NULL")}) AS e), CAST('19000101' AS datetime2(3)))
             """);
+
+    /// <summary>
+    /// What the earlier runs of the month say. ⛔ Runs of the document and of the project are read separately, like the current ones: no index
+    /// holds the superseded runs of a document, and only an equality lets SQL Server read them once for all documents.
+    /// </summary>
+    private static string EarlierRuns(string run, string sheet, string sheetDefId, string owner) => $"""
+        SELECT {VouchedSince("er", sheet, sheetDefId, "NULL")} AS At
+          FROM calc.CalculationRun AS er
+         WHERE er.ProjectId = {run}.ProjectId AND er.PeriodKey = {run}.PeriodKey AND er.Id < {run}.Id
+           AND er.Status IN (N'Current', N'Superseded') AND {owner}
+        """;
 
     /// <summary>What one run says about the sheet; <paramref name="ofAnother"/> - the value for a run of another sheet that names no moment.</summary>
     private static string VouchedSince(string run, string sheet, string sheetDefId, string ofAnother) => $"""
