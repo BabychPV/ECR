@@ -60,6 +60,8 @@ export function workflowHistoryQuery(
       apiFetch<WorkflowEvent[]>(
         `/api/v1/documents/${String(documentId)}/workflow/history?periodKey=${String(periodKey)}${copyParam(sheetCopyId)}${year ? '&year=true' : ''}`,
       ),
+    // Going through the months of a year reads the same answer; every workflow action resets it by its key.
+    ...(year ? { staleTime: 30_000 } : {}),
   };
 }
 

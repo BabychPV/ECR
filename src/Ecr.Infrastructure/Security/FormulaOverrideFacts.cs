@@ -69,8 +69,10 @@ internal sealed record FormulaOverrideFacts(
         IReadOnlyList<(long InstanceId, int TableDefId)> instances,
         PeriodKey periodKey,
         CancellationToken ct,
-        CellSourceBindingSet? bindings = null)
-        => await LoadManyAsync(db, [.. instances.Select(i => (i.InstanceId, i.TableDefId, snapshot, bindings))], periodKey, ct)
+        CellSourceBindingSet? bindings = null,
+        IReadOnlyDictionary<long, OverrideOwners>? owners = null)
+        => await LoadManyAsync(
+                db, [.. instances.Select(i => (i.InstanceId, i.TableDefId, snapshot, bindings))], periodKey, ct, owners)
             .ConfigureAwait(false);
 
     /// <summary>
@@ -81,7 +83,8 @@ internal sealed record FormulaOverrideFacts(
         EcrDbContext db,
         IReadOnlyList<(long InstanceId, int TableDefId, TemplateVersionSnapshot Snapshot, CellSourceBindingSet? Bindings)> instances,
         PeriodKey periodKey,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyDictionary<long, OverrideOwners>? owners = null)
     {
         var policies = new Dictionary<long, (FormulaOverridePolicy Policy, IReadOnlyDictionary<(string, int), CellSourceBindingFact> Sources)>();
         foreach (var (instanceId, tableDefId, snapshot, bindings) in instances)
@@ -109,16 +112,24 @@ internal sealed record FormulaOverrideFacts(
         var key = periodKey.Value;
         var ids = policies.Keys.ToList();
 
-        // ⚠ Рівність за PeriodKey на ОБОХ таблицях — відсічка партицій; IX_CellFormulaOverride_Instance — пошук.
-        var marks = await db.CellFormulaOverrides.AsNoTracking()
-            .Where(o => o.PeriodKeyValue == key && ids.Contains(o.TableInstanceId))
-            .Join(
-                db.TableRows.Where(r => r.PeriodKeyValue == key && !r.IsDeleted),
-                o => new { o.PeriodKeyValue, o.TableRowId },
-                r => new { r.PeriodKeyValue, TableRowId = r.Id },
-                (o, r) => new { o.TableInstanceId, r.RowKeyValue, o.ColumnDefId })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        List<MarkedCell> marks;
+        if (owners is { Count: > 0 })
+        {
+            marks = await RoutedMarksAsync(db, key, ids, owners, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            // ⚠ Рівність за PeriodKey на ОБОХ таблицях — відсічка партицій; IX_CellFormulaOverride_Instance — пошук.
+            marks = await db.CellFormulaOverrides.AsNoTracking()
+                .Where(o => o.PeriodKeyValue == key && ids.Contains(o.TableInstanceId))
+                .Join(
+                    db.TableRows.Where(r => r.PeriodKeyValue == key && !r.IsDeleted),
+                    o => new { o.PeriodKeyValue, o.TableRowId },
+                    r => new { r.PeriodKeyValue, TableRowId = r.Id },
+                    (o, r) => new MarkedCell(o.TableInstanceId, r.RowKeyValue, o.ColumnDefId))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        }
 
         var byInstance = marks
             .GroupBy(m => m.TableInstanceId)
@@ -133,4 +144,59 @@ internal sealed record FormulaOverrideFacts(
 
         return result;
     }
+
+    /// <summary>
+    /// The marks as the opened month shows them, still in one command: a column kept in another month takes its mark from the
+    /// instance of that month, by the key of the row.
+    /// </summary>
+    private static async Task<List<MarkedCell>> RoutedMarksAsync(
+        EcrDbContext db, int opened, List<long> ids, IReadOnlyDictionary<long, OverrideOwners> owners, CancellationToken ct)
+    {
+        var periods = owners.Values.SelectMany(o => o.Columns.Values).Append(opened).Distinct().ToList();
+        var documents = owners.Values.Select(o => o.DocumentId).Distinct().ToList();
+        var tables = owners.Values.Select(o => o.TableDefId).Distinct().ToList();
+
+        var found = await (
+                from i in db.TableInstances.AsNoTracking()
+                where periods.Contains(i.PeriodKeyValue)
+                      && (ids.Contains(i.Id)
+                          || (documents.Contains(i.DocumentId) && tables.Contains(i.TableDefId) && i.SheetCopyId == null))
+                join o in db.CellFormulaOverrides.AsNoTracking()
+                    on new { i.PeriodKeyValue, TableInstanceId = i.Id } equals new { o.PeriodKeyValue, o.TableInstanceId }
+                join r in db.TableRows
+                    on new { o.PeriodKeyValue, o.TableRowId } equals new { r.PeriodKeyValue, TableRowId = r.Id }
+                where !r.IsDeleted
+                select new { i.PeriodKeyValue, i.Id, i.DocumentId, i.TableDefId, r.RowKeyValue, o.ColumnDefId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var openedInstance = owners.ToDictionary(o => (o.Value.DocumentId, o.Value.TableDefId), o => o.Key);
+        var result = new List<MarkedCell>();
+        foreach (var mark in found)
+        {
+            // Of the opened month itself: a routed column there is not the owner's one.
+            if (mark.PeriodKeyValue == opened)
+            {
+                if (!owners.TryGetValue(mark.Id, out var own) || !own.Columns.ContainsKey(mark.ColumnDefId))
+                {
+                    result.Add(new MarkedCell(mark.Id, mark.RowKeyValue, mark.ColumnDefId));
+                }
+            }
+            else if (openedInstance.TryGetValue((mark.DocumentId, mark.TableDefId), out var shown)
+                     && owners[shown].Columns.GetValueOrDefault(mark.ColumnDefId) == mark.PeriodKeyValue)
+            {
+                result.Add(new MarkedCell(shown, mark.RowKeyValue, mark.ColumnDefId));
+            }
+        }
+
+        return result;
+    }
+
+    private sealed record MarkedCell(long TableInstanceId, string RowKeyValue, int ColumnDefId);
 }
+
+/// <summary>A table of the opened month whose calculated columns are partly kept in other months.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="TableDefId">Table.</param>
+/// <param name="Columns">Calculated column → the month its cells are kept in.</param>
+internal sealed record OverrideOwners(long DocumentId, int TableDefId, IReadOnlyDictionary<int, int> Columns);

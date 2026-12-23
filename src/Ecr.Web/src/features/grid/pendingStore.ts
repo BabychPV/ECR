@@ -81,6 +81,8 @@ interface PendingRejection {
    * of the row is missing, and filling it in must go TOGETHER with the rejected one).
    */
   readonly scope: 'cell' | 'row';
+  /** The server refused an EMPTY value of a required column, and nothing else. */
+  readonly requiredValue?: true;
 }
 
 /** Rejections by slice; they exist only for cells still in `slices`. */

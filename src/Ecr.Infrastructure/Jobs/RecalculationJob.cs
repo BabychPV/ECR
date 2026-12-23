@@ -266,12 +266,18 @@ public sealed partial class RecalculationJob(
             }
             catch (JobContinuedException next)
             {
-                if (next.Delay > TimeSpan.Zero
-                    || Stopwatch.GetElapsedTime(started).TotalMilliseconds >= StepBudgetMs
-                    || !await queue.TryContinueInPlaceAsync(
-                        claim, next.PayloadJson, next.SettleThrough, TimeSpan.FromMilliseconds(YieldToQueuedAfterMs), ct)
-                        .ConfigureAwait(false))
+                if (next.Delay > TimeSpan.Zero)
                 {
+                    throw;
+                }
+
+                var held = Stopwatch.GetElapsedTime(started);
+                var decision = await queue
+                    .TryContinueInPlaceAsync(claim, next.PayloadJson, next.SettleThrough, YieldRule(held), ct)
+                    .ConfigureAwait(false);
+                if (!decision.Continues)
+                {
+                    LogYield(claim.JobId, first.DocumentId, next.SettleThrough, held, decision);
                     throw;
                 }
 
@@ -280,6 +286,43 @@ public sealed partial class RecalculationJob(
             }
         }
     }
+
+    /// <summary>
+    /// integ-recalc-queue: for whom the chain gives up its slot at the end of a month. A person's work - at once
+    /// (<see cref="YieldToQueuedAfterMs"/>); a system job - once it has waited <see cref="YieldToSystemAfterMs"/>, a system chain
+    /// between its steps - <see cref="YieldToStartedAfterMs"/>. The chain then goes to the end of the line.
+    /// </summary>
+    /// <param name="held">How long this execution has been running.</param>
+    internal QueueYieldRule YieldRule(TimeSpan held)
+        => new(
+            TimeSpan.FromMilliseconds(YieldToQueuedAfterMs),
+            TimeSpan.FromMilliseconds(YieldToSystemAfterMs),
+            TimeSpan.FromMilliseconds(YieldToStartedAfterMs),
+            BudgetSpent: held.TotalMilliseconds >= StepBudgetMs);
+
+    /// <summary>
+    /// Record of a claim's end inside a chain (Debug; one line per claim, so its volume is bounded by the claims). Together with
+    /// the worker's line of job phases it explains every re-claim gap.
+    /// </summary>
+    private void LogYield(string jobId, long documentId, int period, TimeSpan held, InPlaceDecision decision)
+    {
+        if (logger is null || !logger.IsEnabled(LogLevel.Debug))
+        {
+            return;
+        }
+
+        LogChainYield(
+            logger, jobId, documentId, period, decision.Reason ?? "lease", decision.WaiterJobId ?? "-", decision.WaitedMs ?? 0,
+            InPlaceSteps + 1, (long)held.TotalMilliseconds);
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "RecalculationJob {JobId}: document {DocumentId} ends its claim after {Period}: {Reason}; waiting job "
+                  + "{WaiterJobId} for {WaitedMs} ms; {Steps} month(s) in {HeldMs} ms.")]
+    private static partial void LogChainYield(
+        ILogger logger, string jobId, long documentId, int period, string reason, string waiterJobId, long waitedMs, int steps,
+        long heldMs);
 
     /// <summary>Steps this instance ran in place (<see cref="ExecuteAsync"/>, PR5) — for tests and the progress log.</summary>
     internal int InPlaceSteps { get; private set; }
@@ -553,7 +596,7 @@ public sealed partial class RecalculationJob(
         // паркуються ДО першого читання — і закриваються разом із ним. Названий період відомий уже тут.
         if (request.DocumentId > 0 && request.PeriodKey is { } namedForCover)
         {
-            await ParkCoveredAsync(request, namedForCover, ct).ConfigureAwait(false);
+            await ParkCoveredAsync(request, namedForCover, [], ct).ConfigureAwait(false);
         }
 
         // ⛔ «CalculationRun ховає результати сусідніх документів» (третя
@@ -630,6 +673,12 @@ public sealed partial class RecalculationJob(
         // ✎ PSS-04: період цього кроку ланцюжка і ті, що лишились після нього (за зростанням).
         int? stepPeriod = null;
         IReadOnlyList<int> remaining = [];
+
+        // Months of the plan the chain may not write any more, with the reason (RefusedPlannedMonths).
+        string[] refusedMonths = request.ChainRefused ?? [];
+
+        // The last calculation issue this step reported.
+        JobProgressMessageEnvelope? lastIssue = null;
 
         // integ-recalc-atomic-visibility step 4: "recalculated after submission" entries the chain already wrote (an
         // earlier step's year-level write marks later months too) - one entry per sheet-month per chain, as one job had.
@@ -876,7 +925,7 @@ public sealed partial class RecalculationJob(
                 if (chain && periods.Count > 0)
                 {
                     var step = periods[0];
-                    if (await ParkCoveredAsync(request, step, ct).ConfigureAwait(false) > 0)
+                    if (await ParkCoveredAsync(request, step, periods, ct).ConfigureAwait(false) > 0)
                     {
                         // PR5 AC-5: the in-place step took the source states from the press memo (month 1); the parked job brings a
                         // newer source write (ForgetForeignData) - the step records the states it calculates with, read again.
@@ -903,6 +952,11 @@ public sealed partial class RecalculationJob(
                         periods = [periods[0]];
                         chainProgress!.Total = chainProgress.Done + periods.Count + remaining.Count;
                     }
+                }
+
+                if (chain)
+                {
+                    refusedMonths = RefusedPlannedMonths(request, refused);
                 }
 
                 IReadOnlyList<int> methodologyScope = periods;
@@ -1465,7 +1519,7 @@ public sealed partial class RecalculationJob(
             if (unmatchedRows.Count > 0)
             {
                 await progress
-                    .ReportAsync(100, JobProgressMessageCodec.Encode(NoMatchingRuleEnvelope(unmatchedRows)), ct)
+                    .ReportAsync(100, JobProgressMessageCodec.Encode(lastIssue = NoMatchingRuleEnvelope(unmatchedRows)), ct)
                     .ConfigureAwait(false);
             }
 
@@ -1474,7 +1528,7 @@ public sealed partial class RecalculationJob(
             if (rejectedRows.Count > 0)
             {
                 await progress
-                    .ReportAsync(100, JobProgressMessageCodec.Encode(CategoryRuleRejectedEnvelope(rejectedRows)), ct)
+                    .ReportAsync(100, JobProgressMessageCodec.Encode(lastIssue = CategoryRuleRejectedEnvelope(rejectedRows)), ct)
                     .ConfigureAwait(false);
             }
 
@@ -1483,7 +1537,7 @@ public sealed partial class RecalculationJob(
             if (missingInputRows.Count > 0)
             {
                 await progress
-                    .ReportAsync(100, JobProgressMessageCodec.Encode(MissingInputsEnvelope(missingInputRows)), ct)
+                    .ReportAsync(100, JobProgressMessageCodec.Encode(lastIssue = MissingInputsEnvelope(missingInputRows)), ct)
                     .ConfigureAwait(false);
             }
 
@@ -1491,7 +1545,7 @@ public sealed partial class RecalculationJob(
             if (skippedUnpublished.Count > 0)
             {
                 await progress
-                    .ReportAsync(100, JobProgressMessageCodec.Encode(UnpublishedMethodologyEnvelope(skippedUnpublished)), ct)
+                    .ReportAsync(100, JobProgressMessageCodec.Encode(lastIssue = UnpublishedMethodologyEnvelope(skippedUnpublished)), ct)
                     .ConfigureAwait(false);
             }
 
@@ -1509,6 +1563,7 @@ public sealed partial class RecalculationJob(
 
             // ✎ PERF-01 (D-564a): останній крок ланцюжка, план якого пропустив незмінні місяці, — підсумок «пропущено незмінні»
             // (з підсумком журналу аркушів усередині): людина бачить, ЩО не перераховано і чому.
+            var outcome = sheetLogEnvelope;
             if (chain && remaining.Count == 0 && chainDecision is { Skipped.Count: > 0 } decided)
             {
                 if (logger is not null && logger.IsEnabled(LogLevel.Information))
@@ -1517,13 +1572,19 @@ public sealed partial class RecalculationJob(
                     LogSkippedUnchanged(logger, request.DocumentId, skippedText);
                 }
 
-                await progress
-                    .ReportAsync(100, JobProgressMessageCodec.Encode(SkippedUnchangedEnvelope(decided.Skipped, sheetLogEnvelope)), ct)
-                    .ConfigureAwait(false);
+                outcome = SkippedUnchangedEnvelope(decided.Skipped, sheetLogEnvelope);
             }
-            else if (sheetLogEnvelope is not null)
+
+            if (chain && remaining.Count == 0 && refusedMonths.Length > 0)
             {
-                await progress.ReportAsync(100, JobProgressMessageCodec.Encode(sheetLogEnvelope), ct).ConfigureAwait(false);
+                // The calculation issue reported above stays readable inside this summary (review L3).
+                outcome = RefusedMonthsEnvelope(
+                    refusedMonths, outcome ?? lastIssue, await DocumentNameAsync(request.DocumentId, ct).ConfigureAwait(false));
+            }
+
+            if (outcome is not null)
+            {
+                await progress.ReportAsync(100, JobProgressMessageCodec.Encode(outcome), ct).ConfigureAwait(false);
             }
         }
         catch (Exception) when (ct.IsCancellationRequested)
@@ -1714,6 +1775,11 @@ public sealed partial class RecalculationJob(
             }
 
             completed = await ForCompletionHookAsync(chainScope, request.DocumentId, completed, ct).ConfigureAwait(false);
+            if (request.PersonEdit || _coversPersonEdit)
+            {
+                completed = FromPersonEdit(completed);
+            }
+
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
         }
 
@@ -1741,16 +1807,19 @@ public sealed partial class RecalculationJob(
                 ChainPlan = [.. remaining],
                 ChainSkipped = chainDecision is { Skipped.Count: > 0 } skippedSoFar ? [.. skippedSoFar.Skipped] : null,
                 ChainRecheck = false,
+                ChainRefused = refusedMonths.Length > 0 ? refusedMonths : null,
                 ChainSheetLogged = sheetLogged is { Count: > 0 } ? [.. sheetLogged.Order(StringComparer.Ordinal)] : null,
 
                 // ✎ PERF-06 (D-566): злиті періоди каскаду й затравки вже в плані (решті) — наступний крок їх не дописує вдруге.
                 CascadeAppend = null,
                 CascadeSeeds = null,
+                PersonEdit = request.PersonEdit || _coversPersonEdit,
             };
 
             // ✎ PSS-06: задачі документа, що чекають на ПІЗНІШІ періоди ланцюжка, — його ж робота: паркуються до кроку
             // свого періоду (закриються тоді ж), а не рахуються окремо перед ним, щоб ланцюжок порахував їх удруге.
             await ParkRemainingAsync(next, remaining, ct).ConfigureAwait(false);
+            next = next with { PersonEdit = next.PersonEdit || _coversPersonEdit };
 
             // ✎ Огляд H2: без відкладення — крок зберігає місце ланцюжка в FIFO; правці комірки документа, що чекає, claim
             // лейна перерахунку поступається сам (DbJobQueue.EditFirstExclusion).
@@ -1785,10 +1854,18 @@ public sealed partial class RecalculationJob(
         ArgumentNullException.ThrowIfNull(coverer);
         ArgumentNullException.ThrowIfNull(candidate);
 
-        return candidate.DocumentId == coverer.DocumentId
-               && candidate.DocumentId > 0
-               && candidate.PeriodKey == period
+        return candidate.PeriodKey == period
                && candidate.ChainAfter is null
+               && SameOrNarrowerScope(coverer, candidate);
+    }
+
+    /// <summary>The scope part of <see cref="Covers"/>, whatever the months: document, sheet, approved, pass, source link, person.</summary>
+    private static bool SameOrNarrowerScope(RecalculationRequest coverer, RecalculationRequest candidate)
+        => candidate.DocumentId == coverer.DocumentId
+               && candidate.DocumentId > 0
+               // Review H2: the covering run has read versions, bindings and registry entries once for its whole claim; parking
+               // clears only data of other documents. A job queued because a setting changed needs a claim of its own.
+               && !candidate.SettingsChanged
                && (coverer.SheetDefId is null || coverer.SheetDefId == candidate.SheetDefId)
                && (coverer.IncludeApproved || !candidate.IncludeApproved)
                && (!coverer.ForeignOwnerPass || candidate.ForeignOwnerPass)
@@ -1798,6 +1875,30 @@ public sealed partial class RecalculationJob(
                // ✎ Огляд B26: закритий період задачі рахує лише прогін, якому адміністратор його відкрив; інакше покривна
                // пропустить закритий якір (формули лише для нього), а запарковану SettleParked закрила б «виконаною».
                && (candidate.AdminClosedPeriods?.All(coverer.AllowsClosed) ?? true);
+
+    /// <summary>
+    /// integ-recalc-queue: a source cascade that waits is the chain's own work when EVERY month of it is still ahead
+    /// (<paramref name="ahead"/> - not read yet) in the running chain: it is then parked as a whole and closed after the last of
+    /// them. One month behind - it runs on its own: that month was computed from the source before the change.
+    /// </summary>
+    /// <param name="coverer">The running chain.</param>
+    /// <param name="ahead">Months of the chain whose inputs are not read yet.</param>
+    /// <param name="candidate">The waiting job.</param>
+    /// <remarks>
+    /// Not covered: a changed setting (<see cref="RecalculationRequest.SettingsChanged"/>, review H2), a cascade with seeds (<see cref="RecalculationRequest.CascadeSeeds"/> wakes readers of months it does not
+    /// compute itself), one between its own steps, a full recalculation. The rest is <see cref="SameOrNarrowerScope"/>. Later
+    /// readers of the covered months the chain adds to its plan itself (<c>ExtendWithLaterReadersAsync</c>).
+    /// </remarks>
+    internal static bool CoversCascade(RecalculationRequest coverer, IReadOnlyCollection<int> ahead, RecalculationRequest candidate)
+    {
+        ArgumentNullException.ThrowIfNull(coverer);
+        ArgumentNullException.ThrowIfNull(ahead);
+        ArgumentNullException.ThrowIfNull(candidate);
+
+        return candidate is { PeriodKey: null, CascadePeriods.Length: > 0, CascadeSeeds: null or { Length: 0 }, CascadeAppend: null }
+               && candidate is { ChainAfter: null, ForceFull: false, IncludeApproved: false }
+               && candidate.CascadePeriods.All(ahead.Contains)
+               && SameOrNarrowerScope(coverer, candidate);
     }
 
     /// <summary>
@@ -1814,8 +1915,13 @@ public sealed partial class RecalculationJob(
     /// <remarks>
     /// ⚠ Оптимізація, а не умова коректності: збій — у журнал, прогін іде далі (щонайбільше подвійна робота).
     /// </remarks>
-    private async Task<int> ParkCoveredAsync(RecalculationRequest request, int period, CancellationToken ct)
-        => (await ParkAsync(request, [period], ct).ConfigureAwait(false)).Count;
+    /// <param name="request">The covering run.</param>
+    /// <param name="period">The month whose inputs it reads next.</param>
+    /// <param name="ahead">Months of the chain not read yet (with <paramref name="period"/>); empty - not a chain, no cascade is covered.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task<int> ParkCoveredAsync(
+        RecalculationRequest request, int period, IReadOnlyList<int> ahead, CancellationToken ct)
+        => (await ParkAsync(request, [period], ahead, ct).ConfigureAwait(false)).Count;
 
     /// <summary>✎ PSS-06: паркує задачі документа на ПІЗНІШІ періоди ланцюжка (до їхнього кроку).</summary>
     /// <remarks>
@@ -1825,10 +1931,35 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private Task<IReadOnlyList<string>> ParkRemainingAsync(
         RecalculationRequest next, IReadOnlyList<int> remaining, CancellationToken ct)
-        => ParkAsync(next, remaining, ct, laterPeriods: true);
+        => ParkAsync(next, remaining, remaining, ct, laterPeriods: true);
+
+    /// <summary>
+    /// integ-recalc-queue: this execution covers a job that a person's edit caused (<see cref="RecalculationRequest.PersonEdit"/>):
+    /// the cascades it causes from now on carry a person's change too.
+    /// </summary>
+    private bool _coversPersonEdit;
+
+    /// <summary>The completed periods for the hook, marked as a person's change.</summary>
+    private static ChangedPeriodsDictionary FromPersonEdit(IReadOnlyDictionary<long, int[]> completed)
+    {
+        if (completed is ChangedPeriodsDictionary known)
+        {
+            known.PersonEdit = true;
+            return known;
+        }
+
+        var marked = new ChangedPeriodsDictionary { PersonEdit = true };
+        foreach (var (document, periods) in completed)
+        {
+            marked[document] = periods;
+        }
+
+        return marked;
+    }
 
     private async Task<IReadOnlyList<string>> ParkAsync(
-        RecalculationRequest coverer, IReadOnlyList<int> periods, CancellationToken ct, bool laterPeriods = false)
+        RecalculationRequest coverer, IReadOnlyList<int> periods, IReadOnlyList<int> ahead, CancellationToken ct,
+        bool laterPeriods = false)
     {
         if (queue is not { SupportsContinuation: true } || lease?.Current is not { } claim || coverer.DocumentId <= 0
             || periods.Count == 0)
@@ -1839,12 +1970,32 @@ public sealed partial class RecalculationJob(
         try
         {
             var covered = new List<CoveredJob>();
+            var personEdits = new HashSet<string>(StringComparer.Ordinal);
             foreach (var row in await queue.ListQueuedForDocumentAsync(coverer.DocumentId, ct).ConfigureAwait(false))
             {
                 if (!string.Equals(row.Lane, JobLanes.Recalc, StringComparison.Ordinal)
                     || !string.Equals(row.JobCode, JobListKinds.RecalculationJobCode, StringComparison.Ordinal)
                     || string.Equals(row.JobId, claim.JobId, StringComparison.Ordinal)
-                    || TryParse(row.PayloadJson) is not { PeriodKey: { } candidatePeriod } candidate
+                    || TryParse(row.PayloadJson) is not { } candidate)
+                {
+                    continue;
+                }
+
+                // Review M2: a cascade a person's edit caused does not wait for later months of a chain - only the month whose
+                // step begins now may cover it.
+                var months = !candidate.PersonEdit ? ahead : laterPeriods || ahead.Count == 0 ? [] : periods;
+                if (CoversCascade(coverer, months, candidate))
+                {
+                    covered.Add(new CoveredJob(row.JobId, candidate.CascadePeriods!.Max(), candidate.CascadePeriods, row.PayloadJson));
+                    if (candidate.PersonEdit)
+                    {
+                        personEdits.Add(row.JobId);
+                    }
+
+                    continue;
+                }
+
+                if (candidate.PeriodKey is not { } candidatePeriod
                     || !periods.Contains(candidatePeriod)
                     || !Covers(coverer, candidatePeriod, candidate)
                     || (laterPeriods && (candidate.TriggeredByUserId is not null
@@ -1853,7 +2004,11 @@ public sealed partial class RecalculationJob(
                     continue;
                 }
 
-                covered.Add(new CoveredJob(row.JobId, candidatePeriod));
+                covered.Add(new CoveredJob(row.JobId, candidatePeriod, PayloadJson: row.PayloadJson));
+                if (candidate.PersonEdit)
+                {
+                    personEdits.Add(row.JobId);
+                }
             }
 
             if (covered.Count == 0)
@@ -1862,6 +2017,7 @@ public sealed partial class RecalculationJob(
             }
 
             var parked = await queue.ParkCoveredAsync(claim, covered, ct).ConfigureAwait(false);
+            _coversPersonEdit |= parked.Any(personEdits.Contains);
 
             // ✎ integ-recalc-stamp (review L #1354, HIGH): a parked job is closed by THIS run - it must see its reason (a new source
             // write): data of other documents cached by the job (the HSE400 source stamp) is read again.
@@ -2825,9 +2981,6 @@ public sealed partial class RecalculationJob(
         return text.Length <= 400 ? text : text[..400];
     }
 
-    /// <summary>Стеля скоупів (аркуш × копія) одного документа за місяць — межа вибірки для позначки закритого вводу.</summary>
-    private const int MaxSheetScopes = 2000;
-
     /// <summary>
     /// ✎ recalc-window (план §6 п. 4): аркуші (з копіями) таблиць, у яких фаза формул змінила збережені числа місяця,
     /// закритого для вводу, — у набір позначок прогону.
@@ -2847,7 +3000,6 @@ public sealed partial class RecalculationJob(
             .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { td.SheetDefId, i.SheetCopyId })
             .Distinct()
             .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-            .Take(MaxSheetScopes)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -2886,7 +3038,6 @@ public sealed partial class RecalculationJob(
                                     || a.Status == Domain.Enums.DocumentStatus.Submitted))
                     .Select(a => new { a.SheetDefId, a.SheetCopyId })
                     .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-                    .Take(MaxSheetScopes)
                     .ToListAsync(ct)
                     .ConfigureAwait(false))
                 .Select(a => (a.SheetDefId, a.SheetCopyId))
@@ -4090,7 +4241,44 @@ public sealed partial class RecalculationJob(
     /// </summary>
     public int YieldToQueuedAfterMs { get; init; } = ConfiguredYieldToQueuedAfterMs;
 
-    /// <summary>Applies <see cref="StepBudgetMsKey"/> (absent — 0) and <see cref="YieldToQueuedAfterMsKey"/>.</summary>
+    /// <summary>Configuration key of <see cref="YieldToSystemAfterMs"/>.</summary>
+    public const string YieldToSystemAfterMsKey = "Jobs:Recalculation:YieldToSystemAfterMs";
+
+    /// <summary>
+    /// Default of <see cref="YieldToSystemAfterMsKey"/> (decision 22.12): a system job - the cascade of a batch, a nightly run -
+    /// may wait 30 s behind a running chain; its months are shown as out of date meanwhile.
+    /// </summary>
+    public const int DefaultYieldToSystemAfterMs = 30_000;
+
+    /// <summary>Value of <see cref="YieldToSystemAfterMsKey"/> for new instances.</summary>
+    public static int ConfiguredYieldToSystemAfterMs { get; private set; } = DefaultYieldToSystemAfterMs;
+
+    /// <summary>
+    /// integ-recalc-queue: how long a system job waits (ms) before a chain gives up its slot to it (<see cref="YieldRule"/>);
+    /// 0 - a chain never does.
+    /// </summary>
+    public int YieldToSystemAfterMs { get; init; } = ConfiguredYieldToSystemAfterMs;
+
+    /// <summary>Configuration key of <see cref="YieldToStartedAfterMs"/>.</summary>
+    public const string YieldToStartedAfterMsKey = "Jobs:Recalculation:YieldToStartedAfterMs";
+
+    /// <summary>
+    /// Default of <see cref="YieldToStartedAfterMsKey"/>: 10 minutes. Two hundred chains need up to 17 minutes for one month each
+    /// (5 s a month, one slot): with a shorter patience they would stop each other after every month, and each stop costs a claim
+    /// that reads the settings again; with a longer one a half-calculated document would wait too long for its next month.
+    /// </summary>
+    public const int DefaultYieldToStartedAfterMs = 600_000;
+
+    /// <summary>Value of <see cref="YieldToStartedAfterMsKey"/> for new instances.</summary>
+    public static int ConfiguredYieldToStartedAfterMs { get; private set; } = DefaultYieldToStartedAfterMs;
+
+    /// <summary>
+    /// integ-recalc-queue: how long a system chain between its steps waits (ms) before a running chain gives up its slot to it;
+    /// 0 - a running chain never does.
+    /// </summary>
+    public int YieldToStartedAfterMs { get; init; } = ConfiguredYieldToStartedAfterMs;
+
+    /// <summary>Applies <see cref="StepBudgetMsKey"/> (absent — 0), <see cref="YieldToQueuedAfterMsKey"/>, <see cref="YieldToSystemAfterMsKey"/> and <see cref="YieldToStartedAfterMsKey"/>.</summary>
     /// <param name="configuration">Application configuration.</param>
     public static void ConfigureStepBudget(Microsoft.Extensions.Configuration.IConfiguration configuration)
     {
@@ -4110,6 +4298,22 @@ public sealed partial class RecalculationJob(
             : DefaultYieldToQueuedAfterMs;
         ArgumentOutOfRangeException.ThrowIfNegative(wait);
         ConfiguredYieldToQueuedAfterMs = wait;
+
+        var systemWait = int.TryParse(
+            configuration[YieldToSystemAfterMsKey], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var systemWaitValue)
+            ? systemWaitValue
+            : DefaultYieldToSystemAfterMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(systemWait);
+        ConfiguredYieldToSystemAfterMs = systemWait;
+
+        var startedWait = int.TryParse(
+            configuration[YieldToStartedAfterMsKey], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var startedWaitValue)
+            ? startedWaitValue
+            : DefaultYieldToStartedAfterMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(startedWait);
+        ConfiguredYieldToStartedAfterMs = startedWait;
 
         var maxCells = int.TryParse(
             configuration[PendingFormulaMaxCellsKey], System.Globalization.NumberStyles.Integer,
@@ -4517,6 +4721,7 @@ public sealed partial class RecalculationJob(
         }
 
         var refused = new HashSet<int>();
+        _refusalReasons.Clear();
 
         // ⛔ ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1 і 5): закритий для вводу місяць
         // рахується ЦІЛИМ, доки відкрите вікно проєкту; відмова (вилучення) — лише закритому місяцю поза вікном. Виняток
@@ -4549,6 +4754,8 @@ public sealed partial class RecalculationJob(
             }
 
             refused.Add(period.PeriodKeyValue);
+            _refusalReasons[period.PeriodKeyValue] =
+                denial == RecalculationWriteDenial.SheetsSubmitted ? RefusedApproved : RefusedClosed;
 
             if (request.PeriodKey == period.PeriodKeyValue)
             {
@@ -5481,6 +5688,19 @@ public sealed partial class RecalculationJob(
 /// integ-recalc-atomic-visibility step 4: sheet-months ("period:sheet:copy") whose "recalculated after submission" entry an
 /// earlier step of this chain already wrote; a later step does not write it again.
 /// </param>
+/// <param name="PersonEdit">
+/// integ-recalc-queue: the change this job calculates comes from a person's edit; its cascade is a person's work for the queue
+/// (<see cref="QueueYieldRule"/>). Merging: either one.
+/// </param>
+/// <param name="ChainRefused">
+/// fx-closed-month-reason-in-job: months of the plan the chain could not calculate and why ("202605:closed"), for the summary of
+/// the job (<c>jobs.recalcMonthsClosed</c>, <c>jobs.recalcMonthsApproved</c>).
+/// </param>
+/// <param name="SettingsChanged">
+/// integ-recalc-queue (review H2): queued because a setting changed - a published methodology version, a document moved to another
+/// template version, a registry, the state of a source - and not a number of a source document. No running chain may do its work:
+/// it has read those settings already (<see cref="Ecr.Application.Ports.CascadeOrigins"/>). Merging: either one.
+/// </param>
 public sealed record RecalculationRequest(
     int ProjectId,
     long DocumentId,
@@ -5514,7 +5734,10 @@ public sealed record RecalculationRequest(
     bool SkipIfFresh = false,
     int[]? ApproverSheets = null,
     int[]? AdminClosedPeriods = null,
-    string[]? ChainSheetLogged = null)
+    string[]? ChainSheetLogged = null,
+    bool PersonEdit = false,
+    string[]? ChainRefused = null,
+    bool SettingsChanged = false)
 {
     /// <summary>
     /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття

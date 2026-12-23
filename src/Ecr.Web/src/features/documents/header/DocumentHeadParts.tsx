@@ -68,6 +68,13 @@ export function MonthHead({
   );
 }
 
+/** The whole reason is in the row under the header; a hint is a line. */
+function shortReason(reason: string): string {
+  const line = reason.replace(/\s+/g, ' ').trim();
+
+  return line.length <= 160 ? line : `${[...line].slice(0, 159).join('').trimEnd()}…`;
+}
+
 export type WaitingKind = 'decide' | 'submit';
 
 /** /** Month state for the strip: the sheet state (server, `monthColumns`). */
@@ -89,6 +96,7 @@ export function MonthStrip({
   reopened = [],
   waiting,
   next = null,
+  reasons,
 }: {
   readonly months: readonly StripMonth[];
   readonly selected: number | null;
@@ -101,6 +109,8 @@ export function MonthStrip({
   readonly waiting?: ReadonlyMap<number, WaitingKind>;
   /** "Next waiting ›" — the next such month (one button next to the strip). */
   readonly next?: number | null;
+  /** Why a returned month was returned (`periodKey` → reason): in the hint of its button. */
+  readonly reasons?: ReadonlyMap<number, string>;
 }): JSX.Element | null {
   if (months.length === 0) return null;
   const year = Math.trunc(months[0]!.periodKey / 100);
@@ -114,7 +124,9 @@ export function MonthStrip({
         const word = cell === 'unknown' ? stateWord(month.status) : stripCellLabel(cell);
         const wait = waiting?.get(month.periodKey);
         const base = t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: word });
-        const label = wait === undefined ? base : `${base} · ${t(wait === 'decide' ? 'document.head.strip.waitDecide' : 'document.head.strip.waitSubmit')}`;
+        const reason = month.status === 'Rejected' ? shortReason(reasons?.get(month.periodKey) ?? '') : '';
+        const named = reason === '' ? base : `${base}: «${reason}»`;
+        const label = wait === undefined ? named : `${named} · ${t(wait === 'decide' ? 'document.head.strip.waitDecide' : 'document.head.strip.waitSubmit')}`;
         const glyph = stripGlyphOf(cell);
         return (
           <UnstyledButton

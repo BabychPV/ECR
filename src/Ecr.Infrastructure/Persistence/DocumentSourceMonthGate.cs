@@ -73,7 +73,14 @@ public sealed class DocumentSourceMonthGate(
         // ✎ hse400-direct-ref P1 (AC-4, P-1130-HSE400-NOSRC): DOCVALUE без документа-джерела в проєкті — блок подання за
         // будь-якого стану зв'язки (зв'язка для DOCVALUE не потрібна).
         // Власники періоду — тим самим читанням.
-        var (missing, owners) = await DirectSourceProjectCheck.FirstMissingWithOwnersAsync(db, documentId, periodKey, ct, mentions).ConfigureAwait(false);
+        // The methodology texts come from the cache of their revision: a year of checks asks this gate per month, and each read of the
+        // texts goes through all bindings of the template. The revision is read here, not taken from the graph: the graph keeps its own
+        // for a few seconds, and a methodology published meanwhile must be seen at once. In a transaction the cache is not used.
+        var revision = db.Database.CurrentTransaction is null && System.Transactions.Transaction.Current is null
+            ? await new MethodologyRegistryEdges(db).RevisionAsync(ct).ConfigureAwait(false)
+            : null;
+        var (missing, owners) = await DirectSourceProjectCheck.FirstMissingWithOwnersAsync(
+            db, documentId, periodKey, ct, mentions, revision).ConfigureAwait(false);
         if (missing is not null)
         {
             return missing;

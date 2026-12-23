@@ -8,9 +8,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IPermitListStore"/> над <see cref="EcrDbContext"/> (Permits, PM-08e).</summary>
 public sealed class PermitListStore(EcrDbContext db) : IPermitListStore
 {
-    // Стовпців зі списками у всіх типах - десятки-сотні (межа складу типу 200 стовпців); стеля захищає від вибірки без меж.
-    private const int MaxRows = 20_000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermitListUsage>> ListUsagesAsync(CancellationToken ct)
     {
@@ -43,7 +40,6 @@ public sealed class PermitListStore(EcrDbContext db) : IPermitListStore
                 ListRegistryName = list == null ? null : list.NameL10n,
                 SiblingTableCode = meta.ListSiblingTableCode,
             })
-            .Take(MaxRows)
             .ToListAsync(ct).ConfigureAwait(false);
 
         return [.. rows.Select(r => new PermitListUsage(
