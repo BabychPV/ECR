@@ -125,13 +125,24 @@ public sealed partial class DocumentSourceIssuesAnyTests
         Assert.All(costs.Skip(1), cost => Assert.Equal(single, cost));
     }
 
+    /// <summary>
+    /// The graph as it is now. The provider reads its revision again after a few seconds, so on a slow machine its commands would be
+    /// counted now and then.
+    /// </summary>
+    private static async Task<Ecr.Application.Ports.IDependencyGraphProvider> FrozenGraphAsync(EcrDbContext db)
+    {
+        var snapshot = await DependencyGraphTestKit.Provider(db).GetAsync(CancellationToken.None);
+        var graph = Substitute.For<Ecr.Application.Ports.IDependencyGraphProvider>();
+        graph.GetAsync(Arg.Any<CancellationToken>()).Returns(snapshot);
+        return graph;
+    }
+
     /// <summary>Commands for the source of one press and one submission of a document; both see the change.</summary>
     private async Task<int> SourceCostAsync(long documentId)
     {
         var counter = new DbCommandCounter();
         await using var db = sql.CreateContext(counter);
-        var graph = DependencyGraphTestKit.Provider(db);
-        await graph.GetAsync(CancellationToken.None);
+        var graph = await FrozenGraphAsync(db);
         counter.Tally.Reset();
         var states = await new DocumentSourceIssues(db, graph)
             .SourceStatesJsonAsync(documentId, [March / 100], CancellationToken.None);
@@ -248,8 +259,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
         {
             var counter = new DbCommandCounter();
             await using var db = sql.CreateContext(counter);
-            var graph = DependencyGraphTestKit.Provider(db);
-            await graph.GetAsync(CancellationToken.None);
+            var graph = await FrozenGraphAsync(db);
             counter.Tally.Reset();
             Ecr.Application.Ports.ISourceIssueReader reader = new DocumentSourceMonthGate(
                 db, graph, pending: new Ecr.Infrastructure.Jobs.SourceCascadePendingGate(db, new Ecr.Infrastructure.Jobs.SourceBindingGateCache(), graph));

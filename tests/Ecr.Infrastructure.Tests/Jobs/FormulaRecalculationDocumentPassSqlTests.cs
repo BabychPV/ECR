@@ -404,7 +404,7 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
 
         Assert.NotEqual(before, await OutputAsync(world, 3));
         Assert.True(JobProgressMessageCodec.TryDecode(progress.Last, out var summary));
-        Assert.Equal("jobs.dependentsNotQueued", summary.Key);
+        Assert.Equal("jobs.dependentsNotQueuedMore", summary.Key); // in front of the summary of its own
         Assert.NotEmpty(summary.Params!["document"]);
         Assert.True(progress.Written > 0); // what it wrote, and where, stays readable for the open page
         Assert.Contains(Period(3), progress.Periods);
