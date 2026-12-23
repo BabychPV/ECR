@@ -42,7 +42,7 @@ const totalsOf = (dto: TableQueryResultDto): ServerTotals | undefined =>
   dto.totals === undefined ? undefined : { columns: dto.totals, watermark: dto.watermark ?? null };
 
 /**
- * Totals of a filtered view: the matching DATA rows (not the group and balance rows the whole table's totals count). They come with the
+ * Totals of a filtered view: the matching data rows. They come with the
  * Apply; after a re-read of the table (recalculated numbers) or a `null` watermark they are asked for again. ⛔ The view itself stays as
  * applied: an answer whose rows are not the rows on the screen (an edit moved one across the condition) gives no totals until «Refresh».
  */

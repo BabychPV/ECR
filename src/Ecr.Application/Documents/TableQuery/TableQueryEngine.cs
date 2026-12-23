@@ -242,8 +242,13 @@ public static class TableQueryEngine
     /// <summary>A row that carries data: not Group / Header / Balance / Note.</summary>
     /// <param name="row">Row.</param>
     /// <returns>Whether it is a data row.</returns>
-    public static bool IsDataRow(QueryRow row)
-        => row.RowKind is not ("Group" or "Header" or "Balance" or "Note");
+    public static bool IsDataRow(QueryRow row) => IsDataRow(row.RowKind);
+
+    /// <summary>The same rule by the kind alone (client <c>isDataRow</c>); the totals leave out every other row by it.</summary>
+    /// <param name="rowKind">Row kind as in <c>RowDto.RowKind</c>.</param>
+    /// <returns>Whether a row of this kind carries data.</returns>
+    public static bool IsDataRow(string rowKind)
+        => rowKind is not ("Group" or "Header" or "Balance" or "Note");
 
     private static bool IsHead(QueryRow row) => row.RowKind is "Group" or "Header";
 

@@ -35,13 +35,19 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         SELECT c.ColumnDefId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
         """ + CellsOfTable + RowsPlace + " GROUP BY c.ColumnDefId;";
 
-    /// <summary>Where the row filter of a filtered view goes; removed for the whole table.</summary>
+    /// <summary>Where the rows are chosen: those of a filtered view, or all but the balance and group rows; removed when every row counts.</summary>
     private const string RowsPlace = "/*rows*/";
 
     /// <summary>PR 4: the rows of a filtered view, one parameter whatever their number.</summary>
     private const string RowsFilter = """
 
            AND r.Id IN (SELECT j.value FROM OPENJSON(@rows) WITH (value bigint '$') j)
+        """;
+
+    /// <summary>The rows that take no part in the sums of the whole table: a few, whatever its size.</summary>
+    private const string RowsExcept = """
+
+           AND NOT EXISTS (SELECT 1 FROM OPENJSON(@rows) WITH (value bigint '$') j WHERE j.value = r.Id)
         """;
 
     /// <summary>Filled cells of the given columns that hold no number (text in a formula column): rare, read as they are.</summary>
@@ -80,9 +86,10 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
     /// <inheritdoc />
     public async Task<IReadOnlyList<ColumnCellGroup>?> GroupsAsync(
         long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, IReadOnlyCollection<long>? rowIds,
-        CancellationToken ct)
+        IReadOnlyCollection<long> exceptRowIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(columnDefIds);
+        ArgumentNullException.ThrowIfNull(exceptRowIds);
 
         // V8-02: an interrupted restore leaves a part of the year in doc.*; the archive is the source then (as in the slice).
         if (archive is not null
@@ -92,8 +99,9 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         }
 
         var wanted = columnDefIds.ToHashSet();
-        var rows = rowIds is null ? null : JsonSerializer.Serialize(rowIds);
-        string Of(string sql) => sql.Replace(RowsPlace, rows is null ? string.Empty : RowsFilter, StringComparison.Ordinal);
+        var rows = rowIds is null && exceptRowIds.Count == 0 ? null : JsonSerializer.Serialize(rowIds ?? exceptRowIds);
+        var choice = rows is null ? string.Empty : rowIds is null ? RowsExcept : RowsFilter;
+        string Of(string sql) => sql.Replace(RowsPlace, choice, StringComparison.Ordinal);
         void BindRows(SqlParameterCollection p)
         {
             Bind(p, tableInstanceId, periodKey);

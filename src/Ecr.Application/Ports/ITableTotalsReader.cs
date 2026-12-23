@@ -24,11 +24,12 @@ public interface ITableTotalsReader
     /// <param name="tableInstanceId">Table instance.</param>
     /// <param name="periodKey">Its period.</param>
     /// <param name="columnDefIds">Columns.</param>
-    /// <param name="rowIds">Only these rows (a filtered view); <c>null</c> - every live row.</param>
+    /// <param name="rowIds">Only these rows (a filtered view); <c>null</c> - every live row but <paramref name="exceptRowIds"/>.</param>
+    /// <param name="exceptRowIds">Rows that take no part (balance, group rows): a few of a template, so named instead of all the others.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<ColumnCellGroup>?> GroupsAsync(
         long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, IReadOnlyCollection<long>? rowIds,
-        CancellationToken ct);
+        IReadOnlyCollection<long> exceptRowIds, CancellationToken ct);
 }
 
 /// <summary>Version state of a table instance.</summary>

@@ -82,8 +82,7 @@ public sealed class TableQueryHandler(
                 var inOrder = shown.Order.ToHashSet(StringComparer.Ordinal);
                 var matching = view.Rows.Where(r => TableQueryEngine.IsDataRow(r) && inOrder.Contains(r.RowKey))
                     .ToDictionary(r => r.RowKey, r => view.RowIds[r.RowKey], StringComparer.Ordinal);
-                var columns = await totals.SumAsync(
-                    documentId, open, view.RowIds, matching.Count == view.RowIds.Count ? null : matching, token).ConfigureAwait(false);
+                var columns = await totals.SumAsync(documentId, open, view.RowIds, matching, token).ConfigureAwait(false);
                 return ((shown, columns, view.ManualToken), view.RowIds.Count);
             },
             ct).ConfigureAwait(false);

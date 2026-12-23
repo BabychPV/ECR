@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.Dto;
+using Ecr.Application.Documents.TableQuery;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
@@ -18,7 +19,9 @@ namespace Ecr.Application.Documents.Paging;
 /// <remarks>
 /// <para>
 /// The value of a cell is the one the grid shows (<c>gridTotals.ts</c>): cell, else row default, else column default; summed
-/// columns are the same four types; an empty or non-numeric value is not an addend; a column without addends is absent. Read
+/// columns are the same four types; an empty or non-numeric value is not an addend; a column without addends is absent. Ordinary
+/// rows only (<see cref="TableQueryEngine.IsDataRow(string)"/>, client <c>isDataRow</c>): a balance or a group row holds a sum of
+/// other rows already; <see cref="TableTotalsDto.TotalRows"/> still counts every row. Read
 /// rights and masking are those of the slice (<see cref="GetTableSliceHandler.OpenAsync"/>): a masked cell takes no part.
 /// </para>
 /// <para>
@@ -112,11 +115,11 @@ public sealed class GetTableTotalsHandler(
         return Convert.ToBase64String(bytes);
     }
 
-    /// <summary>Sums the visible summed columns once, over the whole table or over some of its rows.</summary>
+    /// <summary>Sums the visible summed columns once over the ordinary rows of the table, or over some of them.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="open">The table with the reader's rights.</param>
     /// <param name="ids">Live rows of the table: row key to row id.</param>
-    /// <param name="only">PR 4: the rows of a filtered view, a part of <paramref name="ids"/>; <c>null</c> - all.</param>
+    /// <param name="only">PR 4: the ordinary rows of a filtered view, a part of <paramref name="ids"/>; <c>null</c> - all of them.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>Sum and addend count by column code; a column without addends is absent.</returns>
     internal async Task<IReadOnlyDictionary<string, ColumnTotalDto>> SumAsync(
@@ -126,13 +129,19 @@ public sealed class GetTableTotalsHandler(
         var (table, instance, tableInstanceId) = (open.Table, open.Instance, open.Instance.TableInstanceId);
         var period = new PeriodKey(instance.PeriodKey);
         var pass = new Pass();
-        if (only is { Count: 0 })
+        var structure = StructureOf(table, ids);
+        var ordinary = ids.Count - structure.Count;
+        if (only is { Count: 0 } || ordinary == 0)
         {
             return pass.Columns();
         }
 
-        var chosen = only?.Values.ToHashSet();
-        ids = only ?? ids;
+        // A view of every ordinary row (a sort alone) is the whole table: the database is given the few others, not all of these.
+        var part = only is not null && only.Count < ordinary ? only : null;
+        ids = part ?? (structure.Count == 0
+            ? ids
+            : ids.Where(r => !structure.Contains(r.Value)).ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal));
+        var chosen = part is null && structure.Count == 0 ? null : ids.Values.ToHashSet();
         var visible = table.Columns
             .Where(c => !c.IsDeleted && !c.IsHidden && IsSummed(c.DataType) && open.Readable.CanReadColumn(c.Id))
             .ToList();
@@ -153,7 +162,9 @@ public sealed class GetTableTotalsHandler(
 
         var groups = stored.Count == 0
             ? []
-            : await reader.GroupsAsync(tableInstanceId, period, [.. stored.Select(c => c.Id)], chosen, ct).ConfigureAwait(false);
+            : await reader
+                .GroupsAsync(tableInstanceId, period, [.. stored.Select(c => c.Id)], part is null ? null : chosen, structure, ct)
+                .ConfigureAwait(false);
         if (groups is null || (groups.Count == 0 && ids.Count > 0))
         {
             stored = []; // the archive (or nothing filled): the projected read knows where the cells are
@@ -218,6 +229,21 @@ public sealed class GetTableTotalsHandler(
         }
 
         return pass.Columns();
+    }
+
+    /// <summary>Ids of the live rows that are no ordinary rows: their numbers are no addends.</summary>
+    private static HashSet<long> StructureOf(TableDef table, IReadOnlyDictionary<string, long> ids)
+    {
+        var result = new HashSet<long>();
+        foreach (var row in table.Rows.Where(r => !r.IsDeleted && !TableQueryEngine.IsDataRow(r.RowKind.ToString())))
+        {
+            if (ids.TryGetValue(row.RowKeyValue, out var rowId))
+            {
+                result.Add(rowId);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>B175: row defaults of the given columns, by column code: live row id to value.</summary>

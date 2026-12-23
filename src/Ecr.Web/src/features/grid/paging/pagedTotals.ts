@@ -4,6 +4,7 @@ import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
 import { effectiveDefault } from '../rowDefaults';
 import { columnIndexOf, rowIndexOf } from '../rowIndex';
+import { isDataRow } from '../tableQueryBasics';
 import { isSettled, nextTotals, totalsWithDeltas, versionOrder, type ServerTotals, type TotalsDelta } from '../totalsWatermark';
 import { collectOwnEdits, ownEditsOf, stopOwnEdits } from './ownEdits';
 import type { SliceAddress } from './pageCache';
@@ -14,7 +15,7 @@ export interface TotalsSource {
   readonly read: (signal: AbortSignal) => Promise<ServerTotals | null>;
   /** Totals that came with the rows: the first request is saved. */
   readonly seed?: ServerTotals;
-  /** The rows the sums are over; not set - all. An own edit elsewhere is no part of them. */
+  /** The rows the sums are over; not set - all ordinary ones (`isDataRow`, as `gridTotals.ts` and the server). An own edit elsewhere is no part of them. */
   readonly covers?: (row: RowDto) => boolean;
 }
 
@@ -46,7 +47,7 @@ export const TotalsRetryMs = [2_000, 4_000, 8_000, 16_000, 30_000, 30_000] as co
  * request in flight and starts the retries over. An own save does not: it is a delta until a watermark covers it.
  */
 export function createPagedTotals(client: QueryClient, at: SliceAddress, source: TotalsSource, onChange: (status: TotalsStatus) => void): PagedTotals {
-  const covers = source.covers ?? (() => true);
+  const covers = source.covers ?? isDataRow;
   let settled: ServerTotals | undefined;
   let status: TotalsStatus = 'loading';
   let asked: object | null = null;
