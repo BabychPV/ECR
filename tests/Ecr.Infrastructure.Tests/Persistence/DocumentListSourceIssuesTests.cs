@@ -75,11 +75,14 @@ public sealed class DocumentListSourceIssuesTests(SqlServerFixture sql)
     {
         var w = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.ApprovedOnly);
 
-        // Documents made the same way on both sides: another kind of document may cost a command of its own.
+        // Documents made the same way on both sides: another kind of document may cost a command of its own. Each measurement follows
+        // an unmeasured call: new documents change the revision of the dependency graph, by which the settings of the sources and the
+        // texts of the methodologies are cached, so the first call after them reads those two again, however many documents there are.
         await AddDocumentsAsync(first: 0, count: 1);
         _ = await CommandsAsync(w.Land, documents: 2);
         var few = await CommandsAsync(w.Land, documents: 2);
         await AddDocumentsAsync(first: 1, count: 59);
+        _ = await CommandsAsync(w.Land, documents: 61);
         var many = await CommandsAsync(w.Land, documents: 61);
         Assert.True(few == many, $"2 documents: {few}; 61 documents: {many}");
 
