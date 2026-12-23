@@ -15,7 +15,7 @@ namespace Ecr.Application.Documents;
 /// таблиці (<see cref="GetTableSliceHandler"/>) і перегляд прив'язки дозволу (B44). Інакше другий читач став би бічним
 /// ходом до значень, які перший маскує.
 /// </remarks>
-internal static class MonthOwnerReadScope
+public static class MonthOwnerReadScope
 {
     /// <summary>
     /// What the reader sees of the document in a period, whole: the limits of the period without the columns whose owner month is
