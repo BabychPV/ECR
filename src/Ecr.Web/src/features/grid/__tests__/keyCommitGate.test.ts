@@ -536,7 +536,8 @@ describe('installKeyCommitGate: швидкий ввід не склеює зна
   it.each([
     ['an arrow', ['ArrowDown', '2', '0', 'Enter'], ['', '', '20', '']],
     ['Enter', ['Enter', '7', 'Enter', '2', '0', 'Enter'], ['', '7', '20', '']],
-  ] as const)('a page blocked beyond the deadline before the step of %s: the digits wait for the step', (_name, keys, expected) => {
+  ] as const)('a page blocked beyond the deadline before the step of %s: the digits wait for the step', (_name, keyList, expected) => {
+    const keys: readonly string[] = keyList;
     const grid = mountGrid(4, 1, true, false, { revoEvents: true });
     const step = keys.lastIndexOf(keys.includes('ArrowDown') ? 'ArrowDown' : 'Enter', keys.length - 2);
     for (const key of keys.slice(0, step)) {
