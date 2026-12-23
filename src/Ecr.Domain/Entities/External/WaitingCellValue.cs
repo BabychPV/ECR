@@ -17,6 +17,25 @@ public enum WaitingValueOrigin : byte
     Permit = 4,
 }
 
+/// <summary>Why the last run did not write a waiting value.</summary>
+public enum WaitingValueReason : byte
+{
+    /// <summary>An approved month shows the cell.</summary>
+    ApprovedMonth = 1,
+
+    /// <summary>The row was changed at the same time, again and again.</summary>
+    WriteConflict = 2,
+
+    /// <summary>The month of the cell is closed.</summary>
+    PeriodClosed = 3,
+
+    /// <summary>A person has to confirm the change.</summary>
+    NeedsConfirmation = 4,
+
+    /// <summary>A rule of the cell refuses the value.</summary>
+    Rejected = 5,
+}
+
 /// <summary>
 /// The present state of one automatic value that is not written because an approved month shows the cell: which value, since when and
 /// what it waits for. One per cell and origin; it goes when the value is written or no longer waits.
@@ -81,6 +100,9 @@ public sealed class WaitingCellValue
     /// <summary>The value as text for a person; <c>null</c> — the source clears the cell.</summary>
     public string? Value { get; private set; }
 
+    /// <summary>Why the last run did not write it.</summary>
+    public WaitingValueReason Reason { get; private set; }
+
     /// <summary>What it waits for, as JSON (<c>WaitingBlocker</c>).</summary>
     public string BlockersJson { get; private set; } = "[]";
 
@@ -101,16 +123,18 @@ public sealed class WaitingCellValue
 
     /// <summary>Records what a run found.</summary>
     /// <param name="value">Value.</param>
-    /// <param name="blockersJson">What it waits for.</param>
+    /// <param name="reason">Why it was not written.</param>
+    /// <param name="blockersJson">What it waits for; <c>null</c> — the run did not get as far as that: as before.</param>
     /// <param name="utcNow">Time of the run.</param>
     /// <returns>Whether the row has to be saved.</returns>
-    public bool Observe(string? value, string blockersJson, DateTime utcNow)
+    public bool Observe(string? value, WaitingValueReason reason, string? blockersJson, DateTime utcNow)
     {
-        ArgumentNullException.ThrowIfNull(blockersJson);
+        var blockers = blockersJson ?? BlockersJson;
         var isNew = Since == default;
         var valueChanged = isNew || !string.Equals(Value, value, StringComparison.Ordinal);
         if (!valueChanged
-            && string.Equals(BlockersJson, blockersJson, StringComparison.Ordinal)
+            && Reason == reason
+            && string.Equals(BlockersJson, blockers, StringComparison.Ordinal)
             && utcNow - LastSeenAt < SeenEvery)
         {
             return false;
@@ -122,7 +146,8 @@ public sealed class WaitingCellValue
         }
 
         Value = value;
-        BlockersJson = blockersJson;
+        Reason = reason;
+        BlockersJson = blockers;
         LastSeenAt = utcNow;
         return true;
     }

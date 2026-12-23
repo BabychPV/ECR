@@ -10,11 +10,14 @@ namespace Ecr.Application.Documents.Waiting;
 /// <summary>What changes in the stored waiting values after one run in one instance.</summary>
 /// <param name="Added">New.</param>
 /// <param name="Changed">Stored, to be saved again.</param>
-/// <param name="Removed">They no longer wait.</param>
+/// <param name="Removed">They no longer wait, or are replaced by one of <paramref name="Added"/>.</param>
 public sealed record WaitingValuePlan(
     IReadOnlyList<WaitingCellValue> Added, IReadOnlyList<WaitingCellValue> Changed, IReadOnlyList<WaitingCellValue> Removed)
 {
-    /// <summary>Compares what is stored with what the run found.</summary>
+    /// <summary>
+    /// Compares what is stored with what the run found. Only a settled cell stops waiting: a conflict, a closed month, a confirmation or
+    /// a refused value would otherwise take away a value that nobody has written.
+    /// </summary>
     /// <param name="stored">Stored values of the instance and origin.</param>
     /// <param name="write">What the run found.</param>
     /// <param name="utcNow">Time of the run.</param>
@@ -29,24 +32,40 @@ public sealed record WaitingValuePlan(
             .ToDictionary(s => Key(s.RowKey, s.ColumnDefId));
         var added = new List<WaitingCellValue>();
         var changed = new List<WaitingCellValue>();
-        var waiting = new HashSet<(string, int)>();
-        foreach (var cell in write.Waiting)
+        var removed = new List<WaitingCellValue>();
+        var seen = new HashSet<(string, int)>();
+        foreach (var outcome in write.Outcomes)
         {
-            var key = Key(cell.Cell.RowKey, cell.Cell.ColumnDefId);
-            if (!waiting.Add(key))
+            var key = Key(outcome.Cell.RowKey, outcome.Cell.ColumnDefId);
+            if (!seen.Add(key))
             {
-                throw new ArgumentException($"The cell {cell.Cell.RowKey}:{cell.Cell.ColumnDefId} waits twice in one run.", nameof(write));
+                throw new ArgumentException($"The cell {outcome.Cell.RowKey}:{outcome.Cell.ColumnDefId} has two outcomes in one run.", nameof(write));
             }
 
-            if (cell.Blockers.Count == 0)
+            var known = byCell.GetValueOrDefault(key);
+            if (outcome.Result == WaitingCellResult.Settled)
             {
-                throw new ArgumentException($"The cell {cell.Cell.RowKey}:{cell.Cell.ColumnDefId} waits for nothing.", nameof(write));
+                if (known is not null)
+                {
+                    removed.Add(known);
+                }
+
+                continue;
             }
 
-            var blockers = WaitingBlockers.Json(cell.Blockers);
-            if (byCell.TryGetValue(key, out var known) && known.SourceEntityId == cell.SourceEntityId && known.MapId == cell.MapId)
+            var held = outcome.Result == WaitingCellResult.Held;
+            if (outcome.Reason is not { } reason
+                || held != (reason == WaitingValueReason.ApprovedMonth)
+                || (held && outcome.Blockers is not { Count: > 0 }))
             {
-                if (known.Observe(cell.Value, blockers, utcNow))
+                throw new ArgumentException(
+                    $"The cell {outcome.Cell.RowKey}:{outcome.Cell.ColumnDefId} was not written, and why does not fit: {outcome.Reason}.", nameof(write));
+            }
+
+            var blockers = outcome.Blockers is null ? null : WaitingBlockers.Json(outcome.Blockers);
+            if (known is not null && (!held || (known.SourceEntityId == outcome.SourceEntityId && known.MapId == outcome.MapId)))
+            {
+                if (known.Observe(outcome.Value, reason, blockers, utcNow))
                 {
                     changed.Add(known);
                 }
@@ -54,18 +73,24 @@ public sealed record WaitingValuePlan(
                 continue;
             }
 
+            if (!held)
+            {
+                continue;
+            }
+
+            if (known is not null)
+            {
+                removed.Add(known);
+            }
+
             var value = new WaitingCellValue(
-                write.PeriodKey, write.TableInstanceId, cell.Cell.RowKey, cell.Cell.ColumnDefId, write.Origin, write.DocumentId, write.TableDefId,
-                cell.SourceEntityId, cell.MapId);
-            _ = value.Observe(cell.Value, blockers, utcNow);
+                write.PeriodKey, write.TableInstanceId, outcome.Cell.RowKey, outcome.Cell.ColumnDefId, write.Origin, write.DocumentId,
+                write.TableDefId, outcome.SourceEntityId, outcome.MapId);
+            _ = value.Observe(outcome.Value, reason, blockers, utcNow);
             added.Add(value);
         }
 
-        var checkedCells = write.Checked.Select(c => Key(c.RowKey, c.ColumnDefId)).ToHashSet();
-        var replaced = added.Select(a => Key(a.RowKey, a.ColumnDefId)).ToHashSet();
-        return new WaitingValuePlan(
-            added, changed,
-            [.. byCell.Where(s => replaced.Contains(s.Key) || (checkedCells.Contains(s.Key) && !waiting.Contains(s.Key))).Select(s => s.Value)]);
+        return new WaitingValuePlan(added, changed, removed);
     }
 
     private static (string, int) Key(string rowKey, int columnDefId) => (rowKey.ToUpperInvariant(), columnDefId);
@@ -87,8 +112,8 @@ public enum WaitingValueState
 /// <summary>Blockers of a waiting value.</summary>
 public static class WaitingBlockers
 {
-    /// <summary>How long the source may take after the month is returned.</summary>
-    public static readonly TimeSpan WriteWithin = TimeSpan.FromDays(1);
+    /// <summary>How long the write may take after nothing blocks it: the job of the return, or the one the nightly check queues.</summary>
+    public static readonly TimeSpan WriteWithin = TimeSpan.FromDays(2);
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 

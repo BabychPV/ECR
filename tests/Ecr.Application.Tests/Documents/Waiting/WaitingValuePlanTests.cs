@@ -37,12 +37,12 @@ public sealed class WaitingValuePlanTests
     }
 
     [Fact]
-    public void Only_checked_cells_stop_waiting()
+    public void Only_settled_cells_stop_waiting()
     {
         var stored = WaitingValuePlan.Of([], Run([Cell("R1", 11, "1"), Cell("R2", 11, "2"), Cell("R3", 11, null)]), T0).Added;
 
         // R1 was written, R2 still waits, R3 was not in this run.
-        var plan = WaitingValuePlan.Of(stored, Run([Cell("R2", 11, "2")], alsoChecked: [new("R1", 11)]), T0.AddHours(1));
+        var plan = WaitingValuePlan.Of(stored, Run([Cell("R2", 11, "2")], alsoSettled: [new("R1", 11)]), T0.AddHours(1));
 
         Assert.Equal((0, 0, 1), Count(plan));
         Assert.Equal("R1", Assert.Single(plan.Removed).RowKey);
@@ -69,12 +69,40 @@ public sealed class WaitingValuePlanTests
         Assert.False((Run([Cell("R1", 11, "1")]) with { HasStored = false }).IsIdle);
     }
 
+    /// <summary>Every outcome has its place here: a new one must say what happens to a value that waits.</summary>
     [Fact]
-    public void A_cell_twice_or_without_a_reason_is_an_error_of_the_caller()
+    public void Each_reason_for_not_writing_keeps_the_value_with_the_new_reason()
     {
+        foreach (var reason in Enum.GetValues<WaitingValueReason>().Where(r => r != WaitingValueReason.ApprovedMonth))
+        {
+            var stored = WaitingValuePlan.Of([], Run([Cell("R1", 11, "1")]), T0).Added;
+            var failed = new WaitingCellOutcome(new("R1", 11), WaitingCellResult.NotWritten, reason, "2", SourceEntityId: 2, MapId: 5);
+
+            var plan = WaitingValuePlan.Of(stored, Run([failed]), T0.AddHours(1));
+
+            Assert.Equal((0, 1, 0), Count(plan));
+            var kept = plan.Changed[0];
+            Assert.Equal(("2", reason, T0.AddHours(1)), (kept.Value, kept.Reason, kept.Since));
+            Assert.Equal([January], WaitingBlockers.Parse(kept.BlockersJson).SelectMany(b => b.Periods));
+
+            // Nothing waited there: the journal already tells about such a value, a row does not begin.
+            Assert.Equal((0, 0, 0), Count(WaitingValuePlan.Of([], Run([failed]), T0)));
+        }
+    }
+
+    [Fact]
+    public void A_cell_twice_or_without_a_fitting_reason_is_an_error_of_the_caller()
+    {
+        WaitingCellOutcome[] wrong =
+        [
+            new(new("R1", 11), WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, "1", []),
+            new(new("R1", 11), WaitingCellResult.Held, WaitingValueReason.WriteConflict, "1", [Approved]),
+            new(new("R1", 11), WaitingCellResult.Held, Value: "1", Blockers: [Approved]),
+            new(new("R1", 11), WaitingCellResult.NotWritten, WaitingValueReason.ApprovedMonth, "1"),
+            new(new("R1", 11), WaitingCellResult.NotWritten, Value: "1"),
+        ];
+        Assert.All(wrong, o => Assert.Throws<ArgumentException>(() => WaitingValuePlan.Of([], Run([o]), T0)));
         Assert.Throws<ArgumentException>(() => WaitingValuePlan.Of([], Run([Cell("R1", 11, "1"), Cell("r1", 11, "2")]), T0));
-        Assert.Throws<ArgumentException>(
-            () => WaitingValuePlan.Of([], Run([new WaitingCell(new("R1", 11), "1", [])]), T0));
     }
 
     [Fact]
@@ -109,19 +137,22 @@ public sealed class WaitingValuePlanTests
     }
 
     [Fact]
-    public void Not_written_a_day_after_the_return_is_said_so()
+    public void Not_written_two_days_after_the_return_is_said_so()
     {
-        Assert.Equal(WaitingValueState.BeingWritten, WaitingBlockers.StateOf([], T0.AddDays(-30), returnedAt: T0, T0.AddDays(1)));
-        Assert.Equal(WaitingValueState.Stuck, WaitingBlockers.StateOf([], T0.AddDays(-30), returnedAt: T0, T0.AddDays(1).AddMinutes(1)));
+        Assert.Equal(WaitingValueState.BeingWritten, WaitingBlockers.StateOf([], T0.AddDays(-30), returnedAt: T0, T0.AddDays(2)));
+        Assert.Equal(WaitingValueState.Stuck, WaitingBlockers.StateOf([], T0.AddDays(-30), returnedAt: T0, T0.AddDays(2).AddMinutes(1)));
         Assert.Equal(WaitingValueState.Waiting, WaitingBlockers.StateOf([Approved], T0.AddDays(-30), returnedAt: null, T0));
     }
 
-    private static WaitingCell Cell(string row, int column, string? value, int map = 5) => new(new(row, column), value, [Approved], 2, map);
+    private static WaitingCellOutcome Cell(string row, int column, string? value, int map = 5)
+        => new(new(row, column), WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, value, [Approved], 2, map);
 
     private static WaitingValueWrite Run(
-        IReadOnlyList<WaitingCell> waiting, IReadOnlyList<WaitingCellAddress>? alsoChecked = null,
+        IReadOnlyList<WaitingCellOutcome> outcomes, IReadOnlyList<WaitingCellAddress>? alsoSettled = null,
         WaitingValueOrigin origin = WaitingValueOrigin.Collection)
-        => new(1, 2, Instance, January, origin, [.. waiting.Select(w => w.Cell), .. alsoChecked ?? []], waiting);
+        => new(
+            1, 2, Instance, January, origin,
+            [.. outcomes, .. (alsoSettled ?? []).Select(c => new WaitingCellOutcome(c, WaitingCellResult.Settled))]);
 
     private static (int Added, int Changed, int Removed) Count(WaitingValuePlan plan) => (plan.Added.Count, plan.Changed.Count, plan.Removed.Count);
 }
