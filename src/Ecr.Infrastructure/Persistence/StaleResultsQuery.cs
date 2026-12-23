@@ -120,7 +120,7 @@ internal static class StaleResultsQuery
                            AND rd.DataChangedAt > COALESCE(r.InputsAsOfUtc, r.StartedAt)
                          WHERE {1} = 0
                         UNION ALL
-                        {{StaleFormulaRegistries.Branch("doc.Document AS dd", "{0}", hash: true)}}
+                        {{StaleFormulaRegistries.Branch("doc.Document AS dd", "{0}")}}
                          WHERE {1} = 0
                        ) AS t
                  GROUP BY t.DocumentId

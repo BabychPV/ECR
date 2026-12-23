@@ -164,7 +164,7 @@ internal static class StaleResultsByIdsQuery
                     ON rd.Id = u.RegistryDefId
                    AND rd.DataChangedAt > r.Since
                 UNION ALL
-                {{StaleFormulaRegistries.BranchOfSet(documents, "{0}", month: documents == PeriodSource)}}
+                {{(documents == PeriodSource ? StaleFormulaRegistries.BranchOfMonth(documents, "{0}") : StaleFormulaRegistries.BranchOfDocuments(documents, "{0}"))}}
                ) AS t
          GROUP BY t.DocumentId
         """;
