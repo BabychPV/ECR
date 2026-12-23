@@ -643,6 +643,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       cause.kind === 'sourceDocument' ||
       cause.kind === 'sourceNotApproved' ||
       cause.kind === 'sourceProjectMissing' ||
+      cause.kind === 'sourceOutdated' ||
       cause.kind === 'blocked' ||
       cause.kind === 'stepError'
         ? 'error'
@@ -712,9 +713,9 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       unit: cause.unit,
       atLeast: acc.atLeast,
       entries,
-      target,
-      targetLabel: cause.kind === 'sourceDocument' || target?.type === 'source' ? 'openSource' : 'goTo',
-      secondary: cause.kind === 'sourceDocument' ? firstCell : null,
+      target: cause.kind === 'sourceOutdated' ? null : target,
+      targetLabel: cause.kind === 'sourceOutdated' ? 'recalculate' : cause.kind === 'sourceDocument' || target?.type === 'source' ? 'openSource' : 'goTo',
+      secondary: cause.kind === 'sourceDocument' ? firstCell : cause.kind === 'sourceOutdated' ? sourceTarget : null,
       details: [
         // ✎ docvalue-missing-message: a known cause (no HSE400 composition) — a human-readable line, the code stays technical.
         ...(cause.kind === 'sourceDocument' && cause.errorCode === '#N/A' ? [calcErrorCause(cause.errorCode)] : []),
@@ -790,6 +791,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       continue;
     }
     if (gate === 'sourceMonth' && liveCause('sourceNotApproved', period)) continue;
+    if (gate === 'sourceOutdated' && liveCause('sourceOutdated', period)) continue;
     if (gate === 'sourceProject' && liveCause('sourceProjectMissing', period)) continue;
     if (gate === 'orphans' && hasLinkItem) continue;
     gateGroups.set(gate, [...(gateGroups.get(gate) ?? []), finding]);
@@ -826,7 +828,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       atLeast: false,
       entries,
       target: entries[0]?.target ?? null,
-      targetLabel: sourceGate ? 'openSource' : 'goTo',
+      targetLabel: sourceGate ? 'openSource' : gate === 'sourceOutdated' ? 'recalculate' : 'goTo',
       secondary: null,
       details: [],
       calcMonths: [],
@@ -862,6 +864,8 @@ function gateWhy(gate: GateKind): string {
       return t('inspector.issues.why.gateSourceMonth');
     case 'sourceProject':
       return t('inspector.issues.why.gateSourceProject');
+    case 'sourceOutdated':
+      return t('inspector.issues.calc.sourceOutdated.why');
     case 'orphans':
       return t('inspector.issues.why.gateOrphans');
     case 'recalcPending':
@@ -991,6 +995,8 @@ function calcText(
       return params.changedData
         ? { problem: t('inspector.issues.calc.sourceChangedData.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') }
         : { problem: t('inspector.issues.calc.sourceChanged.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') };
+    case 'sourceOutdated':
+      return { problem: t('inspector.issues.calc.sourceOutdated.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOutdated.why') };
     case 'sourceEmptyMonth':
       return { problem: t('inspector.issues.calc.sourceEmptyMonth.problem', { months: params.months }), why: t('inspector.issues.calc.sourceEmptyMonth.why') };
     case 'sourceAmbiguous':

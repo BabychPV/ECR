@@ -720,6 +720,10 @@ public sealed partial class RecalculationJob(
         // неповним його робить лише справжній пропуск (перенесення, область аркуша, період без формул).
         var partialAll = request.SheetDefId is not null || request.ForeignOwnerPass;
 
+        // The approved sheets this run leaves out, by period: the rest of a partly calculated month records the source state per sheet.
+        IReadOnlyDictionary<int, HashSet<int>> leftOut = new Dictionary<int, HashSet<int>>();
+        var formulaPeriods = new HashSet<int>();
+
         async Task<(Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)> RunForAsync(int periodKey)
         {
             if (!periodRuns.TryGetValue(periodKey, out var entry))
@@ -976,6 +980,8 @@ public sealed partial class RecalculationJob(
                     chainScope.ApprovedSheets = skippedSheets;
                 }
 
+                leftOut = skippedSheets;
+
                 deferredFormulas?.NeverWritten(skippedSheets);
                 var skippedPairs = skippedSheets.Where(pair => periods.Contains(pair.Key)).Sum(pair => pair.Value.Count);
                 if (logger is not null && skippedPairs > 0)
@@ -1138,6 +1144,11 @@ public sealed partial class RecalculationJob(
 
                     var (run, runProfile) = await RunForAsync(period).ConfigureAwait(false);
 
+                    if (periods.Contains(period))
+                    {
+                        formulaPeriods.Add(period);
+                    }
+
                     if (periods.Contains(period) && (request.IncludeApproved || !approvedStatePeriods.Contains(period))
                         && !bindingPlan.CarryOver.ContainsKey(period) && !bindingPlan.CarryOverInstances.ContainsKey(period))
                     {
@@ -1261,8 +1272,12 @@ public sealed partial class RecalculationJob(
                         partialAll || !fullPeriods.Contains(period),
                         previousInputsWatermarks.GetValueOrDefault(period));
                     // ✎ P-1123-20: стан джерел — той самий принцип: неповний період лишає стан попереднього актуального.
+                    // What it did calculate, it records per sheet: otherwise the month would count as outdated for ever.
                     var state = partialAll || !fullPeriods.Contains(period)
-                        ? previousSourceStates.GetValueOrDefault(period)
+                        ? await PartialSourceStateAsync(
+                                request, period, previousSourceStates.GetValueOrDefault(period),
+                                formulaPeriods.Contains(period) ? sourceStates : null, leftOut, ct)
+                            .ConfigureAwait(false)
                         : sourceStates;
 
                     // Review MED-1(b): both in one statement per run (a known value only; an unknown one leaves the column).
@@ -1579,7 +1594,7 @@ public sealed partial class RecalculationJob(
             {
                 // The calculation issue reported above stays readable inside this summary (review L3).
                 outcome = RefusedMonthsEnvelope(
-                    refusedMonths, outcome ?? lastIssue, await DocumentNameAsync(request.DocumentId, ct).ConfigureAwait(false));
+                    refusedMonths, outcome ?? lastIssue, await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false));
             }
 
             if (outcome is not null)
@@ -1781,6 +1796,17 @@ public sealed partial class RecalculationJob(
             }
 
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
+            if (completionHook.QueueingFailed && !chainContinues)
+            {
+                await DependentsNotQueued
+                    .ReportAsync(
+                        progress,
+                        request.DocumentId > 0
+                            ? await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false)
+                            : string.Join(", ", completed.Keys.Order()),
+                        ct)
+                    .ConfigureAwait(false);
+            }
         }
 
         // ✎ P-1204-ISSUES-ONE-SOURCE (C2): після УСПІШНОГО прогону документа — тиха перевірка саме перерахованих місяців (лише
@@ -4868,6 +4894,41 @@ public sealed partial class RecalculationJob(
         {
             return DocumentSourceIssues.UnknownState;
         }
+    }
+
+    /// <summary>The state a run records for a month it calculated only in part (<see cref="DocumentSourceIssues.WithSheets"/>).</summary>
+    /// <param name="request">Payload.</param>
+    /// <param name="period">Period.</param>
+    /// <param name="previous">State of the previous current run.</param>
+    /// <param name="current">State the run has seen; <c>null</c> - it did not calculate the formulas of this month.</param>
+    /// <param name="leftOut">Approved sheets it left out, by period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<string?> PartialSourceStateAsync(
+        RecalculationRequest request, int period, string? previous, string? current,
+        IReadOnlyDictionary<int, HashSet<int>> leftOut, CancellationToken ct)
+    {
+        // A pass over readers of another document's numbers calculates single tables, not sheets.
+        if (request.ForeignOwnerPass || current is null || string.Equals(previous, current, StringComparison.Ordinal)
+            || SeenSourceStates.Parse(previous) is null)
+        {
+            return previous;
+        }
+
+        // A sheet approved while the run was calculating keeps its numbers too, so it is not up to date either.
+        var skipped = leftOut.GetValueOrDefault(period) ?? [];
+        var sheets = await (
+                from i in db.TableInstances.AsNoTracking()
+                where i.DocumentId == request.DocumentId && i.PeriodKeyValue == period && i.SheetCopyId == null
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                where (request.SheetDefId == null || t.SheetDefId == request.SheetDefId)
+                      && !db.ApprovalStates.Any(x => x.DocumentId == request.DocumentId && x.PeriodKey == period
+                                                     && x.SheetDefId == t.SheetDefId && x.SheetCopyId == null
+                                                     && x.Status == Domain.Enums.DocumentStatus.Approved)
+                select t.SheetDefId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return DocumentSourceIssues.WithSheets(previous, current, [.. sheets.Where(s => !skipped.Contains(s))]);
     }
 
     /// <summary>✎ PR5: source states of the press (<see cref="SourceStatesAsync"/>), valid for one job cache and generation.</summary>

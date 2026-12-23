@@ -34,9 +34,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
 /// <param name="emptyMonths">✎ land-gas-silent-zero: місяці джерела без складу; <c>null</c> (тести воріт) — не читаються.</param>
 /// <param name="mentions">b25: кеш формул версій із <c>DOCVALUE</c>; <c>null</c> — без кешу.</param>
+/// <param name="pending">Whether a recalculation of the month is queued; <c>null</c> (tests) - not asked.</param>
 public sealed class DocumentSourceMonthGate(
     EcrDbContext db, IDependencyGraphProvider graph, SourceEmptyMonths? emptyMonths = null,
-    FormulaMentionCache? mentions = null)
+    FormulaMentionCache? mentions = null, ISourceCascadePendingGate? pending = null)
     : ISourceMonthApprovalGate, ISourceIssueReader
 {
     /// <inheritdoc />
@@ -58,7 +59,30 @@ public sealed class DocumentSourceMonthGate(
             new SourceEmptyMonths(
                 db, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<SourceDocumentCompositionCache>(),
                 mentions: mentions),
-            mentions);
+            mentions,
+            sp.GetService<ISourceCascadePendingGate>());
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceIssueRow>> ListOutdatedMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var rows = (await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, drafts: true).ConfigureAwait(false))
+            .ConvertAll(f => f.Row);
+        if (pending is null)
+        {
+            return rows;
+        }
+
+        foreach (var periodKey in rows.Select(r => r.PeriodKey).Distinct().ToList())
+        {
+            if (await pending.IsPendingAsync(documentId, periodKey, ct).ConfigureAwait(false))
+            {
+                rows.RemoveAll(r => r.PeriodKey == periodKey);
+            }
+        }
+
+        return rows;
     }
 
     /// <inheritdoc />

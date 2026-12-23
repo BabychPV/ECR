@@ -329,9 +329,13 @@ public sealed class SubmitSheetHandler(
 
         // ✎ F5 (рішення людини «Заборонити, поки йде перерахунок»): місяць ще чекає каскаду від зміни джерела — подання
         // закріпило б числа до перерахунку. Один індексований запит черги; без живої задачі каскаду — нічого.
-        await SourceCascadePendingCheck
-            .EnsureNotPendingAsync(cascadeGate, documentId, periodKey, "Подання", ct)
-            .ConfigureAwait(false);
+        // The same place refuses numbers calculated from source data that has changed since, when nothing is queued to fix them.
+        if (await SourceCascadePendingCheck.FindForSubmissionAsync(
+                cascadeGate, documentId, periodKey, sheetDefId, "Подання", ct).ConfigureAwait(false)
+            is { } sourceRefusal)
+        {
+            throw sourceRefusal;
+        }
 
         // ⚠ Рядки з IsOrphaned блокують подання (ФВ-8.13): спільна перевірка з «Перевірити» (SubmitBlockChecks).
         // Перевірка коректна й пропускає, поки прапорець ніхто не ставить.

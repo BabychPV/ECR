@@ -30,6 +30,36 @@ public interface IRecalculationCompletionHook
     /// <param name="periodsByDocument">Документ правки і періоди, в які вона записала.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task OnCellsEditedAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, CancellationToken ct);
+
+    /// <summary>
+    /// The last call could not queue the dependents, repeats included. The numbers of the document are written, so its job
+    /// succeeds, but it says so (<see cref="DependentsNotQueued"/>).
+    /// </summary>
+    public bool QueueingFailed => false;
+}
+
+/// <summary>The summary of a job whose dependents could not be queued: which document, and what to do.</summary>
+internal static class DependentsNotQueued
+{
+    /// <summary>Catalog key.</summary>
+    public const string Key = "jobs.dependentsNotQueued";
+
+    /// <summary>Longest document name the summary shows: the column of the message is short.</summary>
+    private const int NameShown = 60;
+
+    /// <summary>Writes the summary into the job.</summary>
+    /// <param name="progress">Progress of the job.</param>
+    /// <param name="name">Name of the document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static Task ReportAsync(IJobProgress progress, string name, CancellationToken ct)
+        => progress.ReportKeyAsync(
+            100,
+            Key,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["document"] = name.Length <= NameShown ? name : string.Concat(name.AsSpan(0, NameShown - 1), "…"),
+            },
+            ct);
 }
 
 /// <summary>
@@ -111,6 +141,13 @@ public sealed partial class SourceDocumentChangeHook(
     // B179 L2 (perf): у DI завжди є (singleton); без нього (ручна збірка в тестах) ворота читаються з бази щоразу.
     SourceBindingGateCache? gateCache = null) : IRecalculationCompletionHook, IOwnRecalculationClaims
 {
+    /// <summary>Pauses before the queueing is repeated: a short outage of the database or the scheduler.</summary>
+    private static readonly TimeSpan[] RetryDelays =
+        [TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)];
+
+    /// <inheritdoc />
+    public bool QueueingFailed { get; private set; }
+
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
     // ✎ Огляд H1: (документ, період), куди правка вже поставила власний перерахунок (з місяцями правки, D-572).
@@ -132,155 +169,174 @@ public sealed partial class SourceDocumentChangeHook(
         IReadOnlyDictionary<long, int[]> periodsByDocument, int sourceHop, bool cellsEdited, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodsByDocument);
+        QueueingFailed = false;
         if (periodsByDocument.Count == 0)
         {
             return;
         }
 
-        try
+        // Every target is coalesced, so repeating all of it queues nothing twice.
+        for (var attempt = 0; ; attempt++)
         {
-            // ⛔ perf («perf max», FormulaJobFixedCostTests): ворота — з процесного кешу (0 звернень); задача формул
-            // НЕ-джерела далі не звертається до бази взагалі, джерела — одне звернення (екземпляри оригіналу нижче).
-            var versions = (periodsByDocument as ChangedPeriodsDictionary)?.TemplateVersionIds;
-            var personEdit = (periodsByDocument as ChangedPeriodsDictionary)?.PersonEdit == true;
-            var gate = gateCache is null
-                ? await SourceBindingGate.LoadAsync(db, ct).ConfigureAwait(false)
-                : await gateCache.GetAsync(db, ct).ConfigureAwait(false);
-            if (gateCache is not null && gate.Links.Count > 0 && versions is not null
-                && versions.Any(v => v > gate.MaxVersionId))
+            try
             {
-                // Нова версія шаблону після знімка (могла бути версією джерела) — перечитати один раз.
-                gate = await gateCache.ReloadAsync(db, ct).ConfigureAwait(false);
-            }
-
-            // ✎ hse400-direct-ref P2: джерело — шаблон (пряме посилання DOCVALUE).
-            var links = gate.Links;
-            if (links.Count == 0)
-            {
+                await QueueAsync(periodsByDocument, sourceHop, cellsEdited, ct).ConfigureAwait(false);
                 return;
             }
-
-            var templates = links.Select(b => b.SourceTemplateId).Distinct().ToList();
-
-            // Версії шаблонів, уже прочитані прогоном: жодна не належить шаблону-джерелу — документ не джерело.
-            if (versions is not null
-                && !versions.Any(v => gate.SourceTemplateOfVersion.TryGetValue(v, out var t) && templates.Contains(t)))
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
             {
-                return;
-            }
-
-            if (sourceHop >= RegistryImpactRecalculationRequest.MaxHops)
-            {
-                LogHopCap(_logger, string.Join(", ", periodsByDocument.Keys), sourceHop);
-                return;
-            }
-
-            var documentIds = periodsByDocument.Keys.ToList();
-            var periodKeys = periodsByDocument.Values.SelectMany(p => p).Distinct().ToList();
-
-            // Документ × період × шаблон: екземпляри оригіналу аркуша (як у завантажувачі складу).
-            var found = await (
-                    from i in db.TableInstances.AsNoTracking()
-                    where documentIds.Contains(i.DocumentId) && periodKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId == null
-                    join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                    join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                    join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                    where templates.Contains(v.TemplateId)
-                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                    join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                    select new { i.DocumentId, i.PeriodKeyValue, v.TemplateId, p.PeriodKind, d.ProjectId })
-                .Distinct()
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-
-            var matched = found.Where(f => periodsByDocument[f.DocumentId].Contains(f.PeriodKeyValue)).ToList();
-
-            // B179 L2b: правка джерела — спершу ВЛАСНИЙ перерахунок документа за період (злита ціль), споживачі — після
-            // його успіху. Лишаються лише періоди, де тригер відмовив (затверджено все, закритий, архів): там одразу як у L2.
-            if (cellsEdited && sourceRecalculation is not null)
-            {
-                // ✎ PERF-06b (D-572): річне/квартальне джерело — місяці правки (усі змінені колонки місячні) їдуть крізь `-auto`.
-                // Черга, що не зливає місяці, їх однаково не несе — колонок не читаємо (жодного звернення понад доти).
-                // ✎ PERF-06b live: Quartz теж зливає місяці (QuartzSourceMonths) — CarriesSourceMonths, а не злиття періодів.
-                var editedMonths = sourceRecalculation.CarriesSourceMonths
-                    ? await EditedMonthsAsync(
-                            matched.Where(f => f.PeriodKind != PeriodKind.Monthly).Select(f => (f.DocumentId, f.PeriodKeyValue, f.PeriodKind)),
-                            (periodsByDocument as ChangedPeriodsDictionary)?.ChangedColumns, ct)
-                        .ConfigureAwait(false)
-                    : new Dictionary<(long DocumentId, int PeriodKey), int[]>();
-
-                var declined = new HashSet<(long DocumentId, int PeriodKey)>();
-                foreach (var (documentId, periodKey) in matched.Select(f => (f.DocumentId, f.PeriodKeyValue)).Distinct())
+                if (attempt >= RetryDelays.Length)
                 {
-                    var months = editedMonths.GetValueOrDefault((documentId, periodKey));
-                    var enqueued = personEdit
-                        ? await sourceRecalculation.RequestAfterPersonEditAsync(documentId, new PeriodKey(periodKey), months, ct).ConfigureAwait(false)
-                        : months is null
-                        ? await sourceRecalculation.RequestAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false)
-                        : await sourceRecalculation.RequestAsync(documentId, new PeriodKey(periodKey), months, ct).ConfigureAwait(false);
-                    if (enqueued is null)
-                    {
-                        declined.Add((documentId, periodKey));
-                    }
-                    else
-                    {
-                        if (!_ownQueued.TryGetValue(documentId, out var own))
-                        {
-                            _ownQueued[documentId] = own = [];
-                        }
-
-                        own.Add(periodKey);
-                    }
-                }
-
-                matched = [.. matched.Where(f => declined.Contains((f.DocumentId, f.PeriodKeyValue)))];
-            }
-
-            // ✎ PERF-06b (D-572): місяці, які довів власний перерахунок річного/квартального джерела (шлях RecalculationJob).
-            var provenMonths = cellsEdited ? null : (periodsByDocument as ChangedPeriodsDictionary)?.SourceMonths;
-
-            // ✎ hse400-direct-ref P2: ціль — джерело (зв'язка чи пряме посилання), рік, місяць; пряме — і ПРОЄКТ документа-джерела
-            // (споживачі лише цього проєкту, P-1130-HSE400-PROJ).
-            var targets = new SortedSet<(int EdgeKey, int Year, int Month, int ProjectId)>();
-            foreach (var f in matched)
-            {
-                // Місяць — лише місячного проєкту (0 — увесь рік): період іншої довжини володіє кількома місяцями.
-                // ✎ PERF-06b (D-572): річний/квартальний — місяці, доведені `-auto` джерела (у межах місяців періоду), кожен
-                // своєю задачею зв'язки; каскад споживача зливає їх об'єднанням. Не доведено — увесь рік, як доти.
-                int[] months = f.PeriodKind == PeriodKind.Monthly
-                    ? [f.PeriodKeyValue % 100]
-                    : OwnedProvenMonths(f.PeriodKind, f.PeriodKeyValue, provenMonths) ?? [0];
-                foreach (var link in links.Where(l => l.SourceTemplateId == f.TemplateId))
-                {
-                    foreach (var month in months)
-                    {
-                        targets.Add((link.EdgeKey, f.PeriodKeyValue / 100, month, f.ProjectId));
-                    }
+                    QueueingFailed = true;
+                    LogEnqueueFailed(_logger, string.Join(", ", periodsByDocument.Keys), ex);
+                    return;
                 }
             }
 
-            foreach (var (edgeKey, year, month, projectId) in targets)
+            await Task.Delay(RetryDelays[attempt], ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task QueueAsync(
+        IReadOnlyDictionary<long, int[]> periodsByDocument, int sourceHop, bool cellsEdited, CancellationToken ct)
+    {
+        // ⛔ perf («perf max», FormulaJobFixedCostTests): ворота — з процесного кешу (0 звернень); задача формул
+        // НЕ-джерела далі не звертається до бази взагалі, джерела — одне звернення (екземпляри оригіналу нижче).
+        var versions = (periodsByDocument as ChangedPeriodsDictionary)?.TemplateVersionIds;
+        var personEdit = (periodsByDocument as ChangedPeriodsDictionary)?.PersonEdit == true;
+        var gate = gateCache is null
+            ? await SourceBindingGate.LoadAsync(db, ct).ConfigureAwait(false)
+            : await gateCache.GetAsync(db, ct).ConfigureAwait(false);
+        if (gateCache is not null && gate.Links.Count > 0 && versions is not null
+            && versions.Any(v => v > gate.MaxVersionId))
+        {
+            // Нова версія шаблону після знімка (могла бути версією джерела) — перечитати один раз.
+            gate = await gateCache.ReloadAsync(db, ct).ConfigureAwait(false);
+        }
+
+        // ✎ hse400-direct-ref P2: джерело — шаблон (пряме посилання DOCVALUE).
+        var links = gate.Links;
+        if (links.Count == 0)
+        {
+            return;
+        }
+
+        var templates = links.Select(b => b.SourceTemplateId).Distinct().ToList();
+
+        // Версії шаблонів, уже прочитані прогоном: жодна не належить шаблону-джерелу — документ не джерело.
+        if (versions is not null
+            && !versions.Any(v => gate.SourceTemplateOfVersion.TryGetValue(v, out var t) && templates.Contains(t)))
+        {
+            return;
+        }
+
+        if (sourceHop >= RegistryImpactRecalculationRequest.MaxHops)
+        {
+            LogHopCap(_logger, string.Join(", ", periodsByDocument.Keys), sourceHop);
+            return;
+        }
+
+        var documentIds = periodsByDocument.Keys.ToList();
+        var periodKeys = periodsByDocument.Values.SelectMany(p => p).Distinct().ToList();
+
+        // Документ × період × шаблон: екземпляри оригіналу аркуша (як у завантажувачі складу).
+        var found = await (
+                from i in db.TableInstances.AsNoTracking()
+                where documentIds.Contains(i.DocumentId) && periodKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId == null
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                where templates.Contains(v.TemplateId)
+                join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                select new { i.DocumentId, i.PeriodKeyValue, v.TemplateId, p.PeriodKind, d.ProjectId })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var matched = found.Where(f => periodsByDocument[f.DocumentId].Contains(f.PeriodKeyValue)).ToList();
+
+        // B179 L2b: правка джерела — спершу ВЛАСНИЙ перерахунок документа за період (злита ціль), споживачі — після
+        // його успіху. Лишаються лише періоди, де тригер відмовив (затверджено все, закритий, архів): там одразу як у L2.
+        if (cellsEdited && sourceRecalculation is not null)
+        {
+            // ✎ PERF-06b (D-572): річне/квартальне джерело — місяці правки (усі змінені колонки місячні) їдуть крізь `-auto`.
+            // Черга, що не зливає місяці, їх однаково не несе — колонок не читаємо (жодного звернення понад доти).
+            // ✎ PERF-06b live: Quartz теж зливає місяці (QuartzSourceMonths) — CarriesSourceMonths, а не злиття періодів.
+            var editedMonths = sourceRecalculation.CarriesSourceMonths
+                ? await EditedMonthsAsync(
+                        matched.Where(f => f.PeriodKind != PeriodKind.Monthly).Select(f => (f.DocumentId, f.PeriodKeyValue, f.PeriodKind)),
+                        (periodsByDocument as ChangedPeriodsDictionary)?.ChangedColumns, ct)
+                    .ConfigureAwait(false)
+                : new Dictionary<(long DocumentId, int PeriodKey), int[]>();
+
+            var declined = new HashSet<(long DocumentId, int PeriodKey)>();
+            foreach (var (documentId, periodKey) in matched.Select(f => (f.DocumentId, f.PeriodKeyValue)).Distinct())
             {
-                var link = links.First(l => l.EdgeKey == edgeKey);
-                int? targetMonth = month == 0 ? null : month;
-                int? project = projectId == 0 ? null : projectId;
-                await jobs
-                    .EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
-                        link.Target(year, targetMonth, sourceProjectId: project),
-                        link.Request(
-                            string.Create(CultureInfo.InvariantCulture, $"{link.Describe}: {year}/{month} changed"),
-                            year,
-                            targetMonth,
-                            sourceHop,
-                            project) with { PersonEdit = personEdit },
-                        ct,
-                        createdByUserId: null)
-                    .ConfigureAwait(false);
+                var months = editedMonths.GetValueOrDefault((documentId, periodKey));
+                var enqueued = personEdit
+                    ? await sourceRecalculation.RequestAfterPersonEditAsync(documentId, new PeriodKey(periodKey), months, ct).ConfigureAwait(false)
+                    : months is null
+                    ? await sourceRecalculation.RequestAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false)
+                    : await sourceRecalculation.RequestAsync(documentId, new PeriodKey(periodKey), months, ct).ConfigureAwait(false);
+                if (enqueued is null)
+                {
+                    declined.Add((documentId, periodKey));
+                }
+                else
+                {
+                    if (!_ownQueued.TryGetValue(documentId, out var own))
+                    {
+                        _ownQueued[documentId] = own = [];
+                    }
+
+                    own.Add(periodKey);
+                }
+            }
+
+            matched = [.. matched.Where(f => declined.Contains((f.DocumentId, f.PeriodKeyValue)))];
+        }
+
+        // ✎ PERF-06b (D-572): місяці, які довів власний перерахунок річного/квартального джерела (шлях RecalculationJob).
+        var provenMonths = cellsEdited ? null : (periodsByDocument as ChangedPeriodsDictionary)?.SourceMonths;
+
+        // ✎ hse400-direct-ref P2: ціль — джерело (зв'язка чи пряме посилання), рік, місяць; пряме — і ПРОЄКТ документа-джерела
+        // (споживачі лише цього проєкту, P-1130-HSE400-PROJ).
+        var targets = new SortedSet<(int EdgeKey, int Year, int Month, int ProjectId)>();
+        foreach (var f in matched)
+        {
+            // Місяць — лише місячного проєкту (0 — увесь рік): період іншої довжини володіє кількома місяцями.
+            // ✎ PERF-06b (D-572): річний/квартальний — місяці, доведені `-auto` джерела (у межах місяців періоду), кожен
+            // своєю задачею зв'язки; каскад споживача зливає їх об'єднанням. Не доведено — увесь рік, як доти.
+            int[] months = f.PeriodKind == PeriodKind.Monthly
+                ? [f.PeriodKeyValue % 100]
+                : OwnedProvenMonths(f.PeriodKind, f.PeriodKeyValue, provenMonths) ?? [0];
+            foreach (var link in links.Where(l => l.SourceTemplateId == f.TemplateId))
+            {
+                foreach (var month in months)
+                {
+                    targets.Add((link.EdgeKey, f.PeriodKeyValue / 100, month, f.ProjectId));
+                }
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+
+        foreach (var (edgeKey, year, month, projectId) in targets)
         {
-            LogEnqueueFailed(_logger, string.Join(", ", periodsByDocument.Keys), ex);
+            var link = links.First(l => l.EdgeKey == edgeKey);
+            int? targetMonth = month == 0 ? null : month;
+            int? project = projectId == 0 ? null : projectId;
+            await jobs
+                .EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
+                    link.Target(year, targetMonth, sourceProjectId: project),
+                    link.Request(
+                        string.Create(CultureInfo.InvariantCulture, $"{link.Describe}: {year}/{month} changed"),
+                        year,
+                        targetMonth,
+                        sourceHop,
+                        project) with { PersonEdit = personEdit },
+                    ct,
+                    createdByUserId: null)
+                .ConfigureAwait(false);
         }
     }
 

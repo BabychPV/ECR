@@ -7508,6 +7508,13 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   видимість, що 404 читань документа), не називається: `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey` і
   `sourceApprovedAt` — `null`; вид і місяці лишаються (D-6). Порт `ISourceIssueReader` (реалізація — та сама
   `DocumentSourceMonthGate`).
+- ✎ fx-source-state-misses-computed-cell — `sourceIssues` має ще вид **`SourceChangedAfterCalculation`** (зв'язка `any`): період
+  споживача НЕ затверджено, його числа пораховано за старішими даними джерела, і задачі перерахунку в черзі немає. Подання такого
+  аркуша — 422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceDataChanged`** (`periodKey`); знімає перерахунок САМОГО
+  аркуша, затверджений сусідній аркуш не заважає (прогін частини місяця пише стан джерела за аркушем, ключі `s{аркуш}/…` у
+  `CalculationRun.SourceStateJson`). Затвердження цієї перевірки не має. Відбиток джерела з формулами несе частину `|I:` — суму
+  версій `doc.TableInstance` (запис формул рядків не чіпає); запис без неї для такого джерела — «змінено» один раз. Задача, що не
+  змогла поставити залежних у чергу, — `Succeeded` з підсумком `jobs.dependentsNotQueued`.
 - ✎ hse400-direct-ref P1 (P-1130-HSE400-DIRECT/-PROJ/-NOSRC) — функція `DOCVALUE('HSE400', таблиця, рядок)` формул шаблону
   й методологій (рік — з періоду, місяць — `MonthNumber` колонки, інакше місяць періоду; проєкт — документа прогону).
   Порт `ISourceDocumentValues` (реалізація `SourceDocumentReader`): `ProjectOfDocumentAsync`, `GetAsync(projectId,
