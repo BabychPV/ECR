@@ -71,15 +71,16 @@ public sealed class CollectionScheduleStartupTests
         Assert.Contains("15 2 * * *", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Every schedule that is switched on runs. The start used to take the first thousand and say so only in the log, while
+    /// the screen showed the others as switched on.
+    /// </summary>
     [Theory]
-    [InlineData(999, 0)]
-    [InlineData(1000, 1)]
+    [InlineData(999)]
+    [InlineData(1001)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Рівно_тисяча_розкладів_дає_попередження_що_перелік_обрізано(int count, int warnings)
+    public async Task Every_schedule_that_is_switched_on_is_set(int count)
     {
-        // ⛔ Стеля — вимога, тому числом, а не константою з того самого модуля.
-        Assert.Equal(1000, RecurringScheduleService.MaxCollectionSchedules);
-
         var (jobs, quartz) = await SchedulerAsync();
         var logger = new RecordingLogger<RecurringScheduleService>();
         var schedules = Enumerable.Range(1, count).Select(i => new CollectionSchedule(i, Hourly)).ToList();
@@ -89,7 +90,7 @@ public sealed class CollectionScheduleStartupTests
 
         Assert.Equal(count, applied);
         Assert.Equal(count, await JobCountAsync(quartz));
-        Assert.Equal(warnings, logger.OfLevel(LogLevel.Warning).Count);
+        Assert.Empty(logger.OfLevel(LogLevel.Warning));
     }
 
     /// <remarks>

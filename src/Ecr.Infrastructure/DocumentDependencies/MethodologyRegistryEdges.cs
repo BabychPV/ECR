@@ -14,9 +14,6 @@ namespace Ecr.Infrastructure.DocumentDependencies;
 /// </summary>
 public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegistryEdges
 {
-    /// <summary>Ceiling of "reads results" edges (rule 6: not "return everything"); there are many times fewer edges than methodologies squared.</summary>
-    private const int MaxResultReads = 50_000;
-
     /// <inheritdoc />
     public async Task<string> RevisionAsync(CancellationToken ct)
     {
@@ -69,7 +66,6 @@ public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegi
                 join source in db.Methodologies.AsNoTracking() on dependency.ToMethodologyId equals source.Id
                 orderby dependency.Id
                 select new MethodologyResultReadRow(reader.Id, reader.Code, source.Id, source.Code))
-            .Take(MaxResultReads)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

@@ -2981,9 +2981,6 @@ public sealed partial class RecalculationJob(
         return text.Length <= 400 ? text : text[..400];
     }
 
-    /// <summary>Стеля скоупів (аркуш × копія) одного документа за місяць — межа вибірки для позначки закритого вводу.</summary>
-    private const int MaxSheetScopes = 2000;
-
     /// <summary>
     /// ✎ recalc-window (план §6 п. 4): аркуші (з копіями) таблиць, у яких фаза формул змінила збережені числа місяця,
     /// закритого для вводу, — у набір позначок прогону.
@@ -3003,7 +3000,6 @@ public sealed partial class RecalculationJob(
             .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { td.SheetDefId, i.SheetCopyId })
             .Distinct()
             .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-            .Take(MaxSheetScopes)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -3042,7 +3038,6 @@ public sealed partial class RecalculationJob(
                                     || a.Status == Domain.Enums.DocumentStatus.Submitted))
                     .Select(a => new { a.SheetDefId, a.SheetCopyId })
                     .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-                    .Take(MaxSheetScopes)
                     .ToListAsync(ct)
                     .ConfigureAwait(false))
                 .Select(a => (a.SheetDefId, a.SheetCopyId))

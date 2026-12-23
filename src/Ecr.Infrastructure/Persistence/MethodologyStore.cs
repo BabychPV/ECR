@@ -23,12 +23,13 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     }
 
     /// <summary>
-    /// Стеля вибірки дочірніх записів версії.
+    /// Above this number of constants a version is refused (<see cref="GetConstantsAsync"/>), and its read fields are written
+    /// anew instead of compared (<see cref="ReplaceScriptReadFieldsAsync"/>).
     /// </summary>
     /// <remarks>
-    /// Формул у методології — десятки, речовин — одиниці. Межа є не тому, що
-    /// їх може бути багато, а тому, що помилка в даних без неї виглядала б як
-    /// повільність, а не як помилка.
+    /// ⛔ No other read here has a limit: the calculation, the publication and the list of what to recalculate are built of
+    /// them, and a row cut without a word is a wrong or an old number. Each is one command by the key of a version, a
+    /// methodology or a table.
     /// </remarks>
     private const int MaxChildren = 10_000;
 
@@ -49,7 +50,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Where(v => v.MethodologyId == methodologyId
                         && v.Status == TemplateVersionStatus.Published)
             .OrderByDescending(v => v.EffectiveFrom)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -61,7 +61,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .AsNoTracking()
             .Where(c => c.MethodologyVersionId == methodologyVersionId)
             .OrderBy(c => c.Code)
-            .Take(MaxChildren)
             .Select(c => new MethodologySymbol(c.Code, c.UnitId, c.Category))
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -71,7 +70,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Where(f => f.MethodologyVersionId == methodologyVersionId)
             .OrderBy(f => f.EvaluationOrder)
             .ThenBy(f => f.Id)
-            .Take(MaxChildren)
             .Select(f => new MethodologySymbol(f.Code, f.OutputUnitId, null))
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -115,7 +113,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Select(b => b.TableDefId)
             .Distinct()
             .OrderBy(tableId => tableId)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -124,14 +121,19 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        return await db.ColumnDefs
+        // Each name once: a year template repeats its columns in every table (20,123 columns, 864 names).
+        var columns = await db.ColumnDefs
             .AsNoTracking()
             .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted)
+            .Select(c => new { c.Code, c.UnitId, c.DataType })
+            .Distinct()
             .OrderBy(c => c.Code)
-            .Take(MaxChildren)
-            .Select(c => new MethodologySymbol(c.Code, c.UnitId, c.DataType.ToString()))
+            .ThenBy(c => c.UnitId)
+            .ThenBy(c => c.DataType)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        return columns.ConvertAll(c => new MethodologySymbol(c.Code, c.UnitId, c.DataType.ToString()));
     }
 
     /// <inheritdoc />
@@ -146,7 +148,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             // база поверне рядки як їй зручно.
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -157,7 +158,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Where(f => f.MethodologyVersionId == methodologyVersionId)
             .OrderBy(f => f.EvaluationOrder)
             .ThenBy(f => f.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -231,7 +231,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                         m => m.Id,
                         (i, m) => new { m.Id, m.Code })
                     .OrderBy(x => x.Code)
-                    .Take(MaxChildren)
                     .ToListAsync(ct)
                     .ConfigureAwait(false)).ConvertAll(x => (x.Id, x.Code)),
                 ct)
@@ -245,7 +244,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var ids = imported.Select(x => x.Id).Order().ToList();
         var allVersions = await CalculationJobCache.SharedReadAsync(
                 "import-versions:" + string.Join(',', ids),
-                () => LibraryVersionsAsync(ids, onDate: null, ct),
+                () => LibraryVersionsAsync(ids, ct),
                 ct)
             .ConfigureAwait(false);
 
@@ -253,10 +252,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         // чинною для періодів, які вона рахувала, — так само, як у
         // `Methodology.VersionOn`. Два різні правила вибору версії розійшлися б
         // на першому ж перерахунку минулого періоду.
-        // More versions than the ceiling: the undated list could cut the effective one — read this date's, as before.
-        IReadOnlyList<LibraryVersion> versions = allVersions.Count <= MaxChildren
-            ? [.. allVersions.Where(v => v.EffectiveFrom <= onDate)]
-            : await LibraryVersionsAsync(ids, onDate, ct).ConfigureAwait(false);
+        IReadOnlyList<LibraryVersion> versions = [.. allVersions.Where(v => v.EffectiveFrom <= onDate)];
 
         // ⛔ Правило вибору — те саме, що в `Methodology.VersionOn` і
         // `MethodologyResolver`, і задане воно один раз у домені. Тут стояло
@@ -282,7 +278,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                         .OrderBy(f => f.MethodologyVersionId)
                         .ThenBy(f => f.Id)
                         .Select(f => new { f.MethodologyVersionId, f.Code })
-                        .Take(MaxChildren)
                         .ToListAsync(ct)
                         .ConfigureAwait(false))
                     .GroupBy(f => f.MethodologyVersionId)
@@ -302,13 +297,12 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         })];
     }
 
-    /// <summary>Published/deprecated dated versions of the libraries, newest first; <paramref name="onDate"/> null — all dates (one more row than the ceiling, to detect overflow).</summary>
-    private async Task<IReadOnlyList<LibraryVersion>> LibraryVersionsAsync(List<int> ids, DateOnly? onDate, CancellationToken ct)
+    /// <summary>Published/deprecated dated versions of the libraries, newest first.</summary>
+    private async Task<IReadOnlyList<LibraryVersion>> LibraryVersionsAsync(List<int> ids, CancellationToken ct)
         => (await db.MethodologyVersions
             .AsNoTracking()
             .Where(v => ids.Contains(v.MethodologyId)
                         && v.EffectiveFrom != null
-                        && (onDate == null || v.EffectiveFrom <= onDate)
                         && (v.Status == TemplateVersionStatus.Published
                             || v.Status == TemplateVersionStatus.Deprecated))
             .OrderByDescending(v => v.EffectiveFrom)
@@ -316,7 +310,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             // нижче не має чим розрізнити дві версії від однієї дати, і
             // відповідь визначав би порядок рядків.
             .Select(v => new { v.Id, v.MethodologyId, v.EffectiveFrom, v.Version })
-            .Take(onDate == null ? MaxChildren + 1 : MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false))
             .ConvertAll(v => new LibraryVersion(v.Id, v.MethodologyId, v.EffectiveFrom, v.Version));
@@ -337,7 +330,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var existing = await db.MethodologyDependencies
             .Where(d => d.FromMethodologyId == fromMethodologyId)
             .OrderBy(d => d.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -367,7 +359,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .AsNoTracking()
             .Where(s => s.MethodologyVersionId == methodologyVersionId)
             .OrderBy(s => s.Ordinal)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -384,7 +375,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 e => e.Id,
                 (s, e) => new { s.SubstanceEntryId, e.Code, e.RegistryDefId })
             .OrderBy(p => p.SubstanceEntryId)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -404,11 +394,13 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var fromField = new Dictionary<long, string>();
         if (fieldIds.Count > 0)
         {
-            var values = await db.RegistryValues
-                .AsNoTracking()
-                .Where(v => entryIds.Contains(v.RegistryEntryId) && fieldIds.Contains(v.RegistryFieldDefId))
-                .Select(v => new { v.RegistryEntryId, v.ValueString, v.ValueNumeric })
-                .ToListAsync(ct)
+            var values = await IdPortions.ReadAsync(
+                    entryIds,
+                    portion => db.RegistryValues
+                        .AsNoTracking()
+                        .Where(v => portion.Contains(v.RegistryEntryId) && fieldIds.Contains(v.RegistryFieldDefId))
+                        .Select(v => new { v.RegistryEntryId, v.ValueString, v.ValueNumeric }),
+                    ct)
                 .ConfigureAwait(false);
 
             foreach (var value in values)
@@ -490,7 +482,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var existing = await db.MethodologyReadTables
             .Where(t => t.MethodologyVersionId == versionId)
             .OrderBy(t => t.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -645,7 +636,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var existing = await db.MethodologyOutputs
             .Where(o => o.MethodologyVersionId == versionId)
             .OrderBy(o => o.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -697,7 +687,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var existing = await db.MethodologySubstances
             .Where(s => s.MethodologyVersionId == versionId)
             .OrderBy(s => s.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -740,7 +729,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var existing = await db.MethodologyImports
             .Where(i => i.MethodologyVersionId == versionId)
             .OrderBy(i => i.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -791,7 +779,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 where fieldIds.Contains(v.RegistryFieldDefId) && !e.IsDeleted
                 orderby e.Id, v.Id
                 select new { e.Id, v.ValueString, v.ValueNumeric })
-            .Take(MaxChildren * 10)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -889,7 +876,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                     TemplateId = template.Id,
                     TemplateCode = template.Code,
                 })
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1004,13 +990,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         }
 
         var ids = fromMethodologyIds.Distinct().ToList();
-        var rows = await db.MethodologyDependencies
-            .AsNoTracking()
-            .Where(d => ids.Contains(d.FromMethodologyId))
-            .OrderBy(d => d.Id)
-            .Select(d => new { d.FromMethodologyId, d.ToMethodologyId })
-            .Take(MaxChildren * 10)
-            .ToListAsync(ct)
+        var rows = await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyDependencies
+                    .AsNoTracking()
+                    .Where(d => portion.Contains(d.FromMethodologyId))
+                    .OrderBy(d => d.Id)
+                    .Select(d => new { d.FromMethodologyId, d.ToMethodologyId }),
+                ct)
             .ConfigureAwait(false);
 
         return rows
@@ -1039,7 +1026,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 select v.MethodologyId)
             .Distinct()
             .OrderBy(id => id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -1057,7 +1043,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .AsNoTracking()
             .Where(o => o.MethodologyVersionId == methodologyVersionId)
             .OrderBy(o => o.Ordinal)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1078,7 +1063,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .OrderBy(c => c.Ordinal)
             .ThenBy(c => c.Id)
             .Select(c => c.Code)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1089,7 +1073,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .AsNoTracking()
             .Where(r => r.MethodologyVersionId == methodologyVersionId)
             .OrderBy(r => r.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1108,13 +1091,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         // PR5 AC-7: once per job (a whole-document press reads it for every month otherwise).
         return await CalculationJobCache.SharedReadAsync(
                 "published-versions:" + string.Join(',', ids),
-                async () => (IReadOnlyList<MethodologyVersion>)await db.MethodologyVersions
-                    .AsNoTracking()
-                    .Where(v => ids.Contains(v.MethodologyId) && v.Status == TemplateVersionStatus.Published)
-                    .OrderBy(v => v.MethodologyId)
-                    .ThenByDescending(v => v.EffectiveFrom)
-                    .Take(MaxChildren * ids.Count)
-                    .ToListAsync(ct)
+                async () => (IReadOnlyList<MethodologyVersion>)await IdPortions.ReadAsync(
+                        ids,
+                        portion => db.MethodologyVersions
+                            .AsNoTracking()
+                            .Where(v => portion.Contains(v.MethodologyId) && v.Status == TemplateVersionStatus.Published)
+                            .OrderBy(v => v.MethodologyId)
+                            .ThenByDescending(v => v.EffectiveFrom),
+                        ct)
                     .ConfigureAwait(false),
                 ct)
             .ConfigureAwait(false);
@@ -1130,17 +1114,18 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = methodologyVersionIds.Distinct().ToList();
+        var ids = methodologyVersionIds.Distinct().Order().ToList();
 
         // Порядок у межах версії — той самий, що в GetRulesAsync: Priority, потім Id («перший збіг виграє», ФВ-13.4).
-        return await db.MethodologyRules
-            .AsNoTracking()
-            .Where(r => ids.Contains(r.MethodologyVersionId) && r.IsActive)
-            .OrderBy(r => r.MethodologyVersionId)
-            .ThenBy(r => r.Priority)
-            .ThenBy(r => r.Id)
-            .Take(MaxChildren * ids.Count)
-            .ToListAsync(ct)
+        return await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyRules
+                    .AsNoTracking()
+                    .Where(r => portion.Contains(r.MethodologyVersionId) && r.IsActive)
+                    .OrderBy(r => r.MethodologyVersionId)
+                    .ThenBy(r => r.Priority)
+                    .ThenBy(r => r.Id),
+                ct)
             .ConfigureAwait(false);
     }
 
@@ -1154,15 +1139,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = methodologyVersionIds.Distinct().ToList();
+        var ids = methodologyVersionIds.Distinct().Order().ToList();
 
-        return await db.MethodologyRequiredInputs
-            .AsNoTracking()
-            .Where(r => ids.Contains(r.MethodologyVersionId))
-            .OrderBy(r => r.MethodologyVersionId)
-            .ThenBy(r => r.Id)
-            .Take(MaxChildren * ids.Count)
-            .ToListAsync(ct)
+        return await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyRequiredInputs
+                    .AsNoTracking()
+                    .Where(r => portion.Contains(r.MethodologyVersionId))
+                    .OrderBy(r => r.MethodologyVersionId)
+                    .ThenBy(r => r.Id),
+                ct)
             .ConfigureAwait(false);
     }
 
@@ -1175,7 +1161,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Select(b => b.MethodologyId)
             .Distinct()
             .OrderBy(methodologyId => methodologyId)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1196,7 +1181,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 .Select(b => new { b.TableDefId, b.MethodologyId })
                 .Distinct()
                 .OrderBy(b => b.TableDefId).ThenBy(b => b.MethodologyId)
-                .Take(MaxChildren * 10)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
@@ -1214,20 +1198,18 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = methodologyVersionIds.Distinct().ToList();
-        return await db.MethodologyReadFields
-            .AsNoTracking()
-            .Where(f => ids.Contains(f.MethodologyVersionId))
-            .OrderBy(f => f.MethodologyVersionId)
-            .ThenBy(f => f.FieldCode)
-            .Select(f => new MethodologyReadFieldInfo(f.MethodologyVersionId, f.FieldCode, f.OtherMonths, f.IsConditional, f.Guard))
-            .Take(MaxReadFields)
-            .ToListAsync(ct)
+        var ids = methodologyVersionIds.Distinct().Order().ToList();
+        return await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyReadFields
+                    .AsNoTracking()
+                    .Where(f => portion.Contains(f.MethodologyVersionId))
+                    .OrderBy(f => f.MethodologyVersionId)
+                    .ThenBy(f => f.FieldCode)
+                    .Select(f => new MethodologyReadFieldInfo(f.MethodologyVersionId, f.FieldCode, f.OtherMonths, f.IsConditional, f.Guard)),
+                ct)
             .ConfigureAwait(false);
     }
-
-    /// <summary>Стеля полів читання за один запит (версія читає десятки полів).</summary>
-    private const int MaxReadFields = 20_000;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ColumnBindingInfo>> GetColumnBindingsOfTableAsync(int tableDefId, CancellationToken ct)
@@ -1239,7 +1221,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 (b, m) => new { b.MethodologyId, Code = m.Code, m.NameL10n, b.ColumnDefId, b.OutputCode })
             .OrderBy(x => x.ColumnDefId)
             .ThenBy(x => x.MethodologyId)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1264,7 +1245,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Select(b => b.MethodologyId)
             .Distinct()
             .OrderBy(methodologyId => methodologyId)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -1305,13 +1285,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
         var methodologyIds = bindings.Select(b => b.MethodologyId).Distinct().ToList();
 
-        var versions = await db.MethodologyVersions
-            .AsNoTracking()
-            .Where(v => methodologyIds.Contains(v.MethodologyId))
-            .OrderBy(v => v.Id)
-            .Select(v => new { v.Id, v.MethodologyId })
-            .Take(MaxChildren)
-            .ToListAsync(ct)
+        var versions = await IdPortions.ReadAsync(
+                methodologyIds,
+                portion => db.MethodologyVersions
+                    .AsNoTracking()
+                    .Where(v => portion.Contains(v.MethodologyId))
+                    .OrderBy(v => v.Id)
+                    .Select(v => new { v.Id, v.MethodologyId }),
+                ct)
             .ConfigureAwait(false);
 
         var byMethodology = versions.ToLookup(v => v.MethodologyId, v => v.Id);
@@ -1602,16 +1583,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return new Dictionary<int, MethodologyVersionLabel>();
         }
 
-        var ids = methodologyVersionIds.ToList();
-
-        var labels = await (
-            from version in db.MethodologyVersions.AsNoTracking()
-            where ids.Contains(version.Id)
-            join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
-            orderby version.Id
-            select new { version.Id, methodology.Code, version.Version, methodology.NameL10n })
-            .Take(MaxChildren)
-            .ToListAsync(ct)
+        var labels = await IdPortions.ReadAsync(
+                methodologyVersionIds.Distinct(),
+                portion => from version in db.MethodologyVersions.AsNoTracking()
+                           where portion.Contains(version.Id)
+                           join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
+                           orderby version.Id
+                           select new { version.Id, methodology.Code, version.Version, methodology.NameL10n },
+                ct)
             .ConfigureAwait(false);
 
         return labels.ToDictionary(l => l.Id, l => new MethodologyVersionLabel(l.Id, l.Code, l.Version, l.NameL10n));
@@ -1847,7 +1826,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 .Where(f => f.MethodologyVersionId == versionId)
                 .OrderBy(f => f.EvaluationOrder)
                 .ThenBy(f => f.Id)
-                .Take(MaxChildren)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
@@ -1871,9 +1849,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 /// </remarks>
 public sealed class ConstantStore(EcrDbContext db) : IConstantStore
 {
-    /// <summary>Стеля: варіантів однієї константи — одиниці, не тисячі.</summary>
-    private const int MaxCandidates = 1_000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<MethodologyConstant>> GetCandidatesAsync(
         int methodologyVersionId, string code, CancellationToken ct)
@@ -1881,7 +1856,6 @@ public sealed class ConstantStore(EcrDbContext db) : IConstantStore
             .AsNoTracking()
             .Where(c => c.MethodologyVersionId == methodologyVersionId && c.Code == code)
             .OrderBy(c => c.Id)
-            .Take(MaxCandidates)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 }
