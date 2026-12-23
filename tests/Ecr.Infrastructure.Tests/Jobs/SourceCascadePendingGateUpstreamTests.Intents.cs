@@ -186,7 +186,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync(
-            $"UPDATE calc.MethodologyVersion SET Status = {(byte)TemplateVersionStatus.Published}, EffectiveFrom = {from} WHERE Id = {version.Id}");
+            $"UPDATE calc.MethodologyVersion SET Status = {(byte)TemplateVersionStatus.Published}, EffectiveFrom = {from}, PublishedAt = SYSUTCDATETIME(), ChangeReason = N'test' WHERE Id = {version.Id}");
         return version;
     }
 

@@ -3,6 +3,7 @@ using Ecr.Application.Calculations;
 using Ecr.Application.DocumentDependencies;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Expressions.Binding;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
