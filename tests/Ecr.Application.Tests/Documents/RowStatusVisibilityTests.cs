@@ -1,12 +1,14 @@
 // tests/Ecr.Application.Tests/Documents/RowStatusVisibilityTests.cs
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Documents.CalculationYear;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -128,6 +130,30 @@ public sealed class RowStatusVisibilityTests
         Assert.Equal([open.Id], kept.Select(l => l.TableDefId));
     }
 
+    /// <summary>The year workbook asks two limits per month: of the month for the table, of the owner month for the status column.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Decision", "Q-17")]
+    public void A_line_of_the_year_needs_both_limits_of_its_month()
+    {
+        var template = new TemplateBuilder { TemplateVersionId = Version };
+        var table = template.Table(template.Sheet("S03"), "T3_00");
+        var status = template.Column(table, "Land_Status", CellDataType.String);
+        var snapshot = template.Build();
+        var open = DocumentReadScope.For(
+            new AccessBuilder { UserId = 9 }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(),
+            AccessBuilder.ProjectId, snapshot);
+        var closed = DocumentReadScope.For(new AccessBuilder { UserId = 9 }.Build(), AccessBuilder.ProjectId, snapshot);
+        var required = new Dictionary<int, RowStatusColumns> { [table.Id] = new(new HashSet<int>(), new HashSet<int> { status.Id }) };
+        RowStatusYearLine[] lines = [.. new[] { 202601, 202602, 202603 }
+            .Select(p => new RowStatusYearLine(p, table.Id, null, "S", "T", "R1", "M", RowCalculationReason.Counted))];
+
+        var kept = RowStatusVisibility.Filter(
+            lines, required, period => period == 202602 ? closed : open, period => period == 202603 ? closed : open);
+
+        Assert.Equal([202601], kept.Select(l => l.PeriodKey));
+    }
+
     /// <summary>
     /// Q-17: the status of a row is the content of the status column, so the month that column belongs to decides; the result
     /// columns are asked in the opened month, so a reader of one month keeps the statuses of the rows whose status column he sees.
@@ -188,6 +214,49 @@ public sealed class RowStatusVisibilityTests
             .HandleAsync(Document, September, Instance, "R1", CancellationToken.None);
 
         Assert.Equal(visible ? "NotCalculatedInactive" : null, dto.Status);
+
+        // The year workbook of the same reader names the same rows.
+        statuses.ReadYearAsync(Document, September / 100, Arg.Any<CancellationToken>())
+            .Returns([new RowStatusYearLine(
+                September, table.Id, null, "S03", "T3_00", "R1", "METHOD", RowCalculationReason.ExcludedInactive, Version)]);
+        var sheet = await StatusSheetOfTheYearAsync(
+            access, metadata, methodologies, statuses, services.GetRequiredService<RowStatusVisibility>(), September / 100);
+        Assert.Equal(visible ? ["R1"] : [], sheet.Rows.Select(r => r[4]));
+    }
+
+    /// <summary>The sheet of row statuses that the export job writes for reader 9; the overview itself is empty.</summary>
+    private static async Task<RegistryWorkbook> StatusSheetOfTheYearAsync(
+        IAccessDecisionService access, IMetadataCache metadata, IMethodologyStore methodologies, ICalculationRowStatusStore statuses,
+        RowStatusVisibility visibility, int year)
+    {
+        access.DocumentProjectIdAsync(Document, Arg.Any<CancellationToken>()).Returns((int?)AccessBuilder.ProjectId);
+        var reader = Substitute.For<ICalculationYearReader>();
+        reader.ReadTableInstancesAsync(Document, Arg.Any<IReadOnlyList<int>>(), Arg.Any<CancellationToken>()).ReturnsForAnyArgs([]);
+        reader.ReadYearAsync(Arg.Any<CalculationYearReadRequest>(), Arg.Any<CancellationToken>()).Returns(CalculationYearFacts.Empty);
+        var periods = Substitute.For<IPeriodStore>();
+        periods.GetPeriodStatesAsync(default, default, default).ReturnsForAnyArgs([]);
+        var units = Substitute.For<IUnitCatalog>();
+        units.GetAsync(Arg.Any<CancellationToken>()).Returns(UnitCatalogSnapshot.Empty);
+        IReadOnlyList<RegistryWorkbook> sheets = [];
+        var writer = Substitute.For<IRegistryWorkbookWriter>();
+        writer.WriteAsync(Arg.Do<IReadOnlyList<RegistryWorkbook>>(s => sheets = s), Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream());
+
+        var job = new ExcelExportJob(
+            Substitute.For<IExcelExporter>(),
+            new DocumentDataExporter(Substitute.For<ICellStore>(), Substitute.For<IRowStore>(), metadata, Substitute.For<IRegistryStore>()),
+            Substitute.For<IExportStore>(), access,
+            new CalculationYearViewBuilder(reader, metadata, methodologies, periods, units, access),
+            writer, statuses, visibility);
+        await job.ExecuteAsync(
+            new ExcelExportTask(Document, new ExcelExportOptions(false, false, "en", 0), "year", RequestedByUserId: 9)
+            {
+                CalcResults = new CalculationYearExportSpec(year, "wide", null),
+            },
+            Substitute.For<IJobProgress>(),
+            CancellationToken.None);
+
+        return Assert.Single(sheets, s => s.SheetName == "Calculation status");
     }
 
     private sealed class StatusRule(int columnDefId) : RowExclusionRule
