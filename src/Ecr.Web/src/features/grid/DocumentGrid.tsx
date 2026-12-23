@@ -36,8 +36,8 @@ import { useCellStyles } from './useCellStyles';
 import { OptimisticMaxCells, areaChunks, areaOf, colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
 import { cellDisplayMemo, cellText, isNumericColumn, isTextColumnType, sameColumnValue } from './cellValue';
 import { columnIndexOf, entryIndexOf, rowIndexOf } from './rowIndex';
-import { planPaste, type PasteRejection } from './clipboard';
-import { parseClipboard, toClipboard } from './tsvClipboard';
+import type { PasteRejection } from './clipboard';
+import { toClipboard } from './tsvCopy';
 import {
   asShownStep,
   captureEdit,
@@ -60,14 +60,14 @@ import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unl
 import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
 import { createUnitCellEditor, unitCellDisplay, unitIdOfCode } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
-import { roundToScale, type RoundedCell } from './rounding';
+import type { RoundedCell } from './rounding';
+import { lazyPiece } from './lazyPiece';
 import {
   addRowDenialOf,
   cellKey,
   cellsNeedingConfirmation,
   confirmationOf,
   decide,
-  guardOf,
   rowKeyOfCellKey,
   denyText,
 } from './permissions';
@@ -161,6 +161,12 @@ const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('.
 // Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
 const loadNeedsInputCounter = () => import('./NeedsInputCounter');
 const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
+// Grid chunk budget: laying out a paste and scrolling to a cell are needed only for these actions; loaded when the grid mounts.
+type PastePiece = typeof import('./pastePlan');
+const pastePiece = lazyPiece<PastePiece>(() => import('./pastePlan'), 'grid.pasteNotLoaded');
+const revealPiece = lazyPiece<typeof import('./cellReveal')>(() => import('./cellReveal'), 'grid.goToCellNotLoaded');
+const revealGridCell = async (...cell: Parameters<typeof import('./cellReveal').revealGridCell>): Promise<boolean> =>
+  (await (revealPiece.now() ?? revealPiece.get()))?.revealGridCell(...cell) ?? false;
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
 
@@ -268,7 +274,6 @@ import {
   cellCoordinateOf,
   completeCellNavigation,
   requestCellNavigation,
-  revealGridCell,
   type CellNavigationRequest,
 } from './cellNavigation';
 import { GridFormulaBar } from './GridFormulaBar';
@@ -330,7 +335,7 @@ function useSidePanelOpen(): boolean {
   return open;
 }
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
+import { LookupEntriesStaleTimeMs } from '@/features/registries/lookupEntriesStaleTime';
 import {
   documentLookupTargetsQuery,
   isPermitTarget,
@@ -661,6 +666,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   useEffect(() => {
     void loadTableQueryBar();
     void loadNeedsInputCounter();
+    pastePiece.preload();
+    revealPiece.preload();
   }, []);
   const queryView = useTableQueryView(baseView, tableQuery, queryContextRef, queryEngine);
   const view = queryView.view;
@@ -2240,164 +2247,100 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         columnIndex: dataColumnIndexOf(anchor.columnIndex, data),
       };
 
-      // ⛔ U1: an ambiguous number (`1,234` in en) is rejected only in numeric
-      // columns (`clipboard.ts`, `readNumber`); in a text one it is just text.
-      const numericCodes = new Set(
-        data.columns
-          .filter((column) => column.dataType === 'Decimal' || column.dataType === 'Int')
-          .map((column) => column.code),
-      );
-
-      const plan = planPaste(
-        parseClipboard(text),
-        data.rows.map((row) => row.rowKey),
-        data.columns.map((column) => column.code),
-        dataAnchor,
-        guardOf(data),
-        (code) => numericCodes.has(code),
-      );
-
-      if (plan.rejected.length > 0) {
-        setRejected(plan.rejected);
-        return;
-      }
-
-      const versions = new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
-      const byCode = new Map(data.columns.map((column) => [column.code, column]));
-
-      // ⛔ Rounding is done HERE, before sending (FR-9.16c, D-116). The server
-      // rounds nothing: an extra digit in manual input is the author's mistake, and
-      // in an Excel sheet it is the norm of the source. The mark is placed only on cells whose
-      // value really changed.
-      const roundedNow: RoundedCell[] = [];
-
-      const plannedEdits: PendingEdit[] = plan.targets.map((target) => {
-        const column = byCode.get(target.columnCode);
-        const value = coerce(pastedIdentifierOf(target.value, column), column?.dataType);
-
-        if (column !== undefined) {
-          // ⛔ The RAW buffer text goes here, not a `coerce`d number:
-          // `Number(text)` would already have lost the digits, of which `decimal(25,16)` has
-          // exactly sixteen (`rounding.ts`).
-          const fixed = roundToScale(target.value, column);
-
-          if (fixed !== null) {
-            // ✎ 2026-09-21: debt closed. Here stood `const applied =
-            // Number(fixed)` with the explanation "the server does not yet
-            // accept decimal as a string" — i.e. the whole string path of rounding ended
-            // with a return to `double` one step before the network, and the sixteenth
-            // digit vanished exactly on the main input path. After `e470777a`
-            // the server accepts `decimal` as a string, and `PatchCell.value` is `unknown`,
-            // so the string goes as is: what is shown to the operator in the
-            // "rounded" list and what is in the request body is one and the same
-            // text.
-            roundedNow.push({
-              rowKey: target.rowKey,
-              columnCode: target.columnCode,
-              original: target.value,
-              applied: fixed,
-            });
-
-            return {
-              rowKey: target.rowKey,
-              columnCode: target.columnCode,
-              value: fixed,
-              isEmpty: false,
-              baseVersion: versions.get(target.rowKey) ?? null,
-              // ⚠ `G1-05`, L8-20: what the person saw in the cache — this is how someone else's edit is recognised.
-              before: valueOf(data, target.rowKey, target.columnCode),
-              // ⛔ X2-03: as in `captureEdit` — compare a text column verbatim (`G1-06`).
-              ...(isTextColumnType(column.dataType) ? { text: true } : {}),
-            };
-          }
-        }
-
-        return {
-          rowKey: target.rowKey,
-          columnCode: target.columnCode,
-          value,
-          isEmpty: false,
-          baseVersion: versions.get(target.rowKey) ?? null,
-          before: valueOf(data, target.rowKey, target.columnCode),
-          // ⛔ X2-03: without the mark `0012` and `12` are the same number for the "sent" confirmation.
-          ...(isTextColumnType(column?.dataType) ? { text: true } : {}),
-        };
-      });
-
-      // ✎ D-461: formula cells. Deleting where a formula computes anyway, and a new value in a manual cell whose formula
-      // no longer allows a manual one — are not sent; new manual values — with one reason per paste.
-      const overrideSplit = splitOverrideEdits(data, plannedEdits);
-      const edits = overrideSplit.kept;
-      if (overrideSplit.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
-      if (edits.length === 0) return;
-
-      const needing = cellsNeedingConfirmation(data, edits);
-
-      const commit = (): void => {
-        // ⚠ The confirmation mark goes BEFORE `saveThroughStore`: it builds
-        // the request at once, and the `confirmed` flag is read exactly at that moment.
-        markConfirmed(tableInstanceId, periodKey, needing);
-
-        // ⚠ Marks from the previous paste are cleared: otherwise after ten pastes
-        // half the table would be marked, and the counter would stop meaning anything.
-        setRounded(roundedNow);
-        setRoundedNoticeOpen(roundedNow.length > 0);
-
-        // ⚠ The whole paste is ONE history step: otherwise one Ctrl+V would eat the whole
-        // depth, and Ctrl+Z would roll it back cell by cell.
-        history.current.push(withOverrideHistory(data, tableInstanceId, periodKey, {
-          label: t('grid.paste', { count: edits.length }),
-          // ⚠ `G1-05`: "was" is what the person SAW: unsaved on top of the cache.
-          // Otherwise Undo of a paste over an unsaved edit would restore
-          // the saved value, not what was on the screen.
-          edits: edits.map<CellEdit>((edit) => {
-            const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(edit));
-
-            return {
-              rowKey: edit.rowKey,
-              columnCode: edit.columnCode,
-              before: held === undefined ? valueOf(data, edit.rowKey, edit.columnCode) : held.isEmpty ? null : held.value,
-              after: edit.value,
-            };
-          }),
-        }));
-
-        touchHistory();
-        saveThroughStore(edits);
-
-        // ⛔ F6-03: what did not fit in the table is not pasted — and the person is told so.
-        if (plan.clipped.rows > 0 || plan.clipped.columns > 0) {
-          showWarning(t('grid.pasteClipped', { rows: plan.clipped.rows, columns: plan.clipped.columns }));
-        }
-      };
-
-      // ⛔ `FR-2.16`: paste into `AllowWithConfirmation` cells bypassed the dialog of a
-      // single edit (`onBeforeEdit` sees only input into a cell).
-      // One dialog for the whole batch; "Cancel" — the batch is not applied AT ALL.
-      const proceed = (): void => {
-        if (needing.length > 0) {
-          setBatchConfirm({ count: needing.length, apply: commit });
+      const apply = (piece: PastePiece): void => {
+        const planned = piece.planPastedCells(data, text, dataAnchor, pastedIdentifierOf);
+        if (planned.rejected.length > 0) {
+          setRejected(planned.rejected);
           return;
         }
 
-        commit();
+        // ✎ D-461: formula cells. Deleting where a formula computes anyway, and a new value in a manual cell whose formula
+        // no longer allows a manual one — are not sent; new manual values — with one reason per paste.
+        const overrideSplit = splitOverrideEdits(data, planned.edits);
+        const edits = overrideSplit.kept;
+        if (overrideSplit.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
+        if (edits.length === 0) return;
+
+        const needing = cellsNeedingConfirmation(data, edits);
+
+        const commit = (): void => {
+          // ⚠ The confirmation mark goes BEFORE `saveThroughStore`: it builds
+          // the request at once, and the `confirmed` flag is read exactly at that moment.
+          markConfirmed(tableInstanceId, periodKey, needing);
+
+          // ⚠ Marks from the previous paste are cleared: otherwise after ten pastes
+          // half the table would be marked, and the counter would stop meaning anything.
+          setRounded(planned.rounded);
+          setRoundedNoticeOpen(planned.rounded.length > 0);
+
+          // ⚠ The whole paste is ONE history step: otherwise one Ctrl+V would eat the whole
+          // depth, and Ctrl+Z would roll it back cell by cell.
+          history.current.push(withOverrideHistory(data, tableInstanceId, periodKey, {
+            label: t('grid.paste', { count: edits.length }),
+            // ⚠ `G1-05`: "was" is what the person SAW: unsaved on top of the cache.
+            // Otherwise Undo of a paste over an unsaved edit would restore
+            // the saved value, not what was on the screen.
+            edits: edits.map<CellEdit>((edit) => {
+              const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(edit));
+
+              return {
+                rowKey: edit.rowKey,
+                columnCode: edit.columnCode,
+                before: held === undefined ? valueOf(data, edit.rowKey, edit.columnCode) : held.isEmpty ? null : held.value,
+                after: edit.value,
+              };
+            }),
+          }));
+
+          touchHistory();
+          saveThroughStore(edits);
+
+          // ⛔ F6-03: what did not fit in the table is not pasted — and the person is told so.
+          if (planned.clipped.rows > 0 || planned.clipped.columns > 0) {
+            showWarning(t('grid.pasteClipped', { rows: planned.clipped.rows, columns: planned.clipped.columns }));
+          }
+        };
+
+        // ⛔ `FR-2.16`: paste into `AllowWithConfirmation` cells bypassed the dialog of a
+        // single edit (`onBeforeEdit` sees only input into a cell).
+        // One dialog for the whole batch; "Cancel" — the batch is not applied AT ALL.
+        const proceed = (): void => {
+          if (needing.length > 0) {
+            setBatchConfirm({ count: needing.length, apply: commit });
+            return;
+          }
+
+          commit();
+        };
+
+        // ✎ D-461: the reason for a manual value first (one per paste); "Cancel" — the paste is not applied.
+        if (overrideSplit.reasonCells.length > 0) {
+          setOverrideRequest({
+            count: overrideSplit.reasonCells.length,
+            initialReason: '',
+            kind: overrideKindOf(data, overrideSplit.reasonCells),
+            apply: (reason) => {
+              markOverrideReason(tableInstanceId, periodKey, overrideSplit.reasonCells, reason);
+              proceed();
+            },
+          });
+          return;
+        }
+
+        proceed();
       };
 
-      // ✎ D-461: the reason for a manual value first (one per paste); "Cancel" — the paste is not applied.
-      if (overrideSplit.reasonCells.length > 0) {
-        setOverrideRequest({
-          count: overrideSplit.reasonCells.length,
-          initialReason: '',
-          kind: overrideKindOf(data, overrideSplit.reasonCells),
-          apply: (reason) => {
-            markOverrideReason(tableInstanceId, periodKey, overrideSplit.reasonCells, reason);
-            proceed();
-          },
+      // Loaded when the grid mounted - the paste runs in this event. Not loaded yet - as soon as it is, into the cell chosen now.
+      const ready = pastePiece.now();
+      if (ready !== null) apply(ready);
+      else {
+        void pastePiece.get().then((piece) => {
+          if (piece === null) return;
+          // The table was closed meanwhile: nothing is pasted unseen (its confirmations could not be shown).
+          if (gridContainer.current === null) showWarning(t('grid.pasteNotLoaded'));
+          else apply(piece);
         });
-        return;
       }
-
-      proceed();
     },
     [data, readOnly, saveThroughStore, touchHistory, pastedIdentifierOf, tableInstanceId, periodKey],
   );

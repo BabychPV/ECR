@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Modal } from '@mantine/core';
-import { useReturnFocusOnUnmount } from '@/shared/a11y/focus';
+import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { DocumentVersionCompare } from '@/features/documents/DocumentVersionCompare';
 import { WorkflowHistory } from '@/features/workflow/WorkflowHistory';
 import { t } from '@/shared/i18n';

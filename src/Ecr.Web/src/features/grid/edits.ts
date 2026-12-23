@@ -1,6 +1,6 @@
 import type { RowDto, TableSliceDto } from '@/api/types';
 import { isTextColumnType, sameColumnValue } from './cellValue';
-import { parseNumber } from './clipboard';
+import { parseNumber } from './numberReading';
 import { decide } from './permissions';
 import { columnIndexOf, rowIndexOf } from './rowIndex';
 import { decimalTextOf } from './rounding';
