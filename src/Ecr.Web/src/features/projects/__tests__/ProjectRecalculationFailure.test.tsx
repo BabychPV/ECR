@@ -21,7 +21,7 @@ const Catalog = {
   'nav.jobs': 'Jobs',
   'projects.tab.periods': 'Periods',
   'workflow.recalcFailed': 'the recalculation failed',
-  'err.ECR-TEST-0001': 'the queue did not answer',
+  'err.ECR-CALC-0409': 'the queue did not answer',
 };
 
 const FailedAt = '2026-12-14T08:00:00Z';
@@ -81,7 +81,7 @@ afterEach(() => {
 
 describe('ProjectRecalculationFailure', () => {
   it('says how many documents, when, why and what to do next, with the way there', async () => {
-    const asked = serve({ failedAt: FailedAt, documents: 3, errorCode: 'ECR-TEST-0001' });
+    const asked = serve({ failedAt: FailedAt, documents: 3, errorCode: 'ECR-CALC-0409' });
     await show();
 
     await waitFor(() => {
@@ -98,14 +98,14 @@ describe('ProjectRecalculationFailure', () => {
     expect(asked[0]).toContain('/api/v1/projects/7/periods?withRecalculationFailure=true');
   });
 
-  it.each([['ECR-TEST-9999'], [null]])('error code %s without a text: a general reason, never the raw code', async (errorCode) => {
+  it.each([['ECR-CALC-0404'], [null]])('error code %s without a text: a general reason, never the raw code', async (errorCode) => {
     serve({ failedAt: FailedAt, documents: 1, errorCode });
     await show();
 
     await waitFor(() => {
       expect(message()?.textContent).toContain('the recalculation failed');
     });
-    expect(message()?.textContent).not.toContain('ECR-TEST-9999');
+    expect(message()?.textContent).not.toContain('ECR-CALC-0404');
   });
 
   it.each([[null], [undefined]])('no failure (%s): no message', async (failure) => {
