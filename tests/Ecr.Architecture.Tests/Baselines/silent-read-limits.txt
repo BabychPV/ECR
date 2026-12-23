@@ -196,7 +196,6 @@ bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Ent
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
 bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs|loop<12|1|months of one year
-bounded|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(documentIds.Count * MaxRunTies)|1|summaries with the same time; four per document
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentFactsReader.cs|Take(EditAssignment.MaxPerDocument * documentIds.Count)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentFactsReader.cs|Take(EditAssignment.MaxPerDocument)|3|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs|Take(EditAssignment.MaxRecipients)|1|the same limit is enforced when an assignment is saved
