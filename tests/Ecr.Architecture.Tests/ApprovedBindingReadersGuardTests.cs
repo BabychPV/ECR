@@ -52,7 +52,6 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.Publish.cs"] = (Use.Planning, 1, "Whether a publish will recalculate a document that is being submitted; approved sheets are not recalculated."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = (Use.Result, 2, "Reads present bindings and approvals in one command."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 10, "The only text that writes the sets."),
-        ["src/Ecr.Infrastructure/Persistence/ApprovedContentMigrationSql.cs"] = (Use.Approval, 8, "Copies for the way back of the migration."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs"] = (Use.Result, 1, "Bindings of an archived month, from the archive's copy."),
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] = (Use.Definition, 13, "Editor of the bindings and what a methodology change touches."),
         ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 2, "Issues of tables nobody binds; an approved month keeps its own."),

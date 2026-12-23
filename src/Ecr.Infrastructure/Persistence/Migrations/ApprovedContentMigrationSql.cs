@@ -1,4 +1,4 @@
-// src/Ecr.Infrastructure/Persistence/ApprovedContentMigrationSql.cs
+// src/Ecr.Infrastructure/Persistence/Migrations/ApprovedContentMigrationSql.cs
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>

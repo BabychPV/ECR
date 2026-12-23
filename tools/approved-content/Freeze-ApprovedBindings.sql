@@ -94,10 +94,13 @@ WHERE  s.Skipped IS NULL
                WHERE  c.EntityType = N'cfg.CalculationBinding' AND t.SheetDefId = s.SheetDefId AND c.ChangedAt > s.ApprovedAt);
 
 DECLARE @frzList varchar(64) = CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
-    (SELECT STRING_AGG(CAST(CONCAT(StateId, '|', SheetDefId, '|', CONVERT(varchar(30), ApprovedAt, 126)) AS nvarchar(max)), N';')
-            WITHIN GROUP (ORDER BY StateId) FROM @frzState WHERE Skipped IS NULL), N'#',
-    (SELECT STRING_AGG(CAST(CONCAT(Grp, '|', BindingId, '|', ColumnDefId, '|', MethodologyId, '|', OutputCode, '|', MatchJson) AS nvarchar(max)), N';')
-            WITHIN GROUP (ORDER BY Grp, BindingId) FROM @frzItem))), 2);
+    (SELECT CONCAT(StateId, N'|', SheetDefId, N'|', CONVERT(varchar(30), ApprovedAt, 126), N';') AS [text()]
+     FROM   @frzState WHERE Skipped IS NULL ORDER BY StateId
+     FOR XML PATH(N''), TYPE).value(N'(./text())[1]', N'nvarchar(max)'), N'#',
+    (SELECT CONVERT(nvarchar(64), HASHBYTES('SHA2_256', CONCAT(
+                Grp, N'|', BindingId, N'|', ColumnDefId, N'|', MethodologyId, N'|', OutputCode, N'|', MatchJson)), 2) AS [text()]
+     FROM   @frzItem ORDER BY Grp, BindingId
+     FOR XML PATH(N''), TYPE).value(N'(./text())[1]', N'nvarchar(max)'))), 2);
 
 SELECT tp.Code AS Template, v.Version AS TemplateVersion, sd.Code AS Sheet, COUNT(*) AS Approvals,
        (SELECT COUNT(*) FROM @frzItem i WHERE i.Grp = s.SheetDefId) AS Bindings, SUM(CAST(s.ChangedAfter AS int)) AS ChangedAfterApproval
@@ -128,15 +131,17 @@ IF @frzToken <> @frzList
     THROW 51904, 'Freeze: the token is not the one of this list. Approvals or bindings changed since the dry run: make the list again.', 1;
 
 -- BEGIN approved-binding-set (the same text everywhere, see ApprovedBindingSetSql)
+-- One hash per binding, then one of all: SQL Server 2016 joins texts only by FOR XML, and that fails on a control character.
 UPDATE g
 SET    g.ContentHash = HASHBYTES('SHA2_256', ISNULL(c.Content, N''))
 FROM   @frz g
-OUTER APPLY (SELECT STRING_AGG(CAST(CONCAT(i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
-                                           DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|',
-                                           DATALENGTH(i.MatchJson), N'|', i.MatchJson, N';') AS nvarchar(max)), N'')
-                    WITHIN GROUP (ORDER BY i.BindingId) AS Content
-             FROM   @frzItem i
-             WHERE  i.Grp = g.Grp) c;
+OUTER APPLY (SELECT (SELECT CONVERT(nvarchar(64), HASHBYTES('SHA2_256', CONCAT(
+                                i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
+                                DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|', i.MatchJson)), 2) AS [text()]
+                     FROM   @frzItem i
+                     WHERE  i.Grp = g.Grp
+                     ORDER BY i.BindingId
+                     FOR XML PATH(N''), TYPE).value(N'(./text())[1]', N'nvarchar(max)') AS Content) c;
 
 UPDATE g
 SET    g.SetId = s.Id

@@ -42,7 +42,6 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = "R4: each approval carries its SheetCopyId, the reader asks for the month of ONE copy (null - the original)",
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] =
             "R4: a set belongs to a SHEET, whatever copy is approved; the count and the version migration take approvals of the original and of copies alike",
-        ["src/Ecr.Infrastructure/Persistence/ApprovedContentMigrationSql.cs"] = "R4: copies of whole approvals by their id, the original and copies alike",
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] =
             "цілі (таблиця, копія) у кожному періоді; Q-17 (рік, дзеркала якоря) — лише оригінал",
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =

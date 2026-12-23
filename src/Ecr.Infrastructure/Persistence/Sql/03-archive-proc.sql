@@ -1499,15 +1499,17 @@ BEGIN
         WHERE  b.IsActive = 1;
 
         -- BEGIN approved-binding-set (the same text everywhere, see ApprovedBindingSetSql)
+        -- One hash per binding, then one of all: SQL Server 2016 joins texts only by FOR XML, and that fails on a control character.
         UPDATE g
         SET    g.ContentHash = HASHBYTES('SHA2_256', ISNULL(c.Content, N''))
         FROM   @frz g
-        OUTER APPLY (SELECT STRING_AGG(CAST(CONCAT(i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
-                                                   DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|',
-                                                   DATALENGTH(i.MatchJson), N'|', i.MatchJson, N';') AS nvarchar(max)), N'')
-                            WITHIN GROUP (ORDER BY i.BindingId) AS Content
-                     FROM   @frzItem i
-                     WHERE  i.Grp = g.Grp) c;
+        OUTER APPLY (SELECT (SELECT CONVERT(nvarchar(64), HASHBYTES('SHA2_256', CONCAT(
+                                        i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
+                                        DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|', i.MatchJson)), 2) AS [text()]
+                             FROM   @frzItem i
+                             WHERE  i.Grp = g.Grp
+                             ORDER BY i.BindingId
+                             FOR XML PATH(N''), TYPE).value(N'(./text())[1]', N'nvarchar(max)') AS Content) c;
 
         UPDATE g
         SET    g.SetId = s.Id

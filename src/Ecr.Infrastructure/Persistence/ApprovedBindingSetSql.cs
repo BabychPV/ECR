@@ -24,15 +24,17 @@ public static class ApprovedBindingSetSql
     /// </remarks>
     public const string Save = """
         -- BEGIN approved-binding-set (the same text everywhere, see ApprovedBindingSetSql)
+        -- One hash per binding, then one of all: SQL Server 2016 joins texts only by FOR XML, and that fails on a control character.
         UPDATE g
         SET    g.ContentHash = HASHBYTES('SHA2_256', ISNULL(c.Content, N''))
         FROM   @frz g
-        OUTER APPLY (SELECT STRING_AGG(CAST(CONCAT(i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
-                                                   DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|',
-                                                   DATALENGTH(i.MatchJson), N'|', i.MatchJson, N';') AS nvarchar(max)), N'')
-                            WITHIN GROUP (ORDER BY i.BindingId) AS Content
-                     FROM   @frzItem i
-                     WHERE  i.Grp = g.Grp) c;
+        OUTER APPLY (SELECT (SELECT CONVERT(nvarchar(64), HASHBYTES('SHA2_256', CONCAT(
+                                        i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
+                                        DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|', i.MatchJson)), 2) AS [text()]
+                             FROM   @frzItem i
+                             WHERE  i.Grp = g.Grp
+                             ORDER BY i.BindingId
+                             FOR XML PATH(N''), TYPE).value(N'(./text())[1]', N'nvarchar(max)') AS Content) c;
 
         UPDATE g
         SET    g.SetId = s.Id
@@ -146,15 +148,17 @@ public static class ApprovedBindingSetSql
         -- (Braces as NCHAR(123) and NCHAR(125): EF reads a brace in raw SQL as a parameter.)
         -- The condition names columns by id: they follow to the new version like the bound one, or it would match no row there. A column
         -- the new version does not have keeps its old id and matches nothing, as its cells are gone.
-        OUTER APPLY (SELECT COUNT(*) AS N,
-                            CONCAT(NCHAR(123), STRING_AGG(CAST(CONCAT(
-                                N'"', STRING_ESCAPE(COALESCE(CAST(COALESCE(kc.n, km.n) AS nvarchar(20)), j.[key] COLLATE DATABASE_DEFAULT), 'json'), N'":',
-                                CASE j.[type] WHEN 1 THEN CONCAT(N'"', STRING_ESCAPE(j.[value], 'json') COLLATE DATABASE_DEFAULT, N'"')
-                                              WHEN 0 THEN N'null' ELSE j.[value] COLLATE DATABASE_DEFAULT END) AS nvarchar(max)), N',')
-                                WITHIN GROUP (ORDER BY j.[key]), NCHAR(125)) AS Json
-                     FROM   OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = NCHAR(123) THEN i.MatchJson ELSE NCHAR(123) + NCHAR(125) END) j
-                     LEFT JOIN @columnMap kc      ON kc.o = TRY_CAST(j.[key] AS int)
-                     LEFT JOIN @monthColumnMap km ON km.o = TRY_CAST(j.[key] AS int) AND km.m = g.Mon) k
+        OUTER APPLY (SELECT (SELECT COUNT(*) FROM OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = NCHAR(123) THEN i.MatchJson ELSE NCHAR(123) + NCHAR(125) END)) AS N,
+                            CONCAT(NCHAR(123), STUFF((
+                                SELECT CONCAT(
+                                    N',"', STRING_ESCAPE(COALESCE(CAST(COALESCE(kc.n, km.n) AS nvarchar(20)), j.[key] COLLATE DATABASE_DEFAULT), 'json'), N'":',
+                                    CASE j.[type] WHEN 1 THEN CONCAT(N'"', STRING_ESCAPE(j.[value], 'json') COLLATE DATABASE_DEFAULT, N'"')
+                                                  WHEN 0 THEN N'null' ELSE j.[value] COLLATE DATABASE_DEFAULT END) AS [text()]
+                                FROM   OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = NCHAR(123) THEN i.MatchJson ELSE NCHAR(123) + NCHAR(125) END) j
+                                LEFT JOIN @columnMap kc      ON kc.o = TRY_CAST(j.[key] AS int)
+                                LEFT JOIN @monthColumnMap km ON km.o = TRY_CAST(j.[key] AS int) AND km.m = g.Mon
+                                ORDER BY j.[key]
+                                FOR XML PATH(N''), TYPE).value(N'(./text())[1]', N'nvarchar(max)'), 1, 1, N''), NCHAR(125)) AS Json) k
         WHERE  c.o IS NOT NULL OR mm.o IS NOT NULL;
         """ + "\n" + Save + "\n" + """
         UPDATE a

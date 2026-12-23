@@ -21,6 +21,7 @@ namespace Ecr.Architecture.Tests;
 /// «викликом <c>TRIM</c>». У <c>.sql</c> — усе після <c>--</c>, регістр ні.
 /// </para>
 /// </remarks>
+[Trait("Category", "LaneGuard")]
 public sealed partial class SqlServer2016FloorTests
 {
     [Fact]
