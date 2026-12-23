@@ -144,6 +144,10 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         await using var db = Context();
         var (document, period) = (f.Document.DocumentId, f.Document.PeriodKey.Value);
 
+        await ApproveAsync(f.Document, sheetCopyId: null);
+        var few = await StatementsAsync(f.RegistryId);
+        await db.ApprovalStates.Where(a => a.DocumentId == document).ExecuteDeleteAsync();
+
         // The same result of as many methodologies: a row is document x month x methodology.
         var methodologies = Enumerable.Range(1, Extra)
             .Select(i => new Methodology(
@@ -169,6 +173,73 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         Assert.Equal(
             Ecr.Application.Ports.IRegistryImpactStore.MaxRows, (await store.ListImpactedAsync(f.RegistryId, null, 5_000, CancellationToken.None)).Count);
         Assert.Equal(Extra + 1, (await store.ListImpactedAsync(f.RegistryId, null, int.MaxValue, CancellationToken.None)).Count);
+
+        // Review H1 of #1516: whether a month is approved is found out per month, not per result. As a condition of the query over the
+        // results the version function ran for every sheet of every row (one document: 26 s of CPU).
+        await ApproveAsync(f.Document, sheetCopyId: null);
+        var many = await StatementsAsync(f.RegistryId);
+        Assert.Equal(few.Count, many.Count);
+        Assert.InRange(many.Count, 2, 9);
+        Assert.Contains(many, t => t.Contains("VersionOf", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            many,
+            t => t.Contains("VersionOf", StringComparison.Ordinal)
+                 && (t.Contains("CalculationResult", StringComparison.Ordinal) || t.Contains("SheetDef", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A copy of a sheet is approved by itself, and in a version without approval no month is ever "approved".</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task An_unapproved_copy_or_a_version_without_approval_keeps_the_month_in_the_list()
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using var db = Context();
+        var original = new Ecr.Domain.Entities.Documents.DocumentSheet(f.Document.DocumentId, f.Document.SheetDefId);
+        db.DocumentSheets.Add(original);
+        await db.SaveChangesAsync();
+        await ApproveAsync(f.Document, sheetCopyId: null);
+        Assert.Empty(await ImpactAsync(f.RegistryId));
+
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        Assert.Single(await ImpactAsync(f.RegistryId));
+
+        await ApproveAsync(f.Document, copy.Id);
+        Assert.Empty(await ImpactAsync(f.RegistryId));
+
+        await db.TemplateVersions.Where(v => v.Id == f.Document.TemplateVersionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.WorkflowMode, WorkflowMode.None));
+        Assert.Single(await ImpactAsync(f.RegistryId));
+    }
+
+    private async Task ApproveAsync(TestDocument document, long? sheetCopyId)
+    {
+        await using var db = Context();
+        var state = new Ecr.Domain.Entities.Workflow.ApprovalState(document.DocumentId, document.SheetDefId, document.PeriodKey.Value, sheetCopyId);
+        state.Submit(userId: 5, Now);
+        state.Approve(userId: 6, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<List<string>> StatementsAsync(int registryId)
+    {
+        await using var db = Context();
+        var store = new RegistryImpactStore(db);
+        var texts = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using (new SqlClientCommandCounter(new CommandTally(), command =>
+               {
+                   texts.Enqueue(command.CommandText ?? string.Empty);
+                   return true;
+               }))
+        {
+            Assert.Empty(await store.ListImpactedAsync(registryId, null, int.MaxValue, CancellationToken.None));
+        }
+
+        return [.. texts];
     }
 
     [Fact]
