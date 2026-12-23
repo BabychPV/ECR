@@ -1,4 +1,5 @@
 import {
+  useCallback,
   lazy,
   Suspense,
   useEffect,
@@ -201,6 +202,10 @@ function sessionLanguageOf(profileLanguage: string): string {
  * (`NavLink`, 2 × 12) + відступи панелі (`p="xs"`, 2 × 10).
  */
 const NavbarWidth = 260;
+
+/** Saved settings that do not answer must not keep the person out: then the page opens in the language of the profile. */
+const LongestLanguageWaitMs = 3_000;
+
 const NavbarIconsOnlyWidth = 64;
 
 /**
@@ -358,7 +363,16 @@ export function AppLayout(): JSX.Element {
   // профілю (`ru`) — тоді вибір на логіні, що збігається з профілем, не позначав ключ, і значення
   // налаштувань перекривало його. Дубль запису відсікає `PreferenceSync.changed` (`known`).
   const loginChoice = loginChosenLanguage();
-  usePreferenceSync(me !== undefined, me !== undefined ? loginChoice : null);
+  const [languageKnown, setLanguageKnown] = useState(false);
+  const languageSettled = useCallback(() => setLanguageKnown(true), []);
+  const signedIn = me !== undefined;
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const timer = setTimeout(languageSettled, LongestLanguageWaitMs);
+
+    return () => clearTimeout(timer);
+  }, [signedIn, languageSettled]);
+  usePreferenceSync(me !== undefined, me !== undefined ? loginChoice : null, languageSettled);
 
   // Приватний каталог рядків тягнеться після входу і мовою сесії (D-114).
   useEffect(() => {
@@ -370,9 +384,18 @@ export function AppLayout(): JSX.Element {
   // ⛔ Ані профіль, ані приватний каталог іще не приїхали — тексту немає.
   // `t('app.loading')` тут показав би `⟦app.loading⟧`: цей ключ живе в
   // ПУБЛІЧНІЙ області, якої на цьому шляху ніхто не вантажив (`D-138`).
-  const catalogReady = me === undefined || isCatalogResolved(sessionLanguageOf(me.language), 'private');
+  //
+  // ⛔ fx-first-request-language: і мова людини мусить бути відома. Вона приходить налаштуваннями, а не профілем: сторінка, відкрита
+  // раніше, встигала спитати сервер мовою профілю (`en`), і відповідь лишалась англійською. Налаштування й каталог їдуть
+  // одночасно, тож звичайне відкриття не довшає й запитів не додається. Одне правило для всіх запитів, а не перелік.
+  // ⚠ Лише до першого показу: мова, обрана пізніше, відкриту сторінку не забирає.
+  const [shown, setShown] = useState(false);
+  const ready = me === undefined || (languageKnown && isCatalogResolved(language(), 'private'));
+  useEffect(() => {
+    if (ready && me !== undefined) setShown(true);
+  }, [ready, me]);
 
-  if (session.isPending || !catalogReady) {
+  if (session.isPending || !(ready || shown)) {
     return (
       <Center p="md">
         <Loader size="sm" />

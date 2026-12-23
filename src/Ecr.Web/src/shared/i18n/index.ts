@@ -441,7 +441,23 @@ function isLatestRequest(scope: Scope, requestId: number): boolean {
  * відкриття сторінки тягнуло б кілька тисяч рядків заради того, щоб отримати
  * ті самі.
  */
-export async function loadCatalog(lang: Language, scope: Scope): Promise<void> {
+export function loadCatalog(lang: Language, scope: Scope): Promise<void> {
+  // The profile and the saved settings name the same language in the usual case, and both ask for its texts: one request answers both.
+  const running = inFlight.get(scope);
+  if (running?.lang === lang) return running.done;
+
+  const done = loadCatalogOnce(lang, scope).finally(() => {
+    if (inFlight.get(scope)?.done === done) inFlight.delete(scope);
+  });
+  inFlight.set(scope, { lang, done });
+
+  return done;
+}
+
+/** The last load of each scope while it is on its way; an older one has lost its turn anyway (`isLatestRequest`). */
+const inFlight = new Map<Scope, { readonly lang: Language; readonly done: Promise<void> }>();
+
+async function loadCatalogOnce(lang: Language, scope: Scope): Promise<void> {
   // ⚠ Лічильник живих завантажень — сигнал для `report()` нижче: доки він не
   // нуль, «ключа немає» означає лише «каталог ще їде», а не прогалину.
   // Зростає ДО першого `await`, спадає в `finally` — тобто на будь-якому
