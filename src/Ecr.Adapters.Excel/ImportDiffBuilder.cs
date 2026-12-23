@@ -1108,8 +1108,10 @@ public sealed record TableDiff(
 /// <param name="Change">The change as it would be without the split.</param>
 /// <param name="Parts">The parts the preview showed: the apply refuses (409) when they are different by then.</param>
 /// <param name="ChangedSinceExport">The row was changed after the export: a marked cell goes to the journal as an overwrite.</param>
+/// <param name="TableDefId">Table.</param>
+/// <param name="SheetCopyId">Sheet copy; <c>null</c> - a sheet without copies.</param>
 public sealed record SplitChange(
-    ImportChange Change, IReadOnlyList<ImportSplitPart> Parts, bool ChangedSinceExport)
+    ImportChange Change, IReadOnlyList<ImportSplitPart> Parts, bool ChangedSinceExport, int TableDefId, long? SheetCopyId)
 {
     /// <summary>Only an empty workbook cell can replace a split: one number does not say which permit it belongs to.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

@@ -17909,6 +17909,13 @@
       "ImportOverwriteRow": {
         "description": "Рядок книги, для якого людина свідомо перезаписує чужу правку, зроблену\nпісля експорту (AN-114, D-338).",
         "properties": {
+          "columnCode": {
+            "description": "fx-import-split-month: the mark is about ONE cell whose value is divided between permits (`ImportPreview.SplitCells`):\nreplace it together with its parts. `null` — the mark of a row changed after the export, which never touches a divided cell.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "rowKey": {
             "description": "Рядок (як `rowKey` відмови-конфлікту перегляду).",
             "type": "string"
@@ -17978,6 +17985,16 @@
               "$ref": "#/components/schemas/ImportRejection"
             },
             "type": "array"
+          },
+          "splitCells": {
+            "description": "fx-import-split-month: cells divided between permits that the workbook would write: over the parts already entered, or with one\nnumber for a month, quarter or year two permits share. They are in neither\nChanges nor Overwritable: without the person's mark the import does not write them.\n`null` — there are none.",
+            "items": {
+              "$ref": "#/components/schemas/ImportSplitCell"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "warnings": {
             "description": "✎ AN-118 (R1-02). Ключі попереджень про книгу загалом (каталог D-95), які\nне забороняють застосування, але людина має їх бачити до нього:\n`import.outdatedWorkbook` — книгу вивантажено до того, як карта почала\nнести версії рядків і відбитки комірок, тож значення, яких у ній не\nчіпали, можуть повернути новіші чужі. `null` — попереджень немає.",
@@ -18215,6 +18232,139 @@
           "Warning",
           "Error"
         ]
+      },
+      "ImportSplitCell": {
+        "description": "A cell of the workbook over a value divided between permits (fx-import-split-month).",
+        "properties": {
+          "canReplace": {
+            "description": "`true` — the person may mark the cell, and its value goes with the parts. `false` — the workbook has one number, which\n        does not say which permit it belongs to: a part for each permit is entered in the split window.",
+            "type": "boolean"
+          },
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "newValue": {
+            "description": "The value from the workbook; `null` — the cell is empty there."
+          },
+          "oldValue": {
+            "description": "The stored value, the sum of the parts."
+          },
+          "parts": {
+            "description": "The parts stored now, in date order.",
+            "items": {
+              "$ref": "#/components/schemas/ImportSplitPart"
+            },
+            "type": "array"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          },
+          "sheetCopyId": {
+            "description": "Sheet copy, for the split window; `null` — a sheet without copies.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the sheet copy; `null` — a sheet without copies."
+              }
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tableDefId": {
+            "default": 0,
+            "description": "Table, for the split window.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "tableInstanceId": {
+            "description": "Instance of the table; goes back in the mark.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the table."
+              }
+            ]
+          }
+        },
+        "required": [
+          "rowKey",
+          "columnCode",
+          "oldValue",
+          "newValue",
+          "canReplace",
+          "parts"
+        ],
+        "type": "object"
+      },
+      "ImportSplitPart": {
+        "description": "One part of a divided value.",
+        "properties": {
+          "dayFrom": {
+            "description": "First day.",
+            "format": "date",
+            "type": "string"
+          },
+          "dayTo": {
+            "description": "Last day (inclusive).",
+            "format": "date",
+            "type": "string"
+          },
+          "partNo": {
+            "description": "1 = part A, 2 = part B, … in date order.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "permit": {
+            "description": "The permit as people know it; `null` — its record is gone.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "The value; `null` — not entered yet.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "partNo",
+          "permit",
+          "dayFrom",
+          "dayTo",
+          "value"
+        ],
+        "type": "object"
       },
       "ImportStats": {
         "description": "Counters of a parse.",

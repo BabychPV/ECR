@@ -467,7 +467,8 @@ public sealed class ExcelImporter(
             {
                 List<SplitChange> SplitsOf(IEnumerable<ImportChange> list, bool changedSinceExport)
                     => [.. list.Where(c => parts.ContainsKey(AddressOf(i, c)))
-                        .Select(c => new SplitChange(c, parts[AddressOf(i, c)], changedSinceExport))];
+                        .Select(c => new SplitChange(
+                            c, parts[AddressOf(i, c)], changedSinceExport, tables[i].Id, copyOf[diff.TableInstanceId]))];
                 List<SplitChange> splits = [.. SplitsOf(diff.Changes, false), .. SplitsOf(diff.Overwritable ?? [], true)];
                 if (splits.Count == 0)
                 {
@@ -494,7 +495,8 @@ public sealed class ExcelImporter(
     /// <summary>The divided cell as the preview shows it.</summary>
     private static ImportSplitCell Shown(SplitChange split) => new(
         split.Change.RowKey, split.Change.ColumnCode, split.Change.OldValue, split.Change.NewValue, split.CanReplace, split.Parts,
-        split.Change.TableCode, split.Change.TableNameL10n, split.Change.SheetNameL10n, split.Change.TableInstanceId);
+        split.Change.TableCode, split.Change.TableNameL10n, split.Change.SheetNameL10n, split.Change.TableInstanceId,
+        split.TableDefId, split.SheetCopyId);
 
     /// <summary>
     /// Whether the table has changes of cells kept in the rows of another period about which the workbook does not say what

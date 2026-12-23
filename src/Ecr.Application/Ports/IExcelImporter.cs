@@ -213,6 +213,8 @@ public sealed record ImportRejection(
 /// <param name="TableNameL10n">Name of the table.</param>
 /// <param name="SheetNameL10n">Name of the sheet copy; <c>null</c> — a sheet without copies.</param>
 /// <param name="TableInstanceId">Instance of the table; goes back in the mark.</param>
+/// <param name="TableDefId">Table, for the split window.</param>
+/// <param name="SheetCopyId">Sheet copy, for the split window; <c>null</c> — a sheet without copies.</param>
 public sealed record ImportSplitCell(
     string RowKey,
     string ColumnCode,
@@ -223,7 +225,9 @@ public sealed record ImportSplitCell(
     string? TableCode = null,
     Ecr.Domain.ValueObjects.LocalizedText? TableNameL10n = null,
     Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n = null,
-    long? TableInstanceId = null);
+    long? TableInstanceId = null,
+    int TableDefId = 0,
+    long? SheetCopyId = null);
 
 /// <summary>One part of a divided value.</summary>
 /// <param name="PartNo">1 = part A, 2 = part B, … in date order.</param>
