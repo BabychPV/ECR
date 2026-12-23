@@ -46718,9 +46718,14 @@ export interface components {
         DocumentPermitHistoryDto: {
             /**
              * Format: int32
-             * @description Cells with entered data in a month shared by two permits and not split yet.
+             * @description Cells with entered data in a month shared by two permits and not split yet, hidden ones included.
              */
             cellsNeedingSplit: number;
+            /**
+             * @description The history of a permit cell or a month cell of a listed row is left out: the reader may not see it.
+             * @default false
+             */
+            hasHidden: boolean;
             /** @description Header fields with history. */
             header: components["schemas"]["HeaderPermitHistoryDto"][];
             /** @description Rows with history (only those the reader can see). */
@@ -51101,7 +51106,7 @@ export interface components {
              * @description Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають
              *     подані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`
              *     (`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди
-             *     (`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап.
+             *     (`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап. Документ із затвердженим місяцем не переписується і зі згодою: `403 ECR-ACCS-0403` (`headerApprovedMonths`).
              */
             allowLockedDocuments?: null | boolean;
             /**
@@ -56133,7 +56138,7 @@ export interface components {
             /** @description Дія: `SaveDefinition`, `SwitchSourceSet`. */
             operation: string;
         };
-        /** @description Документ відкритого періоду, зачеплений правкою довідника. */
+        /** @description Документ із місяцем, який можна перерахувати, зачеплений правкою довідника. */
         RegistryImpactItemDto: {
             /** @description Бізнес-ключ документа. */
             businessKey: string;

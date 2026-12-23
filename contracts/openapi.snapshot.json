@@ -12944,9 +12944,14 @@
         "description": "Permit history of a document and how many cells still need a split.",
         "properties": {
           "cellsNeedingSplit": {
-            "description": "Cells with entered data in a month shared by two permits and not split yet.",
+            "description": "Cells with entered data in a month shared by two permits and not split yet, hidden ones included.",
             "format": "int32",
             "type": "integer"
+          },
+          "hasHidden": {
+            "default": false,
+            "description": "The history of a permit cell or a month cell of a listed row is left out: the reader may not see it.",
+            "type": "boolean"
           },
           "header": {
             "description": "Header fields with history.",
@@ -21841,7 +21846,7 @@
             ]
           },
           "allowLockedDocuments": {
-            "description": "Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають\nподані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`\n(`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди\n(`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап.",
+            "description": "Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають\nподані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`\n(`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди\n(`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап. Документ із затвердженим місяцем не переписується і зі згодою: `403 ECR-ACCS-0403` (`headerApprovedMonths`).",
             "type": [
               "null",
               "boolean"
@@ -32021,7 +32026,7 @@
         "type": "object"
       },
       "RegistryImpactItemDto": {
-        "description": "Документ відкритого періоду, зачеплений правкою довідника.",
+        "description": "Документ із місяцем, який можна перерахувати, зачеплений правкою довідника.",
         "properties": {
           "businessKey": {
             "description": "Бізнес-ключ документа.",

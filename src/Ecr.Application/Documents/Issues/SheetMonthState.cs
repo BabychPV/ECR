@@ -341,6 +341,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.SourceDataChangedMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
         Workflow.SourceMonthApprovalCheck.ProjectMissingMessageKey,
     };
@@ -398,7 +399,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));
         }
 
-        if (await Workflow.SourceCascadePendingCheck.FindAsync(cascadeGate, documentId, periodKey, "Подання", ct).ConfigureAwait(false)
+        var outdated = await Workflow.SourceCascadePendingCheck
+            .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId: null, sheetCopyId: null, ct).ConfigureAwait(false);
+        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct).ConfigureAwait(false)
             is { } cascade)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));

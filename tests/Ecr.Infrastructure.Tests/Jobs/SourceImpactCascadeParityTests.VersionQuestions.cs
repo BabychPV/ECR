@@ -140,17 +140,14 @@ public sealed partial class SourceImpactCascadeParityTests
         // The rows of the store, for the assessment and for the cascade, against the statement they were read with before.
         await using var db = Sql.CreateContext();
         int[] templates = [consumer.TemplateId, mainTemplate.TemplateId];
-        foreach (var anyPeriodState in new[] { true, false })
-        {
-            var before = await RowsPerTableAsync(db, templates, anyPeriodState);
-            var now = await new RegistryImpactStore(db).ListRoutedConsumersAsync(
-                templates, january, march, month: null, routedMonth: null, routedVersions: null, anyPeriodState, CancellationToken.None);
+        var before = await RowsPerTableAsync(db, templates);
+        var now = await new RegistryImpactStore(db).ListTemplateConsumersRoutedAsync(
+            templates, january, march, month: null, routedMonth: null, routedVersions: null, CancellationToken.None);
 
-            Assert.Equal(before, now);
-            Assert.Equal(anyPeriodState, now.Any(r => r.PeriodState == PeriodState.Closed));
-            Assert.Contains(now, r => r.DocumentId == mainTemplate.DocumentId);
-            Assert.DoesNotContain(now, r => r.DocumentId == onlyCopy || r.DocumentId == withoutInstances);
-        }
+        Assert.Equal(before, now);
+        Assert.Contains(now, r => r.PeriodState == PeriodState.Closed);
+        Assert.Contains(now, r => r.DocumentId == mainTemplate.DocumentId);
+        Assert.DoesNotContain(now, r => r.DocumentId == onlyCopy || r.DocumentId == withoutInstances);
     }
 
     private static bool AsksVersion(string statement) => statement.Contains("VersionOf]", StringComparison.Ordinal);
@@ -189,9 +186,9 @@ public sealed partial class SourceImpactCascadeParityTests
             var statements = await StatementsAsync(db, async () => impact = await assessor.AssessAsync(
                 source.DocumentId, sheetDefId, YearKey, SourceApprovalChange.Approved, CancellationToken.None));
             var (readsBefore, callsAfter) = await ServerCountersAsync(db);
-            var store = await StatementsAsync(db, () => new RegistryImpactStore(db).ListRoutedConsumersAsync(
+            var store = await StatementsAsync(db, () => new RegistryImpactStore(db).ListTemplateConsumersRoutedAsync(
                 [consumer.TemplateId], SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(12), month: null, routedMonth: 2,
-                new HashSet<int> { consumer.TemplateVersionId }, anyPeriodState: true, CancellationToken.None));
+                new HashSet<int> { consumer.TemplateVersionId }, CancellationToken.None));
             var (readsAfter, _) = await ServerCountersAsync(db);
 
             // The first runs also pay for compiling the plans and creating statistics.
@@ -239,7 +236,7 @@ public sealed partial class SourceImpactCascadeParityTests
     }
 
     /// <summary>The read of the consumers as it was: the version function for every table instance. The reference for the answer.</summary>
-    private static async Task<List<RegistryImpactRow>> RowsPerTableAsync(EcrDbContext db, int[] templates, bool anyPeriodState)
+    private static async Task<List<RegistryImpactRow>> RowsPerTableAsync(EcrDbContext db, int[] templates)
     {
         var (first, last) = (SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(3));
         var rows = await (
@@ -249,7 +246,6 @@ public sealed partial class SourceImpactCascadeParityTests
                 join period in db.Periods.AsNoTracking()
                     on new { d.ProjectId, PeriodKey = instance.PeriodKeyValue }
                     equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
-                where anyPeriodState || period.State == PeriodState.Open || period.State == PeriodState.Grace
                 let versionId = d.TemplateId == null
                     ? EcrDbContext.VersionOf(d.ProjectId, instance.PeriodKeyValue)
                     : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, instance.PeriodKeyValue)

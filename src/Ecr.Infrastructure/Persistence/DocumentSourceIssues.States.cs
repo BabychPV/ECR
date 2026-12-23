@@ -39,6 +39,25 @@ internal sealed partial class DocumentSourceIssues
     internal static bool IsV2(string state) => state.Contains(ResultsMarkerV2, StringComparison.Ordinal);
 
     /// <summary>
+    /// The instance part: the versions of the source's table instances, which a formula write raises (it leaves the rows alone).
+    /// Only for sources with formulas in the tables the document has in that period - the tables of the template include those of
+    /// its other versions, drafts too; the text of all others stays as it was. A state recorded before this part existed is
+    /// different from one with it, so for a source with formulas it counts as changed once.
+    /// </summary>
+    /// <remarks>
+    /// Expects <c>s</c> (document D, period P), <c>t</c> (document D, table T) and <c>ft</c> (those tables with formulas,
+    /// <see cref="SourceFormulaTables"/>) of the statement around it.
+    /// </remarks>
+    private const string InstancePart =
+        """
+        (SELECT CONCAT(N'|I:', SUM(CAST(CAST(i.RowVersion AS bigint) AS decimal(38, 0))))
+           FROM ft
+           JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = ft.T AND i.SheetCopyId IS NULL
+          WHERE ft.D = s.D
+         HAVING COUNT(*) > 0)
+        """;
+
+    /// <summary>
     /// Setting key: how many entries the fingerprint cache holds (per process; an entry is a source document x periods x tables).
     /// The value comes from <c>appsettings.json</c>; if unset or not a number >= 1 - <see cref="StateCacheLimitFallback"/>.
     /// </summary>
@@ -252,12 +271,31 @@ internal sealed partial class DocumentSourceIssues
             System.Globalization.CultureInfo.InvariantCulture,
             $"{(legacy ? "v1" : "v2")}|{source.DocumentId}|{string.Join(',', source.Periods)}|{string.Join(',', source.TableIds)}");
 
-    private static (Microsoft.Data.SqlClient.SqlParameter Src, Microsoft.Data.SqlClient.SqlParameter Tab) SourceParameters(
-        IReadOnlyCollection<StateSource> sources)
-        => (new Microsoft.Data.SqlClient.SqlParameter(
-                "@src", System.Text.Json.JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p })))),
-            new Microsoft.Data.SqlClient.SqlParameter(
-                "@tab", System.Text.Json.JsonSerializer.Serialize(sources.SelectMany(s => s.TableIds.Select(t => new { d = s.DocumentId, t })))));
+    private (HashSet<(long DocumentId, int Period)> Periods, HashSet<int> Asked, IReadOnlySet<int> WithFormulas)? formulaTables;
+
+    /// <summary>Parameters <c>@src</c>, <c>@tab</c> and <c>@ftab</c> of the statements below.</summary>
+    private async Task<Microsoft.Data.SqlClient.SqlParameter[]> SourceParametersAsync(
+        IReadOnlyCollection<StateSource> sources, CancellationToken ct)
+    {
+        var src = System.Text.Json.JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p })));
+        // Token and fingerprint of one question ask for the same tables.
+        var tables = sources.SelectMany(s => s.TableIds).ToHashSet();
+        var periods = sources.SelectMany(s => s.Periods.Select(p => (s.DocumentId, p))).ToHashSet();
+        if (formulaTables is not { } known || !tables.IsSubsetOf(known.Asked) || !periods.IsSubsetOf(known.Periods))
+        {
+            formulaTables = known = (periods, tables, await SourceFormulaTables.OfAsync(db, tables, src, ct).ConfigureAwait(false));
+        }
+
+        var withFormulas = known.WithFormulas;
+        string Tables(Func<int, bool> which) => System.Text.Json.JsonSerializer.Serialize(
+            sources.SelectMany(s => s.TableIds.Where(which).Select(t => new { d = s.DocumentId, t })));
+        return
+        [
+            new("@src", src),
+            new("@tab", Tables(_ => true)),
+            new("@ftab", Tables(withFormulas.Contains)),
+        ];
+    }
 
     /// <summary>
     /// The asked (document, period) and (document, table) pairs. perf-recalc-source-scan: instances are joined by the whole key
@@ -267,25 +305,45 @@ internal sealed partial class DocumentSourceIssues
     private const string SourcesCte =
         """
         WITH s AS (SELECT j.D, j.P FROM OPENJSON(@src) WITH (D bigint '$.d', P int '$.p') AS j),
-             t AS (SELECT j.D, j.T FROM OPENJSON(@tab) WITH (D bigint '$.d', T int '$.t') AS j)
+             t AS (SELECT j.D, j.T FROM OPENJSON(@tab) WITH (D bigint '$.d', T int '$.t') AS j),
+             ft AS (SELECT j.D, j.T FROM OPENJSON(@ftab) WITH (D bigint '$.d', T int '$.t') AS j)
         """;
 
-    /// <summary>Statement of <see cref="TokensAsync"/>; parameters <c>@src</c> (document, period) and <c>@tab</c> (document, table).</summary>
+    /// <summary>Statement of <see cref="TokensAsync"/>; parameters <c>@src</c> (document, period) <c>@tab</c> (document, table) and <c>@ftab</c> (those with formulas).</summary>
+    /// <remarks>
+    /// The rows of an instance are created together, so their ids lie together: the index gives their first and last id and the versions
+    /// are read as one range of the primary key instead of a look-up per row (19,445 -> 1,493 pages for a source with 6,000 rows). An
+    /// instance whose rows are scattered (the range is eight times their number or more) is read row by row, so a row added
+    /// later never makes the statement read the month of other documents. The text is the one of the plain statement; a test compares the two.
+    /// </remarks>
     internal const string SourceTokenSql =
         SourcesCte + "\n" +
         """
-        SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', rs.Cnt, N':', rs.Sm) AS Value
+        SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', ISNULL(rs.Cnt, 0), N':', rs.Sm,
+        """ + "\n" + InstancePart + ") AS Value\n" + """
           FROM s
-         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+         OUTER APPLY (SELECT SUM(x.Cnt) AS Cnt, SUM(x.Sm) AS Sm
                         FROM t
-                        JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T
-                                                   AND i.SheetCopyId IS NULL
-                        JOIN doc.TableRow AS r ON r.PeriodKey = s.P AND r.TableInstanceId = i.Id
-                       WHERE t.D = s.D AND r.IsDeleted = 0) AS rs
+                       INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                             ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T AND i.SheetCopyId IS NULL
+                       CROSS APPLY (SELECT COUNT_BIG(*) AS N, MIN(l.Id) AS Lo, MAX(l.Id) AS Hi
+                                      FROM doc.TableRow AS l WITH (FORCESEEK, INDEX (IX_TableRow_Live))
+                                     WHERE l.PeriodKey = s.P AND l.TableInstanceId = i.Id AND l.IsDeleted = 0) AS b
+                       CROSS APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                                      FROM doc.TableRow AS r WITH (FORCESEEK (PK_TableRow (PeriodKey, Id)))
+                                     WHERE r.PeriodKey = s.P AND r.Id >= b.Lo AND r.Id <= b.Hi AND r.TableInstanceId = i.Id
+                                       AND r.IsDeleted = 0 AND b.Hi - b.Lo < b.N * 8
+                                    UNION ALL
+                                    SELECT COUNT_BIG(*), SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0)))
+                                      FROM doc.TableRow AS r WITH (FORCESEEK, INDEX (IX_TableRow_Live))
+                                     WHERE r.PeriodKey = s.P AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+                                       AND b.Hi - b.Lo >= b.N * 8) AS x
+                       WHERE t.D = s.D) AS rs
         UNION ALL
         SELECT res.DocumentId, CONCAT(N'C', res.PeriodKey, N'=', COUNT_BIG(*), N':', MAX(res.Id))
-          FROM calc.CalculationResult AS res
-          JOIN s ON s.D = res.DocumentId AND s.P = res.PeriodKey
+          FROM s
+         INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
+               ON res.PeriodKey = s.P AND res.DocumentId = s.D
          GROUP BY res.DocumentId, res.PeriodKey
         UNION ALL
         SELECT s.D, CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)
@@ -300,12 +358,14 @@ internal sealed partial class DocumentSourceIssues
     /// Its values are stored in runs and compared later: a change of any value marks every calculated month as out of date.
     /// A row always has the period of its instance (<c>FK_TableRow_Instance</c>); a result has no such key, so a result whose
     /// instance is not in its own period is looked up in the other periods (the last branch, executed only for such a result).
+    /// The results are those of the calculated rows (<c>RowDef.CalculationRole</c>), as the source reader takes them.
     /// </remarks>
     internal const string SourceFingerprintSql =
         SourcesCte + "\n" +
         """
         SELECT s.D AS Doc, s.P AS Period,
-               CONCAT(rs.Cnt, N':', rs.Sm, N'|F2:', fs.Cnt, N':', fs.A, N':', fs.B) AS Value
+               CONCAT(rs.Cnt, N':', rs.Sm, N'|F2:', fs.Cnt, N':', fs.A, N':', fs.B,
+        """ + "\n" + InstancePart + ") AS Value\n" + """
           FROM s
          OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
                         FROM t
@@ -321,16 +381,19 @@ internal sealed partial class DocumentSourceIssues
                        CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|',
                                            res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value]))) AS H) AS h
                        WHERE cr.Status = N'Current' AND res.PeriodKey = s.P AND res.DocumentId = s.D
-                         AND res.SourceRowKey LIKE N'F[_]%'
                          AND 1 = CASE
                                  WHEN EXISTS (SELECT 1 FROM doc.TableInstance AS i WHERE i.PeriodKey = s.P AND i.Id = res.TableInstanceId)
                                  THEN CASE WHEN EXISTS (SELECT 1 FROM t
                                                           JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D
                                                                                      AND i.TableDefId = t.T AND i.SheetCopyId IS NULL
+                                                          JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey
+                                                                               AND rd.IsDeleted = 0 AND rd.CalculationRole <> 0
                                                          WHERE t.D = s.D AND i.Id = res.TableInstanceId) THEN 1 ELSE 0 END
                                  WHEN EXISTS (SELECT 1 FROM t
                                                 JOIN doc.TableInstance AS i ON i.DocumentId = s.D AND i.TableDefId = t.T
                                                                            AND i.SheetCopyId IS NULL
+                                                JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey
+                                                                     AND rd.IsDeleted = 0 AND rd.CalculationRole <> 0
                                                WHERE t.D = s.D AND i.Id = res.TableInstanceId) THEN 1 ELSE 0 END
                          AND (cr.DocumentId = s.D
                               OR (cr.DocumentId IS NULL
@@ -346,12 +409,9 @@ internal sealed partial class DocumentSourceIssues
     /// </summary>
     private async Task<Dictionary<long, string>> TokensAsync(IReadOnlyCollection<StateSource> sources, CancellationToken ct)
     {
-        var (src, tab) = SourceParameters(sources);
         var rows = await db.Database
             .SqlQueryRaw<TokenRow>(
-                SourceTokenSql,
-                src,
-                tab)
+                SourceTokenSql, [.. await SourceParametersAsync(sources, ct).ConfigureAwait(false)])
             .ToListAsync(ct).ConfigureAwait(false);
 
         return rows
@@ -363,12 +423,9 @@ internal sealed partial class DocumentSourceIssues
     private async Task<Dictionary<long, Dictionary<int, string>>> FingerprintsAsync(
         IReadOnlyCollection<StateSource> sources, CancellationToken ct)
     {
-        var (src, tab) = SourceParameters(sources);
         var rows = await db.Database
             .SqlQueryRaw<FingerprintRow>(
-                SourceFingerprintSql,
-                src,
-                tab)
+                SourceFingerprintSql, [.. await SourceParametersAsync(sources, ct).ConfigureAwait(false)])
             .ToListAsync(ct).ConfigureAwait(false);
 
         return rows
@@ -389,6 +446,9 @@ internal sealed partial class DocumentSourceIssues
             var rows = await db.Database
                 .SqlQueryRaw<SourceStateRow>(
                     """
+                    WITH s AS (SELECT @doc AS D, CAST(j.[value] AS int) AS P FROM OPENJSON(@periods) AS j),
+                         t AS (SELECT @doc AS D, CAST(j.[value] AS int) AS T FROM OPENJSON(@tables) AS j),
+                         ft AS (SELECT j.D, j.T FROM OPENJSON(@ftab) WITH (D bigint '$.d', T int '$.t') AS j)
                     SELECT p.Period AS Period, N'R' AS Kind, CONCAT(rs.Cnt, ':', rs.Sm) AS Value, CAST(0 AS bigint) AS Instance
                       FROM (SELECT CAST(j.[value] AS int) AS Period FROM OPENJSON(@periods) AS j) AS p
                      OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
@@ -397,6 +457,10 @@ internal sealed partial class DocumentSourceIssues
                                      AND r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i
                                                                 WHERE i.DocumentId = @doc AND i.SheetCopyId IS NULL
                                                                   AND i.TableDefId IN (SELECT CAST(t.[value] AS int) FROM OPENJSON(@tables) AS t))) AS rs
+                    UNION ALL
+                    SELECT s.P, N'I', CONCAT(N'',
+                    """ + "\n" + InstancePart + """
+                    ), CAST(0 AS bigint) FROM s
                     UNION ALL
                     SELECT res.PeriodKey, N'F',
                            CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|', res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value])),
@@ -410,11 +474,16 @@ internal sealed partial class DocumentSourceIssues
                                 AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)
                                 AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
                                                  WHERE own.Status = N'Current' AND own.DocumentId = @doc AND own.PeriodKey = res.PeriodKey)))
-                       AND res.DocumentId = @doc AND res.SourceRowKey LIKE N'F[_]%'
+                       AND res.DocumentId = @doc
+                       AND EXISTS (SELECT 1 FROM doc.TableInstance AS i
+                                     JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey
+                                                          AND rd.IsDeleted = 0 AND rd.CalculationRole <> 0
+                                    WHERE i.DocumentId = @doc AND i.Id = res.TableInstanceId)
                     """,
                     new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
                     new Microsoft.Data.SqlClient.SqlParameter("@periods", System.Text.Json.JsonSerializer.Serialize(source.Periods)),
-                    new Microsoft.Data.SqlClient.SqlParameter("@tables", System.Text.Json.JsonSerializer.Serialize(source.TableIds)))
+                    new Microsoft.Data.SqlClient.SqlParameter("@tables", System.Text.Json.JsonSerializer.Serialize(source.TableIds)),
+                    (await SourceParametersAsync([source], ct).ConfigureAwait(false))[2])
                 .ToListAsync(ct).ConfigureAwait(false);
 
             var instances = (await db.TableInstances.AsNoTracking()
@@ -432,7 +501,8 @@ internal sealed partial class DocumentSourceIssues
                     .Order(StringComparer.Ordinal);
                 var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                     System.Text.Encoding.UTF8.GetBytes(string.Join('\n', results))));
-                states[period.Period] = period.Value + "|" + hash;
+                var instancePart = rows.First(r => r.Kind == "I" && r.Period == period.Period).Value;
+                states[period.Period] = period.Value + "|" + hash + instancePart;
             }
 
             result[source.DocumentId] = states;
@@ -447,6 +517,6 @@ internal sealed partial class DocumentSourceIssues
     /// <summary>v2 fingerprint row: source document, period and fingerprint.</summary>
     private sealed record FingerprintRow(long Doc, int Period, string Value);
 
-    /// <summary>v1 fingerprint row: <c>R</c> - the period row stamp, <c>F</c> - one calculation result.</summary>
+    /// <summary>v1 fingerprint row: <c>R</c> - the period row stamp, <c>F</c> - one calculation result, <c>I</c> - the instance part.</summary>
     private sealed record SourceStateRow(int Period, string Kind, string Value, long Instance);
 }

@@ -63,7 +63,7 @@ public sealed partial class RegistryImpactRecalculationJob(
         // `Succeeded` з `queued = 0` — результати лишались на старому довіднику.
         //
         // HSE400 3b: зміна документа-джерела — системна постановка без переліку людини; набір — усі залежні
-        // документи року, тим самим запитом сховища (відкриті періоди, методологія читає довідник).
+        // документи року, тим самим запитом сховища (методологія читає довідник).
         IReadOnlyList<RegistryImpactRow> rows;
         if (request.IsSourceDocumentChange)
         {
@@ -112,7 +112,9 @@ public sealed partial class RegistryImpactRecalculationJob(
         // періодів, ланцюжок, що вже йде, дописує нові. Перекриття адміністратора (затверджені) — поперіодно, як доти.
         // ✎ PERF-06b (D-572): і на черзі без об'єднання (Quartz, live InProcess) — через ту саму постановку на документ і рік:
         // вона ставить поперіодно (payload першої, як до D-566), але читання документа — пакетом на всі його періоди.
-        var cascade = request.IsSourceDocumentChange && !request.IncludeApproved;
+        // A registry change goes the same way: a call per document and month made 2,400 of them for 200 documents.
+        var cascade = !(request.IsSourceDocumentChange && request.IncludeApproved);
+        var hop = request.IsSourceDocumentChange ? request.Hop + 1 : 0;
         if (cascade)
         {
             foreach (var group in targets.GroupBy(t => (t.DocumentId, Year: t.PeriodKey / 100)).OrderBy(g => g.Key))
@@ -121,7 +123,7 @@ public sealed partial class RegistryImpactRecalculationJob(
                 {
                     int[] periods = [.. group.Select(t => t.PeriodKey)];
                     var enqueued = await trigger
-                        .RequestSourceCascadeAsync(group.Key.DocumentId, group.Key.Year, periods, request.Hop + 1, request.Origins, ct)
+                        .RequestSourceCascadeAsync(group.Key.DocumentId, group.Key.Year, periods, hop, request.Origins, ct)
                         .ConfigureAwait(false);
                     if (enqueued.JobId is not null)
                     {
@@ -147,16 +149,13 @@ public sealed partial class RegistryImpactRecalculationJob(
                 // ⛔ B63: залежні — по аркушу (пропуск лише затверджених), а не «будь-який поданий знімає документ».
                 // B179 L2: зміна джерела несе ланку далі — споживач, що сам є джерелом, поставить наступну.
                 // ✎ B80 N5: перекриття адміністратора (затверджені теж) несе хто й чому — у журнал записів аркушів.
-                var jobId = request.IsSourceDocumentChange
-                    ? request.IncludeApproved
-                        ? await trigger.RequestDependentsAsync(
-                                documentId, new PeriodKey(periodKey), request.Hop + 1,
-                                new ApprovedRecalculationOverride(
-                                    request.OverrideUserId ?? 0, request.OverrideReason ?? string.Empty, ConfirmedAt: request.OverrideConfirmedAt),
-                                ct)
-                            .ConfigureAwait(false)
-                        : await trigger.RequestDependentsAsync(documentId, new PeriodKey(periodKey), request.Hop + 1, ct).ConfigureAwait(false)
-                    : await trigger.RequestDependentsAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false);
+                var jobId = await trigger
+                    .RequestDependentsAsync(
+                        documentId, new PeriodKey(periodKey), hop,
+                        new ApprovedRecalculationOverride(
+                            request.OverrideUserId ?? 0, request.OverrideReason ?? string.Empty, ConfirmedAt: request.OverrideConfirmedAt),
+                        ct)
+                    .ConfigureAwait(false);
                 if (jobId is not null)
                 {
                     queued++;
@@ -205,7 +204,7 @@ public sealed partial class RegistryImpactRecalculationJob(
     /// <item><c>Month</c> — лише період, що володіє місяцем зміни (без місяця — увесь рік);</item>
     /// <item><c>Year</c> — усі періоди року; з літеральними місяцями (<c>MonthMask</c>) — лише коли маска містить
     /// місяць зміни;</item>
-    /// <item><c>All</c> — усі відкриті періоди.</item>
+    /// <item><c>All</c> — усі періоди.</item>
     /// </list>
     /// ⛔ Ланка ≥ <see cref="RegistryImpactRecalculationRequest.MaxHops"/> — нічого (журнал помилки): ланцюжок джерел
     /// глибший за стелю — це цикл чи помилка налаштування, а не робота. Споживач у тій самій компоненті циклу графа,

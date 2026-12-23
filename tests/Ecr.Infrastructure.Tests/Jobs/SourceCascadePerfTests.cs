@@ -370,7 +370,12 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
     {
         var clock = new TestClock(Now);
         return new RecalculationJob(
-            db, new NoopRunner(), RunHandler(db, clock), FormulaService(), clock, jobs: scheduler, lease: lease, queue: queue);
+            db, new NoopRunner(), RunHandler(db, clock), FormulaService(), clock, jobs: scheduler, lease: lease, queue: queue)
+        {
+            // One month per claim: the ceilings are per step. Without this the value depends on whether another test class of the
+            // process has applied its configuration (ConfiguredStepBudgetMs is static).
+            StepBudgetMs = 0,
+        };
     }
 
     private static DbBackgroundJobScheduler Scheduler(Host host)

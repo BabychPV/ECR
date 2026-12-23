@@ -44,7 +44,8 @@
       "textSize.spec.ts",
       "staleCalculations.spec.ts",
       "numberFormat.spec.ts",
-      "templateLayout.spec.ts"
+      "templateLayout.spec.ts",
+      "docHeadDiscussionPlace.spec.ts"
     ],
     "3": [
       "uiMinorP3.spec.ts",
@@ -81,7 +82,8 @@
       "rowCalculationStatus.spec.ts",
       "periodsReopenedDoc.spec.ts",
       "piEventsLive.spec.ts",
-      "consistencyChecks.spec.ts"
+      "consistencyChecks.spec.ts",
+      "clickAfterEnterLive.spec.ts"
     ],
     "4": [
       "cellColorLive.spec.ts",
@@ -119,7 +121,8 @@
       "recalculateWholeDocument.spec.ts",
       "permitNumberFit.spec.ts",
       "documentsOwnerFilter.spec.ts",
-      "documentsNoApproval.spec.ts"
+      "documentsNoApproval.spec.ts",
+      "docHeadGeometry.spec.ts"
     ],
     "5": [
       "screenshots.spec.ts",
@@ -159,7 +162,9 @@
       "reportDatasetsHumanFlow.spec.ts",
       "templateSingleDocument.spec.ts",
       "dependencyGraph.spec.ts",
-      "idleReload.spec.ts"
+      "idleReload.spec.ts",
+      "uxB48Meds.spec.ts",
+      "docNoPageScroll.spec.ts"
     ],
     "6": [
       "tableChatLiveRefresh.spec.ts",
@@ -189,7 +194,9 @@
       "errorPageHeading.spec.ts",
       "auditFiltersLive.spec.ts",
       "inspectorLockedRows.spec.ts",
-      "securityExpiredRole.spec.ts"
+      "securityExpiredRole.spec.ts",
+      "idlePolling.spec.ts",
+      "gridToolbarStatuses.spec.ts"
     ]
   }
 }
