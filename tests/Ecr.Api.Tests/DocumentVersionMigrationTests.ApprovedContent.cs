@@ -11,7 +11,8 @@ namespace Ecr.Api.Tests;
 
 /// <summary>R4: the bindings a sheet was approved with move with its approval to the new version of the template.</summary>
 /// <remarks>
-/// Mutations: leave <c>ApprovedBindingSetSql.Translate</c> out of the workflow step, or map without the month of the approval - red.
+/// Mutations: leave <c>ApprovedBindingSetSql.Translate</c> out of the workflow step, map without the month of the approval, or copy the condition
+/// as it is - red.
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
@@ -30,7 +31,7 @@ public sealed partial class DocumentVersionMigrationTests
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
             // C1 has a counterpart in the new version, C3 has none.
-            var kept = new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[0], 1, "KEPT", "{}");
+            var kept = new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[0], 1, "KEPT", $$"""{"{{s.Doc.ColumnDefIds[0]}}":"a \"b\" / c","{{s.Doc.ColumnDefIds[2]}}":"gone"}""");
             var dropped = new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[2], 1, "DROPPED", "{}");
             db.CalculationBindings.AddRange(kept, dropped);
             await db.SaveChangesAsync();
@@ -85,6 +86,15 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(
             (bound[0], s.TargetTableDefId, s.TargetColumns["C1"], "KEPT"),
             (item.BindingId, item.TableDefId, item.ColumnDefId, item.OutputCode));
+
+        // The condition names columns by id: the known one follows (in a year layout to the month's column), the gone one stays as it was.
+        using (var condition = System.Text.Json.JsonDocument.Parse(item.MatchJson))
+        {
+            var pairs = condition.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString());
+            Assert.Equal(2, pairs.Count);
+            Assert.Equal("a \"b\" / c", pairs[s.TargetColumns["C1"].ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+            Assert.Equal("gone", pairs[s.Doc.ColumnDefIds[2].ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        }
 
         // The set is shared: the one of the old sheet is still complete for approvals that stay on the old version.
         Assert.Equal(2, await check.ApprovedBindingSetItems.CountAsync(i => i.SetId == oldSet));

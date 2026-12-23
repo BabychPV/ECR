@@ -18,4 +18,11 @@ public interface IApprovedContentStore
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The set and the row mark.</returns>
     public Task<ApprovedContent> CaptureAsync(int sheetDefId, CancellationToken ct);
+
+    /// <summary>
+    /// Approved sheet months that hold no bindings, so that a changed binding still reaches them. The ONE count for the health page
+    /// and for whoever must not change bindings before it is zero.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<int> CountMissingAsync(CancellationToken ct);
 }

@@ -82,36 +82,78 @@ public static class ApprovedBindingSetSql
         """;
 
     /// <summary>
+    /// How many approved sheet months hold no bindings: approved before the update, or restored without a usable copy. Until there
+    /// are none a changed binding still reaches them. Not counted: a version without approval, and a month that lives in the archive
+    /// (it has a copy of its own). The same rule as in <c>Freeze-ApprovedBindings.sql</c>.
+    /// </summary>
+    public const string CountMissing = """
+        SELECT COUNT(*) AS Value
+        FROM   wf.ApprovalState a
+        JOIN   cfg.SheetDef sd ON sd.Id = a.SheetDefId
+        JOIN   cfg.TemplateVersion v ON v.Id = sd.TemplateVersionId
+        WHERE  a.Status = 2 AND a.ApprovedBindingSetId IS NULL AND v.WorkflowMode = 0
+          AND  (NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod m WHERE m.PeriodKey = a.PeriodKey)
+                OR EXISTS (SELECT 1 FROM doc.TableInstance ti JOIN cfg.TableDef t ON t.Id = ti.TableDefId
+                           WHERE ti.PeriodKey = a.PeriodKey AND ti.DocumentId = a.DocumentId AND t.SheetDefId = a.SheetDefId))
+        """;
+
+    /// <summary>
     /// Version migration, after the approvals have moved to the new sheets: their sets follow. A set is per sheet, so an
     /// approval on a new sheet needs its own; a table or column the new version does not have drops out, as its cells do.
     /// Needs <c>@docs</c>, <c>@columnMap</c>, <c>@monthColumnMap</c> and <c>@fromPeriod</c> of the migration.
     /// </summary>
     public const string Translate = Declare + "\n" + """
         DECLARE @frzState TABLE (StateId bigint NOT NULL PRIMARY KEY, Grp int NOT NULL, OldSetId int NOT NULL, SheetDefId int NOT NULL, Mon int NOT NULL);
+        DECLARE @frzMonthly TABLE (SetId int NOT NULL PRIMARY KEY);
 
         INSERT INTO @frzState (StateId, Grp, OldSetId, SheetDefId, Mon)
-        SELECT x.Id, DENSE_RANK() OVER (ORDER BY x.OldSetId, x.SheetDefId, x.Mon), x.OldSetId, x.SheetDefId, x.Mon
-        FROM  (SELECT a.Id, a.ApprovedBindingSetId AS OldSetId, a.SheetDefId,
-                      -- the month decides only where a column without month becomes one column per month
-                      CASE WHEN EXISTS (SELECT 1 FROM cfg.ApprovedBindingSetItem i
-                                        JOIN @monthColumnMap mm ON mm.o = i.ColumnDefId
-                                        WHERE i.SetId = a.ApprovedBindingSetId)
-                           THEN a.PeriodKey % 100 ELSE 0 END AS Mon
-               FROM   wf.ApprovalState a
-               JOIN   @docs d ON d.Id = a.DocumentId
-               JOIN   cfg.ApprovedBindingSet s ON s.Id = a.ApprovedBindingSetId
-               WHERE  a.PeriodKey >= @fromPeriod AND s.SheetDefId <> a.SheetDefId) x;
+        SELECT a.Id, 0, a.ApprovedBindingSetId, a.SheetDefId, a.PeriodKey % 100
+        FROM   wf.ApprovalState a
+        JOIN   @docs d ON d.Id = a.DocumentId
+        JOIN   cfg.ApprovedBindingSet s ON s.Id = a.ApprovedBindingSetId
+        WHERE  a.PeriodKey >= @fromPeriod AND s.SheetDefId <> a.SheetDefId;
+
+        -- The month decides only where a column without month, bound or named in a condition, becomes one column per month. Asked once
+        -- per set: thousands of approvals share one.
+        INSERT INTO @frzMonthly (SetId)
+        SELECT i.SetId
+        FROM  (SELECT DISTINCT OldSetId FROM @frzState) x
+        JOIN   cfg.ApprovedBindingSetItem i ON i.SetId = x.OldSetId
+        JOIN  (SELECT DISTINCT o FROM @monthColumnMap) mm ON mm.o = i.ColumnDefId
+        UNION
+        SELECT i.SetId
+        FROM  (SELECT DISTINCT OldSetId FROM @frzState) x
+        JOIN   cfg.ApprovedBindingSetItem i ON i.SetId = x.OldSetId
+        CROSS APPLY OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = N'{' THEN i.MatchJson ELSE N'{}' END) j
+        JOIN  (SELECT DISTINCT o FROM @monthColumnMap) mm ON mm.o = TRY_CAST(j.[key] AS int);
+
+        UPDATE s SET s.Mon = 0 FROM @frzState s WHERE NOT EXISTS (SELECT 1 FROM @frzMonthly m WHERE m.SetId = s.OldSetId);
+
+        WITH r AS (SELECT Grp, DENSE_RANK() OVER (ORDER BY OldSetId, SheetDefId, Mon) AS N FROM @frzState)
+        UPDATE r SET Grp = N;
 
         IF EXISTS (SELECT 1 FROM @frzState)
         BEGIN
         INSERT INTO @frz (Grp, SheetDefId) SELECT DISTINCT Grp, SheetDefId FROM @frzState;
 
         INSERT INTO @frzItem (Grp, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
-        SELECT g.Grp, i.BindingId, COALESCE(c.t, mm.t), COALESCE(c.n, mm.n), i.MethodologyId, i.OutputCode, i.MatchJson
+        SELECT g.Grp, i.BindingId, COALESCE(c.t, mm.t), COALESCE(c.n, mm.n), i.MethodologyId, i.OutputCode,
+               CASE WHEN k.N > 0 THEN k.Json ELSE i.MatchJson END
         FROM  (SELECT DISTINCT Grp, OldSetId, Mon FROM @frzState) g
         JOIN   cfg.ApprovedBindingSetItem i ON i.SetId = g.OldSetId
         LEFT JOIN @columnMap c       ON c.o = i.ColumnDefId
         LEFT JOIN @monthColumnMap mm ON mm.o = i.ColumnDefId AND mm.m = g.Mon
+        -- The condition names columns by id: they follow to the new version like the bound one, or it would match no row there. A column
+        -- the new version does not have keeps its old id and matches nothing, as its cells are gone.
+        OUTER APPLY (SELECT COUNT(*) AS N,
+                            CONCAT(N'{', STRING_AGG(CAST(CONCAT(
+                                N'"', STRING_ESCAPE(COALESCE(CAST(COALESCE(kc.n, km.n) AS nvarchar(20)), j.[key] COLLATE DATABASE_DEFAULT), 'json'), N'":',
+                                CASE j.[type] WHEN 1 THEN CONCAT(N'"', STRING_ESCAPE(j.[value], 'json') COLLATE DATABASE_DEFAULT, N'"')
+                                              WHEN 0 THEN N'null' ELSE j.[value] COLLATE DATABASE_DEFAULT END) AS nvarchar(max)), N',')
+                                WITHIN GROUP (ORDER BY j.[key]), N'}') AS Json
+                     FROM   OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = N'{' THEN i.MatchJson ELSE N'{}' END) j
+                     LEFT JOIN @columnMap kc      ON kc.o = TRY_CAST(j.[key] AS int)
+                     LEFT JOIN @monthColumnMap km ON km.o = TRY_CAST(j.[key] AS int) AND km.m = g.Mon) k
         WHERE  c.o IS NOT NULL OR mm.o IS NOT NULL;
         """ + "\n" + Save + "\n" + """
         UPDATE a

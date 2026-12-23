@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ApprovedContentFreezeScriptTests.cs
 using System.Data;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
@@ -12,7 +13,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// and only after a list of them has been made.
 /// </summary>
 /// <remarks>
-/// Mutations: commit in the dry run, no check of the token, no <c>ApprovedBindingSetId IS NULL</c>, no check of the archive -
+/// Mutations: write in the dry run, lock in it, no check of the token, no <c>ApprovedBindingSetId IS NULL</c>, no check of the archive -
 /// each is red here.
 /// </remarks>
 [Collection("SqlServer")]
@@ -54,6 +55,59 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
         Assert.Equal(0, (int)rest.Tables[3].Rows[0]["Approvals"]);
         await RunAsync("Apply", (string)rest.Tables[3].Rows[0]["Token"]);
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM cfg.ApprovedBindingSetItem WHERE BindingId = {binding} AND OutputCode = N'AGAIN'"));
+        Assert.Equal(0, await MissingAsync());
+    }
+
+    /// <summary>The count of the health page and the list say the same number: it is one rule in two places.</summary>
+    [Fact]
+    public async Task The_count_of_the_health_page_is_the_number_of_the_list()
+    {
+        await ArrangeAsync(Period);
+
+        var list = await RunAsync("DryRun", "");
+
+        Assert.True(await MissingAsync() >= 1);
+        Assert.Equal((int)list.Tables[3].Rows[0]["Approvals"], await MissingAsync());
+    }
+
+    /// <summary>
+    /// The guides deploy into a database called ECR: a name decides nothing. What the database is, is read from its content; what the
+    /// person meant - from the parameter.
+    /// </summary>
+    [Fact]
+    public async Task The_script_knows_its_database_by_content_and_the_person_names_it()
+    {
+        var script = await ScriptAsync("DryRun", "", "another");
+        Assert.Equal(51903, (await Assert.ThrowsAsync<SqlException>(() => RunTextAsync(sql.ConnectionString, script))).Number);
+
+        // A database without the update, whatever its name: tempdb has neither the table nor the history.
+        var other = new SqlConnectionStringBuilder(sql.ConnectionString) { InitialCatalog = "tempdb" }.ConnectionString;
+        var refused = await Assert.ThrowsAsync<SqlException>(async () => await RunTextAsync(other, await ScriptAsync("DryRun", "", "tempdb")));
+        Assert.Equal(51902, refused.Number);
+
+        var text = await File.ReadAllTextAsync(ScriptPath);
+        Assert.DoesNotMatch(@"DB_NAME\(\)\s+(?:NOT\s+)?IN|DB_NAME\(\)\s*(?:=|<>)\s*N'[^$]", text);
+    }
+
+    [Fact]
+    public async Task The_dry_run_locks_nobody_out()
+    {
+        var doc = await ArrangeAsync(Period);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+
+        // The batches of the list run inside a transaction that stays open: locks it had taken would still be there.
+        var script = await ScriptAsync("DryRun", "", connection.Database);
+        foreach (var batch in SqlBatches.Split(script))
+        {
+            command.CommandText = batch;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await ExecuteAsync($"SET LOCK_TIMEOUT 2000; UPDATE wf.ApprovalState SET ApprovedAt = ApprovedAt WHERE DocumentId = {doc.DocumentId};");
     }
 
     [Fact]
@@ -68,6 +122,13 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
         var archived = await ArrangeAsync(ArchivedPeriod);
         await BindAsync(archived);
         await ExecuteAsync($"""
+            DELETE r FROM doc.TableRow r WHERE r.PeriodKey = {ArchivedPeriod} AND r.TableInstanceId = {archived.TableInstanceId};
+            DELETE FROM doc.TableInstance WHERE PeriodKey = {ArchivedPeriod} AND Id = {archived.TableInstanceId};
+            """);
+
+        // The month has an archive, but this document still lives in the working tables: the archive's copy is not for it.
+        var working = await ArrangeAsync(ArchivedPeriod);
+        await ExecuteAsync($"""
             INSERT INTO arc.CalcSnapshotPeriod (PeriodKey, ArchiveRunId, TakenAt)
             SELECT {ArchivedPeriod}, 0, SYSUTCDATETIME() WHERE NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod WHERE PeriodKey = {ArchivedPeriod});
             """);
@@ -79,7 +140,8 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
             Assert.Contains(list.Tables[2].AsEnumerable(), r => (string)r["NotTouched"] == "archived");
 
             await RunAsync("Apply", (string)list.Tables[3].Rows[0]["Token"]);
-            Assert.Equal((1, 0), (await FrozenAsync(changed), await FrozenAsync(archived)));
+            Assert.Equal((1, 0, 1), (await FrozenAsync(changed), await FrozenAsync(archived), await FrozenAsync(working)));
+            Assert.Equal(0, await MissingAsync());
         }
         finally
         {
@@ -110,19 +172,39 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
     private Task<int> FrozenAsync(TestDocument doc)
         => ScalarAsync($"SELECT COUNT(*) FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId} AND ApprovedBindingSetId IS NOT NULL");
 
-    private async Task<DataSet> RunAsync(string mode, string token)
+    private async Task<int> MissingAsync()
     {
-        var script = (await File.ReadAllTextAsync(Path.Combine(Root(), "tools", "approved-content", "Freeze-ApprovedBindings.sql")))
+        await using var db = sql.CreateContext();
+        return await new ApprovedContentStore(db).CountMissingAsync(CancellationToken.None);
+    }
+
+    private static string ScriptPath => Path.Combine(Root(), "tools", "approved-content", "Freeze-ApprovedBindings.sql");
+
+    private static async Task<string> ScriptAsync(string mode, string token, string database)
+        => (await File.ReadAllTextAsync(ScriptPath))
             .Replace("$(Mode)", mode, StringComparison.Ordinal)
             .Replace("$(Token)", token, StringComparison.Ordinal)
-            .Replace("$(AllowLive)", "0", StringComparison.Ordinal);
-        await using var connection = new SqlConnection(sql.ConnectionString);
+            .Replace("$(Database)", database, StringComparison.Ordinal);
+
+    private async Task<DataSet> RunAsync(string mode, string token)
+        => await RunTextAsync(
+            sql.ConnectionString,
+            await ScriptAsync(mode, token, new SqlConnectionStringBuilder(sql.ConnectionString).InitialCatalog));
+
+    /// <summary>Batch by batch in one session, as <c>sqlcmd -b</c> does: the first refusal ends the script.</summary>
+    private static async Task<DataSet> RunTextAsync(string connectionString, string script)
+    {
+        await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = script;
         var result = new DataSet();
-        using var adapter = new SqlDataAdapter(command);
-        adapter.Fill(result);
+        foreach (var batch in SqlBatches.Split(script))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = batch;
+            using var adapter = new SqlDataAdapter(command);
+            adapter.Fill(result);
+        }
+
         return result;
     }
 

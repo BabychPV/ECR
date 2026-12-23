@@ -8,10 +8,13 @@
      is written: make the list again. Everything is written in one transaction, so an interrupted run leaves nothing half done
      and is simply started again. A second Apply finds nothing to do.
 
-  Stop the application and the worker first (an old build would go on approving without a copy).
+  Run Apply while the application is still stopped for the update. The dry run locks nothing and may run at any time.
 
-    sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Mode="DryRun" Token="" AllowLive="0" -i Freeze-ApprovedBindings.sql -o list.txt
-    sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Mode="Apply" Token="<token of the list>" AllowLive="0" -i Freeze-ApprovedBindings.sql
+    sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Database="<database>" Mode="DryRun" Token="" -i Freeze-ApprovedBindings.sql -o list.txt
+    sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Database="<database>" Mode="Apply" Token="<token of the list>" -i Freeze-ApprovedBindings.sql
+
+  Database must be the name of the database the connection is in: so nobody writes into another one by mistake. Any name is
+  accepted; whether it is an ECR database with this update is read from its content.
 
   Result sets: 1 = per sheet of a template version: approvals to freeze, bindings, approvals with a binding changed after the
   approval; 2 = those approvals one by one; 3 = approvals that are not touched and why (archived: the archive has its own copy,
@@ -24,12 +27,18 @@ SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET LOCK_TIMEOUT 60000;
 
-DECLARE @frzMode varchar(10) = '$(Mode)', @frzToken varchar(64) = '$(Token)', @frzAllowLive varchar(1) = '$(AllowLive)';
+-- BEGIN guard: a batch of its own, because the next one does not compile on a database without the new columns.
+DECLARE @frzOurs int = 0;
+IF OBJECT_ID(N'dbo.__EFMigrationsHistory', N'U') IS NOT NULL AND COL_LENGTH(N'wf.ApprovalState', N'ApprovedBindingSetId') IS NOT NULL
+    EXEC sp_executesql N'SELECT @n = COUNT(*) FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N''%[_]R4[_]ApprovedMonthContent'';',
+                       N'@n int OUTPUT', @n = @frzOurs OUTPUT;
+IF @frzOurs = 0 THROW 51902, 'Freeze: this is not an ECR database with the update that stores the bindings of an approval.', 1;
+IF DB_NAME() <> N'$(Database)' THROW 51903, 'Freeze: Database is not the database of this connection.', 1;
+IF '$(Mode)' NOT IN ('DryRun', 'Apply') THROW 51901, 'Freeze: Mode must be DryRun or Apply.', 1;
+-- END guard
+GO
 
-IF @frzMode NOT IN ('DryRun', 'Apply') THROW 51901, 'Freeze: Mode must be DryRun or Apply.', 1;
-IF DB_NAME() IN (N'ECR', N'FLERT', N'EcrLegacyProd') THROW 51902, 'Freeze: refusing this database (legacy or foreign).', 1;
-IF @frzMode = 'Apply' AND DB_NAME() = N'EcrLandUi' AND @frzAllowLive <> '1'
-    THROW 51903, 'Freeze: refusing to write into the live database without AllowLive=1 (decision of the owner).', 1;
+DECLARE @frzMode varchar(10) = '$(Mode)', @frzToken varchar(64) = '$(Token)';
 
 DECLARE @frz TABLE (Grp int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ContentHash binary(32) NULL, SetId int NULL);
 DECLARE @frzItem TABLE (Grp int NOT NULL, BindingId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL,
@@ -39,13 +48,24 @@ DECLARE @frzNew TABLE (Id int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, Con
 DECLARE @frzState TABLE (StateId bigint NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ApprovedAt datetime2 NULL,
                          Skipped varchar(20) NULL, ChangedAfter bit NOT NULL DEFAULT 0);
 
-BEGIN TRANSACTION;
+-- Only Apply keeps others away, by locks it holds to its end: first the approvals, then the bindings. The dry run locks nothing;
+-- whatever changes after it gives another token.
+IF @frzMode = 'Apply'
+BEGIN
+    BEGIN TRANSACTION;
+    DECLARE @frzHold bigint = (SELECT COUNT_BIG(*) FROM wf.ApprovalState WITH (UPDLOCK, HOLDLOCK) WHERE Status = 2 AND ApprovedBindingSetId IS NULL);
+    SET @frzHold = (SELECT COUNT_BIG(*) FROM cfg.CalculationBinding WITH (HOLDLOCK) WHERE IsActive = 1);
+END;
 
 INSERT INTO @frzState (StateId, SheetDefId, ApprovedAt, Skipped)
 SELECT a.Id, a.SheetDefId, a.ApprovedAt,
-       CASE WHEN EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod m WHERE m.PeriodKey = a.PeriodKey) THEN 'archived'
-            WHEN v.WorkflowMode <> 0 THEN 'noApproval' END
-FROM   wf.ApprovalState a WITH (UPDLOCK, HOLDLOCK)
+       CASE WHEN v.WorkflowMode <> 0 THEN 'noApproval'
+            -- the archive of the month has its own copy; a document that still lives in the working tables does not use it
+            WHEN EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod m WHERE m.PeriodKey = a.PeriodKey)
+                 AND NOT EXISTS (SELECT 1 FROM doc.TableInstance ti JOIN cfg.TableDef t ON t.Id = ti.TableDefId
+                                 WHERE ti.PeriodKey = a.PeriodKey AND ti.DocumentId = a.DocumentId AND t.SheetDefId = a.SheetDefId)
+            THEN 'archived' END
+FROM   wf.ApprovalState a
 JOIN   cfg.SheetDef sd ON sd.Id = a.SheetDefId
 JOIN   cfg.TemplateVersion v ON v.Id = sd.TemplateVersionId
 WHERE  a.Status = 2 AND a.ApprovedBindingSetId IS NULL;
@@ -58,7 +78,7 @@ INSERT INTO @frzItem (Grp, BindingId, TableDefId, ColumnDefId, MethodologyId, Ou
 SELECT g.Grp, b.Id, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson
 FROM   @frz g
 JOIN   cfg.TableDef t ON t.SheetDefId = g.SheetDefId
-JOIN   cfg.CalculationBinding b WITH (HOLDLOCK) ON b.TableDefId = t.Id
+JOIN   cfg.CalculationBinding b ON b.TableDefId = t.Id
 WHERE  b.IsActive = 1;
 
 UPDATE s
@@ -100,10 +120,7 @@ SELECT Skipped AS NotTouched, COUNT(*) AS Approvals FROM @frzState WHERE Skipped
 SELECT @frzMode AS Mode, DB_NAME() AS DatabaseName, COUNT(*) AS Approvals, @frzList AS Token FROM @frzState WHERE Skipped IS NULL;
 
 IF @frzMode = 'DryRun'
-BEGIN
-    ROLLBACK;
     RETURN;
-END;
 
 IF @frzToken <> @frzList
     THROW 51904, 'Freeze: the token is not the one of this list. Approvals or bindings changed since the dry run: make the list again.', 1;

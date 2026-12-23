@@ -81,6 +81,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 principalColumn: "Id",
                 onDelete: ReferentialAction.Restrict);
 
+            migrationBuilder.CreateIndex(
+                name: "IX_CalculationBinding_Table",
+                schema: "cfg",
+                table: "CalculationBinding",
+                column: "TableDefId")
+                .Annotation("SqlServer:Include", new[] { "IsActive", "ColumnDefId", "MethodologyId", "OutputCode", "MatchJson" });
+
+            migrationBuilder.AddCheckConstraint(
+                name: "CK_ApprState_Content",
+                schema: "wf",
+                table: "ApprovalState",
+                sql: "Status = 2 OR (ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL)");
+
             migrationBuilder.Sql(ApprovedContentMigrationSql.TakeCopiesBack);
         }
 
@@ -88,6 +101,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(ApprovedContentMigrationSql.KeepCopies);
+
+            migrationBuilder.DropIndex(
+                name: "IX_CalculationBinding_Table",
+                schema: "cfg",
+                table: "CalculationBinding");
+
+            migrationBuilder.DropCheckConstraint(
+                name: "CK_ApprState_Content",
+                schema: "wf",
+                table: "ApprovalState");
 
             migrationBuilder.DropForeignKey(
                 name: "FK_ApprState_BindingSet",
