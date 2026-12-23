@@ -16,9 +16,9 @@ namespace Ecr.Api.Health;
 /// </summary>
 /// <remarks>
 /// <para>
-/// "Long": the short retries are used up (<see cref="FailedAttempts"/>, about 3 minutes), or nobody took a due one for
-/// <see cref="NotTaken"/> (the dispatcher does not run). A large methodology publish waits in turn without failed attempts and is
-/// not reported.
+/// "Long": the short retries are used up (<see cref="FailedAttempts"/>, about 3 minutes), or a due one was not taken for
+/// <see cref="NotTaken"/> and NOTHING was dispatched in that time (the dispatcher does not run). A large methodology publish may wait in
+/// line for longer than that; while the line moves, it is not reported.
 /// </para>
 /// <para>
 /// ⛔ Only <c>Degraded</c>: data entry works and the system tries again by itself. The text carries numbers only; the cause of every
@@ -31,7 +31,7 @@ public sealed class RecalcOutboxHealthCheck(
     /// <summary>Attempts after which only the 10 minute retries are left (<see cref="RecalcOutbox.BackoffAfter"/>).</summary>
     public const int FailedAttempts = 4;
 
-    /// <summary>A due intent that was not taken for so long: the dispatcher does not run.</summary>
+    /// <summary>A due intent that was not taken while nothing else was dispatched for so long: the dispatcher does not run.</summary>
     public static readonly TimeSpan NotTaken = TimeSpan.FromMinutes(15);
 
     /// <inheritdoc />
@@ -43,7 +43,8 @@ public sealed class RecalcOutboxHealthCheck(
         try
         {
             waiting = await db.RecalcOutbox.AsNoTracking()
-                .Where(i => i.DispatchedAt == null && (i.Attempts >= FailedAttempts || i.AvailableAt <= overdue))
+                .Where(i => i.DispatchedAt == null && (i.Attempts >= FailedAttempts
+                        || (i.AvailableAt <= overdue && !db.RecalcOutbox.Any(done => done.DispatchedAt > overdue))))
                 .GroupBy(_ => 1)
                 .Select(g => new Waiting(g.Count(), g.Min(i => i.CreatedAt)))
                 .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
