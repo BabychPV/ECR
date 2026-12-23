@@ -28,8 +28,14 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         /// <summary>The whole document, the second sheet is approved: only the draft is calculated.</summary>
         SecondSheetApproved,
 
+        /// <summary>The whole document, the first sheet is approved: the sheet of the formula is calculated.</summary>
+        FirstSheetApproved,
+
         /// <summary>The first sheet only.</summary>
         FirstSheetOnly,
+
+        /// <summary>The second sheet only: the one of the formula.</summary>
+        SecondSheetOnly,
 
         /// <summary>All sheets of the named month are approved: the run is refused.</summary>
         AllSheetsApproved,
@@ -39,7 +45,9 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     [Theory]
     [InlineData(SecondRun.WholeDocument, false)]
     [InlineData(SecondRun.SecondSheetApproved, true)]
+    [InlineData(SecondRun.FirstSheetApproved, false)]
     [InlineData(SecondRun.FirstSheetOnly, true)]
+    [InlineData(SecondRun.SecondSheetOnly, false)]
     [InlineData(SecondRun.AllSheetsApproved, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -58,16 +66,53 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
             await SubmitSecondSheetAsync(arranged);
         }
 
-        if (second == SecondRun.AllSheetsApproved)
+        if (second is SecondRun.AllSheetsApproved or SecondRun.FirstSheetApproved)
         {
             await SubmitSheetAsync(arranged, arranged.Document.SheetDefId);
         }
 
-        var request = SheetRequest(arranged, second == SecondRun.FirstSheetOnly ? arranged.Document.SheetDefId : null);
+        var request = SheetRequest(arranged, second switch
+        {
+            SecondRun.FirstSheetOnly => arranged.Document.SheetDefId,
+            SecondRun.SecondSheetOnly => arranged.SecondSheetId,
+            _ => null,
+        });
         var refused = await Record.ExceptionAsync(() => RunJobAsync(arranged, request, label: 2_000m, at: Now.AddMinutes(2)));
 
         Assert.Equal(second == SecondRun.AllSheetsApproved, refused is not null);
         Assert.Equal(stays ? [registry] : [], await ChangedRegistriesAsync(arranged));
+    }
+
+    /// <summary>
+    /// The sheet was approved during the run, then returned and approved again: the run left it out, whatever the state says now.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-use-complete")]
+    public async Task Sheet_approved_again_after_the_run_that_left_it_out_stays_marked()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        await SubmitSecondSheetAsync(arranged);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, at: Now.AddMinutes(2));
+
+        var (document, period) = (arranged.Document.DocumentId, arranged.Document.PeriodKey.Value);
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, ByUserId, At)
+                VALUES ({document}, {arranged.SecondSheetId}, {period}, 1, 2, N'Approve', 6, {Now}),
+                       ({document}, {arranged.SecondSheetId}, {period}, 2, 0, N'Reopen', 6, {Now.AddMinutes(3)}),
+                       ({document}, {arranged.SecondSheetId}, {period}, 1, 2, N'Approve', 6, {Now.AddMinutes(4)});
+                UPDATE wf.ApprovalState SET ApprovedAt = {Now.AddMinutes(4)}, ReopenedAt = {Now.AddMinutes(3)}
+                 WHERE DocumentId = {document} AND SheetDefId = {arranged.SecondSheetId} AND PeriodKey = {period};
+                """);
+        }
+
+        Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
     }
 
     /// <summary>Partial runs in a row keep the oldest moment; a full run after them clears the mark.</summary>
@@ -166,6 +211,13 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         await using var db = arranged.Builder.CreateContext();
         var freshness = await new MethodologyStore(db).GetCalculationFreshnessAsync(
             arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, null, CancellationToken.None);
+
+        // The other readers of the mark agree with the panel.
+        var (document, period) = (arranged.Document.DocumentId, arranged.Document.PeriodKey.Value);
+        var stale = freshness.ChangedRegistryCodes.Count > 0;
+        Assert.Equal(stale, await StaleResultsByIdsQuery.Documents(db, period, [document]).AnyAsync());
+        Assert.Equal(stale, await StaleResultsByIdsQuery.PeriodDocuments(db, period).AnyAsync(r => r.DocumentId == document));
+        Assert.Equal(stale, await StaleResultsQuery.Documents(db, period).AnyAsync(r => r.DocumentId == document));
         return freshness.ChangedRegistryCodes;
     }
 }
