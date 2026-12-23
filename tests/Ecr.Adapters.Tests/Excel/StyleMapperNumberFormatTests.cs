@@ -41,7 +41,9 @@ public sealed class StyleMapperNumberFormatTests
     }
 
     [Theory]
-    [InlineData(2, 12.3456, "12.3456")]
+    // ClosedXML formats a double with all 15 decimals (12.3456 -> 12.345599999999999); real Excel keeps 15 SIGNIFICANT digits and
+    // shows 12.3456 (checked in Excel itself, 23.12). 12.375 is exact in binary, so the proxy and Excel agree.
+    [InlineData(2, 12.375, "12.375")]
     [InlineData(2, 12.0, "12.00")]
     [InlineData(2, 12.5, "12.50")]
     [InlineData(2, 0.30000000000000004, "0.30")]
