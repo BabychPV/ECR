@@ -968,7 +968,7 @@ describe('the grid draws late: no key is lost, however long it takes', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 
   /** The real grid as measured: what is edited is known at once (`selectionStore`), the field follows it on the next frame; frames come every `frameMs`. */
-  function late(frameMs: number): { press: (...keys: string[]) => void; values: string[]; lost: ReturnType<typeof vi.fn>; dispose: () => void; neverDraws: () => void } {
+  function late(frameMs: number): { press: (...keys: string[]) => void; values: string[]; lost: ReturnType<typeof vi.fn>; dispose: () => void; neverDraws: () => void; click: (to: number) => void; at: () => number; root: HTMLElement; grid: HTMLElement } {
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => setTimeout(() => run(performance.now()), frameMs) as unknown as number);
     vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => clearTimeout(id));
     const root = document.createElement('div');
@@ -1008,11 +1008,26 @@ describe('the grid draws late: no key is lost, however long it takes', () => {
       send('setedit');
       draw();
     });
+    const cells = values.map((_, i) => {
+      const cell = grid.appendChild(document.createElement('div'));
+      cell.className = 'rgCell';
+      cell.dataset['rgrow'] = String(i);
+      return cell;
+    });
+    grid.addEventListener('mousedown', (event) => {
+      row = Number((event.target as HTMLElement).dataset['rgrow']);
+      edit = null;
+      draw();
+      send('focuscell');
+    });
     const lost = vi.fn();
     const dispose = installKeyCommitGate(root, lost);
+    send('focuscell');
 
     return {
-      values, lost, dispose,
+      values, lost, dispose, root, grid,
+      at: () => row,
+      click: (to) => { cells[to]?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); },
       neverDraws: () => { draws = false; },
       press: (...keys) => {
         for (const key of keys) {
@@ -1048,6 +1063,53 @@ describe('the grid draws late: no key is lost, however long it takes', () => {
     press('2', '0', 'ArrowDown', '5', 'Enter');
     vi.advanceTimersByTime(60_000);
     expect(values).toEqual(['20', '5', '', '']);
+    dispose();
+  });
+
+  it.each([500, 3_000])('Tab, Esc and a paste keep their places, with a frame every %d ms', (frameMs) => {
+    const one = late(frameMs);
+    installBodyPasteRedirect(one.root, () => undefined, () => true);
+    const ran: string[] = [];
+    installPasteQueue(one.root, (text) => { ran.push(`${text} at ${String(one.at())}`); }, vi.fn());
+    one.press('Enter', '2', '0', 'Escape', 'Enter', '5', 'Enter');
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '42' } });
+    one.grid.dispatchEvent(paste);
+    one.press('ArrowDown', '8', 'Enter');
+    vi.advanceTimersByTime(frameMs * 12 + 5_000);
+    expect(one.values).toEqual(['5', '', '8', '']); // the 20 was given up by Esc
+    expect(ran).toEqual(['42 at 1']);
+    one.dispose();
+  });
+
+  it('a click on another cell while the frame is awaited: the number stays in its cell, the next one goes into the clicked cell', () => {
+    const { press, click, values, lost, dispose } = late(3_000);
+    press('Enter', '2', '0');
+    click(2);
+    press('5', 'Enter');
+    vi.advanceTimersByTime(60_000);
+    expect(values).toEqual(['20', '', '5', '']);
+    expect(lost).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('the table is closed while the frame is awaited: the keys are written nowhere, and it is said', () => {
+    const { press, values, lost, dispose } = late(3_000);
+    press('Enter', '2', '0', 'Enter');
+    dispose();
+    vi.advanceTimersByTime(60_000);
+    expect(values).toEqual(['', '', '', '']);
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
+  it('Esc, and the next number before the field has gone from the page: it does not go into the old field', () => {
+    const { press, values, dispose } = late(1_000);
+    press('Enter', '2', '0');
+    vi.advanceTimersByTime(1_200); // the field is there
+    press('Escape');
+    press('Enter', '5', 'Enter');
+    vi.advanceTimersByTime(30_000);
+    expect(values[0]).toBe('5');
     dispose();
   });
 
@@ -1127,7 +1189,7 @@ describe('a click while the field is only opening waits for the value', () => {
     let pressedAt = 0;
     document.addEventListener('mousedown', (event) => { pressedAt = event.screenX + event.screenY; });
     document.addEventListener('mouseup', (event) => {
-      if (root.contains(event.target as Node) || Math.abs(pressedAt - event.screenX - event.screenY) > 10) return;
+      if (event.defaultPrevented || root.contains(event.target as Node) || Math.abs(pressedAt - event.screenX - event.screenY) > 10) return;
       // Real keys (51336163607): a field asked for but not drawn yet is still drawn, with the first character only, and closed at once with a save.
       if (pending !== undefined && field === null) { clearTimeout(pending); late(); }
       close(!stays);
@@ -1251,11 +1313,11 @@ describe('a click while the field is only opening waits for the value', () => {
 
   // ⛔ The grid ends the edit at the RELEASE outside, not at the press: what is drawn in between is saved with what it holds then.
   it.each([
-    ['released before the field is drawn: it never will be, and it is said', 0, ['7'], [], 1],
-    ['released before the field is drawn: nothing of the number is saved, and it is said', 0, ['7', '5'], [], 1],
-    ['the field is drawn between press and release: the whole value', 12, ['7', '5'], ['R0=75'], 0],
-    ['the field is drawn and in use before the release: the whole value', 60, ['7', '5'], ['R0=75'], 0],
-  ] as const)('something outside is pressed before the field is drawn, %s', (_name, pause, keys, saved, told) => {
+    ['released before the field is drawn', 0, ['7'], ['R0=7']],
+    ['released before the field is drawn, two digits', 0, ['7', '5'], ['R0=75']],
+    ['the field is drawn between press and release', 12, ['7', '5'], ['R0=75']],
+    ['the field is drawn and in use before the release', 60, ['7', '5'], ['R0=75']],
+  ] as const)('something outside is pressed before the field is drawn, %s: the whole value is saved', (_name, pause, keys, saved) => {
     const { press, log, lost, dispose } = table({ drawn: 10 });
     const button = document.body.appendChild(document.createElement('button'));
     press(...keys);
@@ -1264,7 +1326,27 @@ describe('a click while the field is only opening waits for the value', () => {
     button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
     vi.advanceTimersByTime(3_000);
     expect(log).toEqual(saved);
-    expect(lost).toHaveBeenCalledTimes(told);
+    expect(lost).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('a field outside is clicked before ours is drawn: the value is saved, and that field keeps the focus and its own keys', () => {
+    const { press, log, root, dispose } = table({ drawn: 1_000 });
+    const other = document.body.appendChild(document.createElement('input'));
+    press('7', '5');
+    other.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    other.focus();
+    other.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+    const type = (key: string): boolean => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    let kept = 0;
+    for (let i = 0; i < 60; i += 1) {
+      vi.advanceTimersByTime(50);
+      if (type('x')) kept += 1; // not held by the table
+    }
+    expect(log).toEqual(['R0=75']);
+    expect(document.activeElement).toBe(other);
+    expect(kept).toBe(60);
+    expect(root.querySelector('input')).toBeNull();
     dispose();
   });
 
