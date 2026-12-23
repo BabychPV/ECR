@@ -88,6 +88,22 @@ describe('server totals of a long table', () => {
     expect(totals.view(slice, pending(''), None).get('QTY')).toEqual({ sum: '89.5', count: 8 });
   });
 
+  it('the own edit of a balance or a group row, saved or not, is no part of the total: it holds a sum of other rows', async () => {
+    for (const rowKind of ['Balance', 'Group', 'Header', 'Note']) {
+      client = newClient();
+      const structure = { ...slice, rows: slice.rows.map((row) => ({ ...row, rowKind })) } as TableSliceDto;
+      storeOpened(client, At, frame, { from: 0, rowsetToken: 't1', slice: structure });
+      apiFetch.mockResolvedValueOnce(answer(version(6)));
+      const totals = engine();
+      totals.ask(frame);
+      await tick(0);
+      save('12', version(7));
+      const pending = new Map([['r1:QTY', { rowKey: 'r1', columnCode: 'QTY', value: '13' }]]);
+      expect(totals.view(structure, None, None).get('QTY')).toEqual({ sum: '100', count: 9 });
+      expect(totals.view(structure, pending, None).get('QTY')).toEqual({ sum: '100', count: 9 });
+    }
+  });
+
   it('a filtered view: the totals that came with the rows are shown without a request, own edits of rows outside it are no part of them', async () => {
     const inside = engine({ seed: answer(version(6)) });
     inside.ask(frame);
