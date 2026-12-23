@@ -21,7 +21,11 @@ public sealed partial class UnlockedMonthRecalculation(
     ICalculationTrigger trigger,
     IBackgroundJobScheduler jobs,
     IClock clock,
-    ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
+    ILogger<UnlockedMonthRecalculation>? logger = null,
+
+    // Which months a published methodology touches; `null` (direct constructor in tests) - only template versions are compared.
+    IMethodologyStore? methodologies = null,
+    ICalculationBindingStore? bindings = null) : IUnlockedMonthRecalculation
 {
     private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
 
@@ -37,7 +41,17 @@ public sealed partial class UnlockedMonthRecalculation(
             targets = await trigger
                 .FilterRecalculableAsync([.. returned.Select(p => new CalculationTarget(document, new PeriodKey(p)))], ct)
                 .ConfigureAwait(false);
-            await MarkReturnedAsync(document, scope.Returned.SheetDefId, targets, ct).ConfigureAwait(false);
+            await MarkOutOfDateAsync(scope.ProjectId, targets, scope.Returned.SheetDefId, CellChangeOrigins.SheetReturned, ct).ConfigureAwait(false);
+        }
+        else if (scope.Returned is null)
+        {
+            var older = (await FindOlderThanMethodologiesAsync(scope, ct).ConfigureAwait(false)).Except(targets).ToList();
+            if (older.Count > 0)
+            {
+                var added = await trigger.FilterRecalculableAsync(older, ct).ConfigureAwait(false);
+                await MarkOutOfDateAsync(scope.ProjectId, added, sheetDefId: null, CellChangeOrigins.MethodologyPublished, ct).ConfigureAwait(false);
+                targets = [.. targets, .. added];
+            }
         }
 
         // The queue in the database commits the job together with the opening: submit and approve never see the open month without
@@ -61,40 +75,106 @@ public sealed partial class UnlockedMonthRecalculation(
         => await MarkCoreAsync(new UnlockedMonths(projectId), changed, addedRows: false, ct).ConfigureAwait(false);
 
     /// <summary>
-    /// Says that the results of the returned sheet are out of date, until a run that starts later. Without it a calculation that starts
-    /// and fails for good leaves the old number, and the sheet can be submitted with it. A month without a run has nothing to mark.
+    /// Months with a methodology published after their last full calculation: a publish recalculates what is open then, and nothing repeats
+    /// it for the months that open later. The periods of a version are those of the publish itself.
     /// </summary>
-    private async Task MarkReturnedAsync(long documentId, int sheetDefId, IReadOnlyList<CalculationTarget> months, CancellationToken ct)
+    private async Task<IReadOnlyList<CalculationTarget>> FindOlderThanMethodologiesAsync(UnlockedMonths scope, CancellationToken ct)
     {
-        if (months.Count == 0)
+        if (methodologies is null || bindings is null)
+        {
+            return [];
+        }
+
+        var runs = await RunsAsync(db, scope, ct).ConfigureAwait(false);
+        if (runs.Count == 0)
+        {
+            return [];
+        }
+
+        var oldest = runs.Min(r => r.StartedAt);
+        var published = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => v.PublishedAt > oldest)
+            .OrderBy(v => v.Id)
+            .Select(v => new { v.Id, PublishedAt = v.PublishedAt!.Value })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (published.Count == 0)
+        {
+            return [];
+        }
+
+        var documents = scope.DocumentId is { } one
+            ? [one]
+            : await db.Documents.AsNoTracking().Where(d => d.ProjectId == scope.ProjectId).Select(d => d.Id).ToListAsync(ct).ConfigureAwait(false);
+        var ofMonth = runs.ToLookup(r => (r.DocumentId, r.PeriodKey));
+        var months = scope.PeriodKeys?.ToHashSet();
+        var found = new HashSet<CalculationTarget>();
+        foreach (var version in published)
+        {
+            var methodology = await methodologies.FindByVersionAsync(version.Id, ct).ConfigureAwait(false);
+            if (methodology?.Versions.FirstOrDefault(v => v.Id == version.Id) is not { } entity)
+            {
+                continue;
+            }
+
+            foreach (var part in await MethodologyPublishRecalculation.PlanAsync(bindings, methodology, entity, documents, ct).ConfigureAwait(false))
+            {
+                foreach (var period in part.PeriodKeys.Where(p => months is null || months.Contains(p)))
+                {
+                    var covering = ofMonth[(part.DocumentId, period)].Concat(ofMonth[(null, period)]).ToList();
+                    var calculatedAt = covering.Max(r => r.CalculatedAt);
+                    if (covering.Count > 0 && (calculatedAt is null || version.PublishedAt > calculatedAt))
+                    {
+                        found.Add(new CalculationTarget(part.DocumentId, new PeriodKey(period)));
+                    }
+                }
+            }
+        }
+
+        return [.. found.OrderBy(t => t.DocumentId).ThenBy(t => t.PeriodKey.Value)];
+    }
+
+    /// <summary>
+    /// Says that the results of the months are out of date, until a run that starts later: one entry per sheet, at its first table, because
+    /// the submit gate asks about the tables a sheet reads. Without it a calculation that starts and fails for good leaves the old
+    /// number, and the sheet can be submitted with it. A month without a run has nothing to mark.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="targets">Months.</param>
+    /// <param name="sheetDefId">Only this sheet; <c>null</c> - every sheet of the month.</param>
+    /// <param name="origin">Why (<see cref="CellChangeOrigins"/>).</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task MarkOutOfDateAsync(
+        int projectId, IReadOnlyCollection<CalculationTarget> targets, int? sheetDefId, string origin, CancellationToken ct)
+    {
+        if (targets.Count == 0)
         {
             return;
         }
 
-        var keys = JsonSerializer.Serialize(months.Select(m => m.PeriodKey.Value));
+        var months = JsonSerializer.Serialize(targets.Select(t => new { d = t.DocumentId, p = t.PeriodKey.Value }));
         var marked = await db.Database
             .ExecuteSqlAsync(
                 $"""
                 INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                       Action, ChangedByUserId, Origin, CorrelationId)
-                SELECT {clock.UtcNow}, {documentId}, ti.PeriodKey, ti.Id, ti.TableDefId, 0, N'', 3, 0, {CellChangeOrigins.SheetReturned}, NULL
-                  FROM OPENJSON({keys}) AS k
-                 CROSS APPLY (SELECT TOP (1) i.PeriodKey, i.Id, i.TableDefId
+                SELECT {clock.UtcNow}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                  FROM OPENJSON({months}) WITH (d bigint, p int) AS m
+                 CROSS APPLY (SELECT i.Id, i.TableDefId, ROW_NUMBER() OVER (PARTITION BY t.SheetDefId ORDER BY t.Ordinal, i.Id) AS Rn
                                 FROM doc.TableInstance AS i
                                 JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
-                               WHERE i.PeriodKey = CAST(k.[value] AS int) AND i.DocumentId = {documentId} AND t.SheetDefId = {sheetDefId}
-                               ORDER BY t.Ordinal, i.Id) AS ti
-                 WHERE EXISTS (SELECT 1
-                                 FROM calc.CalculationRun AS r
-                                 JOIN doc.Document AS d ON d.ProjectId = r.ProjectId
-                                WHERE d.Id = {documentId} AND r.PeriodKey = ti.PeriodKey AND r.Status = 'Current'
-                                  AND (r.DocumentId = {documentId} OR r.DocumentId IS NULL))
+                               WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND ({sheetDefId} IS NULL OR t.SheetDefId = {sheetDefId})) AS ti
+                 WHERE ti.Rn = 1
+                   AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                  AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                OPTION (RECOMPILE)
                 """,
                 ct)
             .ConfigureAwait(false);
         if (marked > 0)
         {
-            StaleCountsEpoch.Find(db)?.MarkDirty(db, months.Select(t => (t.PeriodKey.Value, t.DocumentId)));
+            StaleCountsEpoch.Find(db)?.MarkDirty(db, targets.Select(t => (t.PeriodKey.Value, t.DocumentId)));
         }
     }
 

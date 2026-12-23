@@ -57,6 +57,12 @@ public static class CellChangeOrigins
     /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="VersionMigration"/>.</remarks>
     public const string SheetReturned = "SheetReturned";
 
+    /// <summary>
+    /// A methodology was published while the month was closed with its project (window, archive): written when the month opens again, like
+    /// <see cref="SheetReturned"/>.
+    /// </summary>
+    public const string MethodologyPublished = "MethodologyPublished";
+
     /// <summary>Перерахунок: міняє похідне, а не вхід; для визначення «хто ввів значення» пропускається.</summary>
     public const string Recalculation = "Recalculation";
 

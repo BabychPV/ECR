@@ -148,6 +148,18 @@ function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
   );
 }
 
+/** Why the results are out of date: the entry has no row, its origin says what happened. */
+function outOfDateHint(origin: string | null | undefined): string {
+  switch (origin) {
+    case 'SheetReturned':
+      return t('inspector.resultsOutOfDateReturnedHint');
+    case 'MethodologyPublished':
+      return t('inspector.resultsOutOfDateMethodologyHint');
+    default:
+      return t('inspector.resultsOutOfDateHint');
+  }
+}
+
 /** /** Row added / deleted: action, time, performer, table · row key, origin. */
 function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
   // An entry without a row: the version of the whole sheet changed. It says what happened and what to do, not a table and a row.
@@ -165,11 +177,7 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
   ]
     .filter((part) => part.length > 0)
     .join(' · ');
-  const where = outOfDate
-    ? item.origin === 'SheetReturned'
-      ? t('inspector.resultsOutOfDateReturnedHint')
-      : t('inspector.resultsOutOfDateHint')
-    : row;
+  const where = outOfDate ? outOfDateHint(item.origin) : row;
 
   return (
     <div role="listitem" className="ecr-insp-hist" data-inspector-sheet-event={item.action ?? 'RowChange'}>
