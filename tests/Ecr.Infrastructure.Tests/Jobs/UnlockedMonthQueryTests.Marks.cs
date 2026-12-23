@@ -95,6 +95,7 @@ public sealed partial class UnlockedMonthQueryTests
             ("restored row", true, none, (Older, "doc")),
             ("restored row, one sheet calculated after the migration", true, none, (Newer, "sheet:1")),
             ("restored row, never calculated", true, none, null),
+            ("old rows with calculated cells", true, none, (Older, "doc")),
         ];
         var ids = await AddDocumentsAsync(db, chain, kinds.Length);
         await AddInstancesAsync(db, kinds.SelectMany((k, i) => tableIds.Select(t => (ids[i], t, k.Migrated))));
@@ -120,6 +121,7 @@ public sealed partial class UnlockedMonthQueryTests
             await RestoreFirstRowAsync(db, Id(kind.Name), second[0]);
         }
 
+        await CalculateNewestRowsAsync(db, Id("old rows with calculated cells"), Older.AddSeconds(10));
 
         var approved = Id("approved");
         bool Open(CalculationTarget t) => t.PeriodKey.Value != Months[3] && !(t.DocumentId == approved && t.PeriodKey.Value == Months[1]);
@@ -146,6 +148,7 @@ public sealed partial class UnlockedMonthQueryTests
             ("entries per row of an earlier opening", 0), ("entries of the migration itself", 1), ("added rows, never calculated", 1),
             ("no added row, never calculated", 0), ("calculated after the migration", 0), ("one sheet calculated after the migration", 2),
             ("restored row", 1), ("restored row, one sheet calculated after the migration", 2), ("restored row, never calculated", 0),
+            ("old rows with calculated cells", 1),
         })
         {
             var id = Id(name).ToString(CultureInfo.InvariantCulture);
@@ -199,6 +202,143 @@ public sealed partial class UnlockedMonthQueryTests
             $"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE Id > {before} AND TableRowId <> 0").SingleAsync());
         Assert.Equal(0, (await MarkAsync(
             chain.ProjectId, opened: true, open: t => t.DocumentId != ids[0] || t.PeriodKey.Value != Months[1])).Marks);
+    }
+
+    /// <summary>
+    /// A person has filled in the newest added row, the one before it is still empty: in an approved year the empty row keeps its entry,
+    /// else it would count as a row that existed at the approval and could not be filled in. Its table is marked as well.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Added_row_keeps_its_entry_when_a_newer_row_is_filled_in()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var (chain, tableIds) = await BuildTablesAsync(db, rows: 10);
+        (DateTime At, string Scope)?[] runs = [null, (Older, "doc"), (Newer, "sheet:1")];
+        var ids = await AddDocumentsAsync(db, chain, runs.Length);
+        await AddInstancesAsync(db, from d in ids from t in tableIds select (d, t, true));
+        foreach (var (run, id) in runs.Zip(ids))
+        {
+            if (run is { } r)
+            {
+                AddRun(db, chain.ProjectId, Months[0], id, r.At, r.Scope, current: true);
+            }
+        }
+
+        await db.SaveChangesAsync();
+        await AddRowsAsync(db, ids, 10, ids.ToDictionary(d => d, _ => tableIds));
+        foreach (var id in ids)
+        {
+            await ApproveAsync(db, chain, id, Months[1], Older);
+            await FillAddedRowsAsync(db, id, newestOnly: true);
+        }
+
+        var before = await LastEntryAsync(db);
+        bool January(CalculationTarget t) => t.PeriodKey.Value == Months[0];
+
+        _ = await MarkAsync(chain.ProjectId, opened: true, open: January);
+
+        Assert.Equal(
+            await db.Database.SqlQuery<long>($"""
+                SELECT r.Id AS Value FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                 WHERE i.PeriodKey = {Months[0]} AND i.DocumentId BETWEEN {ids.Min()} AND {ids.Max()} AND r.ModifiedAt = {Migrated}
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS cv WHERE cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id)
+                """).OrderBy(r => r).ToListAsync(),
+            await RowEntriesAsync(db, before));
+        Assert.Equal(runs.Length * tableIds.Length, await db.Database.SqlQuery<int>(
+            $"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE Id > {before} AND TableRowId = 0").SingleAsync());
+        Assert.Equal(0, (await MarkAsync(chain.ProjectId, opened: true, open: January)).Marks);
+    }
+
+    /// <summary>
+    /// The entry of a row has the time the row was added, not the time of the opening: the row is newer than the approval of February,
+    /// made before the migration, and older than the approval of March, made after it. A row that has an entry gets no second one, also
+    /// when a run came after the entry, and then the row was typed in and emptied and the document migrated again: a later entry would make
+    /// the row look newer.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Entry_of_an_added_row_has_the_time_of_the_row()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var (chain, tableIds) = await BuildTablesAsync(db, rows: 10);
+        var ids = await AddDocumentsAsync(db, chain, 5);
+        var (plain, ranSince, journalled, opened, emptied) = (ids[0], ids[1], ids[2], ids[3], ids[4]);
+        await AddInstancesAsync(db, from d in ids from t in tableIds select (d, t, true));
+        AddRun(db, chain.ProjectId, Months[0], plain, Older, "doc", current: true);
+        AddRun(db, chain.ProjectId, Months[0], ranSince, Newer, "sheet:1", current: true);
+        AddRun(db, chain.ProjectId, Months[0], journalled, Newer, "sheet:1", current: true);
+        AddRun(db, chain.ProjectId, Months[0], opened, Newer, "sheet:1", current: true);
+        AddRun(db, chain.ProjectId, Months[0], emptied, Migrated.AddHours(4), "doc", current: true);
+        await db.SaveChangesAsync();
+        await AddRowsAsync(db, ids, 10, ids.ToDictionary(d => d, _ => tableIds));
+        foreach (var id in ids)
+        {
+            await ApproveAsync(db, chain, id, Months[1], Older);
+            await ApproveAsync(db, chain, id, Months[2], Migrated.AddHours(1));
+        }
+
+        await JournalAddedRowsAsync(db, journalled, Migrated, sheetMark: null);
+        await JournalAddedRowsAsync(db, opened, Migrated.AddHours(3), sheetMark: tableIds[0]);
+        await JournalAddedRowsAsync(db, emptied, Migrated, sheetMark: null);
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE r SET ModifiedAt = {Newer}
+              FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.DocumentId = {emptied} AND r.ModifiedAt = {Migrated};
+            UPDATE doc.TableInstance SET ModifiedAt = {Newer} WHERE DocumentId = {emptied};
+            """);
+        var before = await LastEntryAsync(db);
+        bool January(CalculationTarget t) => t.PeriodKey.Value == Months[0];
+
+        _ = await MarkAsync(chain.ProjectId, opened: true, open: January);
+
+        Assert.Equal(
+            await db.Database.SqlQuery<long>($"""
+                SELECT r.Id AS Value FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                 WHERE i.PeriodKey = {Months[0]} AND i.DocumentId IN ({plain}, {ranSince}) AND r.ModifiedAt = {Migrated}
+                """).OrderBy(r => r).ToListAsync(),
+            await RowEntriesAsync(db, before));
+        Assert.Equal(new[] { Migrated }, await db.Database.SqlQuery<DateTime>(
+            $"SELECT DISTINCT ChangedAt AS Value FROM aud.RowChange WHERE Id > {before} AND TableRowId <> 0").ToListAsync());
+
+        // The results are out of date from the opening on: that is what the entry of the table says.
+        Assert.Equal(ids.Count * tableIds.Length, await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS Value FROM aud.RowChange WHERE Id > {before} AND TableRowId = 0 AND ChangedAt > {Newer}
+            """).SingleAsync());
+        Assert.Equal(0, (await MarkAsync(chain.ProjectId, opened: true, open: January)).Marks);
+    }
+
+    /// <summary>
+    /// The newest added row has only a calculated cell, written by a run of one sheet. Such a cell has no entry of an input in the cell
+    /// journal, so the row is not filled in and its table is marked. (With one entry per row it was not: a deliberate difference.)
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Table_whose_added_rows_have_only_calculated_cells_is_marked()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var (chain, tableIds) = await BuildTablesAsync(db, rows: 10);
+        var ids = await AddDocumentsAsync(db, chain, 1);
+        await AddInstancesAsync(db, tableIds.Select(t => (ids[0], t, true)));
+        AddRun(db, chain.ProjectId, Months[0], ids[0], Newer, "sheet:1", current: true);
+        await db.SaveChangesAsync();
+        await AddRowsAsync(db, ids, 10, ids.ToDictionary(d => d, _ => tableIds));
+        await FillAddedRowsAsync(db, ids[0], calculated: true);
+        var before = await LastEntryAsync(db);
+
+        var (marks, _) = await MarkAsync(chain.ProjectId, opened: true);
+
+        Assert.Equal(
+            (from m in Months from t in tableIds select $"{ids[0]}/{m}/{t}").Order(StringComparer.Ordinal),
+            (await MarkedTablesAsync(db, before)).Order(StringComparer.Ordinal));
+        Assert.Equal(Months.Length * tableIds.Length, marks);
+        Assert.Equal(0, (await MarkAsync(chain.ProjectId, opened: true)).Marks);
     }
 
     /// <summary>Rows typed in by people are not looked up one by one either: they only make the range that is read longer.</summary>
@@ -278,15 +418,44 @@ public sealed partial class UnlockedMonthQueryTests
         }
     }
 
-    /// <summary>A value in each added row of the document.</summary>
-    private static Task<int> FillAddedRowsAsync(EcrDbContext db, long document)
+    /// <summary>A value in each added row of the document, or only in the newest one of each table.</summary>
+    private static Task<int> FillAddedRowsAsync(EcrDbContext db, long document, bool newestOnly = false, bool calculated = false)
         => db.Database.ExecuteSqlAsync($"""
-            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString)
-            SELECT r.PeriodKey, r.Id, (SELECT MIN(c.Id) FROM cfg.ColumnDef AS c WHERE c.TableDefId = i.TableDefId), i.TableDefId, N'x'
+            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, IsCalculated)
+            SELECT r.PeriodKey, r.Id, (SELECT MIN(c.Id) FROM cfg.ColumnDef AS c WHERE c.TableDefId = i.TableDefId), i.TableDefId, N'x', {calculated}
               FROM doc.TableInstance AS i
               JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
              WHERE i.DocumentId = {document} AND r.ModifiedAt = {Migrated}
+               AND ({newestOnly} = CAST(0 AS bit)
+                    OR r.Id = (SELECT MAX(n.Id) FROM doc.TableRow AS n WHERE n.PeriodKey = i.PeriodKey AND n.TableInstanceId = i.Id))
             """);
+
+    /// <summary>A run wrote a calculated cell to the newest row of each table; that moves the time of the row.</summary>
+    private static async Task CalculateNewestRowsAsync(EcrDbContext db, long document, DateTime at)
+    {
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE r SET ModifiedAt = {at}
+              FROM doc.TableRow AS r
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.DocumentId = {document}
+               AND r.Id = (SELECT MAX(n.Id) FROM doc.TableRow AS n WHERE n.PeriodKey = i.PeriodKey AND n.TableInstanceId = i.Id);
+            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, IsCalculated)
+            SELECT r.PeriodKey, r.Id, (SELECT MIN(c.Id) FROM cfg.ColumnDef AS c WHERE c.TableDefId = i.TableDefId), i.TableDefId, N'x', 1
+              FROM doc.TableInstance AS i
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+             WHERE i.DocumentId = {document} AND r.ModifiedAt = {at};
+            """);
+    }
+
+    private static Task<int> ApproveAsync(EcrDbContext db, TestDocument chain, long document, int month, DateTime at)
+        => db.Database.ExecuteSqlAsync($"""
+            INSERT wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt) VALUES ({document}, {chain.SheetDefId}, {month}, 2, {at})
+            """);
+
+    /// <summary>The rows that got an entry of their own since, one item per entry.</summary>
+    private static Task<List<long>> RowEntriesAsync(EcrDbContext db, long after)
+        => db.Database.SqlQuery<long>($"SELECT TableRowId AS Value FROM aud.RowChange WHERE Id > {after} AND TableRowId <> 0 AND Action = 1")
+            .OrderBy(r => r).ToListAsync();
 
     /// <summary>One entry per added row of the document; with a table, also the entry of its sheet in each month.</summary>
     private static Task<int> JournalAddedRowsAsync(EcrDbContext db, long document, DateTime at, int? sheetMark)
