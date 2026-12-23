@@ -120,11 +120,14 @@ test.describe('clickAfterEnter: what is typed after a click goes into the clicke
 
   test('a filtered table', async ({ page }) => {
     await allDelays(page, '?big=200x20', async () => {
-      await page.locator('[data-tq-add]').first().click();
-      await page.locator('[data-tq-column="D1"]').click();
-      await page.locator('select[data-tq-operator], [data-tq-operator] select').first().selectOption('gt');
-      await page.locator('input[data-tq-value], [data-tq-value] input').first().fill('50');
-      await page.locator('[data-tq-apply]').click();
+      // The page remembers the filter: from the second round on it is there, and a column with a condition is not offered again.
+      if ((await page.locator('[data-tq-clear]').count()) === 0) {
+        await page.locator('[data-tq-add]').first().click();
+        await page.locator('[data-tq-column="D1"]').click();
+        await page.locator('select[data-tq-operator], [data-tq-operator] select').first().selectOption('gt');
+        await page.locator('input[data-tq-value], [data-tq-value] input').first().fill('50');
+        await page.locator('[data-tq-apply]').click();
+      }
       await expect(page.locator('[data-tq-clear]').first()).toBeVisible();
       await page.waitForTimeout(500);
       expect(await keyOf(page, 0), 'the first row shown is not the first row of the table').not.toBe('R1');
