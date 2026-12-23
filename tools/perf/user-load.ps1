@@ -68,11 +68,13 @@ param(
     [int] $GuardCpuSeconds = 60,
     [string[]] $WatchProcess = @(),
     [ValidateSet('None', 'HealthFails', 'HealthSlow', 'Cpu')] [string] $DryRunFault = 'None',
-    [string] $OutDir = (Join-Path $PSScriptRoot 'out'),
+    # Empty = tools/perf/out. Not a default value here: Windows PowerShell 5.1 started with -File has no $PSScriptRoot yet.
+    [string] $OutDir,
     [switch] $DryRun
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'out' }
 
 # --- 1. Guards (before anything else, also in -DryRun) -------------------------------------------------------------
 $protected = @('ECR', 'EcrLandUi', 'FLERT', 'EcrLegacyProd', 'PIFD')
