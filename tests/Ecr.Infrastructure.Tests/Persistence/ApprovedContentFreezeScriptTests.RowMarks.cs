@@ -7,17 +7,18 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// R4: the same script works out from the row journal which rows an old approval holds, and lists every row that needs a look. It writes
-/// the mark only: rows and values stay.
+/// R4: the same script works out from the row journal which rows an old approval holds, and lists every row that needs a look. Rows added
+/// to the year after the approval are hidden in the month and recorded, so that reopening it can show them again.
 /// </summary>
 /// <remarks>
 /// Mutations of the script: <c>Low</c> as the mark, no condition on the row of the month itself, no check of entered
-/// values, template rows not left out - each is red here.
+/// values, template rows not left out, rows hidden without a record or in the first month too, the known mark not looked at - each is red here.
 /// </remarks>
 public sealed partial class ApprovedContentFreezeScriptTests
 {
@@ -36,46 +37,107 @@ public sealed partial class ApprovedContentFreezeScriptTests
         var again = await AddRowAsync(y, "AGAIN", journalled: -2);
         var unknown = await AddRowAsync(y, "UNKNOWN", journalled: null);
         var late = await AddRowAsync(y, "LATE", journalled: 1);
-        await AddRowAsync(y, "PERMIT", journalled: null);
+        var permit = await AddRowAsync(y, "PERMIT", journalled: null);
         await AddRowAsync(y, "TEMPLATE", journalled: null, ofTemplate: true);
         // January got the row again under a new id; November has had it all the time, so it is not on the list.
         await ExecuteAsync($"UPDATE doc.TableRow SET Id = NEXT VALUE FOR doc.TableRowSeq WHERE PeriodKey = {FirstMonth} AND Id = {again.InFirstMonth};");
         await ApproveYearAsync(y, ApprovedAt);
-        var before = await RowsAsync(y);
+        long[] later = [late.InMonth, permit.InMonth];
+        var before = await RowsAsync(y, later);
+        var all = await RowsAsync(y);
 
         var list = await RunAsync("DryRun", "");
 
         Assert.Equal(
             [("NOMIRROR", "notInMonth"), ("UNKNOWN", "cannotTell"), ("LATE", "addedLater"), ("PERMIT", "addedLater")], Findings(list, y));
+        Assert.Equal(["LATE", "PERMIT"], ToBeHidden(list, y));
+        Assert.Equal(2, (int)list.Tables[^1].Rows[0]["HiddenRows"]);
         Assert.Null(await MarkAsync(y));
+        Assert.Equal(all, await RowsAsync(y));
+        Assert.Empty(await HiddenAsync(y));
 
         await RunAsync("Apply", TokenOf(list));
 
         var mark = Assert.NotNull(await MarkAsync(y));
         Assert.InRange(mark, unknown.InMonth, late.InFirstMonth - 1);
-        Assert.Equal(before, await RowsAsync(y));
-        Assert.Equal(0, (int)(await RunAsync("DryRun", "")).Tables[^1].Rows[0]["RowMarks"]);
+        // The rows of the year in January and every other row of November stay as they are, to the version.
+        Assert.Equal(before, await RowsAsync(y, later));
+        Assert.Equal(later, await HiddenAsync(y));
+
+        // The second time there is nothing left to do.
+        var rest = await RunAsync("DryRun", "");
+        Assert.Equal(0, (int)rest.Tables[^1].Rows[0]["RowMarks"]);
+        Assert.Equal(0, (int)rest.Tables[^1].Rows[0]["HiddenRows"]);
+        await RunAsync("Apply", TokenOf(rest));
+        Assert.Equal(mark, await MarkAsync(y));
+        Assert.Equal(later, await HiddenAsync(y));
     }
 
-    /// <summary>The month holds somebody's value in a late row: it is not taken away, so every row of that month goes on counting.</summary>
+    /// <summary>In the first month the rows are those of the whole year: hidden there, they would be gone from the year.</summary>
     [Fact]
-    public async Task A_month_with_a_value_entered_in_a_later_row_is_only_listed()
+    public async Task The_first_month_lists_its_later_rows_and_keeps_them()
     {
         var y = await ArrangeYearAsync();
         await AddRowAsync(y, "OLD", journalled: -2);
-        await AddRowAsync(y, "LATE1", journalled: 1);
-        var filled = await AddRowAsync(y, "LATE2", journalled: 1);
-        await ApproveYearAsync(y, ApprovedAt);
-        await ExecuteAsync($"""
-            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
-            VALUES ({LaterMonth}, {filled.InMonth}, {y.ColumnDefIds[0]}, {y.TableDefId}, 5);
-            """);
+        var late = await AddRowAsync(y, "LATE", journalled: 1);
+        await ApproveYearAsync(y, ApprovedAt, FirstMonth);
+        var all = await RowsAsync(y);
 
         var list = await RunAsync("DryRun", "");
-        Assert.Equal([("LATE1", "hasValues"), ("LATE2", "hasValues")], Findings(list, y));
+        Assert.Equal([("LATE", "addedLater")], Findings(list, y, FirstMonth));
+        Assert.Empty(ToBeHidden(list, y));
+        await RunAsync("Apply", TokenOf(list));
+
+        Assert.True(await MarkAsync(y) < late.InFirstMonth);
+        Assert.Equal(all, await RowsAsync(y));
+        Assert.Empty(await HiddenAsync(y));
+    }
+
+    /// <summary>A month that already has its mark, but got rows after it: the build before this one still added them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_marked_month_with_later_rows_is_put_right_too(bool filled)
+    {
+        var y = await ArrangeYearAsync();
+        var old = await AddRowAsync(y, "OLD", journalled: -2);
+        await ApproveYearAsync(y, ApprovedAt);
+        await RunAsync("Apply", TokenOf(await RunAsync("DryRun", "")));
+        var mark = Assert.NotNull(await MarkAsync(y));
+        Assert.True(mark > old.InMonth);
+        var late = await AddRowAsync(y, "LATE", journalled: null);
+        if (filled)
+        {
+            await EnterValueAsync(y, late.InMonth);
+        }
+
+        var list = await RunAsync("DryRun", "");
+        Assert.Equal([("LATE", filled ? "hasValues" : "addedLater")], Findings(list, y));
+        await RunAsync("Apply", TokenOf(list));
+
+        // A value somebody entered stays in the month, so the month holds that row from now on.
+        Assert.Equal(filled ? [] : [late.InMonth], await HiddenAsync(y));
+        Assert.Equal(filled, await MarkAsync(y) > late.InMonth);
+        Assert.Empty(Findings(await RunAsync("DryRun", ""), y));
+    }
+
+    /// <summary>The month holds somebody's value in a late row: that row stays and goes on counting, an empty one beside it does not.</summary>
+    [Fact]
+    public async Task A_later_row_with_an_entered_value_stays_in_the_month()
+    {
+        var y = await ArrangeYearAsync();
+        await AddRowAsync(y, "OLD", journalled: -2);
+        var empty = await AddRowAsync(y, "LATE1", journalled: 1);
+        var filled = await AddRowAsync(y, "LATE2", journalled: 1);
+        await ApproveYearAsync(y, ApprovedAt);
+        await EnterValueAsync(y, filled.InMonth);
+
+        var list = await RunAsync("DryRun", "");
+        Assert.Equal([("LATE1", "addedLater"), ("LATE2", "hasValues")], Findings(list, y));
 
         await RunAsync("Apply", TokenOf(list));
         Assert.True(await MarkAsync(y) > filled.InMonth);
+        Assert.Equal([empty.InMonth], await HiddenAsync(y));
     }
 
     /// <summary>Nothing is known about the time before the journal: one line for the month, and nothing counts as later.</summary>
@@ -137,10 +199,36 @@ public sealed partial class ApprovedContentFreezeScriptTests
 
     private static string TokenOf(DataSet list) => (string)list.Tables[^1].Rows[0]["Token"];
 
-    private static List<(string? Key, string Finding)> Findings(DataSet list, TestDocument y)
+    private static List<(string? Key, string Finding)> Findings(DataSet list, TestDocument y, int month = LaterMonth)
         => [.. list.Tables[^2].AsEnumerable()
-            .Where(r => (long)r["DocumentId"] == y.DocumentId && (int)r["PeriodKey"] == LaterMonth)
+            .Where(r => (long)r["DocumentId"] == y.DocumentId && (int)r["PeriodKey"] == month)
             .Select(r => (r["RowKey"] as string, (string)r["Finding"]))];
+
+    private static List<string> ToBeHidden(DataSet list, TestDocument y)
+        => [.. list.Tables[^2].AsEnumerable()
+            .Where(r => (long)r["DocumentId"] == y.DocumentId && (int)r["Hide"] == 1)
+            .Select(r => (string)r["RowKey"])];
+
+    /// <summary>Rows of the document that are hidden AND recorded; a row that is only one of the two is a fault.</summary>
+    private async Task<List<long>> HiddenAsync(TestDocument y)
+    {
+        await using var db = sql.CreateContext();
+        var recorded = await db.ApprovedHiddenRows
+            .Where(h => db.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == y.DocumentId))
+            .Select(h => h.TableRowId).Order().ToListAsync();
+        var deleted = await db.TableRows
+            .Where(r => r.IsDeleted && db.TableInstances.Any(
+                i => i.PeriodKeyValue == r.PeriodKeyValue && i.Id == r.TableInstanceId && i.DocumentId == y.DocumentId))
+            .Select(r => r.Id).Order().ToListAsync();
+        Assert.Equal(deleted, recorded);
+        return recorded;
+    }
+
+    private Task EnterValueAsync(TestDocument y, long rowId)
+        => ExecuteAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
+            VALUES ({LaterMonth}, {rowId}, {y.ColumnDefIds[0]}, {y.TableDefId}, 5);
+            """);
 
     /// <summary>A document of a year version with its rows in January and an opened November.</summary>
     private async Task<TestDocument> ArrangeYearAsync()
@@ -197,10 +285,10 @@ public sealed partial class ApprovedContentFreezeScriptTests
         return (ids[0], ids[^1]);
     }
 
-    private Task ApproveYearAsync(TestDocument y, DateTime? at)
+    private Task ApproveYearAsync(TestDocument y, DateTime? at, int month = LaterMonth)
         => ExecuteAsync($"""
             INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
-            VALUES ({y.DocumentId}, {y.SheetDefId}, {LaterMonth}, 2, {(at is { } t ? $"'{t:yyyy-MM-ddTHH:mm:ss}'" : "NULL")});
+            VALUES ({y.DocumentId}, {y.SheetDefId}, {month}, 2, {(at is { } t ? $"'{t:yyyy-MM-ddTHH:mm:ss}'" : "NULL")});
             """);
 
     private async Task<long?> MarkAsync(TestDocument y)
@@ -209,11 +297,11 @@ public sealed partial class ApprovedContentFreezeScriptTests
         return mark < 0 ? null : mark;
     }
 
-    private Task<long> RowsAsync(TestDocument y)
+    private Task<long> RowsAsync(TestDocument y, params long[] without)
         => LongAsync($"""
             SELECT ISNULL(SUM(CAST(CHECKSUM(r.PeriodKey, r.Id, r.RowKey, r.IsDeleted, CAST(r.RowVersion AS bigint)) AS bigint)), 0)
               FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-             WHERE i.DocumentId = {y.DocumentId}
+             WHERE i.DocumentId = {y.DocumentId} AND r.Id NOT IN (0{string.Concat(without.Select(id => $", {id}"))})
             """);
 
     private async Task<long> LongAsync(string query)
