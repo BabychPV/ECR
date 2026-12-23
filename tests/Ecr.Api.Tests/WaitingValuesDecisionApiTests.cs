@@ -64,7 +64,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             async Task<int?> CountInListAsync()
                 => (await GetJsonAsync(app, deciding, $"/api/v1/documents?limit=200&periodKey={month}"))
                     .GetProperty("items").EnumerateArray().Single(d => d.GetProperty("id").GetInt64() == doc.DocumentId)
-                    .GetProperty("errorCount") is { ValueKind: JsonValueKind.Number } n ? n.GetInt32() : null;
+                    .GetProperty("warningCount") is { ValueKind: JsonValueKind.Number } n ? n.GetInt32() : null;
             Task<HttpResponseMessage> DecideAsync(HttpClient client, string stamp, bool left)
                 => client.PostAsJsonAsync(
                     new Uri($"/api/v1/documents/{doc.DocumentId}/waiting-values/decision", UriKind.Relative),

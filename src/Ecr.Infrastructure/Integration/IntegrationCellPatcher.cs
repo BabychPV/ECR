@@ -1171,8 +1171,9 @@ public sealed partial class IntegrationCellPatcher(
                     }
                     else if (decision is { IsAllowed: false, Reason: EditDenyReason.DependentMonthsLocked })
                     {
-                        approved[$"{rowKey}:{code}"] = MonthsOf(decision, target);
-                        target.Blockers[$"{rowKey}:{code}"] = BlockersOf(decision);
+                        var held = $"{rowKey}:{code}";
+                        approved[held] = MonthsOf(decision, target);
+                        target.Blockers[held] = BlockersOf(decision);
                     }
                 }
             }
