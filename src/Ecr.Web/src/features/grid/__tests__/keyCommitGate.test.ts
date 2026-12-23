@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installBodyPasteRedirect } from '../bodyPaste';
 import { deferWhileCommitting, installCopyDefer, installKeyCommitGate, installPasteQueue } from '../keyCommitGate';
 
 /**
@@ -988,6 +989,8 @@ describe('a paste right after a key', () => {
     // The selection of the page is noted by a listener that stands after the gate, as in `DocumentGrid`.
     let at = 0;
     grid.container.addEventListener('focuscell', () => { at += 1; });
+    // As in `DocumentGrid`: whether a paste on the page itself is meant for the grid is decided by `bodyPaste.ts`.
+    installBodyPasteRedirect(grid.container, () => undefined, () => true);
     installPasteQueue(grid.container, (text) => { pasted.push({ text, at }); }, refused);
 
     return {
@@ -1056,19 +1059,100 @@ describe('a paste right after a key', () => {
     grid.dispose();
   });
 
-  it('Enter in the last row goes nowhere: nothing is pasted over the typed value, and it is said', () => {
-    const { grid, pasted, refused, paste } = stand();
-    for (let i = 0; i < 3; i += 1) { grid.press('ArrowDown'); vi.advanceTimersByTime(300); }
-    grid.container.addEventListener('focuscell', (event) => event.stopImmediatePropagation(), true); // no step in the last row
-    grid.press('7');
+  /** The last row (or column): the grid takes no step from there, whatever the key. */
+  function edge(): ReturnType<typeof stand> {
+    const one = stand();
+    for (let i = 0; i < 3; i += 1) { one.grid.press('ArrowDown'); vi.advanceTimersByTime(300); }
+    one.grid.container.addEventListener('focuscell', (event) => { if (!(event as CustomEvent).detail) event.stopImmediatePropagation(); }, true);
+    one.grid.press('7');
     vi.advanceTimersByTime(20);
+
+    return one;
+  }
+
+  it.each([
+    ['Enter', ['Enter']],
+    ['an arrow out of the typed cell', ['ArrowDown']],
+    ['Enter, then an arrow', ['Enter', 'ArrowDown']],
+    ['Enter, then Shift', ['Enter', 'Shift']],
+    ['Enter, an arrow, another arrow', ['Enter', 'ArrowDown', 'ArrowRight']],
+  ])('at the edge of the table, %s: nothing is pasted over the typed value, and it is said', (_name, keys) => {
+    for (const gap of [0, 60]) {
+      const { grid, pasted, refused, paste } = edge();
+      for (const key of keys) { grid.press(key); vi.advanceTimersByTime(gap); }
+      paste('42');
+      vi.advanceTimersByTime(2_000);
+      expect(pasted, `gap ${String(gap)}`).toEqual([]);
+      expect(refused).toHaveBeenCalledTimes(1);
+      expect(refused).toHaveBeenCalledWith('nowhere');
+      expect(grid.values[3]).toBe('7');
+      grid.dispose();
+      document.body.replaceChildren();
+    }
+  });
+
+  it('at the edge, but a cell was clicked in between: the paste goes there', () => {
+    const { grid, pasted, refused, paste } = edge();
+    const other = document.createElement('div');
+    other.className = 'rgCell';
+    grid.container.appendChild(other);
     grid.press('Enter');
+    other.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    grid.container.dispatchEvent(new CustomEvent('focuscell', { bubbles: true, detail: { focus: {} } }));
+    paste('42');
+    vi.advanceTimersByTime(2_000);
+    expect(refused).not.toHaveBeenCalled();
+    expect(pasted.map((one) => one.text)).toEqual(['42']);
+    grid.dispose();
+  });
+
+  it('Shift+Insert reaches the browser (it makes the paste), and so does Shift alone', () => {
+    const { grid } = stand();
+    grid.press('7');
+    grid.press('Enter');
+    for (const key of ['Shift', 'Insert']) {
+      const event = new KeyboardEvent('keydown', { key, shiftKey: true, bubbles: true, cancelable: true });
+      (document.activeElement ?? document.body).dispatchEvent(event);
+      expect(event.defaultPrevented, key).toBe(false);
+    }
+    grid.dispose();
+  });
+
+  it.each(['a dialog is open', 'the focus is on a button elsewhere', 'the table is hidden'])('a paste on the page itself while %s is not for the grid', (what) => {
+    const { grid, pasted, paste } = stand();
+    grid.press('7');
+    grid.press('Enter');
+    vi.advanceTimersByTime(20);
+    const extra = document.createElement(what === 'a dialog is open' ? 'div' : 'button');
+    if (what === 'a dialog is open') extra.setAttribute('role', 'dialog');
+    document.body.appendChild(extra);
+    if (what === 'the focus is on a button elsewhere') extra.focus();
+    if (what === 'the table is hidden') { grid.container.style.display = 'none'; Object.defineProperty(grid.container, 'checkVisibility', { value: () => false }); }
+    expect(paste('42', document.body)).toBe(true);
+    vi.advanceTimersByTime(2_000);
+    expect(pasted).toEqual([]);
+    grid.dispose();
+  });
+
+  it('an open list or date field takes no text: said so, and not «no next cell»', () => {
+    const { grid, pasted, refused, paste } = stand();
+    grid.press('7');
+    const field = document.querySelector('.edit-input-wrapper input') as HTMLInputElement;
+    field.type = 'date';
     paste('42');
     vi.advanceTimersByTime(2_000);
     expect(pasted).toEqual([]);
-    expect(refused).toHaveBeenCalledTimes(1);
-    expect(grid.values[3]).toBe('7');
+    expect(refused).toHaveBeenCalledWith('field');
     grid.dispose();
+  });
+
+  it('the table is closed while a paste waits: it is said', () => {
+    const { grid, refused, paste } = stand();
+    grid.press('7');
+    grid.press('Enter');
+    paste('42');
+    grid.dispose();
+    expect(refused).toHaveBeenCalledWith('closed');
   });
 
   it('no window is open: the paste is left alone', () => {

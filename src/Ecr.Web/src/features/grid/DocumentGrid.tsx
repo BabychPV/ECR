@@ -3246,7 +3246,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           node,
           (text) =>
             onPasteRef.current({ target: node, clipboardData: { getData: () => text }, preventDefault: () => undefined } as unknown as React.ClipboardEvent<HTMLDivElement>),
-          () => showWarning(t('grid.pasteNowhere')),
+          (why) => showWarning(t(why === 'nowhere' ? 'grid.pasteNowhere' : why === 'field' ? 'grid.pasteNotHere' : 'grid.pasteTableClosed')),
         ),
         // ⛔ T5-02: Ctrl+C in the commit window, when `copy` flies to `<body>`.
         installCopyDefer(node, () => writeDeferredCopyRef.current()),

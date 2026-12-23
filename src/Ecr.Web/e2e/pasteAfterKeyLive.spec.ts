@@ -27,6 +27,8 @@ interface Case {
   readonly name: string;
   /** The cell where it begins, what is typed there and the key that leaves it. */
   readonly from: readonly [string, number]; readonly typed: string; readonly key: string;
+  /** One more key before the paste; the shortcut of the paste itself. */
+  readonly then?: string; readonly by?: string;
   readonly paste: string;
   /** What must have gone to the server; with `orWord` nothing pasted is right as well, if it is said. */
   readonly want: readonly string[]; readonly orWord?: true;
@@ -39,6 +41,10 @@ const cases: readonly Case[] = [
   { name: 'after an arrow', from: ['QTY', 0], typed: '7', key: 'ArrowDown', paste: '42', want: ['R1.QTY=7', 'R2.QTY=42'] },
   { name: 'a block of Excel after Enter', from: ['QTY', 0], typed: '7', key: 'Enter', paste: '42\tGas\r\n43\tOil\r\n', want: ['R1.QTY=7', 'R2.NOTE=Gas', 'R2.QTY=42', 'R3.NOTE=Oil', 'R3.QTY=43'] },
   { name: 'after Enter in the last row', from: ['QTY', 7], typed: '7', key: 'Enter', paste: '42', want: ['R8.QTY=7'], orWord: true },
+  { name: 'after an arrow in the last row', from: ['QTY', 7], typed: '7', key: 'ArrowDown', paste: '42', want: ['R8.QTY=7'], orWord: true },
+  { name: 'after an arrow in the last column', from: ['LAST', 0], typed: '7', key: 'ArrowRight', paste: '42', want: ['R1.LAST=7'], orWord: true },
+  { name: 'after Enter and Shift in the last row', from: ['QTY', 7], typed: '7', key: 'Enter', then: 'Shift', paste: '42', want: ['R8.QTY=7'], orWord: true },
+  { name: 'by Shift+Insert after Enter', from: ['QTY', 0], typed: '7', key: 'Enter', by: 'Shift+Insert', paste: '42', want: ['R1.QTY=7', 'R2.QTY=42'] },
   { name: 'after Tab in the last column', from: ['LAST', 0], typed: '7', key: 'Tab', paste: '42', want: ['R1.LAST=7'], orWord: true },
 ];
 
@@ -56,8 +62,9 @@ for (const one of cases) {
         await page.waitForTimeout(400);
         await page.keyboard.press(one.typed);
         await page.keyboard.press(one.key);
+        if (one.then !== undefined) await page.keyboard.press(one.then);
         if (delay > 0) await page.waitForTimeout(delay);
-        await page.keyboard.press('Control+v');
+        await page.keyboard.press(one.by ?? 'Control+v');
 
         // Until everything is there, or quiet for three seconds: a value that comes late is not lost.
         let got = '';

@@ -28,6 +28,7 @@
  * typing speed is not delayed - the window opens only after Enter/Tab.
  */
 
+import { acceptsOutsidePaste } from './bodyPaste';
 import { isContainerRendered } from './containerRendered';
 import { isEnterKeyEvent } from './keyboardCompat';
 
@@ -99,9 +100,12 @@ interface QueuedKey {
 interface QueuedPaste {
   readonly text: string;
   readonly run: (text: string) => void;
-  /** There was no cell to go to: nothing is pasted, and the person is told. */
-  readonly refused: () => void;
+  /** Nothing is pasted, and the person is told why. */
+  readonly refused: (why: PasteRefusal) => void;
 }
+
+/** `nowhere` - no next cell, the value just typed is still the selected one; `field` - the open editor takes no text; `closed` - the table is gone. */
+export type PasteRefusal = 'nowhere' | 'field' | 'closed';
 
 /** A key that would change a cell: a character, Delete, Backspace; or a paste. */
 const isTyped = ({ init: { key = '' }, paste }: QueuedKey): boolean => paste !== undefined || key.length === 1 || key === 'Delete' || key === 'Backspace';
@@ -181,15 +185,16 @@ export function installCopyDefer(container: HTMLElement, run: () => void): () =>
  * after Enter went into the cell just left (the editor was only opening, Enter itself was still waiting) or was lost without a word (it fell on the
  * closing editor of the cell before and counted as a paste into its field).
  *
- * Caught on the document, before the wrapper and before RevoGrid: right after the editor has closed the focus is on `<body>`.
+ * Caught on the document, before the wrapper and before RevoGrid: right after the editor has closed the focus is on `<body>`. Such a paste is taken
+ * by the rule of `bodyPaste.ts` only: with a window open or the focus on a button elsewhere it isn't for the grid.
  */
-export function installPasteQueue(container: HTMLElement, run: (text: string) => void, refused: () => void): () => void {
+export function installPasteQueue(container: HTMLElement, run: (text: string) => void, refused: (why: PasteRefusal) => void): () => void {
   const doc = container.ownerDocument;
 
   const onPaste = (event: ClipboardEvent): void => {
     const target = event.target;
     const inside = target instanceof Node && container.contains(target);
-    if (!inside && target !== doc.body && target !== doc.documentElement) return;
+    if (!inside && !acceptsOutsidePaste(container, target)) return;
     const text = event.clipboardData?.getData('text/plain') ?? '';
     if (text.length === 0 || gates.get(container)?.enqueue({ text, run, refused }) !== true) return;
 
@@ -237,6 +242,11 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   let deadlineSeen = false;
   /** How many of the first waiting keys were typed before the click: they belong to the editor of the cell the person left. */
   let beforeClick = 0;
+  /**
+   * The selection still stands on the value just typed: saved, and no step has come since. ⛔ In the last row or column none ever comes, and any
+   * further key (an arrow, Shift) opens a new window that ends without a step too: a paste then replaced what had just been typed.
+   */
+  let onTyped = false;
   // A1-03: commit by arrow - no focus transition, the window only waits for the editor to close.
   let inPlace = false;
   // A1-03: our own synthetic commit keys must not end up in the queue.
@@ -301,12 +311,11 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     }
   };
 
-  /** `stayed` - Enter or Tab saved the cell, but there was no next one: the selection is still on the value just typed. */
-  const replayPaste = ({ text, run, refused }: QueuedPaste, stayed: boolean): void => {
+  const replayPaste = ({ text, run, refused }: QueuedPaste): void => {
     const field = container.querySelector(`${EditWrapper} input`);
     if (field instanceof HTMLInputElement) {
-      if (!insert(field, text.replace(/[\r\n]+$/, '').replace(/[\r\n]+/g, ' '))) refused();
-    } else if (stayed) refused();
+      if (!insert(field, text.replace(/[\r\n]+$/, '').replace(/[\r\n]+/g, ' '))) refused('field');
+    } else if (onTyped) refused('nowhere');
     else run(text);
   };
 
@@ -330,7 +339,6 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   const release = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    let stayed = holding === 'commit' && saved && !focusSeen && !inPlace;
     holding = null;
     staleSteps = 0;
 
@@ -346,10 +354,9 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
         continue;
       }
       if (next.paste !== undefined) {
-        replayPaste(next.paste, stayed);
+        replayPaste(next.paste);
         continue;
       }
-      stayed = false;
       replay(next);
       if (left && holding === 'commit') {
         staleSteps = 1;
@@ -510,6 +517,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     // Exception - AltGr character (T4-07): it is printed, so it is queued.
     const altGr = isAltGrChar(event);
     if (!altGr && (event.ctrlKey || event.metaKey || event.altKey)) return;
+    // Shift+Insert is Ctrl+V by another name: held here, the browser never made a paste of it. Shift alone does nothing in the grid.
+    if (key === 'Insert' || key === 'Shift') return;
 
     /*
      * A1-03: another arrow in the navigation window when the queue is empty passes through immediately (RevoGrid
@@ -617,6 +626,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
 
   const onFocusCell = (): void => {
     activeGrid = container;
+    onTyped = false;
 
     if (holding === 'nav') {
       navPending -= 1;
@@ -643,7 +653,10 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
 
   // RevoGrid signals (the `revogr-edit`/`revogr-overlay-selection` events bubble up to the container).
   const onCellEdit = (): void => {
-    if (holding === 'commit') saved = true;
+    if (holding === 'commit') {
+      saved = true;
+      onTyped = true;
+    }
   };
 
   const onSetEdit = (): void => {
@@ -708,6 +721,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   const onPointerDown = (event: Event): void => {
     const onCell = event.target instanceof Element && !inEditor(event.target) && event.target.closest('.rgCell') !== null;
     if (onCell && holding !== null && clickAhead()) onTypedLost();
+    if (onCell) onTyped = false;
     typedOpenAt = null;
     if (event.target !== null) typedEditors.delete(event.target);
   };
@@ -743,6 +757,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     container.removeEventListener('setedit', onSetEdit);
     container.removeEventListener('mousedown', onPointerDown, true);
     if (timer !== null) clearTimeout(timer);
+    for (const waiting of queue) waiting.paste?.refused('closed');
     queue = [];
     afterSettled = [];
     holding = null;
