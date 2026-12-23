@@ -5,7 +5,7 @@ namespace Ecr.Application.Documents;
 /// whose owner month (Q-17, <see cref="MonthOwnerReadScope"/>) is in the reader's scope.
 /// </summary>
 /// <remarks>
-/// ⛔ Every part of <see cref="Dto.TableSliceDto"/> that says something about a cell takes its address from <see cref="KeyOf"/>
+/// ⛔ Every part of <see cref="Dto.TableSliceDto"/> that says something about a cell takes its address from <see cref="KeyOf(long, int)"/>
 /// (or asks <see cref="Sees"/> about the column), so that no part can follow a rule of its own. The access maps (what may be
 /// edited and why not) are no such part: the grid needs them to grey the cell out.
 /// </remarks>
