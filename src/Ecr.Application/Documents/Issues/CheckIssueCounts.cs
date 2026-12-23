@@ -33,7 +33,10 @@ public sealed record CheckIssueCounts(
     /// <summary>What the check found about the source document; <c>null</c> — the document reads none.</summary>
     public CheckSourceNote? Source { get; init; }
 
-    /// <summary>Version of the saved counts; counts of another version are not used, the findings are counted instead.</summary>
+    /// <summary>
+    /// Version of the saved counts. The first one had no number and counted the gates about the source document too: the list does not
+    /// use it for a document that reads a source.
+    /// </summary>
     public const int Version = 2;
 
     /// <summary>How a check saved with counts of this version starts, after the bracket of the array.</summary>

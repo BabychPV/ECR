@@ -33,6 +33,18 @@ public sealed partial class SourceEmptyMonthsTests
         await SaveCheckAsync(w, minute: 1, withNote: false);
         Assert.Equal((0, true, 0), await RowAsync(w, year: false));
 
+        // The first version of the saved counts: the gate about the source in it is not counted, it is read live.
+        await using (var db = sql.CreateContext())
+        {
+            const string gate = "{\"Severity\":2,\"RuleCode\":\"ECR-SUB-4221\",\"TableDefId\":0,\"MessageKey\":\"err.ECR-SUB-4221.sourceMonthNotApproved\"}";
+            const string head = "{\"IssueCounts\":{\"rows\":16,\"sheets\":[{\"s\":0,\"e\":1,\"w\":0,\"ie\":0,\"iw\":0}]}},{\"IssueRows\":[]}";
+            db.ValidationResults.Add(new Ecr.Domain.Entities.Workflow.ValidationResult(
+                w.World.Land.DocumentId, March, Stamp.AddSeconds(90), 1, 0, 0, $"[{head},{gate}]"));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal((0, true, 0), await RowAsync(w, year: false));
+
         await SaveCheckAsync(w, minute: 2, withNote: true);
         Assert.Equal((1, false, 1), await RowAsync(w, year: false));
         Assert.Equal((1, false, 1), await RowAsync(w, year: true));

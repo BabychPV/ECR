@@ -78,6 +78,21 @@ internal static class DocumentIssueCounts
                      WHERE v.DocumentId = m.DocumentId AND v.PeriodKey = m.PeriodKey
                      ORDER BY v.RunAt DESC, v.Id DESC) latest;
 
+        -- Months of documents that read a source document, with what is wrong with the source.
+        DECLARE @sources TABLE (d bigint NOT NULL, j int NOT NULL, p int NOT NULL, na int NOT NULL, ms int NOT NULL,
+                                st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, PRIMARY KEY (d, p));
+        INSERT INTO @sources (d, j, p, na, ms, st)
+        SELECT d.Id, d.ProjectId, k.p, k.na, k.ms, k.st
+        FROM OPENJSON(@issueSources) WITH (j int, t int, p int, na int, ms int, st nvarchar(64)) k
+        JOIN doc.Document d ON d.ProjectId = k.j AND (d.TemplateId = k.t OR (d.TemplateId IS NULL AND k.t IS NULL))
+        JOIN @docs x ON x.d = d.Id;
+        -- An approved month of the document does not wait for the source any more.
+        UPDATE k SET na = 0 FROM @sources k
+        WHERE k.na > 0
+          AND EXISTS (SELECT 1 FROM wf.ApprovalState a WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState a
+                          WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL AND a.Status <> @issueApproved);
+
         -- Its counts are at the start of its text: only the start is read, once.
         DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, head nvarchar(4000) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, p));
         INSERT INTO @heads (d, p, id, head)
@@ -89,7 +104,14 @@ internal static class DocumentIssueCounts
             d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, counts nvarchar(4000) COLLATE DATABASE_DEFAULT NULL,
             rowsAt int NOT NULL, PRIMARY KEY (d, p));
         INSERT INTO @saved (d, p, id, counts, rowsAt)
-        SELECT e.d, e.p, e.id, CASE WHEN f.at > 0 THEN SUBSTRING(e.head, 2, f.at - 2) END, f.at + 1
+        SELECT e.d, e.p, e.id,
+               -- The first version also counted the gates about the source, which are read live now: where there is a source, the
+               -- findings are counted instead, until the next check of the month.
+               CASE WHEN f.at > 0
+                     AND (LEFT(e.head, LEN(@issueSavedStart) + 1) = N'[' + @issueSavedStart
+                          OR NOT EXISTS (SELECT 1 FROM @sources k WHERE k.d = e.d AND k.p = e.p))
+                    THEN SUBSTRING(e.head, 2, f.at - 2) END,
+               f.at + 1
         FROM @heads e
         CROSS APPLY (SELECT CASE WHEN LEFT(e.head, LEN(@issueCountsMarker) + 1) = N'[' + @issueCountsMarker
                                  THEN CHARINDEX(N',' + @issueRowsMarker, e.head) ELSE 0 END AS at) f;
@@ -218,20 +240,6 @@ internal static class DocumentIssueCounts
         JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
         WHERE NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = e.DocumentId AND h.code = s.Code AND h.copy = ISNULL(e.SheetCopyId, 0));
 
-        -- Months of documents that read a source document, with what is wrong with the source.
-        DECLARE @sources TABLE (d bigint NOT NULL, j int NOT NULL, p int NOT NULL, na int NOT NULL, ms int NOT NULL,
-                                st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, PRIMARY KEY (d, p));
-        INSERT INTO @sources (d, j, p, na, ms, st)
-        SELECT d.Id, d.ProjectId, k.p, k.na, k.ms, k.st
-        FROM OPENJSON(@issueSources) WITH (j int, t int, p int, na int, ms int, st nvarchar(64)) k
-        JOIN doc.Document d ON d.ProjectId = k.j AND (d.TemplateId = k.t OR (d.TemplateId IS NULL AND k.t IS NULL))
-        JOIN @docs x ON x.d = d.Id;
-        -- An approved month of the document does not wait for the source any more.
-        UPDATE k SET na = 0 FROM @sources k
-        WHERE k.na > 0
-          AND EXISTS (SELECT 1 FROM wf.ApprovalState a WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL)
-          AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState a
-                          WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL AND a.Status <> @issueApproved);
         DECLARE @older TABLE (d bigint NOT NULL PRIMARY KEY);
         IF @issueExact = 1
             INSERT INTO @older (d)
@@ -244,7 +252,7 @@ internal static class DocumentIssueCounts
             LEFT JOIN wf.ValidationResult v ON v.Id = c.id
             OUTER APPLY (SELECT CAST(v.MessagesJson AS nvarchar(200)) AS head) h
             WHERE k.st IS NOT NULL AND run.id IS NOT NULL
-              AND (h.head IS NULL OR LEFT(h.head, LEN(@issueCountsMarker) + 1) <> N'[' + @issueCountsMarker
+              AND (h.head IS NULL OR LEFT(h.head, LEN(@issueSavedStart) + 1) <> N'[' + @issueSavedStart
                    OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), h.head) = 0);
 
         SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
@@ -332,7 +340,8 @@ internal static class DocumentIssueCounts
                 Text("@issueProjects", projectIds is null ? null : JsonSerializer.Serialize(projectIds)),
                 new SqlParameter("@issueFrom", months.From),
                 new SqlParameter("@issueTo", months.To),
-                Text("@issueCountsMarker", CheckIssueCounts.SavedStart),
+                Text("@issueCountsMarker", CheckIssueCounts.CountsMarker),
+                Text("@issueSavedStart", CheckIssueCounts.SavedStart),
                 new SqlParameter("@issueApproved", (int)DocumentStatus.Approved),
                 Text("@issueNoteEnd", "}"),
                 Text("@issueRowsMarker", CheckIssueCounts.RowsMarker),
