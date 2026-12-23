@@ -16,7 +16,7 @@ public sealed partial class SheetReturnMaterializationTests
 {
     /// <summary>
     /// perf-reopen-year-sheets: which sheets the formulas of the returned sheet read is asked from its own formulas. 20,000 formulas with
-    /// 100,000 dependencies of ANOTHER sheet add no page of <c>cfg.FormulaDependency</c>, and the whole return stays far below what one
+    /// 100,000 dependencies of ANOTHER sheet leave it at one seek into <c>cfg.FormulaDependency</c>, and the whole return stays far below what one
     /// pass per sheet over that table costs (measured on a copy of the real data: 11.7 million pages, 48 s, then 8,300 pages, 0.1 s).
     /// </summary>
     /// <remarks>MUTATION: the old statement (this sheet OR a sheet in the subquery over the dependencies) - the ceiling of the return is red.</remarks>
@@ -60,7 +60,10 @@ public sealed partial class SheetReturnMaterializationTests
 
             var large = await DependencyPagesAsync(database.ConnectionString, reader);
             Assert.Equal([chain.SheetDefId], await YearSharedTables.SheetsReadByAsync(db, reader, CancellationToken.None));
-            Assert.True(large <= small + 2, $"Pages of the dependencies: {small} -> {large}."); // the index may get one more level
+            
+            // One formula is one seek: 2 pages while the index is a single page, 7 once it has three levels (the same 7 on a copy of
+            // the real data, where the index has 4,000 pages). A pass over this table would be a thousand pages.
+            Assert.True(large <= 10, $"Pages of the dependencies for a sheet with one formula: {small} -> {large}.");
 
             await db.Database.OpenConnectionAsync(); // one session for the whole return
             await ReturnAsync(); // plans and statistics
