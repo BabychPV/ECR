@@ -12,7 +12,7 @@ import { rowLabelsOf } from './paging/pageFetch';
 import { usePagedTotals } from './paging/usePagedTotals';
 import type { ManualCell } from './paging/manualCells';
 import { loadQueryModule, useServerQuery } from './paging/useServerQuery';
-import { ensureRows, loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
+import { loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
 import './paging/placeholderRows.css';
 import { queryKeys } from '@/api/queryKeys';
 import type {
