@@ -117,6 +117,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80 N4: кандидати STALE_APPROVED_DEPENDENT — затверджені стани оригіналу аркуша (SheetCopyId == null), як у DocumentSourceIssues",
         ["src/Ecr.Infrastructure/Persistence/SourceImpactAssessor.cs"] =
             "B80 N5: наслідки зміни джерела (sourceImpact) — затверджені стани споживачів лише оригіналу аркуша (ApprovalState.SheetCopyId == null), як у DocumentSourceIssues",
+        ["src/Ecr.Infrastructure/Persistence/FullyApprovedMonths.cs"] =
+            "a month counts as approved only with the original AND every copy approved, each by its own state (SheetCopyId = Id of its row)",
         ["src/Ecr.Infrastructure/Persistence/RegistryImpactStore.cs"] =
             "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал",
         ["src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs"] =

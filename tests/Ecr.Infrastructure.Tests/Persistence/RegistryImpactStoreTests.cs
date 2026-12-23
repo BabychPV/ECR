@@ -68,6 +68,180 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         Assert.Empty(await ImpactAsync(f.RegistryId));
     }
 
+    /// <summary>
+    /// fx-cascade-skips-closed-months: a closed month is offered while the project window is open; after its end only while the month
+    /// is reopened for the document, because nobody would recalculate it.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task A_closed_month_is_offered_while_it_can_be_recalculated(bool windowEnded, bool reopened, bool offered)
+    {
+        var f = await ArrangeAsync(PeriodState.Closed);
+        await using var db = Context();
+        await db.Projects.Where(p => p.Id == f.Document.ProjectId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Active));
+        var end = await db.Projects.Where(p => p.Id == f.Document.ProjectId).Select(p => p.PeriodEnd).SingleAsync();
+        var now = windowEnded ? end.AddYears(3).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) : Now;
+        if (reopened)
+        {
+            db.DocumentPeriodReopens.Add(Ecr.Domain.Entities.Documents.DocumentPeriodReopen.Open(
+                f.Document.DocumentId, f.Document.PeriodKey.Value, now.AddDays(1), "test", 1, now));
+            await db.SaveChangesAsync();
+        }
+
+        var clock = new TestClock(now);
+        var rows = await new RegistryImpactStore(db, new PeriodStore(db, clock), clock)
+            .ListImpactedAsync(f.RegistryId, null, 100, CancellationToken.None);
+
+        Assert.Equal(offered ? 1 : 0, rows.Count);
+    }
+
+    /// <summary>A month with every sheet approved is never recalculated, so it is not offered (it would stay in the list for ever).</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    [InlineData(DocumentStatus.Submitted, true, 1)]
+    [InlineData(DocumentStatus.Approved, true, 0)]
+    [InlineData(DocumentStatus.Approved, false, 0)]
+    public async Task A_month_with_every_sheet_approved_is_not_offered(DocumentStatus status, bool composition, int offered)
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using var db = Context();
+        if (composition)
+        {
+            db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(f.Document.DocumentId, f.Document.SheetDefId));
+        }
+
+        var state = new Ecr.Domain.Entities.Workflow.ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Document.PeriodKey.Value);
+        state.Submit(userId: 5, Now);
+        if (status == DocumentStatus.Approved)
+        {
+            state.Approve(userId: 6, Now);
+        }
+
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        Assert.Equal(composition, await db.DocumentSheets.AnyAsync(s => s.DocumentId == f.Document.DocumentId && s.IsIncluded));
+
+        Assert.Equal(offered, (await ImpactAsync(f.RegistryId)).Count);
+    }
+
+    /// <summary>The screen reads at most <c>MaxRows</c> rows, a recalculation (<c>int.MaxValue</c>) all of them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task A_recalculation_reads_all_rows_the_screen_a_limited_number()
+    {
+        const int Extra = Ecr.Application.Ports.IRegistryImpactStore.MaxRows + 5;
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using var db = Context();
+        var (document, period) = (f.Document.DocumentId, f.Document.PeriodKey.Value);
+
+        await ApproveAsync(f.Document, sheetCopyId: null);
+        var few = await StatementsAsync(f.RegistryId);
+        await db.ApprovalStates.Where(a => a.DocumentId == document).ExecuteDeleteAsync();
+
+        // The same result of as many methodologies: a row is document x month x methodology.
+        var methodologies = Enumerable.Range(1, Extra)
+            .Select(i => new Methodology(
+                EcrCode.Create($"LIM{_tag}_{i}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" })))
+            .ToList();
+        db.Methodologies.AddRange(methodologies);
+        await db.SaveChangesAsync();
+        var added = methodologies.Select(m => new MethodologyVersion(m.Id, "1.0", CalculationLevel.Configuration, 1, Now)).ToList();
+        db.MethodologyVersions.AddRange(added);
+        await db.SaveChangesAsync();
+        var versions = added.Select(v => v.Id).ToList();
+        db.RegistryUses.AddRange(versions.Select(v => RegistryUse.ForMethodologyFormula(v, "F1", f.RegistryId, "X")));
+        var run = await db.CalculationRuns.Where(r => r.DocumentId == document && r.PeriodKey == period).Select(r => r.Id).SingleAsync();
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        await new CalculationResultStore(db, new TestClock(Now)).WriteResultsAsync(
+            run,
+            [new Ecr.Application.Ports.CalculationOutput(
+                document, "R-1", [.. versions.Select(v => new Ecr.Application.Ports.CalculationOutputValue(v, null, "tons", 1m, unit))], [])],
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        var store = new RegistryImpactStore(db);
+        Assert.Equal(
+            Ecr.Application.Ports.IRegistryImpactStore.MaxRows, (await store.ListImpactedAsync(f.RegistryId, null, 5_000, CancellationToken.None)).Count);
+        Assert.Equal(Extra + 1, (await store.ListImpactedAsync(f.RegistryId, null, int.MaxValue, CancellationToken.None)).Count);
+
+        // Review H1 of #1516: whether a month is approved is found out per month, not per result. As a condition of the query over the
+        // results the version function ran for every sheet of every row (one document: 26 s of CPU).
+        await ApproveAsync(f.Document, sheetCopyId: null);
+        var many = await StatementsAsync(f.RegistryId);
+        Assert.Equal(few.Count, many.Count);
+        Assert.InRange(many.Count, 2, 9);
+        Assert.Contains(many, t => t.Contains("VersionOf", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            many,
+            t => t.Contains("VersionOf", StringComparison.Ordinal)
+                 && (t.Contains("CalculationResult", StringComparison.Ordinal) || t.Contains("SheetDef", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A copy of a sheet is approved by itself, and in a version without approval no month is ever "approved".</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task An_unapproved_copy_or_a_version_without_approval_keeps_the_month_in_the_list()
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using var db = Context();
+        var original = new Ecr.Domain.Entities.Documents.DocumentSheet(f.Document.DocumentId, f.Document.SheetDefId);
+        db.DocumentSheets.Add(original);
+        await db.SaveChangesAsync();
+        await ApproveAsync(f.Document, sheetCopyId: null);
+        Assert.Empty(await ImpactAsync(f.RegistryId));
+
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        Assert.Single(await ImpactAsync(f.RegistryId));
+
+        await ApproveAsync(f.Document, copy.Id);
+        Assert.Empty(await ImpactAsync(f.RegistryId));
+
+        await db.TemplateVersions.Where(v => v.Id == f.Document.TemplateVersionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.WorkflowMode, WorkflowMode.None));
+        Assert.Single(await ImpactAsync(f.RegistryId));
+    }
+
+    private async Task ApproveAsync(TestDocument document, long? sheetCopyId)
+    {
+        await using var db = Context();
+        var state = new Ecr.Domain.Entities.Workflow.ApprovalState(document.DocumentId, document.SheetDefId, document.PeriodKey.Value, sheetCopyId);
+        state.Submit(userId: 5, Now);
+        state.Approve(userId: 6, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<List<string>> StatementsAsync(int registryId)
+    {
+        await using var db = Context();
+        var store = new RegistryImpactStore(db);
+        var texts = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using (new SqlClientCommandCounter(new CommandTally(), command =>
+               {
+                   texts.Enqueue(command.CommandText ?? string.Empty);
+                   return true;
+               }))
+        {
+            Assert.Empty(await store.ListImpactedAsync(registryId, null, int.MaxValue, CancellationToken.None));
+        }
+
+        return [.. texts];
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

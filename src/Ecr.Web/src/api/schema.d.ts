@@ -56138,7 +56138,7 @@ export interface components {
             /** @description Дія: `SaveDefinition`, `SwitchSourceSet`. */
             operation: string;
         };
-        /** @description Документ відкритого періоду, зачеплений правкою довідника. */
+        /** @description Документ із місяцем, який можна перерахувати, зачеплений правкою довідника. */
         RegistryImpactItemDto: {
             /** @description Бізнес-ключ документа. */
             businessKey: string;
