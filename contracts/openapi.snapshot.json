@@ -2759,7 +2759,7 @@
             ]
           },
           "outdatedReason": {
-            "description": "✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in\nno linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.",
+            "description": "✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in\nno linked project), `LastRunFailed` or `ChangeNotCalculated`; `null` — they are not. While it is set, approval is refused.",
             "type": [
               "null",
               "string"
@@ -24509,6 +24509,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "recalculationFailure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRecalculationFailureDto",
+                "description": "integ-recalc-self-heal: documents of the project whose recalculation could not be queued; `null` - none, not asked for, or\nthe reader sees only single documents of the project."
+              }
+            ]
+          },
           "timeZoneId": {
             "description": "Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані\nмежі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на\nмомент відповіді і збрехав би на межі переходу на літній час.",
             "type": "string"
@@ -28093,6 +28104,34 @@
           "skipped",
           "skippedTruncated",
           "nothingToRecalculate"
+        ],
+        "type": "object"
+      },
+      "ProjectRecalculationFailureDto": {
+        "description": "Documents of a project that a failed job left without a recalculation.",
+        "properties": {
+          "documents": {
+            "description": "How many documents still have no later recalculation.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "errorCode": {
+            "description": "Code of the error; the client shows its text from the catalog.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failedAt": {
+            "description": "When it failed last (UTC).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "failedAt",
+          "documents",
+          "errorCode"
         ],
         "type": "object"
       },
@@ -82380,6 +82419,15 @@
             "in": "query",
             "name": "withSheetCounts",
             "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Add `recalculationFailure`: documents of the project whose recalculation could not be queued.",
+            "in": "query",
+            "name": "withRecalculationFailure",
+            "schema": {
+              "default": false,
               "type": "boolean"
             }
           }

@@ -408,7 +408,7 @@ public sealed record CalcSubjectPeriodDto(
 
     /// <summary>
     /// ✎ sync-months-outside-project: why the numbers are out of date — <c>OutsideProjects</c> (the source changed and the month is in
-    /// no linked project) <c>LastRunFailed</c> or <c>ChangeNotCalculated</c>; <c>null</c> — they are not. While it is set, approval is refused.
+    /// no linked project), <c>LastRunFailed</c> or <c>ChangeNotCalculated</c>; <c>null</c> — they are not. While it is set, approval is refused.
     /// </summary>
     public string? OutdatedReason { get; init; }
 }
