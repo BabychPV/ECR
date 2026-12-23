@@ -5,7 +5,7 @@ import { rejectionMarksOf } from '@/features/grid/saveErrors';
 import type { PendingEdit } from '@/features/grid/useCellPatch';
 
 const permitDetail =
-  'Not saved: permit KZ35VTE00340032 in header field "Permit" is valid 01.03.2026 – 30.11.2026 and does not cover Jan 2026, ' +
+  'Not saved: permit KZ55TST00000055 in header field "Permit" is valid 01.03.2026 – 30.11.2026 and does not cover Jan 2026, ' +
   'where the document has data. Pick a permit valid in those months, clear the values in those months, or extend the permit\'s validity.';
 
 function problem(overrides: Partial<EcrProblem> = {}): EcrProblem {
@@ -48,7 +48,7 @@ describe('Permit validity: header refusal under the named field (h1)', () => {
 
 describe('Permit validity: grid refusal marks the named cells with the reason (h2/h3)', () => {
   it('a value in an uncovered month: the month cell keeps the edit and the full reason', () => {
-    const detail = 'Not saved: permit KZ35VTE00340032 is valid 01.03.2026 – 30.11.2026 and does not cover Feb 2026, where this row has data.';
+    const detail = 'Not saved: permit KZ55TST00000055 is valid 01.03.2026 – 30.11.2026 and does not cover Feb 2026, where this row has data.';
     const error = new EcrApiError(
       problem({
         detail,

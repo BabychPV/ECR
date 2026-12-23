@@ -64,8 +64,8 @@ describe('withPermitMarks', () => {
 
   it('j1b: the permit cell of a row with history shows both permits with their dates; other rows as before', () => {
     const shown = text(cell(marked[0]!, 'R1', 11).template);
-    expect(shown).toContain('KZ29VCZ14622425 permits.cell.until {"date":"14.02"}');
-    expect(shown).toContain('KZ46VCZ14622410 permits.cell.from {"date":"15.02"}');
+    expect(shown).toContain('KZ04TST00000004 permits.cell.until {"date":"14.02"}');
+    expect(shown).toContain('KZ05TST00000005 permits.cell.from {"date":"15.02"}');
     expect(cell(marked[0]!, 'R2', 11).template).toBe('LOOKUP');
   });
 
@@ -110,7 +110,7 @@ describe('withPermitMarks', () => {
     expect(template).toBe('#12.4');
     expect(String(properties['class'])).not.toContain('ecr-cell-split');
     expect(String(properties['title'])).toContain('permits.cell.credited');
-    expect(String(properties['title'])).toContain('KZ46VCZ14622410');
+    expect(String(properties['title'])).toContain('KZ05TST00000005');
     expect(String(properties['title'])).toContain('28.02.2026');
     expect(
       splitTargetOfEditStart(marks, { prop: 'Feb', model: { __rowKey: 'R1' } }, { documentId: 3, periodKey: 202602, tableInstanceId: 41, tableDefId: 701, sheetCopyId: null }, rowKeyOf),

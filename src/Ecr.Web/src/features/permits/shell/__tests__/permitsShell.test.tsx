@@ -153,7 +153,7 @@ describe('PermitEditorHead', () => {
     show(
       <PermitEditorHead
         back={{ label: 'Back to Permits', href: '/admin/permits' }}
-        title="KZ06VCZ14825472"
+        title="KZ01TST00000001"
         mono
         subtitle="Air emission permit"
         badge={<PermitStateBadge state="Active" />}
@@ -164,7 +164,7 @@ describe('PermitEditorHead', () => {
 
     const headings = screen.getAllByRole('heading');
     expect(headings).toHaveLength(1);
-    expect(headings[0]?.textContent).toBe('KZ06VCZ14825472');
+    expect(headings[0]?.textContent).toBe('KZ01TST00000001');
     expect(headings[0]?.getAttribute('tabindex')).toBe('-1');
     expect(document.activeElement).toBe(headings[0]);
 
