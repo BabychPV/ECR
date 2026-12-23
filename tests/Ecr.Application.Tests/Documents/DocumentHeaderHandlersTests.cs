@@ -744,7 +744,9 @@ public sealed class DocumentHeaderHandlersTests
             DocumentId, Request(version, new PatchHeaderField("Area", "x", false)), CancellationToken.None));
 
         Assert.Equal("ECR-ACCS-0403", error.ErrorCode);
-        Assert.Equal("err.ECR-ACCS-0403.headerLocked", error.Details!["messageKey"]);
+        Assert.Equal(
+            status == DocumentStatus.Approved ? "err.ECR-ACCS-0403.headerApprovedMonths" : "err.ECR-ACCS-0403.headerLocked",
+            error.Details!["messageKey"]);
         Assert.Equal($"Document{status}", error.Details["reason"]);
         await AssertNothingWrittenAsync();
     }
