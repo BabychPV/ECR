@@ -2673,6 +2673,19 @@ public interface IRecalcOutbox
 }
 ```
 
+#### `IProjectRecalculationFailures`
+
+integ-recalc-self-heal-2: documents of a project that a job of the project could not queue for a recalculation. One statement over the queue, asked only by `GET /projects/{id}/periods?withRecalculationFailure=true`. `null` - no failure, or every document it names has been queued since. The number is counted when it is read; the text of the error comes from the catalog by its code.
+
+```csharp
+public interface IProjectRecalculationFailures
+{
+    public Task<ProjectRecalculationFailure?> LastAsync(int projectId, CancellationToken ct);
+}
+
+public sealed record ProjectRecalculationFailure(DateTime FailedAt, int Documents, string? ErrorCode);
+```
+
 #### `ICollectionScheduleStore`
 
 Розклади збору (`ext.CollectionSchedule`) для редагування з інтерфейсу (`BE-21b`, ФВ-14.3). Окремо від `ICollectionStore`: той обслуговує ПРОГІН збору і живе в адаптерах джерела, а цей — конфігурацію, яку править людина. Розклад завжди віддається разом із кодом і підписом сутності джерела (`ScheduledSourceEntity`): сам по собі він має лише `SourceEntityId`, і перелік із голими числами не каже, ЩО збирається за цим cron.
