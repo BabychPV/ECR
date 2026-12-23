@@ -129,5 +129,5 @@ UPDATE v
 COMMIT;
 ```
 
-The findings, their numbers and the times of the checks stay. Checks without the counts are not touched, so the script can run twice. The new
+The step of the note `methodology-substance-registry-use.md` is needed at the same moment. The findings, their numbers and the times of the checks stay. Checks without the counts are not touched, so the script can run twice. The new
 build reads both forms.
