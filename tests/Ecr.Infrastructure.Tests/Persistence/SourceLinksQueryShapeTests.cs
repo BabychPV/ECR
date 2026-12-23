@@ -4,6 +4,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -14,7 +15,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>Without <c>IsDeleted = 0</c> of the column or the table - <see cref="Прибрана_місячна_колонка_чи_таблиця_не_робить_таблицю_джерелом"/> is red.</remarks>
 [Collection("SqlServer")]
-public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
+public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     /// <summary>The list of source tables is read down from the template by seeks and names the tables of the shared rule.</summary>
     /// <remarks>MUTATION: <c>c.IsMonthColumn = 1</c> or <c>d.IsDeleted = 0</c> dropped from the statement - red.</remarks>
@@ -79,8 +80,10 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
         }
 
         var after = await PagesOfListAsync(db, source.TemplateId, ct);
+        output.WriteLine($"pages of the list: {before} before, {after} after 60 tables of a template that is not a source");
 
-        Assert.True(after <= before + 10, $"pages of the list: {before} before, {after} after 60 tables of a template that is not a source");
+        // Less than one page per table: a few pages move with the statistics of a filled database, reading the tables costs over two each.
+        Assert.True(after < before + 60, $"pages of the list: {before} before, {after} after 60 tables of a template that is not a source");
     }
 
     /// <summary>The list of the sources follows the shared rule for every template: one document per project and a table that can be read.</summary>
