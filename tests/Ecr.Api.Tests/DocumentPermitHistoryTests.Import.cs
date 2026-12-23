@@ -26,14 +26,17 @@ public sealed partial class DocumentPermitHistoryTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "ACC-1108-j3")]
-    public async Task Excel_import_of_one_value_into_a_shared_month_is_refused_with_split_required()
+    public async Task Excel_import_of_one_value_into_a_month_shared_after_the_preview_is_refused_with_split_required()
     {
         var s = await ArrangeAsync(rowBase: "year").ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        // Shared before the preview, the cell is set aside there (DocumentPermitHistoryTests.ImportSplit.cs); the write keeps its rule.
+        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, 30m)).ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await AddRowAsync(client, s, s.MidJanId, "2026-01-15").ConfigureAwait(true)).StatusCode);
 
-        var (status, body) = await ImportAsync(app, client, s).ConfigureAwait(true);
+        var (status, body) = await ApplyBookAsync(client, s, preview).ConfigureAwait(true);
 
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"apply: {status}\n{body}\n{app.ErrorsText}");
         Assert.Equal("ECR-CELL-4225", JsonDocument.Parse(body).RootElement.GetProperty("errorCode").GetString());

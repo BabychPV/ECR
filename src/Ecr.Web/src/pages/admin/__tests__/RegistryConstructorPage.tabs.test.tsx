@@ -151,7 +151,7 @@ describe('RegistryConstructorPage: вкладки', () => {
     show();
 
     fireEvent.click(await screen.findByRole('tab', { name: /registries\.tabRelations/ }));
-    expect(await screen.findByText(/registries\.tabHint\.relationsEmpty/)).toBeDefined();
+    expect(await screen.findByText(/registries\.relationsEmptyAdd/)).toBeDefined();
 
     fireEvent.click(screen.getByRole('tab', { name: /registries\.tabHistory/ }));
     expect(await screen.findByText(/registries\.tabHint\.history/)).toBeDefined();

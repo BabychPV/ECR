@@ -70,7 +70,8 @@ public sealed class RegistryImpactMultiRegistryTests
             [.. Enumerable.Range(1, Documents).SelectMany(d => Enumerable.Range(1, 12).Select(m => Row(d, 202600 + m, "M")))]);
         var trigger = Substitute.For<ICalculationTrigger>();
         trigger.RequestSourceCascadeAsync(
-                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(),
+                Arg.Any<CancellationToken>())
             .Returns(call => new SourceCascadeEnqueued("job", [.. call.ArgAt<IReadOnlyCollection<int>>(2)]));
 
         await new RegistryImpactRecalculationJob(impact, trigger).ExecuteAsync(
@@ -79,7 +80,7 @@ public sealed class RegistryImpactMultiRegistryTests
 
         Assert.Equal(Documents, trigger.ReceivedCalls().Count());
         await trigger.Received(1).RequestSourceCascadeAsync(
-            7, 2026, Arg.Is<IReadOnlyCollection<int>>(p => p.Count == 12), 0, Arg.Any<CancellationToken>());
+            7, 2026, Arg.Is<IReadOnlyCollection<int>>(p => p.Count == 12), 0, Arg.Any<CascadeOrigins>(), Arg.Any<CancellationToken>());
     }
 
     private static (IRegistryImpactStore Impact, ICalculationTrigger Trigger) Stores()

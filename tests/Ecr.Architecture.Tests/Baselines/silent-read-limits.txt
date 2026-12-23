@@ -5,6 +5,7 @@
 # Accepted: told (the reader learns about the cut), bounded (cannot be reached), batch (the next pass goes on).
 # A limit that is gone takes its row (or its count) with it in the same change; the test is red otherwise.
 # A new limit: read "limit + 1" and refuse or say so; it needs no row here.
+screen|src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs|TOP(20)|1|marks named in the log; the health page shows their number and stops at 20 without saying so. All marks are moved
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Adapters.PiAf/PiAfCatalogReader.cs|Take(MaxNodesPerLevel)|1|a marker row says that the level goes on
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
@@ -49,7 +50,7 @@ told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|ReadRowStepsAsy
 told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|Take(MaxSteps)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(AuditRowKeysCap)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(DeniedReasonsCap)|1|the answer has the total or a sign that it is cut
-told|src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs|Take(MaxConflictDetails)|1|the answer says how many more there are
+told|src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellsHandler.SeenValue.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|2|the number of the rest is named
 told|src/Ecr.Application/Documents/StepApproversResolver.cs|LoadAsync(MaxCandidates)|1|the answer has a mark or the total
@@ -127,6 +128,7 @@ told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxIssues)|4|a rule
 told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxPeriods)|1|a rule that reaches it is marked as incomplete and closes no old finding
 told|src/Ecr.Infrastructure/Jobs/DatasetRangeCheckJob.cs|Take(MaxRowsPerDataset)|1|rows of a data set in the journal; marked as cut
 told|src/Ecr.Infrastructure/Jobs/DocumentsNotWrittenException.cs|Take(Named)|1|the count stands beside the examples
+told|src/Ecr.Infrastructure/Jobs/ExcelImportJob.cs|Take(JobProgressMessageCodec.MaxEncodedLength)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|ReadTableAsync(FlertCompositionSyncOptions.MaxRows)|1|a longer table is refused
 told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|Take(FlertCompositionSyncJob.MaxListedIssues)|1|examples in a message with the number
 told|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|the count stands beside the examples
@@ -199,8 +201,10 @@ bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs|Take
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditAssignment.MaxPerDocument)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditorSet.MaxPerOwner)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/JobWindowStore.cs|Take(MaxSettings)|2|settings of the job catalogue
+bounded|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|rows named in a refusal; one is enough to refuse
+bounded|src/Ecr.Infrastructure/Persistence/StaleInputChanges.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsYear.cs|Take(MaxPeriodsInYear)|1|period keys of one year: at most 99

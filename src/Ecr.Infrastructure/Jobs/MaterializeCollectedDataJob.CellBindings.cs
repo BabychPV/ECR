@@ -826,7 +826,7 @@ public sealed partial class MaterializeCollectedDataJob
                 try
                 {
                     await recalculation
-                        .RequestManyAsync(recalculate, cancelled is null ? ct : CancellationToken.None)
+                        .RequestManyAsync(recalculate, CascadeOrigins.System, cancelled is null ? ct : CancellationToken.None)
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (cancelled is not null || !ct.IsCancellationRequested)
@@ -904,7 +904,7 @@ public sealed partial class MaterializeCollectedDataJob
         if (owed.Count > 0)
         {
             await recalculation
-                .RequestManyAsync([.. owed.Select(o => new CalculationTarget(o.DocumentId, new PeriodKey(o.PeriodKey)))], ct)
+                .RequestManyAsync([.. owed.Select(o => new CalculationTarget(o.DocumentId, new PeriodKey(o.PeriodKey)))], CascadeOrigins.System, ct)
                 .ConfigureAwait(false);
         }
     }
