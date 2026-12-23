@@ -33,6 +33,11 @@ public sealed class ValidationFindingMessageKeyTests
     [InlineData(SourceCascadePendingCheck.OwnRecalculationMessageKey)]
     [InlineData(SourceCascadePendingCheck.NotQueuedMessageKey)]
     [InlineData(SourceCascadePendingCheck.OverdueMessageKey)]
+    [InlineData(SourceCascadePendingCheck.PublishWaitingMessageKey)]
+    [InlineData(SourceCascadePendingCheck.PublishFailingMessageKey)]
+    [InlineData(SourceCascadePendingCheck.PublishFailingNoRightMessageKey)]
+    [InlineData(SourceCascadePendingCheck.PublishSourceFailingMessageKey)]
+    [InlineData(SourceCascadePendingCheck.PublishNotPreparedMessageKey)]
     [InlineData(SubmitBlockChecks.OrphanedRowsMessageKey)]
     public void Ворота_документа_віддають_свій_ключ(string key)
     {

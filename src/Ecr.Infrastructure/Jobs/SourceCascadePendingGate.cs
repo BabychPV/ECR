@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Common;
 using Ecr.Application.DocumentDependencies;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
@@ -65,18 +66,16 @@ namespace Ecr.Infrastructure.Jobs;
 /// завжди (прохід читача від натискання не відрізнити), задача формул джерела — увесь рік.
 /// </para>
 /// <para>
-/// A recalculation stored with its change and not queued yet (<see cref="IRecalcOutbox"/>: migration, opened months, changed rows,
-/// methodology publish, approval of a source) holds the document like the job it becomes, but only for <see cref="HoldMinutesKey"/>:
-/// for a longer failure of the queue "Validate" warns (<see cref="CascadePendingReason.NotQueuedOverdue"/>). They are read by the same
-/// statement.
+/// integ-recalc-self-heal: a methodology publish leaves its jobs to the dispatcher of <c>itg.RecalcOutbox</c>, so the gate reads the
+/// waiting intents too, claimed ones included. The parts of the document (<see cref="RecalcIntents.MethodologyDocument"/>) come with
+/// the jobs in ONE statement: one snapshot, so an intent cannot turn into a job unseen. A publish that is not split yet
+/// (<see cref="RecalcIntents.MethodologyPublished"/>) holds what its own plan contains; one whose plan cannot be made holds the
+/// documents bound to its methodology and nobody else. For the source documents of a consumer the
+/// statement says only whether any part waits; if so, it is sent once more with the parts of exactly those documents.
 /// </para>
 /// <para>
-/// A methodology publish makes its jobs in portions, which takes minutes when many documents are bound. Its intents hold
-/// without that limit, until the recalculation is settled, and with the reason of the job they become.
-/// The parts of the document (<see cref="RecalcIntents.MethodologyDocument"/>) come with the jobs in ONE statement: one snapshot, so an
-/// intent cannot turn into a job unseen. A publish that is not split yet (<see cref="RecalcIntents.MethodologyPublished"/>) holds what
-/// its own plan contains. For the source documents of a consumer the statement says only whether any part waits; if so, it is sent once
-/// more with the parts of exactly those documents.
+/// The other recalculations stored with their change (migration, opened months, changed rows, approval of a source) hold too, but
+/// only up to a limit: see <see cref="HoldMinutesKey"/>. They are read by the same statement.
 /// </para>
 /// <para>
 /// The job of the project that will queue the recalculation of opened or migrated months (<see cref="ProjectMonthsJobs"/>) holds
@@ -88,25 +87,15 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="db">Контекст (запит іде в його підключенні й транзакції обробника).</param>
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="graph">Граф залежностей (споживачі зв'язок); <c>null</c> — ланок джерел не перевіряти (тести).</param>
-/// <param name="clock">Clock for the age of a waiting intent; <c>null</c> - the system clock (tests).</param>
+/// <param name="clock">Clock for the time of the next attempt; <c>null</c> - the clock of the system.</param>
+/// <param name="reader">Whose language the name of a methodology is in; <c>null</c> - English.</param>
+/// <param name="problems">Log of the publishes whose plan cannot be made; <c>null</c> - silent.</param>
 /// <param name="configuration">Source of <see cref="HoldMinutesKey"/>; <c>null</c> - the default limit (tests).</param>
-/// <param name="jobs">The queue: its kind decides whether claimed intents are read too; <c>null</c> - they are (tests).</param>
-public sealed class SourceCascadePendingGate(
-    EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null, IClock? clock = null,
-    IConfiguration? configuration = null, IBackgroundJobScheduler? jobs = null) : ISourceCascadePendingGate
+public sealed partial class SourceCascadePendingGate(
+    EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null,
+    IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null,
+    IConfiguration? configuration = null) : ISourceCascadePendingGate
 {
-    /// <summary>Configuration key: how long a recalculation that is stored but not queued yet holds submit and approve, minutes.</summary>
-    public const string HoldMinutesKey = "Jobs:RecalcOutbox:SubmitHoldMinutes";
-
-    /// <summary>
-    /// Default of <see cref="HoldMinutesKey"/>: the first three retries (5 s, 30 s, 2 min) fit in, so a short failure of the queue
-    /// never lets old numbers through, and a long one does not stop the work of people.
-    /// </summary>
-    public const int DefaultHoldMinutes = 5;
-
-    /// <summary>What the last question found, so <see cref="GetWaitingAsync"/> needs no second read.</summary>
-    private (long Document, int Period, WaitingRecalculation? Waiting)? _last;
-
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
     // TargetKey, Lane і Payload, а JobId = `{тип}~{ціль}~{guid N}` (QuartzJobScheduler.TargetPrefixOf). Ціль такого рядка —
     // JobId без хвоста `~{guid}`: та сама форма, що TargetKey черги в базі. Рядок черги в базі — як доти (TargetKey).
@@ -120,104 +109,61 @@ public sealed class SourceCascadePendingGate(
     // формул документа — будь-яка ціль (каскад, залежні, натискання, -auto, -dependents-approved, прохід читача, задача формул
     // людини -formula-u{id}) і без цілі (постановка без цілі в Quartz): кожна з них переписує обчислені числа і будить читачів
     // в інших періодах року (якір із річними підсумками, [Period:#k]). `R` — перерахунок, `F` — формули.
-    // Kind M: the job of the project that will queue the document (ProjectMonthsJobs); it holds the year like the job of the document.
-    private static readonly string CascadeSql = """
+    private const string JobsSql = """
         /* ecr:f5-cascade-gate */
         SELECT CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE @formulaLike THEN N'F' ELSE N'R' END AS Kind,
                e.Tk AS TargetKey, q.[State] AS State, q.Payload AS Payload,
                CAST(NULL AS int) AS ConsumerTemplateId, CAST(NULL AS int) AS ConsumerPeriodKind,
                CAST(NULL AS int) AS SourceTemplateId, CAST(NULL AS int) AS SourcePeriodKind,
-               CAST(NULL AS bigint) AS RowDocumentId, CAST(NULL AS int) AS RowYear
+               CAST(NULL AS bigint) AS RowDocumentId, CAST(NULL AS int) AS RowYear,
+               CAST(NULL AS bigint) AS IntentId, CAST(NULL AS int) AS FailedAttempts, CAST(NULL AS datetime2(3)) AS AvailableAt
           FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active))
         """ + "\n" + EffectiveTarget + "\n" + """
          WHERE q.DocumentId = @doc AND q.DocumentId IS NOT NULL AND q.[State] IN ('Queued', 'Running')
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike)
-        UNION ALL
-        SELECT N'M', months.TargetKey, months.[State], NULL, NULL, NULL, NULL, NULL, @doc, months.PeriodKey / 100
-          FROM (
-        """ + "\n" + ProjectMonthsJobs.LiveMonthsOfDocumentSql + "\n" + """
-               ) AS months
-         WHERE months.PeriodKey / 100 = @period / 100
-        UNION ALL
-        SELECT N'M', migrated.TargetKey, migrated.[State], NULL, NULL, NULL, NULL, NULL, @doc, @period / 100
-          FROM (
-        """ + "\n" + ProjectMonthsJobs.LiveMigratedProjectSql + "\n) AS migrated\nUNION ALL\n" + WaitingIntentsSql + ClaimedPlace;
-
-    // Kind I: recalculations stored with their change (itg.RecalcOutbox) and not queued yet. TargetKey - kind of the intent, State -
-    // when its change was last made, Payload - its months. The kinds of a project have few rows. The parts of a methodology publish may
-    // be thousands, so the key of this document and year is a part of the seek. Kind B: a publish that is not split into parts yet; it
-    // names no documents, its plan does. A key longer than 200 characters is a hash: there the project is compared in the payload.
-    private const string WaitingIntentsSql = $"""
-        SELECT N'I', o.Kind, {IntentMoment}, CAST(NULL AS nvarchar(max)), NULL, NULL, NULL, NULL, NULL, NULL
-          FROM doc.Document AS d
-          JOIN itg.RecalcOutbox AS o WITH (INDEX(UX_RecalcOutbox_Dedup), FORCESEEK)
-            ON o.Kind = '{RecalcIntents.MigrationRecalc}' AND o.DedupKey = CONCAT(N'project', d.ProjectId)
-         WHERE d.Id = @doc AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
-        UNION ALL
-        SELECT N'I', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
-          FROM doc.Document AS d
-          JOIN itg.RecalcOutbox AS o WITH (INDEX(UX_RecalcOutbox_Dedup), FORCESEEK)
-            ON o.Kind IN ('{RecalcIntents.OpenedPeriod}', '{RecalcIntents.DocumentPeriods}')
-           AND (o.DedupKey LIKE CONCAT(N'project', d.ProjectId, N':%')
-                OR (o.DedupKey LIKE N'sha:%' AND JSON_VALUE(o.PayloadJson, '$.projectId') = CAST(d.ProjectId AS nvarchar(10))))
-         WHERE d.Id = @doc AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
-        UNION ALL
-        SELECT N'I', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
-          FROM itg.RecalcOutbox AS o WITH (FORCESEEK (UX_RecalcOutbox_Dedup (Kind, DedupKey)))
-         WHERE o.Kind = '{RecalcIntents.MethodologyDocument}' AND o.DedupKey LIKE @partLike
-           AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
-        UNION ALL
-        SELECT N'B', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
-          FROM itg.RecalcOutbox AS o WITH (FORCESEEK (UX_RecalcOutbox_Dedup (Kind)))
-         WHERE o.Kind = '{RecalcIntents.MethodologyPublished}' AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         """;
 
-    // Kind W: some unclaimed part of a publish waits, of whatever document. Kind A: the approval or the return of a source sheet that
-    // has not reached its consumers yet, with the template of the source (the consumers are documents of its project).
-    private const string WaitingSourceIntentsSql = $"""
-        SELECT N'W', '{RecalcIntents.MethodologyDocument}', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
-         WHERE @t IS NOT NULL
-           AND EXISTS (SELECT 1 FROM itg.RecalcOutbox AS o WITH (INDEX(UX_RecalcOutbox_Dedup), FORCESEEK)
-                        WHERE o.Kind = '{RecalcIntents.MethodologyDocument}' AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL)
+    // integ-recalc-self-heal: `D` - a part (document and year) of a publish, `P` - a publish that is not split into parts yet.
+    // UX_RecalcOutbox_Dedup holds the unclaimed intents: a seek per document-year. The claimed ones are outside of it: the narrow index
+    // of the pending rows finds them, and only they are looked up in the table. The attempt that a claim has just begun has not failed.
+    private const string PublishIntentsSql = """
+        SELECT N'D', o.DedupKey, NULL, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, o.Attempts, o.AvailableAt
+          FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind, DedupKey)))
+         WHERE o.Kind = @partKind AND o.DedupKey LIKE @partLike AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         UNION ALL
-        SELECT N'A', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, v.TemplateId, NULL, source.Id, NULL
-          FROM itg.RecalcOutbox AS o WITH (INDEX(UX_RecalcOutbox_Dedup), FORCESEEK)
-          JOIN doc.Document AS source ON source.Id = CAST(JSON_VALUE(o.PayloadJson, '$.documentId') AS bigint)
-          JOIN doc.Document AS d ON d.Id = @doc AND d.ProjectId = source.ProjectId
-          JOIN cfg.SheetDef AS s ON s.Id = CAST(JSON_VALUE(o.PayloadJson, '$.sheetDefId') AS int)
-          JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
-         WHERE o.Kind = '{RecalcIntents.SourceApproval}' AND @t IS NOT NULL AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
-        """;
-
-    // The unclaimed parts of the source documents of a consumer: one seek per document and year.
-    private const string SourcePartsSql = $"""
-        SELECT N'I', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
-          FROM OPENJSON(@sourceParts) WITH (Pattern nvarchar(200) '$') AS s
-          JOIN itg.RecalcOutbox AS o WITH (FORCESEEK (UX_RecalcOutbox_Dedup (Kind, DedupKey)))
-            ON o.Kind = '{RecalcIntents.MethodologyDocument}' AND o.DedupKey LIKE s.Pattern
-           AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
-        """;
-
-    // The hold counts from the last change that merged into the waiting intent (RecalcOutbox.AddAsync), not from the first one.
-    private const string IntentMoment =
-        "COALESCE(JSON_VALUE(o.PayloadJson, '$.changedAt'), CONVERT(nvarchar(30), o.CreatedAt, 126))";
-
-    private const string ClaimedPlace = "\n/* claimed intents */\n";
-
-    // An intent the dispatcher holds right now. With the queue in the database the claim commits together with the job, so nobody ever
-    // sees one; with another queue it is visible until the job is there (after a crash up to RecalcOutbox.Lease).
-    private const string ClaimedIntentsSql = $"""
-
+        SELECT N'P', o.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, o.Attempts, o.AvailableAt
+          FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))
+         WHERE o.Kind = @publishKind AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         UNION ALL
-        SELECT CASE WHEN o.Kind = '{RecalcIntents.MethodologyPublished}' THEN N'B' ELSE N'I' END, o.Kind, {IntentMoment}, o.PayloadJson,
-               NULL, NULL, NULL, NULL, NULL, NULL
+        SELECT CASE o.Kind WHEN @publishKind THEN N'P' WHEN @partKind THEN N'D' ELSE N'I' END,
+               CASE WHEN o.Kind IN (@partKind, @publishKind) THEN o.DedupKey ELSE o.Kind END,
+               CASE WHEN o.Kind IN (@partKind, @publishKind) THEN NULL ELSE {moment} END,
+               CASE WHEN o.Kind <> @publishKind THEN o.PayloadJson END, NULL, NULL, NULL, NULL, NULL, NULL,
+               o.Id, CASE WHEN o.Attempts > 0 THEN o.Attempts - 1 ELSE 0 END, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
          WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL
-           AND (o.Kind IN ('{RecalcIntents.MethodologyDocument}', '{RecalcIntents.MethodologyPublished}')
-                OR (o.Kind IN ('{RecalcIntents.MigrationRecalc}', '{RecalcIntents.OpenedPeriod}', '{RecalcIntents.DocumentPeriods}')
-                    AND JSON_VALUE(o.PayloadJson, '$.projectId')
-                        = (SELECT CAST(d.ProjectId AS nvarchar(10)) FROM doc.Document AS d WHERE d.Id = @doc)))
+           AND (o.Kind IN (@partKind, @publishKind) OR {ofProject})
+        """;
 
+    private static readonly string CascadeSql = JobsSql + "\nUNION ALL\n" + ProjectJobsSql + "\nUNION ALL\n"
+        + PublishIntentsSql
+            .Replace("{moment}", IntentMoment, StringComparison.Ordinal)
+            .Replace("{ofProject}", ClaimedOfProject, StringComparison.Ordinal)
+        + "\nUNION ALL\n" + StoredIntentsSql;
+
+    // `W` - some unclaimed part waits, of whatever document.
+    private const string AnyPartSql = """
+        SELECT N'W', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+         WHERE EXISTS (SELECT 1 FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))
+                        WHERE o.Kind = @partKind AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL)
+        """;
+
+    // The unclaimed parts of the source documents of a consumer: one seek per document-year.
+    private const string SourcePartsSql = """
+        SELECT N'D', o.DedupKey, NULL, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, o.Attempts, o.AvailableAt
+          FROM OPENJSON(@sourceParts) WITH (Pattern nvarchar(200) '$') AS s
+          JOIN itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind, DedupKey)))
+            ON o.Kind = @partKind AND o.DedupKey LIKE s.Pattern AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         """;
 
     // ⛔ Огляд b9: ціль у черзі в базі — `{тип задачі}~{ціль}` (DbBackgroundJobScheduler.TargetKeyOf).
@@ -233,7 +179,7 @@ public sealed class SourceCascadePendingGate(
     // Задачі впливу зв'язок — лише живі рядки (фільтровані індекси цілі; дзеркало Quartz — ціль з JobId).
     private static readonly string SourceChangeSql = """
         SELECT N'S', e.Tk, q.[State], CAST(NULL AS nvarchar(20)), @t, CAST(@kind AS int), CAST(NULL AS int), CAST(NULL AS int),
-               CAST(NULL AS bigint), CAST(NULL AS int)
+               CAST(NULL AS bigint), CAST(NULL AS int), NULL, NULL, NULL
           FROM itg.JobProgress AS q WITH (INDEX({0}))
         {effective}
          WHERE {2} AND @t IS NOT NULL AND (e.Tk LIKE N'{source}' OR e.Tk LIKE N'{direct}')
@@ -255,7 +201,7 @@ public sealed class SourceCascadePendingGate(
                @t, CAST(@kind AS int), COALESCE(sd.TemplateId, sv.TemplateId),
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN 1 ELSE 0 END,
                q.DocumentId,
-               CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN NULL ELSE y.Yr END
+               CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN NULL ELSE y.Yr END, NULL, NULL, NULL
           FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active))
         {effective}
           CROSS APPLY (SELECT CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.periodKey') AS int) END AS JsonPk,
@@ -293,118 +239,30 @@ public sealed class SourceCascadePendingGate(
             "IX_JobProgress_State_UpdatedAt",
             "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL")
         + "\nUNION ALL\n" + DocumentLinksSql
-
-        // Kind P: keys of live project jobs (JobId in the payload column); their payload is read only when the consumer has sources.
-        + "\nUNION ALL\nSELECT N'P', keys.TargetKey, keys.[State], keys.JobId, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM (\n"
-        + ProjectMonthsJobs.LiveKeysSql + "\n) AS keys WHERE @t IS NOT NULL"
-        + "\nUNION ALL\n" + WaitingSourceIntentsSql
-        + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL";
+        + "\nUNION ALL\n" + AnyPartSql
+        + "\nUNION ALL\n" + LiveProjectKeysSql
+        + "\nUNION ALL\n" + SourceApprovalsSql
+        + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL, NULL, NULL, NULL";
 
     private static readonly string ExtendedWithSourcePartsSql = ExtendedSql + "\nUNION ALL\n" + SourcePartsSql;
 
-    /// <inheritdoc />
-    public async Task<bool> IsPendingAsync(long documentId, int periodKey, CancellationToken ct)
-        => await GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false)
-            is not (CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue);
-
-    /// <inheritdoc />
-    public async Task<WaitingRecalculation?> GetWaitingAsync(long documentId, int periodKey, CancellationToken ct)
-    {
-        if (_last is not { } known || known.Document != documentId || known.Period != periodKey)
-        {
-            await GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        }
-
-        return _last?.Waiting;
-    }
-
-    /// <inheritdoc />
-    public async Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct)
-    {
-        var intents = new WaitingIntents(clock?.UtcNow ?? DateTime.UtcNow, HoldLimit());
-        var reason = await FindReasonAsync(documentId, periodKey, intents, known: null, ct).ConfigureAwait(false);
-        if (reason == CascadePendingReason.None && intents.OwnSince is { } changed
-            && await CalculatedAfterAsync(documentId, periodKey, changed, ct).ConfigureAwait(false))
-        {
-            intents.DropOwn();
-        }
-
-        _last = (documentId, periodKey, reason is CascadePendingReason.None or CascadePendingReason.NotQueued ? intents.Found : null);
-        return reason == CascadePendingReason.None && intents.Found is not null ? CascadePendingReason.NotQueuedOverdue : reason;
-    }
-
-    /// <summary>
-    /// Whether the numbers of the month come from a run that read its data after the change: somebody has recalculated the document
-    /// although the intent still waits. One statement, asked only for an intent over the limit.
-    /// </summary>
-    private Task<bool> CalculatedAfterAsync(long documentId, int periodKey, DateTime changed, CancellationToken ct)
-        => (from d in db.Documents.AsNoTracking()
-            join r in db.CalculationRuns.AsNoTracking() on (int?)d.ProjectId equals r.ProjectId
-            where d.Id == documentId && r.PeriodKey == periodKey && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                  && (r.DocumentId == null || r.DocumentId == documentId) && (r.InputsAsOfUtc ?? r.StartedAt) > changed
-            select r.Id).AnyAsync(ct);
-
-    private TimeSpan HoldLimit()
-        => TimeSpan.FromMinutes(
-            int.TryParse(
-                configuration?[HoldMinutesKey], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
-                out var set) && set > 0
-                ? set
-                : DefaultHoldMinutes);
-
-    /// <summary>The reason that holds the month; an intent over the limit is only remembered in <paramref name="intents"/>.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="intents">Limit and memory of the question.</param>
-    /// <param name="known">Its source documents, whose waiting parts are read with the rest; <c>null</c> - not asked for yet.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>The reason that holds the month; a stored recalculation over the limit is only remembered in <paramref name="intents"/>.</summary>
     private async Task<CascadePendingReason> FindReasonAsync(
-        long documentId, int periodKey, WaitingIntents intents, HashSet<SourceNode>? known, CancellationToken ct)
+        long documentId, int periodKey, WaitingIntents intents, CancellationToken ct)
     {
         var year = periodKey / 100;
         var documentPrefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-");
+        _held = null;
 
         // Ребра «джерело → споживач» графа (будь-який стан зв'язки) і зв'язки, чиї документні ланки ведуть до каскаду.
         var upstream = await UpstreamAsync(ct).ConfigureAwait(false);
 
-        var rows = await ReadRowsAsync(
-                upstream is null ? CascadeSql : known is null ? ExtendedSql : ExtendedWithSourcePartsSql, documentId, periodKey,
-                known is null ? null : [.. known.Select(s => PartsOf(s.DocumentId, s.Year) + "%")], ct)
+        var rows = await ReadRowsAsync(upstream is null ? CascadeSql : ExtendedSql, documentId, periodKey, sourceParts: null, ct)
             .ConfigureAwait(false);
-
-        // ✎ Огляд b11/b11-2: будь-яка жива задача перерахунку чи формул документа, що може змінити числа року, — чекає ввесь рік.
-        // ✎ b11 (огляд координатора 24.11): причина — для тексту відмови. Каскад залежних документа (`-dependents…`) —
-        // це каскад від зміни джерела (D-567); будь-яка інша власна задача (натискання, -auto, прохід читача, формули,
-        // SHEETNAME) — власний перерахунок документа.
-        var own = rows.Where(r => r.Kind == "M" || (r.Kind is "R" or "F" && HoldsYear(r, documentPrefix, year))).ToList();
-        if (own.Count > 0)
+        if (OwnReason(rows, documentId, documentPrefix, periodKey, intents) is var own and not CascadePendingReason.None)
         {
-            return own.Exists(r => IsDependentsCascade(r, documentPrefix))
-                ? CascadePendingReason.SourceCascade
-                : CascadePendingReason.OwnRecalculation;
+            return own;
         }
-
-        // A stored recalculation the queue has not taken yet: it holds the year like the job it becomes, but only up to the limit.
-        var stored = rows.Where(r => r.Kind == "I").Select(StoredIntent.Of).ToList();
-        stored.AddRange(await PublishedAsync(rows, [documentId], ct).ConfigureAwait(false));
-        var ownStored = stored.Where(i => i.Names(documentId, year)).ToList();
-        if (ownStored.Exists(i => i.InTurn))
-        {
-            // Its job is the cascade of the year (`doc{id}-y{year}-dependents`), so the reason is the same before and after.
-            return CascadePendingReason.SourceCascade;
-        }
-
-        if (intents.Hold(ownStored, own: true))
-        {
-            return CascadePendingReason.NotQueued;
-        }
-
-        if (upstream is null || rows.Find(r => r.Kind == "T") is not { ConsumerTemplateId: { } consumer } self)
-        {
-            return CascadePendingReason.None;
-        }
-
-        var consumerKind = (PeriodKind)(self.ConsumerPeriodKind ?? 0);
 
         // ✎ hse400-direct-ref P2: проєкт споживача — лише коли рішення від нього залежить (ребро прямого посилання будить лише
         // проєкт джерела): один дрібний запит, лінивий.
@@ -412,6 +270,52 @@ public sealed class SourceCascadePendingGate(
         async Task<int> ConsumerProjectAsync()
             => consumerProject ??= await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => d.ProjectId)
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+        var self = upstream is null ? null : rows.Find(r => r.Kind == "T" && r.ConsumerTemplateId is not null);
+        HashSet<int> templates = upstream is not null && self is not null ? AncestorsOf(upstream, self.ConsumerTemplateId!.Value) : [];
+        HashSet<SourceNode>? sources = null;
+
+        // integ-recalc-self-heal: a publish waits, so the source documents of the consumer may be about to change.
+        if (templates.Count > 0 && rows.Exists(r => r.Kind is "D" or "P" or "W"))
+        {
+            sources = await ActualSourcesAsync(upstream!, templates, self!.ConsumerTemplateId!.Value, year, ConsumerProjectAsync, ct)
+                .ConfigureAwait(false);
+            if (sources.Count > 0 && rows.Exists(r => r.Kind == "W"))
+            {
+                // The whole statement again, not only the parts: meanwhile a part may have become a job, and the job a cascade.
+                rows = await ReadRowsAsync(
+                        ExtendedWithSourcePartsSql, documentId, periodKey, [.. sources.Select(s => PartsOf(s.DocumentId, s.Year) + "%")], ct)
+                    .ConfigureAwait(false);
+                intents.Clear();
+                if (OwnReason(rows, documentId, documentPrefix, periodKey, intents) is var later and not CascadePendingReason.None)
+                {
+                    return later;
+                }
+            }
+
+            foreach (var source in sources)
+            {
+                if (HeldByPart(rows, documentId, periodKey, source.DocumentId, source.Year) is var part and not CascadePendingReason.None)
+                {
+                    return part;
+                }
+            }
+        }
+
+        if (rows.Exists(r => r.Kind == "P")
+            && await HeldByPublishAsync(
+                    rows, documentId, periodKey, [(documentId, year), .. (sources ?? []).Select(s => (s.DocumentId, s.Year))], ct)
+                .ConfigureAwait(false))
+        {
+            return CascadePendingReason.PublishedMethodology;
+        }
+
+        if (upstream is null || self is not { ConsumerTemplateId: { } consumer })
+        {
+            return CascadePendingReason.None;
+        }
+
+        var consumerKind = (PeriodKind)(self.ConsumerPeriodKind ?? 0);
 
         // Пряма задача впливу джерела до шаблону споживача — її каскад перераховує кожен документ шаблону: рішення без запитів.
         foreach (var row in rows.Where(r => r.Kind == "S"))
@@ -423,11 +327,6 @@ public sealed class SourceCascadePendingGate(
             }
         }
 
-        // ✎ Огляд b11 №3 (MEDIUM): через предків — лише СПРАВЖНІ документи-джерела споживача (вибір документа року зв'язки,
-        // як у каскаді), лише каскадні зв'язки (Any + RecalculateDependents + читання з документа; ApprovedOnly — ні) і лише
-        // роки, що перетинаються шляхом. Шаблонний перелік — дешевий фільтр: без кандидатів запитів більше немає.
-        var templates = AncestorsOf(upstream, consumer);
-
         // The approval of a source sheet whose consumers are not queued yet: it becomes the job checked above.
         // It changes the numbers of this document itself, unless the way leads through one of its sources.
         var approvals = rows
@@ -438,48 +337,37 @@ public sealed class SourceCascadePendingGate(
             return CascadePendingReason.NotQueued;
         }
 
+        // ✎ Огляд b11 №3 (MEDIUM): через предків — лише СПРАВЖНІ документи-джерела споживача (вибір документа року зв'язки,
+        // як у каскаді), лише каскадні зв'язки (Any + RecalculateDependents + читання з документа; ApprovedOnly — ні) і лише
+        // роки, що перетинаються шляхом. Шаблонний перелік — дешевий фільтр: без кандидатів запитів більше немає.
         var candidates = rows
             .Where(r => r.Kind == "U"
                 ? r.SourceTemplateId is { } t && templates.Contains(t)
                 : r.Kind == "S" && SourceChangeReachesTemplates(upstream, templates, r))
             .ToList();
-        List<string> projectJobs = templates.Count == 0 ? [] : [.. rows.Where(r => r.Kind == "P").Select(r => r.Payload!)];
-        var ofOthers = templates.Count == 0 ? [] : stored.Where(i => i.Documents is not null && !i.Names(documentId, year)).ToList();
-        var published = templates.Count > 0 && rows.Exists(r => r.Kind is "W" or "B");
-        if (candidates.Count == 0 && projectJobs.Count == 0 && ofOthers.Count == 0 && !published)
+        List<string> projectJobs = templates.Count == 0 ? [] : [.. rows.Where(r => r.Kind == "K").Select(r => r.Payload!)];
+        var ofOthers = templates.Count == 0
+            ? []
+            : StoredIntent.In(rows).Where(i => i.Documents is not null && !i.Names(documentId, year)).ToList();
+        if (candidates.Count == 0 && projectJobs.Count == 0 && ofOthers.Count == 0)
         {
             return CascadePendingReason.None;
         }
 
-        var sources = known ?? await ActualSourcesAsync(upstream, templates, consumer, year, ConsumerProjectAsync, ct).ConfigureAwait(false);
-        if (known is null && sources.Count > 0 && rows.Exists(r => r.Kind == "W"))
-        {
-            // The whole statement again, not only the parts: meanwhile a part may have become a job, and the job a cascade.
-            intents.Clear();
-            return await FindReasonAsync(documentId, periodKey, intents, sources, ct).ConfigureAwait(false);
-        }
-
-        if (candidates.Exists(r => ResolvedPends(upstream, sources, r)))
-        {
-            return CascadePendingReason.SourceCascade;
-        }
+        sources ??= await ActualSourcesAsync(upstream, templates, consumer, year, ConsumerProjectAsync, ct).ConfigureAwait(false);
 
         // A source that a job of its project will queue: the same as a live job of the source document.
-        if (projectJobs.Count > 0 && sources.Count > 0
-            && await ProjectMonthsJobs.NameAnyAsync(db, projectJobs, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false))
+        if (candidates.Exists(r => ResolvedPends(upstream, sources, r))
+            || (projectJobs.Count > 0 && sources.Count > 0
+                && await ProjectMonthsJobs.NameAnyAsync(db, projectJobs, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false)))
         {
             return CascadePendingReason.SourceCascade;
         }
 
         // A source whose recalculation is stored and not queued: its change reaches this document only after that.
-        ofOthers.AddRange(await PublishedAsync(rows, [.. sources.Select(s => s.DocumentId).Distinct()], ct).ConfigureAwait(false));
-        var ofSources = ofOthers.Where(i => sources.Any(s => i.Names(s.DocumentId, s.Year))).ToList();
-        if (ofSources.Exists(i => i.InTurn))
-        {
-            return CascadePendingReason.SourceCascade;
-        }
-
-        return intents.Hold(ofSources) ? CascadePendingReason.NotQueued : CascadePendingReason.None;
+        return intents.Hold(ofOthers.Where(i => sources.Any(s => i.Names(s.DocumentId, s.Year))))
+            ? CascadePendingReason.NotQueued
+            : CascadePendingReason.None;
     }
 
     /// <summary>Sends the statement of the gate.</summary>
@@ -500,6 +388,8 @@ public sealed class SourceCascadePendingGate(
             new("@formulaCode", typeof(IFormulaRecalculationJob).FullName!),
             new("@recalcLike", QueueKey(documentPrefix) + "%"),
             new("@formulaLike", DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%"),
+            KindParameter("@partKind", RecalcIntents.MethodologyDocument),
+            KindParameter("@publishKind", RecalcIntents.MethodologyPublished),
             new("@partLike", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.DedupKeyMaxLength)
                 { Value = PartsOf(documentId, periodKey / 100) + "%" },
         ];
@@ -508,57 +398,42 @@ public sealed class SourceCascadePendingGate(
             parameters.Add(new("@sourceParts", System.Data.SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(sourceParts) });
         }
 
-        var text = statement.Replace(
-            ClaimedPlace, jobs is { EnlistsInCallerTransaction: true } ? "\n" : ClaimedIntentsSql, StringComparison.Ordinal);
-        return db.Database.SqlQueryRaw<GateRow>(text, [.. parameters]).ToListAsync(ct);
+        return db.Database.SqlQueryRaw<GateRow>(statement, [.. parameters]).ToListAsync(ct);
+    }
+
+    // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
+    private static SqlParameter KindParameter(string name, string kind)
+        => new(name, System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = kind };
+
+    /// <summary>What holds the document itself: its live jobs, the parts of a publish and the stored recalculations that are not jobs yet.</summary>
+    /// <remarks>A live job first: while the document is being recalculated, a part that keeps failing is not what to act on.</remarks>
+    private CascadePendingReason OwnReason(List<GateRow> rows, long documentId, string documentPrefix, int periodKey, WaitingIntents intents)
+    {
+        var year = periodKey / 100;
+
+        // ✎ Огляд b11/b11-2: будь-яка жива задача перерахунку чи формул документа, що може змінити числа року, — чекає ввесь рік.
+        // ✎ b11 (огляд координатора 24.11): причина — для тексту відмови. Каскад залежних документа (`-dependents…`) —
+        // це каскад від зміни джерела (D-567); будь-яка інша власна задача (натискання, -auto, прохід читача, формули,
+        // SHEETNAME) — власний перерахунок документа.
+        var own = rows.Where(r => r.Kind == "M" || (r.Kind is "R" or "F" && HoldsYear(r, documentPrefix, year))).ToList();
+        if (own.Count == 0)
+        {
+            var part = HeldByPart(rows, documentId, periodKey, documentId, year);
+            return part == CascadePendingReason.None && intents.Hold(StoredIntent.In(rows).Where(i => i.Names(documentId, year)), own: true)
+                ? CascadePendingReason.NotQueued
+                : part;
+        }
+
+        return own.Exists(r => IsDependentsCascade(r, documentPrefix))
+            ? CascadePendingReason.SourceCascade
+            : CascadePendingReason.OwnRecalculation;
     }
 
     private static string PartsOf(long documentId, int year) => RecalcIntents.MethodologyDocumentKeyStart(documentId, year);
 
-    /// <summary>
-    /// What the publishes that are not split into parts yet will recalculate of the documents: the planner of the publish itself, read
-    /// only for these documents.
-    /// </summary>
-    private async Task<IReadOnlyList<StoredIntent>> PublishedAsync(List<GateRow> rows, long[] documents, CancellationToken ct)
-    {
-        var found = new List<StoredIntent>();
-        var bindings = new CalculationBindingStore(db);
-        foreach (var row in documents.Length == 0 ? [] : rows.Where(r => r.Kind == "B"))
-        {
-            var versionId = RecalcIntents.Read<RecalcIntents.MethodologyPublishedPayload>(row.Payload!).VersionId;
-            var methodology = await db.Methodologies.AsNoTracking()
-                .Include(m => m.Versions)
-                .FirstOrDefaultAsync(m => m.Versions.Any(v => v.Id == versionId), ct)
-                .ConfigureAwait(false);
-            if (methodology?.Versions.FirstOrDefault(v => v.Id == versionId) is not { } version)
-            {
-                continue; // the version is deleted: the intent will be closed without a job
-            }
-
-            var plan = await MethodologyPublishRecalculation.PlanAsync(bindings, methodology, version, documents, ct).ConfigureAwait(false);
-            if (plan.Count > 0)
-            {
-                found.Add(new(
-                    StoredIntent.Moment(row.State!), null, [.. plan.Select(p => new RecalcIntents.DocumentPeriodsItem(p.DocumentId, p.PeriodKeys))],
-                    InTurn: true));
-            }
-        }
-
-        return found;
-    }
-
-    /// <summary>
-    /// Whether the approval or the return of a source sheet leads to the document: an edge of the source that is read only when approved
-    /// (another edge follows the cells of the source, not its approval) to the template of the document or of one of its sources.
-    /// </summary>
-    private static bool ApprovalReaches(
-        Upstream upstream, HashSet<int> templates, int consumer, PeriodKind consumerKind, GateRow row, int periodKey)
-    {
-        var sourcePeriod = RecalcIntents.Read<RecalcIntents.SourceApprovalPayload>(row.Payload!).PeriodKey;
-        return upstream.Edges.Any(e => e.SourceTemplateId == row.SourceTemplateId && !upstream.AutoSources.Contains(e.EdgeKey)
-                                       && (e.ConsumerTemplateId == consumer || templates.Contains(e.ConsumerTemplateId))
-                                       && Affects(e.Scope, sourcePeriod / 100, null, periodKey, consumerKind));
-    }
+    /// <summary>Whether the row is a waiting part of a publish for this document and year.</summary>
+    private static bool IsPartOf(GateRow row, long documentId, int year)
+        => row.Kind == "D" && row.TargetKey is { } key && key.StartsWith(PartsOf(documentId, year), StringComparison.Ordinal);
 
     /// <summary>
     /// Чи власна задача документа — каскад залежних від зміни джерела (<c>doc{id}-y{рік}-dependents…</c>,
@@ -1002,103 +877,27 @@ public sealed class SourceCascadePendingGate(
     /// </summary>
     internal const string ReaderPassMergedField = "readerPassMerged";
 
-    /// <summary>A stored recalculation (<see cref="RecalcIntents"/>) that is not queued yet.</summary>
-    /// <param name="Since">When its change was last made (UTC).</param>
-    /// <param name="Periods">Its periods for every document of the project; <c>null</c> - all, or <paramref name="Documents"/>.</param>
-    /// <param name="Documents">Its documents with their periods; <c>null</c> - every document of the project.</param>
-    /// <param name="InTurn">A publish: it holds until its recalculation is settled, however long that takes.</param>
-    private sealed record StoredIntent(
-        DateTime Since, IReadOnlyList<int>? Periods, IReadOnlyList<RecalcIntents.DocumentPeriodsItem>? Documents, bool InTurn = false)
-    {
-        public static StoredIntent Of(GateRow row)
-        {
-            var since = Moment(row.State!);
-            return row.TargetKey switch
-            {
-                RecalcIntents.OpenedPeriod => new(since, RecalcIntents.Read<RecalcIntents.OpenedPeriodPayload>(row.Payload!).PeriodKeys, null),
-                RecalcIntents.DocumentPeriods => new(since, null, RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(row.Payload!).Documents),
-                RecalcIntents.MethodologyDocument when RecalcIntents.Read<PublishRecalculationPart>(row.Payload!) is var part
-                    => new(since, null, [new(part.DocumentId, part.PeriodKeys)], InTurn: true),
-                _ => new(since, null, null),
-            };
-        }
-
-        /// <summary>The moment as the statements write it.</summary>
-        public static DateTime Moment(string text)
-            => DateTime.Parse(
-                text, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal);
-
-        /// <summary>Whether the document waits for it in the year (the gate holds whole years, see above).</summary>
-        public bool Names(long documentId, int year)
-            => Documents is { } named
-                ? named.Any(d => d.DocumentId == documentId && d.PeriodKeys.Any(p => p / 100 == year))
-                : Periods is null || Periods.Any(p => p / 100 == year);
-    }
-
-    /// <summary>Applies the limit to the intents of one question and remembers what is told to the person.</summary>
-    private sealed class WaitingIntents(DateTime now, TimeSpan limit)
-    {
-        private WaitingRecalculation? _ofSources;
-
-        /// <summary>The intent that holds longest, otherwise the oldest one over the limit; <c>null</c> - none.</summary>
-        public WaitingRecalculation? Found { get; private set; }
-
-        /// <summary>The last change behind the intents of the document itself; <c>null</c> - only its sources wait, or nothing.</summary>
-        public DateTime? OwnSince { get; private set; }
-
-        /// <summary>The document was calculated after <see cref="OwnSince"/>: only the intents of its sources are left.</summary>
-        public void DropOwn() => (Found, OwnSince) = (_ofSources, null);
-
-        /// <summary>Forgets what was found: the question is asked again.</summary>
-        public void Clear() => (Found, OwnSince, _ofSources) = (null, null, null);
-
-        /// <summary>Whether one of the intents still holds the month.</summary>
-        /// <param name="waiting">Intents that change the numbers of the document.</param>
-        /// <param name="own">They recalculate the document itself, not a source it reads.</param>
-        public bool Hold(IEnumerable<StoredIntent> waiting, bool own = false)
-        {
-            foreach (var intent in waiting)
-            {
-                var age = now - intent.Since;
-                var found = new WaitingRecalculation(
-                    Math.Max(0, (int)age.TotalMinutes), age < limit ? (int)Math.Ceiling((limit - age).TotalMinutes) : 0);
-                Found = Longest(Found, found);
-                if (own)
-                {
-                    OwnSince = OwnSince is { } known && known > intent.Since ? known : intent.Since;
-                }
-                else
-                {
-                    _ofSources = Longest(_ofSources, found);
-                }
-            }
-
-            return Found is { HeldMinutes: > 0 };
-        }
-
-        private static WaitingRecalculation Longest(WaitingRecalculation? known, WaitingRecalculation next)
-            => known is null || next.HeldMinutes > known.HeldMinutes
-               || (next.HeldMinutes == known.HeldMinutes && next.WaitingMinutes > known.WaitingMinutes)
-                ? next
-                : known;
-    }
-
     /// <summary>Рядок відповіді воріт.</summary>
     /// <param name="Kind"><c>C</c> — задача каскаду документа; <c>U</c> — ланка джерела; <c>T</c> — шаблон документа.
-    /// <c>I</c>, <c>A</c>, <c>B</c> - stored intents, <c>W</c> - some part of a publish waits, <c>M</c>, <c>P</c> - jobs of a project.</param>
+    /// Intents of a publish: <c>D</c> - part of a document and year, <c>P</c> - not split yet, <c>W</c> - some part waits.
+    /// Other stored intents: <c>I</c> - of the project, <c>A</c> - approval of a source. Jobs of a project: <c>M</c> - it names the document,
+    /// <c>K</c> - any live one (JobId in the payload column).</param>
     /// <param name="TargetKey">Ціль.</param>
-    /// <param name="State">Стан (<c>Queued</c>/<c>Running</c>).</param>
-    /// <param name="Payload">Тіло задачі (<c>R</c>/<c>F</c>; <c>U</c> — лише задачі формул).</param>
+    /// <param name="State">Стан (<c>Queued</c>/<c>Running</c>); <c>I</c>, <c>A</c> - when the change was last made.</param>
+    /// <param name="Payload">Тіло задачі (<c>R</c>/<c>F</c>; <c>U</c> — лише задачі формул); <c>D</c> - payload of the part.</param>
     /// <param name="ConsumerTemplateId">Шаблон документа за період (<c>T</c>).</param>
     /// <param name="ConsumerPeriodKind">Періодичність проєкту документа (<c>T</c>).</param>
     /// <param name="SourceTemplateId">Шаблон документа ланки (<c>U</c>, документні ланки).</param>
     /// <param name="SourcePeriodKind">Документні ланки (<c>U</c>): 1 — задача формул, 0 — перерахунок.</param>
     /// <param name="RowDocumentId">Документ ланки (<c>U</c>).</param>
     /// <param name="RowYear">Рік перерахунку ланки (<c>U</c>, з payload чи цілі); <c>null</c> — невідомо чи формули.</param>
+    /// <param name="IntentId">Intents (<c>D</c>, <c>P</c>): Id.</param>
+    /// <param name="FailedAttempts">Intents: attempts that failed.</param>
+    /// <param name="AvailableAt">Intents: when the next attempt may start (UTC).</param>
     private sealed record GateRow(
         string Kind, string? TargetKey, string? State, string? Payload, int? ConsumerTemplateId, int? ConsumerPeriodKind,
-        int? SourceTemplateId, int? SourcePeriodKind, long? RowDocumentId, int? RowYear);
+        int? SourceTemplateId, int? SourcePeriodKind, long? RowDocumentId, int? RowYear, long? IntentId, int? FailedAttempts,
+        DateTime? AvailableAt);
 }
 
 /// <summary>

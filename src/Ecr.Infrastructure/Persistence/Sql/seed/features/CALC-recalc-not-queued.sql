@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-SUB-4221.recalculationNotQueued', N'ru', N'Лист пока нельзя подать или утвердить: документ нужно пересчитать, но пересчёт ещё не поставлен в очередь. Система сделает это сама, обычно в течение минуты, а после публикации методологии для многих документов позже. Ожидание продлится не дольше {minutes} мин., после этого подайте или утвердите лист снова.'),
-    (N'err.ECR-SUB-4221.recalculationNotQueued', N'kz', N'Парақты әзірге тапсыруға немесе бекітуге болмайды: құжатты қайта есептеу керек, бірақ қайта есептеу әлі кезекке қойылмаған. Жүйе мұны өзі жасайды, әдетте бір минут ішінде, ал әдістеме көп құжат үшін жарияланғаннан кейін кейінірек. Күту {minutes} минуттан аспайды, содан кейін парақты қайта тапсырыңыз немесе бекітіңіз.'),
+    (N'err.ECR-SUB-4221.recalculationNotQueued', N'ru', N'Лист пока нельзя подать или утвердить: документ нужно пересчитать, но пересчёт ещё не поставлен в очередь. Система сделает это сама, обычно в течение минуты. Ожидание продлится не дольше {minutes} мин., после этого подайте или утвердите лист снова.'),
+    (N'err.ECR-SUB-4221.recalculationNotQueued', N'kz', N'Парақты әзірге тапсыруға немесе бекітуге болмайды: құжатты қайта есептеу керек, бірақ қайта есептеу әлі кезекке қойылмаған. Жүйе мұны өзі жасайды, әдетте бір минут ішінде. Күту {minutes} минуттан аспайды, содан кейін парақты қайта тапсырыңыз немесе бекітіңіз.'),
     (N'err.ECR-SUB-4221.recalculationOverdue', N'ru', N'Пересчёт этого документа всё ещё ждёт, уже {minutes} мин.: он пока не поставлен в очередь. Система сделает это сама, а до тех пор числа могут быть старыми.'),
     (N'err.ECR-SUB-4221.recalculationOverdue', N'kz', N'Бұл құжатты қайта есептеу {minutes} минуттан бері әлі күтіп тұр: ол әзірге кезекке қойылмаған. Жүйе мұны өзі жасайды, оған дейін сандар ескі болуы мүмкін.'),
     (N'inspector.issues.why.gateOverdue', N'ru', N'Подать лист можно, но сначала нажмите «Пересчитать» или подождите. Если предупреждение не исчезает, сообщите администратору.'),
@@ -17,7 +17,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-SUB-4221.recalculationNotQueued', N'en', N'The sheet cannot be submitted or approved yet: the document must be recalculated, but the recalculation is not in the queue yet. The system puts it there by itself, usually within a minute, after a methodology publish for many documents later. The wait is at most {minutes} min; then submit or approve again.', 1),
+    (N'err.ECR-SUB-4221.recalculationNotQueued', N'en', N'The sheet cannot be submitted or approved yet: the document must be recalculated, but the recalculation is not in the queue yet. The system puts it there by itself, usually within a minute. The wait is at most {minutes} min; then submit or approve again.', 1),
     (N'err.ECR-SUB-4221.recalculationOverdue', N'en', N'The recalculation of this document is still waiting, for {minutes} min now: it is not in the queue yet. The system puts it there by itself; until then the numbers may be old.', 1),
     (N'inspector.issues.why.gateOverdue', N'en', N'The sheet can be submitted, but press Recalculate first, or wait. If the warning does not go away, tell the administrator.', 1)
        ) AS v ([Key], Lang, Val, Scope)

@@ -39,12 +39,35 @@ public interface ISourceCascadePendingGate
     /// <returns>The waiting recalculation; <c>null</c> - none waits.</returns>
     public Task<WaitingRecalculation?> GetWaitingAsync(long documentId, int periodKey, CancellationToken ct)
         => Task.FromResult<WaitingRecalculation?>(null);
+
+    /// <summary>
+    /// integ-recalc-self-heal: which published methodology holds the month and how its recalculation is doing, for the text of the
+    /// refusal. Asked only after <see cref="CascadePendingReason.PublishedMethodology"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The publish; <c>null</c> - no publish holds the month any more.</returns>
+    public Task<PublishHold?> GetPublishHoldAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<PublishHold?>(null);
 }
 
 /// <summary>A recalculation stored with the change that needs it (<see cref="IRecalcOutbox"/>) and not queued yet.</summary>
 /// <param name="WaitingMinutes">Whole minutes since the change.</param>
 /// <param name="HeldMinutes">Submit and approve wait at most this many minutes more; 0 - they do not wait any longer.</param>
 public sealed record WaitingRecalculation(int WaitingMinutes, int HeldMinutes);
+
+/// <summary>A published methodology whose recalculation of a document is not queued yet.</summary>
+/// <param name="IntentId">Stored recalculation, as the service log names it.</param>
+/// <param name="Methodology">Name of the methodology in the language of the reader.</param>
+/// <param name="FailedAttempts">How many attempts to queue it failed; 0 - it only waits for its turn.</param>
+/// <param name="NextAttemptAt">When the system tries again (UTC).</param>
+/// <param name="RetryInMinutes">The same from now, rounded up, at least 1.</param>
+/// <param name="PeriodKeys">Months still to be recalculated; empty - the publish is not divided into documents yet.</param>
+/// <param name="SourceDocument">The source document it waits for («project / key»); <c>null</c> - the document itself.</param>
+public sealed record PublishHold(
+    long IntentId, string Methodology, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes,
+    IReadOnlyList<int> PeriodKeys, string? SourceDocument);
 
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>
 public enum CascadePendingReason
@@ -69,4 +92,10 @@ public enum CascadePendingReason
     /// <c>false</c>): people must not be blocked for as long as the queue is broken. "Validate" warns about it.
     /// </summary>
     NotQueuedOverdue = 4,
+
+    /// <summary>
+    /// integ-recalc-self-heal: a methodology was published and its recalculation of the document, or of a source document, is not
+    /// queued yet (<see cref="ISourceCascadePendingGate.GetPublishHoldAsync"/>).
+    /// </summary>
+    PublishedMethodology = 5,
 }

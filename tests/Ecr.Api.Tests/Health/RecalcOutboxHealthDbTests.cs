@@ -1,7 +1,7 @@
 using Ecr.Api.Health;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
-using Ecr.Domain.Abstractions;
+using Ecr.Application.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -11,93 +11,121 @@ using Xunit;
 namespace Ecr.Api.Tests.Health;
 
 /// <summary>
-/// integ-recalc-self-heal: the administrator sees recalculations that could not be queued for a long time; a new one, one that failed a
-/// few times and a queued one are not reported.
+/// integ-recalc-self-heal: the administrator sees recalculations that could not be queued, since when and why; others see everything but
+/// the error. The outbox is shared by the collection: every test starts with an empty one and leaves an empty one.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class RecalcOutboxHealthDbTests(SqlServerFixture sql)
+public sealed class RecalcOutboxHealthDbTests(SqlServerFixture sql) : IAsyncLifetime
 {
-    [Theory]
-    [InlineData(4, 5, true)]
-    [InlineData(3, 5, false)]
-    [InlineData(0, -16, true)]
-    [InlineData(0, -14, false)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Card", "integ-recalc-self-heal")]
-    public async Task Intent_that_waits_too_long_is_reported_until_it_is_dispatched(int attempts, int availableInMinutes, bool reported)
-    {
-        // Far in the past, so the rows of other tests of this database are not due yet at the moment of the check.
-        var now = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc).AddMinutes(Random.Shared.Next(1_000_000) * 60);
-        var key = $"health{Guid.NewGuid():N}";
-        await using var db = sql.CreateContext();
-        try
-        {
-            var others = await WaitingAsync(now);
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
-                VALUES ('HealthTest', {key}, N'null', {now.AddMinutes(-90)}, {now.AddMinutes(availableInMinutes)}, {attempts})
-                """);
+    private const string Error = "Cannot open the queue; Password=Synthetic1;\n   at Some.Stack()";
 
-            Assert.Equal(others + (reported ? 1 : 0), await WaitingAsync(now));
+    private static readonly DateTime Now = new(2026, 5, 4, 10, 0, 0, DateTimeKind.Utc);
 
-            await db.Database.ExecuteSqlAsync($"UPDATE itg.RecalcOutbox SET DispatchedAt = {now} WHERE DedupKey = {key}");
-            Assert.Equal(others, await WaitingAsync(now));
-        }
-        finally
-        {
-            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey = {key}");
-        }
-    }
+    public Task InitializeAsync() => ClearAsync();
 
-    /// <summary>A large publish: old due parts wait in line while others are dispatched. A failing one is reported all the same.</summary>
+    public Task DisposeAsync() => ClearAsync();
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
-    public async Task Long_line_that_moves_is_healthy()
+    public async Task Failed_intents_are_reported_with_age_and_cause_until_they_are_dispatched()
     {
-        var now = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc).AddMinutes(Random.Shared.Next(1_000_000) * 60);
-        var prefix = $"line{Guid.NewGuid():N}";
-        await using var db = sql.CreateContext();
-        async Task AddAsync(string key, int availableMinutesAgo, int attempts, DateTime? dispatchedAt)
-            => await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, DispatchedAt)
-                VALUES ('HealthTest', {prefix + key}, N'null', {now.AddMinutes(-90)}, {now.AddMinutes(-availableMinutesAgo)}, {attempts}, {dispatchedAt})
-                """);
-        try
-        {
-            await AddAsync("a", 40, 0, null);
-            await AddAsync("b", 40, 0, null);
-            await AddAsync("old", 40, 0, now.AddMinutes(-16));
-            var stopped = await WaitingAsync(now);
-            Assert.True(stopped >= 2);
+        Assert.Equal(HealthStatus.Healthy, (await CheckAsync(administrator: true)).Status);
+        await AddAsync("new", createdMinutesAgo: 1, availableInMinutes: 0, attempts: 0, error: null);
+        Assert.Equal(HealthStatus.Healthy, (await CheckAsync(administrator: true)).Status);
 
-            await AddAsync("recent", 40, 0, now.AddMinutes(-1));
-            var failing = await WaitingAsync(now);
-            Assert.True(failing <= stopped - 2);
+        await AddAsync("doc1:202601", createdMinutesAgo: 90, availableInMinutes: 8, attempts: 7, Error);
+        await AddAsync("doc2:202601", createdMinutesAgo: 30, availableInMinutes: 1, attempts: 1, "Another error");
+        var card = await CheckAsync(administrator: true);
+        Assert.Equal(HealthStatus.Degraded, card.Status);
+        Assert.Equal((2, 90), ((int)card.Data["waiting"], (int)card.Data["oldestMinutes"]));
+        Assert.Contains("doc1:202601): Cannot open the queue; Password=***;", card.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("Synthetic1", card.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("Some.Stack", card.Description, StringComparison.Ordinal);
 
-            await AddAsync("failing", 40, RecalcOutboxHealthCheck.FailedAttempts, null);
-            Assert.Equal(failing + 1, await WaitingAsync(now));
-        }
-        finally
-        {
-            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey LIKE {prefix + "%"}");
-        }
+        var plain = await CheckAsync(administrator: false);
+        Assert.Equal((HealthStatus.Degraded, 2), (plain.Status, (int)plain.Data["waiting"]));
+        Assert.DoesNotContain("Cannot open the queue", plain.Description, StringComparison.Ordinal);
+
+        await ExecuteAsync($"UPDATE itg.RecalcOutbox SET DispatchedAt = {Now} WHERE Attempts > 0");
+        Assert.Equal(HealthStatus.Healthy, (await CheckAsync(administrator: true)).Status);
     }
 
-    private async Task<int> WaitingAsync(DateTime now)
+    /// <summary>Nobody takes the due ones: the dispatcher does not run. While others are dispatched, the line moves.</summary>
+    [Theory]
+    [InlineData(-16, null, true)]
+    [InlineData(-14, null, false)]
+    [InlineData(-16, -20, true)]
+    [InlineData(-16, -5, false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Due_intent_nobody_takes_is_reported(int availableInMinutes, int? otherDispatchedInMinutes, bool reported)
+    {
+        await AddAsync("due", createdMinutesAgo: 20, availableInMinutes, attempts: 0, error: null);
+        if (otherDispatchedInMinutes is { } minutes)
+        {
+            await AddAsync("other", createdMinutesAgo: 40, availableInMinutes: -40, attempts: 1, error: null);
+            await ExecuteAsync($"UPDATE itg.RecalcOutbox SET DispatchedAt = {Now.AddMinutes(minutes)} WHERE DedupKey = N'other'");
+        }
+
+        var card = await CheckAsync(administrator: true);
+
+        Assert.Equal(reported ? HealthStatus.Degraded : HealthStatus.Healthy, card.Status);
+        Assert.Equal(reported, card.Data.ContainsKey("oldestMinutes"));
+    }
+
+    /// <summary>A large publish waits, and one part of it fails: it is found, and the count does not pretend to be exact.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    [Trait("AC", "AC-P")]
+    public async Task Failed_intent_is_found_among_thousands_that_wait()
+    {
+        await ExecuteAsync(
+            $"""
+            INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+            SELECT 'HealthTest', CONCAT(N'many', n.N), N'null', {Now}, {Now}, 0
+              FROM (SELECT TOP (3000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N
+                      FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+            """);
+        await AddAsync("failed", createdMinutesAgo: 5, availableInMinutes: 2, attempts: 3, "One error");
+
+        var card = await CheckAsync(administrator: true);
+
+        Assert.Equal((HealthStatus.Degraded, 1), (card.Status, (int)card.Data["waiting"]));
+        Assert.Contains(": 1+;", card.Description, StringComparison.Ordinal);
+    }
+
+    private Task AddAsync(string key, int createdMinutesAgo, int availableInMinutes, int attempts, string? error)
+        => ExecuteAsync(
+            $"""
+            INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, LastError)
+            VALUES ('HealthTest', {key}, N'null', {Now.AddMinutes(-createdMinutesAgo)}, {Now.AddMinutes(availableInMinutes)}, {attempts}, {error})
+            """);
+
+    private Task ClearAsync() => ExecuteAsync($"DELETE FROM itg.RecalcOutbox");
+
+    private async Task ExecuteAsync(FormattableString text)
     {
         await using var db = sql.CreateContext();
-        var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(now);
-        var result = await new RecalcOutboxHealthCheck(db, clock, Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>())
+        await db.Database.ExecuteSqlAsync(text);
+    }
+
+    private async Task<HealthCheckResult> CheckAsync(bool administrator)
+    {
+        await using var db = sql.CreateContext();
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(5);
+        var access = Substitute.For<IAccessDecisionService>();
+        var profile = new AccessBuilder { UserId = 5 };
+        access.BuildProfileAsync(5, Arg.Any<CancellationToken>())
+            .Returns((administrator ? profile.Permission("System.ViewHealth") : profile).Build());
+        return await new RecalcOutboxHealthCheck(db, new TestClock(Now), Substitute.For<IUiStringCatalog>(), user, access)
             .CheckHealthAsync(
                 new HealthCheckContext
                 {
                     Registration = new HealthCheckRegistration("recalcoutbox", Substitute.For<IHealthCheck>(), null, null),
                 },
                 CancellationToken.None);
-        var count = result.Data.TryGetValue("waiting", out var waiting) ? (int)waiting : 0;
-        Assert.Equal(count == 0 ? HealthStatus.Healthy : HealthStatus.Degraded, result.Status);
-        return count;
     }
 }

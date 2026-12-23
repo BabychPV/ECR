@@ -34,16 +34,42 @@ public static class SourceCascadePendingCheck
     /// </summary>
     public const string OverdueMessageKey = "err.ECR-SUB-4221.recalculationOverdue";
 
+    /// <summary>integ-recalc-self-heal: a methodology was published and the recalculation starts in a moment; nothing to do.</summary>
+    public const string PublishWaitingMessageKey = "err.ECR-SUB-4221.publishWaiting";
+
+    /// <summary>The recalculation of the document after a publish cannot be queued; the reader may recalculate it by hand.</summary>
+    public const string PublishFailingMessageKey = "err.ECR-SUB-4221.publishFailing";
+
+    /// <summary>The same for a reader who may not recalculate: the text names who may.</summary>
+    public const string PublishFailingNoRightMessageKey = "err.ECR-SUB-4221.publishFailingNoRight";
+
+    /// <summary>The same for a source document: that one has to be recalculated.</summary>
+    public const string PublishSourceFailingMessageKey = "err.ECR-SUB-4221.publishSourceFailing";
+
+    /// <summary>The publish could not even be divided into documents: a recalculation by hand does not help.</summary>
+    public const string PublishNotPreparedMessageKey = "err.ECR-SUB-4221.publishNotPrepared";
+
+    /// <summary>All texts about a published methodology.</summary>
+    public static IReadOnlyList<string> PublishMessageKeys { get; } =
+    [
+        PublishWaitingMessageKey, PublishFailingMessageKey, PublishFailingNoRightMessageKey, PublishSourceFailingMessageKey,
+        PublishNotPreparedMessageKey,
+    ];
+
     /// <summary>Кидає <see cref="BusinessRuleException"/>, якщо місяць документа ще чекає каскаду від зміни джерела.</summary>
     /// <param name="gate">Ворота; <c>null</c> (тестові фабрики обробників) — перевірки немає.</param>
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="periodKey">Період аркуша.</param>
     /// <param name="action">Назва дії для тексту в журналі («Подання», «Затвердження»).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="mayRecalculate">
+    /// Whether the reader may recalculate the whole document; asked only when a publish keeps failing. <c>null</c> - no.
+    /// </param>
     public static async Task EnsureNotPendingAsync(
-        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null)
     {
-        var refusal = await FindAsync(gate, documentId, periodKey, action, ct).ConfigureAwait(false);
+        var refusal = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate).ConfigureAwait(false);
         if (refusal is not null)
         {
             throw refusal;
@@ -55,7 +81,8 @@ public static class SourceCascadePendingCheck
     /// показує її знахідкою. <c>null</c> — ворота немає або перерахунок не йде.
     /// </summary>
     public static async Task<BusinessRuleException?> FindAsync(
-        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null)
     {
         if (gate is null)
         {
@@ -82,6 +109,12 @@ public static class SourceCascadePendingCheck
                     ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
                     ["minutes"] = Math.Max(1, waiting?.HeldMinutes ?? 1).ToString(CultureInfo.InvariantCulture),
                 });
+        }
+
+        if (reason == CascadePendingReason.PublishedMethodology
+            && await gate.GetPublishHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } hold)
+        {
+            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, ct).ConfigureAwait(false);
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
@@ -134,5 +167,46 @@ public static class SourceCascadePendingCheck
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
                 ["minutes"] = waiting.WaitingMinutes.ToString(CultureInfo.InvariantCulture),
             });
+    }
+
+    private static async Task<BusinessRuleException> PublishRefusalAsync(
+        PublishHold hold, long documentId, int periodKey, string action, Func<CancellationToken, Task<bool>>? mayRecalculate,
+        CancellationToken ct)
+    {
+        var key = hold switch
+        {
+            { FailedAttempts: 0 } => PublishWaitingMessageKey,
+            { PeriodKeys.Count: 0 } => PublishNotPreparedMessageKey,
+            { SourceDocument: not null } => PublishSourceFailingMessageKey,
+            _ => mayRecalculate is not null && await mayRecalculate(ct).ConfigureAwait(false)
+                ? PublishFailingMessageKey
+                : PublishFailingNoRightMessageKey,
+        };
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = key,
+            ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            ["methodology"] = hold.Methodology,
+        };
+        if (hold.FailedAttempts > 0)
+        {
+            details["attempts"] = hold.FailedAttempts.ToString(CultureInfo.InvariantCulture);
+            details["minutes"] = hold.RetryInMinutes.ToString(CultureInfo.InvariantCulture);
+            details["nextAttemptAt"] = hold.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+            details["intentId"] = hold.IntentId.ToString(CultureInfo.InvariantCulture);
+            details["months"] = string.Join(
+                ", ", hold.PeriodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
+            if (hold.SourceDocument is { } source)
+            {
+                details["sourceDocument"] = source;
+            }
+        }
+
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{action}: period {periodKey} of document {documentId} waits for the recalculation after the publish of '{hold.Methodology}' (intent {hold.IntentId}, failed attempts: {hold.FailedAttempts})."),
+            details);
     }
 }

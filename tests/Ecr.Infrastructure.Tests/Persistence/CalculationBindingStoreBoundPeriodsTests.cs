@@ -248,7 +248,8 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
         await using var db = _builder.CreateContext();
         foreach (var key in periodKeys)
         {
-            db.CalculationRuns.Add(Finished(new CalculationRun(doc.ProjectId, key, null, DateTime.UtcNow, doc.DocumentId), "Succeeded"));
+            db.CalculationRuns.Add(
+                Finished(new CalculationRun(doc.ProjectId, key, null, DateTime.UtcNow, doc.DocumentId), CalculationRun.CurrentStatus));
         }
 
         await db.SaveChangesAsync();

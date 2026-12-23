@@ -305,7 +305,7 @@ builder.Services.AddHealthChecks()
     .AddCheck<Ecr.Api.Health.SnapshotPurgeHealthCheck>("snapshotpurge", tags: ["ready"])
     // Стирання з кошика джерел зупинене блоком (напівстерте теж) — жовтим (fx-source-delete-followups AC-1).
     .AddCheck<Ecr.Api.Health.SourceTrashHealthCheck>("sourcetrash", tags: ["ready"])
-    // Recalculations stored with their change that could not be queued for a long time.
+    // integ-recalc-self-heal: recalculations stored with their change that cannot be queued.
     .AddCheck<Ecr.Api.Health.RecalcOutboxHealthCheck>("recalcoutbox", tags: ["ready"])
     // D14-08: Production по HTTP без Secure-cookie і строк сертифіката HTTPS — жовтим, не 503.
     .AddCheck<Ecr.Api.Health.TransportHealthCheck>("transport", tags: ["ready"]);

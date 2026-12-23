@@ -47,11 +47,13 @@ public sealed partial class RecalcOutboxTests
                     var single = await outbox.AddAsync(Intent("one"), t);
                     Assert.Equal(single, await outbox.AddAsync(Intent("one"), t));
                     await outbox.AddDueAsync(CountingHandler.TestKind, [Intent("a"), Intent("b")], t);
-                    await outbox.AddDueAsync(CountingHandler.TestKind, [Intent("b"), Intent("c")], t);
+                    await outbox.AddDueAsync(CountingHandler.TestKind, [Intent("b") with { PayloadJson = "{\"new\":1}" }, Intent("c")], t);
                 },
                 CancellationToken.None);
 
             Assert.Equal(["a", "b", "c", "one"], await db.RecalcOutbox.Select(i => i.DedupKey).Order().ToListAsync());
+            Assert.StartsWith(
+                "{\"new\":1,\"changedAt\":\"", (await db.RecalcOutbox.SingleAsync(i => i.DedupKey == "b")).PayloadJson, StringComparison.Ordinal);
             Assert.Equal(4, kinds.Types.Count);
             Assert.All(kinds.Types, type => Assert.Equal(DbType.AnsiString, type));
         }
