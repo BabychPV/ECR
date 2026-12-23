@@ -6,4 +6,11 @@ Now a read that was cancelled is a timeout whatever it returns: the month is rea
 
 The same holds for a stream whose query is read by whole intervals: such a read now has the time limit of a chunk too (`PiSqlClient:SyncChunkTimeoutSeconds`, 300 s), with a message of its own. A driver that never returns from its cancel call no longer holds the synchronisation and the lock of the source.
 
+The messages of such a stop now say what to do when it repeats: which setting the administrator raises, or that a restart of the service frees a source whose cancelled read never ends. For a PI source two limits work together and the lower one applies: `PiSqlClient:SyncChunkTimeoutSeconds` and `PiSqlClient:EventQueryTimeoutSeconds`, both 300 s unless set.
+
+The timeouts of the source catalogue, the probe, the stream preview and PI Web API say the same: what happened, why, and what the administrator changes.
+
+- Catalogue, probe and preview: `Integration:CatalogTimeoutSeconds` (10 s unless set; values above 60 count as 60; a preview waits at least 30 s, a trial read of a month 60 s).
+- PI Web API: one attempt waits 30 s, and no setting changes that. The message asks to check the server and the network, and for a data collection to lower `Collection:ChunkDays`.
+
 **After the update.** Nothing to do, unless whole intervals are known to need more than 300 s and only the query timeout of the source was raised: then raise `PiSqlClient:SyncChunkTimeoutSeconds` as well. No migration, no new right, no new setting.
