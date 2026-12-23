@@ -35,14 +35,7 @@ public sealed class AirScopeColumns(AirLimitsSettings settings, IPermitTypeStore
             new AirScopeColumn(AirLimitsSchema.Region, AirLimitsSchema.KindRegistry, settings.RegionRegistryCode, Required: true),
             new AirScopeColumn(AirLimitsSchema.Area, AirLimitsSchema.KindRegistry, settings.AreaRegistryCode, Required: false));
 
-        var code = typeCode;
-        if (code is null)
-        {
-            var withSources = (await permits.ListAllTablesAsync(ct).ConfigureAwait(false))
-                .Where(t => t.SystemRole == AirLimitsSchema.SourcesRole).Select(t => t.PermitTypeDefId).ToHashSet();
-            code = (await permits.ListSummariesAsync(ct).ConfigureAwait(false)).OrderBy(t => t.Id).FirstOrDefault(t => withSources.Contains(t.Id))?.Code;
-        }
-
+        var code = typeCode ?? await FirstTypeAsync(ct).ConfigureAwait(false);
         var type = code is null ? null : await permits.FindByCodeAsync(code, ct).ConfigureAwait(false);
         if (type is null || type.Status != PermitTypeStatus.Published)
         {
@@ -57,6 +50,15 @@ public sealed class AirScopeColumns(AirLimitsSettings settings, IPermitTypeStore
         }
 
         return (Of(type.Code, table, AirLimitsSchema.Region) ?? fallback.Item1, Of(type.Code, table, AirLimitsSchema.Area) ?? fallback.Item2);
+    }
+
+    /// <summary>Code of the first type with a table of sources; <c>null</c> - there is none.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<string?> FirstTypeAsync(CancellationToken ct)
+    {
+        var withSources = (await permits.ListAllTablesAsync(ct).ConfigureAwait(false))
+            .Where(t => t.SystemRole == AirLimitsSchema.SourcesRole).Select(t => t.PermitTypeDefId).ToHashSet();
+        return (await permits.ListSummariesAsync(ct).ConfigureAwait(false)).OrderBy(t => t.Id).FirstOrDefault(t => withSources.Contains(t.Id))?.Code;
     }
 
     /// <summary>Kind of one configured column; <c>null</c> when the table has no such column.</summary>

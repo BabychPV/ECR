@@ -40,12 +40,13 @@ public sealed class GetAirScopeFieldsHandler(
             // Not provisioned yet (or no NAE tree): the values are still listed, just without a NAE mapping.
             tree = [];
         }
-        var (region, area) = await columns.ReadAsync(typeCode, ct).ConfigureAwait(false);
+        var code = typeCode ?? await columns.FirstTypeAsync(ct).ConfigureAwait(false);
+        var (region, area) = await columns.ReadAsync(code, ct).ConfigureAwait(false);
 
         // REGION is always required for an import (it scopes the replace); AREA as configured on the type.
         var regionField = await FieldAsync(region, required: true, tree, ct).ConfigureAwait(false);
         var areaField = await FieldAsync(area, area.Required, tree, ct).ConfigureAwait(false);
-        return new AirScopeFieldsDto(typeCode ?? AirLimitsSchema.TypeCode, regionField, areaField);
+        return new AirScopeFieldsDto(code ?? AirLimitsSchema.TypeCode, regionField, areaField);
     }
 
     private async Task<AirScopeFieldDto> FieldAsync(
