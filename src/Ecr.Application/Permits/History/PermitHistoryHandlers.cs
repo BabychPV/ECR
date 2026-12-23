@@ -157,7 +157,7 @@ public sealed class AddRowPermitHandler(
                 monthRouter, metadata, documentId, new PeriodKey(row.Instance.PeriodKey),
                 await access.ReadScopeAsync(row.Profile, documentId, ct).ConfigureAwait(false), ct)
             .ConfigureAwait(false);
-        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, ct, readable, bounds).ConfigureAwait(false);
+        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, readable, ct, bounds).ConfigureAwait(false);
     }
 }
 
@@ -249,7 +249,7 @@ public sealed class UndoRowPermitHandler(
                 monthRouter, metadata, documentId, new PeriodKey(row.Instance.PeriodKey),
                 await access.ReadScopeAsync(row.Profile, documentId, ct).ConfigureAwait(false), ct)
             .ConfigureAwait(false);
-        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, ct, readable, bounds).ConfigureAwait(false);
+        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, readable, ct, bounds).ConfigureAwait(false);
     }
 
     /// <summary>
