@@ -866,7 +866,7 @@ public sealed partial class MaterializeCollectedDataJob
     /// By the journal of changes, not by a mark of this run: it also finds what a run left that was given up. A document never
     /// calculated has no result that could look current, and is not asked for on every run. One command for all of them.
     /// </remarks>
-    private async Task RequestOwedAsync(int projectId, IReadOnlyCollection<CalculationTarget> unchanged, CancellationToken ct)
+    private async Task RequestOwedAsync(int projectId, List<CalculationTarget> unchanged, CancellationToken ct)
     {
         if (recalculation is null || unchanged.Count == 0)
         {
