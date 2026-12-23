@@ -127,3 +127,29 @@ describe('AC-3: «Missing input» поданого/затвердженого м
     expect([...locked].sort()).toEqual([lockedMonthKey(5, Oct), lockedMonthNumberKey(5, 10)].sort());
   });
 });
+
+/**
+ * fx-doc-list-year-issue-counts (review MED): the monthly layout follows the same rule for SAVED findings: "missing input" of a
+ * submitted sheet is neither shown nor counted, everything else of that sheet stays. The document list counts the same way.
+ */
+describe('monthly layout: saved "missing input" findings of a submitted sheet', () => {
+  const saved = (ruleCode: string, rowKey: string) =>
+    ({ severity: 'Warning', ruleCode, message: ruleCode, tableDefId: 5, rowKey, columnCode: 'QTY', blocksSave: false }) as never;
+  const monthly = (submitted: readonly number[]) =>
+    sources({
+      periodKey: Oct,
+      yearLayout: false,
+      calc: [],
+      messages: [saved('ECR-CALC-0437', 'R1'), saved('ECR-CALC-0437', 'R2'), saved('CAP', 'R3')],
+      ...{ submittedTables: new Set(submitted) },
+    });
+
+  it('submitted: only the other finding is left', () => {
+    expect(issueTotals(buildDocumentIssues(monthly([5])), 'S5').document).toBe(1);
+  });
+
+  it('draft, or another sheet submitted: all three', () => {
+    expect(issueTotals(buildDocumentIssues(monthly([])), 'S5').document).toBe(3);
+    expect(issueTotals(buildDocumentIssues(monthly([6])), 'S5').document).toBe(3);
+  });
+});

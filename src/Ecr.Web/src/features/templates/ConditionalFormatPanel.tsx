@@ -15,7 +15,7 @@ import {
   TextInput,
   useComputedColorScheme,
 } from '@mantine/core';
-import { useListFocus } from '@/shared/a11y/focus';
+import { useListFocus } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { themeSurface } from '@/shared/theme/theme';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';

@@ -286,6 +286,95 @@ public sealed class YearLayoutYearModesApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// fx-doc-list-year-issue-counts (review MED): a person who reads the whole project, but has a second role that denies a table in
+    /// November only. The number of the YEAR would include November, so there is none, in the row and in «With issues»; January alone
+    /// has its number. The same person without the second role gets the year.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-214")]
+    public async Task Year_list_gives_no_number_to_a_reader_who_does_not_see_a_table_in_some_month(bool denyInNov)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        try
+        {
+            string userName = $"test_yic_{Guid.NewGuid():N}"[..24], password = $"T{Guid.NewGuid():N}!a1";
+            await using (var db = s.Builder.CreateContext())
+            {
+                foreach (var period in new[] { Jan, Nov })
+                {
+                    var messages = new List<ValidationMessage>
+                    {
+                        new(ValidationSeverity.Error, "RULE-YIC", "synthetic", s.Doc.TableDefId, s.RowKey, null, false),
+                    };
+                    db.ValidationResults.Add(new ValidationResult(
+                        s.Doc.DocumentId, period, Now, 1, 0, 0, JsonSerializer.Serialize(messages)));
+                }
+
+                var user = new User(userName, userName, AuthProvider.Local);
+                user.SetPassword(new PasswordHasher().Hash(password));
+                db.Users.Add(user);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+
+                async Task AddRoleAsync(RoleAssignmentScope? scope, bool deny)
+                {
+                    var role = new Role(
+                        EcrCode.Create($"TYIC{Guid.NewGuid():N}"[..14]),
+                        new LocalizedText(new Dictionary<string, string> { ["en"] = "test year issue counts" }));
+                    db.Roles.Add(role);
+                    await db.SaveChangesAsync().ConfigureAwait(false);
+                    db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+                    db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.Doc.ProjectId, GrantLevel.Read));
+                    if (deny)
+                    {
+                        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, s.Doc.TableDefId, GrantLevel.Read, isDeny: true));
+                    }
+
+                    var assignment = new RoleAssignment(role.Id, user.Id, null);
+                    if (scope is not null)
+                    {
+                        assignment.SetScope(scope);
+                    }
+
+                    db.RoleAssignments.Add(assignment);
+                    await db.SaveChangesAsync().ConfigureAwait(false);
+                }
+
+                await AddRoleAsync(scope: null, deny: false).ConfigureAwait(true);
+                if (denyInNov)
+                {
+                    await AddRoleAsync(
+                        RoleAssignmentScope.Create([s.Doc.ProjectId], periodFrom: new PeriodKey(Nov), periodTo: new PeriodKey(Nov)),
+                        deny: true).ConfigureAwait(true);
+                }
+            }
+
+            using var app = CreateApp();
+            using var client = await SignInAsync(app, userName, password).ConfigureAwait(true);
+
+            async Task<(int? Errors, int WithIssues)> ReadAsync(string when)
+            {
+                var row = (await GetJsonAsync(app, client, $"/api/v1/documents?limit=200&{when}").ConfigureAwait(false))
+                    .GetProperty("items").EnumerateArray().Single(d => d.GetProperty("id").GetInt64() == s.Doc.DocumentId);
+                var summary = await GetJsonAsync(app, client, $"/api/v1/documents/summary?{when}").ConfigureAwait(false);
+                return (
+                    row.TryGetProperty("errorCount", out var e) && e.ValueKind == JsonValueKind.Number ? e.GetInt32() : null,
+                    summary.GetProperty("withIssues").GetInt32());
+            }
+
+            Assert.Equal(denyInNov ? (null, 0) : ((int?)2, 1), await ReadAsync("year=2099").ConfigureAwait(true));
+            Assert.Equal(((int?)1, 1), await ReadAsync($"periodKey={Jan}").ConfigureAwait(true));
+        }
+        finally
+        {
+            await CleanupAsync(s).ConfigureAwait(true);
+        }
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     /// <summary>Рядки <c>RowChange</c> журналу: ключ рядка → період рядка.</summary>

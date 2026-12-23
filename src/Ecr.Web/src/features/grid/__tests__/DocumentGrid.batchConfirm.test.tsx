@@ -8,6 +8,8 @@ import { cancelAutosave, useDocumentPending } from '../autosave';
 import { resetConfirmed } from '../confirmedEdits';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * `FR-2.16`, `AllowWithConfirmation` for BATCH edits.

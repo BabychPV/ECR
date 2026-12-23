@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDocumentCalcStatus } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { resetSavedCells } from '@/features/documents/issues/savedEdits';
 import { followImportJob } from '@/features/import/followImportJob';
-import { refreshAfterPermitChange } from '@/features/permits/history/usePermitHistory';
+import { refreshAfterPermitChange } from '@/features/permits/history/usePermitChanges';
 import { useAddRow } from '../useAddRow';
 import { useDeleteRow } from '../useDeleteRow';
 

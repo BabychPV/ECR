@@ -116,6 +116,15 @@ export function setCalcStatusIfNotNewer(
 
 /** ✎ DOCUX L4: the document's calculation state from the server; polled while there is a job or results are stale. */
 export function useDocumentCalcStatus(documentId: number, periodKey: number, localActive: boolean): DocumentCalcStatus | undefined {
+  return useCalcStatusAnswer(documentId, periodKey, localActive).data;
+}
+
+/** The same with the moment the answer came: what the server says in it was true then at the latest. */
+export function useCalcStatusAnswer(
+  documentId: number,
+  periodKey: number,
+  localActive: boolean,
+): { readonly data: DocumentCalcStatus | undefined; readonly receivedAt: number } {
   const query = useQuery({
     queryKey: calcStatusKey(documentId, periodKey),
     queryFn: () => getCalcStatus(documentId, periodKey),
@@ -131,7 +140,7 @@ export function useDocumentCalcStatus(documentId: number, periodKey: number, loc
     },
   });
 
-  return validCalcStatus(query.data);
+  return { data: validCalcStatus(query.data), receivedAt: query.dataUpdatedAt };
 }
 
 /** `404 Not Found` from the server: the document (or period) does not exist - polling is pointless. */

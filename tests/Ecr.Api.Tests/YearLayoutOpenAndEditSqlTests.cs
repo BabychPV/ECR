@@ -267,13 +267,13 @@ public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, 
 
     private sealed record Command(string Text, IReadOnlyList<(string Name, object? Value, SqlDbType Type, int Size)> Parameters);
 
-    private EcrApiFactory Boot(Shape shape)
+    private EcrApiFactory Boot(Shape shape, TimeSpan? revisionWindow = null)
     {
         // The year layout routes by the version registry; monthly copies only by the installation flag.
         Environment.SetEnvironmentVariable(FlagVariable, shape == Shape.Monthly ? "true" : "false");
         try
         {
-            var app = new EcrApiFactory(sql, stampCacheSeconds: 300);
+            var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: revisionWindow);
             app.Server.PreserveExecutionContext = true;
             return app;
         }
