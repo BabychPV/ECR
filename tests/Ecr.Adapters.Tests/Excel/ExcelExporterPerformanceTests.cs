@@ -113,7 +113,7 @@ public sealed class ExcelExporterPerformanceTests(ITestOutputHelper output)
 
         // Формат числа з `Scale` — теж на всьому стовпчику даних, і на
         // порожній комірці також.
-        Assert.Equal("0.00", sheet.Cell(6, 2).Style.NumberFormat.Format);
+        Assert.Equal("0.00#############", sheet.Cell(6, 2).Style.NumberFormat.Format);
 
         // Заголовок оформлений, значення на місці.
         Assert.Equal(StyleMapper.HeaderFill, sheet.Cell(2, 2).Style.Fill.BackgroundColor);
