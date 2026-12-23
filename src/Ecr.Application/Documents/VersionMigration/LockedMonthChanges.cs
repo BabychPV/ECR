@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Documents.VersionMigration;
