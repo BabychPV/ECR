@@ -101,7 +101,7 @@ public sealed class RowStatusVisibilityTests
             .RequiredColumnsAsync([(Version, table.Id)], CancellationToken.None);
 
         Assert.True(scope.CanReadTable(table.Id));
-        Assert.False(RowStatusVisibility.CanSee(required, scope, table.Id));
+        Assert.False(RowStatusVisibility.CanSee(required, scope, scope, table.Id));
     }
 
     /// <summary>
@@ -120,10 +120,10 @@ public sealed class RowStatusVisibilityTests
         var scope = DocumentReadScope.For(
             new AccessBuilder { UserId = 9 }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(),
             AccessBuilder.ProjectId, template.Build());
-        var required = new Dictionary<int, IReadOnlyCollection<int>> { [open.Id] = new[] { status.Id } };
+        var required = new Dictionary<int, RowStatusColumns> { [open.Id] = new(new HashSet<int>(), new HashSet<int> { status.Id }) };
         RowStatusYearLine Line(int table) => new(202601, table, null, "S", "T", "R1", "M", RowCalculationReason.Counted);
 
-        var kept = RowStatusVisibility.Filter([Line(open.Id), Line(closed.Id)], required, _ => scope);
+        var kept = RowStatusVisibility.Filter([Line(open.Id), Line(closed.Id)], required, _ => scope, _ => scope);
 
         Assert.Equal([open.Id], kept.Select(l => l.TableDefId));
     }
