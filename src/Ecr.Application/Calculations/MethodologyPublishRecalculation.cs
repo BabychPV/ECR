@@ -123,7 +123,8 @@ public static partial class MethodologyPublishRecalculation
                 {
                     var queued = await trigger
                         .RequestSourceCascadeAsync(
-                            group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey.Value)], SourceHop, ct)
+                            group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey.Value)], SourceHop,
+                            CascadeOrigins.SettingsChanged, ct)
                         .ConfigureAwait(false);
                     if (queued.JobId is not null)
                     {

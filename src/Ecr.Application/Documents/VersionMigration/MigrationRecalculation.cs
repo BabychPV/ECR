@@ -125,7 +125,8 @@ public static partial class MigrationRecalculation
         {
             var queued = await trigger
                 .RequestSourceCascadeAsync(
-                    months.Key.DocumentId, months.Key.Year, [.. months.Select(t => t.PeriodKey.Value)], FirstHop, ct)
+                    months.Key.DocumentId, months.Key.Year, [.. months.Select(t => t.PeriodKey.Value)], FirstHop,
+                    CascadeOrigins.SettingsChanged, ct)
                 .ConfigureAwait(false);
             jobs += queued.JobId is null ? 0 : 1;
         }
@@ -133,7 +134,7 @@ public static partial class MigrationRecalculation
         List<CalculationTarget> single = [.. byYear.Where(g => g.Count() == 1).Select(g => g.Single())];
         return single.Count == 0
             ? jobs
-            : jobs + (await trigger.RequestManyAsync(single, ct).ConfigureAwait(false)).Count;
+            : jobs + (await trigger.RequestManyAsync(single, CascadeOrigins.SettingsChanged, ct).ConfigureAwait(false)).Count;
     }
 
     /// <summary>The first link of the source chain, like a registry change or a methodology publish.</summary>

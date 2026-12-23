@@ -105,6 +105,125 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
         Assert.True(RecalculationJob.Covers(plain, 202601, plain));
     }
 
+    /// <summary>
+    /// integ-recalc-queue: a waiting source cascade is covered by a chain only when every month of it is still ahead and nothing
+    /// in it reaches further than the chain.
+    /// </summary>
+    [Fact]
+    public void Chain_covers_a_cascade_only_as_a_whole_and_only_ahead()
+    {
+        var chain = new RecalculationRequest(1, Doc, null, 7, Year: 2026);
+        var cascade = new RecalculationRequest(1, Doc, null, null, Year: 2026, SourceHop: 1, CascadePeriods: [202603, 202605]);
+        int[] ahead = [202603, 202604, 202605];
+
+        Assert.True(RecalculationJob.CoversCascade(chain, ahead, cascade));
+
+        // One month is behind (already read) - the whole cascade stays.
+        Assert.False(RecalculationJob.CoversCascade(chain, [202604, 202605], cascade));
+        Assert.False(RecalculationJob.CoversCascade(chain, [], cascade));
+
+        // Review H2: a changed setting (a published version) - the chain has read the old one; the same for a job of one month.
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { SettingsChanged = true }));
+        Assert.False(RecalculationJob.Covers(
+            new RecalculationRequest(1, Doc, 202603, null), 202603,
+            new RecalculationRequest(1, Doc, 202603, null, SettingsChanged: true)));
+
+        // It wakes readers of months it does not compute, runs already, or has months merged into its chain.
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadeSeeds = [202602] }));
+        Assert.True(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadeSeeds = [] }));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { ChainAfter = 202602 }));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadeAppend = [202603] }));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { ForceFull = true }));
+
+        // Wider than the chain: approved sheets, an earlier source link, a sheet's chain, a reader pass, another document.
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { IncludeApproved = true }));
+        Assert.False(RecalculationJob.CoversCascade(chain with { SourceHop = 2 }, ahead, cascade));
+        Assert.False(RecalculationJob.CoversCascade(chain with { SheetDefId = 5 }, ahead, cascade));
+        Assert.False(RecalculationJob.CoversCascade(chain with { ForeignOwnerPass = true }, ahead, cascade));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { DocumentId = Doc + 1 }));
+
+        // Not a cascade.
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadePeriods = null }));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadePeriods = [] }));
+    }
+
+    /// <summary>
+    /// integ-recalc-queue: a covered job of several months is closed by the LAST computed of them; a month the chain never
+    /// computed returns it to the queue, even when the chain passed its last month.
+    /// </summary>
+    /// <remarks>MUTATION: <c>SettleParkedSql</c> closes at the first (or only looks at the last) month - red.</remarks>
+    [Fact]
+    public async Task Covered_job_of_several_months_is_closed_only_after_all_of_them()
+    {
+        await using var host = NewHost();
+        var chain = await ClaimCovererAsync(host);
+        var both = await EnqueueRecalcAsync("both");
+        var skipped = await EnqueueRecalcAsync("skipped");
+        await host.Queue.ParkCoveredAsync(
+            chain,
+            [new CoveredJob(both, 202605, [202603, 202605]), new CoveredJob(skipped, 202605, [202604, 202605])],
+            CancellationToken.None);
+
+        Assert.Equal(0, await host.Queue.SettleParkedAsync(chain, 202603, CancellationToken.None));
+        AssertParked(await RowAsync(both), chain.JobId);
+        AssertParked(await RowAsync(skipped), chain.JobId);
+
+        // The step of a month without parked jobs changes nothing; the covering job may go on in place.
+        Assert.True((await host.Queue.TryContinueInPlaceAsync(chain, "{\"step\":2}", 202603, default, CancellationToken.None)).Continues);
+
+        Assert.Equal(1, await host.Queue.SettleParkedAsync(chain, 202605, CancellationToken.None));
+        Assert.Equal(("Succeeded", 100), ((await RowAsync(both))!.State, (await RowAsync(both))!.Percent));
+        AssertParked(await RowAsync(skipped), chain.JobId);
+
+        // April was never computed: the chain has passed May, so the job goes back to the queue.
+        Assert.Equal("parked", (await host.Queue.TryContinueInPlaceAsync(chain, "{\"step\":3}", 202605, default, CancellationToken.None)).Reason);
+        Assert.True(await host.Queue.ContinueAsync(chain, "{\"step\":3}", TimeSpan.Zero, 202605, CancellationToken.None));
+        AssertQueuedPlain(await RowAsync(skipped));
+    }
+
+    /// <summary>
+    /// Review H1: a second source change merges an earlier month into the waiting cascade after the chain has read the queue and
+    /// before it parks. The merging transaction is still open, so the park waits for it - and must not take the row it finds then.
+    /// </summary>
+    /// <remarks>MUTATION: <c>ParkCoveredAsync</c> does not compare the payload - red (parked, March would be lost).</remarks>
+    [Fact]
+    public async Task Cascade_changed_between_the_read_and_the_park_is_not_parked()
+    {
+        const long document = Doc + 77;
+        await using var host = NewHost();
+        await using var merging = NewHost();
+        var chain = await ClaimCovererAsync(host);
+        var target = Target();
+        static string Body(string months) => $"{{\"documentId\":{document},\"year\":2026,\"cascadePeriods\":[{months}]}}";
+        var cascade = (await host.Queue.EnqueueAsync(
+            new JobEnqueueRequest(Code, JobLanes.Recalc, Body("202605"), target, DocumentId: document), CancellationToken.None)).JobId;
+
+        await using var change = await merging.Db.Database.BeginTransactionAsync();
+        await merging.Queue.EnqueueAsync(
+            new JobEnqueueRequest(Code, JobLanes.Recalc, Body("202603"), target, DocumentId: document), CancellationToken.None);
+
+        // Row versioning: the list still shows the body without March.
+        var read = Assert.Single(await host.Queue.ListQueuedForDocumentAsync(document, CancellationToken.None), r => r.JobId == cascade);
+        Assert.DoesNotContain("202603", read.PayloadJson, StringComparison.Ordinal);
+
+        var parking = host.Queue.ParkCoveredAsync(
+            chain, [new CoveredJob(cascade, 202605, [202605], read.PayloadJson)], CancellationToken.None);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await change.CommitAsync();
+
+        Assert.Empty(await parking);
+        var row = await RowAsync(cascade);
+        AssertQueuedPlain(row);
+        Assert.Contains("202603", row!.Payload, StringComparison.Ordinal);
+
+        // The next look at the queue sees the whole cascade and may park it.
+        var again = Assert.Single(await host.Queue.ListQueuedForDocumentAsync(document, CancellationToken.None), r => r.JobId == cascade);
+        Assert.Equal(
+            [cascade],
+            await host.Queue.ParkCoveredAsync(
+                chain, [new CoveredJob(cascade, 202605, [202603, 202605], again.PayloadJson)], CancellationToken.None));
+    }
+
     /// <remarks>
     /// ✎ Огляд M1: <c>Succeeded</c> — лише за періодом, який покривна явно назвала порахованим (<see cref="IJobQueue.SettleParkedAsync"/>);
     /// решту її кінець повертає в чергу — на колишнє місце FIFO (огляд L8).

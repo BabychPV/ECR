@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/Hse400CompositionCrossDocScanTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentCompositionCrossDocScanTests.cs
 using System.Data.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
@@ -15,7 +15,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// perf-cellvalue-cross-doc-scan (P1): the source composition read (<see cref="Hse400CompositionReader"/>) reads from
+/// perf-cellvalue-cross-doc-scan (P1): the source composition read (<see cref="SourceDocumentCompositionReader"/>) reads from
 /// <c>doc.CellValue</c> only the cells of the rows of the CHOSEN documents, so its cost does not grow with other documents that
 /// use the same tables (other projects, older documents). Before the fix the statement filtered only by period, table and month
 /// column: every document of the template was read and thrown away in memory (a scan of 16.8 M rows on the live copy).
@@ -30,7 +30,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "perf-cellvalue-cross-doc-scan")]
-public sealed class Hse400CompositionCrossDocScanTests(SqlServerFixture sql)
+public sealed class SourceDocumentCompositionCrossDocScanTests(SqlServerFixture sql)
 {
     private const int Year = 2097;
     private const int Period = (Year * 100) + 1;
@@ -105,7 +105,7 @@ public sealed class Hse400CompositionCrossDocScanTests(SqlServerFixture sql)
 
     private sealed record Scene(TestDocumentBuilder Builder, TestDocument Source, string TemplateCode, IReadOnlyList<string> RowKeys);
 
-    private sealed record Probe(int Commands, int TotalRows, int CellRows, IReadOnlyList<Hse400CompositionRow> Rows);
+    private sealed record Probe(int Commands, int TotalRows, int CellRows, IReadOnlyList<SourceDocumentCompositionRow> Rows);
 
     /// <summary>Value of the chosen document: row r (0-based), month m (1-based); month 2 of row 0 is a zero.</summary>
     private static decimal Value(int row, int month) => row == 0 && month == 2 ? 0m : ((row + 1) * 10) + month + 0.25m;
@@ -186,21 +186,21 @@ public sealed class Hse400CompositionCrossDocScanTests(SqlServerFixture sql)
     {
         var counter = new ReadCounter();
         await using var db = sql.CreateContext(counter);
-        var reader = new Hse400CompositionReader(db, EmptyResults(), s.TemplateCode, cache: null);
+        var reader = new SourceDocumentCompositionReader(db, EmptyResults(), s.TemplateCode, cache: null);
         var (rows, _) = await reader.ReadDocumentsAsync(approvedOnly: false, CancellationToken.None, s.Source.ProjectId);
         return new Probe(counter.Commands, counter.TotalRows, counter.CellRows, rows);
     }
 
     /// <summary>The composition the arranged numbers must give: one row per (month, row key), in reader order.</summary>
-    private static List<Hse400CompositionRow> Expected(Scene s)
+    private static List<SourceDocumentCompositionRow> Expected(Scene s)
     {
         var stream = StreamOf(s);
-        var expected = new List<Hse400CompositionRow>();
+        var expected = new List<SourceDocumentCompositionRow>();
         for (var m = 1; m <= Months; m++)
         {
             for (var r = 0; r < Rows; r++)
             {
-                expected.Add(new Hse400CompositionRow(Year, m, stream, s.RowKeys[r], Value(r, m)));
+                expected.Add(new SourceDocumentCompositionRow(Year, m, stream, s.RowKeys[r], Value(r, m)));
             }
         }
 

@@ -39,6 +39,12 @@ public interface IRecalculationCompletionHook
 /// <remarks>Без версій (звичайний словник, <see cref="RecalculationJob"/>) хук читає шаблони документа сам, як доти.</remarks>
 public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 {
+    /// <summary>
+    /// integ-recalc-queue: the change comes from a person's edit; the cascade it causes is not a system one for the queue
+    /// (<see cref="Ecr.Application.Ports.QueueYieldRule"/>).
+    /// </summary>
+    public bool PersonEdit { get; set; }
+
     /// <summary>Версії шаблонів екземплярів документів у змінених періодах; <c>null</c> — невідомо.</summary>
     public IReadOnlySet<int>? TemplateVersionIds { get; init; }
 
@@ -87,7 +93,7 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 /// </para>
 /// <para>
 /// ✎ B179 L2b (рішення людини Q1: «тригер на кожну правку джерела»): правка комірки дає лише задачу формул, а споживачі
-/// (Land) читають і РЕЗУЛЬТАТИ МЕТОДОЛОГІЙ джерела (рядки складу <c>F_&lt;X&gt;</c>, <c>Hse400CompositionReader</c>).
+/// (Land) читають і РЕЗУЛЬТАТИ МЕТОДОЛОГІЙ джерела (рядки складу <c>F_&lt;X&gt;</c>, <c>SourceDocumentCompositionReader</c>).
 /// Тому для правки (<see cref="OnCellsEditedAsync"/>) за тими самими воротами хук ставить ВЛАСНИЙ перерахунок
 /// документа-джерела за період (<see cref="ICalculationTrigger.RequestAsync(long, PeriodKey, CancellationToken)"/>: злита ціль <c>doc{id}-p{період}-auto</c>
 /// — 50 правок місяця дають одну задачу; затверджений/закритий період — відмова), а не батьківську задачу споживачів:
@@ -136,6 +142,7 @@ public sealed partial class SourceDocumentChangeHook(
             // ⛔ perf («perf max», FormulaJobFixedCostTests): ворота — з процесного кешу (0 звернень); задача формул
             // НЕ-джерела далі не звертається до бази взагалі, джерела — одне звернення (екземпляри оригіналу нижче).
             var versions = (periodsByDocument as ChangedPeriodsDictionary)?.TemplateVersionIds;
+            var personEdit = (periodsByDocument as ChangedPeriodsDictionary)?.PersonEdit == true;
             var gate = gateCache is null
                 ? await SourceBindingGate.LoadAsync(db, ct).ConfigureAwait(false)
                 : await gateCache.GetAsync(db, ct).ConfigureAwait(false);
@@ -206,7 +213,9 @@ public sealed partial class SourceDocumentChangeHook(
                 foreach (var (documentId, periodKey) in matched.Select(f => (f.DocumentId, f.PeriodKeyValue)).Distinct())
                 {
                     var months = editedMonths.GetValueOrDefault((documentId, periodKey));
-                    var enqueued = months is null
+                    var enqueued = personEdit
+                        ? await sourceRecalculation.RequestAfterPersonEditAsync(documentId, new PeriodKey(periodKey), months, ct).ConfigureAwait(false)
+                        : months is null
                         ? await sourceRecalculation.RequestAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false)
                         : await sourceRecalculation.RequestAsync(documentId, new PeriodKey(periodKey), months, ct).ConfigureAwait(false);
                     if (enqueued is null)
@@ -263,7 +272,7 @@ public sealed partial class SourceDocumentChangeHook(
                             year,
                             targetMonth,
                             sourceHop,
-                            project),
+                            project) with { PersonEdit = personEdit },
                         ct,
                         createdByUserId: null)
                     .ConfigureAwait(false);

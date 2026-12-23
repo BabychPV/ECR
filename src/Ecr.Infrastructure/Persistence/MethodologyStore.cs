@@ -1355,6 +1355,12 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var filterTables = tableDefIds is not null;
         var tablesJson = JsonSerializer.Serialize(tableDefIds ?? []);
 
+        // ⛔ perf-stale-results-current-run: the run is checked by an APPLY with TOP (1), and the registries start from the versions of the
+        // rows of that run. As EXISTS both could seek by the period only and read the whole month for every run of it.
+        // Candidates are the runs that can have numbers of the document: its own and those of its whole project (as in the map,
+        // StaleResultsByIdsQuery.CurrentRuns), not every current run of the month: with a run per document that was a seek per document.
+        // ⛔ The seek by project and month and cr.DocumentId = d.Id hold the order "document, its candidates, their results". Without them
+        // the plan started from all runs of the month and looked up the results, or the document, for each.
         var rows = await db.Database
             .SqlQuery<FreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT m.RunId AS RunId, m.StartedAt AS StartedAt, m.InputsAsOf AS InputsAsOf, m.CalculatedAt AS CalculatedAt,
@@ -1388,14 +1394,18 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                  AND ({2} = CAST(0 AS bit)
                                       OR rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))))
                              ) AS v (At)) AS InputsChangedAt
-                        FROM calc.CalculationRun AS r
-                       WHERE r.Status = N'Current'
+                        FROM doc.Document AS d
+                        JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                          ON r.ProjectId = d.ProjectId
+                         AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)
+                        CROSS APPLY (SELECT TOP (1) 1 AS One
+                                       FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
+                                      WHERE cr.PeriodKey = {1}
+                                        AND cr.DocumentId = d.Id
+                                        AND cr.CalculationRunId = r.Id) AS has
+                       WHERE d.Id = {0}
+                         AND r.Status = N'Current'
                          AND r.PeriodKey = {1}
-                         AND EXISTS (SELECT 1
-                                       FROM calc.CalculationResult AS cr
-                                      WHERE cr.CalculationRunId = r.Id
-                                        AND cr.PeriodKey = {1}
-                                        AND cr.DocumentId = {0})
                        ORDER BY r.Id DESC) AS m
                 """, documentId, periodKey, filterTables, tablesJson))
             .ToListAsync(ct)
@@ -1420,16 +1430,15 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             : await db.Database
                 .SqlQuery<RegistryChangeRow>($"""
                     SELECT TOP (50) rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-                      FROM cfg.RegistryDef AS rd
+                      FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
+                              FROM (SELECT DISTINCT TOP (2147483647) cr.MethodologyVersionId AS MethodologyVersionId
+                                      FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
+                                     WHERE cr.PeriodKey = {periodKey}
+                                       AND cr.DocumentId = {documentId}
+                                       AND cr.CalculationRunId = {runId}) AS mv
+                              JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
+                      JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                      WHERE rd.DataChangedAt > {rows[0].InputsAsOf!.Value}
-                       AND EXISTS (SELECT 1
-                                     FROM cfg.RegistryUse AS u
-                                     JOIN calc.CalculationResult AS cr ON cr.MethodologyVersionId = u.SourceId
-                                    WHERE u.RegistryDefId = rd.Id
-                                      AND u.SourceKind = 1
-                                      AND cr.CalculationRunId = {runId}
-                                      AND cr.PeriodKey = {periodKey}
-                                      AND cr.DocumentId = {documentId})
                      ORDER BY rd.Code
                     """)
                 .ToListAsync(ct)
@@ -1495,14 +1504,18 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                   AND ({2} = CAST(0 AS bit)
                                        OR rc.TableDefId IN (SELECT CAST(t.value AS int) FROM OPENJSON({3}) AS t))))
                               ) AS v (At)) AS InputsChangedAt
-                         FROM calc.CalculationRun AS r
-                        WHERE r.Status = N'Current'
+                         FROM doc.Document AS d
+                         JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                           ON r.ProjectId = d.ProjectId
+                          AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)
+                         CROSS APPLY (SELECT TOP (1) 1 AS One
+                                        FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
+                                       WHERE cr.PeriodKey = p.PeriodKey
+                                         AND cr.DocumentId = d.Id
+                                         AND cr.CalculationRunId = r.Id) AS has
+                        WHERE d.Id = {0}
+                          AND r.Status = N'Current'
                           AND r.PeriodKey = p.PeriodKey
-                          AND EXISTS (SELECT 1
-                                        FROM calc.CalculationResult AS cr
-                                       WHERE cr.CalculationRunId = r.Id
-                                         AND cr.PeriodKey = p.PeriodKey
-                                         AND cr.DocumentId = {0})
                         ORDER BY r.Id DESC) AS x
                 """, documentId, periodsJson, filterTables, tablesJson))
             .OrderBy(r => r.PeriodKey)
@@ -1528,15 +1541,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                       FROM (SELECT rr.PeriodKey AS PeriodKey, rd.Code AS Code, rd.DataChangedAt AS ChangedAt,
                                    ROW_NUMBER() OVER (PARTITION BY rr.PeriodKey ORDER BY rd.Code) AS Rn
                               FROM OPENJSON({runsJson}) WITH (RunId bigint '$.run', PeriodKey int '$.period', AsOf datetime2 '$.asOf') AS rr
-                              JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > rr.AsOf
-                             WHERE EXISTS (SELECT 1
-                                             FROM cfg.RegistryUse AS u
-                                             JOIN calc.CalculationResult AS cr ON cr.MethodologyVersionId = u.SourceId
-                                            WHERE u.RegistryDefId = rd.Id
-                                              AND u.SourceKind = 1
-                                              AND cr.CalculationRunId = rr.RunId
-                                              AND cr.PeriodKey = rr.PeriodKey
-                                              AND cr.DocumentId = {documentId})) AS z
+                             CROSS APPLY (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
+                                            FROM (SELECT DISTINCT TOP (2147483647) cr.MethodologyVersionId AS MethodologyVersionId
+                                                    FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
+                                                   WHERE cr.PeriodKey = rr.PeriodKey
+                                                     AND cr.DocumentId = {documentId}
+                                                     AND cr.CalculationRunId = rr.RunId) AS mv
+                                            JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
+                              JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId AND rd.DataChangedAt > rr.AsOf) AS z
                      WHERE z.Rn <= 50
                     """)
                 .OrderBy(c => c.PeriodKey).ThenBy(c => c.Code)

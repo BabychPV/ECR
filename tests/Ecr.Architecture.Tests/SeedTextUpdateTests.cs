@@ -129,6 +129,25 @@ public sealed partial class SeedTextUpdateTests
                                             || r.Value.Contains("DocumentSourceBinding", StringComparison.Ordinal));
     }
 
+    /// <summary>A text on the screen does not name one source template: any template can be a source.</summary>
+    /// <remarks>
+    /// Exception: the purge warning is about the tools of that very template. Mutation: put the code back into any text - red.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "integ-source-doc-reader-generic")]
+    public void Catalog_texts_do_not_name_one_source_template()
+    {
+        var named = CatalogRows(SeedSql.Text)
+            .Where(r => r.Value.Contains("HSE400", StringComparison.OrdinalIgnoreCase)
+                        && r.Key.Item1 != "projects.purge.warning.hse400Tools")
+            .Select(r => $"  {r.Key.Item1} ({r.Key.Item2}): {r.Value}")
+            .ToList();
+
+        Assert.True(named.Count == 0, "Texts that name a source template:" + Environment.NewLine + string.Join(Environment.NewLine, named));
+    }
+
     private static readonly string[] CatalogLangs = ["en", "ru", "kz"];
 
     /// <summary>

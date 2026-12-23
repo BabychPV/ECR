@@ -208,6 +208,7 @@ public sealed class MethodologyPublishRecalculationTests
         public Task<Domain.Entities.Configuration.CalculationBinding?> FindAsync(int columnDefId, int methodologyId, string outputCode, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Domain.Entities.Configuration.CalculationBinding>> ListAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
         public Task<BoundColumnRef?> FindColumnAsync(int columnDefId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> ListColumnCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<int>> ListLiveTableDefIdsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, string>> ListLookupRegistryCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
@@ -242,8 +243,10 @@ public sealed class MethodologyPublishRecalculationTests
             => throw new NotSupportedException();
 
         public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
-            long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+            long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
         {
+            // A chain that already runs has read the old version: without this mark it could close the cascade.
+            Assert.Equal(CascadeOrigins.SettingsChanged, origins);
             Assert.Equal(1, sourceHop);
             if (documentId == FailingDocument)
             {
