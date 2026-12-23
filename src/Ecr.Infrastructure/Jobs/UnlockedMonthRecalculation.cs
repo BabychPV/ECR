@@ -52,32 +52,44 @@ public sealed partial class UnlockedMonthRecalculation(
 
     /// <summary>The months of the scope whose template version changed after their last calculation, whatever their state is.</summary>
     /// <remarks>
-    /// The last calculation of the month is the last full one (<see cref="FullCalculation"/>); see the port for the rest.
+    /// The last calculation of the month is the last full one (<see cref="FullCalculation"/>); see the port for the rest. The runs are
+    /// grouped once and then joined: looked up for each document and month, they were read again for every document, and that took
+    /// seconds while the project is locked. A run without a document covers every document of the month. The plan is made for each call:
+    /// one document of a returned sheet and a whole project share the text.
     /// </remarks>
     internal static async Task<List<MonthRow>> FindMigratedAsync(EcrDbContext db, UnlockedMonths scope, CancellationToken ct)
     {
         var periods = scope.PeriodKeys is null ? null : JsonSerializer.Serialize(scope.PeriodKeys);
         return await db.Database
             .SqlQuery<MonthRow>(FormattableStringFactory.Create($$"""
-                SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey,
+                WITH runs AS (
+                    SELECT r.DocumentId, r.PeriodKey, MAX(r.StartedAt) AS LastRunAt,
+                           MAX({{FullCalculation.Since("r")}}) AS CalculatedAt
+                      FROM calc.CalculationRun AS r
+                     WHERE r.Status = 'Current' AND r.ProjectId = {0}
+                     GROUP BY r.DocumentId, r.PeriodKey),
+                migrated AS (
+                    SELECT ti.DocumentId, ti.PeriodKey, MAX(ti.ModifiedAt) AS MigratedAt,
+                           MAX(CASE WHEN t.SheetDefId = {4} THEN ti.ModifiedAt END) AS ReturnedSheetMigratedAt
+                      FROM doc.Period AS p
+                      JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
+                      JOIN doc.TableInstance AS ti ON ti.PeriodKey = p.PeriodKey AND ti.DocumentId = d.Id
+                      JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
+                     WHERE p.ProjectId = {0}
+                       AND ({1} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({1}) AS k))
+                       AND ({2} IS NULL OR d.Id = {2})
+                       AND ti.ModifiedAt > ti.CreatedAt
+                     GROUP BY ti.DocumentId, ti.PeriodKey)
+                SELECT m.DocumentId, m.PeriodKey,
                        CONVERT(nvarchar(30), run.CalculatedAt, 126) AS CalculatedAt,
                        CONVERT(nvarchar(30), run.LastRunAt, 126) AS LastRunAt
-                  FROM doc.Period AS p
-                  JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
-                  OUTER APPLY (SELECT MAX(r.StartedAt) AS LastRunAt,
-                                      MAX({{FullCalculation.Since("r")}}) AS CalculatedAt
-                                 FROM calc.CalculationRun AS r
-                                WHERE r.Status = 'Current' AND r.ProjectId = d.ProjectId AND r.PeriodKey = p.PeriodKey
-                                  AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)) AS run
-                 WHERE p.ProjectId = {0}
-                   AND ({1} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({1}) AS k))
-                   AND ({2} IS NULL OR d.Id = {2})
-                   AND EXISTS (SELECT 1 FROM doc.TableInstance AS ti
-                                WHERE ti.PeriodKey = p.PeriodKey AND ti.DocumentId = d.Id
-                                  AND ti.ModifiedAt > ti.CreatedAt
-                                  AND (run.CalculatedAt IS NULL OR ti.ModifiedAt > run.CalculatedAt
-                                       OR (ti.ModifiedAt > {3} AND ti.TableDefId IN
-                                             (SELECT t.Id FROM cfg.TableDef AS t WHERE t.SheetDefId = {4}))))
+                  FROM migrated AS m
+                  LEFT JOIN runs AS own ON own.DocumentId = m.DocumentId AND own.PeriodKey = m.PeriodKey
+                  LEFT JOIN runs AS shared ON shared.DocumentId IS NULL AND shared.PeriodKey = m.PeriodKey
+                 CROSS APPLY (SELECT MAX(v.CalculatedAt) AS CalculatedAt, MAX(v.LastRunAt) AS LastRunAt
+                                FROM (VALUES (own.CalculatedAt, own.LastRunAt), (shared.CalculatedAt, shared.LastRunAt))
+                                     AS v (CalculatedAt, LastRunAt)) AS run
+                 WHERE run.CalculatedAt IS NULL OR m.MigratedAt > run.CalculatedAt OR m.ReturnedSheetMigratedAt > {3}
                 OPTION (RECOMPILE)
                 """, scope.ProjectId, periods, scope.DocumentId, scope.Returned?.ApprovedAt, scope.Returned?.SheetDefId))
             .ToListAsync(ct)
