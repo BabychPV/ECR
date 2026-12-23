@@ -164,6 +164,10 @@ public sealed partial class DenyLeakGuardTests
             (1, "feature (j) jh1: поле шапки, яке пише сам автор запиту (permitGap) — після гранта на проєкт; шапка — не Column/Table"),
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs | деталь headerFieldCode | fieldCode"] =
             (1, "feature (j) jh1: те саме поле шапки запиту (foreignRegistry/deletedEntry/inactiveEntry), як у DocumentHeaderHandlers"),
+        ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs | текст | columnCode"] =
+            (1, "echo of the column code of the request itself, after RequireTableVisibleAsync: the same text for a code that does not exist"),
+        ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs | текст | fieldCode"] =
+            (1, "echo of the header field code of the request itself; a header field is neither a column nor a table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | текст | missingCode"] =
             (1, "D-12: поле шапки, яке пише сам автор запиту (неіснуючий запис довідника); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | missingCode"] =

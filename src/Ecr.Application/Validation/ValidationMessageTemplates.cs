@@ -123,15 +123,8 @@ public static class ValidationMessageTemplates
     /// <summary>✎ 25.11: спрацювала умова правила доступу.</summary>
     public const string AccessExpression = "validation.access.expression";
 
-    /// <summary>Submit: warnings in cells the submitter may not see.</summary>
-    public const string HiddenWarning = "validation.submit.hiddenWarning";
-
     private static readonly Dictionary<string, (string En, string Ru, string Kz)> Table = new(StringComparer.Ordinal)
     {
-        [HiddenWarning] = (
-            "There are also warnings in cells you cannot see. Before you confirm, ask the project owner about them.",
-            "Есть также предупреждения в ячейках, которые вам не видны. Перед подтверждением уточните их у владельца проекта.",
-            "Сізге көрінбейтін ұяшықтарда да ескертулер бар. Растамас бұрын олар туралы жоба иесінен сұраңыз."),
         [AccessReadOnly] = (
             "Access rule: read only.",
             "Правило доступа: только чтение.",

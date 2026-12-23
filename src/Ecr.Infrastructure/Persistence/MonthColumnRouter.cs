@@ -187,15 +187,14 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        var found = row is null ? null : new MonthRoutingDocument(row.Id, row.ProjectId, row.TemplateVersionId);
-        if (found is not null && !RoutesVersion(found.TemplateVersionId))
-        {
-            found = null;
-        }
-
-        _periodDocuments[(documentId, periodValue)] = found;
-        return found;
+        return Remember(documentId, periodValue, row?.ProjectId, row?.TemplateVersionId ?? 0);
     }
+
+    /// <summary>Keeps the document of the period, or that there is none: no monthly project, or its version is not routed.</summary>
+    private MonthRoutingDocument? Remember(long documentId, int periodKey, int? projectId, int templateVersionId)
+        => _periodDocuments[(documentId, periodKey)] = projectId is { } project && RoutesVersion(templateVersionId)
+            ? new MonthRoutingDocument(documentId, project, templateVersionId)
+            : null;
 
     /// <inheritdoc />
     public async Task PrimeDocumentsAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
@@ -227,9 +226,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             .ConfigureAwait(false);
         foreach (var row in rows)
         {
-            _periodDocuments[(documentId, row.PeriodKeyValue)] = RoutesVersion(row.TemplateVersionId)
-                ? new MonthRoutingDocument(documentId, row.ProjectId, row.TemplateVersionId)
-                : null;
+            _ = Remember(documentId, row.PeriodKeyValue, row.ProjectId, row.TemplateVersionId);
         }
     }
 

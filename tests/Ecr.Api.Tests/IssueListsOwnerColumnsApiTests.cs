@@ -218,6 +218,13 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
             Assert.All(anonymous, m => Assert.Contains("cannot see", m.GetProperty("message").GetString(), StringComparison.Ordinal));
         }
 
+        if (!november)
+        {
+            using var russian = await session.PostAsync(HttpStatusCode.UnprocessableEntity, "submit", Submit(s), "ru").ConfigureAwait(true);
+            Assert.Contains("не видны", russian.RootElement.GetProperty("messages").EnumerateArray()
+                .Single(m => m.GetProperty("columnCode").ValueKind == JsonValueKind.Null).GetProperty("message").GetString(), StringComparison.Ordinal);
+        }
+
         using var accepted = await session.PostAsync(HttpStatusCode.NoContent, "submit", Submit(s, acknowledge: true)).ConfigureAwait(true);
     }
 
@@ -294,9 +301,11 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
             return await ReadAsync(response, HttpStatusCode.OK).ConfigureAwait(false);
         }
 
-        public async Task<JsonDocument> PostAsync(HttpStatusCode expected, string path, object body)
+        public async Task<JsonDocument> PostAsync(HttpStatusCode expected, string path, object body, string language = "en")
         {
-            using var response = await client.PostAsJsonAsync(Address(path), body).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Post, Address(path)) { Content = JsonContent.Create(body, body.GetType()) };
+            request.Headers.AcceptLanguage.ParseAdd(language);
+            using var response = await client.SendAsync(request).ConfigureAwait(false);
             return await ReadAsync(response, expected).ConfigureAwait(false);
         }
 

@@ -105,7 +105,10 @@ public sealed class SubmitSheetHandler(
     IColumnPathMapper? columnMapper = null,
 
     // Q-17: owner month of a column, for the texts of a refusal; `null` - tests.
-    IMonthColumnRouter? monthRouter = null)
+    IMonthColumnRouter? monthRouter = null,
+
+    // Text of the note about warnings outside the submitter's view; `null` - tests, the text is English.
+    IUiStringCatalog? uiStrings = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -753,7 +756,8 @@ public sealed class SubmitSheetHandler(
             var listed = shownWarnings.FindAll(m => Validation.HiddenValidationIssues.CanSee(listable, m));
             if (listed.Count < shownWarnings.Count)
             {
-                listed.Add(Validation.HiddenValidationIssues.HiddenWarning(currentUser.Language));
+                var catalog = uiStrings is null ? null : await uiStrings.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
+                listed.Add(Validation.HiddenValidationIssues.HiddenWarning(catalog));
             }
 
             throw new BusinessRuleException(
