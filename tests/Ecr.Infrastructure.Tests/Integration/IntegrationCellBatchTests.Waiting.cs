@@ -1,0 +1,254 @@
+// tests/Ecr.Infrastructure.Tests/Integration/IntegrationCellBatchTests.Waiting.cs
+using Ecr.Application.Documents.Waiting;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Integration;
+
+/// <summary>
+/// fx-held-back-values: a value of a source that an approved month holds back is in <c>ext.WaitingCellValue</c> with its cell, number and
+/// month, and goes when it is written.
+/// </summary>
+public sealed partial class IntegrationCellBatchTests
+{
+    private static readonly WaitingValueSource Brings = new(WaitingValueOrigin.Collection, 7001, 7002);
+
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Values_held_back_by_an_approved_month_wait_and_are_written_after_its_return()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var written = await WriteFromSourceAsync(stand);
+            Assert.Equal(0, written.Written!.Applied);
+
+            // The shared value lives in the instance of January, the value of May in that of May, whatever month the source came from.
+            var waits = await WaitingAsync(stand);
+            Assert.Equal(["202601 11 ApprovedMonth", $"{OwnerPeriod} 12 ApprovedMonth"], waits.Select(Describe));
+            Assert.All(waits, w => Assert.Equal((stand.Chain.DocumentId, 7001, 7002), (w.DocumentId, w.SourceEntityId, w.MapId)));
+            Assert.All(waits, w => Assert.Equal([OwnerPeriod], Assert.Single(WaitingBlockers.Parse(w.BlockersJson)).Periods));
+            Assert.All(waits, w => Assert.Equal(stand.Chain.SheetDefId, Assert.Single(WaitingBlockers.Parse(w.BlockersJson)).SheetDefId));
+            Assert.Equal([true, false], waits.Select(w => Assert.Single(WaitingBlockers.Parse(w.BlockersJson)).Shared));
+
+            // The same again changes nothing; a newer number replaces the older one.
+            _ = await WriteFromSourceAsync(stand);
+            Assert.Equal(waits.Select(Describe), (await WaitingAsync(stand)).Select(Describe));
+            _ = await WriteFromSourceAsync(stand, add: 0.50m);
+            Assert.Equal(["202601 11.5 ApprovedMonth", $"{OwnerPeriod} 12.5 ApprovedMonth"], (await WaitingAsync(stand)).Select(Describe));
+
+            await ReturnAsync(stand);
+            written = await WriteFromSourceAsync(stand, add: 0.50m);
+            Assert.Equal(2, written.Written!.Applied);
+            Assert.Empty(await WaitingAsync(stand));
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>The sheet of the instance itself is approved: the call is refused as before, and each value waits.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Values_of_an_approved_month_wait_though_the_write_is_refused()
+    {
+        var arranged = await ArrangeAsync([Case.Open, Case.OpenSecond]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            await ApproveAsync(stand, stand.Chain.PeriodKey.Value);
+
+            var written = await WriteFromSourceAsync(stand);
+            Assert.Equal("DocumentApproved", (written.Refusal as Ecr.Application.Errors.AccessDeniedException)?.Details?["reason"]);
+            var month = stand.Chain.PeriodKey.Value;
+            var waits = await WaitingAsync(stand);
+            Assert.Equal([$"{month} 11 ApprovedMonth", $"{month} 12 ApprovedMonth"], waits.Select(Describe));
+            Assert.All(waits, w => Assert.False(Assert.Single(WaitingBlockers.Parse(w.BlockersJson)).Shared));
+
+            // Another document of the same batch is written and has nothing waiting.
+            Assert.Equal(2, (await WriteFromSourceAsync(arranged.Stands[1])).Written!.Applied);
+            Assert.Empty(await WaitingAsync(arranged.Stands[1]));
+
+            await ReturnAsync(stand);
+            Assert.Equal(2, (await WriteFromSourceAsync(stand)).Written!.Applied);
+            Assert.Empty(await WaitingAsync(stand));
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>May is approved after the write has read the states: the number is neither written nor lost.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Month_approved_between_the_plan_and_the_locks_makes_the_value_wait()
+    {
+        var arranged = await ArrangeAsync([Case.Routed]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var fired = 0;
+            var written = await WriteFromSourceAsync(stand, beforeLocks: async () =>
+            {
+                if (Interlocked.Exchange(ref fired, 1) == 0)
+                {
+                    await ApproveAsync(stand, OwnerPeriod);
+                }
+            });
+
+            Assert.Equal(1, fired);
+            Assert.Equal(0, written.Written!.Applied);
+            Assert.Equal(["202601 11 ApprovedMonth", $"{OwnerPeriod} 12 ApprovedMonth"], (await WaitingAsync(stand)).Select(Describe));
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>
+    /// The other order: May is returned after the plan and before the value is saved as waiting. The job of the return may have run
+    /// already with an older number, so this run writes the number itself.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Month_returned_between_the_plan_and_the_locks_gets_the_value()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var fired = 0;
+            var written = await WriteFromSourceAsync(stand, beforeLocks: async () =>
+            {
+                if (Interlocked.Exchange(ref fired, 1) == 0)
+                {
+                    await ReturnAsync(stand);
+                }
+            });
+
+            Assert.Equal(1, fired);
+            Assert.Equal(2, written.Written!.Applied);
+            Assert.Empty(await WaitingAsync(stand));
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>The month was returned and closed before the number came: the value goes on waiting, with the new reason.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Value_not_written_for_another_reason_goes_on_waiting_with_that_reason()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            _ = await WriteFromSourceAsync(stand);
+            await ReturnAsync(stand);
+            await ExecuteAsync(
+                $"UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE ProjectId = {stand.Chain.ProjectId} AND PeriodKey = {OwnerPeriod}");
+
+            Assert.Equal(1, (await WriteFromSourceAsync(stand, add: 1m)).Written!.Applied);
+            Assert.Equal([$"{OwnerPeriod} 13 PeriodClosed"], (await WaitingAsync(stand)).Select(Describe));
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>With nothing waiting, the record of waiting values costs no command.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Nothing_waiting_adds_no_command()
+    {
+        var arranged = await ArrangeAsync([Case.Open]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var commands = new List<string>();
+            var written = await WriteFromSourceAsync(stand, commands: commands);
+
+            Assert.Equal(2, written.Written!.Applied);
+            Assert.NotEmpty(commands);
+            var about = commands.Where(c => c.Contains("WaitingCellValue", StringComparison.Ordinal)).ToList();
+            Assert.Contains("[TableInstance]", Assert.Single(about), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    private async Task<IntegrationBatchOutcome> WriteFromSourceAsync(
+        Stand stand, decimal add = 0m, Func<Task>? beforeLocks = null, List<string>? commands = null)
+    {
+        await using var provider = BuildProvider(beforeLocks: beforeLocks);
+        await using var scope = provider.CreateAsyncScope();
+        using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+        var flag = new System.Runtime.CompilerServices.StrongBox<bool>(true);
+        using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (commands is not null && ReferenceEquals(Measuring.Value, flag))
+            {
+                lock (commands)
+                {
+                    commands.Add(command.CommandText);
+                }
+            }
+
+            return false;
+        });
+        Measuring.Value = flag;
+        try
+        {
+            return Assert.Single(await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationBatchAsync(
+                [new IntegrationInstanceWrite(
+                    stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey,
+                    [.. Cells(stand).Select(c => c with { Value = c.Value + add, Waiting = Brings })])],
+                CancellationToken.None));
+        }
+        finally
+        {
+            Measuring.Value = null;
+        }
+    }
+
+    private async Task ApproveAsync(Stand stand, int period)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var state = new ApprovalState(stand.Chain.DocumentId, stand.Chain.SheetDefId, period);
+        state.Submit(userId: 1, Now);
+        state.Approve(userId: 1, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync(CancellationToken.None);
+    }
+
+    private Task ReturnAsync(Stand stand)
+        => ExecuteAsync($"UPDATE wf.ApprovalState SET Status = {(byte)DocumentStatus.Draft} WHERE DocumentId = {stand.Chain.DocumentId}");
+
+    private async Task<List<WaitingCellValue>> WaitingAsync(Stand stand)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        return await db.WaitingCellValues.AsNoTracking()
+            .Where(w => w.DocumentId == stand.Chain.DocumentId)
+            .OrderBy(w => w.PeriodKey).ThenBy(w => w.ColumnDefId)
+            .ToListAsync();
+    }
+
+    private static string Describe(WaitingCellValue value) => $"{value.PeriodKey} {value.Value} {value.Reason}";
+}

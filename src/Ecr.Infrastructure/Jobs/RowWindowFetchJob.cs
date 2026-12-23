@@ -48,7 +48,8 @@ public sealed partial class RowWindowFetchJob(
     IBackgroundJobScheduler? jobs = null,
     ICalculationTrigger? recalculation = null,
     ICoverageJournal? coverage = null,
-    ILogger<RowWindowFetchJob>? logger = null) : IRowWindowFetchJob
+    ILogger<RowWindowFetchJob>? logger = null,
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : IRowWindowFetchJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -401,6 +402,7 @@ public sealed partial class RowWindowFetchJob(
             return (new MapRun(0, 0), truncated);
         }
 
+        await SettleWithoutValueAsync(view, instance, items, ct).ConfigureAwait(false);
         var applied = await WriteAsync(view, instance, periodKey, items, ct).ConfigureAwait(false);
         await RecordAsync(view, instance, items, context, now, ct).ConfigureAwait(false);
         await JournalStaleAsync(map, periodKey, items, ct).ConfigureAwait(false);
@@ -519,13 +521,39 @@ public sealed partial class RowWindowFetchJob(
         };
     }
 
+    /// <summary>
+    /// The row has no source, no valid window or no data any more: a number that waited for the return of a month will not come. A
+    /// refusal of the source says nothing about it.
+    /// </summary>
+    private async Task SettleWithoutValueAsync(MapView view, TableInstance instance, List<Item> items, CancellationToken ct)
+    {
+        var none = items
+            .Where(i => i.Status is RowWindowValueStatus.NoData or RowWindowValueStatus.InvalidWindow or RowWindowValueStatus.NotApplicable)
+            .Select(i => new WaitingCellOutcome(new WaitingCellAddress(i.RowKey, view.Target), WaitingCellResult.Settled))
+            .ToList();
+        if (waiting is null || none.Count == 0)
+        {
+            return;
+        }
+
+        await waiting.ReleaseAsync(
+                [new WaitingValueWrite(
+                    instance.DocumentId, instance.TableDefId, instance.Id, instance.PeriodKeyValue, WaitingValueOrigin.RowWindow, none)],
+                waiting.Now,
+                ct)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Записує значення в цільову колонку й позначає рядки, де людина була першою.</summary>
     private async Task<int> WriteAsync(
         MapView view, TableInstance instance, PeriodKey periodKey, List<Item> items, CancellationToken ct)
     {
         var cells = items
             .Where(i => i.Fold is { Status: RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial, ValueTarget: not null })
-            .Select(i => new IntegrationCellValue(i.RowKey, view.Target, i.Fold!.ValueTarget!.Value))
+            .Select(i => new IntegrationCellValue(i.RowKey, view.Target, i.Fold!.ValueTarget!.Value)
+            {
+                Waiting = new WaitingValueSource(WaitingValueOrigin.RowWindow, i.SourceEntityId, view.Map.Id),
+            })
             .ToList();
         if (cells.Count == 0)
         {

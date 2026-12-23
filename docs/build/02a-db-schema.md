@@ -2589,6 +2589,36 @@ GO
 ---
 
 <a id="wf"></a>
+### `ext.WaitingCellValue` — значення джерела, що чекають повернення погодженого місяця
+
+Міграція `WV01WaitingCellValue`. Один рядок на комірку й вид джерела; зникає, коли значення записано або воно вже не чекає.
+Без зовнішніх ключів на `doc.*` (архівація). Нових прав БД не потрібно.
+
+```sql
+CREATE TABLE ext.WaitingCellValue
+(
+    PeriodKey       int           NOT NULL,   -- період екземпляра-власника комірки
+    TableInstanceId bigint        NOT NULL,
+    RowKey          nvarchar(100) NOT NULL,
+    ColumnDefId     int           NOT NULL,
+    Origin          tinyint       NOT NULL,   -- 1 збір, 2 подія, 3 вікно рядка, 4 дозвіл
+    DocumentId      bigint        NOT NULL,
+    TableDefId      int           NOT NULL,
+    Value           nvarchar(max) NULL,       -- як текст; NULL = джерело очищує комірку
+    Reason          tinyint       NOT NULL,   -- 1 погоджений місяць, 2 конфлікт, 3 місяць закрито, 4 потрібне підтвердження, 5 відхилено
+    BlockersJson    nvarchar(max) NOT NULL,   -- аркуші, копії й місяці, що блокують
+    SourceEntityId  int           NULL,
+    MapId           int           NULL,
+    Since           datetime2(3)  NOT NULL,   -- з якого часу чекає саме це значення
+    LastSeenAt      datetime2(3)  NOT NULL,
+    CONSTRAINT PK_WaitingCellValue PRIMARY KEY (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin),
+    CONSTRAINT CK_WCV_Kinds CHECK (Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5),
+    CONSTRAINT CK_WCV_Blockers CHECK (ISJSON(BlockersJson) = 1)
+);
+CREATE INDEX IX_WaitingCellValue_Document ON ext.WaitingCellValue (DocumentId, PeriodKey);
+CREATE INDEX IX_WaitingCellValue_Source ON ext.WaitingCellValue (SourceEntityId, MapId);
+```
+
 ## 10. `wf` — робочий процес
 
 ```sql

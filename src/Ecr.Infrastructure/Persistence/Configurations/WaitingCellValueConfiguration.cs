@@ -1,0 +1,36 @@
+using Ecr.Domain.Entities.External;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Ecr.Infrastructure.Persistence.Configurations;
+
+/// <summary>Configuration of <see cref="WaitingCellValue"/> (<c>ext.WaitingCellValue</c>).</summary>
+/// <remarks>
+/// No foreign key to <c>doc.*</c>: the archive truncates partitions of those tables. Not partitioned: only values that wait now.
+/// The deletion of a document or of a sheet copy and a template move clean it; the nightly check finds what is left over.
+/// </remarks>
+public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<WaitingCellValue>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<WaitingCellValue> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("WaitingCellValue", "ext", t => t.HasCheckConstraint(
+            "CK_WCV_Kinds", "Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5"));
+        builder.ToTable("WaitingCellValue", "ext", t => t.HasCheckConstraint("CK_WCV_Blockers", "ISJSON(BlockersJson) = 1"));
+
+        builder.HasKey(x => new { x.PeriodKey, x.TableInstanceId, x.RowKey, x.ColumnDefId, x.Origin }).HasName("PK_WaitingCellValue");
+
+        builder.Property(x => x.RowKey).HasMaxLength(100);
+        builder.Property(x => x.Origin).HasColumnType("tinyint").ValueGeneratedNever();
+        builder.Property(x => x.Reason).HasColumnType("tinyint");
+        builder.Property(x => x.BlockersJson).IsRequired();
+        builder.Property(x => x.Since).HasColumnType("datetime2(3)");
+        builder.Property(x => x.LastSeenAt).HasColumnType("datetime2(3)");
+
+        // What waits in a document (its issues, the list of documents); what a source has waiting (the job asks before it reads).
+        builder.HasIndex(x => new { x.DocumentId, x.PeriodKey }).HasDatabaseName("IX_WaitingCellValue_Document");
+        builder.HasIndex(x => new { x.SourceEntityId, x.MapId }).HasDatabaseName("IX_WaitingCellValue_Source");
+    }
+}

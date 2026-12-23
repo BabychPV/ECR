@@ -936,7 +936,10 @@ public sealed partial class SourceEventSyncJob(
 
         // ── Етап 1: запис рядків.
         var appliedPeriods = new HashSet<int>();
-        var writes = await WriteRowsAsync(map, plan, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
+        var writes = await WriteRowsAsync(map, plan, SourceEventAction.Write, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
+
+        // Events of an approved month: the writer refuses them as before and records which values wait for its return.
+        _ = await WriteRowsAsync(map, plan, SourceEventAction.SheetLocked, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
 
         // ⛔ L3-03: патчер ділить із задачею scoped-контекст і на гонці за рядок робить
         // ChangeTracker.Clear() — зв'язки відчеплено, і зміни етапу 2 (Written, Missing, Rekey…)
@@ -2131,6 +2134,7 @@ public sealed partial class SourceEventSyncJob(
     private async Task<Dictionary<string, RowOutcome>> WriteRowsAsync(
         SourceEventMap map,
         SourceEventSyncPlan plan,
+        SourceEventAction action,
         IReadOnlyList<SourceEventFieldPlan> fields,
         Dictionary<long, (int TableDefId, int SheetDefId, int Period)> foreign,
         TimeZoneInfo tz,
@@ -2143,7 +2147,7 @@ public sealed partial class SourceEventSyncJob(
         MappingTargetResolver? resolver = null;
 
         var groups = plan.Items
-            .Where(i => i.Action == SourceEventAction.Write)
+            .Where(i => i.Action == action)
             .GroupBy(i => (Instance: i.Target!.TableInstanceId!.Value, i.Target.PeriodKey));
 
         foreach (var group in groups)
@@ -2181,7 +2185,10 @@ public sealed partial class SourceEventSyncJob(
 
                 if (built.Cells.Count > 0)
                 {
-                    rows.Add(new IntegrationRowUpsert(item.RowKey, built.Cells));
+                    rows.Add(new IntegrationRowUpsert(item.RowKey, built.Cells)
+                    {
+                        Waiting = new WaitingValueSource(WaitingValueOrigin.Event, map.SourceEntityId, map.Id),
+                    });
                 }
             }
 

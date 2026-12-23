@@ -59,7 +59,10 @@ public sealed partial class MaterializeCollectedDataJob(
     ILogger<MaterializeCollectedDataJob>? logger = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : IMaterializeCollectedDataJob
+    IMonthColumnRouter? monthRouter = null,
+
+    // Values held back by an approved month: this job settles the cells it looked at and has nothing to write to.
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -173,6 +176,7 @@ public sealed partial class MaterializeCollectedDataJob(
                         .OrderByDescending(r => r.StartedAt)
                         .Select(r => r.Direction)
                         .FirstOrDefault(),
+                    Waits = db.WaitingCellValues.Any(w => w.SourceEntityId == task.SourceEntityId),
                 })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -200,7 +204,7 @@ public sealed partial class MaterializeCollectedDataJob(
         var bound = period is null
             ? CellBindingRun.None
             : await MaterializeCellBindingsAsync(
-                    task, period.State, period.PeriodStart, period.PeriodEnd, period.TimeZoneId, ct)
+                    task, period.State, period.PeriodStart, period.PeriodEnd, period.TimeZoneId, period.Waits, ct)
                 .ConfigureAwait(false);
 
         await progress.ReportKeyAsync(10, "jobs.materializeReadingMappings", ct).ConfigureAwait(false);
@@ -376,6 +380,15 @@ public sealed partial class MaterializeCollectedDataJob(
                             task.SourceEntityId, periodKey, CollectionCoverage.SkippedNoData,
                             CoverageDetails.NoData(n.Field, n.MapId))),
                     ],
+                    ct)
+                .ConfigureAwait(false);
+        }
+
+        if (period.Waits)
+        {
+            await SettleNoDataAsync(
+                    task,
+                    [.. maps.Where(m => noData.Any(n => n.MapId == m.Id)).Select(m => (m.TargetRowKey!, targets[m.Id]))],
                     ct)
                 .ConfigureAwait(false);
         }

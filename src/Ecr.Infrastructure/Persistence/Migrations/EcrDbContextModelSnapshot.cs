@@ -6893,6 +6893,69 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("SourceEventValueMap", "ext");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.External.WaitingCellValue", b =>
+                {
+                    b.Property<int>("PeriodKey")
+                        .HasColumnType("int");
+
+                    b.Property<long>("TableInstanceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RowKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("ColumnDefId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Origin")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("BlockersJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("MapId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Reason")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime>("Since")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("SourceEntityId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TableDefId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Value")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("PeriodKey", "TableInstanceId", "RowKey", "ColumnDefId", "Origin")
+                        .HasName("PK_WaitingCellValue");
+
+                    b.HasIndex("DocumentId", "PeriodKey")
+                        .HasDatabaseName("IX_WaitingCellValue_Document");
+
+                    b.HasIndex("SourceEntityId", "MapId")
+                        .HasDatabaseName("IX_WaitingCellValue_Source");
+
+                    b.ToTable("WaitingCellValue", "ext", t =>
+                        {
+                            t.HasCheckConstraint("CK_WCV_Blockers", "ISJSON(BlockersJson) = 1");
+
+                            t.HasCheckConstraint("CK_WCV_Kinds", "Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5");
+                        });
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.ArchiveRun", b =>
                 {
                     b.Property<long>("Id")

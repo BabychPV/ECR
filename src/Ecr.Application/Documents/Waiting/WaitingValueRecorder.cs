@@ -1,0 +1,182 @@
+// src/Ecr.Application/Documents/Waiting/WaitingValueRecorder.cs
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Documents.Waiting;
+
+/// <summary>Cells of one instance that a run did not write.</summary>
+/// <param name="SheetDefId">Sheet of the cells.</param>
+/// <param name="CopyId">Its copy; <c>null</c> — the original.</param>
+/// <param name="Write">
+/// Outcomes. The blockers of a held cell name sheets and months; which copies of a sheet are approved is found out here.
+/// </param>
+public sealed record WaitingHold(int SheetDefId, long? CopyId, WaitingValueWrite Write);
+
+/// <summary>What became of a <see cref="WaitingHold"/>.</summary>
+/// <param name="StillBlocked">
+/// <c>false</c> — a month was returned meanwhile: nothing of the last transaction is saved, and the write has to be planned again.
+/// </param>
+/// <param name="Refusal">The locks were refused (busy, the project moves to another version, the document is gone).</param>
+public sealed record WaitingHoldResult(bool StillBlocked, EcrException? Refusal = null);
+
+/// <summary>
+/// Keeps the record of values that wait because of an approved month. The one place for every writer of source values: first
+/// <see cref="HoldAsync"/> for the cells that are not written, then the write itself, then <see cref="ReleaseAsync"/>.
+/// </summary>
+/// <remarks>
+/// The order matters: a value that waits is saved before the rest is written, so a failure in between loses nothing — the job runs
+/// again as a whole. The release comes after the commit of the write and removes only what the run itself has seen: a failure before it
+/// leaves a line too many until the next run, never one too few.
+/// </remarks>
+public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGate gate, IUnitOfWork uow, IClock clock)
+{
+    /// <summary>Time of the run, taken before it reads the cells (<see cref="ReleaseAsync"/>).</summary>
+    public DateTime Now => clock.UtcNow;
+
+    /// <summary>Saves the cells that were not written, each instance in short transactions of its own.</summary>
+    /// <param name="holds">Instances with such cells.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Result of each, in the order of <paramref name="holds"/>.</returns>
+    public async Task<IReadOnlyList<WaitingHoldResult>> HoldAsync(IReadOnlyList<WaitingHold> holds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(holds);
+        if (holds.Count == 0)
+        {
+            return [];
+        }
+
+        var approved = await ApprovedAsync(holds, ct).ConfigureAwait(false);
+        var real = holds.Select(h => h with { Write = WithCopies(h, approved) }).ToList();
+
+        // The same values wait as in the last run, day after day: read once for all, no transaction and no lock.
+        var stored = (await store.ReadAsync([.. real.Select(h => h.Write)], ct).ConfigureAwait(false))
+            .ToLookup(v => (v.TableInstanceId, v.PeriodKey));
+
+        var results = new List<WaitingHoldResult>(real.Count);
+        foreach (var hold in real)
+        {
+            // A cell that nothing blocks any more: the write is planned again.
+            if (hold.Write.Outcomes.Any(o => o is { Result: WaitingCellResult.Held, Blockers: null or { Count: 0 } }))
+            {
+                results.Add(new WaitingHoldResult(StillBlocked: false));
+                continue;
+            }
+
+            var known = stored[(hold.Write.TableInstanceId, hold.Write.PeriodKey)].ToList();
+            var plan = WaitingValuePlan.Of(known, hold.Write, clock.UtcNow);
+            if (plan.Added.Count + plan.Changed.Count + plan.Removed.Count == 0)
+            {
+                results.Add(new WaitingHoldResult(StillBlocked: true));
+                continue;
+            }
+
+            results.Add(await SaveAsync(hold with { Write = hold.Write with { HasStored = known.Count > 0 } }, ct).ConfigureAwait(false));
+        }
+
+        return results;
+    }
+
+    /// <summary>Removes the settled cells; no command when nothing waited in these instances.</summary>
+    /// <param name="writes">Outcomes of the run.</param>
+    /// <param name="plannedAt"><see cref="Now"/> before the run read the cells.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, DateTime plannedAt, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+        var settled = writes.Where(w => w.HasStored && w.Outcomes.Any(o => o.Result == WaitingCellResult.Settled)).ToList();
+        if (settled.Count > 0)
+        {
+            await store.ReleaseAsync(settled, plannedAt, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<WaitingHoldResult> SaveAsync(WaitingHold hold, CancellationToken ct)
+    {
+        foreach (var step in WaitingHoldStep.Of(hold.SheetDefId, hold.CopyId, hold.Write))
+        {
+            var holds = true;
+            try
+            {
+                await uow.ExecuteInTransactionAsync(
+                    async innerCt =>
+                    {
+                        // The one order of all writers: the structure of the document, then sheet, copy, month.
+                        _ = await gate
+                            .EnterStructureForPeriodAsync(hold.Write.DocumentId, exclusive: false, hold.Write.PeriodKey, innerCt)
+                            .ConfigureAwait(false);
+                        var states = await gate
+                            .EnterSheetsAsync(
+                                hold.Write.DocumentId, [.. step.Locks.Select(s => new SheetPeriod(s.SheetDefId, s.CopyId, s.Period))], innerCt)
+                            .ConfigureAwait(false);
+                        var statusOf = step.Locks.Zip(states).ToDictionary(s => (s.First.SheetDefId, s.First.CopyId, s.First.Period), s => s.Second);
+
+                        holds = step.StillHolds((sheet, copy, period) => statusOf.TryGetValue((sheet, copy, period), out var s) ? s : null);
+                        if (!holds)
+                        {
+                            return;
+                        }
+
+                        var write = hold.Write with { Outcomes = step.Cells };
+                        var stored = await store.ReadAsync([write], innerCt).ConfigureAwait(false);
+                        await store.SaveAsync(WaitingValuePlan.Of(stored, write, clock.UtcNow), innerCt).ConfigureAwait(false);
+                    },
+                    ct).ConfigureAwait(false);
+            }
+            catch (EcrException refusal)
+            {
+                return new WaitingHoldResult(StillBlocked: true, refusal);
+            }
+
+            if (!holds)
+            {
+                return new WaitingHoldResult(StillBlocked: false);
+            }
+        }
+
+        return new WaitingHoldResult(StillBlocked: true);
+    }
+
+    private async Task<ILookup<(long Document, int Sheet, int Period), long?>> ApprovedAsync(IReadOnlyList<WaitingHold> holds, CancellationToken ct)
+    {
+        var blockers = holds.SelectMany(h => h.Write.Outcomes).SelectMany(o => o.Blockers ?? []).ToList();
+        IReadOnlyList<ApprovedSheetMonth> approved = blockers.Count == 0
+            ? []
+            : await store
+                .ApprovedAsync(
+                    [.. holds.Select(h => h.Write.DocumentId).Distinct()],
+                    [.. blockers.Select(b => b.SheetDefId).Distinct()],
+                    [.. blockers.SelectMany(b => b.Periods).Distinct()],
+                    ct)
+                .ConfigureAwait(false);
+        return approved.ToLookup(a => (a.DocumentId, a.SheetDefId, a.PeriodKey), a => a.CopyId);
+    }
+
+    /// <summary>
+    /// A decision names the sheet and the month, while a sheet may be approved on a copy only: each blocker becomes the originals and
+    /// copies that are approved. The month of the cell itself is a matter of its own sheet or copy only.
+    /// </summary>
+    private static WaitingValueWrite WithCopies(WaitingHold hold, ILookup<(long Document, int Sheet, int Period), long?> approved)
+        => hold.Write with
+        {
+            Outcomes =
+            [
+                .. hold.Write.Outcomes.Select(o => o.Result != WaitingCellResult.Held
+                    ? o
+                    : o with
+                    {
+                        Blockers =
+                        [
+                            .. (o.Blockers ?? []).SelectMany(b => b.Shared
+                                ? b.Periods
+                                    .SelectMany(p => approved[(hold.Write.DocumentId, b.SheetDefId, p)].Select(copy => (Copy: copy, Period: p)))
+                                    .Where(x => b.SheetDefId != hold.SheetDefId || x.Copy == hold.CopyId) // another copy has cells of its own
+                                    .GroupBy(x => x.Copy, x => x.Period)
+                                    .Select(g => b with { CopyId = g.Key, Periods = [.. g] })
+                                : [b]),
+                        ],
+                    }),
+            ],
+        };
+}

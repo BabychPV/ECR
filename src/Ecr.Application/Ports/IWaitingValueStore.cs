@@ -1,30 +1,44 @@
 // src/Ecr.Application/Ports/IWaitingValueStore.cs
+using Ecr.Application.Documents.Waiting;
 using Ecr.Domain.Entities.External;
 
 namespace Ecr.Application.Ports;
 
 /// <summary>Automatic values that wait because an approved month shows their cells (<see cref="WaitingCellValue"/>).</summary>
-/// <remarks>
-/// Two callers in one run, and in this order: first <see cref="HoldAsync"/> in short transactions of its own, then
-/// <see cref="ReleaseAsync"/> in the transaction that writes the cells. A cell that waits is never one that is written.
-/// </remarks>
+/// <remarks>Only the storage; who holds and who releases is <see cref="Documents.Waiting.WaitingValueRecorder"/>.</remarks>
 public interface IWaitingValueStore
 {
-    /// <summary>
-    /// Saves the cells that were not written (<see cref="WaitingCellResult.Held"/>, <see cref="WaitingCellResult.NotWritten"/>). The
-    /// caller holds the locks of the sheet of the cells and of every blocker and has read their states again under them.
-    /// </summary>
-    /// <param name="write">Outcomes of one instance and origin.</param>
+    /// <summary>What is stored for the cells of the writes, not tracked. One command.</summary>
+    /// <param name="writes">Outcomes of a run.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task HoldAsync(WaitingValueWrite write, CancellationToken ct);
+    public Task<IReadOnlyList<WaitingCellValue>> ReadAsync(IReadOnlyCollection<WaitingValueWrite> writes, CancellationToken ct);
 
     /// <summary>
-    /// Removes the cells that no longer wait (<see cref="WaitingCellResult.Settled"/>), in the transaction that writes them. No
-    /// command when the instance had none.
+    /// Approved states of the given sheets in the given months, the original of a sheet and its copies: which of them really blocks.
     /// </summary>
-    /// <param name="write">Outcomes of one instance and origin.</param>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="sheetDefIds">Sheets.</param>
+    /// <param name="periodKeys">Months.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task ReleaseAsync(WaitingValueWrite write, CancellationToken ct);
+    public Task<IReadOnlyList<ApprovedSheetMonth>> ApprovedAsync(
+        IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> sheetDefIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    /// <summary>
+    /// Saves a plan of one instance, in the transaction and under the locks of the caller. A cell whose instance is gone or has moved to
+    /// another table is not saved: the move queues a collection of its own.
+    /// </summary>
+    /// <param name="plan">Plan.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task SaveAsync(WaitingValuePlan plan, CancellationToken ct);
+
+    /// <summary>
+    /// Removes the settled cells of the writes. One command. A value that a later run has found waiting since
+    /// <paramref name="plannedAt"/> stays.
+    /// </summary>
+    /// <param name="writes">Outcomes of a run; only <see cref="WaitingCellResult.Settled"/> counts.</param>
+    /// <param name="plannedAt">When the run began to read the cells (UTC).</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, DateTime plannedAt, CancellationToken ct);
 
     /// <summary>What waits in the document in the given periods, by period, table, row and column; the reader's rights are the caller's.</summary>
     /// <param name="documentId">Document.</param>
@@ -32,6 +46,19 @@ public interface IWaitingValueStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<WaitingCellValue>> ListAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 }
+
+/// <summary>An approved sheet of a document in a month.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="SheetDefId">Sheet.</param>
+/// <param name="CopyId">Its copy; <c>null</c> — the original.</param>
+/// <param name="PeriodKey">Month.</param>
+public sealed record ApprovedSheetMonth(long DocumentId, int SheetDefId, long? CopyId, int PeriodKey);
+
+/// <summary>What brings a value, for the record of a value that waits.</summary>
+/// <param name="Origin">Kind of the source.</param>
+/// <param name="SourceEntityId">Source; <c>null</c> — a permit.</param>
+/// <param name="MapId">Mapping of the source or binding of the permit.</param>
+public sealed record WaitingValueSource(WaitingValueOrigin Origin, int? SourceEntityId, int? MapId);
 
 /// <summary>What one run found in one instance: an outcome for every bound cell it looked at, also for those without data.</summary>
 /// <param name="DocumentId">Document.</param>

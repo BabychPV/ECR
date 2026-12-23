@@ -25,4 +25,10 @@ public static class WaitingRefusal
                EditDenyReason.DependentMonthsLocked => true,
                _ => false,
            };
+
+    /// <summary>Whether it is the sheet of the cells itself that is approved, and not a month that only reads the value.</summary>
+    /// <param name="refusal">Refusal of the write.</param>
+    public static bool IsOwnMonth(Exception refusal)
+        => NeedsNewPlan(refusal)
+           && ((AccessDeniedException)refusal).Details?.GetValueOrDefault("reason") is not nameof(EditDenyReason.DependentMonthsLocked);
 }

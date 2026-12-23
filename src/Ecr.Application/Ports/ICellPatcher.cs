@@ -129,13 +129,20 @@ public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Ex
 /// <c>doc.CellFormulaOverride</c>, а не походження останнього запису <c>aud.CellChange</c>. Людина, що стерла ручне значення
 /// (зняла позначку), повертає комірку PI; за журналом остання зміна людська, і PI не повернувся б ніколи.
 /// </param>
-public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false);
+public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false)
+{
+    /// <summary>What brings the value; with it a value held back by an approved month is recorded (<c>ext.WaitingCellValue</c>).</summary>
+    public WaitingValueSource? Waiting { get; init; }
+}
 
 /// <summary>Row from an integration: key and typed column values (HSE301 A5a).</summary>
 /// <param name="RowKey">Row key; for an event — <see cref="EventRowKey"/>.</param>
 /// <param name="Cells">Column values; columns not listed here are not touched.</param>
 public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<IntegrationRowCell> Cells)
 {
+    /// <summary>What brings the values (<see cref="IntegrationCellValue.Waiting"/>).</summary>
+    public WaitingValueSource? Waiting { get; init; }
+
     /// <summary>Prefix of a row key created from a source event.</summary>
     public const string EventPrefix = "EF-";
 
