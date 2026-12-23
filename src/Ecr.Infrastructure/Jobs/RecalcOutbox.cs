@@ -145,13 +145,17 @@ public sealed partial class RecalcOutbox(
         var ids = await db.Database
             .SqlQueryRaw<long>(
                 AddSql,
-                new SqlParameter("@kind", intent.Kind), new SqlParameter("@key", intent.DedupKey),
+                KindParameter(intent.Kind), new SqlParameter("@key", intent.DedupKey),
                 new SqlParameter("@payload", intent.PayloadJson), new SqlParameter("@now", now),
                 new SqlParameter("@available", now + FastPathGrace))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return new RecalcIntentRef(ids.Single());
     }
+
+    // varchar as the column: with a SQL collation an nvarchar value converts the column, and there is no seek on the key any more.
+    private static SqlParameter KindParameter(string kind)
+        => new("@kind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = kind };
 
     /// <inheritdoc />
     public Task AddDueAsync(string kind, IReadOnlyList<RecalcIntent> parts, CancellationToken ct)
@@ -167,7 +171,7 @@ public sealed partial class RecalcOutbox(
         return db.Database.ExecuteSqlRawAsync(
             AddDueSql,
             [
-                new SqlParameter("@kind", kind), new SqlParameter("@now", clock.UtcNow),
+                KindParameter(kind), new SqlParameter("@now", clock.UtcNow),
                 new SqlParameter("@parts", System.Data.SqlDbType.NVarChar, -1)
                     { Value = JsonSerializer.Serialize(parts.Select(p => new { k = p.DedupKey, p = p.PayloadJson })) },
             ],
