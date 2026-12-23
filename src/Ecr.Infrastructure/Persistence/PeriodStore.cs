@@ -683,6 +683,29 @@ public sealed class PeriodStore(
         long documentId, Ecr.Domain.Enums.ProjectStatus status, ProjectWindowFacts facts, CancellationToken ct)
         => windowOfDocument[documentId] = await WindowStateAsync(status, facts, ct).ConfigureAwait(false);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListProjectsInRecalculationWindowAsync(CancellationToken ct)
+    {
+        var projects = await db.Projects
+            .AsNoTracking()
+            .Where(p => p.Status == Ecr.Domain.Enums.ProjectStatus.Active)
+            .Select(p => new { p.Id, p.Status, p.PeriodStart, p.PeriodEnd, p.WindowOffsetDays, p.TimeZoneId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var open = new List<int>();
+        foreach (var p in projects)
+        {
+            var facts = new ProjectWindowFacts(p.PeriodStart, p.PeriodEnd, p.WindowOffsetDays, p.TimeZoneId);
+            if (await WindowStateAsync(p.Status, facts, ct).ConfigureAwait(false) == Application.Calculations.RecalculationWindowState.Open)
+            {
+                open.Add(p.Id);
+            }
+        }
+
+        return open;
+    }
+
     /// <summary>
     /// Правило — <c>RecalculationWritePolicy.WindowOf</c>; без годинника (пряме конструювання поза DI) вікна не визначити —
     /// «закінчилось» (закритий період відмовляє, як до рішення 12.12).

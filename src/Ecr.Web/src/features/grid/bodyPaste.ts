@@ -32,6 +32,28 @@ let armed: HTMLElement | null = null;
 const EditableSelector = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 const ModalSelector = '[role="dialog"], [aria-modal="true"], dialog[open]';
 
+const outsideOf = (container: HTMLElement, target: EventTarget | null): boolean => !(target instanceof Node && container.contains(target));
+
+/**
+ * Whether a paste that landed OUTSIDE the grid is meant for it: the grid was worked with last and is on the screen, no window is open, and
+ * neither the target nor the focus is a foreign field or button. One rule for the redirect below and for the key queue (`keyCommitGate.ts`).
+ */
+export function acceptsOutsidePaste(container: HTMLElement, target: EventTarget | null): boolean {
+  const doc = container.ownerDocument;
+  if (armed !== container || !container.isConnected) return false;
+  // ⛔ N3-12: a hidden (`display: none`) grid does not accept paste - it stayed armed for up to 30 s.
+  if (!isContainerRendered(container)) return false;
+  if (!outsideOf(container, target)) return false;
+  if (target instanceof Element && target.closest(EditableSelector) !== null) return false;
+  if (doc.querySelector(ModalSelector) !== null) return false;
+
+  // Focus in a foreign element outside the grid - the paste is not for the grid. Focus on
+  // `body` or inside the grid (the cell focus holder) - our case.
+  const focused = doc.activeElement;
+
+  return focused === null || focused === doc.body || focused === doc.documentElement || !outsideOf(container, focused);
+}
+
 export function installBodyPasteRedirect(
   container: HTMLElement,
   onPaste: (event: ClipboardEvent) => void,
@@ -53,8 +75,7 @@ export function installBodyPasteRedirect(
     ttl = setTimeout(disarm, ArmTtlMs);
   };
 
-  const outside = (target: EventTarget | null): boolean =>
-    !(target instanceof Node && container.contains(target));
+  const outside = (target: EventTarget | null): boolean => outsideOf(container, target);
 
   const onPointerDown = (event: Event): void => {
     if (outside(event.target)) disarm();
@@ -71,27 +92,7 @@ export function installBodyPasteRedirect(
   };
 
   const handler = (event: ClipboardEvent): void => {
-    if (armed !== container || !container.isConnected || event.defaultPrevented) return;
-    // ⛔ N3-12: a hidden (`display: none`) grid does not accept paste - it stayed armed for up to 30 s.
-    if (!isContainerRendered(container)) return;
-    if (!hasSelection()) return;
-
-    const target = event.target;
-    if (!outside(target)) return;
-    if (target instanceof Element && target.closest(EditableSelector) !== null) return;
-    if (doc.querySelector(ModalSelector) !== null) return;
-
-    // Focus in a foreign element outside the grid - the paste is not for the grid. Focus on
-    // `body` or inside the grid (the cell focus holder) - our case.
-    const focused = doc.activeElement;
-    if (
-      focused !== null &&
-      focused !== doc.body &&
-      focused !== doc.documentElement &&
-      outside(focused)
-    ) {
-      return;
-    }
+    if (event.defaultPrevented || !acceptsOutsidePaste(container, event.target) || !hasSelection()) return;
 
     onPaste(event);
   };

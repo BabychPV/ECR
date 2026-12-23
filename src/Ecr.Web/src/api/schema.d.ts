@@ -51106,7 +51106,7 @@ export interface components {
              * @description Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають
              *     подані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`
              *     (`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди
-             *     (`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап.
+             *     (`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап. Документ із затвердженим місяцем не переписується і зі згодою: `403 ECR-ACCS-0403` (`headerApprovedMonths`).
              */
             allowLockedDocuments?: null | boolean;
             /**
@@ -56138,7 +56138,7 @@ export interface components {
             /** @description Дія: `SaveDefinition`, `SwitchSourceSet`. */
             operation: string;
         };
-        /** @description Документ відкритого періоду, зачеплений правкою довідника. */
+        /** @description Документ із місяцем, який можна перерахувати, зачеплений правкою довідника. */
         RegistryImpactItemDto: {
             /** @description Бізнес-ключ документа. */
             businessKey: string;

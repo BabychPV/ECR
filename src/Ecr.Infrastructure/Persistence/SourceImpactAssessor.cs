@@ -147,7 +147,7 @@ internal sealed partial class SourceImpactAssessor(
             {
                 var routed = await Jobs.SourceCascadeRouting
                     .ConsumersAsync(
-                        snapshot, impact, binding.EdgeKey, year, month, onCycle: null, ct, anyPeriodState: true,
+                        snapshot, impact, binding.EdgeKey, year, month, onCycle: null, ct,
                         sourceProjectId: source.ProjectId)
                     .ConfigureAwait(false);
                 foreach (var (consumer, row) in routed.SelectMany(r => r.Rows.Select(row => (r, row))))

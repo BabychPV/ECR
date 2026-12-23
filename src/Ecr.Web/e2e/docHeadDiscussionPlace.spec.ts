@@ -194,6 +194,36 @@ async function open(page: Page, doc: Arranged, month: number, panel: boolean): P
   await page.waitForTimeout(1_200);
 }
 
+/**
+ * All three widths of ONE loaded page, beginning with a different one each time: loading the page for every width cost 13 of the 19 minutes of this
+ * file. Every width is still met both ways - as the width at loading and after a change of the window. `measure` runs when nothing moves any more.
+ */
+let turn = 0;
+async function forEachWidth(page: Page, load: () => Promise<void>, measure: (width: (typeof Widths)[number]) => Promise<void>): Promise<void> {
+  const first = turn;
+  turn += 1;
+  for (let k = 0; k < Widths.length; k += 1) {
+    const width = Widths[(first + k) % Widths.length] ?? Widths[0];
+    await page.setViewportSize({ width, height: 900 });
+    if (k === 0) await load();
+    else await settle(page);
+    await measure(width);
+  }
+}
+
+/** The parts of the header stand still for 300 ms. */
+async function settle(page: Page): Promise<void> {
+  let before = '';
+  for (let still = 0, i = 0; still < 3 && i < 50; i += 1) {
+    await page.waitForTimeout(100);
+    const now = await page.evaluate(() =>
+      ['[data-testid="document-toolbar"]', '[data-testid="document-status"]', '[data-testid="document-actions"]', '[data-inspector-issues]', '[data-discussion-trigger]', 'revo-grid']
+        .map((one) => { const box = document.querySelector(one)?.getBoundingClientRect(); return box === undefined ? '' : [box.x, box.y, box.width, box.height].join(); }).join('|'));
+    still = now === before ? still + 1 : 0;
+    before = now;
+  }
+}
+
 /** What is wrong with the places of «Issues», «Discussion» and history; empty — everything is where the owner wants it. */
 async function placeProblems(page: Page, hasHeader: boolean): Promise<string[]> {
   return page.evaluate(
@@ -310,17 +340,15 @@ for (const kind of ['header', 'plain', 'monthly'] as const) {
       const page = await context.newPage();
       let count = 0;
       await withIssues(page, doc, () => count);
-      for (const width of Widths) {
-        await page.setViewportSize({ width, height: 900 });
-        for (const issues of [0, 1, 45]) {
-          count = issues;
-          for (const panel of [false, true]) {
-            await open(page, doc, 1, panel);
+      for (const issues of [0, 1, 45]) {
+        count = issues;
+        for (const panel of [false, true]) {
+          await forEachWidth(page, () => open(page, doc, 1, panel), async (width) => {
             const where = `${kind} ${String(width)} px, ${String(issues)} issues, panel ${panel ? 'open' : 'closed'}`;
             await expect(page.locator('[data-inspector-issues]'), where).toHaveAttribute('data-inspector-issues', String(issues), { timeout: 15_000 });
             expect.soft(await placeProblems(page, kind === 'header'), where).toEqual([]);
             if (issues !== 1) await shots(page, `${kind}-${String(width)}-${String(issues)}${panel ? '-panel' : ''}`);
-          }
+          });
         }
       }
       if (kind === 'header') {
@@ -334,16 +362,14 @@ for (const kind of ['header', 'plain', 'monthly'] as const) {
         await shots(page, 'header-1366-expanded');
       }
       if (kind !== 'plain') {
-        for (const width of Widths) {
-          await page.setViewportSize({ width, height: 900 });
-          await open(page, doc, 2, false);
+        await forEachWidth(page, () => open(page, doc, 2, false), async (width) => {
           // A year document names the reason only for the month the page is anchored to, not for one chosen in the strip: there the state
           // alone is checked.
           if (kind === 'monthly') await expect(page.getByTestId('document-head-rows')).toContainText('does not match the acts', { timeout: 30_000 });
           else await expect(page.getByTestId('document-head-status')).toHaveAttribute('data-status', 'Rejected', { timeout: 30_000 });
           expect.soft(await placeProblems(page, kind === 'header'), `returned, ${String(width)} px`).toEqual([]);
           await shots(page, `${kind}-${String(width)}-returned`);
-        }
+        });
       }
     } finally {
       await context.close();
@@ -367,14 +393,12 @@ for (const kind of ['header', 'plain', 'monthly'] as const) {
       const moved: string[] = [];
       for (const language of ['en', 'ru', 'kz'] as const) {
         await setLanguage(page, language);
-        for (const width of Widths) {
-          await page.setViewportSize({ width, height: 900 });
-          const heights: [string, number][] = [];
-          for (const panel of [false, true]) {
-            for (const [state, month, issues, out] of [['submitted', 1, 0, false], ['returned', 2, 45, false], ['draft', 3, 1, false], ['draft out of date', 3, 45, true]] as const) {
-              count = issues;
-              stale = out;
-              await open(page, doc, month, panel);
+        const heights = new Map<number, [string, number][]>(Widths.map((width) => [width, []]));
+        for (const panel of [false, true]) {
+          for (const [state, month, issues, out] of [['submitted', 1, 0, false], ['returned', 2, 45, false], ['draft', 3, 1, false], ['draft out of date', 3, 45, true]] as const) {
+            count = issues;
+            stale = out;
+            await forEachWidth(page, () => open(page, doc, month, panel), async (width) => {
               const where = `${kind} ${language} ${String(width)} px, ${state}, panel ${panel ? 'open' : 'closed'}`;
               if (kind !== 'plain') {
                 const status = expect(page.getByTestId('document-head-status'), where);
@@ -382,14 +406,17 @@ for (const kind of ['header', 'plain', 'monthly'] as const) {
                 else if (state === 'returned') await status.toHaveAttribute('data-status', 'Rejected', { timeout: 30_000 });
                 else await status.not.toHaveAttribute('data-status', /Submitted|Rejected/, { timeout: 30_000 });
               }
-              heights.push([where, await headHeight(page)]);
+              heights.get(width)?.push([where, await headHeight(page)]);
               expect.soft(await placeProblems(page, kind === 'header'), where).toEqual([]);
               if (out) await expect(page.locator('[data-calc-status="stale"]'), `${where}: the calculation is out of date`).toBeVisible({ timeout: 15_000 });
-            }
+              if (out && panel && language === 'ru') await shots(page, `${kind}-${String(width)}-ru-45-panel`);
+            });
           }
-          const base = heights[0]?.[1] ?? Number.NaN;
-          for (const [where, height] of heights) if (!(Math.abs(height - base) <= 1)) moved.push(`${where}: ${String(base)} -> ${String(height)}`);
-          if (language === 'ru') await shots(page, `${kind}-${String(width)}-ru-45-panel`);
+        }
+        for (const ofWidth of heights.values()) {
+          expect(ofWidth.length, 'states measured at one width').toBe(8);
+          const base = ofWidth[0]?.[1] ?? Number.NaN;
+          for (const [where, height] of ofWidth) if (!(Math.abs(height - base) <= 1)) moved.push(`${where}: ${String(base)} -> ${String(height)}`);
         }
       }
       expect(moved, `the grid moved: ${moved.join(' | ')}`).toEqual([]);
