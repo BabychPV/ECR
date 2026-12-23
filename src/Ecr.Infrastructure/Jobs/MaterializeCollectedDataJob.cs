@@ -430,7 +430,7 @@ public sealed partial class MaterializeCollectedDataJob(
 
         var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);
         var (written, rejected) = await WriteAsync(
-                task, periodKey, [.. aggregated.Select(c => c with { Source = source, Waiting = c.Waiting is { } from ? from with { Mark = _mark } : null })], ct)
+                task, periodKey, [.. aggregated.Select(c => c with { Source = source, Waiting = c.Waiting is { } brings ? brings with { Mark = _mark } : null })], ct)
             .ConfigureAwait(false);
         _conflicts = written.WriteConflicts is { Count: > 0 };
         await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
