@@ -99,15 +99,39 @@ public sealed class ApprovedResultBindingsTests(SqlServerFixture sql)
         Assert.Equal(open, next);
     }
 
+    /// <remarks>
+    /// Mutation: empty the whole memory at the limit - set 1, asked for all the time, is gone; do not move a set that was asked for -
+    /// the same.
+    /// </remarks>
+    [Fact]
+    public void Above_the_limit_the_set_unused_the_longest_goes_and_not_all()
+    {
+        var cache = new ApprovedBindingSetCache(maxItems: 40);
+        IReadOnlyList<ApprovedSetItem> items = [.. Enumerable.Range(1, 9).Select(i => new ApprovedSetItem(1, i, 1, i, 1, "O", "{}"))];
+        for (var set = 1; set <= 20; set++)
+        {
+            cache.Add(set, items);
+            Assert.True(cache.TryGet(1, out _), $"set 1 is gone after {set}");
+        }
+
+        Assert.Equal(40, cache.Count);
+        Assert.Equal([1, 18, 19, 20], Enumerable.Range(1, 20).Where(set => cache.TryGet(set, out _)));
+
+        // Larger than the limit: not kept, and it pushes nothing out.
+        cache.Add(21, [.. Enumerable.Range(1, 40).Select(i => new ApprovedSetItem(21, i, 1, i, 1, "O", "{}"))]);
+        Assert.False(cache.TryGet(21, out _));
+        Assert.Equal(40, cache.Count);
+    }
+
     [Fact]
     public void The_memory_of_the_sets_has_a_limit()
     {
-        var cache = new ApprovedBindingSetCache();
+        var cache = new ApprovedBindingSetCache(maxItems: 100_000);
         IReadOnlyList<ApprovedSetItem> items = [.. Enumerable.Range(1, 999).Select(i => new ApprovedSetItem(1, i, 1, i, 1, "O", "{}"))];
         for (var set = 1; set <= 250; set++)
         {
             cache.Add(set, items);
-            Assert.True(cache.Count <= ApprovedBindingSetCache.MaxItems, $"{cache.Count} after {set} sets");
+            Assert.True(cache.Count <= 100_000, $"{cache.Count} after {set} sets");
         }
 
         Assert.True(cache.TryGet(250, out var last));

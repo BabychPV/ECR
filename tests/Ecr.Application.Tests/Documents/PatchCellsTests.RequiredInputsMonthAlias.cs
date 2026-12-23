@@ -120,9 +120,37 @@ public sealed partial class PatchCellsTests
         Assert.Empty(messages);
 
         // ⛔ Подання (422) і «Перевірити» йдуть через PlanManyAsync — той самий розв'язувач, та сама вимога.
-        var many = await new RequiredInputsScanner(_methodologies, _periods).PlanManyAsync(700, October, 2, [table], CancellationToken.None, snapshot);
-        var submitMessages = ScanOctober(many[table.Id], table, snapshot).Where(m => m.ColumnCode != "Volume").ToList();
+        var many = await new RequiredInputsScanner(_methodologies, _periods).PlanManyAsync(700, October, 2, [(table, null)], CancellationToken.None, snapshot);
+        var submitMessages = ScanOctober(many[(table.Id, null)], table, snapshot).Where(m => m.ColumnCode != "Volume").ToList();
         Assert.Empty(submitMessages);
+    }
+
+    /// <summary>
+    /// R4: the missing inputs of an approved month are asked for the methodologies of its approval; a sheet copy has an approval of
+    /// its own.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: the present bindings for every store in <c>RequiredInputsScanner</c> - red; the original's approval for a copy - red.
+    /// </remarks>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "D-578")]
+    public async Task Required_inputs_of_an_approved_month_follow_its_approval_per_copy()
+    {
+        _methodologies = Substitute.For<IMethodologyStore, IApprovedResultBindings>();
+        var (table, snapshot) = YearlyTable("Land_Measure_QuantLiquid_M10", withAlias: false);
+        List<ColumnResultBinding> binding = [new(3, VolumeColumnId, 100, "OUT", "{}", [])];
+        ((IApprovedResultBindings)_methodologies)
+            .GetResultBindingsWithoutVersionsAsync(700, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new ResultBindings([], [new ApprovedTableBindings(October, null, 3, binding), new ApprovedTableBindings(October, 41, 3, [])]));
+        var scanner = new RequiredInputsScanner(_methodologies, _periods);
+
+        Assert.NotNull(await scanner.PlanAsync(700, October, 2, table, CancellationToken.None, snapshot));
+        Assert.Null(await scanner.PlanAsync(700, October, 2, table, CancellationToken.None, snapshot, sheetCopyId: 41));
+        var many = await scanner.PlanManyAsync(
+            700, October, 2, [(table, null), (table, 41), (table, 42)], CancellationToken.None, snapshot);
+
+        // 41 was approved without bindings, 42 is open and nothing is bound now.
+        Assert.Equal((3, (long?)null), Assert.Single(many).Key);
     }
 
     /// <summary>✎ P-1129-MONTHWARN, контроль: ту саму колонку скрипт читає ТОЧНИМ кодом (<c>…_M10</c>) — рівень як доти, Block.</summary>

@@ -32,14 +32,21 @@ public sealed partial class ApprovedBindingReadersGuardTests
     {
         ["src/Ecr.Application/Calculations/Scripting/ScriptEnvironmentChecker.cs"] = (Use.Definition, 1, "Checks a script against the tables of a version."),
         ["src/Ecr.Application/Documents/CalculationYear/CalculationYearViewBuilder.cs"] = (Use.Result, 1, "Year view: the archive's copy of a month, under what the approvals hold."),
+        ["src/Ecr.Application/Documents/CalculationIssueHints.cs"] = (Use.Result, 2, "Hints of the stored issues: ReadWithoutVersionsAsync first; the two are for a store without approvals (test doubles)."),
+        ["src/Ecr.Application/Documents/Issues/SheetMonthState.cs"] = (Use.Result, 1, "Stale results per sheet: ReadWithoutVersionsAsync first; the one is for a store without approvals."),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.cs"] = (Use.Planning, 2, "Required inputs of the rows an edit touches; an approved month is not edited."),
+        ["src/Ecr.Application/Documents/RequiredInputs/RequiredInputsScanner.cs"] = (Use.Result, 2, "Missing inputs of a month: ReadWithoutVersionsAsync first; the two are for a store without approvals."),
+        ["src/Ecr.Application/Documents/ShownTableBindings.cs"] = (Use.Result, 2, "Header of a table: ReadWithoutVersionsAsync first; the two are for a store without approvals."),
         ["src/Ecr.Application/Documents/PatchCellsHandler.Workbook.cs"] = (Use.Planning, 1, "Required inputs of the rows an edit touches; an approved month is not edited."),
         ["src/Ecr.Application/Ports/IApprovedResultBindings.cs"] = (Use.Result, 2, "The way of every result reader: the approval first, then the present bindings or the archive's copy."),
+        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs"] = (Use.Planning, 1, "The sheet that is being submitted; it is not approved yet."),
         ["src/Ecr.Calculations/ScriptCalculationModule.cs"] = (Use.Planning, 1, "Order of the methodologies in one run; an approved sheet is not calculated."),
         ["src/Ecr.Domain/Entities/Workflow/ApprovalState.cs"] = (Use.Approval, 3, "The row mark of the approval."),
         ["src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs"] = (Use.Definition, 2, "Dependency graph of a version."),
         ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Result, 4, "Results against bindings: an approved month against those of its approval; the others look at the template."),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (Use.Definition, 2, "Formula columns of a version without any source."),
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Planning, 3, "What an edit has to recalculate; an approved month is not edited."),
+        ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Definition, 1, "Warms the query plan; the answer is dropped."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (Use.Result, 2, "Pairs table and methodology of a run; approved sheets take theirs from ApprovedBindingReads."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = (Use.Result, 2, "Reads present bindings and approvals in one command."),
@@ -97,6 +104,8 @@ public sealed partial class ApprovedBindingReadersGuardTests
     [InlineData("  JOIN cfg.CalculationBinding AS b ON b.Id = i.BindingId", 1)]
     [InlineData("  -- FROM cfg.CalculationBinding", 0)]
     [InlineData("  JOIN cfg.ApprovedBindingSetItem i ON i.SetId = s.Id", 1)]
+    [InlineData("  var ids = await methodologies.GetMethodologyIdsBoundToTablesAsync(tables, ct);", 1)]
+    [InlineData("  : methodologies.GetColumnBindingsOfTableAsync(tableDefId, ct);", 1)]
     [InlineData("EntityType: \"cfg.CalculationBinding\",", 0)]
     public void The_search_sees_code_and_not_comments(string line, int places)
         => Assert.Equal(places, Count(line));
@@ -142,7 +151,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
     }
 
     [GeneratedRegex(
-        @"\bdb\.(?:CalculationBindings|ApprovedBindingSets|ApprovedBindingSetItems)\b|\.GetColumnResultBindingsAsync\(|\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:cfg\.(?:CalculationBinding|ApprovedBindingSet(?:Item)?)|arc\.(?:v_CalcBindingEff|CalcSnapshotBinding))\b|N'cfg\.CalculationBinding'\)|\bApprovedRowMark\b",
+        @"\bdb\.(?:CalculationBindings|ApprovedBindingSets|ApprovedBindingSetItems)\b|\.GetColumnResultBindingsAsync\(|\.GetMethodologyIdsBound\w*Async\(|\.GetColumnBindingsOfTableAsync\(|\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:cfg\.(?:CalculationBinding|ApprovedBindingSet(?:Item)?)|arc\.(?:v_CalcBindingEff|CalcSnapshotBinding))\b|N'cfg\.CalculationBinding'\)|\bApprovedRowMark\b",
         RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Read();
 

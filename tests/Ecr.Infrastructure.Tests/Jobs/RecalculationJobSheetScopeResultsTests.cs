@@ -296,6 +296,50 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// R4: a methodology on an open and an approved sheet is switched off on both. The approved sheet keeps its numbers; those of the
+    /// open one go, as they do without any approval: nothing shows them, but the results panel, the report view and the consistency
+    /// check would go on reading them in every later run.
+    /// </summary>
+    /// <remarks>Mutation: no <c>heldByPeriod</c> (the whole methodology is carried over) - "A|1001" twice.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_the_approved_sheet_keeps_the_results_of_a_methodology_switched_off_everywhere(bool approved)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false, sharedMethodology: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        Assert.Equal(["A|1001", "A|1001", "B|1001"], await ShapeAsync(arranged));
+
+        if (approved)
+        {
+            await ApprovedMonths.ApproveAsync(sql, arranged.Document.DocumentId, arranged.SecondSheetId, arranged.Document.PeriodKey);
+        }
+
+        var shared = arranged.Versions.Keys.First();
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE MethodologyId = {shared}");
+        }
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, stampTables: true);
+
+        Assert.Equal(approved ? ["A|1001", "B|1001"] : ["B|3001"], await ShapeAsync(arranged));
+        if (approved)
+        {
+            await using var db = arranged.Builder.CreateContext();
+            var secondTable = await db.TableDefs.Where(t => t.SheetDefId == arranged.SecondSheetId).Select(t => t.Id).SingleAsync();
+            var kept = await db.TableInstances
+                .Where(i => i.DocumentId == arranged.Document.DocumentId && i.TableDefId == secondTable).Select(i => i.Id).SingleAsync();
+            var current = await new CalculationResultStore(db, new TestClock(Now))
+                .ReadCurrentAsync(arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, default);
+            Assert.Equal(kept, Assert.Single(current, r => r.OutputCode == arranged.Versions[shared].Output).TableInstanceId);
+        }
+    }
+
+    /// <summary>
     /// D-557, шлях legacy: результати до D-401 не мають <c>TableInstanceId</c> (NULL) — затверджений екземпляр у такому
     /// документі не відрізнити за результатами, тож він лишається за старим правилом (рахується), а не губить числа
     /// (перенос за екземплярами нічого б не знайшов).

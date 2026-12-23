@@ -641,9 +641,9 @@ public sealed class SubmitSheetHandler(
         {
             var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
             var plans = await requiredInputs
-                .PlanManyAsync(documentId, key.Value, templateVersionId, [.. sheetInstances.Select(i => tables[i.TableDefId]).Distinct()], ct, snapshot)
+                .PlanManyAsync(documentId, key.Value, templateVersionId, [.. sheetInstances.Select(i => (tables[i.TableDefId], i.SheetCopyId))], ct, snapshot)
                 .ConfigureAwait(false);
-            var planned = sheetInstances.Where(i => plans.ContainsKey(i.TableDefId)).ToList();
+            var planned = sheetInstances.Where(i => plans.ContainsKey((i.TableDefId, i.SheetCopyId))).ToList();
             var unread = planned.Select(i => i.TableInstanceId).Where(id => !cellsByInstance.ContainsKey(id)).ToList();
             IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> extraCells = unread.Count == 0
                 ? new Dictionary<long, IReadOnlyList<CellRecord>>()
@@ -662,7 +662,7 @@ public sealed class SubmitSheetHandler(
                 var cells = cellsByInstance.TryGetValue(id, out var read) ? read : extraCells.GetValueOrDefault(id) ?? [];
                 rowIdsByTable.TryAdd(table.Id, rowIds);
                 var listed = Documents.RequiredInputs.RequiredInputsScanner.Scan(
-                    plans[table.Id], table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
+                    plans[(table.Id, instance.SheetCopyId)], table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
                     Math.Max(0, MaxRequiredInputMessages - requiredInputsListed),
                     m => m.Severity == ValidationSeverity.Error, out var total);
                 blocking.AddRange(listed);

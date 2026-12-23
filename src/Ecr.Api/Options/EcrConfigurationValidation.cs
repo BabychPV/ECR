@@ -170,6 +170,7 @@ public static partial class EcrConfigurationValidation
         // ✎ integ-rds-max-columns: межа колонок звітного набору; верхня межа 4000 — нижче.
         (Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsKey, 1),
         ("Calculations:MaxParallelism", 1),
+        (Infrastructure.Persistence.ApprovedBindingSetCache.LimitKey, 0), // result bindings of approved months one process keeps in memory (about 200 bytes each); 0 - none
         ("Calculations:MaxInputCellsPerBinding", 1),
 
         // ── PSS-21 (лейн L7 pss-script-security): бюджет рядка скрипта й межі прогонів/перевірок скрипта ──

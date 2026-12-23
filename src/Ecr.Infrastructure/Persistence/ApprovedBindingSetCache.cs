@@ -1,6 +1,4 @@
 // src/Ecr.Infrastructure/Persistence/ApprovedBindingSetCache.cs
-using System.Collections.Concurrent;
-
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>One binding of an approved set, without the versions of its methodology.</summary>
@@ -10,25 +8,48 @@ internal sealed record ApprovedSetItem(
 
 /// <summary>
 /// Approved sets in the memory of the process. A set never changes, so nothing has to be invalidated; the size is limited: above
-/// <see cref="MaxItems"/> the cache is emptied and fills again from what is asked for.
+/// the limit the sets that were not asked for the longest go first. A database restored under a running process needs a restart, as
+/// for the other memories of the application.
 /// </summary>
-public sealed class ApprovedBindingSetCache
+/// <param name="maxItems">How many bindings are kept at most (<see cref="LimitKey"/>); 0 - none.</param>
+public sealed class ApprovedBindingSetCache(int maxItems = ApprovedBindingSetCache.DefaultMaxItems)
 {
-    /// <summary>How many bindings are kept at most (about 200 bytes each).</summary>
-    public const int MaxItems = 100_000;
+    /// <summary>Setting of the limit.</summary>
+    public const string LimitKey = "Calculations:ApprovedBindingsInMemory";
 
-    private readonly ConcurrentDictionary<int, IReadOnlyList<ApprovedSetItem>> _sets = new();
+    /// <summary>The limit without the setting: about 40 MB at 200 bytes a binding.</summary>
+    public const int DefaultMaxItems = 200_000;
+
+    private readonly object _gate = new();
+    private readonly Dictionary<int, LinkedListNode<(int SetId, IReadOnlyList<ApprovedSetItem> Items)>> _sets = [];
+
+    // The set asked for last stands first.
+    private readonly LinkedList<(int SetId, IReadOnlyList<ApprovedSetItem> Items)> _byUse = new();
     private int _items;
 
     /// <summary>How many bindings are kept now.</summary>
-    public int Count => Volatile.Read(ref _items);
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _items;
+            }
+        }
+    }
 
     internal bool TryGet(int setId, out IReadOnlyList<ApprovedSetItem> items)
     {
-        if (_sets.TryGetValue(setId, out var known))
+        lock (_gate)
         {
-            items = known;
-            return true;
+            if (_sets.TryGetValue(setId, out var known))
+            {
+                _byUse.Remove(known);
+                _byUse.AddFirst(known);
+                items = known.Value.Items;
+                return true;
+            }
         }
 
         items = [];
@@ -37,22 +58,26 @@ public sealed class ApprovedBindingSetCache
 
     internal void Add(int setId, IReadOnlyList<ApprovedSetItem> items)
     {
-        // An empty set counts too: it takes a place.
-        var size = items.Count + 1;
-        if (size > MaxItems)
+        var size = SizeOf(items);
+        lock (_gate)
         {
-            return;
-        }
+            if (size > maxItems || _sets.ContainsKey(setId))
+            {
+                return;
+            }
 
-        if (Volatile.Read(ref _items) + size > MaxItems)
-        {
-            _sets.Clear();
-            Interlocked.Exchange(ref _items, 0);
-        }
+            while (_items + size > maxItems && _byUse.Last is { } oldest)
+            {
+                _byUse.RemoveLast();
+                _sets.Remove(oldest.Value.SetId);
+                _items -= SizeOf(oldest.Value.Items);
+            }
 
-        if (_sets.TryAdd(setId, items))
-        {
-            Interlocked.Add(ref _items, size);
+            _sets[setId] = _byUse.AddFirst((setId, items));
+            _items += size;
         }
     }
+
+    /// <remarks>An empty set counts too: it takes a place.</remarks>
+    private static int SizeOf(IReadOnlyList<ApprovedSetItem> items) => items.Count + 1;
 }

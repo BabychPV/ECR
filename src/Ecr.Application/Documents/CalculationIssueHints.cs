@@ -82,9 +82,13 @@ internal sealed class CalculationIssueHints(
             return CalculationIssueHintSet.Empty;
         }
 
-        var methodologyIds = await methodologies
-            .GetMethodologyIdsBoundToTablesAsync(tableIds, ct)
+        // R4: the stored issues of an approved month belong to the methodologies it was approved with, and so do the hints.
+        var ofMonth = await ResultBindings
+            .ReadWithoutVersionsAsync(methodologies, documentId, [period.Value], tableIds, ct)
             .ConfigureAwait(false);
+        var methodologyIds = ofMonth is null
+            ? await methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false)
+            : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(period.Value, sheetCopyId, t)).Distinct().Order()];
         if (methodologyIds.Count == 0)
         {
             return CalculationIssueHintSet.Empty;
@@ -121,9 +125,11 @@ internal sealed class CalculationIssueHints(
         }
 
         var labels = await methodologies.GetVersionLabelsAsync(chosen, ct).ConfigureAwait(false);
-        var boundPerTable = unrecognized.Count == 0
+        IReadOnlyDictionary<int, IReadOnlyList<int>> boundPerTable = unrecognized.Count == 0
             ? new Dictionary<int, IReadOnlyList<int>>()
-            : await methodologies.GetMethodologyIdsBoundPerTableAsync(tableIds, ct).ConfigureAwait(false);
+            : ofMonth is null
+                ? await methodologies.GetMethodologyIdsBoundPerTableAsync(tableIds, ct).ConfigureAwait(false)
+                : tableIds.ToDictionary(t => t, t => ofMonth.MethodologiesOf(period.Value, sheetCopyId, t));
 
         var tables = new List<CalculationIssueTableHintDto>();
         var columnsOf = new Dictionary<int, IReadOnlyList<ColumnDef>>();

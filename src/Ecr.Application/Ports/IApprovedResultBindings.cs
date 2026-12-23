@@ -82,6 +82,22 @@ public sealed class ResultBindings
     }
 
     /// <summary>
+    /// The bindings without the versions, for who only asks which methodologies belong to a table; <c>null</c> - the store knows no
+    /// approvals (a test double): the caller asks it for the present ones.
+    /// </summary>
+    /// <param name="methodologies">Store of the methodologies.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<ResultBindings?> ReadWithoutVersionsAsync(
+        IMethodologyStore methodologies, long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds,
+        CancellationToken ct)
+        => methodologies is IApprovedResultBindings store
+            ? await store.GetResultBindingsWithoutVersionsAsync(documentId, periodKeys, tableDefIds, ct).ConfigureAwait(false)
+            : null;
+
+    /// <summary>
     /// The same for an archived month: what the approval holds, otherwise the copy of the archive (which was taken from the bindings
     /// present on the day of the archiving).
     /// </summary>
@@ -114,6 +130,13 @@ public sealed class ResultBindings
     /// <param name="tableDefId">Table.</param>
     public IReadOnlyList<ColumnResultBinding> Of(int periodKey, long? sheetCopyId, int tableDefId)
         => _held.TryGetValue((periodKey, sheetCopyId ?? 0, tableDefId), out var held) ? held : [.. _present[tableDefId]];
+
+    /// <summary>Methodologies bound to one table in one month, in ascending order.</summary>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetCopyId">Sheet copy; <c>null</c> - the original.</param>
+    /// <param name="tableDefId">Table.</param>
+    public IReadOnlyList<int> MethodologiesOf(int periodKey, long? sheetCopyId, int tableDefId)
+        => [.. Of(periodKey, sheetCopyId, tableDefId).Select(b => b.MethodologyId).Distinct().Order()];
 
     /// <summary>Bindings of all tables of the original sheets in one month.</summary>
     /// <param name="periodKey">Month.</param>

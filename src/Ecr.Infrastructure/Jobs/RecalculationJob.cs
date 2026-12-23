@@ -1139,7 +1139,8 @@ public sealed partial class RecalculationJob(
                     var (run, runProfile) = await RunForAsync(period).ConfigureAwait(false);
 
                     if (periods.Contains(period) && (request.IncludeApproved || !approvedStatePeriods.Contains(period))
-                        && !bindingPlan.CarryOver.ContainsKey(period) && !bindingPlan.CarryOverInstances.ContainsKey(period))
+                        && !bindingPlan.CarryOver.ContainsKey(period) && !bindingPlan.CarryOverInstances.ContainsKey(period)
+                        && !bindingPlan.CarryOverHeld.ContainsKey(period))
                     {
                         fullPeriods.Add(period);
                     }
@@ -1183,6 +1184,17 @@ public sealed partial class RecalculationJob(
                         }
 
                         periodCarry.Add(new ResultCarryOver(documentId, sharedMethodologies, sharedInstances));
+                    }
+
+                    // R4: a methodology only an approval still holds: the numbers of that sheet, not of the others it was bound to.
+                    if (bindingPlan.CarryOverHeld.TryGetValue(period, out var heldCarries))
+                    {
+                        if (!carryOvers.TryGetValue(period, out var periodCarry))
+                        {
+                            carryOvers[period] = periodCarry = [];
+                        }
+
+                        periodCarry.AddRange(heldCarries.Select(h => new ResultCarryOver(documentId, h.MethodologyIds, h.TableInstanceIds)));
                     }
 
                     var profile = await orchestrator
@@ -3715,6 +3727,16 @@ public sealed partial class RecalculationJob(
                 instances, IsActive, skippedSheets, methodologiesOf, touchedByPeriod, blockedReaders, ct)
             .ConfigureAwait(false);
 
+        // R4: what only an approval holds; the present bindings do not name it for any table of the period.
+        var presentByPeriod = instances
+            .GroupBy(i => i.PeriodKeyValue)
+            .ToDictionary(g => g.Key, g => g.SelectMany(i => methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? []).ToHashSet());
+        bool OnlyHeld(InstanceRow row, int methodologyId)
+            => !presentByPeriod[row.PeriodKeyValue].Contains(methodologyId)
+               && !(touchedByPeriod.GetValueOrDefault(row.PeriodKeyValue)?.Contains(methodologyId) ?? false);
+        List<(InstanceRow Row, int MethodologyId)> heldPairs =
+            [.. instances.SelectMany(i => methodologiesOf(i).Where(m => OnlyHeld(i, m)).Select(m => (i, m)))];
+
         var carryByPeriod = new Dictionary<int, IReadOnlyCollection<int>>();
         var partialByPeriod = new Dictionary<int, IReadOnlySet<long>>();
         foreach (var group in instances.GroupBy(i => i.PeriodKeyValue))
@@ -3753,7 +3775,8 @@ public sealed partial class RecalculationJob(
         // ⚠ Результати до D-401 не мають `TableInstanceId` (NULL) — їх не віднести до таблиці, тож затверджений екземпляр
         // без власних результатів у документі, де такі «безприв'язні» є, лишається за старим правилом (рахується).
         var approvedIds = instances.Where(i => skippedSheets.TryGetValue(i.PeriodKeyValue, out var approved)
-                                               && approved.Contains(i.SheetDefId)).Select(i => i.Id).ToList();
+                                               && approved.Contains(i.SheetDefId)).Select(i => i.Id)
+                                   .Union(heldPairs.Select(p => p.Row.Id)).ToList();
         // ⛔ Джерело результатів — те саме, що в `CarryOverResultsAsync` (`CurrentRunSelection`: документний прогін
         // періоду має перевагу над проєктним). ✎ D-560: з перечитуванням прогонів (прибирання витіснених одразу).
         var (attributed, legacyPeriods) = approvedIds.Count == 0
@@ -3789,6 +3812,33 @@ public sealed partial class RecalculationJob(
 
             entry.Methodologies.UnionWith(shared);
             entry.Instances.Add(i.Id);
+        }
+
+        // R4 (review of part 2): carried over whole, a methodology switched off everywhere would keep its numbers on the open
+        // sheets too, run after run. Where results without a table instance exist the sheets cannot be told apart: whole, as before.
+        var heldByPeriod = new Dictionary<int, IReadOnlyList<HeldCarryOver>>();
+        foreach (var period in heldPairs.Where(p => !legacyPeriods.Contains(p.Row.PeriodKeyValue)).GroupBy(p => p.Row.PeriodKeyValue))
+        {
+            // Methodologies of the same table instances go in one copy.
+            heldByPeriod[period.Key] =
+            [
+                .. period
+                    .GroupBy(p => p.MethodologyId, p => p.Row.Id)
+                    .Select(g => (MethodologyId: g.Key, Instances: g.Distinct().Order().ToList()))
+                    .GroupBy(g => string.Join(',', g.Instances), StringComparer.Ordinal)
+                    .Select(g => new HeldCarryOver([.. g.Select(m => m.MethodologyId).Order()], g.First().Instances)),
+            ];
+
+            var held = period.Select(p => p.MethodologyId).ToHashSet();
+            List<int> whole = [.. carryByPeriod[period.Key].Where(m => !held.Contains(m))];
+            if (whole.Count > 0)
+            {
+                carryByPeriod[period.Key] = whole;
+            }
+            else
+            {
+                carryByPeriod.Remove(period.Key);
+            }
         }
 
         var recomputedOnSubmitted = 0;
@@ -3829,6 +3879,7 @@ public sealed partial class RecalculationJob(
                 EqualityComparer<int>.Default),
             CarryOverInstanceIds = carryInstances.ToDictionary(
                 pair => pair.Key, pair => (IReadOnlyCollection<long>)[.. pair.Value.Instances.Order()]),
+            CarryOverHeld = heldByPeriod,
         };
     }
 
@@ -3953,6 +4004,9 @@ public sealed partial class RecalculationJob(
         }
     }
 
+    /// <summary>Results of methodologies that only approvals still hold, of the table instances named.</summary>
+    private sealed record HeldCarryOver(IReadOnlyCollection<int> MethodologyIds, IReadOnlyCollection<long> TableInstanceIds);
+
     /// <summary>Прив'язки методологій за періодами, що переносити з попереднього прогону, і лічильник для журналу.</summary>
     /// <param name="Bindings">Прив'язки, які рахує прогін, за ключем періоду.</param>
     /// <param name="CarryOver">Методології, чиї результати переносяться з попереднього актуального прогону, за періодом.</param>
@@ -3985,6 +4039,10 @@ public sealed partial class RecalculationJob(
         /// <summary>✎ D-557: ті затверджені екземпляри таблиць, за якими переносяться <see cref="CarryOverInstances"/>.</summary>
         public IReadOnlyDictionary<int, IReadOnlyCollection<long>> CarryOverInstanceIds { get; init; }
             = ReadOnlyDictionary<int, IReadOnlyCollection<long>>.Empty;
+
+        /// <summary>R4: what only the approvals hold: the methodologies and the table instances of the approved sheets.</summary>
+        public IReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>> CarryOverHeld { get; init; }
+            = ReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>>.Empty;
 
         /// <summary>Порожній план: нічого не рахується й не переноситься.</summary>
         public static readonly BindingPlan Empty = new(

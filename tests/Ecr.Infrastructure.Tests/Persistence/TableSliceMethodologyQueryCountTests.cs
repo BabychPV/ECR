@@ -198,7 +198,7 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
         services.AddMemoryCache();
 
         services.AddSingleton(db);
-        services.AddSingleton<ApprovedBindingSetCache>();
+        services.AddSingleton(new ApprovedBindingSetCache());
         services.AddScoped<IMethodologyStore>(sp => new MethodologyStore(
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<ApprovedBindingSetCache>()));
         // Слайс тепер кличе резолвер цілей Lookup (групи пермітів, PRMG) - йому потрібне сховище груп.

@@ -396,6 +396,7 @@ IF @@ROWCOUNT = 0
 | `Cache:MetadataSlidingMinutes` | ні | `240` | Ціле число, не менше 1. |
 | `Cache:SchemaName` | ні | `dbo` | Значення на старті не перевіряється. |
 | `Cache:TableName` | ні | `Cache` | Значення на старті не перевіряється. |
+| `Calculations:ApprovedBindingsInMemory` | ні | `200000` | Ціле число, не менше 0. result bindings of approved months one process keeps in memory (about 200 bytes each); 0 - none |
 | `Calculations:FullYearWarnSeconds` | ні | `600` | Ціле число, не менше 1. |
 | `Calculations:MaxInputCellsPerBinding` | ні | `300000` | Ціле число, не менше 1. |
 | `Calculations:MaxParallelism` | ні | `4` | Ціле число, не менше 1. |
@@ -3070,6 +3071,9 @@ SELECT COUNT(*) FROM sys.check_constraints
 Картка зеленіє не пізніше ніж за хвилину. Рік, повернений з архіву, бере прив'язки з архівної копії; якщо копія не підходить
 (після переходу на нову версію шаблону), запис залишається порожнім, кількість таких аркушів — у примітці прогону
 `itg.ArchiveRun`, а картка стає жовтою.
+
+Записи прив'язок застосунок тримає в пам'яті (`Calculations:ApprovedBindingsInMemory`). Після відновлення бази з копії
+перезапустіть `EcrApi` і `EcrWorker`: запис із тим самим номером може мати інший вміст.
 
 ## 9. Відкат
 

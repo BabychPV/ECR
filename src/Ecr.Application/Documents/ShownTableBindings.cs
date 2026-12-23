@@ -54,20 +54,20 @@ internal sealed class ShownTableBindings
         IMethodologyStore methodologies, IMonthColumnRouter? router, long documentId, TableInstanceRef instance, TableDef table,
         CancellationToken ct)
     {
-        if (methodologies is not IApprovedResultBindings store)
+        var owners = await OwnersAsync(router, documentId, instance, table, ct).ConfigureAwait(false);
+        var read = await ResultBindings
+            .ReadWithoutVersionsAsync(
+                methodologies, documentId, [instance.PeriodKey, .. owners.Values.Distinct().Where(p => p != instance.PeriodKey)],
+                [table.Id], ct)
+            .ConfigureAwait(false);
+        if (read is null)
         {
             var ids = await methodologies.GetMethodologyIdsBoundToTableAsync(table.Id, ct).ConfigureAwait(false);
             return ids.Count == 0 ? None : new ShownTableBindings([new Group(ids, null)], null);
         }
 
-        var owners = await OwnersAsync(router, documentId, instance, table, ct).ConfigureAwait(false);
-        var read = await store
-            .GetResultBindingsWithoutVersionsAsync(
-                documentId, [instance.PeriodKey, .. owners.Values.Distinct().Where(p => p != instance.PeriodKey)], [table.Id], ct)
-            .ConfigureAwait(false);
-
         var shown = new List<ColumnResultBinding>();
-        var groups = new Dictionary<string, (List<int> Ids, HashSet<int> Columns)>(StringComparer.Ordinal);
+        var groups = new Dictionary<string, (IReadOnlyList<int> Ids, HashSet<int> Columns)>(StringComparer.Ordinal);
         foreach (var month in table.Columns
                      .Where(c => !c.IsDeleted)
                      .Select(c => c.Id)
@@ -77,7 +77,7 @@ internal sealed class ShownTableBindings
             var bindings = read.Of(month.Key, instance.SheetCopyId, table.Id);
             shown.AddRange(bindings.Where(b => columns.Contains(b.ColumnDefId)));
 
-            List<int> ids = [.. bindings.Select(b => b.MethodologyId).Distinct().Order()];
+            var ids = read.MethodologiesOf(month.Key, instance.SheetCopyId, table.Id);
             var key = string.Join('.', ids);
             if (groups.TryGetValue(key, out var known))
             {
