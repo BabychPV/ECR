@@ -89,6 +89,12 @@ public interface ISourceIssueReader
     public const string SourceChangedAfterCalculation = "SourceChangedAfterCalculation";
 
     /// <summary>
+    /// The same in a month that is closed and whose project window has ended: a recalculation would be refused there, so the way out
+    /// is another one (extend the window or reopen the month). It never blocks anything.
+    /// </summary>
+    public const string SourceChangedInClosedMonth = "SourceChangedInClosedMonth";
+
+    /// <summary>
     /// ✎ hse400-direct-ref P1 (P-1130-HSE400-NOSRC, AC-4; людина 30.11: «Немає даних» з причиною): формули документа
     /// читають <c>DOCVALUE</c>, а в ПРОЄКТІ документа за рік немає документа шаблону-джерела (HSE400). Даних немає, подання
     /// й затвердження заблоковано; <see cref="SourceIssueRow.SourceDocumentId"/> = 0, код проєкту — проєкту споживача.

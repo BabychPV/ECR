@@ -997,6 +997,8 @@ function calcText(
         : { problem: t('inspector.issues.calc.sourceChanged.problem', { months: params.months }), why: t('inspector.issues.calc.sourceChanged.why') };
     case 'sourceOutdated':
       return { problem: t('inspector.issues.calc.sourceOutdated.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOutdated.why') };
+    case 'sourceOutdatedClosed':
+      return { problem: t('inspector.issues.calc.sourceOutdatedClosed.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOutdatedClosed.why') };
     case 'sourceEmptyMonth':
       return { problem: t('inspector.issues.calc.sourceEmptyMonth.problem', { months: params.months }), why: t('inspector.issues.calc.sourceEmptyMonth.why') };
     case 'sourceAmbiguous':

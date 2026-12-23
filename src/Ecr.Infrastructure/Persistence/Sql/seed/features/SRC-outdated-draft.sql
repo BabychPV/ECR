@@ -6,6 +6,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'inspector.issues.calc.sourceOutdated.problem', N'en', N'Source data for {months} changed after the last calculation', 1),
     (N'inspector.issues.calc.sourceOutdated.why', N'en', N'The numbers of this month use older source data and cannot be submitted yet. Recalculate each sheet you are going to submit.', 1),
     (N'document.calcIssues.source.outdated.title', N'en', N'Source data for {months} changed after the last calculation — recalculate this month', 1),
+    (N'inspector.issues.calc.sourceOutdatedClosed.problem', N'en', N'Source data for {months} changed after the last calculation, but this month is closed', 1),
+    (N'inspector.issues.calc.sourceOutdatedClosed.why', N'en', N'The month keeps its previous numbers. To apply the source data, ask an administrator to extend the project window or reopen the month, then recalculate the document.', 1),
+    (N'document.calcIssues.source.outdatedClosed.title', N'en', N'Source data for {months} changed after the last calculation, but this month is closed — ask an administrator to extend the project window or reopen the month', 1),
     (N'jobs.dependentsNotQueued', N'en', N'Document "{document}" is calculated, but the documents that use its data could not be queued for recalculation. Open each of them and choose "Recalculate".', 1),
     (N'jobs.dependentsNotQueuedMore', N'en', N'Document "{document}" is calculated, but the documents that use its data could not be queued for recalculation. Open each of them and choose "Recalculate". {message}', 1)
        ) AS v ([Key], Lang, Val, Scope)
@@ -23,6 +26,12 @@ SELECT v.[Key], v.Lang, v.Val
     (N'inspector.issues.calc.sourceOutdated.why', N'kz', N'Бұл айдың сандары бастапқы құжаттың ескі деректерімен есептелген, оларды әзірге тапсыруға болмайды. Тапсыратын әр парақты қайта есептеңіз.'),
     (N'document.calcIssues.source.outdated.title', N'ru', N'Данные источника за {months} изменились после последнего расчёта — пересчитайте этот месяц'),
     (N'document.calcIssues.source.outdated.title', N'kz', N'{months} үшін бастапқы деректер соңғы есептен кейін өзгерді — осы айды қайта есептеңіз'),
+    (N'inspector.issues.calc.sourceOutdatedClosed.problem', N'ru', N'Данные источника за {months} изменились после последнего расчёта, но месяц закрыт'),
+    (N'inspector.issues.calc.sourceOutdatedClosed.problem', N'kz', N'{months} үшін бастапқы деректер соңғы есептен кейін өзгерді, бірақ ай жабық'),
+    (N'inspector.issues.calc.sourceOutdatedClosed.why', N'ru', N'Месяц сохраняет прежние числа. Чтобы применить данные источника, попросите администратора продлить окно проекта или переоткрыть месяц, затем пересчитайте документ.'),
+    (N'inspector.issues.calc.sourceOutdatedClosed.why', N'kz', N'Ай бұрынғы сандарын сақтайды. Бастапқы деректерді қолдану үшін әкімшіден жоба терезесін ұзартуды немесе айды қайта ашуды сұраңыз, содан кейін құжатты қайта есептеңіз.'),
+    (N'document.calcIssues.source.outdatedClosed.title', N'ru', N'Данные источника за {months} изменились после последнего расчёта, но месяц закрыт — попросите администратора продлить окно проекта или переоткрыть месяц'),
+    (N'document.calcIssues.source.outdatedClosed.title', N'kz', N'{months} үшін бастапқы деректер соңғы есептен кейін өзгерді, бірақ ай жабық — әкімшіден жоба терезесін ұзартуды немесе айды қайта ашуды сұраңыз'),
     (N'jobs.dependentsNotQueued', N'ru', N'Документ «{document}» пересчитан, но документы, использующие его данные, не удалось поставить в очередь на пересчёт. Откройте каждый из них и нажмите «Пересчитать».'),
     (N'jobs.dependentsNotQueued', N'kz', N'«{document}» құжаты есептелді, бірақ оның деректерін қолданатын құжаттарды қайта есептеу кезегіне қою мүмкін болмады. Олардың әрқайсысын ашып, «Қайта есептеу» түймесін басыңыз.'),
     (N'jobs.dependentsNotQueuedMore', N'ru', N'Документ «{document}» пересчитан, но документы, использующие его данные, не удалось поставить в очередь на пересчёт. Откройте каждый из них и нажмите «Пересчитать». {message}'),

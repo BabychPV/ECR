@@ -89,6 +89,8 @@ function causeTitle(cause: IssueCause): string {
         : t('document.calcIssues.source.changed.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceOutdated':
       return t('document.calcIssues.source.outdated.title', { months: namesOf(cause.subjects, 4) });
+    case 'sourceOutdatedClosed':
+      return t('document.calcIssues.source.outdatedClosed.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceEmptyMonth':
       return t('document.calcIssues.source.emptyMonth.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceAmbiguous':

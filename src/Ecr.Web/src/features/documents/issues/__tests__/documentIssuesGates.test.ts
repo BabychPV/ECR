@@ -146,6 +146,15 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(items[0]?.problem).toContain('inspector.issues.calc.sourceOutdated.problem');
   });
 
+  /** Closed after the end of the project window: "Recalculate" would be refused, so it is not offered, and nothing is blocked. */
+  it('outdated source data in a closed month: a warning with its own way out, no "Recalculate"', () => {
+    const live = month({ sourceIssues: [{ ...notApprovedSource, kind: 'SourceChangedInClosedMonth' }] });
+    const [item] = buildDocumentIssues(sources({ calc: [live] })).items;
+
+    expect(item).toMatchObject({ causeKind: 'sourceOutdatedClosed', severity: 'warning', targetLabel: 'openSource' });
+    expect(item?.why).toContain('inspector.issues.calc.sourceOutdatedClosed.why');
+  });
+
   it('сироти без живих рядків сіток — вид «link» зі своїм «чому»; «приховане» лишається «приховане» (не шапка)', () => {
     const { items } = buildDocumentIssues(sources({ messages: [gate(GateKeys.orphans), gate(null)] }));
 

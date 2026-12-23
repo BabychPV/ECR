@@ -5,6 +5,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -151,6 +152,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var document = new Ecr.Domain.Entities.Documents.Document(land.ProjectId, $"D{Guid.NewGuid():N}"[..20], 1, Approved);
         db.Documents.Add(document);
         await db.SaveChangesAsync();
+        // Its project belongs to the source, so the document names its own template, as the consumer does.
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Document SET TemplateId = {land.TemplateId} WHERE Id = {document.Id}");
         var instance = await new Ecr.Infrastructure.Persistence.BulkCellLoader(sql.ConnectionString, 1000)
             .ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
         db.TableInstances.Add(new Ecr.Domain.Entities.Documents.TableInstance(
@@ -163,6 +166,40 @@ public sealed partial class DocumentSourceIssuesAnyTests
               FROM calc.CalculationRun WHERE DocumentId = {land.DocumentId} AND Status = N'Current'
             """);
         return document.Id;
+    }
+
+    /// <summary>
+    /// The month is closed and the window of its project has ended: no recalculation may write it. It is marked with a kind of its own
+    /// and submission is not refused for this reason - nobody could remove that refusal.
+    /// </summary>
+    [Theory]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    [InlineData(Ecr.Application.Calculations.RecalculationWindowState.Ended, PeriodState.Closed, true)]
+    [InlineData(Ecr.Application.Calculations.RecalculationWindowState.Open, PeriodState.Closed, false)]
+    [InlineData(Ecr.Application.Calculations.RecalculationWindowState.Ended, PeriodState.Open, false)]
+    public async Task A_closed_month_after_the_project_window_has_its_own_mark_and_no_refusal(
+        Ecr.Application.Calculations.RecalculationWindowState window, PeriodState state, bool closedForGood)
+    {
+        var w = await ArrangeAsync();
+        await ApproveLandAsync(w);
+        await MakeDraftAsync(w);
+        await ChangeSourceRowAsync(w);
+        var periods = NSubstitute.Substitute.For<Ecr.Application.Ports.IPeriodStore>();
+        periods.FindRecalculationWindowAsync(w.World.Land.DocumentId, Arg.Any<CancellationToken>()).Returns(window);
+        periods.FindPeriodStatesAsync(w.World.Land.DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, PeriodState?> { [March] = state });
+
+        await using var db = sql.CreateContext();
+        var graph = DependencyGraphTestKit.Provider(db);
+        Ecr.Application.Ports.ISourceIssueReader reader = new DocumentSourceMonthGate(db, graph, periods: periods);
+        Ecr.Application.Ports.ISourceCascadePendingGate gate =
+            new Ecr.Infrastructure.Jobs.SourceCascadePendingGate(db, gateCache: null, graph, periods);
+
+        var issue = Assert.Single(await reader.ListOutdatedMonthsAsync(w.World.Land.DocumentId, [March], CancellationToken.None));
+        Assert.Equal(closedForGood ? "SourceChangedInClosedMonth" : DraftKind, issue.Kind);
+        Assert.Equal(
+            !closedForGood,
+            await gate.SourceDataChangedAsync(w.World.Land.DocumentId, March, sheetDefId: null, sheetCopyId: null, CancellationToken.None));
     }
 
     /// <summary>A year with every month outdated is checked with the commands of one month.</summary>
