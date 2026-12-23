@@ -323,8 +323,8 @@ public sealed class ScriptRuntime
         var read = await ResultBindings
             .ReadAsync(_data.Methodologies, reference.DocumentId, months, [reference.TableDefId], ct)
             .ConfigureAwait(false);
-        bool IsRead(ColumnResultBinding b) => wanted.ContainsKey(b.ColumnDefId) && b.MethodologyId != _descriptor.MethodologyId;
-        if (!read.OfAnyMonth(reference.TableDefId).Any(IsRead))
+        bool OfOthers(ColumnResultBinding b) => wanted.ContainsKey(b.ColumnDefId) && b.MethodologyId != _descriptor.MethodologyId;
+        if (!read.OfAnyMonth(reference.TableDefId).Any(OfOthers))
         {
             return EmptyCalculated;
         }
@@ -341,7 +341,7 @@ public sealed class ScriptRuntime
         var bindings = wanted.Keys
             .GroupBy(c => owners is not null && owners.TryGetValue(c, out var owner) ? owner : reference.PeriodKey)
             .SelectMany(columns => read.Of(columns.Key, reference.SheetCopyId, reference.TableDefId)
-                .Where(b => IsRead(b) && columns.Contains(b.ColumnDefId)))
+                .Where(b => OfOthers(b) && columns.Contains(b.ColumnDefId)))
             .ToList();
         var ownBindings = bindings.Where(b => !IsForeign(b)).ToList();
         var foreignBindings = bindings.Where(IsForeign).ToList();
