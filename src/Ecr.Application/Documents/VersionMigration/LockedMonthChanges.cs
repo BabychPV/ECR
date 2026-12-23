@@ -93,7 +93,7 @@ internal sealed class LockedMonthChanges
 
         // The number comes from the binding of the version at once, in every layout, also in the first month and in a copy.
         var bySheet = all.ToLookup(l => l.TargetSheetDefId);
-        foreach (var column in bindingColumns)
+        foreach (var column in bindingColumns.Where(c => !plan.UnseenColumnIds.Contains(c)))
         {
             result.Add(graph, column, bySheet[graph.Find(column)?.SheetDefId ?? 0]);
         }
@@ -132,14 +132,14 @@ internal sealed class LockedMonthChanges
                 var readers = change.Kind is LockedChangeKind.RowNotShown or LockedChangeKind.RowShown ? new HashSet<int>() : graph.ReaderSheets(change.ColumnDefId);
                 result.Add(graph, change.ColumnDefId, year.Where(l =>
                     l.PeriodKey == change.PeriodKey
-                    && ((l.TargetSheetDefId == sheet && change.Kind != LockedChangeKind.CopiedIntoFirstMonth)
+                    && ((l.TargetSheetDefId == sheet && change.Kind != LockedChangeKind.CopiedIntoFirstMonth && !plan.UnseenColumnIds.Contains(change.ColumnDefId))
                         || (l.IsApproved && readers.Contains(l.TargetSheetDefId)))));
             }
 
             // The recalculation writes the first month; a sheet approved there is not written. A submitted month is recalculated
             // anyway, with a mark (B79), so only the approved ones count.
             var notRecalculated = year.Where(l => l.PeriodKey == first && l.IsApproved).Select(l => l.TargetSheetDefId).ToHashSet();
-            foreach (var total in plan.SharedFormulaColumnIds.Where(graph.IsTotal))
+            foreach (var total in plan.SharedFormulaColumnIds.Where(c => graph.IsTotal(c) && !plan.UnseenColumnIds.Contains(c)))
             {
                 // Owner, 22.12: a total of the year may change. The person reads it before the move, not after it.
                 var column = graph.Find(total)!;
@@ -163,7 +163,7 @@ internal sealed class LockedMonthChanges
             }
 
             var approved = year.Where(l => l.IsApproved && l.PeriodKey != first).ToLookup(l => l.TargetSheetDefId);
-            foreach (var column in rewritten)
+            foreach (var column in rewritten.Where(c => !plan.UnseenColumnIds.Contains(c)))
             {
                 result.Add(graph, column, approved[graph.Find(column)!.SheetDefId]);
             }
@@ -219,6 +219,24 @@ internal readonly record struct LockedMonth(long DocumentId, int SheetDefId, lon
 /// </remarks>
 internal static class VersionMigrationBindings
 {
+    /// <summary>
+    /// Bound non-month columns that only the target version has. The first calculation writes the result of the first month, and an
+    /// approved month of a year template, which had none, would show it: the same as a new formula. A table that is new itself counts
+    /// only with rows of the template, otherwise it is empty.
+    /// </summary>
+    public static IEnumerable<int> AddedColumns(
+        IReadOnlyList<VersionMigrationBinding> bindings, IReadOnlyList<VersionMigrationColumn> columns, TemplateVersionSnapshot target,
+        IReadOnlyCollection<int> existingTables)
+    {
+        var existing = columns.Select(c => c.TargetColumnDefId).ToHashSet();
+        var bound = bindings.Select(b => b.ColumnDefId).ToHashSet();
+        return target.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables)
+            .Where(t => !t.IsDeleted && (existingTables.Contains(t.Id) || t.Rows.Any(r => !r.IsDeleted)))
+            .SelectMany(t => t.Columns)
+            .Where(c => !c.IsDeleted && !c.IsMonthColumn && bound.Contains(c.Id) && !existing.Contains(c.Id))
+            .Select(c => c.Id);
+    }
+
     /// <summary>
     /// Columns of the target version whose active bindings differ from those of their source column: methodology, output and
     /// condition, in the order of the binding id (the largest one wins when two match a cell).

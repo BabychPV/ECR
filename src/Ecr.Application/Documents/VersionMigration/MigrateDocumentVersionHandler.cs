@@ -2308,6 +2308,11 @@ public sealed class MigrateDocumentVersionHandler(
 
         var bindings = await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false);
         var otherBindings = VersionMigrationBindings.ChangedColumns(bindings, plan.Columns);   // ⚠ R4 part 2 removes this call
+        plan = plan with
+        {
+            SharedFormulaColumnIds = plan.SharedFormulaColumnIds
+                .Concat(VersionMigrationBindings.AddedColumns(bindings, plan.Columns, to, [.. plan.Tables.Values])).ToHashSet(),
+        };
 
         // The graph is needed only where the recalculation or the first month can change a shared value.
         var yearTarget = target.Layout == TemplateLayout.YearWithMonthColumns;

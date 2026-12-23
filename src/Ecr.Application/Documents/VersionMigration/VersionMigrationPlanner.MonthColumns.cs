@@ -79,7 +79,13 @@ public sealed partial record VersionMigrationPlan
     public IReadOnlyList<VersionMigrationColumn> HiddenColumns { get; init; } = [];
 
     /// <summary>
-    /// fx-migration-changes-approved-month: non-month columns both versions have (ids of the target) with a new or changed formula. In
+    /// fx-migration-changes-approved-month: columns of the target nobody sees, neither before nor after the move. Their values are no
+    /// change of a month by themselves, only through the formulas that read them.
+    /// </summary>
+    public IReadOnlySet<int> UnseenColumnIds { get; init; } = new HashSet<int>();
+
+    /// <summary>
+    /// fx-migration-changes-approved-month: non-month columns of the target with a new or changed formula, added columns included. In
     /// a year template the recalculation after the move writes such a column, and what reads it, for all months at once.
     /// </summary>
     public IReadOnlySet<int> SharedFormulaColumnIds { get; init; } = new HashSet<int>();

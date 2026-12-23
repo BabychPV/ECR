@@ -3095,7 +3095,8 @@ public sealed partial class DocumentVersionMigrationStore(
     /// seek the first month for every cell (measured 23.12: 1.2 million cells, 15.6 million pages and 38 s of CPU; now 0.3 million, 12 s).
     /// Kinds: 1 an entered value differs or stands in one of the two only, 2 the same for a calculated one, 3 the move fills the
     /// first month, 4 a value on a row the first month will not have, 5 a value on a row only the first month has, 6 and 7 the same rows
-    /// without a value (counted, no refusal). A value is a stored one or the default of the column. Rows of the template itself are no
+    /// without a value (counted, no refusal). A value is a stored one or the default of the column, in a column a
+    /// person sees. Rows of the template itself are no
     /// difference: the year has them in every month. A submitted month counts like an approved one: here two states hold a month, not
     /// the one of <c>SourceMonthRule</c>. A result of a methodology is kept per
     /// month and not compared: any result of a locked month or of the first month in a table with a shared calculated column is
@@ -3271,6 +3272,7 @@ public sealed partial class DocumentVersionMigrationStore(
             SELECT DISTINCT g.DocumentId, g.TableDefId, a.ColumnDefId, g.PeriodKey, 5
             FROM   @gainedRows g
             JOIN   @after a ON a.AnchorPeriod = g.AnchorPeriod AND a.DocumentId = g.DocumentId AND a.TableDefId = g.TableDefId AND a.RowKey = g.RowKey
+            JOIN   cfg.ColumnDef cd ON cd.Id = a.ColumnDefId AND cd.IsHidden = 0
             UNION
             SELECT DISTINCT g.DocumentId, g.TableDefId, v.ColumnDefId, g.PeriodKey, 5
             FROM   @gainedRows g
@@ -3287,7 +3289,8 @@ public sealed partial class DocumentVersionMigrationStore(
             FROM   @lostRows r
             JOIN   doc.CellValue cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
             LEFT JOIN @columnMap cm ON cm.o = cv.ColumnDefId
-            JOIN   cfg.ColumnDef cd ON cd.Id = COALESCE(cm.n, cv.ColumnDefId) AND ((cd.IsMonthColumn = 1 AND cd.MonthNumber = r.PeriodKey % 100)
+            JOIN   cfg.ColumnDef cd ON cd.Id = COALESCE(cm.n, cv.ColumnDefId) AND cd.IsHidden = 0
+                                                                                    AND ((cd.IsMonthColumn = 1 AND cd.MonthNumber = r.PeriodKey % 100)
                                                                                          OR (cd.IsMonthColumn = 0 AND r.OfTemplate = 0))
             UNION ALL
             SELECT DISTINCT mi.DocumentId, mi.TableDefId, ct.n, mi.PeriodKey, 2
@@ -3318,7 +3321,7 @@ public sealed partial class DocumentVersionMigrationStore(
             INSERT @differences (DocumentId, TableDefId, ColumnDefId, PeriodKey, Kind, RowCnt)
             SELECT g.DocumentId, g.TableDefId, 0, g.PeriodKey, 6, COUNT(*)
             FROM   @gainedRows g
-            WHERE  NOT EXISTS (SELECT 1 FROM @after a
+            WHERE  NOT EXISTS (SELECT 1 FROM @after a JOIN cfg.ColumnDef cd ON cd.Id = a.ColumnDefId AND cd.IsHidden = 0
                                WHERE  a.AnchorPeriod = g.AnchorPeriod AND a.DocumentId = g.DocumentId AND a.TableDefId = g.TableDefId AND a.RowKey = g.RowKey)
               AND  NOT EXISTS (SELECT 1 FROM @defaults v WHERE v.TableDefId = g.TableDefId AND (v.MonthNumber IS NULL OR v.MonthNumber = g.PeriodKey % 100))
             GROUP BY g.DocumentId, g.TableDefId, g.PeriodKey
@@ -3330,7 +3333,7 @@ public sealed partial class DocumentVersionMigrationStore(
                                FROM   doc.CellValue cv
                                LEFT JOIN @columnMap cm ON cm.o = cv.ColumnDefId
                                JOIN   cfg.ColumnDef cd ON cd.Id = COALESCE(cm.n, cv.ColumnDefId)
-                                                      AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = r.PeriodKey % 100)
+                                                      AND cd.IsHidden = 0 AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = r.PeriodKey % 100)
                                WHERE  cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0)
               AND  NOT EXISTS (SELECT 1 FROM @defaults v WHERE v.TableDefId = r.TableDefId AND (v.MonthNumber IS NULL OR v.MonthNumber = r.PeriodKey % 100))
             GROUP BY r.DocumentId, r.TableDefId, r.PeriodKey

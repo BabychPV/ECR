@@ -387,6 +387,12 @@ public static partial class VersionMigrationPlanner
                     $"{sheet.Code}.{added.Code}", "Added", ChangeClass.Safe, 0,
                     defaultValue is null ? null : nameof(ColumnDef.DefaultValue), null, defaultValue));
                 AddedTableFormulas(formulaChanges, $"{sheet.Code}.{added.Code}", added);
+                if (Live(added.Rows).Any())
+                {
+                    var own = Live(added.Columns).ToDictionary(c => c.Id);
+                    sharedFormulas.UnionWith(added.Formulas.Where(f => !f.IsDeleted).SelectMany(f => TargetColumnsOf(f, own))
+                        .Where(c => !c.IsMonthColumn).Select(c => c.Id));
+                }
             }
 
             // LP-32: усе, що додано до списку під час розбору цього аркуша, належить йому.
@@ -458,6 +464,7 @@ public static partial class VersionMigrationPlanner
             SharedFormulaColumnIds = sharedFormulas,
             HiddenColumns = HiddenColumns(source, target, columns),
             AddedColumns = addedColumns,
+            UnseenColumnIds = UnseenColumns(source, target, columns),
             LookupRemaps = lookupOutcome.Rows,
             LookupRemappedValues = lookupOutcome.Remapped,
             LookupGuardedValues = lookupOutcome.Guarded,
@@ -508,17 +515,16 @@ public static partial class VersionMigrationPlanner
     }
 
     /// <summary>
-    /// Non-month columns both versions have that a new or changed formula writes. A column the target adds is not one: nobody has
-    /// approved a value of it.
+    /// Non-month columns that a new or changed formula writes. An added column counts too: the recalculation of the first month gives it
+    /// a number, and an approved month, which had none, would show it.
     /// </summary>
     private static IEnumerable<int> ChangedSharedFormulas(
         TableDef from, TableDef to, IReadOnlyList<VersionMigrationColumn> columnMap, Dictionary<int, int> rowMap)
     {
-        var existing = columnMap.Select(c => c.TargetColumnDefId).ToHashSet();
         var targetColumns = Live(to.Columns).ToDictionary(c => c.Id);
         return ChangedFormulas(from, to, columnMap, rowMap)
             .SelectMany(f => TargetColumnsOf(f, targetColumns))
-            .Where(c => !c.IsMonthColumn && existing.Contains(c.Id))
+            .Where(c => !c.IsMonthColumn)
             .Select(c => c.Id);
     }
 
@@ -787,6 +793,15 @@ public static partial class VersionMigrationPlanner
         var before = Hidden(source);
         var after = Hidden(target);
         return [.. columns.Where(c => after.Contains(c.TargetColumnDefId) && !before.Contains(c.SourceColumnDefId))];
+    }
+
+    private static HashSet<int> UnseenColumns(
+        TemplateVersionSnapshot source, TemplateVersionSnapshot target, IReadOnlyList<VersionMigrationColumn> columns)
+    {
+        var shownBefore = source.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Where(c => !c.IsHidden).Select(c => c.Id).ToHashSet();
+        var wasShown = columns.Where(c => shownBefore.Contains(c.SourceColumnDefId)).Select(c => c.TargetColumnDefId).ToHashSet();
+        return target.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns)
+            .Where(c => c.IsHidden && !wasShown.Contains(c.Id)).Select(c => c.Id).ToHashSet();
     }
 
     private static void DefaultValueDiff(List<VersionMigrationItem> items, string path, string? before, string? after)
