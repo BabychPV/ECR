@@ -38,6 +38,7 @@ public sealed record WaitingIssueFacts(
 /// <param name="Shared">The value belongs to every period of the year.</param>
 /// <param name="RowExists">Whether the row is in the table; <c>false</c> — the source brings a new one.</param>
 /// <param name="Approved">What stands in the cell, as text; <c>null</c> — it is empty.</param>
+/// <param name="ApprovedText">The same as stored text (<see cref="WaitingValueText"/>), to compare and not to show.</param>
 /// <param name="Source">What the source has, as text; <c>null</c> — it clears the cell.</param>
 /// <param name="SourceName">Name of the source for a person; <c>null</c> — a permit, or the source is gone.</param>
 /// <param name="LeftBy">Who decided to leave the approved value.</param>
@@ -52,6 +53,7 @@ public sealed record WaitingIssueRow(
     bool Shared,
     bool RowExists,
     string? Approved,
+    string? ApprovedText,
     string? Source,
     string? SourceName,
     string? LeftBy);

@@ -23,7 +23,7 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
     /// <summary>The waiting values of the asked cells, each by its key.</summary>
     public const string ReadSql = $"""
         SELECT w.PeriodKey, w.TableInstanceId, w.RowKey, w.ColumnDefId, w.Origin, w.DocumentId, w.TableDefId, w.Value, w.Reason,
-               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt, w.LeftAt, w.LeftByUserId, w.RowVersion
+               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt, w.LeftAt, w.LeftByUserId, w.LeftApproved, w.RowVersion
           FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
           JOIN ext.WaitingCellValue AS w
             ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
@@ -54,6 +54,7 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
           AND t.ColumnDefId = s.ColumnDefId AND t.Origin = s.Origin
         WHEN MATCHED THEN UPDATE SET
              LeftAt = CASE WHEN {SameValue} THEN t.LeftAt END, LeftByUserId = CASE WHEN {SameValue} THEN t.LeftByUserId END,
+             LeftApproved = CASE WHEN {SameValue} THEN t.LeftApproved END,
              Value = s.Value, Reason = s.Reason, BlockersJson = s.BlockersJson,
              SourceEntityId = s.SourceEntityId, MapId = s.MapId, Since = s.Since, LastSeenAt = s.LastSeenAt
         WHEN NOT MATCHED BY TARGET THEN
@@ -105,6 +106,7 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
         IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> sheetDefIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
         => await db.ApprovalStates
             .AsNoTracking()
+            .ExceptWorkflowNone(db, await db.NoneVersionIdsAsync(ct).ConfigureAwait(false))
             .Where(a => documentIds.Contains(a.DocumentId) && sheetDefIds.Contains(a.SheetDefId) && periodKeys.Contains(a.PeriodKey)
                         && a.Status == DocumentStatus.Approved)
             .Select(a => new ApprovedBlockerMonth(a.DocumentId, a.SheetDefId, a.SheetCopyId, a.PeriodKey))
@@ -192,17 +194,18 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
     }
 
     /// <inheritdoc />
-    public async Task<int> LeaveAsync(IReadOnlyCollection<WaitingCellValue> values, int userId, DateTime? leftAt, CancellationToken ct)
+    public async Task<int> LeaveAsync(IReadOnlyCollection<WaitingDecidedCell> cells, int userId, DateTime? leftAt, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(values);
-        var json = JsonSerializer.Serialize(values.Select(v => new
+        ArgumentNullException.ThrowIfNull(cells);
+        var json = JsonSerializer.Serialize(cells.Select(c => new
         {
-            k = v.PeriodKey,
-            i = v.TableInstanceId,
-            r = v.RowKey,
-            c = v.ColumnDefId,
-            o = (byte)v.Origin,
-            v = v.Value,
+            k = c.Value.PeriodKey,
+            i = c.Value.TableInstanceId,
+            r = c.Value.RowKey,
+            c = c.Value.ColumnDefId,
+            o = (byte)c.Value.Origin,
+            v = c.Value.Value,
+            a = leftAt is null ? null : c.Approved,
         }));
         return await db.Database
             .ExecuteSqlRawAsync(
@@ -219,9 +222,9 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
     /// <summary>The decision of a person about the values he saw; a line whose value is another by now is not touched.</summary>
     public const string LeaveSql = $"""
         UPDATE t
-           SET LeftAt = @at, LeftByUserId = @user
+           SET LeftAt = @at, LeftByUserId = @user, LeftApproved = s.Approved
           FROM OPENJSON(@cells) WITH (PeriodKey int '$.k', TableInstanceId bigint '$.i', RowKey nvarchar(100) '$.r', ColumnDefId int '$.c',
-                                      Origin tinyint '$.o', Value nvarchar(max) '$.v') AS s
+                                      Origin tinyint '$.o', Value nvarchar(max) '$.v', Approved nvarchar(max) '$.a') AS s
           JOIN ext.WaitingCellValue AS t
             ON t.PeriodKey = s.PeriodKey AND t.TableInstanceId = s.TableInstanceId AND t.RowKey = s.RowKey
            AND t.ColumnDefId = s.ColumnDefId AND t.Origin = s.Origin

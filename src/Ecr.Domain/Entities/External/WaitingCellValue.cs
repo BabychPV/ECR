@@ -119,13 +119,16 @@ public sealed class WaitingCellValue
     public DateTime LastSeenAt { get; private set; }
 
     /// <summary>
-    /// When a person decided to leave the approved value (UTC); <c>null</c> — nobody has. It is about <see cref="Value"/>: another value of
-    /// the source clears it. Later than the approval it answers, so a month approved again makes it void.
+    /// When a person decided to leave the approved value (UTC); <c>null</c> — nobody has. It is about <see cref="Value"/>, another value of
+    /// the source clears it, and about <see cref="LeftApproved"/>: another approved value makes it void.
     /// </summary>
     public DateTime? LeftAt { get; private set; }
 
     /// <summary>Who decided.</summary>
     public int? LeftByUserId { get; private set; }
+
+    /// <summary>What stood in the cell when it was decided, as stored text; <c>null</c> — the cell was empty.</summary>
+    public string? LeftApproved { get; private set; }
 
     /// <summary>Grows whenever a run finds the value waiting, on the clock of the database: an older run cannot remove the line.</summary>
     public byte[] RowVersion { get; private set; } = [];
@@ -159,6 +162,7 @@ public sealed class WaitingCellValue
             // The decision was about the other value.
             LeftAt = null;
             LeftByUserId = null;
+            LeftApproved = null;
         }
 
         Value = value;

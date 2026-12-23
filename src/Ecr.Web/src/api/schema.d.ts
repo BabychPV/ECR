@@ -50507,7 +50507,7 @@ export interface components {
             /** @description Назва мови нею самою: «Русский», «Қазақша». */
             nameNative: string;
         };
-        /** @description The decision about the waiting values of one approved sheet and period. */
+        /** @description The decision about values that wait for approved periods: one of these periods, by whose right it is made. */
         LeaveAsApprovedRequest: {
             /** @description `true` — leave the approved values; `false` — take that decision back. */
             left: boolean;
@@ -64155,10 +64155,32 @@ export interface components {
              */
             periodKey?: null | number;
         };
-        /** @description Values of sources that wait for an approved period, as an issue of the document. */
-        WaitingIssueDto: {
-            /** @description The reader has the right to reopen the period, and so may also leave the approved values. */
+        /** @description An approved period that holds values back. */
+        WaitingBlockingPeriodDto: {
+            /** @description The reader has the right to reopen it, and so may also leave the approved values. */
             canDecide: boolean;
+            /**
+             * Format: int32
+             * @description Period to reopen.
+             */
+            periodKey: number;
+            /** @description Sheet to reopen. */
+            sheetCode: null | string;
+            /**
+             * Format: int64
+             * @description Its copy.
+             */
+            sheetCopyId: null | number;
+            /**
+             * Format: int32
+             * @description The same sheet, for the action.
+             */
+            sheetDefId: number;
+        };
+        /** @description Values of sources that the same approved periods hold back, as one issue of the document. */
+        WaitingIssueDto: {
+            /** @description All periods that hold the values back: they are written when all of them are reopened; empty — none the reader may see. */
+            blocking: components["schemas"]["WaitingBlockingPeriodDto"][];
             /**
              * Format: int32
              * @description How many values.
@@ -64173,23 +64195,8 @@ export interface components {
             leftAt: null | string;
             /** @description Who decided. */
             leftBy: null | string;
-            /**
-             * Format: int32
-             * @description Period to reopen; `null` — as above.
-             */
-            periodKey: null | number;
-            /** @description Sheet to reopen; `null` — a sheet the reader may not see, or nothing blocks any more. */
-            sheetCode: null | string;
-            /**
-             * Format: int64
-             * @description Its copy.
-             */
-            sheetCopyId: null | number;
-            /**
-             * Format: int32
-             * @description The same sheet, for the action.
-             */
-            sheetDefId: null | number;
+            /** @description A sheet or period the reader may not see holds them back too. */
+            otherSheet: boolean;
             /**
              * Format: date-time
              * @description Since when the oldest of them waits (UTC).
@@ -64202,7 +64209,7 @@ export interface components {
             /** @description The first of them, a hundred at most. */
             values: components["schemas"]["WaitingIssueValueDto"][];
         };
-        /** @description One cell of <see cref="WaitingIssueDto"/>. */
+        /** @description One cell of an issue about waiting values. */
         WaitingIssueValueDto: {
             /** @description What stands in the cell; `null` — it is empty. */
             approved: null | string;

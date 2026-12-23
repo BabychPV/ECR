@@ -6921,6 +6921,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<string>("LeftApproved")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime?>("LeftAt")
                         .HasColumnType("datetime2(3)");
 

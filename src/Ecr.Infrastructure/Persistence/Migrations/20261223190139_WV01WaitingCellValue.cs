@@ -32,6 +32,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     LastSeenAt = table.Column<DateTime>(type: "datetime2(3)", nullable: false),
                     LeftAt = table.Column<DateTime>(type: "datetime2(3)", nullable: true),
                     LeftByUserId = table.Column<int>(type: "int", nullable: true),
+                    LeftApproved = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false)
                 },
                 constraints: table =>

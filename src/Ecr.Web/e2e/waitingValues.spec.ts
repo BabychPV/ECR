@@ -209,7 +209,7 @@ for (const layout of Layouts) {
     await page.setViewportSize({ width: 1366, height: 900 });
     await openIssues(page, world);
     await expect(line).toHaveCount(1);
-    await expect(line).toHaveAttribute('data-waiting-period', String(world.approved));
+    await expect(line).toHaveAttribute('data-waiting-periods', String(world.approved));
     await expect(numbers).toHaveText(['3.00', '7.50']);
     await expect(line.locator('[data-waiting-reopen]')).toBeVisible();
     await expect(mark).toHaveCount(1);

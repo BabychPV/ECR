@@ -9,14 +9,11 @@ using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents.Waiting;
 
-/// <summary>Values of sources that wait for an approved period, as an issue of the document.</summary>
-/// <param name="SheetCode">Sheet to reopen; <c>null</c> — a sheet the reader may not see, or nothing blocks any more.</param>
-/// <param name="SheetDefId">The same sheet, for the action.</param>
-/// <param name="SheetCopyId">Its copy.</param>
-/// <param name="PeriodKey">Period to reopen; <c>null</c> — as above.</param>
+/// <summary>Values of sources that the same approved periods hold back, as one issue of the document.</summary>
+/// <param name="Blocking">All periods that hold the values back: they are written when all of them are reopened; empty — none the reader may see.</param>
+/// <param name="OtherSheet">A sheet or period the reader may not see holds them back too.</param>
 /// <param name="State"><c>Waiting</c>, <c>BeingWritten</c> or <c>Stuck</c>.</param>
 /// <param name="Left">A person has decided to leave the approved values: not counted, only to be found again.</param>
-/// <param name="CanDecide">The reader has the right to reopen the period, and so may also leave the approved values.</param>
 /// <param name="Count">How many values.</param>
 /// <param name="Since">Since when the oldest of them waits (UTC).</param>
 /// <param name="Stamp">What the reader sees; sent back with the decision.</param>
@@ -24,10 +21,18 @@ namespace Ecr.Application.Documents.Waiting;
 /// <param name="LeftBy">Who decided.</param>
 /// <param name="Values">The first of them, a hundred at most.</param>
 public sealed record WaitingIssueDto(
-    string? SheetCode, int? SheetDefId, long? SheetCopyId, int? PeriodKey, string State, bool Left, bool CanDecide, int Count, DateTime Since,
+    IReadOnlyList<WaitingBlockingPeriodDto> Blocking, bool OtherSheet, string State, bool Left, int Count, DateTime Since,
     string Stamp, DateTime? LeftAt, string? LeftBy, IReadOnlyList<WaitingIssueValueDto> Values);
 
-/// <summary>One cell of <see cref="WaitingIssueDto"/>.</summary>
+/// <summary>An approved period that holds values back.</summary>
+/// <param name="SheetCode">Sheet to reopen.</param>
+/// <param name="SheetDefId">The same sheet, for the action.</param>
+/// <param name="SheetCopyId">Its copy.</param>
+/// <param name="PeriodKey">Period to reopen.</param>
+/// <param name="CanDecide">The reader has the right to reopen it, and so may also leave the approved values.</param>
+public sealed record WaitingBlockingPeriodDto(string? SheetCode, int SheetDefId, long? SheetCopyId, int PeriodKey, bool CanDecide);
+
+/// <summary>One cell of an issue about waiting values.</summary>
 /// <param name="SheetCode">Sheet of the cell; not always the one to reopen.</param>
 /// <param name="TableCode">Table.</param>
 /// <param name="SheetCopyId">Copy of the sheet of the cell.</param>
@@ -45,6 +50,25 @@ public sealed record WaitingIssueDto(
 public sealed record WaitingIssueValueDto(
     string? SheetCode, string TableCode, long? SheetCopyId, int PeriodKey, bool Shared, string RowKey, string ColumnCode, string DataType,
     int? Scale, bool RowExists, string? Approved, string? Source, string? SourceName, string Reason);
+
+/// <summary>What the person has seen against what there is now.</summary>
+public enum WaitingMatch
+{
+    /// <summary>The same.</summary>
+    Same = 0,
+
+    /// <summary>The source has brought other values.</summary>
+    SourceChanged = 1,
+
+    /// <summary>The approval or the approved values are others.</summary>
+    ApprovalChanged = 2,
+
+    /// <summary>Somebody has already decided the same.</summary>
+    AlreadyDecided = 3,
+
+    /// <summary>The list is another one: more or fewer cells, or none.</summary>
+    ListChanged = 4,
+}
 
 /// <summary>Builds <see cref="WaitingIssueDto"/> for one reader.</summary>
 public sealed class WaitingIssues(
@@ -71,9 +95,9 @@ public sealed class WaitingIssues(
         // One period on the screen: what holds a value back in it, and the cells of it. A value of the year is stored in one period only
         // and is on the screen in all of them.
         var shown = found.Issues
-            .Where(i => (i.BlockingPeriod is { } blocking && periodKeys.Contains(blocking))
+            .Where(i => i.Blocking.Any(b => periodKeys.Contains(b.PeriodKey))
                         || i.Values.Any(v => found.Rows[v].Shared || periodKeys.Contains(v.PeriodKey)))
-            .Where(i => i.BlockingCopyId == sheetCopyId || i.Values.Any(v => found.Rows[v].SheetCopyId == sheetCopyId))
+            .Where(i => i.Blocking.Any(b => b.CopyId == sheetCopyId) || i.Values.Any(v => found.Rows[v].SheetCopyId == sheetCopyId))
             .ToList();
         if (shown.Count == 0)
         {
@@ -87,16 +111,16 @@ public sealed class WaitingIssues(
             {
                 var last = i.Left ? i.Values.MaxBy(v => v.LeftAt) : null;
                 return new WaitingIssueDto(
-                    i.BlockingSheetDefId is { } sheet && i.BlockingPeriod is { } period ? found.ScopeOf(period).SheetCodeOf(sheet) : null,
-                    i.BlockingSheetDefId,
-                    i.BlockingCopyId,
-                    i.BlockingPeriod,
+                    [
+                        .. i.Blocking.Select(b => new WaitingBlockingPeriodDto(
+                            found.ScopeOf(b.PeriodKey).SheetCodeOf(b.SheetDefId), b.SheetDefId, b.CopyId, b.PeriodKey, decide.Contains(b))),
+                    ],
+                    i.OtherSheet,
                     i.State.ToString(),
                     i.Left,
-                    i.BlockingSheetDefId is { } own && i.BlockingPeriod is { } month && decide.Contains((own, i.BlockingCopyId, month)),
                     i.Values.Count,
                     i.Values.Min(v => v.Since),
-                    i.StampOf(),
+                    i.Stamp,
                     last?.LeftAt,
                     last is null ? null : found.Rows[last].LeftBy,
                     [
@@ -109,33 +133,47 @@ public sealed class WaitingIssues(
         ];
     }
 
-    /// <summary>The group of one sheet and period as the person sees it now, and when its approval was; <c>null</c> — there is none.</summary>
+    /// <summary>The issue a person decides about, as it is now.</summary>
     /// <param name="profile">Reader.</param>
     /// <param name="documentId">Document.</param>
-    /// <param name="sheetDefId">Sheet that is approved.</param>
-    /// <param name="sheetCopyId">Its copy.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="left">The group already left as approved, or the one that is still an issue.</param>
+    /// <param name="blocking">One of the periods that hold the values back.</param>
+    /// <param name="stamp">What the person has seen.</param>
+    /// <param name="left">The issue is already left as approved, or it is still open.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<(WaitingValueIssue? Issue, DateTime? ApprovedAt)> FindOneAsync(
-        AccessProfile profile, long documentId, int sheetDefId, long? sheetCopyId, int periodKey, bool left, CancellationToken ct)
+    /// <returns>The issue with what stands in its cells, or what has changed meanwhile.</returns>
+    public async Task<(WaitingMatch Match, WaitingValueIssue? Issue, IReadOnlyList<WaitingDecidedCell> Cells)> MatchAsync(
+        AccessProfile profile, long documentId, WaitingBlockingPeriod blocking, string stamp, bool left, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        var found = await FindAsync(profile, documentId, [periodKey], ct).ConfigureAwait(false);
-        var issue = found.Issues.FirstOrDefault(
-            i => i.State == WaitingValueState.Waiting && i.Left == left && i.BlockingSheetDefId == sheetDefId
-                 && i.BlockingCopyId == sheetCopyId && i.BlockingPeriod == periodKey);
-        return (issue, issue?.LatestApproval(found.StateOf));
+        ArgumentNullException.ThrowIfNull(stamp);
+        var found = await FindAsync(profile, documentId, [blocking.PeriodKey], ct).ConfigureAwait(false);
+        var here = found.Issues.Where(i => i.State == WaitingValueState.Waiting && i.Blocking.Contains(blocking)).ToList();
+        if (here.Find(i => i.Left == left && string.Equals(i.Stamp, stamp, StringComparison.Ordinal)) is { } issue)
+        {
+            return (WaitingMatch.Same, issue, [.. issue.Values.Select(v => new WaitingDecidedCell(v, found.Rows[v].ApprovedText))]);
+        }
+
+        if (here.Exists(i => i.Left != left && string.Equals(i.Stamp, stamp, StringComparison.Ordinal)))
+        {
+            return (WaitingMatch.AlreadyDecided, null, []);
+        }
+
+        var seen = stamp.Split('.');
+        var match = seen.Length != 2 ? WaitingMatch.ListChanged
+            : here.Exists(i => string.Equals(i.Stamp.Split('.')[0], seen[0], StringComparison.Ordinal)) ? WaitingMatch.ApprovalChanged
+            : here.Exists(i => string.Equals(i.Stamp.Split('.')[1], seen[1], StringComparison.Ordinal)) ? WaitingMatch.SourceChanged
+            : WaitingMatch.ListChanged;
+        return (match, null, []);
     }
 
     private async Task<Found> FindAsync(
         AccessProfile profile, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
-        // A sheet of the year keeps a value once, in another period than the one that is on the screen or holds it back.
+        // A value of the year is kept once, in another period than the one that is on the screen or holds it back.
         var years = new Dictionary<int, IReadOnlyList<int>>();
         foreach (var period in periodKeys.Select(p => new PeriodKey(p)).Where(p => p.IsValid).DistinctBy(p => p.Year))
         {
-            if (await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, period, ct).ConfigureAwait(false) is { } months)
+            if (await YearAsync(documentId, period, ct).ConfigureAwait(false) is { Count: > 0 } months)
             {
                 years[period.Year] = months;
             }
@@ -166,22 +204,38 @@ public sealed class WaitingIssues(
                                            && found.ScopeOf(period).CanReadColumn(column),
                 (sheet, period) => visible.Contains(period) && found.ScopeOf(period).CanReadSheet(sheet),
                 value => rows[value].Shared,
-                period => years.GetValueOrDefault(new PeriodKey(period).Year) ?? [period]),
+                period => years.GetValueOrDefault(new PeriodKey(period).Year) ?? [period],
+                value => rows[value].ApprovedText),
             clock.UtcNow);
         return found with { Issues = issues };
     }
 
     /// <summary>
+    /// The periods that show one value of the year, by the rule of the runs that write it: every document of the yearly layout, and with the
+    /// routing of all versions any table with months in columns.
+    /// </summary>
+    private async Task<IReadOnlyList<int>?> YearAsync(long documentId, PeriodKey period, CancellationToken ct)
+    {
+        if (await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, period, ct).ConfigureAwait(false) is { } months)
+        {
+            return months;
+        }
+
+        return monthRouter is { AllVersions: true }
+               && await monthRouter.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is { } document
+            ? await monthRouter.YearPeriodKeysAsync(document.ProjectId, period.Year, ct).ConfigureAwait(false)
+            : null;
+    }
+
+    /// <summary>
     /// Periods the reader may reopen: exactly the check of the reopening itself, so "Leave as approved" is offered to nobody else.
     /// </summary>
-    private async Task<HashSet<(int SheetDefId, long? CopyId, int PeriodKey)>> DecidableAsync(
+    private async Task<HashSet<WaitingBlockingPeriod>> DecidableAsync(
         AccessProfile profile, long documentId, IReadOnlyList<WaitingValueIssue> issues, CancellationToken ct)
     {
-        var result = new HashSet<(int SheetDefId, long? CopyId, int PeriodKey)>();
-        var asked = issues
-            .Where(i => i is { State: WaitingValueState.Waiting, BlockingSheetDefId: not null, BlockingPeriod: not null })
-            .GroupBy(i => (Sheet: i.BlockingSheetDefId!.Value, Copy: i.BlockingCopyId))
-            .ToList();
+        var result = new HashSet<WaitingBlockingPeriod>();
+        var asked = issues.Where(i => i.State == WaitingValueState.Waiting).SelectMany(i => i.Blocking).Distinct()
+            .GroupBy(b => (b.SheetDefId, b.CopyId)).ToList();
         if (asked.Count == 0 || !await ReopenDocumentHandler.MayReturnAsync(access, documents, profile, documentId, ct).ConfigureAwait(false))
         {
             return result;
@@ -191,12 +245,11 @@ public sealed class WaitingIssues(
         {
             var rights = await access
                 .SheetPeriodRightsAsync(
-                    profile, documentId, sheet.Key.Sheet, sheet.Key.Copy, [], [],
-                    [.. sheet.Select(i => i.BlockingPeriod!.Value).Distinct().Select(p => new PeriodKey(p))], ct)
+                    profile, documentId, sheet.Key.SheetDefId, sheet.Key.CopyId, [], [], [.. sheet.Select(b => new PeriodKey(b.PeriodKey))], ct)
                 .ConfigureAwait(false);
             foreach (var period in rights.Reopen)
             {
-                result.Add((sheet.Key.Sheet, sheet.Key.Copy, period));
+                result.Add(new WaitingBlockingPeriod(sheet.Key.SheetDefId, sheet.Key.CopyId, period));
             }
         }
 

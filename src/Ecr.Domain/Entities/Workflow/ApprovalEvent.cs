@@ -144,6 +144,12 @@ public sealed class ApprovalEvent : Entity<long>
     /// <param name="action">Action.</param>
     public static bool IsDecision(ApprovalAction action) => action is not (ApprovalAction.SourceRefreshed or ApprovalAction.WaitingValuesDecided);
 
+    /// <summary>
+    /// The action that changes neither a value nor a state: whoever asks "has anything changed since" (the nightly recalculation, the month
+    /// of a source document) leaves it out.
+    /// </summary>
+    public const ApprovalAction ChangesNothing = ApprovalAction.WaitingValuesDecided;
+
     /// <summary>Values of a source came into a submitted sheet, which stays submitted.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="sheetDefId">Sheet.</param>

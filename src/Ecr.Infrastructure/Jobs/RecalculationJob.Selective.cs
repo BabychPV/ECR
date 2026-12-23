@@ -1026,7 +1026,7 @@ public sealed partial class RecalculationJob
 
         var (recalc, calcError, calcResolved) =
             (Ecr.Application.Documents.CellChangeOrigins.Recalculation, Ecr.Application.Documents.CellChangeOrigins.CalcError, Ecr.Application.Documents.CellChangeOrigins.CalcErrorResolved);
-        var args = new List<object?> { recalc, calcError, calcResolved };
+        var args = new List<object?> { recalc, calcError, calcResolved, (byte)Ecr.Domain.Entities.Workflow.ApprovalEvent.ChangesNothing };
         var values = new System.Text.StringBuilder();
         foreach (var row in rows)
         {
@@ -1057,7 +1057,8 @@ public sealed partial class RecalculationJob
                                      WHERE r.ProjectId = sd.ProjectId AND r.DocumentId = m.D AND (m.K = -1 OR r.PeriodKey = m.K)
                                        AND r.Status = N'Current' AND COALESCE(r.FinishedAt, r.StartedAt) >= m.Since)
                          OR EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e
-                                     WHERE e.DocumentId = m.D AND (m.K = -1 OR e.PeriodKey = m.K) AND e.At >= m.Since)))
+                                     WHERE e.DocumentId = m.D AND (m.K = -1 OR e.PeriodKey = m.K) AND e.At >= m.Since
+                                       AND e.Action <> {3})))
                 OR (m.K IN (0, -2)
                     AND (EXISTS (SELECT 1 FROM aud.RowChange AS rc WHERE rc.DocumentId = m.D AND rc.ChangedAt >= m.Since)
                          OR EXISTS (SELECT 1 FROM aud.CellChange AS a

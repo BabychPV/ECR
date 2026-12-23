@@ -2610,6 +2610,7 @@ CREATE TABLE ext.WaitingCellValue
     LastSeenAt      datetime2(3)  NOT NULL,
     LeftAt          datetime2(3)  NULL,       -- людина вирішила лишити погоджене; стосується Value, інше число стирає
     LeftByUserId    int           NULL,
+    LeftApproved    nvarchar(max) NULL,       -- що стояло в комірці тоді; інше погоджене число робить рішення недійсним
     RowVersion      rowversion    NOT NULL,   -- росте на кожне «ще чекає»: старіший прохід рядка не прибере
     CONSTRAINT PK_WaitingCellValue PRIMARY KEY (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin),
     CONSTRAINT CK_WCV_Kinds CHECK (Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5),

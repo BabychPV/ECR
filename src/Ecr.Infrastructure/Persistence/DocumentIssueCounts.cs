@@ -35,7 +35,8 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings)
 /// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
 /// layout no finding of such a sheet;</item>
 /// <item>a row with an empty required cell is counted once, as that cell; a failed step in a row with a formula error too;</item>
-/// <item>a value of a source that waits for an approved month is one warning, unless a person has decided to leave the approved one;</item>
+/// <item>a value of a source that waits for an approved month is one warning, unless a person has decided to leave the approved one;
+/// one that did not come two days after the reopening too;</item>
 /// <item>nothing of a sheet that is excluded from the document is counted.</item>
 /// </list>
 /// <para>
@@ -53,6 +54,70 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings)
 /// </remarks>
 internal static class DocumentIssueCounts
 {
+    /// <summary>Waiting values of the document <c>x.d</c> whose table is still there and whose sheet is not excluded, joined to it.</summary>
+    private const string WaitingOfDocument = $"""
+        JOIN ext.WaitingCellValue w ON w.DocumentId = x.d AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo
+        {WaitingTable}
+        """;
+
+    /// <summary>The same as the source of a subquery about <c>x.d</c>.</summary>
+    private const string WaitingOfDocumentFirst = $"""
+        FROM (SELECT v.DocumentId, v.PeriodKey, v.TableInstanceId, v.RowKey, v.ColumnDefId, v.TableDefId, v.BlockersJson, v.LastSeenAt, v.LeftAt, v.LeftApproved
+              FROM ext.WaitingCellValue v WHERE v.DocumentId = x.d AND v.PeriodKey >= @yearFrom AND v.PeriodKey <= @yearTo) w
+        {WaitingTable}
+        """;
+
+    private const string WaitingTable = """
+        JOIN doc.TableInstance i ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
+             AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.TableDef ht ON ht.Id = w.TableDefId JOIN cfg.SheetDef hs ON hs.Id = ht.SheetDefId
+                             WHERE h.d = w.DocumentId AND h.code = hs.Code AND h.copy = ISNULL(i.SheetCopyId, 0))
+        """;
+
+    /// <summary>A person has left the approved value and it is still the one he saw (<c>WaitingValueText</c> is its text).</summary>
+    private const string StillLeft = """
+        w.LeftAt IS NOT NULL AND EXISTS (
+            SELECT 1
+            FROM (SELECT 1 AS one) o
+            LEFT JOIN (doc.TableRow lr
+                       JOIN doc.CellValue lv ON lv.PeriodKey = lr.PeriodKey AND lv.TableRowId = lr.Id AND lv.IsEmpty = 0)
+                   ON lr.PeriodKey = w.PeriodKey AND lr.TableInstanceId = w.TableInstanceId AND lr.RowKey = w.RowKey AND lr.IsDeleted = 0
+                      AND lv.ColumnDefId = w.ColumnDefId
+            WHERE (lv.TableRowId IS NULL AND w.LeftApproved IS NULL)
+               OR lv.ValueRegistryEntryId = TRY_CAST(w.LeftApproved AS bigint)
+               OR (lv.ValueRegistryEntryId IS NULL
+                   AND (lv.ValueNumeric = TRY_CAST(w.LeftApproved AS decimal(34, 16))
+                        OR lv.ValueDate = TRY_CONVERT(datetime2(3), w.LeftApproved, 126)
+                        OR lv.ValueBool = CASE w.LeftApproved WHEN N'True' THEN 1 WHEN N'False' THEN 0 END
+                        OR lv.ValueString = w.LeftApproved COLLATE Latin1_General_BIN2)))
+        """;
+
+    /// <summary>What still holds the blockers <c>g.b</c> back (2: Approved; a version without approval holds nothing), and in which months.</summary>
+    private const string WaitingHeld = """
+        CROSS APPLY (SELECT COUNT(CASE WHEN a.Status = 2 THEN 1 END) AS blocking,
+                            COUNT(CASE WHEN a.Status = 2 AND a.PeriodKey >= @issueFrom AND a.PeriodKey <= @issueTo THEN 1 END) AS here,
+                            COUNT(CASE WHEN CAST(q.value AS int) >= @issueFrom AND CAST(q.value AS int) <= @issueTo THEN 1 END) AS named,
+                            MAX(a.ReopenedAt) AS reopenedAt
+                     FROM OPENJSON(g.b) WITH (s int '$.sheetDefId', c bigint '$.copyId', periods nvarchar(max) '$.periods' AS JSON) b
+                     CROSS APPLY OPENJSON(b.periods) q
+                     LEFT JOIN wf.ApprovalState a
+                            ON a.DocumentId = g.d AND a.SheetDefId = b.s AND a.PeriodKey = CAST(q.value AS int)
+                               AND (a.SheetCopyId = b.c OR (a.SheetCopyId IS NULL AND b.c IS NULL))
+                               AND NOT EXISTS (SELECT 1 FROM cfg.TemplateVersion nv
+                                               JOIN doc.Document nd ON nd.Id = g.d
+                                               WHERE nv.WorkflowMode = 1
+                                                 AND nv.Id = CASE WHEN nd.TemplateId IS NULL THEN doc.fn_VersionOf(nd.ProjectId, a.PeriodKey)
+                                                                  ELSE doc.fn_TemplateVersionOf(nd.ProjectId, nd.TemplateId, a.PeriodKey) END)) held
+        """;
+
+    /// <summary>How many of the values of <c>g</c> are issues of the months asked for.</summary>
+    private const string WaitingCounted = """
+        CASE WHEN held.blocking > 0 THEN CASE WHEN held.here > 0 THEN g.n ELSE 0 END
+             WHEN held.named = 0 THEN 0
+             WHEN held.reopenedAt IS NULL THEN g.old
+             WHEN held.reopenedAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN g.total
+             ELSE 0 END
+        """;
+
     private const string Sql = $"""
         SET NOCOUNT ON;
         DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY);
@@ -215,20 +280,33 @@ internal static class DocumentIssueCounts
         JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
         WHERE NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = e.DocumentId AND h.code = s.Code AND h.copy = ISNULL(e.SheetCopyId, 0));
 
-        -- Values that wait for an approved month (2: Approved); a decision to leave the approved value holds until a later approval. A
-        -- value of the whole year is stored in another month of it than the one that holds it back, so the year is read.
+        -- Values of sources that wait for approved months, by the rules of WaitingValueIssue: counted while they wait and nobody has left the
+        -- approved value, or when they did not come in time after the reopening. A value of the whole year is stored in another month of it
+        -- than the ones that hold it back, so the year is read. Many values have the same blockers as the same text: it is parsed once.
+        DECLARE @now datetime2(3) = SYSUTCDATETIME(), @yearFrom int = @issueFrom / 100 * 100, @yearTo int = @issueTo / 100 * 100 + 99;
         DECLARE @waiting TABLE (d bigint NOT NULL, n int NOT NULL);
-        INSERT INTO @waiting (d, n)
-        SELECT w.DocumentId, COUNT(*)
-        FROM @docs x
-        JOIN ext.WaitingCellValue w ON w.DocumentId = x.d AND w.PeriodKey >= @issueFrom / 100 * 100 AND w.PeriodKey <= @issueTo / 100 * 100 + 99
-        CROSS APPLY (SELECT MAX(a.ApprovedAt) AS lastAt, COUNT(CASE WHEN a.PeriodKey >= @issueFrom AND a.PeriodKey <= @issueTo THEN 1 END) AS here
-                     FROM OPENJSON(w.BlockersJson) WITH (s int '$.sheetDefId', c bigint '$.copyId', periods nvarchar(max) '$.periods' AS JSON) b
-                     CROSS APPLY OPENJSON(b.periods) p
-                     JOIN wf.ApprovalState a ON a.DocumentId = w.DocumentId AND a.SheetDefId = b.s AND a.PeriodKey = CAST(p.value AS int)
-                                            AND (a.SheetCopyId = b.c OR (a.SheetCopyId IS NULL AND b.c IS NULL)) AND a.Status = 2) held
-        WHERE held.here > 0 AND (w.LeftAt IS NULL OR held.lastAt > w.LeftAt)
-        GROUP BY w.DocumentId;
+        IF @issueExact = 1
+            INSERT INTO @waiting (d, n)
+            SELECT g.d, SUM({WaitingCounted})
+            FROM (SELECT w.DocumentId AS d, w.BlockersJson AS b, COUNT(*) AS total,
+                         SUM(CASE WHEN {StillLeft} THEN 0 ELSE 1 END) AS n,
+                         SUM(CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END) AS old
+                  FROM @docs x
+                  {WaitingOfDocument}
+                  GROUP BY w.DocumentId, w.BlockersJson) g
+            {WaitingHeld}
+            GROUP BY g.d;
+        ELSE
+            -- Only whether there is one: the reading of a document ends at the first.
+            INSERT INTO @waiting (d, n)
+            SELECT x.d, 1
+            FROM @docs x
+            WHERE EXISTS (SELECT 1
+                          {WaitingOfDocumentFirst}
+                          CROSS APPLY (SELECT w.DocumentId AS d, w.BlockersJson AS b, 1 AS total, CASE WHEN {StillLeft} THEN 0 ELSE 1 END AS n,
+                                              CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END AS old) g
+                          {WaitingHeld}
+                          WHERE {WaitingCounted} > 0);
 
         SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings
         FROM (
@@ -307,6 +385,7 @@ internal static class DocumentIssueCounts
                 Text("@issueCountsMarker", CheckIssueCounts.CountsMarker),
                 Text("@issueRowsMarker", CheckIssueCounts.RowsMarker),
                 new SqlParameter("@issueExact", exact),
+                new SqlParameter("@issueWriteWithin", (int)Ecr.Application.Documents.Waiting.WaitingBlockers.WriteWithin.TotalSeconds),
                 Text("@issueShortLivedGates", JsonSerializer.Serialize(SheetMonthState.ShortLivedGateKeys)))
             .ToListAsync(ct)
             .ConfigureAwait(false);

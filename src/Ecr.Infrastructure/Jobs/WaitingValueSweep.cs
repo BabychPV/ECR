@@ -68,11 +68,13 @@ public sealed partial class WaitingValueSweep(
         List<DocumentStatus> keeping = [.. Enum.GetValues<DocumentStatus>().Where(s => SourceMonthRule.Keeps(s) || DependentMonthsRule.Blocks(s))];
         var now = clock.UtcNow;
         var queued = 0;
+        var noneVersions = await db.NoneVersionIdsAsync(ct).ConfigureAwait(false);
         foreach (var documents in groups.GroupBy(g => g.DocumentId).OrderBy(g => g.Key).Chunk(DocumentsPerQuery))
         {
             var ids = documents.Select(d => d.Key).ToList();
             var states = (await db.ApprovalStates
                     .AsNoTracking()
+                    .ExceptWorkflowNone(db, noneVersions)
                     .Where(a => ids.Contains(a.DocumentId) && keeping.Contains(a.Status))
                     .Select(a => new { a.DocumentId, a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.Status })
                     .ToListAsync(ct)

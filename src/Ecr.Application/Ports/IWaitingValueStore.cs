@@ -60,12 +60,12 @@ public interface IWaitingValueStore
     public Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, long mark, CancellationToken ct);
 
     /// <summary>Records or takes back the decision of a person to leave the approved values. Values that are others by now are not touched.</summary>
-    /// <param name="values">The values as the person saw them.</param>
+    /// <param name="cells">The values as the person saw them, with what stands in their cells.</param>
     /// <param name="userId">Who decides.</param>
     /// <param name="leftAt">Time of the decision; <c>null</c> — it is taken back.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>How many lines were changed.</returns>
-    public Task<int> LeaveAsync(IReadOnlyCollection<WaitingCellValue> values, int userId, DateTime? leftAt, CancellationToken ct);
+    public Task<int> LeaveAsync(IReadOnlyCollection<WaitingDecidedCell> cells, int userId, DateTime? leftAt, CancellationToken ct);
 
     /// <summary>What waits in the document in the given periods, by period, table, row and column; the reader's rights are the caller's.</summary>
     /// <param name="documentId">Document.</param>
@@ -156,3 +156,8 @@ public sealed record WaitingCellOutcome(
 /// itself (<c>SourceMonthRule</c>).
 /// </param>
 public sealed record WaitingBlocker(int SheetDefId, long? CopyId, IReadOnlyList<int> Periods, bool Shared);
+
+/// <summary>A cell a person decides about.</summary>
+/// <param name="Value">The value of the source that waits.</param>
+/// <param name="Approved">What stands in the cell, as stored text; <c>null</c> — it is empty.</param>
+public sealed record WaitingDecidedCell(WaitingCellValue Value, string? Approved);

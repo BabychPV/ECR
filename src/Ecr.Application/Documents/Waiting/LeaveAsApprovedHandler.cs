@@ -12,7 +12,7 @@ using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents.Waiting;
 
-/// <summary>The decision about the waiting values of one approved sheet and period.</summary>
+/// <summary>The decision about values that wait for approved periods: one of these periods, by whose right it is made.</summary>
 /// <param name="SheetDefId">Sheet.</param>
 /// <param name="PeriodKey">Period.</param>
 /// <param name="Stamp">The stamp of the issue the person has seen.</param>
@@ -25,16 +25,13 @@ public sealed record LeaveAsApprovedRequest(int SheetDefId, int PeriodKey, strin
 /// </summary>
 /// <remarks>
 /// The other answer to the question that a reopening answers, so the right is the same check. The decision is about the values the person
-/// saw: others stay an issue, and a value the source changes later becomes one again. No lock of the sheet: a period reopened meanwhile
-/// makes the decision void by itself.
+/// saw: it is over when the source brings another one or the approved one is another. No lock of the sheet: after a reopening the values are
+/// written whatever was decided.
 /// </remarks>
 public sealed class LeaveAsApprovedHandler(
     WaitingIssues issues, IWaitingValueStore store, IAccessDecisionService access, IDocumentStore documents, IWorkflowStore workflow,
     IUnitOfWork uow, ICurrentUser currentUser, IClock clock)
 {
-    /// <summary>Catalogue key: the values are others than those the person has seen.</summary>
-    public const string ChangedKey = "err.ECR-DOC-0409.waitingValuesChanged";
-
     /// <summary>Records the decision or takes it back.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="request">Decision.</param>
@@ -68,45 +65,58 @@ public sealed class LeaveAsApprovedHandler(
         {
             // The sheet is not approved any more: there is nothing to leave, the person looks again.
             throw decision.Reason == EditDenyReason.BusinessRule && !profile.IsIntegrationWriter
-                ? Changed()
+                ? Changed(WaitingMatch.ApprovalChanged)
                 : ReopenDocumentHandler.ReopenDenied(request.SheetDefId, decision);
         }
 
+        var blocking = new WaitingBlockingPeriod(request.SheetDefId, request.SheetCopyId, period.Value);
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
-                var (seen, approvedAt) = await issues
-                    .FindOneAsync(profile, documentId, request.SheetDefId, request.SheetCopyId, period.Value, left: !request.Left, innerCt)
+                var (match, seen, cells) = await issues
+                    .MatchAsync(profile, documentId, blocking, request.Stamp, left: !request.Left, innerCt)
                     .ConfigureAwait(false);
-                if (seen is null || !string.Equals(seen.StampOf(), request.Stamp, StringComparison.Ordinal))
+                if (seen is null)
                 {
-                    throw Changed();
+                    throw Changed(match);
                 }
-
-                // Never earlier than the approval it answers, also when the clocks of two nodes differ.
-                var now = clock.UtcNow;
-                DateTime? leftAt = !request.Left ? null : approvedAt >= now ? approvedAt.Value.AddMilliseconds(1) : now;
 
                 // A source may bring another value between the reading and here: each value is compared once more as it is saved.
-                if (await store.LeaveAsync(seen.Values, userId, leftAt, innerCt).ConfigureAwait(false) != seen.Values.Count)
+                var now = clock.UtcNow;
+                if (await store.LeaveAsync(cells, userId, request.Left ? now : null, innerCt).ConfigureAwait(false) != cells.Count)
                 {
-                    throw Changed();
+                    throw Changed(WaitingMatch.SourceChanged);
                 }
 
-                await workflow
-                    .AddEventAsync(
-                        ApprovalEvent.WaitingValuesDecided(
-                            documentId, request.SheetDefId, period.Value, request.SheetCopyId, request.Left, seen.Values.Count, userId, now),
-                        innerCt)
-                    .ConfigureAwait(false);
+                // The answer closes the question on every sheet that holds the values back, so the history of each of them says so, once.
+                foreach (var sheet in seen.Held.GroupBy(h => (h.SheetDefId, h.CopyId)))
+                {
+                    var own = sheet.Contains(blocking) ? blocking.PeriodKey : sheet.Max(h => h.PeriodKey);
+                    await workflow
+                        .AddEventAsync(
+                            ApprovalEvent.WaitingValuesDecided(
+                                documentId, sheet.Key.SheetDefId, own, sheet.Key.CopyId, request.Left, cells.Count, userId, now),
+                            innerCt)
+                        .ConfigureAwait(false);
+                }
+
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
 
-    private static ConcurrencyConflictException Changed()
+    private static ConcurrencyConflictException Changed(WaitingMatch match)
         => new(
             ErrorCodes.DocumentSubmitted,
-            "The values that wait are others than those the person has seen.",
-            new Dictionary<string, object?> { ["messageKey"] = ChangedKey });
+            $"The values that wait are others than those the person has seen: {match}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = match switch
+                {
+                    WaitingMatch.SourceChanged => "err.ECR-DOC-0409.waitingSourceChanged",
+                    WaitingMatch.ApprovalChanged => "err.ECR-DOC-0409.waitingApprovalChanged",
+                    WaitingMatch.AlreadyDecided => "err.ECR-DOC-0409.waitingAlreadyDecided",
+                    _ => "err.ECR-DOC-0409.waitingListChanged",
+                },
+            });
 }

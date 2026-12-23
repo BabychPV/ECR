@@ -197,6 +197,40 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
         Assert.Equal("2026", envelope.Params["year"]);
     }
 
+    /// <summary>
+    /// fx-held-back-values: "leave as approved" changes neither a value nor a state, so it wakes neither its own document nor the one that
+    /// reads it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_decision_about_waiting_values_wakes_neither_the_document_nor_its_reader(bool inSource)
+    {
+        var arranged = await ArrangeAsync();
+        var bound = inSource ? await BindSourceAsync(arranged) : null;
+        try
+        {
+            await BaselineAsync(arranged, ChangeSlot, bound?.Source.DocumentId);
+            await using (var db = arranged.Builder.CreateContext())
+            {
+                var decided = bound?.Source ?? arranged.Document;
+                db.ApprovalEvents.Add(ApprovalEvent.WaitingValuesDecided(
+                    decided.DocumentId, decided.SheetDefId, January.Value, null, left: true, count: 3, byUserId: 1, ChangeSlot.AddHours(1)));
+                await db.SaveChangesAsync();
+            }
+
+            var next = await NightlyAsync(arranged, ChangeSlot.AddDays(1));
+            Assert.DoesNotContain(next.Children, c => c.DocumentId == arranged.Document.DocumentId);
+        }
+        finally
+        {
+            if (bound is not null)
+            {
+                await UnbindAsync(arranged, bound);
+            }
+        }
+    }
+
     /// <summary>Кожен вид входу після актуального прогону будить документ — з тією причиною, що в журналі.</summary>
     [Theory]
     [InlineData(InputKind.UserEdit, "cellEdits")]

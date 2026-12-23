@@ -8,7 +8,7 @@ import { DisabledReason } from '@/features/common/DisabledReason';
 import type { IssueRecalcAction } from './issueRecalcAction';
 import { issueOnSheet, type DocumentIssues, type IssueItem, type IssueKind, type IssueTarget, type IssueTotals } from './documentIssuesModel';
 import type { IssueReopenAction } from './issueReopenAction';
-import { waitingSheetKey, waitingSheetName } from './waitingIssues';
+import { waitingSheetKeys, waitingSheetName } from './waitingIssues';
 import { LeftAsApproved, WaitingIssueRow, type WaitingContext } from './WaitingIssueRow';
 import './issues.css';
 
@@ -140,7 +140,7 @@ export const IssuesPanel = memo(function IssuesPanel({
 
   const names = issues.names;
   const context = useMemo(() => (waiting === undefined || names === undefined ? null : { ...waiting, names, onGo }), [waiting, names, onGo]);
-  const left = (issues.left ?? []).filter((issue) => scope === 'document' || waitingSheetKey(issue) === activeSheet);
+  const left = (issues.left ?? []).filter((issue) => scope === 'document' || (activeSheet !== null && waitingSheetKeys(issue).includes(activeSheet)));
 
   return (
     <div data-inspector-issues-list="" data-issues-scope={scope}>
@@ -348,7 +348,8 @@ function Sections({
                         issue={item.waiting}
                         problem={item.problem}
                         sheetName={item.sheetName}
-                        reopen={other ? null : reopen}
+                        activeSheet={activeSheet}
+                        reopen={reopen}
                         onGoSheet={other && onGoSheet !== undefined ? () => onGoSheet(item.sheetKey!) : undefined}
                         {...waiting}
                       />

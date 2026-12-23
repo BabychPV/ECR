@@ -59,14 +59,15 @@ const valueOf = (template: Template, rowKey: string, partial: Partial<WaitingIss
   ...partial,
 });
 
+const heldBy = (template: Template, periodKey: number, partial: Partial<WaitingIssue['blocking'][number]> = {}): WaitingIssue['blocking'][number] => ({
+  sheetCode: template.sheet, sheetDefId: 1, sheetCopyId: null, periodKey, canDecide: true, ...partial,
+});
+
 const issueOf = (template: Template, partial: Partial<WaitingIssue> = {}): WaitingIssue => ({
-  sheetCode: template.sheet,
-  sheetDefId: 1,
-  sheetCopyId: null,
-  periodKey: template.month,
+  blocking: [heldBy(template, template.month)],
+  otherSheet: false,
   state: 'Waiting',
   left: false,
-  canDecide: true,
   count: 4,
   since: '2026-12-21T08:00:00Z',
   stamp: 'SEEN',
@@ -170,7 +171,7 @@ describe('who sees what', () => {
   const template = Templates[0];
 
   it('no right: the numbers and whom to ask, no button', () => {
-    show(template, build(template, [issueOf(template, { canDecide: false })]));
+    show(template, build(template, [issueOf(template, { blocking: [heldBy(template, template.month, { canDecide: false })] })]));
     expect(row().textContent).toContain('issues.waiting.noRight');
     expect(action('leave')).toBeNull();
     expect(action('reopen')).toBeNull();
@@ -179,6 +180,7 @@ describe('who sees what', () => {
   it('a month that may not be reopened now (closed period) has no such button, the other answer stays', () => {
     show(template, build(template, [issueOf(template)]), { reopen: { months: [], ask: vi.fn() } });
     expect(action('reopen')).toBeNull();
+    expect(row().textContent).toContain('issues.waiting.whyClosed');
     expect(action('leave')).not.toBeNull();
   });
 
@@ -191,8 +193,8 @@ describe('who sees what', () => {
   });
 
   it('values that are being written are named and not counted; those that never came are counted', () => {
-    const writing = issueOf(template, { state: 'BeingWritten', sheetCode: null, sheetDefId: null, periodKey: null, canDecide: false });
-    const stuck = issueOf(template, { state: 'Stuck', sheetCode: null, sheetDefId: null, periodKey: null, canDecide: false, count: 2 });
+    const writing = issueOf(template, { state: 'BeingWritten', blocking: [] });
+    const stuck = issueOf(template, { state: 'Stuck', blocking: [], count: 2 });
     const issues = build(template, [writing, stuck]);
     expect(issueTotals(issues, template.sheet).document).toBe(2);
     show(template, issues);
@@ -200,6 +202,40 @@ describe('who sees what', () => {
     // The month is open again: neither the heading nor the column speaks of an approved one.
     expect(row().textContent).toContain('issues.waiting.inTable');
     expect(document.querySelector('[data-issues-kind="waiting"]')?.textContent).toContain('issues.waiting.kindReopened');
+  });
+
+  it('several approved months are one line that names all of them, counted once, with a button for each', () => {
+    const ask = vi.fn();
+    const months = [202602, 202605, 202607, 202609];
+    const issues = build(template, [issueOf(template, { blocking: months.map((month) => heldBy(template, month)) })]);
+    expect(issueTotals(issues, template.sheet).document).toBe(4);
+    const marks = waitingMarksOf(issues.items);
+    expect(months.map((month) => marks.months.get(month))).toEqual([4, 4, 4, 4]);
+
+    show(template, issues, { reopen: { months, ask } });
+    expect(row().dataset['waitingPeriods']).toBe(months.join(' '));
+    expect(row().textContent).toContain('issues.waiting.whyAll');
+    expect(row().textContent).not.toContain('issues.waiting.why ');
+    const buttons = document.querySelectorAll<HTMLElement>('[data-waiting-reopen]');
+    expect([...buttons].map((button) => button.dataset['waitingReopen'])).toEqual(['202602', '202605', '202607']);
+    fireEvent.click(buttons[1]!);
+    expect(ask).toHaveBeenCalledWith(202605);
+  });
+
+  it('months of two sheets: the line is on both, each offers its own months, the right on one is enough to leave the value', async () => {
+    const other = heldBy(template, 202603, { sheetCode: 'OTHER', sheetDefId: 2, canDecide: false });
+    const issues = build(template, [issueOf(template, { blocking: [other, heldBy(template, 202605)], otherSheet: true })]);
+    expect([issueTotals(issues, template.sheet).sheet, issueTotals(issues, 'OTHER').sheet]).toEqual([4, 4]);
+    show(template, issues, { reopen: { months: [202603, 202605], ask: vi.fn() } });
+    expect(document.querySelectorAll('[data-waiting-reopen]')).toHaveLength(1);
+    expect(row().textContent).toContain('issues.waiting.alsoOtherSheet');
+    fireEvent.click(action('leave')!);
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(7, expect.objectContaining({ sheetDefId: 1, periodKey: 202605 })));
+  });
+
+  it('a decision about more values than are shown says so', () => {
+    show(template, build(template, [issueOf(template, { count: 250 })]));
+    expect(row().textContent).toContain('issues.waiting.leaveAll');
   });
 
   it('the same issue read with the original and with a copy is one', () => {

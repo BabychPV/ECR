@@ -19889,7 +19889,7 @@
         "type": "object"
       },
       "LeaveAsApprovedRequest": {
-        "description": "The decision about the waiting values of one approved sheet and period.",
+        "description": "The decision about values that wait for approved periods: one of these periods, by whose right it is made.",
         "properties": {
           "left": {
             "description": "`true` — leave the approved values; `false` — take that decision back.",
@@ -49660,12 +49660,57 @@
         ],
         "type": "object"
       },
-      "WaitingIssueDto": {
-        "description": "Values of sources that wait for an approved period, as an issue of the document.",
+      "WaitingBlockingPeriodDto": {
+        "description": "An approved period that holds values back.",
         "properties": {
           "canDecide": {
-            "description": "The reader has the right to reopen the period, and so may also leave the approved values.",
+            "description": "The reader has the right to reopen it, and so may also leave the approved values.",
             "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Period to reopen.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCode": {
+            "description": "Sheet to reopen.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sheetCopyId": {
+            "description": "Its copy.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetDefId": {
+            "description": "The same sheet, for the action.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sheetCode",
+          "sheetDefId",
+          "sheetCopyId",
+          "periodKey",
+          "canDecide"
+        ],
+        "type": "object"
+      },
+      "WaitingIssueDto": {
+        "description": "Values of sources that the same approved periods hold back, as one issue of the document.",
+        "properties": {
+          "blocking": {
+            "description": "All periods that hold the values back: they are written when all of them are reopened; empty — none the reader may see.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingBlockingPeriodDto"
+            },
+            "type": "array"
           },
           "count": {
             "description": "How many values.",
@@ -49691,36 +49736,9 @@
               "string"
             ]
           },
-          "periodKey": {
-            "description": "Period to reopen; `null` — as above.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sheetCode": {
-            "description": "Sheet to reopen; `null` — a sheet the reader may not see, or nothing blocks any more.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "sheetCopyId": {
-            "description": "Its copy.",
-            "format": "int64",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sheetDefId": {
-            "description": "The same sheet, for the action.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
+          "otherSheet": {
+            "description": "A sheet or period the reader may not see holds them back too.",
+            "type": "boolean"
           },
           "since": {
             "description": "Since when the oldest of them waits (UTC).",
@@ -49744,13 +49762,10 @@
           }
         },
         "required": [
-          "sheetCode",
-          "sheetDefId",
-          "sheetCopyId",
-          "periodKey",
+          "blocking",
+          "otherSheet",
           "state",
           "left",
-          "canDecide",
           "count",
           "since",
           "stamp",
@@ -49761,7 +49776,7 @@
         "type": "object"
       },
       "WaitingIssueValueDto": {
-        "description": "One cell of <see cref=\"WaitingIssueDto\"/>.",
+        "description": "One cell of an issue about waiting values.",
         "properties": {
           "approved": {
             "description": "What stands in the cell; `null` — it is empty.",

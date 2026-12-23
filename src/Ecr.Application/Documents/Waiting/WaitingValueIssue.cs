@@ -19,52 +19,48 @@ public sealed record WaitingSheetState(DocumentStatus Status, DateTime? Approved
 /// <param name="CanSeeSheet">Sheet in a period.</param>
 /// <param name="IsShared">Whether a value belongs to every period of its year; otherwise to the period of its instance.</param>
 /// <param name="PeriodsOfYear">Periods of the project in the year of a period, whatever their kind.</param>
+/// <param name="ApprovedOf">What stands in the cell now, as stored text (<see cref="WaitingValueText"/>).</param>
 public sealed record WaitingValueSight(
     Func<int, int, int, bool> CanSeeCell,
     Func<int, int, bool> CanSeeSheet,
     Func<WaitingCellValue, bool> IsShared,
-    Func<int, IReadOnlyCollection<int>> PeriodsOfYear);
+    Func<int, IReadOnlyCollection<int>> PeriodsOfYear,
+    Func<WaitingCellValue, string?> ApprovedOf);
 
-/// <summary>Waiting values as issues of a document, for one reader.</summary>
-/// <param name="BlockingSheetDefId">Sheet to reopen; <c>null</c> — a sheet or period the reader may not see, or nothing blocks any more.</param>
-/// <param name="BlockingCopyId">Its copy.</param>
-/// <param name="BlockingPeriod">Period to reopen; <c>null</c> — as above.</param>
+/// <summary>A sheet, or its copy, approved for a period.</summary>
+/// <param name="SheetDefId">Sheet.</param>
+/// <param name="CopyId">Its copy; <c>null</c> — the original.</param>
+/// <param name="PeriodKey">Period.</param>
+public readonly record struct WaitingBlockingPeriod(int SheetDefId, long? CopyId, int PeriodKey);
+
+/// <summary>Waiting values as issues of a document, for one reader: one issue for the values that the same approved periods hold back.</summary>
+/// <param name="Blocking">
+/// All periods that hold the values back and that the reader may see: the values are written when all of them are reopened. Empty — none,
+/// or only ones the reader may not see.
+/// </param>
+/// <param name="Held">The same with those the reader may not see; never shown.</param>
 /// <param name="State">What is happening to the values.</param>
 /// <param name="Left">A person has decided to leave the approved values: not an issue, only to be found again.</param>
 /// <param name="Values">The values of cells the reader may see, by period, table, row and column.</param>
+/// <param name="Stamp">
+/// What the person sees: <c>source.approved</c>, the cells with the values of the source, and the cells with what is approved and when. The
+/// decision is sent with it, so nothing that came meanwhile is hidden unseen.
+/// </param>
 public sealed record WaitingValueIssue(
-    int? BlockingSheetDefId, long? BlockingCopyId, int? BlockingPeriod, WaitingValueState State, bool Left,
-    IReadOnlyList<WaitingCellValue> Values)
+    IReadOnlyList<WaitingBlockingPeriod> Blocking, IReadOnlyCollection<WaitingBlockingPeriod> Held, WaitingValueState State, bool Left,
+    IReadOnlyList<WaitingCellValue> Values, string Stamp)
 {
     private const char PartEnd = (char)31;
     private const char ValueEnd = (char)30;
 
-    /// <summary>
-    /// What the person has seen: the cells and their values. The decision to leave the approved values is sent with it, so a value that
-    /// came meanwhile is never hidden unseen.
-    /// </summary>
-    public string StampOf()
-    {
-        var text = new StringBuilder();
-        foreach (var v in Values)
-        {
-            text.Append(CultureInfo.InvariantCulture, $"{v.PeriodKey}{PartEnd}{v.TableInstanceId}{PartEnd}{v.RowKey.ToUpperInvariant()}{PartEnd}")
-                .Append(CultureInfo.InvariantCulture, $"{v.ColumnDefId}{PartEnd}{(byte)v.Origin}{PartEnd}")
-                .Append(v.Value is null ? '0' : '1').Append(v.Value).Append(ValueEnd);
-        }
-
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
-    }
+    /// <summary>Something the reader may not see holds the values back too.</summary>
+    public bool OtherSheet => Held.Count > Blocking.Count;
 
     /// <summary>Groups the values by what the person has to reopen.</summary>
     /// <param name="values">Stored values of the document.</param>
     /// <param name="stateOf">Present state of a sheet in a period.</param>
     /// <param name="sight">What the reader sees.</param>
     /// <param name="utcNow">Now.</param>
-    /// <remarks>
-    /// A value blocked by two periods is in both groups: both have to be reopened. A blocker the reader may not see gives a group without a
-    /// name (another sheet), never a missing one: the value waits all the same.
-    /// </remarks>
     public static IReadOnlyList<WaitingValueIssue> Of(
         IEnumerable<WaitingCellValue> values,
         Func<int, long?, int, WaitingSheetState?> stateOf,
@@ -75,7 +71,8 @@ public sealed record WaitingValueIssue(
         ArgumentNullException.ThrowIfNull(stateOf);
         ArgumentNullException.ThrowIfNull(sight);
 
-        var groups = new Dictionary<(int? Sheet, long? Copy, int? Period, WaitingValueState State, bool Left), List<WaitingCellValue>>();
+        var known = new Dictionary<string, Blockers>(StringComparer.Ordinal);
+        var groups = new Dictionary<(string Blocking, WaitingValueState State, bool Left), (Blockers Of, HashSet<WaitingBlockingPeriod> Held, List<WaitingCellValue> Values)>();
         foreach (var value in values)
         {
             // A value without a month belongs to every period of the year, so whoever sees one of them sees it, not only the period where
@@ -86,65 +83,85 @@ public sealed record WaitingValueIssue(
                 continue;
             }
 
-            var all = WaitingBlockers.Parse(value.BlockersJson);
-            var still = WaitingBlockers.StillBlocking(all, (sheet, copy, period) => stateOf(sheet, copy, period)?.Status);
-            var reopenedAt = all
-                .SelectMany(b => b.Periods.Select(p => stateOf(b.SheetDefId, b.CopyId, p)?.ReopenedAt))
-                .Max();
-            var state = WaitingBlockers.StateOf(still, value.LastSeenAt, reopenedAt, utcNow);
-
-            // The decision holds while every period that blocks the value was approved before it: a period reopened and approved again was
-            // approved with the new value in sight, and the question is open once more.
-            var left = state == WaitingValueState.Waiting && value.LeftAt is { } at && !(LatestApproval(still, stateOf) > at);
-
-            var keys = new HashSet<(int?, long?, int?)>();
-            foreach (var blocker in still)
+            // Many values have the same blockers, written as the same text: it is read once.
+            if (!known.TryGetValue(value.BlockersJson, out var blockers))
             {
-                foreach (var period in blocker.Periods)
-                {
-                    keys.Add(sight.CanSeeSheet(blocker.SheetDefId, period) ? (blocker.SheetDefId, blocker.CopyId, period) : (null, null, null));
-                }
+                known[value.BlockersJson] = blockers = Blockers.Read(value.BlockersJson, stateOf, sight);
             }
 
-            if (keys.Count == 0)
+            var state = WaitingBlockers.StateOf(blockers.Still, value.LastSeenAt, blockers.ReopenedAt, utcNow);
+
+            // The answer holds for this value of the source (another one clears it, see the store) and for the approved value it was given
+            // about. A period approved later with the same two values asks nothing new.
+            var left = state == WaitingValueState.Waiting && value.LeftAt is not null
+                       && string.Equals(value.LeftApproved, sight.ApprovedOf(value), StringComparison.Ordinal);
+            var key = (blockers.Key, state, left);
+            if (!groups.TryGetValue(key, out var group))
             {
-                keys.Add((null, null, null));
+                groups[key] = group = (blockers, [], []);
             }
 
-            foreach (var (sheet, copy, period) in keys)
-            {
-                var key = (sheet, copy, period, state, left);
-                if (!groups.TryGetValue(key, out var list))
-                {
-                    groups[key] = list = [];
-                }
-
-                list.Add(value);
-            }
+            group.Held.UnionWith(blockers.Held);
+            group.Values.Add(value);
         }
 
         return
         [
             .. groups
-                .OrderBy(g => g.Key.Left).ThenBy(g => g.Key.State).ThenBy(g => g.Key.Period ?? int.MaxValue)
-                .ThenBy(g => g.Key.Sheet ?? int.MaxValue).ThenBy(g => g.Key.Copy ?? 0)
-                .Select(g => new WaitingValueIssue(
-                    g.Key.Sheet, g.Key.Copy, g.Key.Period, g.Key.State, g.Key.Left,
+                .OrderBy(g => g.Key.Left).ThenBy(g => g.Key.State).ThenBy(g => g.Value.Of.First).ThenBy(g => g.Key.Blocking, StringComparer.Ordinal)
+                .Select(g =>
+                {
+                    List<WaitingCellValue> sorted =
                     [
-                        .. g.Value.OrderBy(v => v.PeriodKey).ThenBy(v => v.TableDefId).ThenBy(v => v.TableInstanceId)
+                        .. g.Value.Values.OrderBy(v => v.PeriodKey).ThenBy(v => v.TableDefId).ThenBy(v => v.TableInstanceId)
                             .ThenBy(v => v.RowKey, StringComparer.Ordinal).ThenBy(v => v.ColumnDefId).ThenBy(v => v.Origin),
-                    ])),
+                    ];
+                    var approvedAt = g.Value.Held.Max(h => stateOf(h.SheetDefId, h.CopyId, h.PeriodKey)?.ApprovedAt);
+                    var stamp = string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{Hash(sorted, v => v.Value, null)}.{Hash(sorted, sight.ApprovedOf, approvedAt)}");
+                    return new WaitingValueIssue(g.Value.Of.Visible, g.Value.Held, g.Key.State, g.Key.Left, sorted, stamp);
+                }),
         ];
     }
 
-    /// <summary>When the last of the periods that hold the values back was approved.</summary>
-    /// <param name="stateOf">Present state of a sheet in a period.</param>
-    public DateTime? LatestApproval(Func<int, long?, int, WaitingSheetState?> stateOf)
-        => Values
-            .Select(v => LatestApproval(
-                WaitingBlockers.StillBlocking(WaitingBlockers.Parse(v.BlockersJson), (s, c, p) => stateOf(s, c, p)?.Status), stateOf))
-            .Max();
+    private static string Hash(IEnumerable<WaitingCellValue> values, Func<WaitingCellValue, string?> textOf, DateTime? at)
+    {
+        var text = new StringBuilder();
+        text.Append(CultureInfo.InvariantCulture, $"{at?.Ticks}{ValueEnd}");
+        foreach (var v in values)
+        {
+            var shown = textOf(v);
+            text.Append(CultureInfo.InvariantCulture, $"{v.PeriodKey}{PartEnd}{v.TableInstanceId}{PartEnd}{v.RowKey.ToUpperInvariant()}{PartEnd}")
+                .Append(CultureInfo.InvariantCulture, $"{v.ColumnDefId}{PartEnd}{(byte)v.Origin}{PartEnd}")
+                .Append(shown is null ? '0' : '1').Append(shown).Append(ValueEnd);
+        }
 
-    private static DateTime? LatestApproval(IReadOnlyList<WaitingBlocker> still, Func<int, long?, int, WaitingSheetState?> stateOf)
-        => still.SelectMany(b => b.Periods.Select(p => stateOf(b.SheetDefId, b.CopyId, p)?.ApprovedAt)).Max();
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..32];
+    }
+
+    /// <summary>One stored text of blockers, read for one reader.</summary>
+    private sealed record Blockers(
+        IReadOnlyList<WaitingBlocker> Still, IReadOnlyList<WaitingBlockingPeriod> Held, IReadOnlyList<WaitingBlockingPeriod> Visible,
+        DateTime? ReopenedAt, string Key)
+    {
+        public int First => Visible.Count == 0 ? int.MaxValue : Visible.Min(v => v.PeriodKey);
+
+        public static Blockers Read(string json, Func<int, long?, int, WaitingSheetState?> stateOf, WaitingValueSight sight)
+        {
+            var all = WaitingBlockers.Parse(json);
+            var still = WaitingBlockers.StillBlocking(all, (sheet, copy, period) => stateOf(sheet, copy, period)?.Status);
+            List<WaitingBlockingPeriod> held =
+            [
+                .. still.SelectMany(b => b.Periods.Select(p => new WaitingBlockingPeriod(b.SheetDefId, b.CopyId, p))).Distinct()
+                    .OrderBy(h => h.PeriodKey).ThenBy(h => h.SheetDefId).ThenBy(h => h.CopyId ?? 0),
+            ];
+            List<WaitingBlockingPeriod> visible = [.. held.Where(h => sight.CanSeeSheet(h.SheetDefId, h.PeriodKey))];
+            var reopenedAt = all.SelectMany(b => b.Periods.Select(p => stateOf(b.SheetDefId, b.CopyId, p)?.ReopenedAt)).Max();
+            var key = string.Join(
+                ';', visible.Select(v => string.Create(CultureInfo.InvariantCulture, $"{v.SheetDefId}/{v.CopyId}/{v.PeriodKey}")))
+                + (held.Count > visible.Count ? "+" : string.Empty);
+            return new Blockers(still, held, visible, reopenedAt, key);
+        }
+    }
 }

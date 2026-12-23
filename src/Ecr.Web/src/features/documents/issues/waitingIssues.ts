@@ -20,16 +20,27 @@ export interface WaitingShown {
 export function distinctWaiting(lists: readonly (readonly WaitingIssue[] | null | undefined)[]): WaitingIssue[] {
   const seen = new Map<string, WaitingIssue>();
   for (const issue of lists.flatMap((list) => list ?? [])) {
-    const key = [issue.sheetDefId, issue.sheetCopyId, issue.periodKey, issue.state, issue.left, issue.stamp].join('|');
+    const key = [issue.stamp, issue.state, issue.left].join('|');
     if (!seen.has(key)) seen.set(key, issue);
   }
 
   return [...seen.values()];
 }
 
-/** Month as the person knows it; `null` — the server did not name one. */
-export function waitingMonth(issue: Pick<WaitingIssue, 'periodKey'>): string {
-  return issue.periodKey === null ? '' : formatPeriodKey(issue.periodKey) || String(issue.periodKey);
+export const waitingMonth = (periodKey: number): string => formatPeriodKey(periodKey) || String(periodKey);
+
+/** Months that hold the values back, as the person knows them: «Limits: February 2025, March 2025»; one sheet needs no name. */
+export function waitingMonths(issue: WaitingIssue, tables: readonly DocumentTableDto[]): string {
+  const sheets = new Map<string, { readonly name: string; readonly months: string[] }>();
+  for (const held of issue.blocking) {
+    const key = sheetTabKey(held.sheetCode ?? '', held.sheetCopyId ?? null);
+    const sheet = sheets.get(key) ?? { name: sheetNameOf(held.sheetCode, held.sheetCopyId ?? null, tables), months: [] };
+    sheet.months.push(waitingMonth(held.periodKey));
+    sheets.set(key, sheet);
+  }
+  const lists = [...sheets.values()];
+
+  return lists.length === 1 ? lists[0]!.months.join(', ') : lists.map((sheet) => `${sheet.name}: ${sheet.months.join(', ')}`).join('; ');
 }
 
 /** Table of the screen that shows the cell: by its address, not by its instance (a yearly sheet shows cells of all its months). */
@@ -48,27 +59,28 @@ export function waitingCellName(value: WaitingIssueValue, tables: readonly Docum
   return `${names.rowName(table.tableInstanceId, value.rowKey, null)}, ${names.columnName(table.tableInstanceId, value.columnCode)}`;
 }
 
-/** The sheet to reopen; when it may not be named, the sheet of the cell. */
-function sheetOf(issue: WaitingIssue): { readonly code: string | null; readonly copy: number | null } {
-  const first = issue.values[0];
-
-  return issue.sheetCode === null
-    ? { code: first?.sheetCode ?? null, copy: first?.sheetCopyId ?? null }
-    : { code: issue.sheetCode, copy: issue.sheetCopyId ?? null };
-}
-
-export function waitingSheetKey(issue: WaitingIssue): string | null {
-  const { code, copy } = sheetOf(issue);
-
-  return code === null ? null : sheetTabKey(code, copy);
-}
-
-export function waitingSheetName(issue: WaitingIssue, tables: readonly DocumentTableDto[]): string {
-  const { code, copy } = sheetOf(issue);
+function sheetNameOf(code: string | null, copy: number | null, tables: readonly DocumentTableDto[]): string {
   const table = tables.find((candidate) => candidate.sheetCode === code && (candidate.sheetCopyId ?? null) === copy);
 
   return table === undefined ? (code ?? '') : localized(table.sheetNameL10n) || table.sheetCode;
 }
+
+/** Sheets the issue is about: those to reopen; when none may be named, the sheet of the cells. */
+function sheetsOf(issue: WaitingIssue): readonly { readonly code: string; readonly copy: number | null }[] {
+  const named = issue.blocking.map((held) => ({ code: held.sheetCode, copy: held.sheetCopyId ?? null }));
+  const cells = issue.values.slice(0, 1).map((value) => ({ code: value.sheetCode, copy: value.sheetCopyId ?? null }));
+  const distinct = new Map<string, { readonly code: string; readonly copy: number | null }>();
+  for (const sheet of named.length > 0 ? named : cells) {
+    if (sheet.code !== null) distinct.set(sheetTabKey(sheet.code, sheet.copy), { code: sheet.code, copy: sheet.copy });
+  }
+
+  return [...distinct.values()];
+}
+
+export const waitingSheetKeys = (issue: WaitingIssue): readonly string[] => sheetsOf(issue).map((sheet) => sheetTabKey(sheet.code, sheet.copy));
+
+export const waitingSheetName = (issue: WaitingIssue, tables: readonly DocumentTableDto[]): string =>
+  sheetsOf(issue).map((sheet) => sheetNameOf(sheet.code, sheet.copy, tables)).join(', ');
 
 function problemOf(issue: WaitingIssue): string {
   switch (issue.state) {
@@ -77,9 +89,11 @@ function problemOf(issue: WaitingIssue): string {
     case 'Stuck':
       return t('issues.waiting.titleStuck', { count: issue.count });
     default:
-      return issue.periodKey === null
-        ? t('issues.waiting.titleOtherSheet', { count: issue.count })
-        : t('issues.waiting.title', { month: waitingMonth(issue), count: issue.count });
+      if (issue.blocking.length === 0) return t('issues.waiting.titleOtherSheet', { count: issue.count });
+
+      return issue.blocking.length === 1
+        ? t('issues.waiting.title', { month: waitingMonth(issue.blocking[0]!.periodKey), count: issue.count })
+        : t('issues.waiting.titleSeveral', { months: issue.blocking.length, count: issue.count });
   }
 }
 
@@ -89,7 +103,7 @@ export function waitingMarksOf(items: readonly IssueItem[]): WaitingMarks {
   const months = new Map<number, number>();
   for (const issue of items.map((item) => item.waiting).filter((waiting) => waiting !== undefined)) {
     if (issue.state === 'BeingWritten') continue;
-    if (issue.periodKey !== null) months.set(issue.periodKey, (months.get(issue.periodKey) ?? 0) + issue.count);
+    for (const held of new Set(issue.blocking.map((blocking) => blocking.periodKey))) months.set(held, (months.get(held) ?? 0) + issue.count);
     for (const value of issue.values) {
       if (value.sheetCode === null) continue;
       const key = waitingTableKey(value.sheetCode, value.tableCode, value.sheetCopyId ?? null);
@@ -102,14 +116,17 @@ export function waitingMarksOf(items: readonly IssueItem[]): WaitingMarks {
   return { cells, months };
 }
 
-/** Items of the list; one per sheet and month that has to be decided, however many values wait for it. */
+/** Items of the list; one for all values that the same approved months hold back. */
 export function waitingShown(waiting: readonly WaitingIssue[], tables: readonly DocumentTableDto[]): WaitingShown {
   const items = waiting
     .filter((issue) => !issue.left)
     .map((issue): IssueItem => {
+      const sheets = waitingSheetKeys(issue);
       return {
-        id: ['waiting', issue.sheetDefId, issue.sheetCopyId, issue.periodKey, issue.state].join('|'),
-        sheetKey: waitingSheetKey(issue),
+        id: ['waiting', issue.state, issue.otherSheet, ...issue.blocking.map((held) => `${String(held.sheetDefId)}/${String(held.sheetCopyId ?? '')}/${String(held.periodKey)}`)].join('|'),
+        // Months of several sheets hold the values back: the issue is of the document and shown on each of these sheets.
+        sheetKey: sheets.length === 1 ? sheets[0]! : null,
+        sheetKeys: sheets,
         sheetName: waitingSheetName(issue, tables),
         kind: 'waiting',
         severity: 'warning',
@@ -129,7 +146,7 @@ export function waitingShown(waiting: readonly WaitingIssue[], tables: readonly 
         technical: [],
         causeKind: null,
         tableDefId: null,
-        periods: issue.periodKey === null ? [] : [issue.periodKey],
+        periods: [...new Set(issue.blocking.map((held) => held.periodKey))],
         focusKeys: [],
         order: 0,
         waiting: issue,

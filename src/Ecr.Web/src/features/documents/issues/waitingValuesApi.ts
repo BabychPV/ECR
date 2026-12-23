@@ -12,7 +12,7 @@ export type WaitingDecision = components['schemas']['LeaveAsApprovedRequest'];
 
 /**
  * Leaves the approved values of a sheet and month, or takes that decision back; changes no number. The right is the one that reopening
- * the month asks for. `409` `err.ECR-DOC-0409.waitingValuesChanged` — the source has brought other values meanwhile.
+ * the month asks for. `409` `err.ECR-DOC-0409.waiting…` says what has changed meanwhile: the source, the approval, or somebody has decided.
  */
 export function decideWaitingValues(documentId: number, decision: WaitingDecision): Promise<void> {
   return apiFetch<void>(`/api/v1/documents/${String(documentId)}/waiting-values/decision`, {

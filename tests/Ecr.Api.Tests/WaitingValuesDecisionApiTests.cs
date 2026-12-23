@@ -35,26 +35,43 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
     private const int Later = 209911;
     private static readonly DateTime Approved = new(2026, 11, 14, 10, 0, 0, DateTimeKind.Utc);
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Approved_values_are_left_by_whoever_may_reopen_until_the_source_has_another_value(bool yearLayout)
+    /// <summary>How the document keeps its months.</summary>
+    public enum Months
     {
+        /// <summary>The yearly layout.</summary>
+        Year,
+
+        /// <summary>Months in columns of a version that is not yearly: with the routing of all versions a value without a month is shared.</summary>
+        Columns,
+
+        /// <summary>A copy per month.</summary>
+        Copies,
+    }
+
+    [Theory]
+    [InlineData(Months.Year, false)]
+    [InlineData(Months.Year, true)]
+    [InlineData(Months.Columns, true)]
+    [InlineData(Months.Copies, false)]
+    [InlineData(Months.Copies, true)]
+    public async Task Approved_values_are_left_by_whoever_may_reopen_until_one_of_the_two_values_is_another(Months months, bool routing)
+    {
+        var shared = months != Months.Copies;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
             First, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed,
-            layoutKind: yearLayout ? TableLayoutKind.MonthsInColumns : TableLayoutKind.PerPeriodInstance, monthColumns: yearLayout ? 12 : 0);
+            layoutKind: shared ? TableLayoutKind.MonthsInColumns : TableLayoutKind.PerPeriodInstance, monthColumns: shared ? 12 : 0);
         try
         {
             // The value of the year stands in the first month of it and is held back by a later one; a value of a month by that month.
-            var month = yearLayout ? Later : First;
-            var rowKey = await PrepareAsync(builder, doc, yearLayout, month);
+            var month = shared ? Later : First;
+            var rowKey = await PrepareAsync(builder, doc, months == Months.Year, shared, month);
             var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true);
             var reader = await AddUserAsync(builder, doc, GrantLevel.Read, mayReopen: false);
-            var blocker = new WaitingBlocker(doc.SheetDefId, null, [month], yearLayout);
+            var blocker = new WaitingBlocker(doc.SheetDefId, null, [month], shared);
             await ObserveAsync(builder, doc, rowKey, "7.5", blocker);
 
-            using var app = CreateApp();
+            using var app = CreateApp(routing);
             using var deciding = await SignInAsync(app, decider);
             using var reading = await SignInAsync(app, reader);
             var issuesUrl = $"/api/v1/documents/{doc.DocumentId}/calculation-issues?periodKey={month}";
@@ -73,35 +90,41 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             // The month and the year say the same.
             var issue = await OnlyAsync(deciding, issuesUrl);
             Assert.Equal(issue.GetRawText(), (await OnlyAsync(deciding, issuesUrl + "&year=true")).GetRawText());
+            var held = Assert.Single(issue.GetProperty("blocking").EnumerateArray());
             Assert.Equal(
                 ("Waiting", doc.SheetCode, month, 1, false, true),
-                (issue.GetProperty("state").GetString(), issue.GetProperty("sheetCode").GetString(), issue.GetProperty("periodKey").GetInt32(),
-                    issue.GetProperty("count").GetInt32(), issue.GetProperty("left").GetBoolean(), issue.GetProperty("canDecide").GetBoolean()));
+                (issue.GetProperty("state").GetString(), held.GetProperty("sheetCode").GetString(), held.GetProperty("periodKey").GetInt32(),
+                    issue.GetProperty("count").GetInt32(), issue.GetProperty("left").GetBoolean(), held.GetProperty("canDecide").GetBoolean()));
             var value = Assert.Single(issue.GetProperty("values").EnumerateArray());
             Assert.Equal(
-                (rowKey, "3", "7.5", true, yearLayout),
+                (rowKey, "3", "7.5", true, shared),
                 (value.GetProperty("rowKey").GetString(), value.GetProperty("approved").GetString(), value.GetProperty("source").GetString(),
                     value.GetProperty("rowExists").GetBoolean(), value.GetProperty("shared").GetBoolean()));
             Assert.Equal(1, await CountInListAsync());
 
             // Whoever may not reopen the month sees it and cannot decide, not even past the screen.
             var stamp = issue.GetProperty("stamp").GetString()!;
-            Assert.False((await OnlyAsync(reading, issuesUrl)).GetProperty("canDecide").GetBoolean());
+            Assert.False(Assert.Single((await OnlyAsync(reading, issuesUrl)).GetProperty("blocking").EnumerateArray()).GetProperty("canDecide").GetBoolean());
             Assert.Equal(HttpStatusCode.Forbidden, (await DecideAsync(reading, stamp, left: true)).StatusCode);
 
             // Another number than the person has seen is not hidden.
             await ObserveAsync(builder, doc, rowKey, "8", blocker);
-            var refused = await DecideAsync(deciding, stamp, left: true);
-            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-            Assert.Contains("ECR-DOC-0409", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            await RefusedAsync(await DecideAsync(deciding, stamp, left: true), "waitingSourceChanged");
             issue = await OnlyAsync(deciding, issuesUrl);
             Assert.False(issue.GetProperty("left").GetBoolean());
+
+            // Nor another approval than the one she looked at: the approved number may be another now.
+            stamp = issue.GetProperty("stamp").GetString()!;
+            await ApprovedAgainAsync(builder, doc, 3m, Approved.AddMinutes(1));
+            await RefusedAsync(await DecideAsync(deciding, stamp, left: true), "waitingApprovalChanged");
+            issue = await OnlyAsync(deciding, issuesUrl);
 
             stamp = issue.GetProperty("stamp").GetString()!;
             var done = await DecideAsync(deciding, stamp, left: true);
             Assert.True(done.StatusCode == HttpStatusCode.NoContent, $"{done.StatusCode}: {app.ErrorsText}");
             issue = await OnlyAsync(deciding, issuesUrl);
             Assert.True(issue.GetProperty("left").GetBoolean());
+            await RefusedAsync(await DecideAsync(deciding, stamp, left: true), "waitingAlreadyDecided");
             Assert.Equal(decider.Name, issue.GetProperty("leftBy").GetString());
             Assert.Contains(await CountInListAsync(), new int?[] { null, 0 });
             Assert.Equal((DocumentStatus.Approved, 3m), await StateAndNumberAsync(builder, doc, month));
@@ -114,7 +137,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             Assert.False(issue.GetProperty("left").GetBoolean());
             Assert.Equal(1, await CountInListAsync());
 
-            // Taken back by the same person, and void after a later approval.
+            // Taken back by the same person.
             stamp = issue.GetProperty("stamp").GetString()!;
             Assert.Equal(HttpStatusCode.NoContent, (await DecideAsync(deciding, stamp, left: true)).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, (await DecideAsync(deciding, stamp, left: false)).StatusCode);
@@ -122,8 +145,6 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             Assert.Equal(HttpStatusCode.NoContent, (await DecideAsync(deciding, stamp, left: true)).StatusCode);
             await using (var db = builder.CreateContext())
             {
-                await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.ApprovedAt, DateTime.UtcNow.AddMinutes(5)));
                 Assert.Equal(
                     ["leftAsApproved=1", "leftAsApproved=1", "leftTakenBack=1", "leftAsApproved=1"],
                     await db.ApprovalEvents.AsNoTracking()
@@ -131,7 +152,13 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
                         .OrderBy(e => e.Id).Select(e => e.Reason).ToListAsync());
             }
 
+            // A later approval of the same number asks nothing again; another approved number does.
+            await ApprovedAgainAsync(builder, doc, 3m, Approved.AddDays(400));
+            Assert.True((await OnlyAsync(deciding, issuesUrl)).GetProperty("left").GetBoolean());
+            Assert.Contains(await CountInListAsync(), new int?[] { null, 0 });
+            await ApprovedAgainAsync(builder, doc, 5m, Approved.AddDays(400));
             Assert.False((await OnlyAsync(deciding, issuesUrl)).GetProperty("left").GetBoolean());
+            Assert.Equal(1, await CountInListAsync());
         }
         finally
         {
@@ -141,7 +168,101 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         }
     }
 
-    private static async Task<string> PrepareAsync(TestDocumentBuilder builder, TestDocument doc, bool yearLayout, int month)
+    /// <summary>
+    /// A number of the year held back by three approved months is one line and one number in the list; a month reopened leaves the other two, and
+    /// after the last one the number is being written: no issue until two days have passed, then one in the list and in the document.
+    /// </summary>
+    [Fact]
+    public async Task Several_approved_months_are_one_issue_and_the_list_counts_what_the_document_shows()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            First, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        try
+        {
+            var rowKey = await PrepareAsync(builder, doc, yearLayout: true, shared: true, Later);
+            int[] months = [Later - 2, Later - 1, Later];
+            await using (var db = builder.CreateContext())
+            {
+                foreach (var month in months[..2])
+                {
+                    var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, month);
+                    state.Submit(userId: 1, Approved.AddHours(-1));
+                    state.Approve(userId: 1, Approved);
+                    db.ApprovalStates.Add(state);
+                }
+
+                await db.SaveChangesAsync();
+            }
+
+            await ObserveAsync(builder, doc, rowKey, "7.5", new WaitingBlocker(doc.SheetDefId, null, months, true));
+            var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true);
+            using var app = CreateApp(routing: false);
+            using var client = await SignInAsync(app, decider);
+
+            async Task<(string? State, int[] Blocking, int InList)> ReadAsync()
+            {
+                var issue = Assert.Single(
+                    (await GetJsonAsync(app, client, $"/api/v1/documents/{doc.DocumentId}/calculation-issues?periodKey={First}&year=true"))
+                    .GetProperty("waitingValues").EnumerateArray());
+                var row = (await GetJsonAsync(app, client, $"/api/v1/documents?limit=200&year={First / 100}"))
+                    .GetProperty("items").EnumerateArray().Single(d => d.GetProperty("id").GetInt64() == doc.DocumentId);
+                return (
+                    issue.GetProperty("state").GetString(),
+                    [.. issue.GetProperty("blocking").EnumerateArray().Select(b => b.GetProperty("periodKey").GetInt32())],
+                    row.GetProperty("warningCount") is { ValueKind: JsonValueKind.Number } n ? n.GetInt32() : 0);
+            }
+
+            async Task ReopenedAsync(int[] which, DateTime at)
+            {
+                await using var db = builder.CreateContext();
+                await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId && which.Contains(a.PeriodKey))
+                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, DocumentStatus.Draft).SetProperty(a => a.ReopenedAt, at));
+            }
+
+            var seen = await ReadAsync();
+            Assert.Equal(("Waiting", 1), (seen.State, seen.InList));
+            Assert.Equal(months, seen.Blocking);
+            var summary = await GetJsonAsync(app, client, $"/api/v1/documents/summary?year={First / 100}");
+            Assert.Equal(1, summary.GetProperty("withIssues").GetInt32());
+
+            await ReopenedAsync([Later], DateTime.UtcNow);
+            seen = await ReadAsync();
+            Assert.Equal(("Waiting", 1), (seen.State, seen.InList));
+            Assert.Equal(months[..2], seen.Blocking);
+
+            await ReopenedAsync(months, DateTime.UtcNow);
+            seen = await ReadAsync();
+            Assert.Equal(("BeingWritten", 0), (seen.State, seen.InList));
+            await ReopenedAsync(months, DateTime.UtcNow.AddDays(-3));
+            seen = await ReadAsync();
+            Assert.Equal(("Stuck", 1), (seen.State, seen.InList));
+        }
+        finally
+        {
+            await using var db = builder.CreateContext();
+            await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]);
+            await db.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).ExecuteDeleteAsync();
+        }
+    }
+
+    private static async Task RefusedAsync(HttpResponseMessage response, string why)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, text);
+        Assert.Contains($"err.ECR-DOC-0409.{why}", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The month was reopened, given this number and approved again.</summary>
+    private static async Task ApprovedAgainAsync(TestDocumentBuilder builder, TestDocument doc, decimal number, DateTime at)
+    {
+        await using var db = builder.CreateContext();
+        await db.CellValues.Where(v => v.PeriodKeyValue == First && v.TableRowId == doc.RowIds[0] && v.ColumnDefId == doc.ColumnDefIds[0])
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.ValueNumeric, number));
+        await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId).ExecuteUpdateAsync(s => s.SetProperty(a => a.ApprovedAt, at));
+    }
+
+    private static async Task<string> PrepareAsync(TestDocumentBuilder builder, TestDocument doc, bool yearLayout, bool shared, int month)
     {
         await using var db = builder.CreateContext();
         db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
@@ -149,6 +270,10 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         {
             var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
             db.Entry(version).Property(v => v.Layout).CurrentValue = TemplateLayout.YearWithMonthColumns;
+        }
+
+        if (shared)
+        {
             for (var m = 2; m <= 12; m++)
             {
                 db.Periods.Add(new Period(
@@ -229,9 +354,9 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         return (name, password);
     }
 
-    private EcrApiFactory CreateApp()
+    private EcrApiFactory CreateApp(bool routing)
     {
-        Environment.SetEnvironmentVariable(FlagVariable, "false");
+        Environment.SetEnvironmentVariable(FlagVariable, routing ? "true" : "false");
         try
         {
             return new EcrApiFactory(sql);

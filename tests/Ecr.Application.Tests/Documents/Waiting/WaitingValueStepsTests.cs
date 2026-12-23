@@ -104,7 +104,8 @@ public sealed class WaitingValueStepsTests
         var issues = Issues([shared, ofJanuary], canSeeCell: (_, _, month) => month == March);
 
         var issue = Assert.Single(issues);
-        Assert.Equal((Reader, March, WaitingValueState.Waiting), (issue.BlockingSheetDefId, issue.BlockingPeriod, issue.State));
+        Assert.Equal(WaitingValueState.Waiting, issue.State);
+        Assert.Equal([new WaitingBlockingPeriod(Reader, null, March)], issue.Blocking);
         Assert.Same(shared, Assert.Single(issue.Values));
         Assert.Empty(Issues([shared, ofJanuary], canSeeCell: (_, _, _) => false));
     }
@@ -116,10 +117,42 @@ public sealed class WaitingValueStepsTests
 
         var issues = Issues([value], canSeeSheet: (sheet, _) => sheet == Own);
 
-        Assert.Equal(
-            [((int?)Own, (int?)January), (Own, March), (null, null)], issues.Select(i => (i.BlockingSheetDefId, i.BlockingPeriod)));
-        Assert.All(issues, i => Assert.Null(i.BlockingCopyId));
-        Assert.All(issues, i => Assert.Same(value, Assert.Single(i.Values)));
+        // One line for the value: the months she may reopen, and that there is something more.
+        var issue = Assert.Single(issues);
+        Assert.Equal([new WaitingBlockingPeriod(Own, null, January), new WaitingBlockingPeriod(Own, null, March)], issue.Blocking);
+        Assert.True(issue.OtherSheet);
+        Assert.Equal(3, issue.Held.Count);
+        Assert.Same(value, Assert.Single(issue.Values));
+    }
+
+    /// <summary>Two months hold a value back: one line names both, and after the return of one of them the other.</summary>
+    [Fact]
+    public void Values_with_the_same_blockers_are_one_issue_and_it_shrinks_with_every_return()
+    {
+        WaitingBlocker[] both = [new(Reader, null, [January, March], true)];
+        var issue = Assert.Single(Issues([Value(Shared, both), Value(Shared + 5, both)]));
+        Assert.Equal([January, March], issue.Blocking.Select(b => b.PeriodKey));
+        Assert.Equal(2, issue.Values.Count);
+        Assert.False(issue.OtherSheet);
+
+        var after = Assert.Single(WaitingValueIssue.Of(
+            [Value(Shared, both)],
+            (_, _, period) => new WaitingSheetState(period == January ? DocumentStatus.Draft : DocumentStatus.Approved, null, T0),
+            Sight(), T0));
+        Assert.Equal([March], after.Blocking.Select(b => b.PeriodKey));
+    }
+
+    /// <summary>The answer holds while the approved value is the one it was given about; a later approval of the same values asks nothing.</summary>
+    [Fact]
+    public void A_left_value_comes_back_with_another_approved_value_and_not_with_another_approval()
+    {
+        var value = Value(OfMonth, new WaitingBlocker(Own, null, [January], false));
+        typeof(WaitingCellValue).GetProperty(nameof(WaitingCellValue.LeftAt))!.SetValue(value, T0);
+        typeof(WaitingCellValue).GetProperty(nameof(WaitingCellValue.LeftApproved))!.SetValue(value, "3");
+
+        Assert.True(Assert.Single(Issues([value], approved: "3", approvedAt: T0.AddDays(9))).Left);
+        Assert.False(Assert.Single(Issues([value], approved: "5")).Left);
+        Assert.False(Assert.Single(Issues([value], approved: null)).Left);
     }
 
     [Fact]
@@ -137,27 +170,35 @@ public sealed class WaitingValueStepsTests
     public void The_stamp_is_another_when_the_source_has_another_value_or_the_cells_are_others()
     {
         var blocker = new WaitingBlocker(Own, null, [January], false);
-        string Of(string? number, int column = OfMonth)
+        string Of(string? number, int column = OfMonth, string? approved = "3", DateTime? at = null)
         {
             var value = new WaitingCellValue(January, 7, "R1", column, WaitingValueOrigin.Event, 1, 2, 2, 5);
             Assert.True(value.Observe(number, WaitingValueReason.ApprovedMonth, WaitingBlockers.Json([blocker]), T0));
-            return Assert.Single(Issues([value])).StampOf();
+            return Assert.Single(Issues([value], approved: approved, approvedAt: at)).Stamp;
         }
 
         Assert.Equal(Of("1"), Of("1"));
-        Assert.Equal(4, new[] { Of("1"), Of("1.0"), Of(null), Of("1", OfMonth + 1) }.Distinct().Count());
+        Assert.Equal(
+            6,
+            new[] { Of("1"), Of("1.0"), Of(null), Of("1", OfMonth + 1), Of("1", approved: "4"), Of("1", at: T0) }.Distinct().Count());
+
+        // Which half is another says what has changed.
+        Assert.Equal(Of("1").Split('.')[0], Of("1", at: T0).Split('.')[0]);
+        Assert.Equal(Of("1").Split('.')[1], Of("2").Split('.')[1]);
     }
 
     private static IReadOnlyList<WaitingValueIssue> Issues(
         IReadOnlyList<WaitingCellValue> values, DocumentStatus status = DocumentStatus.Approved, DateTime? returnedAt = null,
         Func<int, int, int, bool>? canSeeCell = null, Func<int, int, bool>? canSeeSheet = null, DateTime? now = null,
-        DateTime? approvedAt = null)
+        DateTime? approvedAt = null, string? approved = null)
         => WaitingValueIssue.Of(
-            values,
-            (_, _, _) => new WaitingSheetState(status, approvedAt, returnedAt),
-            new WaitingValueSight(
-                canSeeCell ?? ((_, _, _) => true), canSeeSheet ?? ((_, _) => true), value => value.ColumnDefId != OfMonth, _ => [January, March]),
-            now ?? T0);
+            values, (_, _, _) => new WaitingSheetState(status, approvedAt, returnedAt), Sight(canSeeCell, canSeeSheet, approved), now ?? T0);
+
+    private static WaitingValueSight Sight(
+        Func<int, int, int, bool>? canSeeCell = null, Func<int, int, bool>? canSeeSheet = null, string? approved = null)
+        => new(
+            canSeeCell ?? ((_, _, _) => true), canSeeSheet ?? ((_, _) => true), value => value.ColumnDefId != OfMonth, _ => [January, March],
+            _ => approved);
 
     private static WaitingCellOutcome Held(string row, params WaitingBlocker[] blockers)
         => new(new(row, Shared), WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, "1", blockers, 2, 5);

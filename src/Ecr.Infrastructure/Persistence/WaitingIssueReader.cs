@@ -87,6 +87,7 @@ public sealed class WaitingIssueReader(EcrDbContext db, IMonthColumnRouter? mont
 
         var states = await db.ApprovalStates
             .AsNoTracking()
+            .ExceptWorkflowNone(db)
             .Where(a => a.DocumentId == documentId)
             .Select(a => new { a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.Status, a.ApprovedAt, a.ReopenedAt })
             .ToListAsync(ct)
@@ -107,6 +108,7 @@ public sealed class WaitingIssueReader(EcrDbContext db, IMonthColumnRouter? mont
                     r.DataType == CellDataType.Lookup
                         ? NameOf(r.Entry)
                         : WaitingValueText.Of(r.Number ?? (object?)r.Date ?? (object?)r.Flag ?? r.Text),
+                    WaitingValueText.Of(r.Entry ?? (object?)r.Number ?? (object?)r.Date ?? (object?)r.Flag ?? r.Text),
                     r.DataType == CellDataType.Lookup ? NameOf(EntryOf(r.Value.Value)) ?? r.Value.Value : r.Value.Value,
                     r.SourceName,
                     r.LeftBy)),
