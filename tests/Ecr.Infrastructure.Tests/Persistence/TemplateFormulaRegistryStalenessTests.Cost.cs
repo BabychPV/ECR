@@ -25,34 +25,28 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
         await AddManyFormulasAsync(document, registry);
         await EditAsync(registry);
         var period = document.PeriodKey.Value;
-        var reads = new Dictionary<string, int>(StringComparer.Ordinal);
-        await using var connection = new SqlConnection(sql.ConnectionString);
-        connection.InfoMessage += (_, e) =>
-        {
-            foreach (Match m in PagesOfFormulas().Matches(e.Message))
-            {
-                reads["now"] = reads.GetValueOrDefault("now") + int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-            }
-        };
-        await connection.OpenAsync();
-        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connection).Options);
-        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON;");
-
-        Assert.Contains(await StaleResultsByIdsQuery.PeriodDocuments(db, period).ToListAsync(), r => r.DocumentId == document.DocumentId);
-        Take("map");
-        Assert.Single(await StaleResultsByIdsQuery.Documents(db, period, [document.DocumentId]).ToListAsync());
-        Take("card");
-        Assert.Contains(await StaleResultsQuery.Documents(db, period).ToListAsync(), r => r.DocumentId == document.DocumentId);
-        Take("list");
+        await using var db = _builder.CreateContext();
 
         // 4,000 texts of 1,000 characters are at least 1,000 pages; the index of all formulas of the test database is a fraction of it.
-        Assert.All(reads, r => Assert.True(r.Value < 400, $"{r.Key}: {r.Value} pages of cfg.FormulaDef"));
+        Assert.InRange(await PagesAsync(StaleResultsByIdsQuery.PeriodDocuments(db, period)), 1, 400);
+        Assert.InRange(await PagesAsync(StaleResultsByIdsQuery.Documents(db, period, [document.DocumentId])), 1, 400);
+        Assert.InRange(await PagesAsync(StaleResultsQuery.Documents(db, period)), 1, 400);
+    }
 
-        void Take(string name)
-        {
-            Assert.True(reads.Remove("now", out var pages), $"{name}: no pages of cfg.FormulaDef were reported");
-            reads[name] = pages;
-        }
+    /// <summary>Pages of <c>cfg.FormulaDef</c> the query reads. The messages of <c>STATISTICS IO</c> come only without a reader.</summary>
+    private async Task<int> PagesAsync(IQueryable<StaleDocumentRow> query)
+    {
+        var messages = new List<string>();
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        connection.InfoMessage += (_, e) => messages.Add(e.Message);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+#pragma warning disable CA2100 // The text is the query of the product.
+        command.CommandText = $"SET LANGUAGE us_english; SET STATISTICS IO ON;\n{query.ToQueryString()}";
+#pragma warning restore CA2100
+        await command.ExecuteNonQueryAsync();
+        Assert.Contains(messages, m => m.Contains("Table 'CalculationRun'", StringComparison.Ordinal));
+        return PagesOfFormulas().Matches(string.Join('\n', messages)).Sum(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
     }
 
     private async Task AddManyFormulasAsync(Ecr.TestKit.TestDocument document, RegistryDef registry)
