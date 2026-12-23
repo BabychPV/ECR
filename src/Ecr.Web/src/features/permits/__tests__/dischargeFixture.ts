@@ -70,32 +70,32 @@ function monthValues(values: readonly number[]): Record<string, number> {
   return out;
 }
 
-const monthSample = [16.333, 14.753, 16.333, 15.807, 16.333, 15.807, 16.333, 16.333, 15.807, 16.333, 15.807, 16.333];
+const monthSample = [12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 12.625];
 
 export const dischargeRows: readonly PermitRow[] = [
   {
     id: 'd1',
-    WaterBody: 'Caspian Sea (north)',
-    Source_code: 'sea-10',
+    WaterBody: 'Sample sea',
+    Source_code: 'src-1',
     Sea_river_code: '–',
     Quality_code: 'МР',
     Sub_Start: '2026-01-01',
-    Sub_End: '2026-04-05',
-    Norm_clean: 192.312,
-    Norm_treated: 193.312,
+    Sub_End: '2026-06-30',
+    Norm_clean: 150.125,
+    Norm_treated: 151.125,
     Insuff_treated: 0,
     No_treatment: 0,
     ...monthValues(monthSample),
-    Annual: 192.312,
+    Annual: 150.125,
   },
   {
     id: 'd2',
-    WaterBody: 'Caspian Sea (north)',
-    Source_code: 'sea-10',
+    WaterBody: 'Sample sea',
+    Source_code: 'src-1',
     Quality_code: 'МР',
-    Sub_Start: '2026-04-06',
+    Sub_Start: '2026-07-01',
     Sub_End: '2026-12-31',
-    Norm_clean: 96.156,
+    Norm_clean: 75.063,
     Norm_treated: 0,
     ...monthValues(monthSample.map((v) => Number((v * 0.5).toFixed(3)))),
     // The required "Annual" is intentionally empty: the cell must be marked "Required".

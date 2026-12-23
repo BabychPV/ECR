@@ -9,6 +9,7 @@ using Ecr.Application.Security;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Scripting;
 using Ecr.TestKit;
@@ -48,6 +49,15 @@ public sealed class BindingOverviewTests
         _bindings.ListBindingFactsAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(_ => _facts);
         _bindings.ListBoundTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => _tables.Where(t => call.Arg<IReadOnlyCollection<int>>().Contains(t.TableDefId)).ToList());
+        _bindings.ListOutputMonthLinksAsync(
+                Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(call => _live
+                .Where(t => call.Arg<IReadOnlyCollection<int>>().Contains(t.TableDefId))
+                .SelectMany(t => t.MonthLinks
+                    .Where(l => call.Arg<IReadOnlyCollection<string>>().Contains(l.Name, StringComparer.OrdinalIgnoreCase)
+                                || t.Columns.Any(c => c.Id == l.ColumnDefId && c.DataType == CellDataType.Calculated))
+                    .Select(l => new TableMonthLink(t.TableDefId, l)))
+                .ToList());
         _bindings.ListCurrentTemplateVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<IReadOnlyCollection<int>>().Select(id => Version(Current, id)).ToList());
         _store.FindLiveTablesByCodesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -81,6 +91,90 @@ public sealed class BindingOverviewTests
         Assert.Equal(new BindingCountsDto(Tables: 2, Outputs: 2, Pairs: 4, Columns: 5), version.Automatic);
         Assert.Empty(version.Issues);
         Assert.True(version.IsCurrent);
+    }
+
+    /// <summary>
+    /// ms-bindings-month-metadata: the month columns of an output have codes of another scheme, the template links them to the output.
+    /// The publication connects exactly the linked columns and the page calls them automatic; a link to an input connects nothing.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    [InlineData(12)]
+    [InlineData(11)]
+    public async Task Linked_month_columns_are_connected_whatever_their_codes(int linked)
+    {
+        Script(Text);
+        AddLive(100, "T1",
+        [
+            .. Enumerable.Range(1, 12).Select(m => Column(m, $"MONTH{m}_CO2", (byte)m)),
+            new LiveColumn(20, "MONTH1_IN", CellDataType.Decimal, true, 1, null),
+        ]);
+        _live[0] = _live[0] with
+        {
+            MonthLinks =
+            [
+                .. Enumerable.Range(1, linked).Select(m => new MonthLink("OUT_A", (byte)m, m)),
+                new MonthLink("OUT_B", 1, 20),
+            ],
+        };
+
+        await PublishAsync();
+        var version = Assert.Single((await SummaryAsync()).TemplateVersions);
+
+        Assert.Equal(Enumerable.Range(1, linked), _facts.Select(f => f.ColumnDefId));
+        Assert.All(_facts, f => Assert.Equal("OUT_A", f.OutputCode));
+        Assert.Equal(new BindingCountsDto(Tables: 1, Outputs: 1, Pairs: 1, Columns: linked), version.Automatic);
+        Assert.Contains(version.Issues, i => i.State == BindingState.OutputWithoutColumn && i.OutputCodes[0] == "OUT_B");
+
+        // Eleven links of twelve: a result is shown nowhere for a month, and the page says for which one.
+        (string, int)[] unlinked = linked == 12 ? [] : [("OUT_A", 12)];
+        Assert.Equal(
+            unlinked,
+            version.Issues.Where(i => i.State == BindingState.MonthNotLinked)
+                .SelectMany(i => i.OutputCodes.SelectMany(o => i.Months.Select(m => (o, m)))));
+    }
+
+    /// <summary>
+    /// M1: a column that the template links to an output belongs to it alone. Its code may still look like a month of another output,
+    /// and that output stands first in the script.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    public async Task A_column_linked_to_another_output_is_not_taken_by_name()
+    {
+        Script(Text);
+        AddLive(100, "T1", Column(5, "OUT_A_M05", 5), Column(6, "OUT_A_M06", 6));
+        _live[0] = _live[0] with { MonthLinks = [new MonthLink("OUT_B", 5, 5)] };
+
+        await PublishAsync();
+
+        Assert.Equal([(5, "OUT_B"), (6, "OUT_A")], _facts.Select(f => (f.ColumnDefId, f.OutputCode)).Order());
+        Assert.Equal(2, Assert.Single((await SummaryAsync()).TemplateVersions).Automatic.Columns);
+    }
+
+    /// <summary>
+    /// M2: a partly linked output is not completed by names, in the publication as in the calculation: the usual code of month 12 is
+    /// not connected, and the page does not offer it to the next publication.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    public async Task A_partly_linked_output_names_its_unlinked_month()
+    {
+        Script("rows from T1;\nvar h = row.Hours;\noutput OUT_A : t = h;");
+        AddLive(100, "T1", [.. Enumerable.Range(1, 12).Select(m => Column(m, $"OUT_A_M{m:00}", (byte)m))]);
+        _live[0] = _live[0] with
+        {
+            MonthLinks = [.. Enumerable.Range(1, 11).Select(m => new MonthLink("OUT_A", (byte)m, m))],
+        };
+
+        await PublishAsync();
+
+        Assert.Equal(Enumerable.Range(1, 11), _facts.Where(f => f.OutputCode == "OUT_A").Select(f => f.ColumnDefId));
+        var issue = Assert.Single(Assert.Single((await SummaryAsync()).TemplateVersions).Issues);
+        Assert.Equal((BindingState.MonthNotLinked, "OUT_A", 12), (issue.State, Assert.Single(issue.OutputCodes), Assert.Single(issue.Months)));
     }
 
     /// <summary>
@@ -354,12 +448,12 @@ public sealed class BindingOverviewTests
             new ScriptMaterializeOptions(Publish: true), default);
     }
 
-    private GetBindingSummaryHandler Summary() => new(_bindings, _drafts, _store, _access, _user, _clock);
+    private GetBindingSummaryHandler Summary() => new(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock);
 
     private Task<BindingSummaryDto> SummaryAsync() => Summary().HandleAsync(MethodologyId, default);
 
     private Task<PagedResult<BindingRowDto>> ListAsync(BindingListFilter filter, CursorRequest page)
-        => new GetBindingPageHandler(_bindings, _drafts, _store, _access, _user, _clock)
+        => new GetBindingPageHandler(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock)
             .HandleAsync(MethodologyId, filter, page, default);
 
     private static BoundTemplateVersion Version(int id, int templateId, TemplateVersionStatus status = TemplateVersionStatus.Published)

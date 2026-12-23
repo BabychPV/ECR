@@ -16,8 +16,8 @@ Describe 'Hse401 NAE: показ "<MPE> — <назва>"' {
         $repo = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
         . (Join-Path $repo 'tools/hse401/Hse401Nae.Lib.ps1')
         $dash = [string][char]0x2014
-        $r = Format-Hse401NaeDisplay -Mpe '3635_POD' -Name 'Bolashak station'
-        if ($r -cne "3635_POD $dash Bolashak station") { throw "Отримано '$r'" }
+        $r = Format-Hse401NaeDisplay -Mpe '3635_POD' -Name 'Plantfield station'
+        if ($r -cne "3635_POD $dash Plantfield station") { throw "Отримано '$r'" }
         $r2 = Format-Hse401NaeDisplay -Mpe '6354_dr' -Name 'X'
         if ($r2 -cne "6354_dr $dash X") { throw "Регістр MPE змінено: '$r2'" }
     }
@@ -36,10 +36,10 @@ Describe 'Hse401 NAE: показ "<MPE> — <назва>"' {
         $repo = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
         . (Join-Path $repo 'tools/hse401/Hse401Nae.Lib.ps1')
         $dash = [string][char]0x2014
-        $once = Format-Hse401NaeDisplay -Mpe '3635_POD' -Name 'Bolashak station'
+        $once = Format-Hse401NaeDisplay -Mpe '3635_POD' -Name 'Plantfield station'
         $twice = Format-Hse401NaeDisplay -Mpe '3635_POD' -Name $once
         if ($twice -cne $once) { throw "Подвійний префікс: '$twice'" }
-        $lowered = "3635_pod $dash Bolashak station"
+        $lowered = "3635_pod $dash Plantfield station"
         $fixed = Format-Hse401NaeDisplay -Mpe '3635_POD' -Name $lowered
         if ($fixed -cne $once) { throw "Префікс не нормалізовано: '$fixed'" }
         $onlyPrefix = Format-Hse401NaeDisplay -Mpe '0081' -Name "0081 $dash 0081"

@@ -29,9 +29,9 @@ export function makePermit(id: number, patch: Partial<PermitListItem> = {}): Per
  * Two types: air and water.
  */
 export const FixturePermits: readonly PermitListItem[] = [
-  makePermit(1, { number: 'KZ06VCZ14825472', endsInDays: 40, boundSheetCount: 3, rowCount: 43, usedInDocumentCount: 12 }),
+  makePermit(1, { number: 'KZ01TST00000001', endsInDays: 40, boundSheetCount: 3, rowCount: 43, usedInDocumentCount: 12 }),
   makePermit(2, {
-    number: 'KZ14VCZ14523270',
+    number: 'KZ02TST00000002',
     typeCode: 'WaterDischarge',
     typeNameL10n: { en: 'Water discharge permit' },
     location: 'Offshore complex',

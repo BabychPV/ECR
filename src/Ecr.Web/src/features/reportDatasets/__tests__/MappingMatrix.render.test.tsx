@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TestProviders } from '@/test/render';
@@ -33,6 +33,9 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
     ),
 }));
 
+beforeEach(() => {
+  drawn.count = 0;
+});
 afterEach(cleanup);
 
 const schema: DatasetSourceSchema = {
@@ -97,7 +100,6 @@ describe('MappingMatrix: що перемальовується', () => {
 
   it('зміна однієї клітинки малює лише її рядок, зміна підпису джерела — усі', async () => {
     const user = userEvent.setup();
-    drawn.count = 0;
     render(<Harness />);
     drawn.count = 0;
 

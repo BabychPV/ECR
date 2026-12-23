@@ -1,6 +1,7 @@
 import { useInfiniteQuery, type UseInfiniteQueryResult, type InfiniteData } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import { monthQuery } from '@/shared/documentMonth';
 
 export type ApprovalQueue = components['schemas']['ApprovalQueueDto'];
 export type ApprovalQueueItem = components['schemas']['ApprovalQueueItemDto'];
@@ -54,7 +55,7 @@ export function approvalQueueHref(
   item: Pick<ApprovalQueueItem, 'documentId' | 'periodKey' | 'sheetCode'>,
   options: { readonly decide?: boolean } = {},
 ): string {
-  const base = `/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}&sheet=${encodeURIComponent(item.sheetCode)}`;
+  const base = `/documents/${String(item.documentId)}?${monthQuery(item.periodKey)}&sheet=${encodeURIComponent(item.sheetCode)}`;
 
   // ✎ D-6: a document with a "year" layout normalizes `?periodKey` to the anchor, while the queue speaks of a SPECIFIC month —
   // `decide` carries it separately (SheetActions makes it the target of "Approve"). For other documents the parameter is ignored.

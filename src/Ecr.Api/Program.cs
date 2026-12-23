@@ -26,6 +26,14 @@ var builder = WebApplication.CreateBuilder(args);
 // вмикає цю поведінку лише тоді, коли процес і справді піднятий SCM.
 builder.Host.UseWindowsService();
 
+// Startup:SeedOnly ends the process after the seed: under the service manager that is a service that cannot stay up, with no reason shown.
+if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService()
+    && StartupSequence.IsSeedOnly(builder.Configuration))
+{
+    throw new InvalidOperationException(
+        $"{StartupSequence.SeedOnlyKey} is set, but this process is a Windows service. The key is for tools\\setup-dev-db.ps1 -Upgrade only: remove it (environment ECR_Startup__SeedOnly or the configuration file).");
+}
+
 // ⛔ U15 (R-03): журнал подій — під джерелом, яке реєструє MSI (`ECR`), а не під
 // ім'ям застосунку. Пояснення — в `EventLogSource`.
 builder.Services.AddEcrEventLogSource();
@@ -337,6 +345,13 @@ app.ReportTransport();
 // 4) ідемпотентний seed   5) валідація метаданих
 // 6) прогрів кешу         7) перевірка запасу партицій
 await app.RunEcrStartupSequenceAsync();
+
+// The hosted services (job queues, schedules) start in app.Run(): a process for the seed only ends before it.
+if (StartupSequence.IsSeedOnly(app.Configuration))
+{
+    await app.DisposeAsync();
+    return;
+}
 
 /*
  * ⛔ `ExceptionHandlingMiddleware` — НАЙЗОВНІШНІЙ (`S-23`). Доти зовні стояв

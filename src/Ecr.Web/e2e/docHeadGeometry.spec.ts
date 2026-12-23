@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { headClipped } from './headFit';
+import { waitsForRecalculation } from './calcIdle';
 
 /**
  * ✎ doc-header-redesign AC-0 / AC-4 / AC-5 (картка `doc-header-redesign`, макет v5; людина 09.12: «при перемиканні місяців не має
@@ -96,7 +97,7 @@ async function fillHeader(request: APIRequestContext, documentId: number): Promi
 async function postRetry(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const response = await request.post(url, { data });
-    if (response.status() !== 422 || !(await response.text()).includes('recalculated')) {
+    if (response.status() !== 422 || !waitsForRecalculation(await response.text())) {
       await ok(response, what);
 
       return;

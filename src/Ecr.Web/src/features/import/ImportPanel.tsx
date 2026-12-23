@@ -437,7 +437,7 @@ export function ImportPanel({
                         <Table.Tbody>
                           {row.cells.map((cell) => (
                             <Table.Tr key={cell.columnCode}>
-                              <Table.Td>{cell.columnCode}</Table.Td>
+                              <Table.Td title={cell.columnCode}>{cell.column}</Table.Td>
                               <Table.Td>{show(cell.excelCell)}</Table.Td>
                               <Table.Td><ComparedValue text={show(cell.theirs)} against={show(cell.mine)} /></Table.Td>
                               <Table.Td><ComparedValue text={show(cell.mine)} against={show(cell.theirs)} /></Table.Td>
@@ -481,7 +481,7 @@ export function ImportPanel({
                         >
                           <Table.Td>{tableOf(rejection)}</Table.Td>
                           <Table.Td>{rejection.rowKey}</Table.Td>
-                          <Table.Td>{rejection.columnCode}</Table.Td>
+                          <Table.Td title={rejection.columnCode}>{columnOf(rejection)}</Table.Td>
                           <Table.Td>{show(rejection.excelCell)}</Table.Td>
                           <Table.Td>{rejectionText(rejection)}</Table.Td>
                         </Table.Tr>
@@ -515,7 +515,7 @@ export function ImportPanel({
                         <Table.Tr key={keyOf(change)}>
                           <Table.Td>{tableOf(change)}</Table.Td>
                           <Table.Td>{change.rowKey}</Table.Td>
-                          <Table.Td>{change.columnCode}</Table.Td>
+                          <Table.Td title={change.columnCode}>{columnOf(change)}</Table.Td>
                           <Table.Td><ComparedValue text={show(change.roundedFrom)} /></Table.Td>
                           <Table.Td><ComparedValue text={show(change.newValue)} /></Table.Td>
                         </Table.Tr>
@@ -542,7 +542,7 @@ export function ImportPanel({
                     <Table.Tr key={keyOf(change)}>
                       <Table.Td>{tableOf(change)}</Table.Td>
                       <Table.Td>{change.rowKey}</Table.Td>
-                      <Table.Td>{change.columnCode}</Table.Td>
+                      <Table.Td title={change.columnCode}>{columnOf(change)}</Table.Td>
                       <Table.Td><ComparedValue text={show(change.oldValue)} against={show(change.newValue)} /></Table.Td>
                       <Table.Td>
                         <ComparedValue text={show(change.newValue)} against={show(change.oldValue)} />
@@ -594,7 +594,7 @@ export function ImportPanel({
                     >
                       <Table.Td>{tableOf(rejection)}</Table.Td>
                       <Table.Td>{rejection.rowKey}</Table.Td>
-                      <Table.Td>{rejection.columnCode}</Table.Td>
+                      <Table.Td title={rejection.columnCode}>{columnOf(rejection)}</Table.Td>
                       {/* ⚠ P3: the workbook cell address — a separate column in every
                           rejection: row key `R17` cannot be found in Excel, `F23` — in one
                           jump. Outside table rows (`V-10`) it is the only
@@ -665,6 +665,7 @@ function isCalculatedSkip(rejection: ImportRejection): boolean {
 /** Cell of a conflicting row: the current (someone else's) value and the value from the workbook. */
 interface ConflictCell {
   readonly columnCode: string;
+  readonly column: string;
   readonly excelCell: string | null | undefined;
   readonly theirs: unknown;
   readonly mine: unknown;
@@ -711,6 +712,7 @@ function rowConflicts(preview: ImportPreview): RowConflict[] {
     const value = values.get(keyOf(rejection));
     row.cells.push({
       columnCode: rejection.columnCode,
+      column: columnOf(rejection),
       excelCell: rejection.excelCell,
       theirs: value?.oldValue,
       mine: value?.newValue,
@@ -822,6 +824,13 @@ function tableOf(item: ImportChange | ImportRejection): string {
   const table = tableNameOf(item);
 
   return sheet !== '' ? `${sheet} · ${table}` : table;
+}
+
+/** Column of a list row by the name over it in the table; the code only when there is no name (a refusal of the whole table). */
+function columnOf(item: ImportChange | ImportRejection): string {
+  const name = localized(item.columnNameL10n);
+
+  return name !== '' ? name : item.columnCode;
 }
 
 /** Sheet-copy name of a list row in the interface language; empty — a sheet without copies. */

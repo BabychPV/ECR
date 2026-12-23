@@ -354,7 +354,9 @@ public sealed class ExcelImporter(
 
             // ✎ B20/B27: every preview row comes with its instance (an overwrite marks exactly it) and, in a group with
             // copies, with the name of the copy sheet.
-            diffs.Add(WithSource(diff, block.TableInstanceId, sheetCopyNames.GetValueOrDefault(block.TableInstanceId)));
+            diffs.Add(WithSource(
+                diff, block.TableInstanceId, sheetCopyNames.GetValueOrDefault(block.TableInstanceId),
+                ImportColumnNames.Of(table, readable.CanReadColumn)));
         }
 
         diffs = await SetSplitsAsideAsync(
@@ -375,7 +377,7 @@ public sealed class ExcelImporter(
         // the dialog says "the file matches the sheet".
         foreach (var sheet in validBlocks.GroupBy(v => v.Block.SheetName, StringComparer.OrdinalIgnoreCase))
         {
-            rejected.AddRange(StrayValueDetector.Find(workbook.Worksheet(sheet.Key), [.. sheet]));
+            rejected.AddRange(StrayValueDetector.Find(workbook.Worksheet(sheet.Key), [.. sheet], readable.CanReadColumn));
         }
 
         var token = Guid.NewGuid().ToString("N");
@@ -512,7 +514,7 @@ public sealed class ExcelImporter(
     private static ImportSplitCell Shown(SplitChange split) => new(
         split.Change.RowKey, split.Change.ColumnCode, split.Change.OldValue, split.Change.NewValue, split.CanReplace, split.Parts,
         split.Change.TableCode, split.Change.TableNameL10n, split.Change.SheetNameL10n, split.Change.TableInstanceId,
-        split.TableDefId, split.SheetCopyId, split.PartsHidden, split.ExcelCell);
+        split.TableDefId, split.SheetCopyId, split.PartsHidden, split.ExcelCell, split.Change.ColumnNameL10n);
 
     /// <summary>Where the person finds a change in the workbook.</summary>
     private static Func<ImportChange, string?> AddressesOf(ExcelTableBlock block)
@@ -589,16 +591,17 @@ public sealed class ExcelImporter(
 
     /// <summary>
     /// ✎ B20/B27: every table diff row (changes, refusals, overwritable) carries its table instance and the name
-    /// of the copy sheet (<c>null</c> - a sheet without copies).
+    /// of the copy sheet (<c>null</c> - a sheet without copies), and the name of its column.
     /// </summary>
-    private static TableDiff WithSource(TableDiff diff, long tableInstanceId, LocalizedText? sheetName) => diff with
+    private static TableDiff WithSource(
+        TableDiff diff, long tableInstanceId, LocalizedText? sheetName, Func<string, LocalizedText?> columnName) => diff with
     {
         Changes = diff.Changes
-            .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName }).ToList(),
+            .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName, ColumnNameL10n = columnName(c.ColumnCode) }).ToList(),
         Rejected = diff.Rejected
-            .Select(r => r with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName }).ToList(),
+            .Select(r => r with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName, ColumnNameL10n = columnName(r.ColumnCode) }).ToList(),
         Overwritable = diff.Overwritable?
-            .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName }).ToList(),
+            .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName, ColumnNameL10n = columnName(c.ColumnCode) }).ToList(),
     };
 
     /// <summary>Table → codes of its mapped columns, for tables with an effective "rows from permit" binding.</summary>
