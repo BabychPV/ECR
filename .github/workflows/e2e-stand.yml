@@ -389,20 +389,23 @@ jobs:
           gh run download "$RUN" -R "$REPO" -p 'e2e-stand-logs-shard-*' -D logs || true
           {
             echo "### Tested: \`$SHA\`"
-            echo "| Part | Tests | Minutes of tests |"
-            echo "|---|---|---|"
+            echo "| Part | Tests | Skipped | Minutes of tests |"
+            echo "|---|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
-          total=0; sum=0; longest=0; parts=0; which=
+          total=0; skipped=0; sum=0; longest=0; parts=0; which=; names=
           for f in $(ls -v logs/e2e-stand-logs-shard-*/e2e.results.json 2>/dev/null); do
             part="$(sed -E 's#.*shard-([0-9]+)/.*#\1#' <<< "$f")"
-            read -r tests seconds < <(jq -r '"\([.. | objects | select(has("specs")) | .specs[]?.tests[]?] | length) \(.stats.duration / 1000 | floor)"' "$f")
-            echo "| $part | $tests | $(( seconds / 60 )) |" >> "$GITHUB_STEP_SUMMARY"
-            total=$(( total + tests )); sum=$(( sum + seconds )); parts=$(( parts + 1 ))
+            read -r tests out seconds < <(jq -r '"\([.. | objects | select(has("specs")) | .specs[]?.tests[]?] | length) \(.stats.skipped) \(.stats.duration / 1000 | floor)"' "$f")
+            echo "| $part | $tests | $out | $(( seconds / 60 )) |" >> "$GITHUB_STEP_SUMMARY"
+            total=$(( total + tests )); skipped=$(( skipped + out )); sum=$(( sum + seconds )); parts=$(( parts + 1 ))
+            # A skipped test is a lost one when nobody hears of it: moved to another part it may no longer find what it lived on.
+            names+="$(jq -r '[.. | objects | select(has("specs")) | .specs[]? | select(any(.tests[]?; .status == "skipped")) | "\(.file):\(.line) \(.title)"] | unique | .[] | "- " + .' "$f")"$'\n'
             if [ "$seconds" -gt "$longest" ]; then longest=$seconds; which=$part; fi
           done
           if [ "$parts" -eq 0 ]; then echo "No part left its results." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
-          echo "| all | **$total** | $(( sum / 60 )) |" >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice title=e2e::$SHA: $total tests in $parts part(s)"
+          echo "| all | **$total** | **$skipped** | $(( sum / 60 )) |" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$skipped" -gt 0 ]; then { echo; echo "Skipped:"; echo "$names" | sed '/^$/d' | sort -u; } >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "::notice title=e2e::$SHA: $total tests in $parts part(s), $skipped skipped"
           if [ "$parts" -gt 1 ] && [ $(( longest * parts * 10 )) -gt $(( sum * 13 )) ]; then
             echo "::warning title=e2e parts are uneven::part $which takes $(( longest / 60 )) min of tests, the mean is $(( sum / parts / 60 )): node tools/e2e-shard-rebalance.mjs $RUN --write"
           fi

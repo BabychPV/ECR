@@ -143,7 +143,7 @@ public sealed class CiE2eStandCancelTests
 
         var summary = Job(text, "e2e");
         Assert.Contains("### Tested: \\`$SHA\\`", summary, StringComparison.Ordinal);
-        Assert.Contains("| all | **$total** |", summary, StringComparison.Ordinal);
+        Assert.Contains("| all | **$total** | **$skipped** |", summary, StringComparison.Ordinal);
     }
 
     private static string Job(string text, string id)
