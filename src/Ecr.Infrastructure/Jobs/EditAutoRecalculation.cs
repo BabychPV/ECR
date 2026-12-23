@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs
 using System.Globalization;
 using Ecr.Application.Ports;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -229,11 +230,12 @@ public sealed partial class EditAutoRecalculation(
             return keys;
         }
 
-        // Змінені НЕ-місячні колонки (коди) і ✎ огляд M6 — основи місячних (`X` з `X_Mmm`) за роком.
+        // Змінені НЕ-місячні колонки (коди) і ✎ огляд M6 — імена місячних (зв'язок шаблону або звичайний код) за роком.
         var yearly = new Dictionary<int, (HashSet<string> Codes, HashSet<string> MonthBases)>();
         foreach (var versionId in templateVersionIds.Where(layouts.IsYearVersion))
         {
-            var columns = (await metadata.GetAsync(versionId, ct).ConfigureAwait(false)).ColumnsById;
+            var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+            var columns = snapshot.ColumnsById;
             foreach (var key in keys)
             {
                 foreach (var columnId in changedColumns.GetValueOrDefault(key) ?? new HashSet<int>())
@@ -254,9 +256,9 @@ public sealed partial class EditAutoRecalculation(
                     {
                         sets.Codes.Add(column.Code);
                     }
-                    else if (MonthBaseOf(column.Code, column.MonthNumber) is { } monthBase)
+                    else
                     {
-                        sets.MonthBases.Add(monthBase);
+                        sets.MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
                     }
                 }
             }
@@ -293,20 +295,6 @@ public sealed partial class EditAutoRecalculation(
         }
 
         return [.. result.Order()];
-    }
-
-    /// <summary>Основа місячної колонки <c>X_Mmm</c> (<c>X</c>); <c>null</c> — код не за правилом.</summary>
-    internal static string? MonthBaseOf(string code, int? month)
-    {
-        if (month is not { } number)
-        {
-            return null;
-        }
-
-        var suffix = "_M" + number.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
-        return code.Length > suffix.Length && code.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
-            ? code[..^suffix.Length]
-            : null;
     }
 
     /// <summary>

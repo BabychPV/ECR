@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Scripting;
 
@@ -288,9 +289,11 @@ public sealed class ScriptEnvironmentChecker(
         foreach (var field in script.RowFields)
         {
             Resolution? hit = null;
+            LiveTable? byMonth = null;
             foreach (var table in rowTables)
             {
                 var r = Resolve(table, field.Name, field.IsMonthly);
+                byMonth ??= r.NeedsMonth ? table : null;
                 if (r.Found)
                 {
                     hit = r;
@@ -307,7 +310,12 @@ public sealed class ScriptEnvironmentChecker(
             // таблицях шаблону, коли кожне речення з таблицею шаблону читає й потік, може прийти з потоку (схема невідома).
             if (hit is null && !field.IsOptional && templateOnly)
             {
-                diagnostics.Add(UnknownColumn(field.Span, field.Name, names));
+                diagnostics.Add(byMonth is null
+                    ? UnknownColumn(field.Span, field.Name, names)
+                    : ScriptDiagnostic.At(
+                        ScriptEnvironmentCodes.ReadByMonth, field.Span,
+                        $"'{field.Name}' of {byMonth.TableCode} is kept by month: write row.{field.Name}[month], for example row.{field.Name}[period.Month].",
+                        ("column", field.Name), ("table", byMonth.TableCode)));
             }
         }
     }
@@ -623,56 +631,40 @@ public sealed class ScriptEnvironmentChecker(
             [.. pairs]);
     }
 
-    /// <summary>Розв'язання входу в колонку живої таблиці (план 13.2: псевдонім місяця, колонка <c>X_Mmm</c>).</summary>
+    /// <summary>Розв'язання входу в колонку живої таблиці (план 13.2: псевдонім місяця, інакше звичайний код місяця).</summary>
     private Resolution Resolve(LiveTable table, string name, bool monthly)
     {
-        // Result columns the template links to the name, by month.
-        var results = table.MonthLinks
-            .Where(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(l => l.Month)
-            .Select(l => table.Columns.FirstOrDefault(c => c.Id == l.ColumnDefId))
-            .Where(c => c?.DataType == CellDataType.Calculated)
-            .ToList();
-
-        if (!monthly)
+        if (!monthly && table.Columns.FirstOrDefault(c => string.Equals(c.Code, name, StringComparison.OrdinalIgnoreCase)) is { } exact)
         {
-            var column = table.Columns.FirstOrDefault(c => string.Equals(c.Code, name, StringComparison.OrdinalIgnoreCase));
-            if (column is not null)
-            {
-                return new Resolution(true, column.DataType == CellDataType.Calculated ? column : null);
-            }
-
-            if (DerivedArgumentNames.All.Contains(name, StringComparer.OrdinalIgnoreCase)
-                || (results.Count == 0 && table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase)))
-            {
-                return new Resolution(true, null);
-            }
-
-            // A linked result has no value without a month: `row.X[m]` reads it, as with the usual codes.
-            return new Resolution(false, null);
+            return new Resolution(true, exact.DataType == CellDataType.Calculated ? exact : null);
         }
 
-        if (results.Count > 0)
+        // Columns that hold the name in some month, a result first: the read of a result makes a dependency, and the search for
+        // cycles starts from it.
+        var monthNames = table.MonthNames(_monthCodes);
+        var held = table.Columns
+            .Where(c => monthNames.NamesOf(c.Id, c.Code, c.IsMonthColumn ? c.MonthNumber : null).Contains(name, StringComparer.OrdinalIgnoreCase))
+            .OrderByDescending(c => c.DataType == CellDataType.Calculated)
+            .ThenBy(c => c.MonthNumber)
+            .FirstOrDefault();
+        var result = held?.DataType == CellDataType.Calculated ? held : null;
+        var isInputName = table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase);
+        if (monthly)
         {
-            // ⛔ Not "found, an input": the read of a result makes a dependency, and the search for cycles starts from it.
-            return new Resolution(true, results[0]);
+            // Місячна колонка: достатньо, щоб розв'язувався хоч один місяць.
+            return new Resolution(held is not null || isInputName, result);
         }
 
-        if (table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase))
-        {
-            return new Resolution(true, null);
-        }
-
-        // Місячна колонка з кодом `X_Mmm`: достатньо, щоб розв'язувався хоч один місяць.
-        var found = table.Columns.FirstOrDefault(c =>
-            c.IsMonthColumn
-            && c.MonthNumber is { } month
-            && string.Equals(
-                c.Code, _monthCodes.CodeOf(name, month), StringComparison.OrdinalIgnoreCase));
-        return new Resolution(found is not null, found is not null && found.DataType == CellDataType.Calculated ? found : null);
+        // An entered month column with a link comes as an argument of the month; a result has no value without a month.
+        var found = DerivedArgumentNames.All.Contains(name, StringComparer.OrdinalIgnoreCase) || (result is null && isInputName);
+        return new Resolution(found, null, NeedsMonth: !found && held is not null);
     }
 
-    private sealed record Resolution(bool Found, LiveColumn? Calculated);
+    /// <summary>What a name of the script means in a table.</summary>
+    /// <param name="Found">Read as written.</param>
+    /// <param name="Calculated">Result column behind it.</param>
+    /// <param name="NeedsMonth">The name exists, but only by month.</param>
+    private sealed record Resolution(bool Found, LiveColumn? Calculated, bool NeedsMonth = false);
 
     private sealed record UsedCalculated(LiveTable Table, LiveColumn Column, ScriptSpan Span, bool IsOptional);
 }

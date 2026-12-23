@@ -1,5 +1,5 @@
 // tests/Ecr.Application.Tests/Calculations/MonthColumnCodesTests.cs
-using Ecr.Application.Calculations;
+using Ecr.Domain.Services;
 using Ecr.TestKit;
 using Xunit;
 

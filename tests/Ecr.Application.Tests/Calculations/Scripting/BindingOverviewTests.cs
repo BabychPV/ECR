@@ -9,6 +9,7 @@ using Ecr.Application.Security;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Scripting;
 using Ecr.TestKit;
@@ -48,12 +49,14 @@ public sealed class BindingOverviewTests
         _bindings.ListBindingFactsAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(_ => _facts);
         _bindings.ListBoundTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => _tables.Where(t => call.Arg<IReadOnlyCollection<int>>().Contains(t.TableDefId)).ToList());
-        _bindings.ListResultMonthLinksAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+        _bindings.ListOutputMonthLinksAsync(
+                Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(call => _live
                 .Where(t => call.Arg<IReadOnlyCollection<int>>().Contains(t.TableDefId))
                 .SelectMany(t => t.MonthLinks
-                    .Where(l => t.Columns.Any(c => c.Id == l.ColumnDefId && c.DataType == CellDataType.Calculated))
-                    .Select(l => new ResultMonthLink(t.TableDefId, l.Name, l.ColumnDefId)))
+                    .Where(l => call.Arg<IReadOnlyCollection<string>>().Contains(l.Name, StringComparer.OrdinalIgnoreCase)
+                                || t.Columns.Any(c => c.Id == l.ColumnDefId && c.DataType == CellDataType.Calculated))
+                    .Select(l => new TableMonthLink(t.TableDefId, l)))
                 .ToList());
         _bindings.ListCurrentTemplateVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<IReadOnlyCollection<int>>().Select(id => Version(Current, id)).ToList());
@@ -111,8 +114,8 @@ public sealed class BindingOverviewTests
         {
             MonthLinks =
             [
-                .. Enumerable.Range(1, linked).Select(m => new MonthColumnLink("OUT_A", (byte)m, m)),
-                new MonthColumnLink("OUT_B", 1, 20),
+                .. Enumerable.Range(1, linked).Select(m => new MonthLink("OUT_A", (byte)m, m)),
+                new MonthLink("OUT_B", 1, 20),
             ],
         };
 
@@ -125,7 +128,11 @@ public sealed class BindingOverviewTests
         Assert.Contains(version.Issues, i => i.State == BindingState.OutputWithoutColumn && i.OutputCodes[0] == "OUT_B");
 
         // Eleven links of twelve: a result is shown nowhere for a month, and the page says for which one.
-        Assert.Equal(linked == 12 ? 0 : 1, version.Issues.Count(i => i.State.ToString() == "MonthNotLinked"));
+        (string, int)[] unlinked = linked == 12 ? [] : [("OUT_A", 12)];
+        Assert.Equal(
+            unlinked,
+            version.Issues.Where(i => i.State == BindingState.MonthNotLinked)
+                .SelectMany(i => i.OutputCodes.SelectMany(o => i.Months.Select(m => (o, m)))));
     }
 
     /// <summary>
@@ -139,7 +146,7 @@ public sealed class BindingOverviewTests
     {
         Script(Text);
         AddLive(100, "T1", Column(5, "OUT_A_M05", 5), Column(6, "OUT_A_M06", 6));
-        _live[0] = _live[0] with { MonthLinks = [new MonthColumnLink("OUT_B", 5, 5)] };
+        _live[0] = _live[0] with { MonthLinks = [new MonthLink("OUT_B", 5, 5)] };
 
         await PublishAsync();
 
@@ -160,14 +167,14 @@ public sealed class BindingOverviewTests
         AddLive(100, "T1", [.. Enumerable.Range(1, 12).Select(m => Column(m, $"OUT_A_M{m:00}", (byte)m))]);
         _live[0] = _live[0] with
         {
-            MonthLinks = [.. Enumerable.Range(1, 11).Select(m => new MonthColumnLink("OUT_A", (byte)m, m))],
+            MonthLinks = [.. Enumerable.Range(1, 11).Select(m => new MonthLink("OUT_A", (byte)m, m))],
         };
 
         await PublishAsync();
 
         Assert.Equal(Enumerable.Range(1, 11), _facts.Where(f => f.OutputCode == "OUT_A").Select(f => f.ColumnDefId));
         var issue = Assert.Single(Assert.Single((await SummaryAsync()).TemplateVersions).Issues);
-        Assert.Equal("MonthNotLinked", issue.State.ToString());
+        Assert.Equal((BindingState.MonthNotLinked, "OUT_A", 12), (issue.State, Assert.Single(issue.OutputCodes), Assert.Single(issue.Months)));
     }
 
     /// <summary>

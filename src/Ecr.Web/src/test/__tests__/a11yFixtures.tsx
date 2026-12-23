@@ -738,8 +738,8 @@ const BindingSummaryFixture = {
       isCurrent: true,
       automatic: { tables: 2, outputs: 2, pairs: 4, columns: 4 },
       issues: [
-        { state: 'OutputWithoutColumn', tableCodes: ['T1'], outputCodes: ['CO2'], counts: { tables: 1, outputs: 1, pairs: 1, columns: 0 } },
-        { state: 'Condition', tableCodes: ['T2'], outputCodes: ['NOX'], counts: { tables: 1, outputs: 1, pairs: 1, columns: 1 } },
+        { state: 'OutputWithoutColumn', tableCodes: ['T1'], outputCodes: ['CO2'], counts: { tables: 1, outputs: 1, pairs: 1, columns: 0 }, months: [] },
+        { state: 'Condition', tableCodes: ['T2'], outputCodes: ['NOX'], counts: { tables: 1, outputs: 1, pairs: 1, columns: 1 }, months: [] },
       ],
     },
     {

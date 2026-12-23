@@ -2,6 +2,7 @@
 
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 
 namespace Ecr.Application.Ports;
 
@@ -754,14 +755,16 @@ public sealed record LiveTable(
     IReadOnlyList<string> MonthAliases)
 {
     /// <summary>The same links with their columns (<c>cfg.MonthInputAlias</c>): the name and which column holds it in a month.</summary>
-    public IReadOnlyList<MonthColumnLink> MonthLinks { get; init; } = [];
-}
+    public IReadOnlyList<MonthLink> MonthLinks { get; init; } = [];
 
-/// <summary>A link of a template: in this month the name is held by this column, whatever its code (<c>cfg.MonthInputAlias</c>).</summary>
-/// <param name="Name">Name of an input or of an output.</param>
-/// <param name="Month">Month 1..12.</param>
-/// <param name="ColumnDefId">Month column of the same table.</param>
-public sealed record MonthColumnLink(string Name, byte Month, int ColumnDefId);
+    /// <summary>Which name each month column of the table holds.</summary>
+    /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
+    public MonthColumnNames MonthNames(MonthColumnCodes monthCodes)
+    {
+        var live = Columns.Select(c => c.Id).ToHashSet();
+        return new MonthColumnNames(MonthLinks.Where(l => live.Contains(l.ColumnDefId)), monthCodes);
+    }
+}
 
 /// <summary>✎ fx-script-check-external-streams: суб'єкт зовнішнього розрахунку як джерело рядків скрипта.</summary>
 /// <param name="SubjectId">Суб'єкт.</param>

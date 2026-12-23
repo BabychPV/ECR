@@ -1,5 +1,4 @@
 using System.Globalization;
-using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -77,10 +76,8 @@ public sealed class ScriptCalculationModule(
     CalculationLimits? limits = null,
     IMonthColumnRouter? monthRouter = null,
     ISourceDocumentValues? sourceDocuments = null,
-    ICalcSubjectReferenceRows? referenceRows = null,
-    MonthColumnCodes? monthCodes = null) : ICalculationModule
+    ICalcSubjectReferenceRows? referenceRows = null) : ICalculationModule
 {
-    private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
     private readonly ScriptProgramLoader _loader = new(methodologies, programs);
     private readonly Evaluator _strict = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Strict));
     private readonly Evaluator _legacy = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Legacy));
@@ -217,7 +214,7 @@ public sealed class ScriptCalculationModule(
 
         var runtime = new ScriptRuntime(
             program,
-            new ScriptDataAccess(rows, cells, metadata, inputBuilder, methodologies, results, scriptStore, runContext, _limits, _monthCodes, monthRouter),
+            new ScriptDataAccess(rows, cells, metadata, inputBuilder, methodologies, results, scriptStore, runContext, _limits, monthRouter),
             methodology,
             documentId,
             periodKey,
@@ -462,7 +459,7 @@ public sealed class ScriptCalculationModule(
             foreach (var column in TemplateStructureIndex.For(snapshot).Columns(instance.TableDefId))
             {
                 if (!column.IsDeleted && column.DataType == CellDataType.Calculated
-                    && ScriptRuntime.IsRead(column, snapshot, set, monthly, _monthCodes))
+                    && ScriptRuntime.IsRead(column, snapshot, set, monthly))
                 {
                     wanted.Add((column.TableDefId, column.Id, instance.TableInstanceId));
                 }

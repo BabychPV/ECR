@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Scripting;
 using Ecr.TestKit;
 using NSubstitute;
@@ -342,7 +343,7 @@ public sealed class ScriptEnvironmentCheckerTests
             aliases: linked ? ["Res"] : [])
             with
             {
-                MonthLinks = linked ? [new MonthColumnLink("Res", 1, 2), new MonthColumnLink("Res", 2, 3)] : [],
+                MonthLinks = linked ? [new MonthLink("Res", 1, 2), new MonthLink("Res", 2, 3)] : [],
             };
         var store = ScriptTestKit.Store(table);
         store.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
@@ -370,14 +371,14 @@ public sealed class ScriptEnvironmentCheckerTests
             "T1", [ScriptTestKit.Column(2, january, CellDataType.Calculated, month: 1)], aliases: linked ? ["Res"] : [])
             with
             {
-                MonthLinks = linked ? [new MonthColumnLink("Res", 1, 2)] : [],
+                MonthLinks = linked ? [new MonthLink("Res", 1, 2)] : [],
             };
 
         var environment = await CheckAsync(
             "rows from T1;\nvar r = row.Res;\noutput O : t = r;", ScriptTestKit.Checker(ScriptTestKit.Store(table)));
 
         var diagnostic = Assert.Single(environment.Diagnostics);
-        Assert.Equal("readByMonth", diagnostic.Code);
+        Assert.Equal(ScriptEnvironmentCodes.ReadByMonth, diagnostic.Code);
         Assert.Equal("Res", diagnostic.Params["column"]);
     }
 

@@ -1,6 +1,7 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptOutputColumns.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Scripting;
 
 namespace Ecr.Application.Calculations.Scripting;
@@ -21,54 +22,29 @@ public static class ScriptOutputColumns
     /// <summary>Columns of a table named by the script that take the output.</summary>
     /// <param name="table">Table.</param>
     /// <param name="outputCode">Output.</param>
-    /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
-    public static IEnumerable<LiveColumn> Of(LiveTable table, string outputCode, MonthColumnCodes monthCodes)
+    /// <param name="monthNames">Which name each month column of the table holds.</param>
+    public static IEnumerable<LiveColumn> Of(LiveTable table, string outputCode, MonthColumnNames monthNames)
     {
         ArgumentNullException.ThrowIfNull(table);
-        var linked = table.MonthLinks
-            .Where(l => string.Equals(l.Name, outputCode, StringComparison.OrdinalIgnoreCase)
-                        && table.Columns.Any(c => c.Id == l.ColumnDefId && IsMonthOfResult(c.DataType, c.IsMonthColumn, c.MonthNumber, l.Month)))
-            .Select(l => l.ColumnDefId)
-            .ToHashSet();
-        return table.Columns.Where(
-            c => IsColumnOf(outputCode, c.Id, c.Code, c.DataType, c.IsMonthColumn, c.MonthNumber, linked, monthCodes));
+        return table.Columns.Where(c => IsColumnOf(outputCode, c, monthNames));
     }
 
     /// <summary>
-    /// Whether the column takes the output: a calculated column with the code of the output or, of the month columns, the ones the
-    /// template links to the output. Without a link the naming of the installation decides.
+    /// Whether the column takes the output: a calculated column with the code of the output or, of the month columns, the ones that hold
+    /// its name. A column the template links to another name is never taken by its code.
     /// </summary>
     /// <param name="outputCode">Output.</param>
-    /// <param name="columnId">Column.</param>
-    /// <param name="columnCode">Column code.</param>
-    /// <param name="dataType">Column type.</param>
-    /// <param name="isMonthColumn">Month column.</param>
-    /// <param name="monthNumber">Month of a month column.</param>
-    /// <param name="linked">Calculated month columns of the table linked to the output.</param>
-    /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
-    public static bool IsColumnOf(
-        string outputCode,
-        int columnId,
-        string columnCode,
-        CellDataType dataType,
-        bool isMonthColumn,
-        byte? monthNumber,
-        IReadOnlySet<int>? linked,
-        MonthColumnCodes monthCodes)
+    /// <param name="column">Column.</param>
+    /// <param name="monthNames">Which name each month column of the table holds.</param>
+    public static bool IsColumnOf(string outputCode, LiveColumn column, MonthColumnNames monthNames)
     {
-        ArgumentNullException.ThrowIfNull(monthCodes);
-        return dataType == CellDataType.Calculated
-               && (string.Equals(columnCode, outputCode, StringComparison.OrdinalIgnoreCase)
-                   || (isMonthColumn
-                       && monthNumber is { } month
-                       && (linked is { Count: > 0 }
-                           ? linked.Contains(columnId)
-                           : string.Equals(columnCode, monthCodes.CodeOf(outputCode, month), StringComparison.OrdinalIgnoreCase))));
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(monthNames);
+        return column.DataType == CellDataType.Calculated
+               && ((string.Equals(column.Code, outputCode, StringComparison.OrdinalIgnoreCase) && !monthNames.IsLinked(column.Id))
+                   || monthNames.NamesOf(column.Id, column.Code, column.IsMonthColumn ? column.MonthNumber : null)
+                       .Contains(outputCode, StringComparer.OrdinalIgnoreCase));
     }
-
-    /// <summary>A link counts for results only when it leads to a calculated column of its month; a link of an input does not.</summary>
-    private static bool IsMonthOfResult(CellDataType dataType, bool isMonthColumn, byte? monthNumber, byte month)
-        => dataType == CellDataType.Calculated && isMonthColumn && monthNumber == month;
 
     /// <summary>Tables whose rows the script calculates (<c>rows from</c>): only these are connected automatically.</summary>
     /// <param name="script">Script.</param>

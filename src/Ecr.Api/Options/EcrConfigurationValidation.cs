@@ -412,7 +412,7 @@ public static partial class EcrConfigurationValidation
 
         // ms-bindings-month-metadata: with a broken pattern no month column would be found by its code, and nothing would say so.
         if (Value(configuration, MonthColumnCodeKey) is { } monthCode
-            && !Ecr.Application.Calculations.MonthColumnCodes.TryParse(monthCode, out _))
+            && !Ecr.Domain.Services.MonthColumnCodes.TryParse(monthCode, out _))
         {
             problems.Add(Describe(
                 MonthColumnCodeKey, monthCode,

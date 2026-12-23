@@ -1,6 +1,6 @@
 // tests/Ecr.Api.Tests/MonthColumnCodeConfigurationTests.cs
 using Ecr.Api.Options;
-using Ecr.Application.Calculations;
+using Ecr.Domain.Services;
 using Ecr.TestKit;
 using Microsoft.Extensions.Configuration;
 using Xunit;

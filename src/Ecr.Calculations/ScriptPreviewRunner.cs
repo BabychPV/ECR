@@ -1,6 +1,7 @@
 using Ecr.Application.Calculations.Scripting;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -147,7 +148,7 @@ public sealed class ScriptPreviewRunner(
             }
 
             tables.Add(await PreviewTableAsync(
-                module, prepared, descriptor, instance.TableInstanceId, tableCode, outcome, allKeys, request, budget, ct)
+                module, prepared, descriptor, snapshot, instance, tableCode, outcome, allKeys, request, budget, ct)
                 .ConfigureAwait(false));
         }
 
@@ -159,7 +160,8 @@ public sealed class ScriptPreviewRunner(
         ScriptCalculationModule module,
         CalculationBindingContext prepared,
         MethodologyDescriptor descriptor,
-        long tableInstanceId,
+        TemplateVersionSnapshot snapshot,
+        TableInstanceRef instance,
         string tableCode,
         RowMatchOutcome outcome,
         IReadOnlyList<string> allKeys,
@@ -182,15 +184,15 @@ public sealed class ScriptPreviewRunner(
         var rest = allKeys.Where(k => !selectedSet.Contains(k)).Take(Math.Max(0, request.MaxRows - runKeys.Count)).ToList();
 
         var inputs = await inputBuilder
-            .BuildAsync(tableInstanceId, runKeys, prepared.PeriodKey, descriptor, ct, outcome.Read)
+            .BuildAsync(instance.TableInstanceId, runKeys, prepared.PeriodKey, descriptor, ct, outcome.Read)
             .ConfigureAwait(false);
         var byKey = inputs
             .GroupBy(i => i.SourceRowKey ?? string.Empty, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-        // Поля, які читає скрипт (і бібліотеки); місячні — за префіксом `<ім'я>_M`.
+        // Поля, які читає скрипт (і бібліотеки), і місячні колонки, що тримають імена, прочитані за місяцем.
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var monthly = new List<string>();
+        var monthly = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var script in ScriptRuntime.AllScripts(((ScriptRuntime)prepared.ScriptRuntime!).Program))
         {
             foreach (var field in script.RowFields)
@@ -198,15 +200,19 @@ public sealed class ScriptPreviewRunner(
                 names.Add(field.Name);
                 if (field.IsMonthly)
                 {
-                    monthly.Add(field.Name + "_M");
+                    monthly.Add(field.Name);
                 }
             }
         }
 
+        names.UnionWith(TemplateStructureIndex.For(snapshot).Columns(instance.TableDefId)
+            .Where(c => !c.IsDeleted && ScriptRuntime.IsRead(c, snapshot, names, monthly))
+            .Select(c => c.Code)
+            .ToList());
+
         IReadOnlyList<ScriptPreviewInput> InputsOf(CalculationInput input)
             => [.. input.Arguments
-                .Where(a => names.Contains(a.ArgumentCode)
-                            || monthly.Any(p => a.ArgumentCode.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                .Where(a => names.Contains(a.ArgumentCode))
                 .DistinctBy(a => a.ArgumentCode, StringComparer.OrdinalIgnoreCase)
                 .Select(a => new ScriptPreviewInput(a.ArgumentCode, a.Value, a.ValueString, a.UnitId))];
 

@@ -1,8 +1,8 @@
-// src/Ecr.Application/Calculations/MonthColumnCodes.cs
+// src/Ecr.Domain/Services/MonthColumnCodes.cs
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
-namespace Ecr.Application.Calculations;
+namespace Ecr.Domain.Services;
 
 /// <summary>
 /// ms-bindings-month-metadata: how the month columns of a template are named when the template does not link them itself

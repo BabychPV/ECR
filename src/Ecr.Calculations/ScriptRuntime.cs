@@ -6,6 +6,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Scripting;
 
@@ -22,7 +23,6 @@ internal sealed record ScriptDataAccess(
     IScriptRuntimeStore? Templates,
     ScriptRunContext? Run,
     CalculationLimits Limits,
-    MonthColumnCodes MonthCodes,
     IMonthColumnRouter? MonthRouter = null);
 
 /// <summary>Екземпляр таблиці, який читає скрипт: структура, карти місячних колонок, результати інших методологій.</summary>
@@ -246,13 +246,14 @@ public sealed class ScriptRuntime
 
         var codes = new HashSet<string>(columns.Select(c => c.Code), StringComparer.OrdinalIgnoreCase);
 
-        // §13.2: спершу псевдонім cfg.MonthInputAlias, потім колонка `<X>_M<mm>`; псевдонім має перевагу.
+        // §13.2: псевдонім cfg.MonthInputAlias; звичайний код місяця - лише для імені й колонки без псевдоніма.
+        var monthNames = MonthColumnNames.Of(snapshot, reference.TableDefId);
         var months = new Dictionary<(string Name, int Month), string>();
         for (var month = 1; month <= 12; month++)
         {
             foreach (var alias in snapshot.MonthInputAliasesFor(reference.TableDefId, month))
             {
-                if (snapshot.ColumnsById.TryGetValue(alias.ColumnDefId, out var aliased))
+                if (snapshot.ColumnsById.TryGetValue(alias.ColumnDefId, out var aliased) && !aliased.IsDeleted)
                 {
                     months.TryAdd((alias.Alias.ToUpperInvariant(), month), aliased.Code);
                 }
@@ -261,10 +262,9 @@ public sealed class ScriptRuntime
 
         foreach (var column in columns.Where(c => c is { IsMonthColumn: true, MonthNumber: not null }))
         {
-            var month = column.MonthNumber!.Value;
-            if (_data.MonthCodes.NameOf(column.Code, month) is { } name)
+            foreach (var name in monthNames.NamesOf(column))
             {
-                months.TryAdd((name.ToUpperInvariant(), month), column.Code);
+                months.TryAdd((name.ToUpperInvariant(), column.MonthNumber!.Value), column.Code);
             }
         }
 
@@ -278,25 +278,20 @@ public sealed class ScriptRuntime
 
     /// <summary>
     /// Whether the script reads the column: by its code, or by the name whose month it holds (<c>row.X[m]</c>). The name comes from the
-    /// links of the template, without a link from the naming of month columns: the same order as in <see cref="LoadInstanceAsync"/>.
+    /// links of the template, without a link from the naming of month columns (<see cref="MonthColumnNames"/>).
     /// </summary>
     /// <param name="column">Column.</param>
     /// <param name="snapshot">Template version with its links.</param>
     /// <param name="names">Fields the script reads.</param>
     /// <param name="monthlyNames">Fields the script reads with a month.</param>
-    /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
     internal static bool IsRead(
         ColumnDef column,
         TemplateVersionSnapshot snapshot,
         IReadOnlySet<string> names,
-        IReadOnlySet<string> monthlyNames,
-        MonthColumnCodes monthCodes)
+        IReadOnlySet<string> monthlyNames)
         => names.Contains(column.Code)
            || (monthlyNames.Count > 0
-               && column is { IsMonthColumn: true, MonthNumber: { } month }
-               && ((monthCodes.NameOf(column.Code, month) is { } name && monthlyNames.Contains(name))
-                   || snapshot.MonthInputAliasesFor(column.TableDefId, month)
-                       .Any(a => a.ColumnDefId == column.Id && monthlyNames.Contains(a.Alias))));
+               && MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column).Any(monthlyNames.Contains));
 
     /// <summary>
     /// Результати ІНШИХ методологій для колонок <c>Calculated</c>, які читає скрипт (§13.9): значення за правилом
@@ -313,7 +308,7 @@ public sealed class ScriptRuntime
     {
         var wanted = columns
             .Where(c => c.DataType == CellDataType.Calculated
-                        && IsRead(c, snapshot, _wantedNames, _monthlyNames, _data.MonthCodes))
+                        && IsRead(c, snapshot, _wantedNames, _monthlyNames))
             .ToDictionary(c => c.Id);
         if (wanted.Count == 0)
         {

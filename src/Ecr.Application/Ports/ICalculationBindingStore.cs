@@ -90,12 +90,14 @@ public interface ICalculationBindingStore
     public Task<IReadOnlyList<BoundTable>> ListBoundTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
     /// <summary>
-    /// Links of the named tables that lead to a calculated column of their month (<c>cfg.MonthInputAlias</c>): which output the column
-    /// holds, whatever its code. One command.
+    /// Links of the tables (<c>cfg.MonthInputAlias</c>) that say which column holds an output in a month: all links of the outputs and
+    /// all links of calculated columns. One command.
     /// </summary>
     /// <param name="tableDefIds">Tables.</param>
+    /// <param name="outputCodes">Outputs.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyList<ResultMonthLink>> ListResultMonthLinksAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+    public Task<IReadOnlyList<TableMonthLink>> ListOutputMonthLinksAsync(
+        IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<string> outputCodes, CancellationToken ct);
 
     /// <summary>The current version of each named template: the one published last, as for the tables a publication binds; one command.</summary>
     /// <param name="templateIds">Templates.</param>
@@ -359,11 +361,10 @@ public sealed record BindingFact(
     string MatchJson,
     bool IsActive);
 
-/// <summary>A month column of a result, linked to its output by the template.</summary>
+/// <summary>A link of a template: which column of the table holds the name in the month.</summary>
 /// <param name="TableDefId">Table.</param>
-/// <param name="Name">Output.</param>
-/// <param name="ColumnDefId">Column.</param>
-public sealed record ResultMonthLink(int TableDefId, string Name, int ColumnDefId);
+/// <param name="Link">Link.</param>
+public sealed record TableMonthLink(int TableDefId, Domain.Services.MonthLink Link);
 
 /// <summary>A bound table with its template version.</summary>
 /// <param name="TableDefId">Table.</param>

@@ -3,6 +3,7 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -296,13 +297,15 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         Assert.Equal(doc.TemplateVersionId, one.TemplateVersionId);
         Assert.Equal(templateCode, one.TemplateCode);
         Assert.Equal(["Hours", "OUT"], one.MonthAliases.Order(StringComparer.Ordinal));
-        Assert.Contains(new MonthColumnLink("OUT", 3, resultId), one.MonthLinks);
+        Assert.Contains(new MonthLink("OUT", 3, resultId), one.MonthLinks);
         Assert.Equal(3, one.MonthLinks.Count);
 
-        // Of the three links only the one to a result column says where an output is shown.
+        // The link of a result column always counts, the links of entered columns only when an output has their name.
+        var links = new CalculationBindingStore(read);
         Assert.Equal(
-            new ResultMonthLink(doc.TableDefId, "OUT", resultId),
-            Assert.Single(await new CalculationBindingStore(read).ListResultMonthLinksAsync([doc.TableDefId], default)));
+            new TableMonthLink(doc.TableDefId, new MonthLink("OUT", 3, resultId)),
+            Assert.Single(await links.ListOutputMonthLinksAsync([doc.TableDefId], [], default)));
+        Assert.Equal(3, (await links.ListOutputMonthLinksAsync([doc.TableDefId], ["hours"], default)).Count);
         Assert.DoesNotContain(one.Columns, c => c.Code.StartsWith("GONE_", StringComparison.Ordinal));
 
         var calculated = Assert.Single(one.Columns, c => c.DataType == CellDataType.Calculated && !c.IsMonthColumn);
