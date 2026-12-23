@@ -29,6 +29,8 @@ export interface PagedSlice {
   readonly view: TableSliceDto | undefined;
   /** Every row is loaded and fresh: what the whole slice used to be (local totals and filters are exact only then). */
   readonly complete: boolean;
+  /** A row in view still shows what it had before the table was re-read: its own page has not come yet. */
+  readonly outdated: boolean;
   /** Visible rows `[first, last]`: natural positions, in a view - positions of its order (RevoGrid `viewportscroll`). */
   readonly onViewport: (first: number, last: number) => void;
 }
@@ -195,9 +197,27 @@ export function usePagedSlice(
     };
   }, [makeLoader]);
 
+  const [outdated, setOutdated] = useState(false);
+  const checkOutdated = (): void => {
+    const current = frameRef.current;
+    if (current === undefined || frameState()?.isInvalidated === true) return setOutdated(false);
+    const { first, last } = viewport.current;
+    const inView = viewRef.current;
+    if (inView === null) {
+      return setOutdated([...loadedPages(client, at, current.rowsetToken)].some(([n, entry]) => entry.stale && n >= Math.floor(first / current.pageRows) && n <= Math.floor(last / current.pageRows)));
+    }
+    const fresh = loadedRowKeys(client, at, false);
+    const any = loadedRowKeys(client, at, true);
+    setOutdated(inView.order.slice(first, last + 1).some((rowKey) => any.has(rowKey) && !fresh.has(rowKey)));
+  };
+  const checkRef = useRef(checkOutdated);
+  checkRef.current = checkOutdated;
+  useEffect(() => checkRef.current(), [frameData, pagesVersion, view]);
+
   const onViewport = useCallback(
     (first: number, last: number) => {
       viewport.current = { first, last };
+      checkRef.current();
       const current = frameRef.current;
       if (current === undefined || hiddenRef.current) return;
       loaderRef.current?.onViewport(first, last, current.pageRows, lengthOf(current));
@@ -262,5 +282,5 @@ export function usePagedSlice(
     return composeView(frameData, order, [...entries.filter((entry) => entry.queryKey[4] !== token), ...own].map((entry) => entry.page));
   }, [frameData, order, token, pagesVersion, client, at]);
 
-  return { frame, data: composed.data, view: shown, complete: composed.complete, onViewport };
+  return { frame, data: composed.data, view: shown, complete: composed.complete, outdated, onViewport };
 }

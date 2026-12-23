@@ -4039,7 +4039,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         )}
         {/* Never over an old number: not while it is being re-read, not when the re-read failed (the error with «Retry» stands above), not
             while new rows wait for the cell editor to close (`sourceRows`). */}
-        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && (() => {
+        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && !paged.outdated && (() => {
           const state = slice.error !== null ? 'notRead' : sourceRows === rows ? 'succeeded' : 'held';
           const text =
             state === 'notRead' ? t('grid.recalculatedNotRead') : state === 'held' ? t('grid.recalculatedHeld') : t('grid.recalculated', { time: recalc.finishedAt });
