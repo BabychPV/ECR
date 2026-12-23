@@ -8,8 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IRegistryImpactStore"/> над <see cref="EcrDbContext"/>.</summary>
-/// <param name="db">Контекст.</param>
-public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
+/// <param name="db">The context.</param>
+/// <param name="periods">The project windows; without it (direct construction) a closed month is not offered.</param>
+/// <param name="clock">Now, for a month reopened for one document.</param>
+public sealed class RegistryImpactStore(
+    EcrDbContext db, IPeriodStore? periods = null, Ecr.Domain.Abstractions.IClock? clock = null) : IRegistryImpactStore
 {
     /// <inheritdoc />
     /// <remarks>
@@ -19,7 +22,8 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
     /// Формули ШАБЛОНУ (<c>SourceKind = 0</c>) сюди не входять — їх ребра пише публікація
     /// шаблону (RT-24), а результатів у <c>calc.CalculationResult</c> вони не лишають.
     /// <para>
-    /// ⛔ Фільтр стану періоду — суть виміру: <c>Open</c>/<c>Grace</c>, без <c>Closed</c> (<c>D-39</c>).
+    /// The list offers only what a recalculation would do: open months, and closed ones while the project window is open
+    /// (<see cref="IPeriodStore.ListProjectsInRecalculationWindowAsync"/>) or while the month is reopened for the document.
     /// </para>
     /// <para>
     /// ⛔ Зачеплений — лише прогін, що ПОЧАВСЯ до правки довідника (<c>DataChangedAt &gt; StartedAt</c>),
@@ -33,7 +37,7 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
     /// в переліку для перерахунку не було б.
     /// </para>
     /// </remarks>
-    public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedAsync(
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListImpactedAsync(
         int registryDefId, IReadOnlyCollection<int>? projectIds, int take, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
@@ -41,10 +45,11 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
 
         if (projectIds is { Count: 0 })
         {
-            return Task.FromResult<IReadOnlyList<RegistryImpactRow>>([]);
+            return [];
         }
 
-        return QueryAsync(registryDefId, Visible(projectIds), limit, ct);
+        var inWindow = periods is null ? [] : await periods.ListProjectsInRecalculationWindowAsync(ct).ConfigureAwait(false);
+        return await QueryAsync(registryDefId, Visible(projectIds), limit, ct, inWindow: inWindow).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -52,6 +57,10 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
     /// ⛔ D2-04: той самий запит (<see cref="QueryAsync"/>), що й перелік, лише звужений до
     /// названих документів у SQL і без <c>TOP</c>: вибраний документ не випадає через те, що перша
     /// тисяча рядків довідника належить іншим документам.
+    /// <para>
+    /// fx-cascade-skips-closed-months: periods of every state; whether a month may be recalculated is decided by
+    /// <c>CalculationTrigger.WritableAsync</c>, as for the consumers of a source.
+    /// </para>
     /// </remarks>
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
         int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct)
@@ -65,12 +74,14 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
 
         var ids = documentIds.Distinct().ToList();
         return QueryAsync(
-            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), limit: null, ct);
+            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), limit: null, ct, anyState: true);
     }
 
     /// <inheritdoc />
     /// <remarks>
     /// ⚠ Той самий запит (<see cref="QueryAsync"/>), лише без умови «прогін до <c>DataChangedAt</c>» і в межах року.
+    /// Open months only: its caller is a change of a gas composition, and that is refused for dates of a closed month
+    /// (<c>GasCompositionRules.RequireUnlocked</c>), so no closed month can be out of date because of it.
     /// </remarks>
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(int registryDefId, int year, CancellationToken ct)
         => QueryAsync(registryDefId, db.Documents.AsNoTracking(), limit: null, ct, (year * 100, (year * 100) + 99));
@@ -91,26 +102,14 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
         => ListTemplateConsumersRoutedAsync(templateIds, firstPeriod, lastPeriod, month, routedMonth: null, routedVersions: null, ct);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<RegistryImpactRow>> ListTemplateConsumersRoutedAsync(
+    /// <remarks>
+    /// fx-cascade-skips-closed-months: no state filter here. Whether a month may be recalculated (project window, closed months,
+    /// a month reopened for one document, approval) is one rule, applied by <c>CalculationTrigger.WritableAsync</c>; a second copy
+    /// of it here kept closed months with old numbers after a change in their source.
+    /// </remarks>
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListTemplateConsumersRoutedAsync(
         IReadOnlyCollection<int> templateIds, int firstPeriod, int lastPeriod, int? month, int? routedMonth,
         IReadOnlySet<int>? routedVersions, CancellationToken ct)
-        => ListRoutedConsumersAsync(templateIds, firstPeriod, lastPeriod, month, routedMonth, routedVersions, anyPeriodState: false, ct);
-
-    /// <summary>
-    /// ✎ D-581: те саме відображення, але й у періодах БУДЬ-ЯКОГО стану (закритий, ще не відкритий) — для політики зв'язки
-    /// D-554: затверджений закритий місяць споживача зміна джерела теж робить застарілим, хоч каскад його й не чіпає.
-    /// </summary>
-    /// <param name="templateIds">Шаблони-споживачі.</param>
-    /// <param name="firstPeriod">Найменший ключ періоду (включно).</param>
-    /// <param name="lastPeriod">Найбільший ключ періоду (включно).</param>
-    /// <param name="month">Обсяг «місяць».</param>
-    /// <param name="routedMonth">Місяць правки для ребра <c>MonthOwned</c>.</param>
-    /// <param name="routedVersions">Версії, на яких звуження діє.</param>
-    /// <param name="anyPeriodState"><c>true</c> — періоди будь-якого стану; <c>false</c> — лише <c>Open</c>/<c>Grace</c>.</param>
-    /// <param name="ct">Токен скасування.</param>
-    internal async Task<IReadOnlyList<RegistryImpactRow>> ListRoutedConsumersAsync(
-        IReadOnlyCollection<int> templateIds, int firstPeriod, int lastPeriod, int? month, int? routedMonth,
-        IReadOnlySet<int>? routedVersions, bool anyPeriodState, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(templateIds);
         if (templateIds.Count == 0)
@@ -128,7 +127,6 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
                 join period in db.Periods.AsNoTracking()
                     on new { d.ProjectId, PeriodKey = instance.PeriodKeyValue }
                     equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
-                where anyPeriodState || period.State == PeriodState.Open || period.State == PeriodState.Grace
                 let versionId = d.TemplateId == null
                     ? EcrDbContext.VersionOf(d.ProjectId, instance.PeriodKeyValue)
                     : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, instance.PeriodKeyValue)
@@ -229,12 +227,16 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
     /// Зміна документа-джерела (HSE400 3b): межі ключів періодів результатів (включно), без умови
     /// <c>DataChangedAt</c>; <c>null</c> — правка самого довідника.
     /// </param>
+    /// <param name="anyState">Periods of every state: the caller applies the rule itself.</param>
+    /// <param name="inWindow">Projects whose closed months may be recalculated.</param>
     private async Task<IReadOnlyList<RegistryImpactRow>> QueryAsync(
         int registryDefId,
         IQueryable<Ecr.Domain.Entities.Documents.Document> documents,
         int? limit,
         CancellationToken ct,
-        (int From, int To)? sourcePeriods = null)
+        (int From, int To)? sourcePeriods = null,
+        bool anyState = false,
+        IReadOnlyList<int>? inWindow = null)
     {
         var anyRun = sourcePeriods is not null;
         var changedAt = anyRun
@@ -252,6 +254,9 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
 
         var firstPeriod = sourcePeriods?.From ?? int.MinValue;
         var lastPeriod = sourcePeriods?.To ?? int.MaxValue;
+        var windowed = inWindow ?? [];
+        var knowsNow = clock is not null;
+        var now = clock?.UtcNow ?? default;
 
         var query =
             from use in db.RegistryUses.AsNoTracking()
@@ -266,7 +271,11 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
             join period in db.Periods.AsNoTracking()
                 on new { document.ProjectId, result.PeriodKey }
                 equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
-            where period.State == PeriodState.Open || period.State == PeriodState.Grace
+            where anyState || period.State == PeriodState.Open || period.State == PeriodState.Grace
+                  || (period.State == PeriodState.Closed
+                      && (windowed.Contains(document.ProjectId)
+                          || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == document.Id && x.PeriodKeyValue == result.PeriodKey
+                                                                            && x.ClosedAt == null && x.OpenUntil > now))))
             join version in db.MethodologyVersions.AsNoTracking() on use.SourceId equals version.Id
             join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
             select new

@@ -68,6 +68,39 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         Assert.Empty(await ImpactAsync(f.RegistryId));
     }
 
+    /// <summary>
+    /// fx-cascade-skips-closed-months: a closed month is offered while the project window is open; after its end only while the month
+    /// is reopened for the document, because nobody would recalculate it.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task A_closed_month_is_offered_while_it_can_be_recalculated(bool windowEnded, bool reopened, bool offered)
+    {
+        var f = await ArrangeAsync(PeriodState.Closed);
+        await using var db = Context();
+        await db.Projects.Where(p => p.Id == f.Document.ProjectId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Active));
+        var end = await db.Projects.Where(p => p.Id == f.Document.ProjectId).Select(p => p.PeriodEnd).SingleAsync();
+        var now = windowEnded ? end.AddYears(3).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) : Now;
+        if (reopened)
+        {
+            db.DocumentPeriodReopens.Add(Ecr.Domain.Entities.Documents.DocumentPeriodReopen.Open(
+                f.Document.DocumentId, f.Document.PeriodKey.Value, now.AddDays(1), "test", 1, now));
+            await db.SaveChangesAsync();
+        }
+
+        var clock = new TestClock(now);
+        var rows = await new RegistryImpactStore(db, new PeriodStore(db, clock), clock)
+            .ListImpactedAsync(f.RegistryId, null, 100, CancellationToken.None);
+
+        Assert.Equal(offered ? 1 : 0, rows.Count);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

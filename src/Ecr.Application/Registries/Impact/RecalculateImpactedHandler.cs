@@ -123,13 +123,13 @@ public sealed class RecalculateImpactedHandler(
         {
             foreach (var documentId in request.DocumentIds.Distinct())
             {
-                // ⛔ Документ поза переліком — і закритий період, і «не залежить від довідника»: сервер
+                // ⛔ Документ поза переліком — і закритий період поза вікном проєкту, і «не залежить від довідника»: сервер
                 // не розкриває різниці (перелік `impact` — єдине, що людина вже бачила).
                 if (!projectOf.TryGetValue(documentId, out var projectId))
                 {
                     throw new BusinessRuleException(
                         "ECR-REG-0422",
-                        $"Документ {documentId} не входить до зачеплених відкритих періодів довідника.",
+                        $"Document {documentId} has no month affected by the registry that can be recalculated.",
                         new Dictionary<string, object?>
                         {
                             ["messageKey"] = "err.ECR-REG-0422.impactDocumentNotAffected",
@@ -146,7 +146,7 @@ public sealed class RecalculateImpactedHandler(
         {
             throw new BusinessRuleException(
                 "ECR-REG-0422",
-                "Немає зачеплених документів відкритих періодів, які можна перерахувати.",
+                "There are no affected documents that can be recalculated.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REG-0422.impactNothingToRecalculate" });
         }
 

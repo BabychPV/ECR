@@ -17,7 +17,7 @@ public interface IRegistryImpactStore
     public const int MaxRows = 1000;
 
     /// <summary>
-    /// Документи ВІДКРИТИХ періодів (<c>Open</c>/<c>Grace</c>), чий актуальний прогін дав числа
+    /// Документи періодів, які можна перерахувати (відкриті; закриті, поки відкрите вікно проєкту), чий актуальний прогін дав числа
     /// за версією методології, що читає довідник (<c>cfg.RegistryUse</c>, <c>SourceKind = 1</c>),
     /// і почався ДО останньої правки даних довідника (<c>DataChangedAt</c>): перерахований після правки
     /// документ уже свіжий і в перелік не входить.
@@ -31,8 +31,8 @@ public interface IRegistryImpactStore
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Рядки, впорядковані за документом і періодом; один рядок на методологію.</returns>
     /// <remarks>
-    /// ⛔ Закриті періоди тут НЕ повертаються взагалі (<c>D-39</c>): їх не перераховують
-    /// автоматично, і пропонувати їх у переліку означало б обіцяти дію, якої не буде.
+    /// A closed month is listed while the project window is open (or while the month is reopened for the document): a recalculation
+    /// covers it. After that it is not: the list must not offer what nobody would do.
     /// <see cref="PeriodState.Scheduled"/> теж поза переліком — чисел там ще немає.
     /// <para>
     /// ⛔ Фільтр <paramref name="projectIds"/> — у ЗАПИТІ, до стелі <paramref name="take"/> (S18): обрізання до
@@ -55,7 +55,7 @@ public interface IRegistryImpactStore
     /// ⛔ Для задачі в черзі, що звіряє набір обробника з поточним станом. Перечитувати весь
     /// довідник по всіх проєктах зі стелею 1000 означало губити вибраний документ, якщо перша
     /// тисяча рядків (за <c>DocumentId</c>) належала іншим документам: задача рахувала його «зниклим».
-    /// Межа тут — розмір набору, який обробник уже обмежив.
+    /// Межа тут — розмір набору, який обробник уже обмежив. Periods of every state: the trigger decides which may be recalculated.
     /// </remarks>
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
         int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct);
@@ -80,7 +80,7 @@ public interface IRegistryImpactStore
 
     /// <summary>
     /// B179 L2 (замінює N3 <c>ListBoundConsumersForYearAsync</c>): документи шаблонів <paramref name="templateIds"/> у
-    /// відкритих періодах діапазону (<c>Open</c>/<c>Grace</c>, екземпляри таблиць оригіналу аркуша) — НЕЗАЛЕЖНО від
+    /// періодах БУДЬ-ЯКОГО стану в діапазоні (екземпляри таблиць оригіналу аркуша; чи можна перерахувати, вирішує тригер) — НЕЗАЛЕЖНО від
     /// того, чи є в них результат. Шаблон документа за період — <c>d.TemplateId</c>, інакше шаблон версії проєкту за
     /// період (B74).
     /// </summary>
