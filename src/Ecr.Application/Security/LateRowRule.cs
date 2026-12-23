@@ -29,10 +29,33 @@ public static class LateRowRule
     /// <summary>Whether the row is later than the approval.</summary>
     /// <param name="approval">Sheet and month.</param>
     /// <param name="row">Row.</param>
-    public static bool IsLate(SheetMonthApproval approval, RowOfYear row) => false;
+    /// <remarks>
+    /// An unknown mark hides nothing: the month stays as it was before the marks. The first month of the year holds the row
+    /// itself; another month has its mirror, and a mirror as old as the approval proves that the month was approved with the row
+    /// even when the first month got the row again later. A row that gets back into the first month needs a new id for this.
+    /// </remarks>
+    public static bool IsLate(SheetMonthApproval approval, RowOfYear row)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        ArgumentNullException.ThrowIfNull(row);
+
+        return approval is { Status: DocumentStatus.Approved, Workflow: not WorkflowMode.None, RowMark: { } mark }
+               && row.RowId > mark
+               && !(row.MirrorIds.TryGetValue(approval.PeriodKey, out var mirror) && mirror <= mark);
+    }
 
     /// <summary>The sheets and months whose approval is older than the row.</summary>
     /// <param name="approvals">States of the sheets of the year, each with its own mark.</param>
     /// <param name="row">Row.</param>
-    public static HashSet<(int SheetDefId, int Period)> OlderApprovals(IEnumerable<SheetMonthApproval> approvals, RowOfYear row) => [];
+    /// <remarks>The own sheet by the row's own copy; another sheet only when every approved copy of it is older.</remarks>
+    public static HashSet<(int SheetDefId, int Period)> OlderApprovals(IEnumerable<SheetMonthApproval> approvals, RowOfYear row)
+        =>
+        [
+            .. approvals
+                .Where(a => a is { Status: DocumentStatus.Approved, Workflow: not WorkflowMode.None })
+                .Where(a => a.SheetDefId != row.SheetDefId || a.SheetCopyId == row.SheetCopyId)
+                .GroupBy(a => (a.SheetDefId, a.PeriodKey))
+                .Where(g => g.All(a => IsLate(a, row)))
+                .Select(g => g.Key),
+        ];
 }
