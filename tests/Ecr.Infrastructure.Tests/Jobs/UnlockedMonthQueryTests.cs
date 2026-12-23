@@ -84,7 +84,7 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Each run is read once, and no step of the plan works on more rows than there are runs, whatever plan the server chose: with the
+    /// Each run is read once, and no join or lookup of the plan works on more rows than there are runs, whatever plan the server chose: with the
     /// values of the call and without knowing them, as for a plan made for another project. When the runs were looked up for each document
     /// and month, a step went through the runs of the month for every document, and read the JSON of each of them again.
     /// </summary>
@@ -100,37 +100,43 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
     [Trait("Requirement", "fx-reopen-after-version-migration")]
     public async Task Reads_each_run_once(bool months, string hint)
     {
-        const int Documents = 150;
-        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var chain = await BuildAsync();
-        await AddMonthsAsync(db, chain);
-        var ids = await AddDocumentsAsync(db, chain, Documents);
-        await AddInstancesAsync(db, ids.Select(id => (id, chain.TableDefId, true)));
-        foreach (var id in ids)
-        {
-            foreach (var month in Months)
-            {
-                AddRun(db, chain.ProjectId, month, id, Older, "doc", current: true);
-            }
-        }
+        var (chain, _) = await ArrangeLargeAsync();
 
-        await db.SaveChangesAsync();
-        var capture = new Capture();
-        await using var captured = new EcrDbContext(
-            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(capture).Options);
-        var found = await UnlockedMonthRecalculation.FindMigratedAsync(
-            captured, new UnlockedMonths(chain.ProjectId, PeriodKeys: months ? Months : null), CancellationToken.None);
-        Assert.Equal(Documents * Months.Length, found.Count);
+        var (found, statement) = await FindAsync(new UnlockedMonths(chain.ProjectId, PeriodKeys: months ? Months : null));
+        var (rows, reads, most, step) = await RunsReadAsync(statement, hint);
 
-        var (rows, reads, most, step) = await RunsReadAsync(capture.Commands.Single(), hint);
-
-        var runs = Documents * Months.Length;
+        var runs = LargeDocuments * Months.Length;
+        Assert.Equal(runs, found);
         Console.WriteLine(FormattableString.Invariant($"MONTHS {hint}, months {months}: {rows} rows and {reads} pages for {runs} runs, at most {most} rows in one step ({step})"));
 
         // Twice, because the runs of a document and those of the whole project are two branches; a lookup is a few pages.
         Assert.InRange(rows, runs, 3 * runs);
         Assert.True(reads <= 12 * runs, $"{reads} pages for {runs} runs");
         Assert.True(most <= 3 * runs, $"{step}: {most} rows for {runs} runs");
+    }
+
+    /// <summary>
+    /// A returned sheet asks about one month of one document: only its own run and the run of the whole project are read, not those of
+    /// the other documents and months. The plan is made for each call, so the conditions that are not given cost nothing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Reads_only_the_runs_of_the_document_and_month_it_is_asked_about()
+    {
+        var (chain, documents) = await ArrangeLargeAsync();
+
+        var (found, statement) = await FindAsync(
+            new UnlockedMonths(chain.ProjectId, documents[7], [Months[2]], new ReturnedSheet(chain.SheetDefId, Older)));
+        var (rows, reads, _, _) = await RunsReadAsync(statement, "RECOMPILE");
+        var unknown = await RunsReadAsync(statement, "OPTIMIZE FOR UNKNOWN");
+
+        Console.WriteLine(FormattableString.Invariant(
+            $"MONTHS one document and month: {rows} rows and {reads} pages; with a plan for unknown values {unknown.Rows} rows and {unknown.Reads} pages"));
+        Assert.Equal(1, found);
+        Assert.InRange(rows, 1, 8);
+        Assert.InRange(reads, 1, 40);
     }
 
     /// <summary>
@@ -198,6 +204,38 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
         return ids;
     }
 
+    private const int LargeDocuments = 150;
+
+    /// <summary>A project where each document has its own older run in each month and was migrated after it.</summary>
+    private async Task<(TestDocument Chain, IReadOnlyList<long> Documents)> ArrangeLargeAsync()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var chain = await BuildAsync();
+        await AddMonthsAsync(db, chain);
+        var ids = await AddDocumentsAsync(db, chain, LargeDocuments);
+        await AddInstancesAsync(db, ids.Select(id => (id, chain.TableDefId, true)));
+        foreach (var id in ids)
+        {
+            foreach (var month in Months)
+            {
+                AddRun(db, chain.ProjectId, month, id, Older, "doc", current: true);
+            }
+        }
+
+        await db.SaveChangesAsync();
+        return (chain, ids);
+    }
+
+    /// <summary>The number of months found and the statement that found them.</summary>
+    private async Task<(int Found, (string Text, SqlParameter[] Parameters) Statement)> FindAsync(UnlockedMonths scope)
+    {
+        var capture = new Capture();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(capture).Options);
+        var found = await UnlockedMonthRecalculation.FindMigratedAsync(db, scope, CancellationToken.None);
+        return (found.Count, capture.Commands.Single());
+    }
+
     private async Task AddMonthsAsync(EcrDbContext db, TestDocument chain)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -252,7 +290,8 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
         db.CalculationRuns.Add(run);
     }
 
-    /// <summary>Rows and pages the statement read from the runs, and the step of its actual plan with the most rows.</summary>
+    /// <summary>Rows and pages the statement read from the runs, and the join, lookup or other step above the tables with the most rows.</summary>
+    /// <remarks>A scan of another table is not counted: its size is that of the test database, not of the project.</remarks>
     private async Task<(long Rows, long Reads, long Most, string Step)> RunsReadAsync((string Text, SqlParameter[] Parameters) statement, string hint)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -264,7 +303,7 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
         const string Own = "OPTION (RECOMPILE)";
         Assert.Contains(Own, statement.Text, StringComparison.Ordinal);
         command.CommandText = statement.Text.Replace(Own, $"OPTION ({hint})", StringComparison.Ordinal);
-        command.Parameters.AddRange(statement.Parameters);
+        command.Parameters.AddRange([.. statement.Parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
         var plan = "";
         await using (var reader = await command.ExecuteReaderAsync())
         {
@@ -287,7 +326,7 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
             .Where(op => op.Elements().Any(e => e.Elements(ns + "Object").Any(o => (string?)o.Attribute("Table") == "[CalculationRun]")))
             .ToList();
         Assert.NotEmpty(runs);
-        var most = steps.MaxBy(s => Sum([s], "ActualRows"))!;
+        var most = steps.Where(s => !s.Elements().Any(e => e.Elements(ns + "Object").Any())).MaxBy(s => Sum([s], "ActualRows"))!;
         return (Sum(runs, "ActualRowsRead", "ActualRows"), Sum(runs, "ActualLogicalReads"), Sum([most], "ActualRows"), (string)most.Attribute("PhysicalOp")!);
 
         long Sum(IEnumerable<XElement> of, params string[] names) => of
