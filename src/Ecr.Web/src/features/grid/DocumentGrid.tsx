@@ -246,6 +246,7 @@ import { installF2Edit } from './f2Edit';
 import { installEnterKeyCompat } from './keyboardCompat';
 import {
   deferWhileCommitting,
+  hasWaitingKeys,
   installPasteQueue,
   installCopyDefer,
   installKeyCommitGate,
@@ -2660,7 +2661,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const onBeforeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
       if (data === undefined) event.preventDefault();
-      if (data === undefined || readOnly) return;
+      if (readOnly) {
+        // The sheet was closed while the value was on its way (the keys wait for a field that is drawn late): not drawn, not saved, and it is said.
+        event.preventDefault();
+        // Opened and left without a change - nothing of the person's was refused.
+        const changed = (event.detail as { val?: unknown } | undefined)?.val !== undefined && !untouchedEditor();
+        editorTouched.current?.reset();
+        if (changed) showWarning(t('grid.editTurnedReadOnly'));
+        return;
+      }
+      if (data === undefined) return;
 
       const detail = event.detail as
         | { prop?: string | number; model?: unknown; val?: unknown }
@@ -2803,7 +2813,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         event.preventDefault();
         refuseOnFirstRows();
       }
-      if (data === undefined || readOnly || !isRangeEdit(event.detail)) return;
+      if (data === undefined || !isRangeEdit(event.detail)) return;
+      if (readOnly) {
+        event.preventDefault();
+        showWarning(t('grid.editTurnedReadOnly'));
+        return;
+      }
 
       const detail = event.detail;
       // Delete over several cells of the total row: they must not even look empty until the next drawing.
@@ -3284,7 +3299,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         installF2Edit(node),
         // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
         // keys after Enter/Tab are queued until the focus move finishes.
-        installKeyCommitGate(node, () => showWarning(t('grid.typedBeforeClickLost'))),
+        installKeyCommitGate(node, (why) => showWarning(t(why === 'click' ? 'grid.typedBeforeClickLost' : 'grid.typedLate'))),
         // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
         installPasteQueue(
           node,
@@ -3323,7 +3338,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           // The session is closed (logout, change in another tab) — no prompt, as in
           // `useDocumentPending`: there is nothing left to save.
           const onUnload = (event: BeforeUnloadEvent): void => {
-            if (isSessionClosed() || !tracker.isTouched() || node.querySelector('.edit-input-wrapper') === null) return;
+            const typed = hasWaitingKeys(node) || (tracker.isTouched() && node.querySelector('.edit-input-wrapper') !== null);
+            if (isSessionClosed() || !typed) return;
 
             event.preventDefault();
             event.returnValue = '';
