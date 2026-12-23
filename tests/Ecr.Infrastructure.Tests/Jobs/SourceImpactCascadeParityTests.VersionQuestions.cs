@@ -214,6 +214,10 @@ public sealed partial class SourceImpactCascadeParityTests
             arrange.ProjectTemplateVersions.Add(
                 new ProjectTemplateVersion(source.ProjectId, other.TemplateId, SourceDependencyWorld.Period(1), other.TemplateVersionId));
             await arrange.SaveChangesAsync();
+
+            // Only a monthly project has a month that owns the change.
+            await arrange.Projects.Where(p => p.Id == source.ProjectId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, PeriodKind.Monthly));
         }
 
         var ofOther = await AddConsumerAsync(source.ProjectId, other.TemplateId);
