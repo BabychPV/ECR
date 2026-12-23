@@ -246,6 +246,7 @@ import { installF2Edit } from './f2Edit';
 import { installEnterKeyCompat } from './keyboardCompat';
 import {
   deferWhileCommitting,
+  installPasteQueue,
   installCopyDefer,
   installKeyCommitGate,
   isInCellEditor,
@@ -3213,35 +3214,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const gridContainer = useRef<HTMLDivElement | null>(null);
   useFirstRowsGuard(firstRows !== null, gridContainer, refuseOnFirstRows);
 
-  // AN-39/L8-16: a paste 70-250 ms after Enter (macro, scanner) landed in the PREVIOUS cell -
-  // focus had not moved yet. Here it is deferred until the end of the commit window (`keyCommitGate`); the buffer
-  // text is read synchronously (`clipboardData` is unavailable afterwards).
-  const onPasteGated = useCallback(
-    (event: React.ClipboardEvent<HTMLDivElement>) => {
-      const container = gridContainer.current;
-      const text = event.clipboardData.getData('text/plain');
-
-      if (container !== null && text.length > 0 && !isInCellEditor(event.target)) {
-        const target = event.target;
-        const deferred = deferWhileCommitting(container, () =>
-          onPasteRef.current({
-            target,
-            clipboardData: { getData: () => text },
-            preventDefault: () => undefined,
-          } as unknown as React.ClipboardEvent<HTMLDivElement>),
-        );
-
-        if (deferred) {
-          event.preventDefault();
-          return;
-        }
-      }
-
-      onPaste(event);
-    },
-    [onPaste],
-  );
-  onPasteRef.current = onPasteGated;
+  onPasteRef.current = onPaste;
 
   // T4-08 (copy of L8-16 for Ctrl+C): Ctrl+C right after Enter copied the PREVIOUS selection -
   // focus and selection had not moved yet. In the commit window copying is deferred until its end
@@ -3285,6 +3258,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
         // keys after Enter/Tab are queued until the focus move finishes.
         installKeyCommitGate(node, () => showWarning(t('grid.typedBeforeClickLost'))),
+        // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
+        installPasteQueue(
+          node,
+          (text) =>
+            onPasteRef.current({ target: node, clipboardData: { getData: () => text }, preventDefault: () => undefined } as unknown as React.ClipboardEvent<HTMLDivElement>),
+          (why) => showWarning(t(why === 'nowhere' ? 'grid.pasteNowhere' : why === 'field' ? 'grid.pasteNotHere' : 'grid.pasteTableClosed')),
+        ),
         // ⛔ T5-02: Ctrl+C in the commit window, when `copy` flies to `<body>`.
         installCopyDefer(node, () => writeDeferredCopyRef.current()),
         // Group headers: the group label is centred over the visible part of the cell when scrolling.
@@ -3644,7 +3624,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       {() => (
     <Stack
       gap="xs"
-      onPaste={onPasteGated}
+      onPaste={onPaste}
       onCopy={onCopyGated}
       onKeyDown={onKeyDown}
       {...(firstRows === null ? {} : { 'data-slice-head-preview': '', 'aria-busy': true })}
