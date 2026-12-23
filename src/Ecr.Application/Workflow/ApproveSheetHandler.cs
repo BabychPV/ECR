@@ -421,7 +421,8 @@ public sealed class ApproveSheetHandler(
             await SourceCascadePendingCheck
                 .EnsureNotPendingAsync(
                     cascadeGate, documentId, periodKey, "Затвердження", ct,
-                    token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token))
+                    token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
+                    async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed)
                 .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).

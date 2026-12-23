@@ -394,9 +394,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
+    /// <param name="maySeeSource">Whether the reader may open the source document of that text (its id); <c>null</c> - no.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
-        CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null)
+        CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null,
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {
@@ -412,7 +414,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
         var outdated = await Workflow.SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId: null, sheetCopyId: null, ct).ConfigureAwait(false);
-        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate).ConfigureAwait(false)
+        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate, maySeeSource).ConfigureAwait(false)
             is { } cascade)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));

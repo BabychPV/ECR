@@ -106,7 +106,8 @@ public sealed class GetValidationResultHandler(
         var gates = stored.Exists(Issues.SheetMonthState.IsTransientGate)
             ? await Issues.SheetMonthState.LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
-                token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token)).ConfigureAwait(false)
+                token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
+                async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed).ConfigureAwait(false)
             : null;
         return Issues.SheetMonthState.Reconcile(
             stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);

@@ -54,11 +54,28 @@ public sealed class PublishHoldRefusalTests
     [Trait("Card", "integ-recalc-self-heal")]
     public async Task Source_document_and_a_publish_without_a_list_have_their_own_texts()
     {
-        var source = await FindAsync(Failing with { SourceDocument = "P1 / SRC" }, _ => Task.FromResult(true));
+        var failing = Failing with { SourceDocument = "P1 / SRC", SourceDocumentId = 9 };
+        var source = await FindAsync(failing, _ => Task.FromResult(true), (id, _) => Task.FromResult(id == 9));
         Assert.Equal((SourceCascadePendingCheck.PublishSourceFailingMessageKey, "P1 / SRC"), (source["messageKey"], source["sourceDocument"]));
 
         var undivided = await FindAsync(Failing with { PeriodKeys = [] }, _ => Task.FromResult(true));
         Assert.Equal(SourceCascadePendingCheck.PublishNotPreparedMessageKey, undivided["messageKey"]);
+    }
+
+    /// <summary>The source document is named by the rule of the Issues panel: only to a reader who may open it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(null)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Source_document_is_named_only_to_a_reader_who_may_open_it(bool? may)
+    {
+        var refusal = await FindAsync(
+            Failing with { SourceDocument = "P1 / SRC", SourceDocumentId = 9 }, _ => Task.FromResult(true),
+            may is { } answer ? (_, _) => Task.FromResult(answer) : null);
+
+        Assert.Equal(SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey, refusal["messageKey"]);
+        Assert.False(refusal.ContainsKey("sourceDocument"));
+        Assert.DoesNotContain(refusal.Values, v => v is string text && text.Contains("SRC", StringComparison.Ordinal));
     }
 
     /// <summary>«Validate» and Issues show the same refusal and count it anew every time.</summary>
@@ -72,9 +89,11 @@ public sealed class PublishHoldRefusalTests
         var message = Assert.Single(gates!);
         Assert.Equal(SourceCascadePendingCheck.PublishFailingMessageKey, message.MessageKey);
         Assert.Equal("5", message.Params!["attempts"]);
-        Assert.All(
-            SourceCascadePendingCheck.PublishMessageKeys,
-            k => Assert.True(SheetMonthState.TransientGateKeys.Contains(k) && SheetMonthState.ShortLivedGateKeys.Contains(k), k));
+        // A publish that keeps failing may last for hours: the document list counts it, as Issues does.
+        Assert.All(SourceCascadePendingCheck.PublishMessageKeys, k => Assert.Contains(k, SheetMonthState.TransientGateKeys));
+        Assert.Equal(
+            [SourceCascadePendingCheck.PublishWaitingMessageKey],
+            SourceCascadePendingCheck.PublishMessageKeys.Where(SheetMonthState.ShortLivedGateKeys.Contains));
     }
 
     /// <summary>
@@ -98,7 +117,7 @@ public sealed class PublishHoldRefusalTests
             foreach (var key in new[]
                      {
                          SourceCascadePendingCheck.PublishFailingMessageKey, SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
-                         SourceCascadePendingCheck.PublishSourceFailingMessageKey,
+                         SourceCascadePendingCheck.PublishSourceFailingMessageKey, SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
                      })
             {
                 Assert.Contains(Of("workflow.recalculateWholeDocument", language), Of(key, language), StringComparison.Ordinal);
@@ -133,8 +152,9 @@ public sealed class PublishHoldRefusalTests
         return texts;
     }
 
-    private static async Task<IReadOnlyDictionary<string, object?>> FindAsync(PublishHold hold, Func<CancellationToken, Task<bool>>? may)
-        => (await SourceCascadePendingCheck.FindAsync(Gate(hold), DocumentId, Period, "Submit", CancellationToken.None, may))!.Details!;
+    private static async Task<IReadOnlyDictionary<string, object?>> FindAsync(
+        PublishHold hold, Func<CancellationToken, Task<bool>>? may, Func<long, CancellationToken, Task<bool>>? see = null)
+        => (await SourceCascadePendingCheck.FindAsync(Gate(hold), DocumentId, Period, "Submit", CancellationToken.None, may, see))!.Details!;
 
     private static ISourceCascadePendingGate Gate(PublishHold hold)
     {

@@ -404,7 +404,8 @@ public sealed class ValidateDocumentHandler(
         messages.AddRange(await Issues.SheetMonthState
             .LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
-                token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token)).ConfigureAwait(false) ?? []);
+                token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
+                async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed).ConfigureAwait(false) ?? []);
 
         var orphans = await Workflow.SubmitBlockChecks
             .FindOrphanedRowsAsync(rowStore, access, profile, documentId, periodKey, ct).ConfigureAwait(false);
