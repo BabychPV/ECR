@@ -16,7 +16,7 @@ internal static class PermitTypeAssembler
     /// <summary>Повне визначення: чернетка, якщо вона є, інакше опубліковане.</summary>
     /// <param name="type">Тип.</param>
     /// <param name="content">Показаний склад.</param>
-    /// <param name="header">Реєстр шапки (коди її полів); <c>null</c> - відповідь на запис, коди за замовчуванням.</param>
+    /// <param name="header">Header registry (codes of its fields); <c>null</c> - the answer to a write, default codes.</param>
     internal static PermitTypeDto ToDto(PermitTypeDef type, PermitTypeContent content, RegistryDef? header = null)
     {
         ArgumentNullException.ThrowIfNull(type);

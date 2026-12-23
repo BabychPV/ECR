@@ -1315,11 +1315,11 @@ public sealed class SaveRegistryDefinitionHandler(
     }
 
     /// <summary>
-    /// Дає полям ролі (integ-registry-field-roles): <c>SystemRole</c> — роль, порожній рядок — зняти, <c>null</c> — без змін.
+    /// Gives roles to fields (integ-registry-field-roles): <c>SystemRole</c> - the role, empty string - remove, <c>null</c> - unchanged.
     /// </summary>
     /// <remarks>
-    /// ⛔ Перенесена роль міняє те, що читають розрахунки (код речовини), тож ревізія даних зростає — і результати за цим
-    /// довідником стають застарілими тим самим шляхом, що й після зміни значень.
+    /// A moved role changes what the calculations read (the substance code), so the data revision grows - and results that use
+    /// this registry become out of date the same way as after a change of values.
     /// </remarks>
     /// <exception cref="BusinessRuleException"><c>422 fieldRoleUnknown</c>, <c>fieldRoleType</c>, <c>fieldRoleTaken</c>.</exception>
     private static void ApplyFieldRoles(RegistryDef definition, IReadOnlyList<RegistryFieldSaveDto> wanted)
@@ -1334,7 +1334,7 @@ public sealed class SaveRegistryDefinitionHandler(
                 continue;
             }
 
-            // Ролі шапки дозволу веде публікація типу: тут їх не дають і не знімають.
+            // Roles of a permit header are kept by the publication of the type: they are neither given nor removed here.
             var touched = role ?? field.SystemRole!;
             if (!RegistryFieldRoles.Allowed.TryGetValue(touched, out var types))
             {
@@ -1365,7 +1365,7 @@ public sealed class SaveRegistryDefinitionHandler(
     private static BusinessRuleException FieldRole(string messageKey, string fieldCode, string role, string allowed)
         => new(
             "ECR-REG-0422",
-            $"Роль «{role}» поля «{fieldCode}» не прийнято ({allowed}).",
+            $"Role {role} of field {fieldCode} is refused ({allowed}).",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = messageKey,

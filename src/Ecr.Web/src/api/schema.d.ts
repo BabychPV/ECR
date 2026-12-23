@@ -53606,7 +53606,7 @@ export interface components {
             scale: null | number;
             /** @description Код сестринської таблиці того самого типу (`SamePermitTable`). */
             siblingTableCode: null | string;
-            /** @description Роль стовпця для застосунку (`air.quantity`); `null` — звичайний стовпець. */
+            /** @description Role of the column for the application (`air.quantity`); `null` - an ordinary column. */
             systemRole?: null | string;
             /**
              * Format: int32
@@ -53733,7 +53733,7 @@ export interface components {
             order: number;
             /** @description Перевірки таблиці. */
             rules: components["schemas"]["PermitTypeRuleDto"][];
-            /** @description Роль таблиці для застосунку (`air.sources`); `null` — звичайна таблиця. */
+            /** @description Role of the table for the application (`air.sources`); `null` - an ordinary table. */
             systemRole?: null | string;
         };
         /** @description Короткий опис таблиці в переліку типів. */
@@ -56364,7 +56364,7 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** @description Підпис мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
-            /** @description Роль поля для застосунку; `null` — звичайне поле (або відповідь, що ролей не віддає). */
+            /** @description Role of the field for the application; `null` - an ordinary field (or an answer that gives no roles). */
             systemRole?: null | string;
             /**
              * Format: int32
@@ -56408,8 +56408,8 @@ export interface components {
             ordinal: number;
             relationKind?: null | components["schemas"]["RegistryRelationKind"];
             /**
-             * @description Роль поля для застосунку (`substance.code`, `nae.code`): за нею поле знаходять, яким би не був його код. Порожній рядок —
-             *     зняти роль; `null` — без змін. Одна роль — одне поле довідника.
+             * @description Role of the field for the application (`substance.code`, `nae.code`): the field is found by it, whatever its code. Empty string -
+             *     remove the role; `null` - unchanged. One role - one field of a registry.
              */
             systemRole?: null | string;
             /**
@@ -58260,7 +58260,7 @@ export interface components {
              * @description `null` — нове поле стає останнім за порядком.
              */
             ordinal: null | number;
-            /** @description Роль поля для застосунку (`document.facility`); порожній рядок — зняти, `null` — без змін. */
+            /** @description Role of the field for the application (`document.facility`); empty string - remove, `null` - unchanged. */
             systemRole?: null | string;
         };
         /** @description Body of `PUT /api/v1/air-limits/import-profiles/{code}` (create or replace). */

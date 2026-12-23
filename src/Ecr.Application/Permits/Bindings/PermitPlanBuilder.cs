@@ -111,7 +111,7 @@ public static class PermitDocumentSource
     /// <param name="documentId">Документ.</param>
     /// <param name="rule">Правило вибору прив'язки.</param>
     /// <param name="headerFieldCode">Код поля шапки прив'язки (для <c>FromHeaderLookup</c>).</param>
-    /// <param name="facilityFieldCode">Код поля шапки з роллю об'єкта; <c>null</c> - такого поля немає.</param>
+    /// <param name="facilityFieldCode">Code of the header field with the facility role; <c>null</c> - there is none.</param>
     /// <param name="ct">Токен скасування.</param>
     public static async Task<(IReadOnlyList<string> FacilityNames, long? HeaderEntryId)> ReadAsync(
         IDocumentHeaderStore headers,

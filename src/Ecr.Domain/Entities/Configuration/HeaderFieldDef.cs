@@ -68,19 +68,19 @@ public sealed class HeaderFieldDef : Entity<int>
     public void Reorder(int ordinal) => Ordinal = ordinal;
 
     /// <summary>
-    /// ✎ integ-registry-field-roles (людина 22.12, без зашитих кодів): системна роль поля (<c>document.facility</c>) — за нею
-    /// застосунок знаходить поле, код якого задає шаблон. <c>null</c> — звичайне поле. Роль унікальна в межах версії.
+    /// integ-registry-field-roles (no hard-coded codes): system role of the field (<c>document.facility</c>); the application
+    /// finds by it a field whose code the template sets. <c>null</c> - an ordinary field. The role is unique within a version.
     /// </summary>
     public string? SystemRole { get; private set; }
 
-    /// <summary>Призначає системну роль (<c>null</c> — зняти).</summary>
-    /// <param name="role">Роль.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Порожня або довша за 64 символи.</exception>
+    /// <summary>Sets the system role (<c>null</c> - remove).</summary>
+    /// <param name="role">Role.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Empty or longer than 64 characters.</exception>
     public void AssignSystemRole(string? role)
     {
         if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
         {
-            throw new ArgumentOutOfRangeException(nameof(role), role, "Системна роль поля — 1..64 символи.");
+            throw new ArgumentOutOfRangeException(nameof(role), role, "The system role of a field has 1..64 characters.");
         }
 
         SystemRole = role;

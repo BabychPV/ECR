@@ -23,8 +23,8 @@ public static class PermitHeaderFields
     public const string ReportingGroup = "Reporting_forms";
 
     /// <summary>
-    /// З чим система СТВОРЮЄ шапку нового типу: роль поля і його перший опис. ⛔ Коди тут — лише для створення: далі поле
-    /// знаходять за роллю (<see cref="PermitHeaderRoles"/>), і тип може мати будь-які коди.
+    /// What the system CREATES the header of a new type with: the role of a field and its first definition. The codes here are
+    /// for creation only: afterwards a field is found by role (<see cref="PermitHeaderRoles"/>), so a type may have any codes.
     /// </summary>
     private static readonly IReadOnlyList<(string Role, PermitTypeColumnDto Field)> Defaults =
     [
@@ -38,8 +38,8 @@ public static class PermitHeaderFields
         (PermitFieldRoles.Tox, Field("TOx", "Reported in TOx", "Входит в TOx", "Bool", false, false, 8, ReportingGroup)),
     ];
 
-    /// <summary>Поля шапки типу в порядку показу: код — той, що поле має в типі; без поля з роллю — код створення.</summary>
-    /// <param name="header">Реєстр шапки; <c>null</c> чи без полів — тип ще не публікували.</param>
+    /// <summary>Header fields of a type in display order: the code the field has in the type; without a field in the role, the creation code.</summary>
+    /// <param name="header">Header registry; <c>null</c> or without fields - the type is not published yet.</param>
     public static IReadOnlyList<PermitTypeColumnDto> For(RegistryDef? header)
     {
         var roles = header is null ? null : PermitHeaderRoles.Of(header);
@@ -47,10 +47,10 @@ public static class PermitHeaderFields
     }
 
     /// <summary>
-    /// Дає роль кожному полю, яке публікація щойно створила (або яке лишилося без ролі, хоч має код створення).
-    /// Роль, яку вже має інше поле, не переноситься.
+    /// Gives a role to every field the publication has just created (or that has a creation code but no role).
+    /// A role that another field already has is not moved.
     /// </summary>
-    /// <param name="header">Реєстр шапки після збереження опису.</param>
+    /// <param name="header">Header registry after the definition is saved.</param>
     internal static void AssignRoles(RegistryDef header)
     {
         var roles = PermitHeaderRoles.Of(header);

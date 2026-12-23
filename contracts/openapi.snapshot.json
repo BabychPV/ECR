@@ -26633,7 +26633,7 @@
             ]
           },
           "systemRole": {
-            "description": "Роль стовпця для застосунку (`air.quantity`); `null` — звичайний стовпець.",
+            "description": "Role of the column for the application (`air.quantity`); `null` - an ordinary column.",
             "type": [
               "null",
               "string"
@@ -26915,7 +26915,7 @@
             "type": "array"
           },
           "systemRole": {
-            "description": "Роль таблиці для застосунку (`air.sources`); `null` — звичайна таблиця.",
+            "description": "Role of the table for the application (`air.sources`); `null` - an ordinary table.",
             "type": [
               "null",
               "string"
@@ -32191,7 +32191,7 @@
             "description": "Підпис мовами каталогу."
           },
           "systemRole": {
-            "description": "Роль поля для застосунку; `null` — звичайне поле (або відповідь, що ролей не віддає).",
+            "description": "Role of the field for the application; `null` - an ordinary field (or an answer that gives no roles).",
             "type": [
               "null",
               "string"
@@ -32292,7 +32292,7 @@
             ]
           },
           "systemRole": {
-            "description": "Роль поля для застосунку (`substance.code`, `nae.code`): за нею поле знаходять, яким би не був його код. Порожній рядок —\nзняти роль; `null` — без змін. Одна роль — одне поле довідника.",
+            "description": "Role of the field for the application (`substance.code`, `nae.code`): the field is found by it, whatever its code. Empty string -\nremove the role; `null` - unchanged. One role - one field of a registry.",
             "type": [
               "null",
               "string"
@@ -36496,7 +36496,7 @@
             ]
           },
           "systemRole": {
-            "description": "Роль поля для застосунку (`document.facility`); порожній рядок — зняти, `null` — без змін.",
+            "description": "Role of the field for the application (`document.facility`); empty string - remove, `null` - unchanged.",
             "type": [
               "null",
               "string"

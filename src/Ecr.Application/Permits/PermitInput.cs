@@ -50,15 +50,15 @@ internal static class PermitInput
         }
     }
 
-    /// <summary>Значення полів шапки за кодами полів реєстру; код поля дає роль.</summary>
-    /// <param name="header">Реєстр шапки типу.</param>
+    /// <summary>Header field values by registry field code; the role gives the code.</summary>
+    /// <param name="header">Header registry of the type.</param>
     /// <param name="number">Номер.</param>
     /// <param name="location">Розташування.</param>
     /// <param name="issueDate">Дата видачі.</param>
     /// <param name="actualEnd">Фактична дата закінчення.</param>
     /// <param name="flags">Прапорці звітних форм.</param>
     /// <param name="clearEmpty"><c>true</c> - порожнє очищає поле (зміна); <c>false</c> - порожнє не пишеться (створення).</param>
-    /// <exception cref="Errors.BusinessRuleException"><c>ECR-PRM-0422 headerRoleMissing</c>: значенню немає куди записатися.</exception>
+    /// <exception cref="Errors.BusinessRuleException"><c>ECR-PRM-0422 headerRoleMissing</c>: the value has no field to go to.</exception>
     internal static Dictionary<string, object?> HeaderValues(
         RegistryDef header, string number, string? location, DateOnly? issueDate, DateOnly? actualEnd, PermitReportingFlags? flags,
         bool clearEmpty)
@@ -78,7 +78,7 @@ internal static class PermitInput
             }
         }
 
-        // Знятий прапорець без поля - це «поля немає», а не втрачене значення; ввімкнений без поля - відмова.
+        // A cleared flag without a field means "no such field", not a lost value; a set flag without a field is refused.
         void PutFlag(string role, bool value)
         {
             if (value || roles.Find(role) is not null)

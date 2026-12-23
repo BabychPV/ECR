@@ -1363,7 +1363,7 @@ public sealed record SaveColumnBatchItem(
 /// <param name="DataType">Тип даних; незмінний після створення.</param>
 /// <param name="IsRequired">Обов'язковість заповнення.</param>
 /// <param name="LookupRegistryDefId">Довідник; лише для поля типу <c>Lookup</c>.</param>
-/// <param name="SystemRole">Роль поля для застосунку (<c>document.facility</c>); порожній рядок — зняти, <c>null</c> — без змін.</param>
+/// <param name="SystemRole">Role of the field for the application (<c>document.facility</c>); empty string - remove, <c>null</c> - unchanged.</param>
 public sealed record SaveHeaderFieldDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,

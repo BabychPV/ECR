@@ -39,7 +39,7 @@ public sealed record PermitFieldInfo(
 /// <param name="Code">Код.</param>
 /// <param name="DataType">Тип.</param>
 /// <param name="LookupRegistryDefId">Довідник <c>Lookup</c>.</param>
-/// <param name="Role">Системна роль поля; <c>null</c> - звичайне поле.</param>
+/// <param name="Role">System role of the field; <c>null</c> - an ordinary field.</param>
 public sealed record HeaderFieldInfo(int Id, string Code, CellDataType DataType, int? LookupRegistryDefId, string? Role = null);
 
 /// <summary>Колонка прив'язки з запиту.</summary>

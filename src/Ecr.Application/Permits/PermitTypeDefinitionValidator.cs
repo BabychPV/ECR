@@ -136,7 +136,7 @@ public static class PermitTypeDefinitionValidator
         }
     }
 
-    /// <summary>Роль відома застосунку і належить одній таблиці типу або одному стовпцю таблиці.</summary>
+    /// <summary>A role is known to the application and belongs to one table of the type or one column of the table.</summary>
     private static void ValidateRoles(PermitTypeContent content)
     {
         RequireRoles(
@@ -174,13 +174,13 @@ public static class PermitTypeDefinitionValidator
 
             if (!known.Contains(role))
             {
-                throw Invalid($"Ролі «{role}» («{code}») немає.", "err.ECR-PRM-0422.roleUnknown", ("tableCode", where), ("item", code), ("role", role));
+                throw Invalid($"There is no role {role} ({code}).", "err.ECR-PRM-0422.roleUnknown", ("tableCode", where), ("item", code), ("role", role));
             }
 
             if (!holders.TryAdd(role, code))
             {
                 throw Invalid(
-                    $"Роль «{role}» мають «{holders[role]}» і «{code}».", "err.ECR-PRM-0422.roleTaken",
+                    $"Role {role} belongs to both {holders[role]} and {code}.", "err.ECR-PRM-0422.roleTaken",
                     ("tableCode", where), ("item", code), ("other", holders[role]), ("role", role));
             }
         }

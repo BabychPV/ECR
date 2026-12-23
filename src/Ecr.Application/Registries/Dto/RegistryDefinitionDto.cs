@@ -233,8 +233,8 @@ public sealed record RegistryHistoryEntryDto(
 /// Обов'язковість прив'язаного поля діє лише для записів його рівня.
 /// </param>
 /// <param name="SystemRole">
-/// Роль поля для застосунку (<c>substance.code</c>, <c>nae.code</c>): за нею поле знаходять, яким би не був його код. Порожній рядок —
-/// зняти роль; <c>null</c> — без змін. Одна роль — одне поле довідника.
+/// Role of the field for the application (<c>substance.code</c>, <c>nae.code</c>): the field is found by it, whatever its code. Empty string -
+/// remove the role; <c>null</c> - unchanged. One role - one field of a registry.
 /// </param>
 public sealed record RegistryFieldSaveDto(
     int? Id,

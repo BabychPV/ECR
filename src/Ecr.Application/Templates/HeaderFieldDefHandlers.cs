@@ -221,7 +221,7 @@ public sealed class SaveHeaderFieldDefHandler(
         }
     }
 
-    /// <summary>integ-registry-field-roles: роль відома, лягає на тип поля і не зайнята іншим живим полем версії.</summary>
+    /// <summary>integ-registry-field-roles: the role is known, fits the field type and no other live field of the version has it.</summary>
     private static void RequireRole(TemplateVersion version, string code, SaveHeaderFieldDefCommand command)
     {
         if (command.SystemRole?.Trim() is not { Length: > 0 } role)
@@ -251,7 +251,7 @@ public sealed class SaveHeaderFieldDefHandler(
     private static BusinessRuleException RoleRefused(string messageKey, string code, string role, string allowed)
         => new(
             ErrorCodes.TemplateInvalid,
-            $"Роль «{role}» поля шапки «{code}» не прийнято ({allowed}).",
+            $"Role {role} of header field {code} is refused ({allowed}).",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = messageKey,
@@ -279,7 +279,7 @@ public sealed class SaveHeaderFieldDefHandler(
 /// <param name="DataType">Тип даних; незмінний після створення.</param>
 /// <param name="IsRequired">Обов'язковість заповнення.</param>
 /// <param name="LookupRegistryDefId">Довідник; лише для <see cref="CellDataType.Lookup"/>.</param>
-/// <param name="SystemRole">Роль поля; порожній рядок — зняти, <c>null</c> — без змін.</param>
+/// <param name="SystemRole">Role of the field; empty string - remove, <c>null</c> - unchanged.</param>
 public sealed record SaveHeaderFieldDefCommand(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,

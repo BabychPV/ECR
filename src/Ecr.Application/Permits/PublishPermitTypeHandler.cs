@@ -160,7 +160,7 @@ public sealed class PublishPermitTypeHandler(
             }
         }
 
-        // Ролі таблиць: склад, у якому є хоч одна, — повний перелік (роль можна перенести); без жодної — ролі не чіпаються.
+        // Table roles: content with at least one role is the full list (a role can be moved); with none, roles are not touched.
         if (content.Tables.Any(t => t.SystemRole is not null))
         {
             foreach (var (code, existing) in existingTables)
@@ -215,7 +215,7 @@ public sealed class PublishPermitTypeHandler(
         PermitTypeDef type, RegistryDef header, PermitTypeContent content, string reason, int userId,
         Security.AccessProfile profile, Dictionary<int, PermitFieldMeta> metas, CancellationToken ct)
     {
-        // Поля з роллю лишаються зі своїми кодами; решта створюється з кодами за замовчуванням.
+        // Fields with a role keep their codes; the others are created with the default codes.
         var columns = PermitHeaderFields.For(header);
         var fields = columns
             .Select(f => new RegistryFieldSaveDto(
@@ -277,7 +277,7 @@ public sealed class PublishPermitTypeHandler(
         await apply.ApplyAsync(def, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, ct)
             .ConfigureAwait(false);
 
-        // Ролі стовпців - за тим самим правилом, що й ролі таблиць.
+        // Column roles follow the same rule as table roles.
         if (table.Columns.Any(c => c.SystemRole is not null))
         {
             var roles = table.Columns.ToDictionary(c => c.Code, c => c.SystemRole, StringComparer.OrdinalIgnoreCase);

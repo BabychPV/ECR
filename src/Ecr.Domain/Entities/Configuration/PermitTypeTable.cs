@@ -51,19 +51,19 @@ public sealed class PermitTypeTable : Entity<int>
     public int RegistryDefId { get; private set; }
 
     /// <summary>
-    /// ✎ integ-permit-field-roles (без зашитих кодів): системна роль таблиці (<c>air.sources</c>) — за нею застосунок і вʼюхи
-    /// звітів знаходять таблицю, яким би не був її код. <c>null</c> — звичайна таблиця. Роль унікальна в межах типу.
+    /// integ-permit-field-roles (no hard-coded codes): system role of the table (<c>air.sources</c>); the application and the
+    /// report views find the table by it, whatever its code. <c>null</c> - an ordinary table. The role is unique within a type.
     /// </summary>
     public string? SystemRole { get; private set; }
 
-    /// <summary>Призначає системну роль (<c>null</c> — зняти).</summary>
-    /// <param name="role">Роль.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Порожня або довша за 64 символи.</exception>
+    /// <summary>Sets the system role (<c>null</c> - remove).</summary>
+    /// <param name="role">Role.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Empty or longer than 64 characters.</exception>
     public void AssignSystemRole(string? role)
     {
         if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
         {
-            throw new ArgumentOutOfRangeException(nameof(role), role, "Системна роль таблиці — 1..64 символи.");
+            throw new ArgumentOutOfRangeException(nameof(role), role, "The system role of a table has 1..64 characters.");
         }
 
         SystemRole = role;
