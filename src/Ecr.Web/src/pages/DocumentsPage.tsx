@@ -15,7 +15,7 @@ import {
 } from '@mantine/core';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { listDocuments, listDocumentTemplateVersions, type DocumentListPage } from '@/features/documents/api';
+import { listDocuments, listDocumentTemplateVersions, type DocumentListPage } from '@/features/documents/documentListApi';
 import { DocumentListFilterBar } from '@/features/documents/DocumentListFilterBar';
 import { DocumentOwnerCell } from '@/features/documents/DocumentOwnerCell';
 import { DocumentListSummaryStrip } from '@/features/documents/DocumentListSummaryStrip';

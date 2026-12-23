@@ -9,6 +9,8 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { applyQuery } from '@/features/grid/tableQuery';
 import { language } from '@/shared/i18n';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * integ-table-filter-sort · AC-D / AC-P / AC-1 through the real `DocumentGrid` (RevoGrid stubbed).
