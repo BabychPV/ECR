@@ -1049,13 +1049,23 @@ function DocumentPageBody(): JSX.Element {
   const chosenMonth = monthOpen ? Math.trunc(periodKey / 100) * 100 + focusMonth : null;
   const [settledMonth, setSettledMonth] = useState<string | null>(null);
   const linkKey = chosenMonth === null ? null : `${String(documentId)}:${String(chosenMonth)}`;
-  const jumpPending = linkKey !== null && linkKey !== settledMonth && active !== undefined;
+  // The month chosen on this page, until the address has it: the state comes before the address, and the month the address still names would
+  // look like a new link (the grid went there and back and took the focus from the strip).
+  const [ownMonth, setOwnMonth] = useState<string | null>(null);
+  const jumpPending = linkKey !== null && linkKey !== settledMonth && ownMonth === null && active !== undefined;
+  useEffect(() => {
+    if (ownMonth === null || ownMonth !== linkKey) return;
+    setSettledMonth(ownMonth);
+    setOwnMonth(null);
+  }, [ownMonth, linkKey]);
   const chooseMonth = useCallback(
     (key: number) => {
-      setSettledMonth(`${String(documentId)}:${String(key)}`);
+      const own = `${String(documentId)}:${String(key)}`;
+      if (own === linkKey) return;
+      setOwnMonth(own);
       setFocusMonth(key % 100);
     },
-    [documentId, setFocusMonth],
+    [documentId, setFocusMonth, linkKey],
   );
   // Chosen in the strip, by a column mark, or the next one that waits: the grid shows its column too.
   const chooseShownMonth = useCallback(
