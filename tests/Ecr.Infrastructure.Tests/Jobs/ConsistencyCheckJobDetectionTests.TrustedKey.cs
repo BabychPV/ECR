@@ -53,6 +53,7 @@ public sealed partial class ConsistencyCheckJobDetectionTests
 
             // Not read, yet complete: the screen says "guaranteed by the database key", not "not run".
             Assert.Equal((0, true, true), await LastTallyAsync("BROKEN_FK"));
+            Assert.Null(await FindIssueAsync("BROKEN_FK", "sys.foreign_keys", 0));
             Assert.Equal((true, false), await CompleteAndSkippedAsync("ORPHANED_CELL"));
         }
         finally
@@ -98,6 +99,11 @@ public sealed partial class ConsistencyCheckJobDetectionTests
             Assert.NotEmpty(InstanceReads(recorder));
             Assert.Equal((byte)3, (await FindIssueAsync("BROKEN_FK", "doc.TableRow", orphanRowId))?.Severity);
             Assert.Equal((true, false), await CompleteAndSkippedAsync("BROKEN_FK"));
+
+            // The key itself is a finding too: a person learns why the check reads everything and what repairs it.
+            var key = await FindIssueAsync("BROKEN_FK", "sys.foreign_keys", 0);
+            Assert.Contains($"consistency.finding.BROKEN_FK_KEY_{state.ToUpperInvariant()}\"", key?.Message ?? string.Empty, StringComparison.Ordinal);
+            Assert.Equal(state != "missing", key!.Value.Message.Contains(InstanceKey, StringComparison.Ordinal));
         }
         finally
         {
@@ -121,7 +127,9 @@ public sealed partial class ConsistencyCheckJobDetectionTests
         await using var db = sql.CreateContext();
 
         var columns = pairs.Split(',').Select(p => p.Split('>')).Select(p => (p[0], p[1])).ToList();
-        Assert.Equal(expected, await TrustedForeignKey.GuaranteesAsync(db, child, parent, columns, CancellationToken.None));
+        var (guarantee, name) = await TrustedForeignKey.StateAsync(db, child, parent, columns, CancellationToken.None);
+        Assert.Equal(expected ? ForeignKeyGuarantee.Trusted : ForeignKeyGuarantee.Missing, guarantee);
+        Assert.Equal(expected ? InstanceKey : null, name);
     }
 
     /// <summary>Commands of the rule: rows read against their instances.</summary>

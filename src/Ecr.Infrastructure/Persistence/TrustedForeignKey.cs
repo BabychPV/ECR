@@ -3,12 +3,28 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
+/// <summary>What a foreign key guarantees now.</summary>
+public enum ForeignKeyGuarantee
+{
+    /// <summary>There is no such key, or this login cannot see it.</summary>
+    Missing,
+
+    /// <summary>The key is switched off: new rows are not checked either.</summary>
+    Disabled,
+
+    /// <summary>New rows are checked, the rows from before were not.</summary>
+    Untrusted,
+
+    /// <summary>Every row is checked.</summary>
+    Trusted,
+}
+
 /// <summary>Asks the database whether a foreign key already rules out a child row without its parent.</summary>
 public static class TrustedForeignKey
 {
     /// <summary>
-    /// Whether an enabled and TRUSTED foreign key ties every given child column to its parent column, so that a child row without a
-    /// parent cannot exist.
+    /// The strongest key that ties every given child column to its parent column. Only an enabled and TRUSTED one
+    /// (<see cref="ForeignKeyGuarantee.Trusted"/>) means that a child row without a parent cannot exist.
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="childTable">Child table, <c>schema.Table</c>.</param>
@@ -20,7 +36,7 @@ public static class TrustedForeignKey
     /// nullable child column does not, because SQL Server does not check a row with <c>NULL</c> in it. A key this login cannot see
     /// counts as absent: the caller then reads the data.
     /// </remarks>
-    public static async Task<bool> GuaranteesAsync(
+    public static async Task<(ForeignKeyGuarantee Guarantee, string? Name)> StateAsync(
         EcrDbContext db,
         string childTable,
         string parentTable,
@@ -46,18 +62,26 @@ public static class TrustedForeignKey
         }
 
         var sql = $"""
-            SELECT COUNT(*) AS [Value]
+            SELECT TOP (1) fk.name AS [Name], fk.is_disabled AS IsDisabled, fk.is_not_trusted AS IsNotTrusted
               FROM sys.foreign_keys AS fk
              WHERE fk.parent_object_id = OBJECT_ID(@child)
                AND fk.referenced_object_id = OBJECT_ID(@parent)
-               AND fk.is_disabled = 0
-               AND fk.is_not_trusted = 0
                AND NOT EXISTS (SELECT 1 FROM sys.foreign_key_columns AS k
                                  JOIN sys.columns AS c ON c.object_id = k.parent_object_id AND c.column_id = k.parent_column_id
                                 WHERE k.constraint_object_id = fk.object_id AND c.is_nullable = 1)
                {string.Join('\n', pairs)}
+             ORDER BY fk.is_disabled, fk.is_not_trusted
             """;
 
-        return await db.Database.SqlQueryRaw<int>(sql, [.. parameters]).SingleAsync(ct).ConfigureAwait(false) > 0;
+        var found = await db.Database.SqlQueryRaw<KeyRow>(sql, [.. parameters]).ToListAsync(ct).ConfigureAwait(false);
+        return found switch
+        {
+            [] => (ForeignKeyGuarantee.Missing, null),
+            [{ IsDisabled: true } key] => (ForeignKeyGuarantee.Disabled, key.Name),
+            [{ IsNotTrusted: true } key] => (ForeignKeyGuarantee.Untrusted, key.Name),
+            _ => (ForeignKeyGuarantee.Trusted, found[0].Name),
+        };
     }
+
+    private sealed record KeyRow(string Name, bool IsDisabled, bool IsNotTrusted);
 }

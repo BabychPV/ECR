@@ -71,7 +71,7 @@ public sealed record SupersededPurgeOptions(
     /// Дефолт <see cref="NotDeletingAfterHoursKey"/>: 48 год. ✎ Огляд L #1295: 24 год збігаються з нічною каденцією —
     /// картка жовтіла б під час звичайного проходу і на 25-годинну ніч переходу часу.
     /// </summary>
-    public const int DefaultNotDeletingAfterHours = 48;
+    public const int DefaultNotDeletingAfterHours = Jobs.NightlyOverdueLimit.DefaultHours;
 
     /// <summary>Поріг «кандидати є, а видалення немає» для картки <c>calcpurge</c> (ключ, мінімум 1 год).</summary>
     public TimeSpan NotDeletingAfter { get; init; } = TimeSpan.FromHours(DefaultNotDeletingAfterHours);
@@ -359,8 +359,7 @@ public sealed record SupersededPurgeOptions(
             NightWindowEnd = ParseNightWindow(configuration[NightWindowKey])?.End ?? DefaultNightWindowEnd,
             NightWindowInvalid = !string.IsNullOrWhiteSpace(configuration[NightWindowKey])
                                  && ParseNightWindow(configuration[NightWindowKey]) is null,
-            NotDeletingAfter = TimeSpan.FromHours(
-                Math.Max(1, Number(configuration, NotDeletingAfterHoursKey, DefaultNotDeletingAfterHours))),
+            NotDeletingAfter = Jobs.NightlyOverdueLimit.Read(configuration, NotDeletingAfterHoursKey),
         };
     }
 

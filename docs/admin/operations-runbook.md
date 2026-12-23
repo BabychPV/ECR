@@ -451,6 +451,7 @@ IF @@ROWCOUNT = 0
 | `Integration:SourceColumnHints:Key` | ні | `ID,EventId,EventFrameID,ElementId` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Start` | ні | `StartTime` | Значення на старті не перевіряється. |
 | `Jobs:Api:MaxConcurrency` | ні | — | Ціле число, не менше 1. |
+| `Jobs:ConsistencyCheck:OverdueAfterHours` | ні | — | Ціле число, не менше 1. |
 | `Jobs:DeploymentWindows` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Jobs:Excel:MaxConcurrency` | ні | `2` | Ціле число, не менше 1. |
 | `Jobs:Interactive:ReservedConcurrency` | ні | — | Ціле число, не менше 1. |
@@ -587,7 +588,7 @@ IF @@ROWCOUNT = 0
 | `/health/db` | будь-який користувач після входу (право `System.ViewHealth` **не** потрібне) | редакція, RCSI, файлові групи, запас партицій `pf_ByPeriodKey`, обмеження режиму, кільце ключів Data Protection |
 
 `consistency` (`Degraded`): перевірка узгодженості даних не завершувалась довше за
-`Calculations:SupersededPurge:NotDeletingAfterHours` (типово 48 год) — найчастіше служба не працює вночі. Змінити вікно чи час
+`Jobs:ConsistencyCheck:OverdueAfterHours` (типово 48 год, від 1 до 720) — найчастіше служба не працює вночі. Змінити вікно чи час
 («Фонові задачі», вкладка «Розклад») або запустити перевірку вручну.
 
 `recalcoutbox` (`Degraded`): перерахунки, які збережено разом зі зміною, але хоч раз не вдалося поставити в чергу, або 15 хвилин ніхто не

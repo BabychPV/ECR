@@ -14,14 +14,18 @@ namespace Ecr.Api.Health;
 /// that is down every night never runs it; this is where a person sees that.
 /// </summary>
 /// <remarks>
-/// The threshold is the one of the other nightly card (<see cref="SupersededPurgeOptions.NotDeletingAfter"/>): two nights, so an
-/// ordinary night and the 25-hour one do not turn the card yellow. A failed or interrupted run does not count as a check; one with findings (<c>Degraded</c>) does. A database
-/// without any finished check is measured from the oldest maintenance record, so a new one is not yellow at once. Only
+/// The limit has a key of its own (<see cref="NightlyOverdueLimit.ConsistencyCheckHoursKey"/>): raising the one of the cleanup card
+/// must not silence this card. A failed or interrupted run does not count as a check; one with findings (<c>Degraded</c>) does. A
+/// database without any finished check is measured from the oldest maintenance record, so a new one is not yellow at once. Only
 /// <c>Degraded</c>: data entry works.
 /// </remarks>
 public sealed class ConsistencyCheckHealthCheck(
-    EcrDbContext db, IClock clock, IUiStringCatalog catalog, ICurrentUser currentUser, IConfiguration configuration) : IHealthCheck
+    EcrDbContext db, IClock clock, IUiStringCatalog catalog, ICurrentUser currentUser, IConfiguration configuration,
+    IJobWindowSettings? windows = null) : IHealthCheck
 {
+    /// <summary>Zone of the night window and of the second time in the text: the one of the server.</summary>
+    public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
+
     /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
@@ -29,12 +33,17 @@ public sealed class ConsistencyCheckHealthCheck(
         DateTime? since;
         try
         {
+            // Records are written in the order of time, so both ends are read from the primary key and not from the whole journal.
             last = await db.MaintenanceRuns.AsNoTracking()
                 .Where(r => r.JobCode == ConsistencyCheckJob.Code && r.FinishedAt != null
                             && (r.Status == "Succeeded" || r.Status == "Degraded"))
-                .MaxAsync(r => (DateTime?)r.StartedAt, cancellationToken).ConfigureAwait(false);
+                .OrderByDescending(r => r.Id)
+                .Select(r => (DateTime?)r.StartedAt)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             since = last ?? await db.MaintenanceRuns.AsNoTracking()
-                .MinAsync(r => (DateTime?)r.StartedAt, cancellationToken).ConfigureAwait(false);
+                .OrderBy(r => r.Id)
+                .Select(r => (DateTime?)r.StartedAt)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (System.Data.Common.DbException)
         {
@@ -44,17 +53,22 @@ public sealed class ConsistencyCheckHealthCheck(
                 null, cancellationToken).ConfigureAwait(false));
         }
 
-        if (since is { } at && clock.UtcNow - at > SupersededPurgeOptions.Read(configuration).NotDeletingAfter)
+        if (since is { } at && clock.UtcNow - at > NightlyOverdueLimit.Read(configuration, NightlyOverdueLimit.ConsistencyCheckHoursKey))
         {
+            var night = await SupersededPurgeOptions.Read(configuration).WithLiveWindowAsync(windows, cancellationToken).ConfigureAwait(false);
+            var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(at, DateTimeKind.Utc), Zone);
             return HealthCheckResult.Degraded(
                 await Text(
                     "health.consistency.overdue",
-                    "The data consistency check has not finished since {since}. It starts by itself only at night: check that the service "
-                    + "runs during the night window (Jobs, Schedules tab) and the job log (consistency-check). It can be started by hand at "
-                    + "any time on the \"Consistency issues\" screen.",
+                    "The data consistency check has not finished since {since} ({sinceLocal} server time). It starts by itself only at "
+                    + "night: check that the service runs between {from} and {to} server time (Jobs, Schedules tab) and the job log "
+                    + "(consistency-check). It can be started by hand at any time on the \"Consistency issues\" screen.",
                     new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["since"] = at.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture),
+                        ["sinceLocal"] = local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+                        ["from"] = night.NightWindowStart.ToString(@"hh\:mm", CultureInfo.InvariantCulture),
+                        ["to"] = night.NightWindowEnd.ToString(@"hh\:mm", CultureInfo.InvariantCulture),
                     },
                     cancellationToken).ConfigureAwait(false),
                 data: new Dictionary<string, object>(StringComparer.Ordinal) { ["reason"] = "overdue", ["since"] = at });
