@@ -263,9 +263,16 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// The price of one read does not depend on the other documents of the database: 1 and 10 other documents
-    /// (20 tables, 12 months, own runs each), every statement within 10 % of its reads.
+    /// The price of one read does not depend on the other documents of the database: 20 and 40 other documents
+    /// (20 tables, 12 months, own runs each), every statement within 5 % of its pages.
     /// </summary>
+    /// <remarks>
+    /// Not from 1 document: until about 20 the indexes get their next level, and one level costs one page more for every look-up of an
+    /// own row or result, once and never again until the table is hundreds of times larger. Measured for the fingerprint: 480 pages of
+    /// <c>CalculationRun</c> at 10 documents, 811 of <c>TableRow</c> at 20, none from 20 to 40. A read of the other documents doubles
+    /// here. Work tables do not count: they hold copies of rows whose reading is counted already.
+    /// MUTATION: rows joined to an instance without its period - red.
+    /// </remarks>
     [Fact]
     public async Task Reads_do_not_grow_with_other_documents()
     {
@@ -285,14 +292,15 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
             await world.FillYearAsync(document.DocumentId, document.ProjectId, tables);
             Source[] sources = [new(document.DocumentId, [.. tables.Take(6)], [.. Enumerable.Range(1, 12).Select(Period)])];
 
-            await world.AddOtherDocumentsAsync(document.ProjectId, tables, 1);
-            var one = await world.BothReadsAsync(sources);
-            await world.AddOtherDocumentsAsync(document.ProjectId, tables, 9);
-            var ten = await world.BothReadsAsync(sources);
+            await world.AddOtherDocumentsAsync(document.ProjectId, tables, 20);
+            var twenty = await world.BothReadsAsync(sources);
+            var before = world._lastReads;
+            await world.AddOtherDocumentsAsync(document.ProjectId, tables, 20);
+            var forty = await world.BothReadsAsync(sources);
 
             Assert.True(
-                ten.Token <= one.Token * 1.1 && ten.Fingerprint <= one.Fingerprint * 1.1,
-                $"Reads with 1 -> 10 other documents: token {one.Token} -> {ten.Token}, fingerprint {one.Fingerprint} -> {ten.Fingerprint}.");
+                forty.Token <= twenty.Token * 1.05 && forty.Fingerprint <= twenty.Fingerprint * 1.05,
+                $"Reads with 20 -> 40 other documents: token {twenty.Token} -> {forty.Token}, fingerprint {twenty.Fingerprint} -> {forty.Fingerprint} ({before} -> {world._lastReads}).");
         }
         finally
         {
@@ -408,7 +416,11 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
     /// The token reads the 100 rows of an instance as a range of the primary key, not by a look-up per row. One more row, added after
     /// thousands of rows of another document, makes the range long (700 pages): then the rows are read one by one, and never those of the others.
     /// </summary>
-    /// <remarks>MUTATIONS: look-up per row (300 pages) - the first ceiling is red; always the range - the last ceiling is red.</remarks>
+    /// <remarks>
+    /// Only the pages of <c>doc.TableRow</c>: the statement also passes once over the current runs of the database, and in the shared
+    /// test database their number depends on the tests before this one.
+    /// MUTATIONS: look-up per row (300 pages) - the first ceiling is red; always the range - the last ceiling is red.
+    /// </remarks>
     [Fact]
     [Trait("Finding", "fx-source-state-misses-computed-cell")]
     public async Task The_token_reads_a_large_table_as_a_range_and_never_the_rows_of_others()
@@ -418,15 +430,15 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
         Source[] sources = [new(document.DocumentId, [document.TableDefId], [Period(1)])];
         await FillAsync(document.TableInstanceId, rows, "S");
         await AssertSameAsync(sources);
-        var range = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources);
-        Assert.True(range < 60, $"{range} pages for {rows} rows in one piece.");
+        var range = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources, "TableRow");
+        Assert.True(range < 60, $"{range} pages for {rows} rows in one piece: {_lastReads}.");
 
         var other = await BuildAsync(Period(1), rowCount: 0);
         await FillAsync(other.TableInstanceId, 60_000, "O");
         await FillAsync(document.TableInstanceId, 1, "LATE");
         await AssertSameAsync(sources);
-        var scattered = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources);
-        Assert.True(scattered < 450, $"{scattered} pages for {rows + 1} scattered rows.");
+        var scattered = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources, "TableRow");
+        Assert.True(scattered < 450, $"{scattered} pages for {rows + 1} scattered rows: {_lastReads}.");
 
         // In one statement, as the application creates the rows of a table: their ids lie together.
         Task FillAsync(long instance, int count, string key) => ExecAsync(
@@ -465,12 +477,7 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
         SqlConnection connection, string statement, Source[] sources)
     {
         await using var command = connection.CreateCommand();
-        command.CommandText = statement;
-        command.Parameters.AddWithValue(
-            "@src", JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p }))));
-        command.Parameters.AddWithValue(
-            "@tab", JsonSerializer.Serialize(sources.SelectMany(s => s.Tables.Select(t => new { d = s.DocumentId, t }))));
-        command.Parameters.AddWithValue("@ftab", "[]"); // no table of these documents has a formula
+        Prepare(command, statement, sources);
         await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<(long, int, string)>();
         while (await reader.ReadAsync())
@@ -482,28 +489,52 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
         return rows;
     }
 
+    private static void Prepare(SqlCommand command, string statement, Source[] sources)
+    {
+        command.CommandText = statement;
+        command.Parameters.AddWithValue(
+            "@src", JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p }))));
+        command.Parameters.AddWithValue(
+            "@tab", JsonSerializer.Serialize(sources.SelectMany(s => s.Tables.Select(t => new { d = s.DocumentId, t }))));
+        command.Parameters.AddWithValue("@ftab", "[]"); // no table of these documents has a formula
+    }
+
     private async Task<(long Token, long Fingerprint)> BothReadsAsync(Source[] sources)
         => (await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources), await ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources));
 
-    /// <summary>Logical reads of the second execution, with a plan compiled for the present size of the tables.</summary>
-    private async Task<long> ReadsAsync(string statement, Source[] sources)
+    /// <summary>
+    /// Pages the statement reads from the tables (from one of them if named; never the work tables), with a plan compiled for their present size. As STATISTICS IO counts them, table by
+    /// table: the counter of the session also contains the pages of a compilation or of new statistics (500-800), and the server
+    /// may do either again at the second execution.
+    /// </summary>
+    private async Task<long> ReadsAsync(string statement, Source[] sources, string? table = null)
     {
         await ExecAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
+        Assert.NotEmpty(await ReadAsync(connection, statement, sources));
 
-        async Task<long> SessionAsync()
+        var messages = new List<string>();
+        connection.InfoMessage += (_, e) => messages.Add(e.Message);
+        await using (var on = connection.CreateCommand())
         {
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+            on.CommandText = "SET LANGUAGE us_english; SET STATISTICS IO ON;";
+            await on.ExecuteNonQueryAsync();
         }
 
-        Assert.NotEmpty(await ReadAsync(connection, statement, sources));
-        var before = await SessionAsync();
-        await ReadAsync(connection, statement, sources);
-        return await SessionAsync() - before;
+        messages.Clear();
+        await using var command = connection.CreateCommand();
+        Prepare(command, statement, sources);
+        await command.ExecuteNonQueryAsync(); // the messages come only without a reader
+
+        var tables = System.Text.RegularExpressions.Regex.Matches(string.Join('\n', messages), @"Table '(?<t>[^']+)'\. Scan count \d+, logical reads (?<n>\d+)");
+        Assert.NotEmpty(tables);
+        _lastReads = string.Join(", ", tables.Select(t => $"{t.Groups["t"].Value} {t.Groups["n"].Value}"));
+        return tables.Where(t => table is null ? !t.Groups["t"].Value.StartsWith("Work", StringComparison.Ordinal) : t.Groups["t"].Value == table).Sum(t => long.Parse(t.Groups["n"].Value, CultureInfo.InvariantCulture));
     }
+
+    /// <summary>The last <see cref="ReadsAsync"/> table by table, for the message of a red test.</summary>
+    private string _lastReads = string.Empty;
 
     private Task<TestDocument> BuildAsync(
         int period, TableLayoutKind layout = TableLayoutKind.PerPeriodInstance, int monthColumns = 0, int rowCount = 4)

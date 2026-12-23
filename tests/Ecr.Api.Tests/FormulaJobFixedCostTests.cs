@@ -155,6 +155,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
             // читання графа (33 000 рядків у цьому світі).
             Assert.Equal(0, seen["SELECT cfg.FormulaDependency"]);
             Assert.True(seen.Total <= MaxWarmCommands, $"{seen.Total} звернень, стеля {MaxWarmCommands}.\n{seen.Format()}");
+            Assert.Equal(1, seen["UPDATE doc.TableInstance"]);
             warm.Add(watch.Elapsed);
         }
 
@@ -185,8 +186,16 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     }
 
     /// <summary>Стеля звернень до БД теплої задачі з однією коміркою (було 21 з читанням графа).</summary>
-    /// <remarks>21 since the archive check in the write transaction (<c>IPeriodStore.HoldForRecalculationAsync</c>): one command per write.</remarks>
-    private const int MaxWarmCommands = 21;
+    /// <remarks>
+    /// 21 since the archive check in the write transaction (<c>IPeriodStore.HoldForRecalculationAsync</c>): one command per write.
+    /// 22 since a formula write raises the version of its table instances (<c>NormalizedCellStore.TouchInstancesAsync</c>, in the write
+    /// transaction): one <c>UPDATE doc.TableInstance</c> for all instances of a period, however many cells it has. Without it the
+    /// documents that read this one do not learn that a computed cell changed.
+    /// Order of the locks, the same as in a person's edit up to the cells: sheet, period, <c>TableRow</c>, <c>CellValue</c> by key; the
+    /// instance rows come last, by period and id. An edit never updates an instance row, and the holder of one asks for no further
+    /// row of the document, so the two cannot wait for each other over it.
+    /// </remarks>
+    private const int MaxWarmCommands = 22;
 
     private async Task ExecuteAsync(string statement)
     {

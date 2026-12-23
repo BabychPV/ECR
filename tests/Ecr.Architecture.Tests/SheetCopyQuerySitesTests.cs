@@ -108,7 +108,11 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceStore.cs"] =
             "B80: обраний документ-джерело року — екземпляри оригіналу (SheetCopyId == null), як у завантажувачі складу",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.cs"] =
-            "B80 N4: затвердження місяця споживача — стани оригіналів аркушів (ApprovalState.SheetCopyId == null); копії не враховуються",
+            "B80 N4: an approved consumer month - states of the originals (ApprovalState.SheetCopyId == null); a month not approved yet: each "
+            + "sheet is judged by its own state, the original and every copy (a copy is submitted by itself)",
+        ["src/Ecr.Infrastructure/Persistence/SourceFormulaTables.cs"] =
+            "which tables of a source have formulas: a table counts if the document has it at all, original or copy - a copy never exists "
+            + "without its original, and the statement that uses the answer reads originals only (DocumentSourceIssues.States.cs)",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
             + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "
