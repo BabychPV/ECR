@@ -110,7 +110,7 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(item).toMatchObject({
       kind: 'source',
       sheetKey: null,
-      targetLabel: 'openHse400',
+      targetLabel: 'openSource',
       target: { type: 'sourceDocument', periodKey: Period, templateCode: null },
       problem: 'Server text for err.ECR-SUB-4221.sourceMonthNotApproved',
     });
@@ -121,7 +121,7 @@ describe('AC-0: ворота документа — свій вид, ціль і
   it('проєкт без документа-джерела — вид «source», ціль HSE400, своє «чому»', () => {
     const [item] = buildDocumentIssues(sources({ messages: [gate(GateKeys.sourceProject)] })).items;
 
-    expect(item).toMatchObject({ kind: 'source', targetLabel: 'openHse400', target: { type: 'sourceDocument', periodKey: Period, templateCode: null } });
+    expect(item).toMatchObject({ kind: 'source', targetLabel: 'openSource', target: { type: 'sourceDocument', periodKey: Period, templateCode: null } });
     expect(item?.why).toContain('inspector.issues.why.gateSourceProject');
   });
 

@@ -3722,7 +3722,8 @@ public sealed partial class PatchCellsHandler(
 
                 // ✎ Feature (j) P2: a cleared month cell of a row with permit history takes its split parts with it — the
                 // same transaction (no parts without the value they split).
-                await ClearPartsOfClearedCellsAsync(item.Context, item.Applied, innerCt).ConfigureAwait(false);
+                await ClearPartsOfClearedCellsAsync(
+                        item.Context, item.Applied, seenByPerson: !item.Context.Profile.IsIntegrationWriter, innerCt).ConfigureAwait(false);
             }
 
             writing.Item = null;

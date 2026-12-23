@@ -80,6 +80,25 @@ public static class MonthColumnCalculatedRows
         return targets;
     }
 
+    /// <summary>
+    /// Calculated rows that no short formula name fills: no target, or a target that does not lead to the row (shared with another
+    /// row, or the full key of another row). A row whose target is its own full key is addressed: that is how the author says that
+    /// the formulas use the full key.
+    /// </summary>
+    /// <param name="calculatedRows">Calculated rows: key and configured target.</param>
+    public static IReadOnlyList<string> NotAddressed(IReadOnlyCollection<(string Key, string? Target)> calculatedRows)
+    {
+        var targets = Targets(calculatedRows);
+        return
+        [
+            .. calculatedRows
+                .Where(r => string.IsNullOrWhiteSpace(r.Target)
+                            || !string.Equals(targets.GetValueOrDefault(r.Target), r.Key, StringComparison.OrdinalIgnoreCase))
+                .Select(r => r.Key)
+                .Order(StringComparer.Ordinal),
+        ];
+    }
+
     private static HashSet<string> KeysOf(TableDef table, RowCalculationRole? includeOnly)
     {
         ArgumentNullException.ThrowIfNull(table);
