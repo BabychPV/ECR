@@ -82,6 +82,52 @@ public sealed partial class CalculationResultStore
         return [.. changed.Select(ParseChangedScope)];
     }
 
+    /// <summary>
+    /// perf-chain-only-months-that-read-changes: the outputs with other numbers than in the current runs. The same comparison as
+    /// <see cref="ChangedResultsSql"/>, but it says which output, because an output is what fills a column.
+    /// </summary>
+    private static readonly string ChangedOutputsSql = ChangedResultsSql.Replace(
+        "CONCAT(d.MethodologyId, N':', d.TableInstanceId)", "CONCAT(d.MethodologyId, N':', d.OutputCode)", StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
+        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        if (methodologyIds.Count == 0)
+        {
+            return [];
+        }
+
+        for (var attempt = 1; attempt <= ReadAttempts; attempt++)
+        {
+            var current = await CurrentRunIdsAsync(documentId, periodKey, calculationRunId, ct).ConfigureAwait(false);
+            var changed = await db.Database
+                .SqlQueryRaw<string>(
+                    ChangedOutputsSql,
+                    new SqlParameter("@periodKey", periodKey),
+                    new SqlParameter("@documentId", documentId),
+                    new SqlParameter("@newRun", calculationRunId),
+                    new SqlParameter("@current", System.Text.Json.JsonSerializer.Serialize(current)),
+                    new SqlParameter("@methodologies", System.Text.Json.JsonSerializer.Serialize(methodologyIds)))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            var after = await CurrentRunIdsAsync(documentId, periodKey, calculationRunId, ct).ConfigureAwait(false);
+            if (current.Order().SequenceEqual(after.Order()))
+            {
+                return [.. changed.Select(value =>
+                {
+                    var separator = value.IndexOf(':', StringComparison.Ordinal);
+                    return new ChangedOutput(
+                        int.Parse(value.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture), value[(separator + 1)..]);
+                })];
+            }
+        }
+
+        // The current runs kept changing under the comparison: not known.
+        return null;
+    }
+
     /// <summary>Parses the <c>methodology:instance</c> row of the <see cref="ChangedResultsSql"/> query.</summary>
     private static ChangedResultScope ParseChangedScope(string value)
     {

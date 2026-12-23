@@ -357,6 +357,16 @@ public sealed class RunCalculationHandler(
         long calculationRunId, long documentId, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
         => results.ChangedResultsAsync(calculationRunId, documentId, methodologyIds, ct);
 
+    /// <summary>The outputs whose numbers differ from the current ones (<see cref="ICalculationResultStore.ChangedOutputsAsync"/>).</summary>
+    /// <param name="calculationRunId">The new run.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month of the run.</param>
+    /// <param name="methodologyIds">Methodologies the run recalculated.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
+        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => results.ChangedOutputsAsync(calculationRunId, documentId, periodKey, methodologyIds, ct);
+
     /// <summary>
     /// Q-17 (рішення людини 28.10): після коміту перемикання прибирає рядки прогонів, що перестали бути актуальними.
     /// </summary>

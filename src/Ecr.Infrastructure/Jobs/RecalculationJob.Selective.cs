@@ -84,8 +84,10 @@ public sealed partial class RecalculationJob
     /// <param name="open">Відкриті періоди скоупу ланцюжка за зростанням (для плану — усі відкриті року).</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<ChainPlanDecision> PlanChainAsync(
-        RecalculationRequest request, IReadOnlyList<int> open, CancellationToken ct)
+        RecalculationRequest request, IReadOnlyList<int> open, CancellationToken ct, bool stepwise = false)
     {
+        // The months that read them join after each step; another job calculates the seeds, so what they change is not known here.
+        stepwise = stepwise && request.CascadeSeeds is null or { Length: 0 };
         ChainPlanDecision decision;
         IReadOnlyList<int> appended = [];
         if (request.ChainAfter is null)
@@ -94,8 +96,9 @@ public sealed partial class RecalculationJob
             {
                 // ✎ PERF-06 (D-566): каскад від правки джерела — лише періоди, що читають змінені місяці джерела, і їхні
                 // пізніші читачі; решта відкритих місяців не пропускається «як незмінна» (підсумку пропуску немає).
-                var touched = await CascadeMonthsAsync(request, open, cascade, [], request.CascadeSeeds ?? [], ct)
-                    .ConfigureAwait(false);
+                var touched = stepwise
+                    ? [.. cascade]
+                    : await CascadeMonthsAsync(request, open, cascade, [], request.CascadeSeeds ?? [], ct).ConfigureAwait(false);
                 decision = new ChainPlanDecision([.. open.Where(touched.Contains)], []);
                 LogPlan(request, decision, appended);
                 return decision;
@@ -130,8 +133,9 @@ public sealed partial class RecalculationJob
                 // ✎ PERF-06 (D-566): у ланцюжок каскаду злилася нова правка джерела — її періоди дописуються ЗАВЖДИ (і вже
                 // зроблені: їхній крок читав старе джерело) разом із пізнішими читачами, без детектора й без повернення на
                 // перший місяць. Детектор тут хибив би в бік «увесь рік»: гілка джерел B179 у ньому — рівня документа.
-                var touched = await CascadeMonthsAsync(request, candidates, cascadeAppend, rest, request.CascadeSeeds ?? [], ct)
-                    .ConfigureAwait(false);
+                var touched = stepwise
+                    ? [.. cascadeAppend]
+                    : await CascadeMonthsAsync(request, candidates, cascadeAppend, rest, request.CascadeSeeds ?? [], ct).ConfigureAwait(false);
                 appended = [.. candidates.Where(touched.Contains)];
             }
             else
@@ -359,10 +363,17 @@ public sealed partial class RecalculationJob
         // прогін q (порядок Id — без годинників) — q рахувався зі старих чисел p: ланцюжок, що мав дописати q, скасували чи він
         // упав, або p порахував системний прогін одного періоду (авто, залежні B179). Без цього правила q не прокинувся б ніколи.
         // ✎ S1: "newer" means the owner's NUMBERS are newer (NumbersChangedRunId) — an unchanged rerun of p does not count.
-        flagged.UnionWith(open.Where(q => yearOpen.Any(p => p < q
-                                                             && current.TryGetValue(p, out var owner)
-                                                             && owner.Numbers > current[q].Id
-                                                             && reads(p, q))));
+        var behind = open.Where(q => yearOpen.Any(p => p < q
+                                                        && current.TryGetValue(p, out var owner)
+                                                        && owner.Numbers > current[q].Id
+                                                        && reads(p, q))).ToHashSet();
+        if (LaterMonths == UnreadChanges.Skip && behind.Count > 0)
+        {
+            // A month left out on purpose is older than its owner for ever; it is behind only if it reads what the owner changed.
+            behind = await ReallyBehindAsync(documentId, behind, yearOpen, reads, ct).ConfigureAwait(false);
+        }
+
+        flagged.UnionWith(behind);
         open = [.. open.Where(m => !flagged.Contains(m))];
         if (open.Count == 0)
         {
@@ -429,6 +440,12 @@ public sealed partial class RecalculationJob
                 foreach (var reader in (await readersOf(owner).ConfigureAwait(false))
                              .Where(r => open.Contains(r) && current[r].Id < current[owner].Numbers))
                 {
+                    if (LaterMonths == UnreadChanges.Skip && owner < reader
+                        && (await ReallyBehindAsync(documentId, [reader], [owner], static (_, _) => true, ct).ConfigureAwait(false)).Count == 0)
+                    {
+                        continue;
+                    }
+
                     flagged.Add(reader);
                 }
             }

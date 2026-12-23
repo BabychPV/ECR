@@ -909,7 +909,8 @@ public sealed partial class RecalculationJob(
                 if (chain && periods.Count > 0)
                 {
                     openPeriods = periods;
-                    chainDecision ??= await PlanChainAsync(docRequest, periods, ct).ConfigureAwait(false);
+                    chainDecision ??= await PlanChainAsync(docRequest, periods, ct, stepwise: LaterMonths == UnreadChanges.Skip)
+                        .ConfigureAwait(false);
                     periods = Planned(periods, chainDecision);
                 }
                 else if (!chain && periods.Count > 0 && request.CascadePeriods is not null && !request.ForceFull)
@@ -1283,6 +1284,7 @@ public sealed partial class RecalculationJob(
             }
 
             var unchangedPeriods = new HashSet<int>();
+            var monthChanges = new Dictionary<int, IReadOnlyCollection<int>?>();
             foreach (var (period, (run, profile)) in periodRuns)
             {
                 var guards = completionGuards.GetValueOrDefault(period) ?? [];
@@ -1389,6 +1391,23 @@ public sealed partial class RecalculationJob(
                                             && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
+
+                                    // perf-chain-only-months-that-read-changes: what this run changes, while the previous one is current.
+                                    if (request.DocumentId > 0 && LaterMonths != UnreadChanges.Off)
+                                    {
+                                        var outputs = await runs
+                                            .ChangedOutputsAsync(
+                                                run.Id, request.DocumentId, period,
+                                                [.. guards.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct()], token)
+                                            .ConfigureAwait(false);
+                                        monthChanges[period] = await RecordMonthChangesAsync(
+                                                run.Id, request.DocumentId, period, profile, outputs,
+                                                watched: LaterMonths == UnreadChanges.Watch && chain
+                                                         && request is { CascadePeriods: { } ownMonths, CascadeSeeds: null or { Length: 0 } }
+                                                         && !ownMonths.Contains(period),
+                                                token)
+                                            .ConfigureAwait(false);
+                                    }
                                 },
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
@@ -1463,7 +1482,15 @@ public sealed partial class RecalculationJob(
 
             // ✎ PERF-01 (D-564a, review H1) + S1: a plan narrower than the year — later months that read the step's computed numbers
             // join the plan (CrossReadsAsync), but only if the step really changed numbers (formulas or methodology results).
-            if (extendAfterStep is { } extend && (stepNumbersChanged ?? stepFormulasChanged))
+            if (extendAfterStep is { } moved && LaterMonths == UnreadChanges.Skip && request.CascadePeriods is not null && !request.ForceFull)
+            {
+                var behind = await LaterMonthsThatReadChangesAsync(
+                        request.DocumentId, moved.Step, [.. moved.Open.Where(q => q > moved.Step && !remaining.Contains(q))], ct)
+                    .ConfigureAwait(false);
+                remaining = [.. remaining.Union(behind).Order()];
+                chainProgress!.Total = chainProgress.Done + 1 + remaining.Count;
+            }
+            else if (extendAfterStep is { } extend && (stepNumbersChanged ?? stepFormulasChanged))
             {
                 remaining = await ExtendWithLaterReadersAsync(request, extend.Step, extend.Open, remaining, ct)
                     .ConfigureAwait(false);
@@ -1503,7 +1530,7 @@ public sealed partial class RecalculationJob(
             await EnqueueOwnerPeriodReadersAsync(
                     request, ChangedOwnerScope(scopeByDocument, request.DocumentId, unchangedPeriods), ct,
                     inProcessChain ? InProcessChainMonths(request, stepPeriod, remaining) : chain ? remaining : null,
-                    chainScope?.OutsideReaders)
+                    chainScope?.OutsideReaders, LaterMonths == UnreadChanges.Skip ? monthChanges : null)
                 .ConfigureAwait(false);
 
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
@@ -2247,7 +2274,8 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private async Task EnqueueOwnerPeriodReadersAsync(
         RecalculationRequest request, Dictionary<long, int[]> scopeByDocument, CancellationToken ct,
-        IReadOnlyList<int>? alsoExclude = null, HashSet<int>? handledByChain = null)
+        IReadOnlyList<int>? alsoExclude = null, HashSet<int>? handledByChain = null,
+        IReadOnlyDictionary<int, IReadOnlyCollection<int>?>? changes = null)
     {
         if (jobs is null || monthRouter is not { Enabled: true } || request.ForeignOwnerPass || scopeByDocument.Count == 0)
         {
@@ -2263,7 +2291,11 @@ public sealed partial class RecalculationJob(
 
             // ✎ B2 L4: таблиці й прив'язки — версії РОКУ скоупу, а не чинної версії документа (рік до міграції «з місяця X»
             // лишається на старій версії, і його екземпляри лежать на таблицях старої версії).
-            foreach (var period in await ReaderPeriodsByYearAsync(documentId, scope, ct).ConfigureAwait(false))
+            // perf-chain-only-months-that-read-changes: one month whose changed columns are known wakes only the scripts that read them.
+            var only = documentId == request.DocumentId && scope.Length == 1 && changes?.GetValueOrDefault(scope[0]) is { } known
+                ? known.ToHashSet()
+                : null;
+            foreach (var period in await ReaderPeriodsByYearAsync(documentId, scope, ct, only).ConfigureAwait(false))
             {
                 // ✎ Огляд M3: читача з решти ланцюжка порахує його пізніший крок.
                 if (alsoExclude is not null && alsoExclude.Contains(period))
@@ -2572,7 +2604,7 @@ public sealed partial class RecalculationJob(
     /// (<see cref="ComputedRoutingOfYearAsync"/>); рік, чия версія не маршрутизує обчислювані, нічого не дає.
     /// </summary>
     internal async Task<IReadOnlyList<int>> ReaderPeriodsByYearAsync(
-        long documentId, IReadOnlyCollection<int> scope, CancellationToken ct)
+        long documentId, IReadOnlyCollection<int> scope, CancellationToken ct, IReadOnlySet<int>? onlyColumns = null)
     {
         var result = new List<int>();
         foreach (var ofYear in scope.Distinct().GroupBy(p => new PeriodKey(p).Year).OrderBy(g => g.Key))
@@ -2580,7 +2612,7 @@ public sealed partial class RecalculationJob(
             int[] periods = [.. ofYear.Order()];
             if (await ComputedRoutingOfYearAsync(documentId, periods[0], ct).ConfigureAwait(false) is { } routing)
             {
-                result.AddRange(await ReaderPeriodsOfOwnersAsync(routing, periods, ct).ConfigureAwait(false));
+                result.AddRange(await ReaderPeriodsOfOwnersAsync(routing, periods, onlyColumns, ct).ConfigureAwait(false));
             }
         }
 
@@ -2593,7 +2625,7 @@ public sealed partial class RecalculationJob(
     /// </summary>
     /// <remarks>⛔ B2 L4: <paramref name="routing"/> — маршрут версії РОКУ <paramref name="scope"/> (<see cref="ReaderPeriodsByYearAsync"/>).</remarks>
     private async Task<IReadOnlyList<int>> ReaderPeriodsOfOwnersAsync(
-        MonthRoutingDocument routing, int[] scope, CancellationToken ct)
+        MonthRoutingDocument routing, int[] scope, IReadOnlySet<int>? onlyColumns, CancellationToken ct)
     {
         var meta = await OwnerReaderMetadataAsync(routing.TemplateVersionId, ct).ConfigureAwait(false);
         if (meta is null)
@@ -2652,7 +2684,8 @@ public sealed partial class RecalculationJob(
                 var owned = (await monthRouter!
                         .ForeignColumnsAsync(routing, table, new PeriodKey(inPeriod.Key), ct)
                         .ConfigureAwait(false))
-                    .Where(f => OwnerReadColumn(f.Column.DataType) && scope.Contains(f.OwnerPeriod.Value))
+                    .Where(f => OwnerReadColumn(f.Column.DataType) && scope.Contains(f.OwnerPeriod.Value)
+                                && onlyColumns?.Contains(f.Column.Id) != false)
                     .ToList();
                 if (owned.Count == 0)
                 {

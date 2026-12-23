@@ -146,6 +146,20 @@ public interface ICalculationResultStore
         long calculationRunId, long documentId, IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
 
     /// <summary>
+    /// perf-chain-only-months-that-read-changes: the outputs whose numbers in the new run differ from the current ones; to be asked before
+    /// the switch.
+    /// </summary>
+    /// <param name="calculationRunId">The new run.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month of the run.</param>
+    /// <param name="methodologyIds">Methodologies the run recalculated.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Empty - no number changed; <c>null</c> - not known (the default, for test doubles).</returns>
+    public Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
+        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyCollection<ChangedOutput>?>(null);
+
+    /// <summary>
     /// Числа <b>актуального</b> прогону для документа й періоду.
     /// </summary>
     /// <param name="documentId">Документ.</param>
@@ -227,6 +241,11 @@ public interface ICalculationResultStore
 /// <param name="PeriodKey">Партиція його рядків (<c>0</c> — прогін без періоду).</param>
 /// <param name="DocumentId">Документ прогону документа; <c>null</c> — прогін усього проєкту.</param>
 public sealed record SupersededRun(long RunId, int PeriodKey, long? DocumentId);
+
+/// <summary>perf-chain-only-months-that-read-changes: an output of a methodology with other numbers than before.</summary>
+/// <param name="MethodologyId">Methodology.</param>
+/// <param name="OutputCode">Output.</param>
+public sealed record ChangedOutput(int MethodologyId, string OutputCode);
 
 /// <summary>✎ B79: where the new run changed the methodology numbers compared with the current ones.</summary>
 /// <param name="MethodologyId">Methodology.</param>

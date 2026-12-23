@@ -23,11 +23,15 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 {
     private const string OnlyChangedReads = "perf-chain-only-months-that-read-changes";
 
+    /// <summary>What to do with later months that read no change; the shipped value watches and plans as before.</summary>
+    private RecalculationJob.UnreadChanges _laterMonths = RecalculationJob.UnreadChanges.Watch;
+
     /// <summary>March changed a computed column nobody reads in another month: only March runs, and the next press finds nothing behind.</summary>
     [Fact]
     [Trait("Requirement", OnlyChangedReads)]
     public async Task A_change_nobody_reads_recalculates_only_its_month()
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
         var (changed, read) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
         await ReadsAsync(document, read, kind: 5, offset: 3);
@@ -44,6 +48,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Trait("Requirement", OnlyChangedReads)]
     public async Task An_unchanged_month_of_a_cascade_moves_nobody()
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
         await ReadsAsync(document, await ComputedColumnAsync(document), kind: 5, offset: 3);
 
@@ -55,6 +60,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Trait("Requirement", OnlyChangedReads)]
     public async Task A_change_later_months_read_recalculates_them()
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
         var read = await ComputedColumnAsync(document);
         await ReadsAsync(document, read, kind: 5, offset: 3);
@@ -71,6 +77,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Trait("Requirement", OnlyChangedReads)]
     public async Task A_change_is_followed_from_month_to_month_as_far_as_it_reaches()
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
         var (ofMarch, ofApril) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
         await ReadsAsync(document, ofMarch, kind: 3, offset: -1);
@@ -94,6 +101,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Trait("Requirement", OnlyChangedReads)]
     public async Task A_chain_that_ended_after_the_changed_month_loses_no_reader(bool secondChange)
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
         var (read, unread) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
         await ReadsAsync(document, read, kind: 5, offset: 3);
@@ -127,6 +135,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Trait("Requirement", OnlyChangedReads)]
     public async Task A_changed_result_moves_the_readers_of_its_column(bool readsTheResult, int[] expected)
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
 
         // Column 1 is filled by the methodology of the stand-in (output "tons"), see ArrangeAsync.
@@ -142,6 +151,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Trait("Requirement", OnlyChangedReads)]
     public async Task A_read_without_a_column_follows_any_change()
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
         var changed = await ComputedColumnAsync(document, month: 3);
         await ReadsAsync(document, column: null, kind: 0, offset: null);
@@ -155,6 +165,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Trait("Requirement", OnlyChangedReads)]
     public async Task An_entered_value_counts_as_a_change()
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
         var entered = await ColumnAsync(document.TableDefId, CellDataType.Decimal, month: null);
         await ReadsAsync(document, entered, kind: 3, offset: -1);
@@ -168,6 +179,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [Trait("Requirement", OnlyChangedReads)]
     public async Task A_changed_row_set_is_unknown_and_moves_the_readers()
     {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
         var (builder, document) = await ArrangeAsync();
         await ReadsAsync(document, await ComputedColumnAsync(document), kind: 5, offset: 3);
         await using (var db = Sql.CreateContext())
