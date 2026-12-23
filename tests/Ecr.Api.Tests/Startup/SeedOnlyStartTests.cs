@@ -84,8 +84,8 @@ public sealed class SeedOnlyStartTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void An_empty_value_is_not_set_and_does_not_throw()
     {
-        var empty = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [StartupSequence.SeedOnlyKey] = string.Empty }).Build();
+        var empty = Substitute.For<Microsoft.Extensions.Configuration.IConfiguration>();
+        empty[StartupSequence.SeedOnlyKey].Returns(string.Empty);
 
         Assert.False(StartupSequence.IsSeedOnly(empty));
     }
