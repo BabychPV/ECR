@@ -128,6 +128,18 @@ public sealed class CellWriteLockOrderTests(SqlServerFixture sql)
         var fx = await BuildAsync(rowCount: 4, ct);
         TestPeriodInstance[] forward = [fx.P1, fx.P2, fx.P3];
         TestPeriodInstance[] backward = [fx.P3, fx.P2, fx.P1];
+
+        // The cells exist before the writers start. A calculated write that INSERTS a cell asks for its row (foreign key), which an edit
+        // may hold while it waits for the cells: another cycle, without the instance rows and older than their update.
+        await using (var context = fx.Builder.CreateContext())
+        {
+            var store = new NormalizedCellStore(context);
+            for (var column = 0; column < 3; column++)
+            {
+                await store.ApplyBatchAsync([.. forward.Select(p => Column(p, column, calculated: false, -1))], ct);
+            }
+        }
+
         var before = await InstanceVersionsAsync();
         var victims = 0;
 
