@@ -98,6 +98,8 @@ interface MockOptions {
   readonly history?: Record<number, readonly unknown[]>;
   /** Місяці, чиї події не вмістилися в річну відповідь сервера (він віддає лише найновіші). */
   readonly pushedOut?: readonly number[];
+  /** Місяць → аркуш, чиї події випали, а події інших аркушів того ж місяця лишилися. */
+  readonly pushedOutOf?: Readonly<Record<number, string>>;
   /** Відповідь `GET …/approver-edit` (якірний режим). */
   readonly approverEdit?: boolean;
   readonly user?: typeof CurrentUser;
@@ -162,7 +164,7 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
       if (url.includes('/workflow/history')) {
         // ✎ fx-returned-reason-year-strip: річний документ читає журнал ОДНИМ запитом за рік — подія несе свій місяць.
         if (url.includes('year=true')) {
-          const all = Object.entries(options.history ?? {}).filter(([key]) => options.pushedOut?.includes(Number(key)) !== true).flatMap(([key, events]) => events.map((event) => ({ ...(event as { at: string }), periodKey: Number(key) })));
+          const all = Object.entries(options.history ?? {}).filter(([key]) => options.pushedOut?.includes(Number(key)) !== true).flatMap(([key, events]) => events.filter((event) => (event as { sheetCode?: string }).sheetCode !== (options.pushedOutOf?.[Number(key)] ?? '')).map((event) => ({ ...(event as { at: string }), periodKey: Number(key) })));
 
           return json(all.sort((x, y) => y.at.localeCompare(x.at)));
         }
@@ -589,6 +591,59 @@ describe('банер річної розкладки (рецензія №3)', (
     await waitFor(() => expect(reason()).toBe('«no permit»'));
     await choose(Jan);
     await waitFor(() => expect(reason()).toBe('«wrong meter»'));
+  });
+
+  // Огляд #1502, M1: «подія випала» — це про ЦЕЙ аркуш і ЦЕЙ стан, а не «за місяць немає нічого».
+  const submitted = (month: number, at: string, sheetCode = 'S1'): Record<string, unknown> => ({
+    ...returned(month, '', at), action: 'Submit', fromState: 'Draft', toState: 'Submitted', reason: null, sheetCode,
+  });
+  const historyAsked = (month: number): string[] => gets.filter((url) => url.includes('/workflow/history') && url.includes(`periodKey=${String(month)}`) && !url.includes('year=true'));
+
+  it('M1 (а): події інших аркушів того ж місяця не заступають подію цього — місяць дочитується', async () => {
+    show({ 1: 'Submitted', 3: 'Rejected' }, {
+      state: 'Submitted', submit: { targetPeriodKey: null, periods: [] },
+      history: { [Jan]: [submitted(Jan, '2026-02-01T10:00:00Z')], [Mar]: [submitted(Mar, '2026-04-07T10:00:00Z', 'S2'), returned(Mar, 'no permit', '2026-04-05T10:00:00Z')] },
+      pushedOutOf: { [Mar]: 'S1' },
+    });
+    await choose(Mar);
+    await waitFor(() => expect(reason()).toBe('«no permit»'));
+    expect(historyAsked(Mar)).toHaveLength(1);
+  });
+
+  it('M1 (б): місяць повернули, поки відкрито інший — причина нова, а не стара; підказка стрічки теж', async () => {
+    const months: Months = { 1: 'Rejected', 3: 'Submitted' };
+    const history: Record<number, readonly unknown[]> = {
+      [Jan]: [returned(Jan, 'wrong meter', '2026-02-03T10:00:00Z')],
+      [Mar]: [submitted(Mar, '2026-04-04T10:00:00Z'), returned(Mar, 'the old reason', '2026-04-01T10:00:00Z')],
+    };
+    const { client } = show(months, { state: 'Rejected', submit: { targetPeriodKey: null, periods: [] }, history });
+    await choose(Jan);
+    await waitFor(() => expect(reason()).toBe('«wrong meter»'));
+    const march = async (): Promise<string> => ((await screen.findByTestId('document-month-strip')).querySelector(`[data-action-month="${String(Mar)}"]`) as HTMLElement).title;
+    const asked = gets.filter((url) => url.includes('/workflow/history')).length;
+
+    // Опитування станів без змін — журнал не перечитують.
+    await act(() => client.invalidateQueries({ queryKey: ['submission-target', 1] }));
+    expect(gets.filter((url) => url.includes('/workflow/history')).length).toBe(asked);
+
+    months[3] = 'Rejected';
+    history[Mar] = [returned(Mar, 'the new reason', '2026-04-08T10:00:00Z'), ...(history[Mar] ?? [])];
+    await act(() => client.invalidateQueries({ queryKey: ['submission-target', 1] }));
+    await waitFor(async () => expect(await march()).toContain('«the new reason»'));
+    await choose(Mar);
+    await waitFor(() => expect(reason()).toBe('«the new reason»'));
+    expect(document.body.textContent).not.toContain('the old reason');
+  });
+
+  it('M1 (в): місяць, відкритий для правок, чия подія випала з довгої відповіді року, все одно має банер', async () => {
+    const many = Array.from({ length: 80 }, (_, i) => submitted(Jan, `2026-06-01T10:${String(i % 60).padStart(2, '0')}:00Z`, 'S2'));
+    const reopened = { ...returned(Mar, 'one more meter', '2026-04-05T10:00:00Z'), action: 'Reopen', fromState: 'Approved', toState: 'Draft' };
+    show({ 1: 'Submitted', 3: 'Draft' }, {
+      state: 'Submitted', submit: { targetPeriodKey: null, periods: [] },
+      history: { [Jan]: [submitted(Jan, '2026-06-02T10:00:00Z'), ...many], [Mar]: [reopened] }, pushedOut: [Mar],
+    });
+    await choose(Mar);
+    await waitFor(() => expect(reason()).toBe('«one more meter»'));
   });
 
   it('підказка повернутого місяця в стрічці називає його причину; решта — без неї', async () => {
