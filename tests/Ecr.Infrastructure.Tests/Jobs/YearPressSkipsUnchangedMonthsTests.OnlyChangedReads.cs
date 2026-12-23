@@ -571,6 +571,31 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Contains(log.Entries, e => e.Text.Contains("needed for another reason: 202604.", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// March of the source document has other numbers since March of this one saw it; a cascade of February comes by first. That March changes
+    /// is no error of the rule - and the state to compare with is the one its previous run saw, not the one its new run has just recorded.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task Watching_does_not_blame_the_rule_for_the_months_own_source()
+    {
+        var (builder, document, sources) = await SeenSourceAsync();
+        var (changed, read) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read, kind: 5, offset: 2);
+        await RecalculatedAsync(document, 202602, changed, SeenSource.AddMinutes(1));
+        await SourceRunAsync(sources[0], 2.5m, SeenSource.AddMinutes(1));
+        _runnerFactory = at => new ChangingRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            period => period == 202603 ? RecalculatedAsync(document, 202603, changed, at) : Task.CompletedTask);
+        var log = new RecordingLogger();
+        _logger = log;
+
+        Assert.Equal([202602, 202603, 202604, 202605, 202606], await CascadeAsync(builder, document, SeenSource.AddMinutes(5), 202602));
+
+        Assert.DoesNotContain(log.Entries, e => e.Level == LogLevel.Error);
+        Assert.Contains(log.Entries, e => e.Text.Contains("needed for another reason: 202603.", StringComparison.Ordinal));
+    }
+
     /// <summary>A fault of the watching itself: one warning, the months are calculated and current, and the skipping stays off.</summary>
     [Fact]
     [Trait("Requirement", OnlyChangedReads)]
