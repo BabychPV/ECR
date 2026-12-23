@@ -92,6 +92,9 @@ public sealed partial class UnlockedMonthQueryTests
             ("calculated after the migration", true, both, (Newer, "doc")),
             ("one sheet calculated after the migration", true, both, (Newer, "sheet:1")),
             ("approved", true, both, (Older, "doc")),
+            ("restored row", true, none, (Older, "doc")),
+            ("restored row, one sheet calculated after the migration", true, none, (Newer, "sheet:1")),
+            ("restored row, never calculated", true, none, null),
         ];
         var ids = await AddDocumentsAsync(db, chain, kinds.Length);
         await AddInstancesAsync(db, kinds.SelectMany((k, i) => tableIds.Select(t => (ids[i], t, k.Migrated))));
@@ -112,6 +115,11 @@ public sealed partial class UnlockedMonthQueryTests
         await FillAddedRowsAsync(db, Id("added rows, filled in"));
         await JournalAddedRowsAsync(db, Id("entries per row of an earlier opening"), Migrated.AddHours(3), sheetMark: tableIds[0]);
         await JournalAddedRowsAsync(db, Id("entries of the migration itself"), Migrated, sheetMark: null);
+        foreach (var kind in kinds.Where(k => k.Name.StartsWith("restored row", StringComparison.Ordinal)))
+        {
+            await RestoreFirstRowAsync(db, Id(kind.Name), second[0]);
+        }
+
 
         var approved = Id("approved");
         bool Open(CalculationTarget t) => t.PeriodKey.Value != Months[3] && !(t.DocumentId == approved && t.PeriodKey.Value == Months[1]);
@@ -137,6 +145,7 @@ public sealed partial class UnlockedMonthQueryTests
             ("not migrated", 0), ("no added row", 1), ("added rows", 2), ("added rows in the second table", 2), ("added rows, filled in", 1),
             ("entries per row of an earlier opening", 0), ("entries of the migration itself", 1), ("added rows, never calculated", 1),
             ("no added row, never calculated", 0), ("calculated after the migration", 0), ("one sheet calculated after the migration", 2),
+            ("restored row", 1), ("restored row, one sheet calculated after the migration", 2), ("restored row, never calculated", 0),
         })
         {
             var id = Id(name).ToString(CultureInfo.InvariantCulture);
@@ -190,6 +199,38 @@ public sealed partial class UnlockedMonthQueryTests
             $"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE Id > {before} AND TableRowId <> 0").SingleAsync());
         Assert.Equal(0, (await MarkAsync(
             chain.ProjectId, opened: true, open: t => t.DocumentId != ids[0] || t.PeriodKey.Value != Months[1])).Marks);
+    }
+
+    /// <summary>Rows typed in by people are not looked up one by one either: they only make the range that is read longer.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Marks_of_a_table_with_many_typed_rows_do_not_probe_each_row()
+    {
+        const int Typed = 1000;
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var (chain, tableIds) = await BuildTablesAsync(db, rows: 10);
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET RowMode = {(int)TableRowMode.Mixed} WHERE Id = {tableIds[1]}");
+        var ids = await AddDocumentsAsync(db, chain, 1);
+        await AddInstancesAsync(db, tableIds.Select(t => (ids[0], t, true)));
+        await AddRowsAsync(db, ids, 10, ids.ToDictionary(d => d, _ => tableIds));
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, CONCAT(N'TYPED', n.N), NULL, 1000 + n.N, 0, 0, {Migrated.AddHours(1)}
+              FROM doc.TableInstance AS i
+             CROSS JOIN (SELECT TOP ({Typed}) ROW_NUMBER() OVER (ORDER BY o.object_id) AS N FROM sys.all_objects AS o) AS n
+             WHERE i.DocumentId = {ids[0]} AND i.TableDefId = {tableIds[1]}
+            """);
+        await RefreshStatisticsAsync();
+
+        var (entries, statement) = await MarkAsync(chain.ProjectId, opened: true, commit: false);
+        var steps = (await StepsAsync([statement], hint: null)).Where(s => !IsInsert(s)).ToList();
+        var pages = Sum(steps, "ActualLogicalReads");
+        Console.WriteLine($"MARKS {Typed} typed rows: {pages} pages");
+
+        Assert.Equal(2 * Months.Length, entries);
+        Assert.True(pages <= Months.Length * Typed / 5, $"{pages} pages for {Months.Length * Typed} typed rows");
     }
 
     /// <summary>What the statement wrote and read.</summary>
@@ -259,6 +300,24 @@ public sealed partial class UnlockedMonthQueryTests
             SELECT {at}, i.DocumentId, i.PeriodKey, i.Id, i.TableDefId, 0, N'', 3, 0, {CellChangeOrigins.VersionMigration}
               FROM doc.TableInstance AS i
              WHERE i.DocumentId = {document} AND i.TableDefId = {sheetMark}
+            """);
+
+    /// <summary>
+    /// The migration brought a removed row back: with its old id, so that later rows of the table have greater ones, and with an entry of
+    /// its own (Action 3) at the time of the row, whatever the state of the month is.
+    /// </summary>
+    private static Task<int> RestoreFirstRowAsync(EcrDbContext db, long document, int table)
+        => db.Database.ExecuteSqlAsync($"""
+            DECLARE @restored TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL);
+            UPDATE r SET ModifiedAt = {Migrated}
+            OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, inserted.RowKey INTO @restored
+              FROM doc.TableRow AS r
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.DocumentId = {document} AND i.TableDefId = {table}
+               AND r.Id = (SELECT MIN(f.Id) FROM doc.TableRow AS f WHERE f.PeriodKey = i.PeriodKey AND f.TableInstanceId = i.Id);
+            INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+            SELECT {Migrated}, {document}, x.PeriodKey, x.TableInstanceId, {table}, x.Id, x.RowKey, 3, 0, {CellChangeOrigins.VersionMigration}
+              FROM @restored AS x;
             """);
 
     private static Task<long> LastEntryAsync(EcrDbContext db)
