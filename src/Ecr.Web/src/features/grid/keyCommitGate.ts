@@ -259,6 +259,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   let deadlineSeen = false;
   /** The field was told to close before the waiting click already: a field that stays open does not hold the click for ever. */
   let closedForClick = false;
+  /** The mouse is down on something outside the table: where (screenX + screenY, as the grid counts it). */
+  let pressedOutside: number | null = null;
   /**
    * The selection still stands on the value just typed: saved, and no step has come since. ⛔ In the last row or column none ever comes, and any
    * further key (an arrow, Shift) opens a new window that ends without a step too: a paste then replaced what had just been typed.
@@ -376,7 +378,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       target: null,
       mouse: {
         type: event.type,
-        init: { button: event.button, buttons: event.buttons, detail: event.detail, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey },
+        init: { screenX: event.screenX, screenY: event.screenY, button: event.button, buttons: event.buttons, detail: event.detail, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey },
         target: cell ?? target,
         section: sectionOf(cell),
         row: cell?.getAttribute('data-rgrow') ?? null,
@@ -814,7 +816,9 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
 
   /** The rest of a click that waits: its release, its second half. */
   const onMouseRest = (event: Event): void => {
-    if (!passing && mouseWaits()) enqueueMouse(event as MouseEvent);
+    if (passing) return;
+    if (mouseWaits()) enqueueMouse(event as MouseEvent);
+    else if (pressedOutside !== null && event.type === 'mouseup') endOutside(event as MouseEvent);
   };
 
   /** A click on no cell (a header, a button, a tab, another document) does not wait: the field gets the rest of what was typed first, whatever closes it then. */
@@ -822,26 +826,35 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     if (!passing && holding === 'open' && queue.length > 0 && !editorClosed()) release();
   };
 
-  /** Something outside the table is pressed. */
-  const leaveTable = (): void => {
+  /** Something outside the table is pressed; the edit goes on until the release (`endOutside`). */
+  const leaveTable = (event: MouseEvent): void => {
     // ⛔ A click that still waits is older than this one: carried out later, it would take the selection and the next keys back.
     const first = queue.findIndex((one) => one.mouse !== undefined);
-    let lost = first >= 0 && queue.splice(first).some(isTyped);
+    if (first >= 0 && queue.splice(first).some(isTyped)) onTypedLost();
     closedForClick = false;
-    // The grid ends the edit at this press. A field not drawn yet never will be, and what was typed for it is gone.
+    pressedOutside = event.screenX + event.screenY;
+    fillField();
+  };
+
+  /** ⛔ The grid ends the edit at the RELEASE outside and saves what the field holds then: it must be the whole value. Runs before the grid. */
+  const endOutside = (event: MouseEvent): void => {
+    // Moved further than this it is a drag for the grid (`mouseupHandle`): the edit goes on, and so do the keys.
+    const dragged = Math.abs((pressedOutside ?? 0) - event.screenX - event.screenY) > 10;
+    pressedOutside = null;
+    if (dragged) return;
+    // A field not drawn yet never will be, and what was typed for it is gone.
     if (holding === 'open' && editRequested && !editorSeen && editorClosed()) {
-      lost = lost || typedOpenAt !== null || queue.some(isTyped);
+      if (typedOpenAt !== null || queue.some(isTyped)) onTypedLost();
       queue = [];
       typedOpenAt = null;
       editRequested = false;
     } else fillField();
-    if (lost) onTypedLost();
   };
 
   // Focus or click OUTSIDE the grid (not `<body>`) - the grid is no longer active.
   const onOutside = (event: Event): void => {
     const target = event.target;
-    if (event.type === 'mousedown' && !(target instanceof Node && container.contains(target))) leaveTable();
+    if (event.type === 'mousedown' && !(target instanceof Node && container.contains(target))) leaveTable(event as MouseEvent);
     if (activeGrid !== container || target === doc.body || target === doc.documentElement) return;
     if (!(target instanceof Node && container.contains(target))) activeGrid = null;
   };

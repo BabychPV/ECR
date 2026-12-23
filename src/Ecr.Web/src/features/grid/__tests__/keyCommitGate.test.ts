@@ -973,6 +973,7 @@ describe('a click while the field is only opening waits for the value', () => {
     let at = 0;
     let field: { input: HTMLInputElement; row: number } | null = null;
     const send = (type: string, detail: object = {}): boolean => grid.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, detail }));
+    let pending: ReturnType<typeof setTimeout> | undefined;
     const close = (save: boolean): void => {
       if (field === null) return;
       const { input, row } = field;
@@ -995,12 +996,9 @@ describe('a click while the field is only opening waits for the value', () => {
       input.value = text;
       wrapper.appendChild(input);
       const draw = (): void => { grid.appendChild(wrapper); field = { input, row: at }; };
-      // The real grid draws the field on its next frame, and forgets it when something outside is pressed before.
+      // The real grid draws the field on its next frame.
       if (drawn === 0) draw();
-      else {
-        const pending = setTimeout(draw, drawn);
-        document.addEventListener('mousedown', (event) => { if (!root.contains(event.target as Node)) clearTimeout(pending); }, { once: true });
-      }
+      else pending = setTimeout(draw, drawn);
       send('setedit');
       input.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && !stays) { close(true); step(1); }
@@ -1020,6 +1018,14 @@ describe('a click while the field is only opening waits for the value', () => {
       at = Number((event.target as HTMLElement).dataset['rgrow']);
       log.push(`click R${String(at)}${event.shiftKey ? ' shift' : ''}`);
       if (send('applyfocus')) send('focuscell');
+    });
+    // As `mouseupHandle` of the grid: a release outside ends the edit, saves what the field holds and forgets one not drawn yet.
+    let pressedAt = 0;
+    document.addEventListener('mousedown', (event) => { pressedAt = event.screenX + event.screenY; });
+    document.addEventListener('mouseup', (event) => {
+      if (root.contains(event.target as Node) || Math.abs(pressedAt - event.screenX - event.screenY) > 10) return;
+      clearTimeout(pending);
+      close(!stays);
     });
     for (const type of ['mouseup', 'dblclick']) grid.addEventListener(type, () => log.push(type));
     const lost = vi.fn();
@@ -1138,14 +1144,45 @@ describe('a click while the field is only opening waits for the value', () => {
     }
   });
 
-  it.each([['7'], ['7', '5']])('something outside is pressed before the field is drawn (%s): it never will be, and it is said', (...keys) => {
+  // ⛔ The grid ends the edit at the RELEASE outside, not at the press: what is drawn in between is saved with what it holds then.
+  it.each([
+    ['released before the field is drawn: it never will be, and it is said', 0, ['7'], [], 1],
+    ['released before the field is drawn: nothing of the number is saved, and it is said', 0, ['7', '5'], [], 1],
+    ['the field is drawn between press and release: the whole value', 12, ['7', '5'], ['R0=75'], 0],
+    ['the field is drawn and in use before the release: the whole value', 60, ['7', '5'], ['R0=75'], 0],
+  ] as const)('something outside is pressed before the field is drawn, %s', (_name, pause, keys, saved, told) => {
     const { press, log, lost, dispose } = table({ drawn: 10 });
     const button = document.body.appendChild(document.createElement('button'));
     press(...keys);
     button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    expect(lost).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(pause);
+    button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
     vi.advanceTimersByTime(3_000);
-    expect(log).toEqual([]);
+    expect(log).toEqual(saved);
+    expect(lost).toHaveBeenCalledTimes(told);
+    dispose();
+  });
+
+  it('a drag that ends outside does not end the edit: the value stays whole in its field', () => {
+    const { press, lost, root, dispose } = table({ drawn: 10 });
+    const button = document.body.appendChild(document.createElement('button'));
+    press('7', '5');
+    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, screenX: 100 }));
+    button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, screenX: 200 }));
+    vi.advanceTimersByTime(1_000);
+    expect(root.querySelector('input')?.value).toBe('75');
+    expect(lost).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('the click carried out has the place on the screen: the grid tells by it whether press and release were one click outside', () => {
+    const { press, mouse, root, dispose } = table();
+    const seen: number[] = [];
+    root.addEventListener('mousedown', (event) => { seen.push(event.screenX, event.screenY); });
+    press('7', '5');
+    mouse('mousedown', 4, { screenX: 310, screenY: 220 });
+    vi.advanceTimersByTime(3_000);
+    expect(seen).toEqual([310, 220]);
     dispose();
   });
 
