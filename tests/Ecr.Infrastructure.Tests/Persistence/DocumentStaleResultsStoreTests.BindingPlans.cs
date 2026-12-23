@@ -161,7 +161,7 @@ public sealed partial class DocumentStaleResultsStoreTests
 
     private static Task<long> CountAsync(EcrDbContext db, string statement) => db.Database.SqlQueryRaw<long>(statement).SingleAsync();
 
-    /// <summary>The statements of the list, the map and the card, each with three kinds of plans.</summary>
+    /// <summary>The statements of the list, the map, the card and the results panels, each with three kinds of plans.</summary>
     private async Task<Dictionary<string, CapturedCommand>> PlanStatementsAsync(TestDocument chain, int period)
     {
         var captured = new Dictionary<string, CapturedCommand>();
@@ -171,7 +171,11 @@ public sealed partial class DocumentStaleResultsStoreTests
             await using var context = new EcrDbContext(
                 new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(capture).Options);
             await read(context);
-            var command = Assert.Single(capture.Commands);
+            Add(reader, Assert.Single(capture.Commands));
+        }
+
+        void Add(string reader, CapturedCommand command)
+        {
             var month = "@" + Assert.Single(command.Parameters, p => p.Value is int value && value == period).ParameterName.TrimStart('@');
             foreach (var hint in new[]
                      {
@@ -188,6 +192,16 @@ public sealed partial class DocumentStaleResultsStoreTests
         await CaptureAsync(
             "card", StaleResultsMapCache.DirectTag,
             c => new DocumentStore(c).FindAsync(chain.DocumentId, new PeriodKeyFilter(period), CancellationToken.None));
+
+        // Only the statement of the run has the marks; the one of the registries has none.
+        var panels = new TextCapture("BindingChangedAt");
+        await using (var context = CapturingContext(panels))
+        {
+            var store = new MethodologyStore(context);
+            await store.GetCalculationFreshnessAsync(chain.DocumentId, period, null, CancellationToken.None);
+            Add("panels", Assert.Single(panels.Commands));
+        }
+
         return captured;
     }
 
