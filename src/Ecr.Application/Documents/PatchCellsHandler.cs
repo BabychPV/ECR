@@ -3792,7 +3792,7 @@ public sealed partial class PatchCellsHandler(
             {
                 var journal = writers.Select(i => (Item: i, Records: AuditRecordsOf(i, now, previous))).ToList();
                 await audit.WriteCellChangesAsync([.. journal.SelectMany(j => j.Records)], innerCt).ConfigureAwait(false);
-                await AddSourceRefreshedAsync(journal, now, innerCt).ConfigureAwait(false);
+                await AddSourceRefreshedAsync(journal, clock.UtcNow, innerCt).ConfigureAwait(false);
             }
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
@@ -4026,7 +4026,7 @@ public sealed partial class PatchCellsHandler(
         // завжди — порядок блокувань незмінний.
         if (context.InstancePeriodGoverns)
         {
-            CheckSheetStatus(status, changes, context.Profile);
+            CheckSheetStatus(status, changes, context.Profile, context.Creations.Count > 0);
         }
 
         CheckLockedColumnPeriods(
@@ -4349,9 +4349,10 @@ public sealed partial class PatchCellsHandler(
     /// Аркуш, поданий чи затверджений під блокуванням, — відмова. A submitted one lets values of a source through
     /// (<see cref="SourceMonthRule"/>).
     /// </summary>
-    private static void CheckSheetStatus(DocumentStatus status, CellChangeLists changes, AccessProfile profile)
+    private static void CheckSheetStatus(
+        DocumentStatus status, CellChangeLists changes, AccessProfile profile, bool createsRows = false)
     {
-        if (SourceMonthRule.LetsThrough(profile, status))
+        if (SourceMonthRule.LetsThrough(profile, status) && !(createsRows && SourceMonthRule.KeepsRows(status)))
         {
             return;
         }
