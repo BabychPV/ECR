@@ -571,6 +571,29 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Contains(log.Entries, e => e.Text.Contains("needed for another reason: 202604.", StringComparison.Ordinal));
     }
 
+    /// <summary>A fault of the watching itself: one warning, the months are calculated and current, and the skipping stays off.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_fault_of_the_watching_touches_no_month()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (changed, read) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, changed, Baseline.AddMinutes(1));
+        _beforeWatching = month => throw new InvalidOperationException($"test: watching {month}");
+        var log = new RecordingLogger();
+        _logger = log;
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+
+        Assert.Equal(Months, await CurrentPeriodsAsync(document.DocumentId));
+        Assert.Equal(3, log.Entries.Count(e => e.Level == LogLevel.Warning && e.Text.Contains("was not decided", StringComparison.Ordinal)));
+        Assert.Contains(
+            log.Entries, e => e.Text.Contains("not known whether they changed: 202604,202605,202606;", StringComparison.Ordinal));
+    }
+
+    private Action<int>? _beforeWatching;
+
     /// <summary>
     /// The press that calculates only what has changed is watched too: April to June are behind March by "month reads month", nobody reads
     /// what March changed, and the run of April changes a number all the same.

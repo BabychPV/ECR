@@ -684,6 +684,10 @@ public sealed partial class RecalculationJob(
         // earlier step's year-level write marks later months too) - one entry per sheet-month per chain, as one job had.
         var sheetLogged = chain ? new HashSet<string>(request.ChainSheetLogged ?? [], StringComparer.Ordinal) : null;
 
+        // perf-chain-only-months-that-read-changes: with what each month is calculated, and what the watching has found in this chain so far.
+        var monthSetups = new Dictionary<int, (string? Setup, string Tables)>();
+        var laterMonths = (request.ChainLaterMonths ?? []).ToList();
+
         // ✎ PERF-01/02: відкриті періоди скоупу ланцюжка і рішення плану (одне на виконання кроку).
         IReadOnlyList<int> openPeriods = [];
 
@@ -735,6 +739,12 @@ public sealed partial class RecalculationJob(
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
+                    if (LaterMonths != UnreadChanges.Off)
+                    {
+                        monthSetups[periodKey] = (
+                            await SetupAsync(request.DocumentId, periodKey / 100, ct).ConfigureAwait(false),
+                            await TablesOfMonthAsync(request.DocumentId, periodKey, ct).ConfigureAwait(false));
+                    }
                 }
 
                 entry = (NewRun(periodKey), new ModuleProfile());
@@ -798,6 +808,13 @@ public sealed partial class RecalculationJob(
                 }
 
                 sourceStates = await SourceStatesAsync(request, ct).ConfigureAwait(false);
+
+                // perf-chain-only-months-that-read-changes: read before the inputs, so a setup changed while the step runs is another one next time.
+                _setup = null;
+                if (LaterMonths != UnreadChanges.Off && (request.Year ?? request.PeriodKey / 100) is { } setupYear)
+                {
+                    _ = await SetupAsync(request.DocumentId, setupYear, ct).ConfigureAwait(false);
+                }
             }
 
             // ⚠ Названий період — прогін створюється ОДРАЗУ, як і завжди.
@@ -1284,7 +1301,7 @@ public sealed partial class RecalculationJob(
             }
 
             var unchangedPeriods = new HashSet<int>();
-            var monthChanges = new Dictionary<int, IReadOnlyCollection<int>?>();
+            var monthChanges = new Dictionary<int, MonthChange>();
             foreach (var (period, (run, profile)) in periodRuns)
             {
                 var guards = completionGuards.GetValueOrDefault(period) ?? [];
@@ -1393,19 +1410,11 @@ public sealed partial class RecalculationJob(
                                     }
 
                                     // perf-chain-only-months-that-read-changes: what this run changes, while the previous one is current.
-                                    if (request.DocumentId > 0 && LaterMonths != UnreadChanges.Off)
+                                    if (monthSetups.TryGetValue(period, out var setup))
                                     {
-                                        var outputs = await runs
-                                            .ChangedOutputsAsync(
-                                                run.Id, request.DocumentId, period,
-                                                [.. guards.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct()], token)
-                                            .ConfigureAwait(false);
                                         monthChanges[period] = await RecordMonthChangesAsync(
-                                                run.Id, request.DocumentId, period, profile, outputs,
-                                                watched: LaterMonths == UnreadChanges.Watch && chain
-                                                         && request is { CascadePeriods: { } ownMonths, CascadeSeeds: null or { Length: 0 } }
-                                                         && !ownMonths.Contains(period),
-                                                token)
+                                                run.Id, request.DocumentId, period, profile, guards, carryOvers.GetValueOrDefault(period),
+                                                setup, token)
                                             .ConfigureAwait(false);
                                     }
                                 },
@@ -1426,6 +1435,13 @@ public sealed partial class RecalculationJob(
                         {
                             deferredFormulas!.Committed(period);
                             await FormulasWrittenAsync(request, period, formulaOutputs, submittedChanges, chain, ct)
+                                .ConfigureAwait(false);
+                        }
+
+                        if (LaterMonths == UnreadChanges.Watch && !formulasSuperseded
+                            && monthChanges.TryGetValue(period, out var monthChange))
+                        {
+                            await WatchLaterMonthAsync(request, period, monthChange, openPeriods, chain, inputsWatermark, laterMonths, ct)
                                 .ConfigureAwait(false);
                         }
 
@@ -1530,7 +1546,9 @@ public sealed partial class RecalculationJob(
             await EnqueueOwnerPeriodReadersAsync(
                     request, ChangedOwnerScope(scopeByDocument, request.DocumentId, unchangedPeriods), ct,
                     inProcessChain ? InProcessChainMonths(request, stepPeriod, remaining) : chain ? remaining : null,
-                    chainScope?.OutsideReaders, LaterMonths == UnreadChanges.Skip ? monthChanges : null)
+                    chainScope?.OutsideReaders, LaterMonths == UnreadChanges.Skip
+                        ? monthChanges.ToDictionary(c => c.Key, c => c.Value.Columns)
+                        : null)
                 .ConfigureAwait(false);
 
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
@@ -1574,6 +1592,11 @@ public sealed partial class RecalculationJob(
                 await progress
                     .ReportAsync(100, JobProgressMessageCodec.Encode(lastIssue = UnpublishedMethodologyEnvelope(skippedUnpublished)), ct)
                     .ConfigureAwait(false);
+            }
+
+            if (remaining.Count == 0)
+            {
+                ReportLaterMonths(request.DocumentId, laterMonths);
             }
 
             // ✎ UAT-recalc-ux: підсумок журналу аркушів — ОСТАННІМ повідомленням задачі (сторінка задач показує його);
@@ -1833,6 +1856,8 @@ public sealed partial class RecalculationJob(
                 ChainRecheck = false,
                 ChainRefused = refusedMonths.Length > 0 ? refusedMonths : null,
                 ChainSheetLogged = sheetLogged is { Count: > 0 } ? [.. sheetLogged.Order(StringComparer.Ordinal)] : null,
+
+                ChainLaterMonths = laterMonths.Count > 0 ? [.. laterMonths] : null,
 
                 // ✎ PERF-06 (D-566): злиті періоди каскаду й затравки вже в плані (решті) — наступний крок їх не дописує вдруге.
                 CascadeAppend = null,
@@ -2221,6 +2246,7 @@ public sealed partial class RecalculationJob(
             ChainPlan = null,
             ChainSkipped = null,
             ChainRecheck = false,
+            ChainLaterMonths = null,
             CascadePeriods = null,
             CascadeAppend = null,
             CascadeSeeds = null,
@@ -5732,6 +5758,10 @@ public sealed partial class RecalculationJob(
 /// template version, a registry, the state of a source - and not a number of a source document. No running chain may do its work:
 /// it has read those settings already (<see cref="Ecr.Application.Ports.CascadeOrigins"/>). Merging: either one.
 /// </param>
+/// <param name="ChainLaterMonths">
+/// perf-chain-only-months-that-read-changes: what watching has found for the months already calculated ("202604:right"), for the one log line
+/// at the end of the chain (<see cref="RecalculationJob.UnreadChanges.Watch"/>).
+/// </param>
 public sealed record RecalculationRequest(
     int ProjectId,
     long DocumentId,
@@ -5768,7 +5798,8 @@ public sealed record RecalculationRequest(
     string[]? ChainSheetLogged = null,
     bool PersonEdit = false,
     string[]? ChainRefused = null,
-    bool SettingsChanged = false)
+    bool SettingsChanged = false,
+    string[]? ChainLaterMonths = null)
 {
     /// <summary>
     /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття

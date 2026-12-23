@@ -859,6 +859,14 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         var gone = await NewRunAsync();
         var vanished = Assert.Single(await store.ChangedResultsAsync(gone, documentId, [methodologyA], default));
         Assert.Equal((methodologyA, tableA), (vanished.MethodologyId, vanished.TableInstanceId));
+
+        // perf-chain-only-months-that-read-changes: the same question by output; a table the switch carries over (approved) is no change.
+        var period = arranged.Document.PeriodKey.Value;
+        Assert.Equal(
+            [new ChangedOutput(methodologyA, "tonsA")],
+            await store.ChangedOutputsAsync(gone, documentId, period, [methodologyA], carriedTables: [], default));
+        Assert.Empty((await store.ChangedOutputsAsync(gone, documentId, period, [methodologyA], [tableA!.Value], default))!);
+        Assert.Empty((await store.ChangedOutputsAsync(same, documentId, period, [methodologyA], [], default))!);
     }
 
     /// <summary>

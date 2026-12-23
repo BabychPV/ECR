@@ -848,6 +848,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             CrossReadVersionLimit = _versionLimit ?? 64,
             StepBudgetMs = _stepBudget,
             LaterMonths = _laterMonths,
+            BeforeWatching = _beforeWatching,
 
             // PR5 review: jobs other tests leave queued in the shared test queue must not make a press yield here.
             YieldToQueuedAfterMs = 0,

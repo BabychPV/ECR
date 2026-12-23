@@ -26,7 +26,10 @@ public sealed record MonthNumbersChange(long RunId, IReadOnlyList<int>? Columns)
 /// </remarks>
 /// <param name="CompleteFrom">All changes after this run are in <paramref name="Changes"/>; for a reader with an older run - unknown.</param>
 /// <param name="Changes">Changes, oldest first.</param>
-public sealed record MonthNumbersHistory(long CompleteFrom, IReadOnlyList<MonthNumbersChange> Changes)
+/// <param name="Setup">What the run was calculated with: tables of the document, bindings, versions of the methodologies.</param>
+/// <param name="Tables">Tables of the month itself, copies of sheets included.</param>
+public sealed record MonthNumbersHistory(
+    long CompleteFrom, IReadOnlyList<MonthNumbersChange> Changes, string? Setup = null, string? Tables = null)
 {
     /// <summary>Entries carried forward: about as many recalculations of one month as a day of editing brings.</summary>
     public const int MaxChanges = 20;
@@ -38,22 +41,28 @@ public sealed record MonthNumbersHistory(long CompleteFrom, IReadOnlyList<MonthN
     public const string ProfileKey = "numbersChanged";
 
     /// <summary>The history after one more run of the month.</summary>
-    /// <param name="previous">History of the run that was current; <c>null</c> - it has none (a run before the update, or no run).</param>
-    /// <param name="previousRunId">The run that was current; <c>null</c> - there was none, or it was a run of the whole project.</param>
+    /// <param name="previous">
+    /// History of the run that was current; <c>null</c> - it has none (a run before the update, a run of the whole project, no run).
+    /// </param>
     /// <param name="runId">The new run.</param>
     /// <param name="columns">What it changed; empty - nothing, <c>null</c> - unknown.</param>
+    /// <param name="setup">See <see cref="Setup"/>; another one than before - what changed is unknown.</param>
+    /// <param name="tables">See <see cref="Tables"/>; the same.</param>
     public static MonthNumbersHistory After(
-        MonthNumbersHistory? previous, long? previousRunId, long runId, IReadOnlyCollection<int>? columns)
+        MonthNumbersHistory? previous, long runId, IReadOnlyCollection<int>? columns, string? setup, string? tables)
     {
-        var known = columns is { Count: <= MaxColumns } ? columns.Distinct().Order().ToList() : null;
-        if (previousRunId is not { } before)
+        if (previous is null)
         {
             // Nothing to compare with: whoever read this month earlier must be calculated.
-            return new MonthNumbersHistory(runId, []);
+            return new MonthNumbersHistory(runId, [], setup, tables);
         }
 
-        var from = previous?.CompleteFrom ?? before;
-        List<MonthNumbersChange> changes = [.. previous?.Changes ?? []];
+        // Columns of another version, a binding moved to another column: the numbers may be the same and still be read by somebody else.
+        var known = columns is { Count: <= MaxColumns } && previous.Setup == setup && previous.Tables == tables
+            ? columns.Distinct().Order().ToList()
+            : null;
+        var from = previous.CompleteFrom;
+        List<MonthNumbersChange> changes = [.. previous.Changes];
         if (known is not { Count: 0 })
         {
             changes.Add(new MonthNumbersChange(runId, known));
@@ -65,7 +74,7 @@ public sealed record MonthNumbersHistory(long CompleteFrom, IReadOnlyList<MonthN
             changes.RemoveAt(0);
         }
 
-        return new MonthNumbersHistory(from, changes);
+        return new MonthNumbersHistory(from, changes, setup, tables);
     }
 
     /// <summary>What changed in this month after the run <paramref name="readerRunId"/> of a month that reads it.</summary>
@@ -93,7 +102,7 @@ public sealed record MonthNumbersHistory(long CompleteFrom, IReadOnlyList<MonthN
 
     /// <summary>The value of <see cref="ProfileKey"/>.</summary>
     public object ToProfile()
-        => new { from = CompleteFrom, changes = Changes.Select(c => new { run = c.RunId, columns = c.Columns }).ToList() };
+        => new { from = CompleteFrom, setup = Setup, tables = Tables, changes = Changes.Select(c => new { run = c.RunId, columns = c.Columns }).ToList() };
 
     /// <summary>Reads the history from a stored profile.</summary>
     /// <param name="profileJson">Stored profile.</param>
@@ -122,7 +131,8 @@ public sealed record MonthNumbersHistory(long CompleteFrom, IReadOnlyList<MonthN
                     columns.ValueKind == JsonValueKind.Null ? null : [.. columns.EnumerateArray().Select(c => c.GetInt32())]));
             }
 
-            return new MonthNumbersHistory(stored.GetProperty("from").GetInt64(), changes);
+            return new MonthNumbersHistory(
+                stored.GetProperty("from").GetInt64(), changes, Text(stored, "setup"), Text(stored, "tables"));
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
@@ -130,4 +140,7 @@ public sealed record MonthNumbersHistory(long CompleteFrom, IReadOnlyList<MonthN
             return null;
         }
     }
+
+    private static string? Text(JsonElement stored, string name)
+        => stored.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

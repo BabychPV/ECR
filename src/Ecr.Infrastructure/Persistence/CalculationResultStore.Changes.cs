@@ -14,7 +14,7 @@ public sealed partial class CalculationResultStore
     /// <c>(PeriodKey, DocumentId, CalculationRunId)</c>, like reading the current one. One string column
     /// (<c>methodology:instance</c>, the instance is empty for a result without one), so as not to introduce a type for the query.
     /// </summary>
-    private const string ChangedResultsSql = """
+    private const string ComparedResultsSql = """
         WITH fresh AS (
             SELECT mv.MethodologyId, r.TableInstanceId, r.SourceRowKey, r.OutputCode, r.Kind, r.SubstanceEntryId, r.UnitId, r.Value
               FROM calc.CalculationResult r
@@ -28,10 +28,15 @@ public sealed partial class CalculationResultStore
              WHERE r.PeriodKey = @periodKey AND r.DocumentId = @documentId
                AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@current) j)
                AND mv.MethodologyId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@methodologies) j))
-        SELECT DISTINCT CONCAT(d.MethodologyId, N':', d.TableInstanceId) AS Value
-          FROM ((SELECT * FROM fresh EXCEPT SELECT * FROM actual)
-                UNION ALL
-                (SELECT * FROM actual EXCEPT SELECT * FROM fresh)) d
+        , different AS (
+            (SELECT * FROM fresh EXCEPT SELECT * FROM actual)
+            UNION ALL
+            (SELECT * FROM actual EXCEPT SELECT * FROM fresh))
+
+        """;
+
+    private const string ChangedResultsSql = ComparedResultsSql + """
+        SELECT DISTINCT CONCAT(d.MethodologyId, N':', d.TableInstanceId) AS Value FROM different d
         """;
 
     /// <inheritdoc />
@@ -83,15 +88,21 @@ public sealed partial class CalculationResultStore
     }
 
     /// <summary>
-    /// perf-chain-only-months-that-read-changes: the outputs with other numbers than in the current runs. The same comparison as
-    /// <see cref="ChangedResultsSql"/>, but it says which output, because an output is what fills a column.
+    /// perf-chain-only-months-that-read-changes: the outputs with other numbers than in the current runs. The same comparison, but it says
+    /// which output, because an output is what fills a column. The numbers of an approved table are carried over at the switch, after this
+    /// question: they are in the current run only and are no change.
     /// </summary>
-    private static readonly string ChangedOutputsSql = ChangedResultsSql.Replace(
-        "CONCAT(d.MethodologyId, N':', d.TableInstanceId)", "CONCAT(d.MethodologyId, N':', d.OutputCode)", StringComparison.Ordinal);
+    private const string ChangedOutputsSql = ComparedResultsSql + """
+        SELECT DISTINCT CONCAT(d.MethodologyId, N':', d.OutputCode) AS Value
+          FROM different d
+         WHERE d.TableInstanceId IS NULL
+            OR d.TableInstanceId NOT IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@carried) j)
+        """;
 
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
-        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds,
+        IReadOnlyCollection<long> carriedTables, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(methodologyIds);
         if (methodologyIds.Count == 0)
@@ -105,6 +116,7 @@ public sealed partial class CalculationResultStore
             var changed = await db.Database
                 .SqlQueryRaw<string>(
                     ChangedOutputsSql,
+                    new SqlParameter("@carried", System.Text.Json.JsonSerializer.Serialize(carriedTables)),
                     new SqlParameter("@periodKey", periodKey),
                     new SqlParameter("@documentId", documentId),
                     new SqlParameter("@newRun", calculationRunId),

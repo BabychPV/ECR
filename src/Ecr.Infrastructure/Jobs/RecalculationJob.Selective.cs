@@ -261,8 +261,11 @@ public sealed partial class RecalculationJob
 
     private async Task<HashSet<int>> ChangedMonthsCoreAsync(
         RecalculationRequest request, IReadOnlyList<int> candidates, IReadOnlyList<int> yearOpen, IEnumerable<int> forced,
-        Func<int, int, bool> reads, CancellationToken ct)
+        Func<int, int, bool> reads, CancellationToken ct, MonthProbe? probe = null)
     {
+        // A probe asks what the plan would be with months left out, for one month as it was before its new run.
+        var skip = LaterMonths == UnreadChanges.Skip || probe is not null;
+        var probedRun = probe?.RunId;
         var forcedSet = forced.ToHashSet();
         var flagged = candidates.Where(forcedSet.Contains).ToHashSet();
         var measured = candidates.Where(p => !flagged.Contains(p)).ToList();
@@ -279,13 +282,16 @@ public sealed partial class RecalculationJob
         var keys = yearOpen.Union(candidates).ToList();
 
         // (1) Актуальний прогін місяця (документний або всього проєкту — найбільший Id) і новіший провалений документа.
-        var runs = await db.CalculationRuns
-            .AsNoTracking()
+        var known = db.CalculationRuns.AsNoTracking();
+        var runs = await (probe is null
+                ? known.Where(r => r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
+                                   || (r.Status == "Failed" && r.DocumentId == documentId))
+                : known.Where(r => (r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus && r.PeriodKey != probe.Period)
+                                   || r.Id == probe.RunId
+                                   || (r.Status == "Failed" && r.DocumentId == documentId)))
             .Where(r => r.ProjectId == projectId
                         && r.PeriodKey != null
                         && keys.Contains(r.PeriodKey.Value)
-                        && (r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                            || (r.Status == "Failed" && r.DocumentId == documentId))
                         && (r.DocumentId == null || r.DocumentId == documentId))
             .Select(r => new
             {
@@ -305,7 +311,7 @@ public sealed partial class RecalculationJob
             .ConfigureAwait(false);
 
         var current = runs
-            .Where(r => r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
+            .Where(r => r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus || r.Id == probedRun)
             .GroupBy(r => r.Period)
             .ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
 
@@ -351,9 +357,11 @@ public sealed partial class RecalculationJob
                 ct,
                 yearWideInputs: yearWide,
                 yearFrom: (year * 100) + 1,
-                yearTo: (year * 100) + 99)
+                yearTo: (year * 100) + 99,
+                derivedUpTo: probe?.SeenUpTo)
             .ConfigureAwait(false);
-        flagged.UnionWith(open.Where(m => codes.GetValueOrDefault(m) != 0));
+        flagged.UnionWith(open.Where(m => codes.GetValueOrDefault(m) is not 0 and var code
+                                          && (probe is not { OwnChangesOnly: true } || code == NightlyInputChangeQuery.MonthInputCode)));
         open = [.. open.Where(m => !flagged.Contains(m))];
         if (open.Count == 0)
         {
@@ -364,14 +372,18 @@ public sealed partial class RecalculationJob
         // прогін q (порядок Id — без годинників) — q рахувався зі старих чисел p: ланцюжок, що мав дописати q, скасували чи він
         // упав, або p порахував системний прогін одного періоду (авто, залежні B179). Без цього правила q не прокинувся б ніколи.
         // ✎ S1: "newer" means the owner's NUMBERS are newer (NumbersChangedRunId) — an unchanged rerun of p does not count.
-        var behind = open.Where(q => yearOpen.Any(p => p < q
+        var behind = open.Where(q => probe is not { OwnChangesOnly: true } && yearOpen.Any(p => p < q
                                                         && current.TryGetValue(p, out var owner)
                                                         && owner.Numbers > current[q].Id
                                                         && reads(p, q))).ToHashSet();
-        if (LaterMonths == UnreadChanges.Skip && behind.Count > 0)
+        if (skip && behind.Count > 0)
         {
             // A month left out on purpose is older than its owner for ever; it is behind only if it reads what the owner changed.
-            behind = await ReallyBehindAsync(documentId, behind, yearOpen, reads, ct).ConfigureAwait(false);
+            behind = await ReallyBehindAsync(documentId, behind, yearOpen, reads, ct, probe).ConfigureAwait(false);
+            if (probe is not null && behind.Count > 0)
+            {
+                probe.ReadsAChange = true;
+            }
         }
 
         flagged.UnionWith(behind);
@@ -429,7 +441,7 @@ public sealed partial class RecalculationJob
             readersOf = owner => ReaderPeriodsByYearAsync(documentId, [owner], ct);
         }
 
-        if (readersOf is not null)
+        if (readersOf is not null && probe is not { OwnChangesOnly: true })
         {
             foreach (var owner in yearOpen.Where(current.ContainsKey))
             {
@@ -441,10 +453,16 @@ public sealed partial class RecalculationJob
                 foreach (var reader in (await readersOf(owner).ConfigureAwait(false))
                              .Where(r => open.Contains(r) && current[r].Id < current[owner].Numbers))
                 {
-                    if (LaterMonths == UnreadChanges.Skip && owner < reader
-                        && (await ReallyBehindAsync(documentId, [reader], [owner], static (_, _) => true, ct).ConfigureAwait(false)).Count == 0)
+                    if (skip && owner < reader
+                        && (await ReallyBehindAsync(documentId, [reader], [owner], static (_, _) => true, ct, probe).ConfigureAwait(false))
+                            .Count == 0)
                     {
                         continue;
+                    }
+
+                    if (probe is not null)
+                    {
+                        probe.ReadsAChange = true;
                     }
 
                     flagged.Add(reader);

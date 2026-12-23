@@ -38,6 +38,23 @@ public sealed class FormulaDependency : Entity<long>
     /// </summary>
     public const byte SourceTableRegistry = 2;
 
+    /// <summary>
+    /// The dependency reads its table without naming every column: no column at all, or a row condition - the columns of the condition are
+    /// only in the text of <see cref="FilterJson"/>, so any column of the table may change what is read.
+    /// </summary>
+    /// <remarks>The one place of this rule: queries take the expression, code in memory <see cref="ReadsColumn"/>.</remarks>
+    public static readonly System.Linq.Expressions.Expression<Func<FormulaDependency, bool>> ReadsAnyColumn =
+        d => d.ColumnDefId == null || (d.RowKey == null && d.FilterJson != null);
+
+    private static readonly Func<FormulaDependency, bool> ReadsAnyColumnInMemory = ReadsAnyColumn.Compile();
+
+    /// <summary>Whether a change of the column of the dependency's table can change what it reads (<see cref="ReadsAnyColumn"/>).</summary>
+    /// <param name="columnDefId">The changed column.</param>
+    public bool ReadsColumn(int columnDefId) => ColumnDefId == columnDefId || ReadsAnyColumnInMemory(this);
+
+    /// <summary>Whether any column of its table counts (<see cref="ReadsAnyColumn"/>).</summary>
+    public bool ReadsWholeTable() => ReadsAnyColumnInMemory(this);
+
     private FormulaDependency() { }
 
     private FormulaDependency(byte sourceKind, byte dependsOnKind, int sortOrder)
