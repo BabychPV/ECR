@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { Group, Text, UnstyledButton } from '@mantine/core';
-import { useDocumentListSummary, type DocumentStateFilter } from '@/features/documents/api';
+import { useDocumentListSummary } from '@/features/documents/api';
+import { type DocumentStateFilter } from '@/features/documents/documentListApi';
 import { formatNumber, formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { FilterInline } from '@/shared/ui/FilterBar';

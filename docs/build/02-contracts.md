@@ -4167,6 +4167,21 @@ public interface IFormulaOverrideStore
 спільним замком рядка прив'язки `ext.CellSourceBinding` (`HOLDLOCK, ROWLOCK`: знята чи без «Дозволити ручне значення» —
 відмова, та сама команда). `FormulaOverrideMark`/`ProjectFormulaOverride` віддають вид (і прив'язку).
 
+#### `IManualMarkProtection`
+
+Позначки ручних значень, які старі версії лишили в іншому місяці, ніж значення (річна розкладка). Доки їх не перенесено, жоден
+перерахунок не виконується (`EnsureAsync` на початку обчислення; команди немає, якщо старт переніс усе) і проєкт з архіву не
+відкривається (`MoveAsync`). Не вдалося — `409 ECR-DOC-4091`, `messageKey = err.ECR-DOC-4091.manualMarksNotMoved`; задача
+відкладається, як за зайнятого документа.
+
+```csharp
+public interface IManualMarkProtection
+{
+    public Task EnsureAsync(CancellationToken ct);
+    public Task MoveAsync(CancellationToken ct);
+}
+```
+
 #### `ICellSourceCatalog`
 
 ✎ D-603 (крок 5): прив'язки комірок до PI й останні значення PI для доступу (`CellAccessContext.CellIsSourced`), запису
@@ -4263,6 +4278,9 @@ public interface IMonthColumnRouter
         MonthRoutingDocument document, TableDef table, ColumnDef column, PeriodKey viewPeriod, CancellationToken ct);
     public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsAsync(
         MonthRoutingDocument document, TableDef table, PeriodKey viewPeriod, CancellationToken ct);
+    // Те саме за самою таблицею (вона належить рівно одній версії): без читання документа.
+    public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsOfTableAsync(
+        int projectId, TableDef table, PeriodKey viewPeriod, CancellationToken ct);
 }
 ```
 
@@ -7232,8 +7250,14 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   лічильники ЗА РІК тим самим правилом, що й фільтр `state` за рік вище (клітинки «видимий аркуш × розпочатий період
   року»), ОДНИМ агрегованим запитом, тією самою межею видимості (гранти, сховані аркуші, документи-надання), що й за
   місяць: `draft + partlySubmitted + submitted + approved + rejected` = кількість видимих документів, і кожне число
-  дорівнює кількості рядків переліку з відповідним фільтром `state` за рік. `withIssues` — документи, у яких хоч в одному
-  розпочатому періоді року ОСТАННІЙ підсумок перевірки має помилки (звуження — як за місяць); `sheetsApproved`/`sheetsTotal`
+  дорівнює кількості рядків переліку з відповідним фільтром `state` за рік. `withIssues` — ~~документи, у яких хоч в одному
+  розпочатому періоді року ОСТАННІЙ підсумок перевірки має помилки~~ ✎ 22.12 (`fx-doc-list-year-issue-counts`): документи, у
+  рядку яких `errorCount + warningCount` > 0. Ці два числа рядка (за місяць, а без `periodKey` — за всі місяці `year`) разом —
+  те, що панель Issues показує як «Whole document»: знахідки останньої збереженої перевірки кожного місяця і поточні проблеми
+  розрахунку (`DocumentIssueCounts`, одне джерело для рядка й смуги), крім попереджень про документ-джерело (порожній,
+  неоднозначний, не затверджений чи змінений після затвердження місяць): їх рахує лише панель, тож у документа, що читає
+  документ-джерело, `issuesAtLeast = true` і перелік показує «N+». `null` — нічого не перевіряли або читач бачить не весь
+  документ (звуження — як за місяць); `sheetsApproved`/`sheetsTotal`
   — клітинки; ~~`staleResultsCount`/`staleResultsMineCount` = 0 (застарілість належить місяцю, фільтр `resultsStale` без
   `periodKey` — `422`)~~ ✎ 08.11 (координатор, рядок приймання g4: «State filter, counters and the Needs recalculation
   chip count for the selected year only»): `staleResultsCount`/`staleResultsMineCount` — видимі документи (проєкт має

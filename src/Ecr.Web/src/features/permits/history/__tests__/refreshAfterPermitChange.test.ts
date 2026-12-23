@@ -3,7 +3,7 @@ import { waitFor } from '@testing-library/react';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { markSliceHidden } from '@/features/grid/sliceCache';
-import { refreshAfterPermitChange } from '../usePermitHistory';
+import { refreshAfterPermitChange } from '../usePermitChanges';
 
 /**
  * F13 p223 (1): after a permit change (add / «Undo last» / split) the server re-runs the stored check — the page's

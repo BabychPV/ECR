@@ -11,7 +11,7 @@ import { readSeedSql } from '@/test/seedSql';
 
 const webRoot = process.cwd();
 const groupsDir = path.resolve(webRoot, 'src', 'features', 'permits', 'groups');
-const targetsFile = path.resolve(webRoot, 'src', 'features', 'registries', 'lookupTargets.ts');
+const targetsFile = path.resolve(webRoot, 'src', 'features', 'registries', 'lookupTargetOptions.ts');
 const seed = readSeedSql();
 
 const marker = {

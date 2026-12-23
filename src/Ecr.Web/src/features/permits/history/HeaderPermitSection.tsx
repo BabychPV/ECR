@@ -6,7 +6,8 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { AddRowPermitForm } from './AddRowPermitForm';
 import { dottedDate } from './splitModel';
-import { usePermitHistory, useUndoHeaderPermit } from './usePermitHistory';
+import { usePermitHistory } from './usePermitHistory';
+import { useUndoHeaderPermit } from './usePermitChanges';
 
 export interface HeaderPermitSectionProps {
   readonly documentId: number;

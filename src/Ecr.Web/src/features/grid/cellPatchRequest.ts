@@ -3,6 +3,7 @@ import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { PatchCell, PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api/types';
 import { applyPatchToSlice } from './sliceApply';
+import { keepSliceRead } from './sliceReadTime';
 import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
@@ -222,13 +223,13 @@ export function applyPatchLocally(
   queryClient.setQueryData<TableSliceDto>(key, (slice) =>
     slice === undefined
       ? slice
-      : applyPatchToSlice(
+      : keepSliceRead(slice, applyPatchToSlice(
           slice,
           request,
           response,
           // ✎ D-461: author of the manual value for the hint - from the already-read `/me` (no request).
           queryClient.getQueryData<{ userName?: string | null }>(['me'])?.userName ?? null,
-        ),
+        )),
   );
 
   // ⚠ And the slice is marked stale - WITHOUT a request (`refetchType: 'none'`).

@@ -1,6 +1,6 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
-import { listDocuments } from '@/features/documents/api';
+import { listDocuments } from '@/features/documents/documentListApi';
 
 type DocumentSummary = components['schemas']['DocumentSummary'];
 type DocumentSourceTemplate = components['schemas']['DocumentSourceTemplateDto'];
