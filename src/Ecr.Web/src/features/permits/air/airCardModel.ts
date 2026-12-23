@@ -270,8 +270,8 @@ function builtInRaw<T>(builtIns: readonly BuiltIn<T>[], row: T, code: string): s
 
 /**
  * Initial form values (as text): decimals — an exact string without trailing zeros and without exponent
- * (`0.5000000000000000` → `0.5`, `8.7e-7` → `0.00000087`). ✎ 25.11 (card number-format-consistent): NOT the readable
- * representation — it rounded and grouped (`75,435.96`), and on focus the field showed a value that was not the stored one.
+ * (`0.5000000000000000` → `0.5`, `9.2e-7` → `0.00000092`). ✎ 25.11 (card number-format-consistent): NOT the readable
+ * representation — it rounded and grouped (`75,123.46`), and on focus the field showed a value that was not the stored one.
  */
 export function initialValues(
   fields: readonly EditField[],

@@ -78,6 +78,35 @@ internal class FailFirstEnqueue : DispatchProxy
         }
     }
 
+    /// <summary>
+    /// An application with the queue in the database, but without its worker and without the dispatcher of the outbox: nothing runs by
+    /// itself. With a plan the real scheduler fails first.
+    /// </summary>
+    /// <param name="sql">Database.</param>
+    /// <param name="plan">What fails; <c>null</c> - nothing.</param>
+    public static EcrApiFactory StoppedQueueHost(Ecr.TestKit.SqlServerFixture sql, Plan? plan) => new(sql)
+    {
+        Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
+        ExtraServices = services =>
+        {
+            foreach (var loop in services.Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                         && (d.ImplementationType == typeof(Ecr.Infrastructure.Jobs.JobWorker)
+                             || d.ImplementationType == typeof(Ecr.Infrastructure.Jobs.RecalcOutboxService))).ToList())
+            {
+                services.Remove(loop);
+            }
+
+            if (plan is not null)
+            {
+                var product = services.Last(d => d.ServiceType == typeof(IBackgroundJobScheduler));
+                services.AddScoped(sp => Wrap(
+                    (IBackgroundJobScheduler)(product.ImplementationFactory?.Invoke(sp)
+                                              ?? ActivatorUtilities.CreateInstance(sp, product.ImplementationType!)),
+                    plan));
+            }
+        },
+    };
+
     public static IBackgroundJobScheduler Wrap(IBackgroundJobScheduler inner, Plan plan)
     {
         var proxy = Create<IBackgroundJobScheduler, FailFirstEnqueue>();

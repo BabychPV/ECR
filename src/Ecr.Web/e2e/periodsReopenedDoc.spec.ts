@@ -73,7 +73,10 @@ test.describe('Periods reopened doc', () => {
     await expect(summary).not.toContainText('documents');
 
     const link = row.getByRole('link', { name: item?.documentName ?? '' });
-    await expect(link).toHaveAttribute('href', `/documents/${String(documentId)}?periodKey=${String(periodKey)}`);
+    await expect(link).toHaveAttribute(
+      'href',
+      `/documents/${String(documentId)}?periodKey=${String(periodKey)}&focusMonth=${String(periodKey % 100)}`,
+    );
 
     await row.getByTestId('period-reopened-close').click();
     const dialog = page.getByRole('dialog');

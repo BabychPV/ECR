@@ -48,26 +48,26 @@ describe('airCardModel: додані колонки й правка (P1 07.11)',
     expect(changedValues(fields, { A: '1', B: '', C: '', D: '' }, { A: '1.25', B: '', C: '', D: '' })).toEqual({ A: 1.25 });
   });
 
-  // AC-2 картки number-format-consistent. ⛔ Доказ: початкове значення поля через `num` → «75,435.96» / округлене,
+  // AC-2 картки number-format-consistent. ⛔ Доказ: початкове значення поля через `num` → «75,123.46» / округлене,
   // тест червоний.
   it('поле правки починається з точного значення: без розділювача, без експоненти, без округлення', () => {
-    const source = { ...card().sources[0]!, quantity: '75435.9612345000', height: '0.0000008700000000' };
+    const source = { ...card().sources[0]!, quantity: '75123.4612345000', height: '0.0000009200000000' };
     const fields: EditField[] = [
       { code: 'QUANTITY', label: 'Q', kind: 'number', added: false },
       { code: 'HEIGHT', label: 'H', kind: 'number', added: false },
     ];
     const initial = initialValues(fields, source, 'sources');
-    expect(initial).toEqual({ QUANTITY: '75435.9612345', HEIGHT: '0.00000087' });
+    expect(initial).toEqual({ QUANTITY: '75123.4612345', HEIGHT: '0.00000092' });
     // Незмінене не йде на сервер; «1e-9», розгорнуте полем, — те саме значення числом.
     expect(changedValues(fields, initial, initial)).toEqual({});
     expect(changedValues(fields, initial, { ...initial, HEIGHT: '0.000000001' })).toEqual({ HEIGHT: 1e-9 });
   });
 
   it('групування стовпця: одне правило для всіх рядків', () => {
-    const rows = ['75435.96', '9363.267'];
+    const rows = ['75123.46', '9123.456'];
     const g = groupingOf(rows, (row) => row);
-    expect(rows.map((row) => num(row, g))).toEqual(['75,435.96', '9,363.267']);
-    expect(groupingOf(['2031', '9363'], (row) => row)).toBe('never');
+    expect(rows.map((row) => num(row, g))).toEqual(['75,123.46', '9,123.456']);
+    expect(groupingOf(['2031', '9123'], (row) => row)).toBe('never');
   });
 });
 
@@ -130,7 +130,7 @@ describe('airCardModel', () => {
 
 describe('nodeOptions', () => {
   it('вузли без джерел, підпис - шлях від кореня', () => {
-    expect(nodeOptions(tree().nodes).map((o) => o.label)).toEqual(['Atyrau', 'Atyrau › Offshore', 'Atyrau › Offshore › DC05_Island']);
+    expect(nodeOptions(tree().nodes).map((o) => o.label)).toEqual(['Atyrau', 'Atyrau › Offshore', 'Atyrau › Offshore › TC05_Island']);
   });
 
   it('закритий вузол (validTo в минулому, isActive лишається true) не пропонується; чинний до дати - так', () => {
@@ -140,7 +140,7 @@ describe('nodeOptions', () => {
       { ...second!, validTo: '2026-12-31' },
       { ...third!, validTo: null },
     ];
-    expect(nodeOptions(nodes, '2026-10-30').map((o) => o.label)).toEqual(['Atyrau › Offshore', 'Atyrau › Offshore › DC05_Island']);
+    expect(nodeOptions(nodes, '2026-10-30').map((o) => o.label)).toEqual(['Atyrau › Offshore', 'Atyrau › Offshore › TC05_Island']);
   });
 
   it('сирота й цикл не зациклюють', () => {

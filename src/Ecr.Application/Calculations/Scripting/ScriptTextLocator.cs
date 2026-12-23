@@ -21,6 +21,9 @@ public static class ScriptEnvironmentCodes
 
     /// <summary>Код виходу не є кодом сутності (латиниця, цифри, «_», до 64 символів, перша — літера).</summary>
     public const string InvalidOutputCode = "invalidOutputCode";
+
+    /// <summary>The value exists only by month, and the script reads it without a month.</summary>
+    public const string ReadByMonth = "readByMonth";
 }
 
 /// <summary>Пошук місця згадки в тексті скрипта для діагностик, у яких компілятор не дав позиції.</summary>

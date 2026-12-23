@@ -114,7 +114,7 @@ powershell -File tools\setup-dev-db.ps1 -Server localhost -Database EcrMsCorpus 
 
 # 2. API на 5092 (у передньому плані окремим вікном або Start-Process; наприкінці ЗУПИНИТИ)
 $env:ECR_ConnectionStrings__Ecr = $cs
-$env:ECR_Bootstrap__Password = 'Dev-Bootstrap-2026!'
+$env:ECR_Bootstrap__Password = '<разовий пароль bootstrap>'
 $env:ASPNETCORE_URLS = 'http://localhost:5092'
 dotnet run --project src\Ecr.Api --no-build --no-launch-profile
 

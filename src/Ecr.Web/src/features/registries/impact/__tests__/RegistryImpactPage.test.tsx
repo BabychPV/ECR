@@ -123,7 +123,7 @@ describe('RegistryImpactPage: зачеплені документи і їх пе
     show();
 
     const link = await screen.findByRole('link', { name: 'DOC7' });
-    expect(link.getAttribute('href')).toBe('/documents/7?periodKey=202608');
+    expect(link.getAttribute('href')).toBe('/documents/7?periodKey=202608&focusMonth=8');
 
     const row = document.querySelector<HTMLElement>('[data-impact-row="7"]') as HTMLElement;
     expect(row.textContent).toContain('FLARE, HSE301');
@@ -256,7 +256,7 @@ describe('RegistryImpactPage: чисті функції', () => {
   });
 
   it('адреса документа несе період', () => {
-    expect(documentHref({ documentId: 3, periodKey: 202601 })).toBe('/documents/3?periodKey=202601');
+    expect(documentHref({ documentId: 3, periodKey: 202601 })).toBe('/documents/3?periodKey=202601&focusMonth=1');
   });
 
   it('опитування триває, поки батько розклав, а дочірні не пораховані', () => {

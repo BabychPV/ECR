@@ -266,19 +266,19 @@ public sealed class ExcelExporterHeaderSheetTests
 
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [InlineData("en", "1 BCMA - Строительство")]
-    [InlineData("ru", "1 BCMA - Строительство")]
-    [InlineData("kz", "1 BCMA - Строительство")]
+    [InlineData("en", "Area 001 - Участок 001")]
+    [InlineData("ru", "Area 001 - Участок 001")]
+    [InlineData("kz", "Area 001 - Участок 001")]
     public async Task Поле_списку_шапки_пишеться_назвою_запису_а_не_кодом(string language, string expected)
     {
         // X-3: у книзі — назва запису (як у картці документа); код лишається для CSV/JSON.
         // ✎ Приймання F13 (P3): назва двомовна «EN - RU», як NAME довідників Land («Offshore - На море»), для будь-якої
-        // мови вивантаження. До фіксу en давав «1 BCMA», ru — «Строительство» → червоний.
+        // мови вивантаження. До фіксу en давав «Area 001», ru — «Участок 001» → червоний.
         var area = Field(26, "AREA", 1, CellDataType.Lookup, "Area", "Район работ", "Аудан");
         area.SetLookup(40);
         var entry = new RegistryEntry(
             40, EcrCode.Create("AREA_001"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "1 BCMA", ["ru"] = "Строительство" }));
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "Area 001", ["ru"] = "Участок 001" }));
         typeof(Entity<long>).GetProperty("Id")!.SetValue(entry, 501L);
         _registries.ListEntriesAsync(40, Arg.Any<CancellationToken>()).Returns([entry]);
         UseHeaderFields([area], new Dictionary<int, DocumentHeaderValueData> { [26] = new() { ValueRegistryEntryId = 501 } });
@@ -292,7 +292,7 @@ public sealed class ExcelExporterHeaderSheetTests
 
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [InlineData("Shtokprom", null, "Shtokprom")]
+    [InlineData("Contractor 001", null, "Contractor 001")]
     [InlineData("Offshore - На море", "На море", "Offshore - На море")]
     [InlineData("Same", "Same", "Same")]
     public async Task Двомовна_назва_списку_не_вигадує_і_не_дублює_другу_мову(string en, string? ru, string expected)

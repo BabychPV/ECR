@@ -116,6 +116,17 @@ describe('DocumentGrid: набране у відкритому редактор�
     expect(unload()).toBe(true);
   });
 
+  it('keys still wait for the field to open: the browser asks as well', async () => {
+    show();
+    const stub = await screen.findByTestId('revogrid-stub');
+    stub.querySelector('.edit-input-wrapper')?.remove();
+    expect(unload()).toBe(false);
+    fireEvent.keyDown(stub, { key: 'Enter' }); // the window opens, the field is still to come
+    fireEvent.keyDown(stub, { key: '5' });
+
+    expect(unload()).toBe(true);
+  });
+
   it('редактор відкрито без введення — без питання', async () => {
     show();
     fireEvent.focusIn(await screen.findByTestId('cell-editor'));

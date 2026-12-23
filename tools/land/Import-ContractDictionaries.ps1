@@ -3,8 +3,10 @@
     Завантажує довідники вкладки «2. Contract» шаблону Land (LAND_*) через REST API ECR.
 
 .DESCRIPTION
-    Джерело — закомічені CSV з docs/delivery/reference-data/land-contract (коди записів
-    заморожені в файлах, не обчислюються). Список довідників бере з маніфесту header-fields.json
+    Джерело — CSV приватної теки поза git: $env:ECR_PRIVATE_DATA\land-contract, типово
+    C:\EcrData\private\land-contract (коди записів заморожені в файлах, не обчислюються). Немає теки —
+    скрипт зупиняється. Вигаданий приклад (docs/delivery/reference-data/land-contract, коди EX_*) — лише за явним
+    -ExampleData; він іде лише в базу, де немає жодного з довідників Land (LandPrivateData.Lib.ps1). Список довідників бере з маніфесту header-fields.json
     (поля kind=Lookup). Для кожного довідника:
       1. якщо довідника немає — POST /api/v1/registries;
       2. якщо в описі немає поля NAME — PUT /api/v1/registries/{code}/definition (If-Match);
@@ -33,7 +35,10 @@
     $env:ECR_PASSWORD лишено лише для автоматизації (змінна середовища видима дочірнім процесам).
 
 .PARAMETER DataDir
-    Каталог CSV і маніфесту (за замовчуванням docs/delivery/reference-data/land-contract).
+    Каталог CSV і маніфесту (за замовчуванням приватна тека).
+
+.PARAMETER ExampleData
+    Взяти вигаданий приклад із репозиторію (нова тестова база). Є в базі хоч один довідник Land - відмова без запису.
 
 .PARAMETER Only
     Обмежити перелік довідників кодами (напр. LAND_PERMIT).
@@ -54,13 +59,16 @@ param(
     [string]$DataDir,
     [string[]]$Only,
     [string]$ConfirmStand,
+    [switch]$ExampleData,
     [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
 $here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-if (-not $DataDir) { $DataDir = Join-Path $here '..\..\docs\delivery\reference-data\land-contract' }
 . (Join-Path $here 'EcrApi.ps1')
+. (Join-Path $here 'LandPrivateData.Lib.ps1')
+$DataDir = Resolve-LandContractDir -Explicit $DataDir -Example:$ExampleData `
+    -ExampleDir (Join-Path $here '..\..\docs\delivery\reference-data\land-contract')
 
 # Назви довідників (EN/RU) і темпоральність. Рішення S-4/план §8: LAND_PERMIT темпоральний
 # (вікна дії додаються пізніше окремо; запис без вікна чинний завжди). Темпоральність
@@ -77,6 +85,11 @@ $RegistryMeta = @{
 
 $dry = $DryRun.IsPresent -or $WhatIfPreference
 $DataDir = (Resolve-Path -LiteralPath $DataDir).Path
+$isExample = Test-LandExampleDir $DataDir
+if ($isExample) {
+    Write-Warning ("EXAMPLE DATA / приклад: $DataDir містить вигадані записи, лише для нової тестової бази. " +
+        "Справжні дані: $([IO.Path]::Combine((Get-LandPrivateRoot), 'land-contract')).")
+}
 
 $manifest = Get-Content -LiteralPath (Join-Path $DataDir 'header-fields.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $targets = @($manifest.fields | Where-Object { $_.kind -eq 'Lookup' })
@@ -105,6 +118,12 @@ Assert-LocalBaseUrl $BaseUrl
 if (-not $dry) { Set-EcrStandConfirmation -Stand $ConfirmStand -Url $BaseUrl }
 Connect-Ecr -BaseUrl $BaseUrl -User $User -Password $Password
 $today = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+if ($isExample) {
+    # Один раз, до першого запису: довідники цього ж запуску нижче створюються по черзі.
+    $present = Invoke-Ecr -Method GET -Path '/api/v1/registries'
+    Assert-EcrOk $present 'GET registries'
+    Assert-LandExampleTarget @(@($present.Json) | Where-Object { $_ } | ForEach-Object { [string]$_.code })
+}
 
 $summary = @()
 $failed = $false
@@ -118,6 +137,12 @@ foreach ($p in $plan) {
     $list = Invoke-Ecr -Method GET -Path '/api/v1/registries'
     Assert-EcrOk $list 'GET registries'
     $def = @($list.Json) | Where-Object { $_.code -eq $code } | Select-Object -First 1
+    if (-not (Test-LandEntriesAllowed -ExampleData $isExample -RegistryExisted ($null -ne $def))) {
+        $row.Skipped = @($p.Rows).Count
+        Write-Warning "${code}: довідник уже є, приклад до нього не застосовується."
+        $summary += [pscustomobject]$row
+        continue
+    }
 
     if ($null -eq $def) {
         $row.RegistryCreated = $true

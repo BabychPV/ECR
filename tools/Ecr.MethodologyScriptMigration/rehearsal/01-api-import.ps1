@@ -8,8 +8,9 @@ function Call($m,$p,$b){
   try{ $r=Invoke-WebRequest @args; return $r } catch { $resp=$_.Exception.Response; $t=''; if($resp){$sr=New-Object IO.StreamReader($resp.GetResponseStream()); $t=$sr.ReadToEnd()}; return [pscustomobject]@{StatusCode=[int]$resp.StatusCode;Content=$t} }
 }
 $pwFile="$sp\bootstrap.pw"
-$pw='Dev-Bootstrap-2026!'
+$pw=$env:ECR_Bootstrap__Password   # разовий пароль бази; tools/setup-dev-db.ps1 друкує його наприкінці
 if(Test-Path $pwFile){$pw=(Get-Content $pwFile -Raw).Trim()}
+if(-not $pw){ throw 'Задайте ECR_Bootstrap__Password: разовий пароль bootstrap цієї бази.' }
 $r=Call POST '/api/v1/login/local' (@{userName='bootstrap';password=$pw}|ConvertTo-Json)
 "login: $($r.StatusCode) $($r.Content.Substring(0,[Math]::Min(300,$r.Content.Length)))"
 if(-not (Test-Path $pwFile)){
