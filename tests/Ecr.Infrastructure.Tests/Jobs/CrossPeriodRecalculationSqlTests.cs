@@ -260,6 +260,76 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         Assert.Equal(expectedMarks, await SubmittedMarksAsync(world, 202603));
     }
 
+    /// <summary>
+    /// Formulas of May and July read March. July is approved: the cascade leaves its number alone, and the month must be out of date. May is
+    /// calculated in the same pass, so it is up to date.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task An_approved_month_whose_formula_reads_a_changed_month_is_out_of_date()
+    {
+        var world = await ArrangeAsync();
+        foreach (var period in new[] { May, July })
+        {
+            await using var db = world.Builder.CreateContext();
+            await Formulas(db, world).RecalculateAllAsync(world.Doc.DocumentId, new PeriodKey(period), CancellationToken.None);
+            await CurrentRunWithResultAsync(db, world, period);
+        }
+
+        Assert.Equal(((decimal?)30m, (decimal?)30m), (await OutputAsync(world, May), await OutputAsync(world, July)));
+        await using (var db = world.Builder.CreateContext())
+        {
+            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, July);
+            state.Submit(userId: 5, Now);
+            state.Approve(userId: 5, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        await ExecuteAsync(
+            $"UPDATE doc.CellValue SET ValueNumeric = 33 WHERE PeriodKey = 202603 AND TableRowId = {world.Doc.RowIds[0]} " +
+            $"AND ColumnDefId = {world.Doc.ColumnDefIds[1]}");
+        await RunJobAsync(
+            world, [],
+            new FormulaRecalculationRequest(
+                world.Doc.TableInstanceId, 202603, [new DirtyCell(world.Doc.RowIds[0], world.Doc.ColumnDefIds[1])]));
+
+        Assert.Equal(((decimal?)33m, (decimal?)30m), (await OutputAsync(world, May), await OutputAsync(world, July)));
+        Assert.False(await OutOfDateAsync(world, May));
+        Assert.True(await OutOfDateAsync(world, July), "July keeps 30, March gives 33, and July looks current");
+    }
+
+    private static async Task<bool> OutOfDateAsync(World world, int period)
+    {
+        await using var db = world.Builder.CreateContext();
+        return await StaleResultsByIdsQuery.Documents(db, period, [world.Doc.DocumentId]).AnyAsync();
+    }
+
+    /// <summary>A current run of the document with one result: staleness is a property of a calculated month.</summary>
+    private static async Task CurrentRunWithResultAsync(EcrDbContext db, World world, int period)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var methodology = new Ecr.Domain.Entities.Calculations.Methodology(
+            EcrCode.Create("CP" + tag), new LocalizedText(new Dictionary<string, string> { ["en"] = "Methodology" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new Ecr.Domain.Entities.Calculations.MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now);
+        db.MethodologyVersions.Add(version);
+        var run = new Ecr.Domain.Entities.Calculations.CalculationRun(world.Doc.ProjectId, period, null, Now, world.Doc.DocumentId);
+        run.Complete("Succeeded", Now, null, null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        await new CalculationResultStore(db, new TestClock(Now)).WriteResultsAsync(
+            run.Id,
+            [new CalculationOutput(world.Doc.DocumentId, "R1", [new CalculationOutputValue(version.Id, null, "OUT", 1m, unit)], [])],
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>✎ B79: скільки записів «перераховано після подання» має аркуш документа за період.</summary>
     private async Task<int> SubmittedMarksAsync(World world, int period)
     {

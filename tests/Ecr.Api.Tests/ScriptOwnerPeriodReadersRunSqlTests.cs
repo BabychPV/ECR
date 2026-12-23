@@ -189,6 +189,57 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Empty(await StaleMonthsAsync(world));
     }
 
+    /// <summary>
+    /// Two hops: a script writes month 3 from the number of month 2, another one reads month 3 everywhere. After the press of month 2 and all
+    /// the passes it queued, each month either has the new number or is out of date.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task A_number_over_two_months_is_new_or_out_of_date()
+    {
+        var world = await ArrangeAsync(secondHop: true);
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        for (var i = 0; i < 3; i++)
+        {
+            await harness.RunAsync(world, periodKey: null);
+            await harness.RunPassesAsync(world);
+        }
+
+        Assert.Equal(["Z2|20", "Z2|20", "Z2|20"], await SecondHopAsync(world));
+
+        await SetInputAsync(world, month: 2, 30m);
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await later.RefreshRegistryAsync();
+        await later.RunAsync(world, periodKey: Period(2));
+        await later.RunPassesAsync(world);
+
+        var values = await SecondHopAsync(world);
+        var stale = await StaleMonthsAsync(world);
+        Assert.All(
+            Enumerable.Range(1, 3),
+            m => Assert.True(
+                values[m - 1] == "Z2|60" || stale.Contains(Period(m)),
+                $"month {m} shows {values[m - 1]} instead of 60 and looks current; out of date: {string.Join(", ", stale)}"));
+    }
+
+    /// <summary>The number of the last script in the months 1 to 3.</summary>
+    private static async Task<string[]> SecondHopAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        var store = new CalculationResultStore(db, new TestClock(Now));
+        var values = new string[3];
+        for (var m = 1; m <= 3; m++)
+        {
+            values[m - 1] = string.Join(';', (await store.ReadCurrentAsync(world.Doc.DocumentId, Period(m), default))
+                .Where(r => r.OutputCode == "Z2" && r.TableInstanceId == world.Instances[m])
+                .Select(r => $"Z2|{r.Value:0.####}"));
+        }
+
+        return values;
+    }
+
     private static async Task<int[]> StaleMonthsAsync(World world)
     {
         await using var db = world.Builder.CreateContext();
@@ -305,7 +356,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
     // ── стенд ────────────────────────────────────────────────────────────
 
-    private async Task<World> ArrangeAsync(int olderBindings = 0)
+    private async Task<World> ArrangeAsync(int olderBindings = 0, bool secondHop = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -323,6 +374,8 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         var inputs = new Dictionary<int, int>();
         int sourceColumn;
         int resultColumn;
+        int hopColumn;
+        int hopResultColumn;
         string tableCode;
         int unitId;
         await using (var db = builder.CreateContext())
@@ -353,6 +406,12 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
             var result = new ColumnDef(table.Id, EcrCode.Create("ZRES"), Name("ZRES"), 99, CellDataType.Calculated);
             columns.Add(result);
+            var second = new ColumnDef(table.Id, EcrCode.Create("ZRES2"), Name("ZRES2"), 100, CellDataType.Calculated);
+            if (secondHop)
+            {
+                columns.Add(second);
+            }
+
             db.ColumnDefs.AddRange(columns);
             await db.SaveChangesAsync();
 
@@ -363,6 +422,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
             sourceColumn = columns.Single(c => c.Code == Code("X", 2)).Id;
             resultColumn = result.Id;
+            (hopColumn, hopResultColumn) = (columns.Single(c => c.Code == Code("X", 3)).Id, second.Id);
             unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
 
             await db.SaveChangesAsync();
@@ -387,6 +447,16 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
             // Залежність читача від джерела — те, що пише матеріалізація публікації (ScriptMaterializer).
             db.MethodologyDependencies.Add(new MethodologyDependency(reader.MethodologyId, source.MethodologyId));
             await db.SaveChangesAsync();
+            if (secondHop)
+            {
+                var hop = await PublishAsync(
+                    builder, doc, unitId, "H" + tag, "rows from " + tableCode + ";\noutput M03: kg = row.X[2];", "M03", hopColumn);
+                var last = await PublishAsync(
+                    builder, doc, unitId, "L" + tag, "rows from " + tableCode + ";\noutput Z2: kg = row.X[3];", "Z2", hopResultColumn);
+                db.MethodologyDependencies.Add(new MethodologyDependency(hop.MethodologyId, source.MethodologyId));
+                db.MethodologyDependencies.Add(new MethodologyDependency(last.MethodologyId, hop.MethodologyId));
+                await db.SaveChangesAsync();
+            }
         }
 
         return new World(builder, doc, instances, rows, inputs, tableCode);
