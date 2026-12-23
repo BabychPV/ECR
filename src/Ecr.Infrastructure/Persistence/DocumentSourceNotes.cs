@@ -52,6 +52,11 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
         var allProjects = projectIds is null;
         var projects = projectIds?.Distinct().ToList() ?? [];
         var documents = documentIds.Distinct().ToList();
+        foreach (var id in documents)
+        {
+            _ = await db.Documents.AsNoTracking().AnyAsync(d => d.Id == id, ct).ConfigureAwait(false);
+        }
+
         return await OfAsync(
                 db.Documents.AsNoTracking()
                     .Where(d => (allProjects || projects.Contains(d.ProjectId) || documents.Contains(d.Id))

@@ -160,3 +160,4 @@ public sealed class DocumentListSourceIssuesTests(SqlServerFixture sql)
             ? await store.SummarizeYearAsync(project, March / 100, [project], restrictions: null, currentUserId: null, CancellationToken.None)
             : await store.SummarizeAsync(project, March, [project], restrictions: null, currentUserId: null, CancellationToken.None)).WithIssues;
 }
+// red proof

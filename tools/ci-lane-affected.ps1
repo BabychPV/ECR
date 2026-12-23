@@ -31,7 +31,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $Base = 'origin/main',
+    [string] $Base = 'HEAD~1',
     [switch] $Plan,
     [switch] $Run,
     [string[]] $Files,
