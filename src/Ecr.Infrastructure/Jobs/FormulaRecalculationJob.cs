@@ -266,10 +266,7 @@ public sealed partial class FormulaRecalculationJob(
                     // ⛔ F1 (WW-02): вичерпане очікування блокування даних (`ECR-DOC-4091`, `lockTimeout`) — зайнятість, що
                     // минає; не ретрай 30/60/120 с із `Failed` і застарілими обчисленими колонками, а відкладення (див.
                     // `RecalculationJob`). Транзакція відкочена — нічого не записано.
-                    deferral ??= new JobDeferredException(
-                        RecalculationDocumentLock.LockWaitDeferDelay(documentId),
-                        RecalculationDocumentLock.DeferReason(ex),
-                        RecalculationDocumentLock.Resource(documentId));
+                    deferral ??= RecalculationDocumentLock.LockWaitDeferral(ex, documentId);
                     postponed.Add((slot, item));
                     db.ChangeTracker.Clear();
                     continue;

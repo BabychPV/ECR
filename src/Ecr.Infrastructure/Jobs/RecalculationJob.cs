@@ -1693,10 +1693,7 @@ public sealed partial class RecalculationJob(
             // конвертом «ресурс зайнятий» (причина видна), а кнопка «Перерахувати» проєкту лишається повтором.
             if (RecalculationDocumentLock.IsLockWaitTimeout(ex))
             {
-                throw new JobDeferredException(
-                    RecalculationDocumentLock.LockWaitDeferDelay(request.DocumentId),
-                    RecalculationDocumentLock.DeferReason(ex),
-                    RecalculationDocumentLock.Resource(request.DocumentId));
+                throw RecalculationDocumentLock.LockWaitDeferral(ex, request.DocumentId);
             }
 
             // ⛔ Зупинка бази (15.10, EcrLandUi): автоприріст файлу `Ecr_hot` стояв 71 с, `SqlException -2`

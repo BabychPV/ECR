@@ -634,7 +634,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         status.Set("busy");
         var refused = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => protection.EnsureAsync(CancellationToken.None)).ConfigureAwait(true);
         Assert.True(RecalculationDocumentLock.IsLockWaitTimeout(refused));
-        Assert.Contains("not protected yet", RecalculationDocumentLock.DeferReason(refused), StringComparison.Ordinal);
+        Assert.Contains("not protected yet", RecalculationDocumentLock.LockWaitDeferral(refused, 1).Message, StringComparison.Ordinal);
 
         var asked = failing.Commands;
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => protection.EnsureAsync(CancellationToken.None)).ConfigureAwait(true);

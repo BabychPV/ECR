@@ -113,13 +113,20 @@ public static class RecalculationDocumentLock
         return tagged || LockWaitGuard.FindLockWaitTimeout(ex) is not null;
     }
 
-    /// <summary>What the deferred job says: the person looks for the reason there.</summary>
+    /// <summary>
+    /// The deferral of a recalculation that could not write now. Busy data names the document lock; manual marks that are not
+    /// moved have their own reason, or after the limit the person would look for a lock nobody holds.
+    /// </summary>
     /// <param name="ex">The error of the job (<see cref="IsLockWaitTimeout"/>).</param>
-    public static string DeferReason(Exception ex)
+    /// <param name="documentId">The document.</param>
+    public static JobDeferredException LockWaitDeferral(Exception ex, long documentId)
         => ex is Ecr.Application.Errors.ConcurrencyConflictException busy
            && busy.Details?.GetValueOrDefault("messageKey") is ManualMarkProtection.MessageKey
-            ? busy.Message
-            : "Document data is busy with a long operation; recalculation deferred.";
+            ? new JobDeferredException(LockWaitDeferDelay(documentId), busy.Message) { ExhaustedKey = JobDeferral.ManualMarksKey }
+            : new JobDeferredException(
+                LockWaitDeferDelay(documentId),
+                "Document data is busy with a long operation; recalculation deferred.",
+                Resource(documentId));
 
     /// <summary>Бере ексклюзивний лок документа, чекаючи не довше за <paramref name="timeout"/>.</summary>
     /// <param name="db">Контекст задачі — джерело рядка з'єднання.</param>
@@ -265,6 +272,9 @@ public sealed class JobDeferredException(TimeSpan delay, string message, string?
 
     /// <summary>Зайнятий ресурс; <c>null</c> — не названо.</summary>
     public string? Resource { get; } = resource;
+
+    /// <summary>Catalogue key of the summary after the limit, when no resource is waited for; <c>null</c> - <see cref="JobDeferral.ExhaustedKey"/>.</summary>
+    public string? ExhaustedKey { get; init; }
 
     /// <summary>
     /// ✎ integ-recalc-coalesce: задача не взяла лок ЦЬОГО документа — виконавець може запаркувати її до звільнення лока
