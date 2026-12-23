@@ -6954,11 +6954,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasKey("PeriodKey", "TableInstanceId", "RowKey", "ColumnDefId", "Origin")
                         .HasName("PK_WaitingCellValue");
 
-                    b.HasIndex("DocumentId", "TableDefId", "PeriodKey")
-                        .HasDatabaseName("IX_WaitingCellValue_Document");
-
                     b.HasIndex("SourceEntityId", "MapId")
                         .HasDatabaseName("IX_WaitingCellValue_Source");
+
+                    b.HasIndex("DocumentId", "TableDefId", "PeriodKey")
+                        .HasDatabaseName("IX_WaitingCellValue_Document");
 
                     b.ToTable("WaitingCellValue", "ext", t =>
                         {
