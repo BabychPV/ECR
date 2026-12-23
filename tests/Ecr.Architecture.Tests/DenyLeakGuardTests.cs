@@ -61,6 +61,8 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Validation/TableValidation.cs"] = "виробник: структура й обов'язковість",
         ["src/Ecr.Application/Documents/Issues/SheetMonthState.cs"] =
             "виробник і кеш (P-1204-ISSUES-ONE-SOURCE): «застаріло» аркуша (FromSheetRefusal) і «перевірка застаріла»; назовні — через ForViewer у ValidateDocumentHandler/GetValidationResultHandler",
+        ["src/Ecr.Application/Documents/Issues/CheckIssueCounts.cs"] =
+            "only numbers by sheet and keys of rows, saved with the check; the list gives the total to a reader of the whole document only (DocumentSheetVisibility.For), and ValidationResultStore takes the counts off before anyone reads the findings",
         ["src/Ecr.Application/Documents/RequiredInputs/MethodologyRequiredInputs.cs"] =
             "виробник: обов'язкові входи методологій (D-577, винесено з PatchCellsHandler); назовні — через PATCH (фільтр там), перелік/подання/«Перевірити» нижче",
         ["src/Ecr.Application/Documents/RequiredInputs/RequiredInputsScanner.cs"] =
@@ -164,6 +166,10 @@ public sealed partial class DenyLeakGuardTests
             (1, "feature (j) jh1: поле шапки, яке пише сам автор запиту (permitGap) — після гранта на проєкт; шапка — не Column/Table"),
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs | деталь headerFieldCode | fieldCode"] =
             (1, "feature (j) jh1: те саме поле шапки запиту (foreignRegistry/deletedEntry/inactiveEntry), як у DocumentHeaderHandlers"),
+        ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs | текст | columnCode"] =
+            (1, "echo of the column code of the request itself, after RequireTableVisibleAsync: the same text for a code that does not exist"),
+        ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs | текст | fieldCode"] =
+            (1, "echo of the header field code of the request itself; a header field is neither a column nor a table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | текст | missingCode"] =
             (1, "D-12: поле шапки, яке пише сам автор запиту (неіснуючий запис довідника); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | missingCode"] =
@@ -172,8 +178,6 @@ public sealed partial class DenyLeakGuardTests
             (1, "D-PS: коди порожніх обов'язкових полів ШАПКИ (не Column/Table, видимості у шапки немає); значень немає"),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | текст | emptyCodes.Count"] =
             (1, "D-PS: число порожніх обов'язкових полів шапки, не колонка і не значення"),
-        ["src/Ecr.Application/Documents/GetTableSliceHandler.cs | текст | code"] =
-            (4, "ключ «рядок:колонка» лише для колонок, що пройшли CanReadColumn (причини/підтвердження — у SlicePermissionMaps); CELL-STYLE L3b — оформлення комірок лише видимих колонок відповіді; D-461 — ручні значення лише видимих колонок відповіді; ✎ C-1 (D-475) — стан помилок формул лише видимих колонок відповіді, джерело — лише видиме (CanReadTable/CanReadColumn)"),
         ["src/Ecr.Application/Documents/SlicePermissionMaps.cs | текст | code"] =
             (2, "перф зрізу: ключ «рядок:колонка» причин/підтверджень, винесений з GetTableSliceHandler; лише колонки, що пройшли CanReadColumn (S6)"),
         ["src/Ecr.Application/Documents/CellStyleAccessPolicy.cs | текст | cell.ColumnCode"] =
@@ -206,6 +210,10 @@ public sealed partial class DenyLeakGuardTests
             (2, "⚠ ВІДОМИЙ ВИТІК: те саме, що текст"),
         ["src/Ecr.Adapters.Excel/ExcelImporter.cs | деталь tableCode | tableCode ?? string.Empty"] =
             (1, "OverwriteNotConflict (AN-114): ехо рядка, який людина сама просила перезаписати (overwriteRows із запиту), а не дані бази; рядок, якого немає серед конфліктів, нічого не розкриває"),
+        ["src/Ecr.Adapters.Excel/ExcelImporter.cs | деталь tableCode | tableCode"] =
+            (1, "SplitNotReplaceable: echo of the cell the person marked in the request (overwriteRows), not data; a cell that is not in the preview is refused with the same text whether it exists or not"),
+        ["src/Ecr.Adapters.Excel/ExcelImporter.cs | деталь columnCode | columnCode"] =
+            (1, "the same echo of the request as tableCode"),
         ["src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs | текст | chat.Key.StateCode"] =
             (1, "ETag стрічки чату: ПІСЛЯ ResolveAsync (без доступу до таблиці — 404); код таблиці й аркуша читач назвав сам у запиті"),
         ["src/Ecr.Application/Documents/RecalculateDocumentHandler.cs | текст | periodKey.Value"] =

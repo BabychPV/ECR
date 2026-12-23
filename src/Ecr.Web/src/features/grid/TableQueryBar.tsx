@@ -9,7 +9,6 @@ import {
   filterKindOf,
   isDataRow,
   operatorsFor,
-  runSliced,
   type FacetValue,
   type FilterKind,
   type FilterOp,
@@ -19,6 +18,7 @@ import {
 } from './tableQuery';
 import { FilterButtonFace } from './FilterButtonFace';
 import { SyncRows } from './useTableQueryView';
+import { runSliced } from './slicedWork';
 import './tableQueryBar.css';
 
 export interface TableQueryBarProps {
@@ -208,11 +208,21 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
     return () => document.removeEventListener('keydown', onKey, true);
   }, [busy, editing, onCancel]);
 
-  const found = useMemo(() => {
+  // A column with a condition is not offered again: its condition is changed on its mark (fx-filter-list-hides-filtered-columns). A sort hides nothing.
+  const { found, taken } = useMemo(() => {
     const needle = search.trim().toLowerCase();
+    const filtered = new Set(query.filters.map((filter) => filter.col));
+    const matches = columns.filter((column) => column.header.toLowerCase().includes(needle));
 
-    return columns.filter((column) => needle === '' || column.header.toLowerCase().includes(needle)).slice(0, 50);
-  }, [columns, search]);
+    return { found: matches.filter((column) => !filtered.has(column.code)).slice(0, 50), taken: matches.filter((column) => filtered.has(column.code)) };
+  }, [columns, search, query.filters]);
+  // Said only to a person who looks for such a column, or when no other column is left.
+  const takenText =
+    taken.length === 0 || (search.trim() === '' && found.length > 0)
+      ? null
+      : search.trim() === ''
+        ? t('grid.query.allFiltered')
+        : t('grid.query.alreadyFiltered', { columns: taken.slice(0, 3).map((column) => column.header).join(', ') + (taken.length > 3 ? ', …' : '') });
 
   const draftColumn = draft === null ? undefined : byCode.get(draft.col);
   const draftKind = draftColumn === undefined ? 'text' : kindOf(draftColumn, slice);
@@ -400,8 +410,9 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 onChange={(event) => setSearch(event.currentTarget.value)}
                 data-tq-column-search=""
               />
+              {takenText !== null && <Text size="xs" role="status" data-tq-taken="">{takenText}</Text>}
               <div className="ecr-tq-columns" role="list">
-                {found.length === 0 && <Text size="xs" c="dimmed">{t('grid.query.noColumns')}</Text>}
+                {found.length === 0 && takenText === null && <Text size="xs" c="dimmed">{t('grid.query.noColumns')}</Text>}
                 {found.map((column) => (
                   <Button key={column.code} variant="subtle" fullWidth justify="flex-start" role="listitem" onClick={() => startDraft(column)} data-tq-column={column.code}>
                     {column.header}

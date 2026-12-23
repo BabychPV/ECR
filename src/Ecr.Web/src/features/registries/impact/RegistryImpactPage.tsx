@@ -7,7 +7,7 @@ import type { JobStatus } from '@/api/types';
 import { isCalculationResultsQuery } from '@/features/methodologies/calculationResultsKey';
 import { PollMs, badgeStateOf } from '@/features/workflow/jobFollow';
 import { humanizeJobId } from '@/features/workflow/jobLabel';
-import { useFocusAfterBusy } from '@/shared/a11y/focus';
+import { useFocusAfterBusy } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { RouteHeadingClass } from '@/shared/theme/routeHeading';

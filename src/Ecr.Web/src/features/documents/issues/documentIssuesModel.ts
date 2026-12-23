@@ -201,6 +201,12 @@ export interface IssueSources {
    */
   readonly lockedMonths?: ReadonlySet<string>;
   /**
+   * fx-doc-list-year-issue-counts: monthly layout — template tables whose sheet (the original) is SUBMITTED or APPROVED in the page
+   * month: the saved findings "missing input" (`MissingInputRule`) of such a sheet are neither shown nor counted, the same rule as
+   * in the document list (`DocumentIssueCounts`). Not set — nothing.
+   */
+  readonly submittedTables?: ReadonlySet<number>;
+  /**
    * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
    * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
    * cures it), and the "recalculation in progress" gate is not an item but this very `pending`. Not set — as `null`.
@@ -210,6 +216,8 @@ export interface IssueSources {
 
 /** Validation rules replaced by the live list of required cells of a mounted table. */
 export const RequiredRules: ReadonlySet<string> = new Set(['ECR-CELL-0422', 'ECR-CALC-0437']);
+/** An empty required input of a methodology. */
+export const MissingInputRule = 'ECR-CALC-0437';
 /** Formula errors in the validation result — the same cells as in the calculation problems. */
 export const FormulaErrorRule = 'FORMULA-ERROR';
 
@@ -392,6 +400,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     // (submitted / approved) is neither shown nor counted, like "Missing input" (`lockedMonths`); the saved finding is not
     // deleted — returning the month to draft brings it back.
     if (sources.yearLayout && finding.periodKey != null && lockedMonthsOf(sources).has(lockedMonthKey(finding.tableDefId, finding.periodKey))) continue;
+    if (finding.ruleCode === MissingInputRule && sources.submittedTables?.has(finding.tableDefId) === true) continue;
     const id = `${String(finding.tableDefId)}|${finding.ruleCode}|${finding.columnCode ?? ''}|${finding.severity}`;
     const group = findingGroups.get(id) ?? { table, findings: [] };
     group.findings.push(finding);

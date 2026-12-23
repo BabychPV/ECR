@@ -5,7 +5,7 @@ import type { DocumentSummary } from '@/api/types';
 import { problemText } from '@/shared/ui/problemText';
 import { showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
-import { BusinessKeyMaxLength, changeDocumentBusinessKey } from './api';
+import { BusinessKeyMaxLength, changeDocumentBusinessKey } from './documentActionsApi';
 import { BusinessKeyChangeDialog } from './BusinessKeyChangeDialog';
 
 /*

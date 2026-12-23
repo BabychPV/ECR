@@ -62,12 +62,13 @@ public sealed class JobWorkerSettleTests(SqlServerFixture sql) : DbJobQueueTests
     public async Task Сторож_зависання_не_спрацьовує_під_час_фіксації_результату()
     {
         var probe = new WorkerProbe();
-        var faults = new QueueFaults { CompleteDelay = TimeSpan.FromMilliseconds(1500) };
+        var faults = new QueueFaults { CompleteDelay = TimeSpan.FromSeconds(7) };
         var hung = 0;
         await using var host = await StartHostAsync(probe, faults, options => options with
         {
-            MaxDuration = TimeSpan.FromMilliseconds(300),
-            HangGrace = TimeSpan.FromMilliseconds(300),
+            // The job itself returns at once: these five seconds are what a busy machine has for that before the watch calls it hung.
+            MaxDuration = TimeSpan.FromSeconds(4),
+            HangGrace = TimeSpan.FromSeconds(1),
             OnHang = () => Interlocked.Increment(ref hung),
         });
 

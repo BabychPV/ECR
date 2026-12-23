@@ -49,7 +49,8 @@ public sealed class ValidateDocumentHandler(
     IScriptRuntimeStore? scriptRuntime = null,
     ISourceMonthApprovalGate? sourceMonthGate = null,
     ISourceCascadePendingGate? cascadeGate = null,
-    IColumnPathMapper? columnMapper = null)    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду.
+    IColumnPathMapper? columnMapper = null,    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду.
+    IMonthColumnRouter? monthRouter = null)    // Q-17: owner month of a column; `null` - tests.
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -88,13 +89,15 @@ public sealed class ValidateDocumentHandler(
         // лише повідомлення про таблиці й колонки, які запускач бачить: адреса
         // (`RowKey`, `ColumnCode`) і текст правила — теж зміст прихованого.
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        Security.DocumentReadScope? readable = null;
+        var readable = messages.Count == 0
+            ? null
+            : await MonthOwnerReadScope.InPeriodAsync(monthRouter, metadata, documentId, periodKey, scope, ct).ConfigureAwait(false);
 
         // ⛔ Приховані помилки не зникають мовчки (`HiddenValidationIssues`):
         // інакше запускач, чиї зауваження всі під забороною, бачить «зауважень
         // немає», а «Подати» відмовляє.
         // ✎ integ-issues-stale-consistency AC-3: знахідка рівня аркуша (`sheetTableIds`) — на першу видиму таблицю аркуша.
-        var shown = HiddenValidationIssues.ForViewer(messages, m => HiddenValidationIssues.CanSee(readable ??= scope.InPeriod(periodKey), m));
+        var shown = HiddenValidationIssues.ForViewer(messages, m => HiddenValidationIssues.CanSee(readable!, m));
 
         // ✎ D-584: заголовок колонки мовою читача (лише у відповіді; збережений підсумок — без нього).
         if (instances.Count == 0 || shown.Count == 0)
@@ -352,6 +355,18 @@ public sealed class ValidateDocumentHandler(
         // gates (source month not approved, no source document) are counted like findings. All gates stay in `MessagesJson`.
         // Submit and approve never read these counts.
         var findings = messages.Where(m => !Issues.SheetMonthState.IsShortLivedGate(m)).ToList();
+        var sheetOfTable = new Dictionary<int, int>();
+        foreach (var versionId in instances.Select(i => i.TemplateVersionId).Distinct())
+        {
+            foreach (var sheet in (await metadata.GetAsync(versionId, ct).ConfigureAwait(false)).Sheets)
+            {
+                foreach (var table in sheet.Tables)
+                {
+                    sheetOfTable[table.Id] = sheet.Id;
+                }
+            }
+        }
+
         var summary = new ValidationSummary(
             documentId,
             periodKey.Value,
@@ -359,7 +374,11 @@ public sealed class ValidateDocumentHandler(
             findings.Count(m => m.Severity == ValidationSeverity.Error),
             findings.Count(m => m.Severity == ValidationSeverity.Warning),
             findings.Count(m => m.Severity == ValidationSeverity.Info),
-            JsonSerializer.Serialize(messages));
+            JsonSerializer.Serialize(messages))
+        {
+            // For the document list: it counts by sheet and does not read the findings.
+            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable),
+        };
 
         // The summary is stored for the document list row and the list summary (counts without transient gates).
         // Submit and approve do NOT read it: they validate fresh and check the cascade gate live

@@ -145,8 +145,7 @@ public sealed class ChildTelemetryTests
             ChildTelemetry.Flush(provider, 10_000);
         }
 
-        // Dispose провайдера теж скидає, тож колектор міг отримати кілька POST-ів.
-        await Task.Delay(300);
+        // Flush and Dispose return after the answer of the collector, and it answers after it has kept the body: nothing is under way.
         collector.Close();
         var bodies = await received.WaitAsync(TimeSpan.FromSeconds(10));
 

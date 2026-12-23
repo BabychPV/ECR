@@ -27,12 +27,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     internal int OutputScalePairsCap { get; init; } = MaxBindings;
 
     /// <summary>
-    /// ✎ D-571: ceiling of argument names (columns + month aliases) of the live binding tables: the Land template has 83 tables, yearly ones up to
-    /// ~600 columns, i.e. up to ~50 thousand names; a margin of two times.
-    /// </summary>
-    private const int MaxColumnNames = 100_000;
-
-    /// <summary>
     /// ✎ DESIGN-calc-speedup P1: tag of the SQL command for lookup-column registries (single and batch) - tests and DMVs
     /// (<c>sys.dm_exec_query_stats</c>) measure the "≤ 1 per task" ceiling by it.
     /// </summary>
@@ -228,8 +222,8 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             return new Dictionary<int, IReadOnlyList<string>>();
         }
 
-        // ✎ D-571: the ceiling is on the names of LIVE binding tables; nine yearly Land tables of 590 columns each are already above 5 000, and
-        // a truncated list gave a false 0438 on real columns.
+        // ✎ D-571: no limit: nine yearly Land tables of 590 columns each are already above 5 000, and a truncated list gave a false 0438
+        // on real columns.
         var rows = await db.ColumnDefs
             .AsNoTracking()
             .Where(c => tableDefIds.Contains(c.TableDefId) && !c.IsDeleted)
@@ -237,7 +231,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ThenBy(c => c.Ordinal)
             .ThenBy(c => c.Id)
             .Select(c => new { c.TableDefId, c.Code })
-            .Take(MaxColumnNames)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -250,7 +243,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Distinct()
             .OrderBy(a => a.TableDefId)
             .ThenBy(a => a.Code)
-            .Take(MaxColumnNames)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -500,9 +492,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-    /// <summary>Ceiling of the library import chain walked by <see cref="ListBoundDocumentPeriodsAsync"/> (a cycle stops it too).</summary>
-    internal const int MaxImportHops = 10;
-
     /// <inheritdoc />
     /// <remarks>
     /// <para>
@@ -522,16 +511,17 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     {
         var methodologyIds = new HashSet<int> { methodologyId };
         var frontier = new List<int> { methodologyId };
-        for (var hop = 0; hop < MaxImportHops && frontier.Count > 0; hop++)
+        while (frontier.Count > 0)   // ends by itself: only methodologies not seen yet go on
         {
-            var current = frontier;
-            var importers = await (
-                    from import in db.MethodologyImports.AsNoTracking()
-                    where current.Contains(import.ImportedMethodologyId)
-                    join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
-                    select version.MethodologyId)
-                .Distinct()
-                .ToListAsync(ct)
+            var importers = await IdPortions.ReadAsync(
+                    frontier,
+                    portion => (
+                            from import in db.MethodologyImports.AsNoTracking()
+                            where portion.Contains(import.ImportedMethodologyId)
+                            join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
+                            select version.MethodologyId)
+                        .Distinct(),
+                    ct)
                 .ConfigureAwait(false);
             frontier = [.. importers.Where(methodologyIds.Add)];
         }

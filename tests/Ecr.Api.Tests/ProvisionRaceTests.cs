@@ -158,13 +158,13 @@ public sealed class ProvisionRaceTests(SqlServerFixture sql, ITestOutputHelper o
         _ = app.CreateClient();
         var code = $"NAE_B167_{Guid.NewGuid():N}"[..20].ToUpperInvariant();
 
-        var (results, overlapped) = await RaceAsync(app, code);
+        var (results, overlapped) = await RaceAsync(sql, app, code);
         foreach (var result in results)
         {
             output.WriteLine($"RACE nae-create {result}");
         }
 
-        Assert.True(overlapped, "nae-create: виклики не перетнулися в часі");
+        Assert.True(overlapped, "nae-create: обидва старти не стали в чергу за замком розгортання");
         Assert.True(results.All(r => r.Error is null), $"відмова на одночасному старті:\n{string.Join("\n", results)}\n{app.ErrorsText}");
         Assert.Single(results, r => r.Created == true);
 
@@ -212,13 +212,13 @@ public sealed class ProvisionRaceTests(SqlServerFixture sql, ITestOutputHelper o
             nodeId = node.Id;
         }
 
-        var (results, overlapped) = await RaceAsync(app, code);
+        var (results, overlapped) = await RaceAsync(sql, app, code);
         foreach (var result in results)
         {
             output.WriteLine($"RACE nae-repair {result}");
         }
 
-        Assert.True(overlapped, "nae-repair: виклики не перетнулися в часі");
+        Assert.True(overlapped, "nae-repair: обидва старти не стали в чергу за замком розгортання");
         Assert.True(results.All(r => r.Error is null), $"відмова на одночасному старті:\n{string.Join("\n", results)}\n{app.ErrorsText}");
 
         var repeated = await EnsureAsync(app, code);
@@ -238,46 +238,59 @@ public sealed class ProvisionRaceTests(SqlServerFixture sql, ITestOutputHelper o
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     /// <summary>Результат одного «старту»: створено чи ні, або відмова (тип і код помилки, без тексту).</summary>
-    private sealed record EnsureResult(bool? Created, string? Error, DateTime Started, DateTime Finished)
+    private sealed record EnsureResult(bool? Created, string? Error)
     {
         public override string ToString() => Error is null ? $"created={Created}" : $"error={Error}";
     }
 
     /// <summary>Системне створення дерева НАЕ з кодом <paramref name="code"/> у власній області DI — як крок старту.</summary>
-    private static async Task<EnsureResult> EnsureAsync(EcrApiFactory app, string code, Task? gate = null)
+    private static async Task<EnsureResult> EnsureAsync(EcrApiFactory app, string code)
     {
         await using var scope = app.Services.CreateAsyncScope();
         var settings = scope.ServiceProvider.GetRequiredService<AirLimitsSettings>() with { NaeRegistryCode = code };
         var provisioner = ActivatorUtilities.CreateInstance<AirTypeSystemProvisioner>(scope.ServiceProvider, settings);
-        if (gate is not null)
-        {
-            await gate;
-        }
-
-        var started = DateTime.UtcNow;
         try
         {
             var (_, created) = await provisioner.EnsureNaeTreeAsync(CancellationToken.None);
-            return new EnsureResult(created, null, started, DateTime.UtcNow);
+            return new EnsureResult(created, null);
         }
         catch (Exception ex) when (ex is Application.Errors.EcrException or DbUpdateException or Microsoft.Data.SqlClient.SqlException)
         {
             var code2 = ex is Application.Errors.EcrException ecr ? ecr.ErrorCode : ex.GetType().Name;
-            return new EnsureResult(null, $"{ex.GetType().Name} {code2}", started, DateTime.UtcNow);
+            return new EnsureResult(null, $"{ex.GetType().Name} {code2}");
         }
     }
 
-    /// <summary>Два «старти» одночасно: обидві області готові, бар'єр відпускає обидва разом.</summary>
-    private static async Task<(EnsureResult[] Results, bool Overlapped)> RaceAsync(EcrApiFactory app, string code)
+    /// <summary>
+    /// Two starts at once: the test holds the provisioning lock of the tree until both wait for it, so they overlap on any machine.
+    /// </summary>
+    /// <remarks>Mutation: drop <c>LockProvisioningAsync</c> from <c>EnsureAsSystemAsync</c> - nobody queues, both tests are red.</remarks>
+    private static async Task<(EnsureResult[] Results, bool Overlapped)> RaceAsync(SqlServerFixture database, EcrApiFactory app, string code)
     {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var one = Task.Run(() => EnsureAsync(app, code, gate.Task));
-        var two = Task.Run(() => EnsureAsync(app, code, gate.Task));
-        await Task.Delay(200);
-        gate.SetResult();
-        var results = await Task.WhenAll(one, two);
-        var overlapped = results[0].Started < results[1].Finished && results[1].Started < results[0].Finished;
-        return (results, overlapped);
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var held = (Microsoft.Data.SqlClient.SqlTransaction)await connection.BeginTransactionAsync();
+        await using var command = connection.CreateCommand();
+        command.Transaction = held;
+        command.CommandText = "DECLARE @rc int; EXEC @rc = sp_getapplock @Resource = @res, @LockMode = N'Exclusive', "
+                              + "@LockOwner = N'Transaction', @LockTimeout = 0; SELECT @rc;";
+        command.Parameters.AddWithValue("@res", "ecr.provision.NAE-TREE." + code.ToUpperInvariant());
+        Assert.True((int)(await command.ExecuteScalarAsync())! >= 0, "the provisioning lock is taken by somebody else");
+
+        var both = Task.WhenAll(Task.Run(() => EnsureAsync(app, code)), Task.Run(() => EnsureAsync(app, code)));
+        command.CommandText =
+            "SELECT COUNT(*) FROM sys.dm_tran_locks AS mine JOIN sys.dm_tran_locks AS theirs "
+            + "ON theirs.resource_type = mine.resource_type AND theirs.resource_database_id = mine.resource_database_id "
+            + "AND theirs.resource_description = mine.resource_description AND theirs.request_status = N'WAIT' "
+            + "WHERE mine.request_session_id = @@SPID AND mine.resource_type = N'APPLICATION' AND mine.request_status = N'GRANT';";
+        var overlapped = false;
+        for (var until = DateTime.UtcNow.AddSeconds(60); !overlapped && !both.IsCompleted && DateTime.UtcNow < until; await Task.Delay(20))
+        {
+            overlapped = (int)(await command.ExecuteScalarAsync())! == 2;
+        }
+
+        await held.RollbackAsync();
+        return (await both, overlapped);
     }
 
     private static async Task<HttpClient> SignedInAsync(EcrApiFactory app, SqlServerFixture database)

@@ -81,6 +81,31 @@ public sealed class UnarchiveProjectTests
         await _archived.Received(1).ArchivedPeriodKeysAsync(202601, 202612, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// The second press after a return whose last step failed: the year is hot, but manual marks may still lie in the wrong
+    /// month. They are moved before the project is opened; when they cannot be, it stays archived.
+    /// </summary>
+    [Fact]
+    public async Task A_hot_year_is_opened_only_after_its_manual_marks_are_moved()
+    {
+        var project = ArrangeArchived();
+        var marks = Substitute.For<IManualMarkProtection>();
+        marks.MoveAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new ConcurrencyConflictException("ECR-DOC-4091", "busy")));
+
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Handler(marks: marks).HandleAsync(project.Id, new UnarchiveProjectRequest("again", LongOffset), CancellationToken.None));
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+
+        var statusWhenMoved = ProjectStatus.Active;
+        marks.MoveAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            statusWhenMoved = project.Status;
+            return Task.CompletedTask;
+        });
+        await Handler(marks: marks).HandleAsync(project.Id, new UnarchiveProjectRequest("again", LongOffset), CancellationToken.None);
+        Assert.Equal((ProjectStatus.Archived, ProjectStatus.Active), (statusWhenMoved, project.Status));
+    }
+
     [Fact]
     public async Task Рік_уже_в_архіві_ставиться_нічне_повернення_проєкт_поки_в_архіві()
     {
@@ -543,6 +568,6 @@ public sealed class UnarchiveProjectTests
 
     private ProjectUnarchiving Core() => new(_periods, _windows, _queue, _uow, _audit, _notifier);
 
-    private UnarchiveProjectHandler Handler(IMaintenanceWindow? maintenance = null)
-        => new(Core(), _periods, _templates, _archived, _queue, _access, _user, _uow, _audit, _clock, maintenance: maintenance);
+    private UnarchiveProjectHandler Handler(IMaintenanceWindow? maintenance = null, IManualMarkProtection? marks = null)
+        => new(Core(), _periods, _templates, _archived, _queue, _access, _user, _uow, _audit, _clock, maintenance: maintenance, manualMarks: marks);
 }

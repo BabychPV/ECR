@@ -4135,6 +4135,21 @@ public interface IFormulaOverrideStore
 спільним замком рядка прив'язки `ext.CellSourceBinding` (`HOLDLOCK, ROWLOCK`: знята чи без «Дозволити ручне значення» —
 відмова, та сама команда). `FormulaOverrideMark`/`ProjectFormulaOverride` віддають вид (і прив'язку).
 
+#### `IManualMarkProtection`
+
+Позначки ручних значень, які старі версії лишили в іншому місяці, ніж значення (річна розкладка). Доки їх не перенесено, жоден
+перерахунок не виконується (`EnsureAsync` на початку обчислення; команди немає, якщо старт переніс усе) і проєкт з архіву не
+відкривається (`MoveAsync`). Не вдалося — `409 ECR-DOC-4091`, `messageKey = err.ECR-DOC-4091.manualMarksNotMoved`; задача
+відкладається, як за зайнятого документа.
+
+```csharp
+public interface IManualMarkProtection
+{
+    public Task EnsureAsync(CancellationToken ct);
+    public Task MoveAsync(CancellationToken ct);
+}
+```
+
 #### `ICellSourceCatalog`
 
 ✎ D-603 (крок 5): прив'язки комірок до PI й останні значення PI для доступу (`CellAccessContext.CellIsSourced`), запису
@@ -4231,6 +4246,9 @@ public interface IMonthColumnRouter
         MonthRoutingDocument document, TableDef table, ColumnDef column, PeriodKey viewPeriod, CancellationToken ct);
     public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsAsync(
         MonthRoutingDocument document, TableDef table, PeriodKey viewPeriod, CancellationToken ct);
+    // Те саме за самою таблицею (вона належить рівно одній версії): без читання документа.
+    public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsOfTableAsync(
+        int projectId, TableDef table, PeriodKey viewPeriod, CancellationToken ct);
 }
 ```
 
@@ -5648,7 +5666,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{documentId}/row-locks` | власник документа з `Write` на таблицю або `Document.RowLock` у проєкті документа (✎ B75: блокує рядки на проміжок дат, усе або нічого; 403 `rowLockDenied`, 404, 409 `rowAlreadyLocked`, 422 `lockRangeInvalid`) | 3 |
 | `DELETE` | `/api/v1/documents/{documentId}/row-locks/{lockId}` | власник блокування або `Document.RowLock` у проєкті документа (✎ B75: знімає блокування, історія лишається; 403, 404) | 3 |
 | `GET` | `/api/v1/projects/{projectId}/document-reopens` | — (✎ приймальна i4: видимий проєкт; діючі винятки «місяць відкрито для документа» — `items` (документ, номер, місяць, `openUntil`, причина, хто відкрив) лише ВИДИМИХ документів, за місяцем і номером; `canClose` — `Period.Reopen` у проєкті; невидимий проєкт — 404) | 3 |
-| `GET` | `/api/v1/documents/{documentId}/permit-history` | — (✎ (j) 09.11: видимий документ; історія дозволів полів шапки й видимих рядків «KZ…A до 14.02 · KZ…B з 15.02» і місяці, які ще треба поділити між дозволами (`cellsNeedingSplit`), у періоді `?periodKey=`; невидимий документ — 404; ✎ 2026-11-11 (C-10): `splitMonths[].monthTo` — останній день одиниці, коли вона довша за місяць (колонка без місяця в квартальному/річному проєкті: одиниця — сам період, ключ частин `doc.CellPermitPart.PeriodKey` — `PeriodKey` комірки); `null` — місяць) | 3 |
+| `GET` | `/api/v1/documents/{documentId}/permit-history` | — (✎ (j) 09.11: видимий документ; історія дозволів полів шапки й видимих рядків «KZ…A до 14.02 · KZ…B з 15.02» і місяці, які ще треба поділити між дозволами (`cellsNeedingSplit`); ✎ 2026-12-23: комірки лише тих колонок, які читач бачить у таблиці, `hasHidden` — щось не показано, у періоді `?periodKey=`; невидимий документ — 404; ✎ 2026-11-11 (C-10): `splitMonths[].monthTo` — останній день одиниці, коли вона довша за місяць (колонка без місяця в квартальному/річному проєкті: одиниця — сам період, ключ частин `doc.CellPermitPart.PeriodKey` — `PeriodKey` комірки); `null` — місяць) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/rows` | право редагувати комірку дозволу рядка (`CanEditCell`) (✎ (j1) 09.11: дозвіл рядка «з дати» в тому самому документі й рядку; аудит `PermitSegment/Add` — хто, обидва дозволи, дата; 403 `ECR-ACCS-0403 deniedCells`; 422 `ECR-CELL-4223 permitGap` — дні без чинного дозволу між дозволами названо (j4); 422 `ECR-CELL-4223 missingEntry`; 422 `ECR-REQ-0422 permitHistoryTarget`/`permitHistoryDate`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
 | `PUT` | `/api/v1/documents/{documentId}/permit-history/splits` | право редагувати місячну комірку (`CanEditCell`) (✎ (j2/jh3) 09.11: частини місяця, який ділять два дозволи рядка, — вводить користувач, без пропорції за днями; комірка з усіма частинами отримує суму звичайним записом комірки (аудит значення, перерахунок, `baseVersion`), часткове збереження лишає старе значення «неподіленим»; частини — `doc.CellPermitPart`, аудит `CellPermitPart/Split` (хто, частини, дозволи, дні); 409 `ECR-CELL-0409` (✎ fx-permit-split-lost-update: `expectedParts` — частини, які показав діалог; збережені інші — `batchStale` з усіма комірками, поля немає — `reloadPage`); 422 `ECR-REQ-0422 permitSplitInvalid`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/rows/undo` | право редагувати комірку дозволу рядка (✎ (j) 09.11: скасовує останній доданий дозвіл рядка; аудит `PermitSegment/Remove`; 422 `ECR-REQ-0422 permitHistoryNothingToUndo` — нічого не додано або його місяці вже поділено; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
@@ -7107,7 +7125,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
 
 **Черга «До погодження» (ФВ-12.5, рішення людини 12.10 17:12Z, квіз 6, №4).** `GET /api/v1/me/approval-queue?limit=&cursor=` → `ApprovalQueueDto { items: ApprovalQueueItemDto[], nextCursor: string | null }`. Елемент: `documentId` (int64), `documentKey` (string), `projectCode` (string), `templateCode` (string), `sheetDefId` (int32), `sheetCode` (string), `periodKey` (int32, `Рік*100+№`), `submittedAt` (UTC), `submittedByDisplayName` (string | null), `stepOrdinal` / `stepCount` / `stepRoleCode` (int | null / int | null / string | null — `null`, коли маршруту погодження немає й затвердження одноетапне). У списку рівно ті аркуші, які викликач МОЖЕ затвердити зараз (`POST …/approve` дав би `204`), тож окремого `canApprove` немає: аркуш Submitted; проєкт документа видимий викликачу (`SeesDocumentsOf`), а за обмежень нижче проєкту — аркуш у складі документа й читається в цьому періоді (як `RequireSheetVisible`); крок маршруту — роль викликача (`RoleIdsAt`, лише чинний маршрут `ApprovalRoute.Resolve`, ЄДИНИЙ вибір із затвердженням); рівень гранта на аркуш у періоді ≥ `Approve` (`EditRules.CanApprove`); ~~подав не сам викликач (F-25)~~ — ✎ 2026-10-23 (D-440, AN-127): власне подання викликача в черзі ЛИШАЄТЬСЯ, і він затверджує його сам, якщо роль кроку й грант це дають (`err.ECR-ACCS-0403.approveOwnSubmission` виведено). Невидиме не розкривається: ні назви, ні існування документа/аркуша, схованого від викликача, у відповіді немає. Симуляція «очима користувача» й профіль інтеграції — порожня черга. Порядок — за давністю подання (`submittedAt`, далі внутрішній id), `limit` 1..200 (за замовчуванням 50; поза межами — стискається), `cursor` — непрозорий рядок з `nextCursor`; зіпсований `cursor` → `422 ECR-REQ-0422` `err.ECR-REQ-0422.approvalQueueCursorInvalid`. Сторінка може бути коротшою за `limit` при непорожньому `nextCursor` (за один запит переглядається обмежена кількість кандидатів — продовжувати за курсором). Читання — порт `IApprovalQueueStore` (проєкти, чинні маршрути з кодами ролей, подані аркуші keyset-порціями; рішення — в пам'яті обробника, без звернень на кандидата). Міграції немає.
 
-**Журнал аркуша: позначка «погоджено автором подання» (D-440, AN-127, ✎ 2026-10-23).** `GET /api/v1/documents/{id}/workflow/history?periodKey=` → `WorkflowEventDto[]`; до полів додано `approvedBySubmitter` (bool, обов'язкове): `true` лише для `Approve`/`ApproveStep`, які виконав той самий користувач, що й найближче ПОПЕРЕДНЄ `Submit` цього аркуша за період (за журналом `wf.ApprovalEvent`, не за рядком стану — повторне подання іншою людиною позначку старої події не змінює). Клієнт (`WorkflowHistory`) показує підпис `workflow.historyApprovedBySubmitter`. Міграції немає.
+**Журнал аркуша: позначка «погоджено автором подання» (D-440, AN-127, ✎ 2026-10-23).** `GET /api/v1/documents/{id}/workflow/history?periodKey=` → `WorkflowEventDto[]`; до полів додано `approvedBySubmitter` (bool, обов'язкове): `true` лише для `Approve`/`ApproveStep`, які виконав той самий користувач, що й найближче ПОПЕРЕДНЄ `Submit` цього аркуша за період (за журналом `wf.ApprovalEvent`, не за рядком стану — повторне подання іншою людиною позначку старої події не змінює). Клієнт (`WorkflowHistory`) показує підпис `workflow.historyApprovedBySubmitter`. Міграції немає. ✎ 2026-12-23: `olderOmitted` (bool, необов'язкове) — лише `year=true`, на останній (найстаршій) події: `true` — старіші події року не вмістились у відповідь; немає або `null` — відповідь повна.
 
 **✎ D-461: ручне значення замість формули (рішення людини 30.10).** `PUT /template-versions/{id}/formulas/{formulaId}/manual-override` `{allow, dryRun}` → `200 {formulaId, allowManualOverride, changed, overriddenDocuments, overriddenCells}` — і на опублікованій версії (без нової версії; `aud.StructureChange`); `404 ECR-TMPL-0404` (`formulaById`). `PATCH …/cells`: поле комірки `overrideReason` — обов'язкове для запису в комірку формули, що дозволяє ручне значення, за правом `Document.OverrideFormula` (без права/прапорця — `403 ECR-ACCS-0403 CalculatedCell`; без причини — `422 ECR-CELL-0422 overrideReasonRequired`); `value: null`/`isEmpty` у ручній комірці повертає формулу. Зріз: `formulaOverride {canOverride, overridableColumns[], overridableCells[], manualCells{"rowKey:code": {reason, setBy, setAt}}}` (лише таблиці з формулами колонки/комірки). Структура: `formulaId`/`allowManualOverride` колонки й рядка, `cellFormulas[]` таблиці. Журнал: `reason`, походження `FormulaOverride`/`FormulaRestored`. Імпорт: `replacesFormula` у змінах перегляду. Перенос версії: `lostFormulaOverrides`, пункти `OverrideLost`.
 
@@ -7200,8 +7218,14 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   лічильники ЗА РІК тим самим правилом, що й фільтр `state` за рік вище (клітинки «видимий аркуш × розпочатий період
   року»), ОДНИМ агрегованим запитом, тією самою межею видимості (гранти, сховані аркуші, документи-надання), що й за
   місяць: `draft + partlySubmitted + submitted + approved + rejected` = кількість видимих документів, і кожне число
-  дорівнює кількості рядків переліку з відповідним фільтром `state` за рік. `withIssues` — документи, у яких хоч в одному
-  розпочатому періоді року ОСТАННІЙ підсумок перевірки має помилки (звуження — як за місяць); `sheetsApproved`/`sheetsTotal`
+  дорівнює кількості рядків переліку з відповідним фільтром `state` за рік. `withIssues` — ~~документи, у яких хоч в одному
+  розпочатому періоді року ОСТАННІЙ підсумок перевірки має помилки~~ ✎ 22.12 (`fx-doc-list-year-issue-counts`): документи, у
+  рядку яких `errorCount + warningCount` > 0. Ці два числа рядка (за місяць, а без `periodKey` — за всі місяці `year`) разом —
+  те, що панель Issues показує як «Whole document»: знахідки останньої збереженої перевірки кожного місяця і поточні проблеми
+  розрахунку (`DocumentIssueCounts`, одне джерело для рядка й смуги), крім попереджень про документ-джерело (порожній,
+  неоднозначний, не затверджений чи змінений після затвердження місяць): їх рахує лише панель, тож у документа, що читає
+  документ-джерело, `issuesAtLeast = true` і перелік показує «N+». `null` — нічого не перевіряли або читач бачить не весь
+  документ (звуження — як за місяць); `sheetsApproved`/`sheetsTotal`
   — клітинки; ~~`staleResultsCount`/`staleResultsMineCount` = 0 (застарілість належить місяцю, фільтр `resultsStale` без
   `periodKey` — `422`)~~ ✎ 08.11 (координатор, рядок приймання g4: «State filter, counters and the Needs recalculation
   chip count for the selected year only»): `staleResultsCount`/`staleResultsMineCount` — видимі документи (проєкт має

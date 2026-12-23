@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -74,7 +76,7 @@ public sealed class DocumentListSummaryStoreTests(SqlServerFixture sql)
         await using var db = builder.CreateContext();
 
         var validated = await AddDocumentAsync(db, chain, "BE09-VALIDATED");
-        await ArrangeAsync(db, chain, validated, status: null, errors: 0, earlierErrors: 5);
+        await ArrangeAsync(db, chain, validated, status: null, errors: 0, earlierErrors: 5, warnings: 1);
 
         var page = await new DocumentStore(db).ListAsync(
             chain.ProjectId, new PeriodKeyFilter(chain.PeriodKey.Value), default, new CursorRequest(Limit: 50),
@@ -151,6 +153,11 @@ public sealed class DocumentListSummaryStoreTests(SqlServerFixture sql)
         Assert.Equal(row.SheetStates, card.SheetStates);
     }
 
+    /// <summary>The findings themselves: a saved check always has them, and its counts are their number.</summary>
+    private static string Findings(TestDocument chain, int errors, int warnings)
+        => JsonSerializer.Serialize(Enumerable.Range(0, errors + warnings).Select(i => new ValidationMessage(
+            i < errors ? ValidationSeverity.Error : ValidationSeverity.Warning, "CAP", "over the cap", chain.TableDefId, $"R{i}", null, false)));
+
     private static async Task<long> AddDocumentAsync(EcrDbContext db, TestDocument chain, string key)
     {
         var document = new Document(chain.ProjectId, key, 1, Now);
@@ -162,7 +169,7 @@ public sealed class DocumentListSummaryStoreTests(SqlServerFixture sql)
     /// <summary>Аркуш у складі, стан аркуша і до двох підсумків перевірки (раніший — на годину старший).</summary>
     private static async Task ArrangeAsync(
         EcrDbContext db, TestDocument chain, long documentId,
-        DocumentStatus? status, int? errors, int? earlierErrors = null)
+        DocumentStatus? status, int? errors, int? earlierErrors = null, int warnings = 0)
     {
         var period = chain.PeriodKey.Value;
         db.DocumentSheets.Add(new DocumentSheet(documentId, chain.SheetDefId));
@@ -185,12 +192,14 @@ public sealed class DocumentListSummaryStoreTests(SqlServerFixture sql)
 
         if (earlierErrors is { } before)
         {
-            db.ValidationResults.Add(new ValidationResult(documentId, period, Now.AddHours(-1), before, 0, 0, "[]"));
+            db.ValidationResults.Add(new ValidationResult(
+                documentId, period, Now.AddHours(-1), before, 0, 0, Findings(chain, before, 0)));
         }
 
         if (errors is { } last)
         {
-            db.ValidationResults.Add(new ValidationResult(documentId, period, Now, last, 1, 0, "[]"));
+            db.ValidationResults.Add(new ValidationResult(
+                documentId, period, Now, last, warnings, 0, Findings(chain, last, warnings)));
         }
 
         await db.SaveChangesAsync(CancellationToken.None);

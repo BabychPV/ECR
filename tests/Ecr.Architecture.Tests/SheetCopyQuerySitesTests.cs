@@ -188,6 +188,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "кампанія по документах (campaign-attention): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий аркуш у лічильниках; хто діє — стани без копій не відрізняються (подавач/відхилений будь-якого рядка)",
         ["src/Ecr.Infrastructure/Persistence/ArchiveReadinessStore.cs"] =
             "готовність року (project-window §10.1): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий рядок з номером",
+        ["src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs"] =
+            "Issues of the document list: findings of a check are about originals, so their sheet state is the original's "
+            + "(SheetCopyId IS NULL); a calculation problem takes the state of its own copy.",
         ["src/Ecr.Infrastructure/Persistence/DocumentListSummaryStore.cs"] =
             "смуга переліку: копія — окремий аркуш складу зі своїм станом",
 
