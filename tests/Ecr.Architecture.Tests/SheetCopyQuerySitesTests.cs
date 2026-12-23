@@ -81,6 +81,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.SharedValues.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] =
             "огляд b11 №3: обраний документ-джерело зв'язки за рік — лише екземпляри оригіналу (SheetCopyId = NULL), як DocumentSourceStore",
+        ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.Publish.cs"] =
+            "integ-recalc-self-heal: only whether the document has a table bound to the methodology in the year; a publish recalculates the document with its copies, so an original and a copy hold it alike",
         ["src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs"] =
             "P-1123-18: лише факт ЗАТВЕРДЖЕНОГО стану в періоді — оригінал чи будь-яка копія однаково знімає період із прибирання",
         ["src/Ecr.Infrastructure/Jobs/OpenedPeriodRecalculation.cs"] =

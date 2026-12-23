@@ -45,7 +45,7 @@ public sealed partial class SourceCascadePendingGate
                 .Where(d => d.Id == sourceId)
                 .Join(db.Projects.AsNoTracking(), d => d.ProjectId, p => p.Id, (d, p) => p.Code + " / " + d.BusinessKey)
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? sourceId.ToString(CultureInfo.InvariantCulture);
-        var now = clock?.UtcNow ?? DateTime.UtcNow;
+        var now = clock?.UtcNow ?? held.Row.AvailableAt ?? DateTime.MinValue;
         var next = held.Row.AvailableAt is { } at && at > now ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : now;
         return new PublishHold(
             held.Row.IntentId ?? 0,

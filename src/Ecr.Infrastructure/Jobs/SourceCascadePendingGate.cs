@@ -79,7 +79,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="graph">Граф залежностей (споживачі зв'язок); <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="periods">Periods and the project window (<see cref="SourceDataChangedAsync"/>); <c>null</c> (tests) - every month may be recalculated.</param>
-/// <param name="clock">Clock for the time of the next attempt; <c>null</c> - the clock of the system.</param>
+/// <param name="clock">Clock for the time of the next attempt; <c>null</c> (tests) - the minutes to it are not counted.</param>
 /// <param name="reader">Whose language the name of a methodology is in; <c>null</c> - English.</param>
 /// <param name="problems">Log of the publishes whose plan cannot be made; <c>null</c> - silent.</param>
 public sealed partial class SourceCascadePendingGate(
@@ -355,8 +355,9 @@ public sealed partial class SourceCascadePendingGate(
             new("@formulaCode", typeof(IFormulaRecalculationJob).FullName!),
             new("@recalcLike", QueueKey(documentPrefix) + "%"),
             new("@formulaLike", DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%"),
-            KindParameter("@partKind", RecalcIntents.MethodologyDocument),
-            KindParameter("@publishKind", RecalcIntents.MethodologyPublished),
+            // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
+            new("@partKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyDocument },
+            new("@publishKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyPublished },
             new("@partLike", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.DedupKeyMaxLength)
                 { Value = PartsOf(documentId, periodKey / 100) + "%" },
         ];
@@ -367,10 +368,6 @@ public sealed partial class SourceCascadePendingGate(
 
         return db.Database.SqlQueryRaw<GateRow>(statement, [.. parameters]).ToListAsync(ct);
     }
-
-    // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
-    private static SqlParameter KindParameter(string name, string kind)
-        => new(name, System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = kind };
 
     /// <summary>What holds the document itself: its live jobs and the parts of a publish that are not jobs yet.</summary>
     /// <remarks>A live job first: while the document is being recalculated, a part that keeps failing is not what to act on.</remarks>
