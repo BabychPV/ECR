@@ -351,7 +351,7 @@ public sealed record ActiveColumnBinding(
 /// <param name="NameL10n">Назва таблиці мовами каталогу.</param>
 public sealed record BoundTableName(string Code, Ecr.Domain.ValueObjects.LocalizedText NameL10n);
 
-/// <summary>A document period bound to a methodology (<see cref="ICalculationBindingStore.ListBoundDocumentPeriodsAsync"/>).</summary>
+/// <summary>A document period bound to a methodology (<see cref="ICalculationBindingStore.ListBoundDocumentPeriodsAsync(int, DateOnly, DateOnly?, CancellationToken)"/>).</summary>
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Period key.</param>
 /// <param name="PeriodEnd">Period end date (the methodology version is resolved on it).</param>
