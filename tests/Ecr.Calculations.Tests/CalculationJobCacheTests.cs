@@ -286,6 +286,43 @@ public sealed class CalculationJobCacheTests
     }
 
     /// <summary>
+    /// perf-registry-definition-repeat-reads: two registries of one job keep their own ids, also when one is asked for after the other;
+    /// only the code that is not known yet is read.
+    /// </summary>
+    [Fact]
+    public async Task Two_registries_of_a_job_keep_their_own_ids_and_only_the_unknown_code_is_read()
+    {
+        static Ecr.Domain.Entities.Configuration.RegistryDef Registry(string code, int id)
+        {
+            var registry = new Ecr.Domain.Entities.Configuration.RegistryDef(
+                EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }), false);
+            typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(registry, id);
+            return registry;
+        }
+
+        Ecr.Domain.Entities.Configuration.RegistryDef[] all = [Registry("GAS", 11), Registry("UNIT", 12)];
+        var asked = new List<string>();
+        Task<IReadOnlyList<Ecr.Domain.Entities.Configuration.RegistryDef>> LoadAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+        {
+            asked.Add(string.Join(',', codes));
+            return Task.FromResult<IReadOnlyList<Ecr.Domain.Entities.Configuration.RegistryDef>>(
+                [.. all.Where(d => codes.Contains(d.Code, StringComparer.OrdinalIgnoreCase))]);
+        }
+
+        using var scope = CalculationJobCache.Begin();
+        var job = CalculationJobCache.Current!;
+
+        var first = await job.RegistryIdsAsync(["GAS"], LoadAsync, default);
+        var both = await job.RegistryIdsAsync(["unit", "gas"], LoadAsync, default);
+
+        Assert.Equal(11, Assert.Single(first).Value);
+        Assert.Equal(2, both.Count);
+        Assert.Equal(11, both["GAS"]);
+        Assert.Equal(12, both["UNIT"]);
+        Assert.Equal(["GAS", "unit"], asked);
+    }
+
+    /// <summary>
     /// ✎ debts-1216 (огляд #1284 LOW, SourceDocumentCompositionReader.PerJobAsync): спільне завантаження почала гілка A своїм токеном;
     /// A скасовано — гілка B (свій токен живий) не падає слідом, а дочитує значення своїм завантажувачем.
     /// </summary>
