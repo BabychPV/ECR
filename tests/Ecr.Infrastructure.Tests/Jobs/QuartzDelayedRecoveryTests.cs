@@ -36,6 +36,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait("Requirement", "D-582")]
 public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLifetime
 {
+    public static IEnumerable<object[]> Repeats() => Enumerable.Range(1, 20).Select(i => new object[] { i });
+
     private static readonly TimeSpan Safety = TimeSpan.FromSeconds(30);
 
     private static readonly int[] MonthsA = [3];
@@ -63,8 +65,9 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
         }
     }
 
-    [Fact]
-    public async Task Перезапуск_у_вікні_злиття_відновлює_задачу_один_раз_зі_злитим_тілом()
+    [Theory]
+    [MemberData(nameof(Repeats))]
+    public async Task Перезапуск_у_вікні_злиття_відновлює_задачу_один_раз_зі_злитим_тілом(int run)
     {
         var document = Random.Shared.NextInt64(1_000_000_000, 9_000_000_000);
         var target = CalculationTrigger.AutoTargetOf(document, new PeriodKey(202610));
@@ -122,8 +125,9 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
         Assert.Equal(1, job.Runs);
     }
 
-    [Fact]
-    public async Task Виконана_знята_чи_жива_постановка_не_повторюється()
+    [Theory]
+    [MemberData(nameof(Repeats))]
+    public async Task Виконана_знята_чи_жива_постановка_не_повторюється(int run)
     {
         var (jobs, job) = await StartedAsync();
         var clock = new SystemClock();
