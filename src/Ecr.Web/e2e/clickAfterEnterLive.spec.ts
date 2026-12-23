@@ -183,8 +183,9 @@ test.describe('clickAfterEnter: what is typed after a click goes into the clicke
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await page.keyboard.press('9');
         await page.keyboard.press('Enter');
+        // At once: the message goes away by itself before the saved values have settled.
+        const told = await page.locator('.mantine-Notification-root', { hasText: 'numberInput' }).first().waitFor({ timeout: 3_000 }).then(() => true, () => false);
         const got = (await sent(page)).join(' ');
-        const told = (await page.locator('.mantine-Notification-root', { hasText: 'numberInput' }).count()) > 0;
         if (got !== 'R6.QTY=9' || !told) wrong.push(`${typed} ${key}: ${got || 'nothing'}${told ? '' : ', without a word'}`);
       }
     }

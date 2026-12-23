@@ -974,11 +974,12 @@ describe('a click while the field is only opening waits for the value', () => {
     let field: { input: HTMLInputElement; row: number } | null = null;
     const send = (type: string, detail: object = {}): boolean => grid.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, detail }));
     let pending: ReturnType<typeof setTimeout> | undefined;
+    let late = (): void => undefined;
     const close = (save: boolean): void => {
       if (field === null) return;
       const { input, row } = field;
       field = null;
-      if (save) { log.push(refuses ? `refused ${input.value}` : `R${String(row)}=${input.value}`); send('celledit'); }
+      if (save && send('beforecellsave')) { log.push(refuses ? `refused ${input.value}` : `R${String(row)}=${input.value}`); send('celledit'); }
       input.parentElement?.remove();
     };
     const step = (by: number): void => {
@@ -998,7 +999,7 @@ describe('a click while the field is only opening waits for the value', () => {
       const draw = (): void => { grid.appendChild(wrapper); field = { input, row: at }; };
       // The real grid draws the field on its next frame.
       if (drawn === 0) draw();
-      else pending = setTimeout(draw, drawn);
+      else { late = draw; pending = setTimeout(draw, drawn); }
       send('setedit');
       input.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && !stays) { close(true); step(1); }
@@ -1024,7 +1025,8 @@ describe('a click while the field is only opening waits for the value', () => {
     document.addEventListener('mousedown', (event) => { pressedAt = event.screenX + event.screenY; });
     document.addEventListener('mouseup', (event) => {
       if (root.contains(event.target as Node) || Math.abs(pressedAt - event.screenX - event.screenY) > 10) return;
-      clearTimeout(pending);
+      // Real keys (51336163607): a field asked for but not drawn yet is still drawn, with the first character only, and closed at once with a save.
+      if (pending !== undefined && field === null) { clearTimeout(pending); late(); }
       close(!stays);
     });
     for (const type of ['mouseup', 'dblclick']) grid.addEventListener(type, () => log.push(type));

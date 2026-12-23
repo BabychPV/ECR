@@ -259,6 +259,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   let deadlineSeen = false;
   /** The field was told to close before the waiting click already: a field that stays open does not hold the click for ever. */
   let closedForClick = false;
+  /** The next save of the grid is a part of what was typed, and the person has been told that it is lost. */
+  let discard = false;
   /** The mouse is down on something outside the table: where (screenX + screenY, as the grid counts it). */
   let pressedOutside: number | null = null;
   /**
@@ -752,7 +754,13 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     }
   };
 
+  const onBeforeSave = (event: Event): void => {
+    if (discard) event.preventDefault();
+    discard = false;
+  };
+
   const onSetEdit = (): void => {
+    discard = false;
     if (holding === 'open') editRequested = true;
   };
 
@@ -845,6 +853,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     // A field not drawn yet never will be, and what was typed for it is gone.
     if (holding === 'open' && editRequested && !editorSeen && editorClosed()) {
       if (typedOpenAt !== null || queue.some(isTyped)) onTypedLost();
+      // ⛔ It may still flash up with the first character, and the grid saves what it closes: 75 became 7 (51336163607).
+      discard = true;
       queue = [];
       typedOpenAt = null;
       editRequested = false;
@@ -868,6 +878,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   container.addEventListener('focusin', onFocusIn);
   container.addEventListener('celledit', onCellEdit);
   container.addEventListener('setedit', onSetEdit);
+  container.addEventListener('beforecellsave', onBeforeSave, true);
   container.addEventListener('mousedown', onPointerDown, true);
   doc.addEventListener('mouseup', onMouseRest, true);
   container.addEventListener('dblclick', onMouseRest, true);
@@ -883,6 +894,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     container.removeEventListener('focusin', onFocusIn);
     container.removeEventListener('celledit', onCellEdit);
     container.removeEventListener('setedit', onSetEdit);
+    container.removeEventListener('beforecellsave', onBeforeSave, true);
     container.removeEventListener('mousedown', onPointerDown, true);
     doc.removeEventListener('mouseup', onMouseRest, true);
     container.removeEventListener('dblclick', onMouseRest, true);
