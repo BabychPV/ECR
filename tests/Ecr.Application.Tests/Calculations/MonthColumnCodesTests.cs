@@ -28,10 +28,12 @@ public sealed class MonthColumnCodesTests
     }
 
     /// <summary>The default is what the existing templates use.</summary>
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
-    public void The_default_names_the_columns_of_the_existing_templates()
-        => Assert.Equal(["X_M01", "X_M12"], new[] { 1, 12 }.Select(m => MonthColumnCodes.Default.CodeOf("X", m)));
+    [InlineData(1, "X_M01")]
+    [InlineData(12, "X_M12")]
+    public void The_default_names_the_columns_of_the_existing_templates(int month, string expected)
+        => Assert.Equal(expected, MonthColumnCodes.Default.CodeOf("X", month));
 
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
