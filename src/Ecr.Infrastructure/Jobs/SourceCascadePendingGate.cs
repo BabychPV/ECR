@@ -78,12 +78,14 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="db">Контекст (запит іде в його підключенні й транзакції обробника).</param>
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="graph">Граф залежностей (споживачі зв'язок); <c>null</c> — ланок джерел не перевіряти (тести).</param>
+/// <param name="periods">Periods and the project window (<see cref="SourceDataChangedAsync"/>); <c>null</c> (tests) - every month may be recalculated.</param>
 /// <param name="clock">Clock for the time of the next attempt; <c>null</c> - the clock of the system.</param>
 /// <param name="reader">Whose language the name of a methodology is in; <c>null</c> - English.</param>
 /// <param name="problems">Log of the publishes whose plan cannot be made; <c>null</c> - silent.</param>
 public sealed partial class SourceCascadePendingGate(
     EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null,
-    IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null) : ISourceCascadePendingGate
+    IPeriodStore? periods = null, IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null)
+    : ISourceCascadePendingGate
 {
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
     // TargetKey, Lane і Payload, а JobId = `{тип}~{ціль}~{guid N}` (QuartzJobScheduler.TargetPrefixOf). Ціль такого рядка —
@@ -229,6 +231,15 @@ public sealed partial class SourceCascadePendingGate(
     /// <inheritdoc />
     public async Task<bool> IsPendingAsync(long documentId, int periodKey, CancellationToken ct)
         => await GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false) != CascadePendingReason.None;
+
+    /// <inheritdoc />
+    public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
+        => graph is not null
+           && (await new DocumentSourceIssues(db, graph)
+                   .ListAsync(documentId, [periodKey], ct, drafts: true, sheet: sheetDefId is { } id ? (id, sheetCopyId) : null)
+                   .ConfigureAwait(false)).Count > 0
+           // A month no recalculation may write: a refusal that tells to recalculate could not be removed.
+           && (await ClosedMonths.OfAsync(periods, documentId, [periodKey], ct).ConfigureAwait(false)).Count == 0;
 
     /// <inheritdoc />
     public async Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct)

@@ -47,6 +47,61 @@ public static class SourceCascadePendingCheck
         PublishNotPreparedMessageKey,
     ];
 
+    /// <summary>
+    /// Catalog key: nothing is queued, but the month was calculated from source data that has changed since. Submission would fix
+    /// the old numbers; the person recalculates the document first.
+    /// </summary>
+    public const string SourceDataChangedMessageKey = "err.ECR-SUB-4221.sourceDataChanged";
+
+    /// <summary>
+    /// Whether the sheet was calculated from source data that has changed since. Asked BEFORE the locks of a submission: the answer
+    /// reads the state of the source document, and holding the sheet does not keep a source from changing anyway - a change one
+    /// moment later would find the sheet submitted.
+    /// </summary>
+    /// <param name="gate">The gate; <c>null</c> - no check.</param>
+    /// <param name="documentId">Consumer document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="sheetDefId">The sheet being submitted; <c>null</c> - the check of the whole document.</param>
+    /// <param name="sheetCopyId">The copy of the sheet; <c>null</c> - the original.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<bool> IsOutdatedAsync(
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
+        => gate is not null
+           && await gate.SourceDataChangedAsync(documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// The refusal of a SUBMISSION: a pending recalculation (<see cref="FindAsync"/>), otherwise numbers from older source data.
+    /// Approval asks only the first: a submitted sheet keeps what was submitted.
+    /// </summary>
+    /// <param name="gate">The gate; <c>null</c> - no check.</param>
+    /// <param name="documentId">Consumer document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="outdated">Answer of <see cref="IsOutdatedAsync"/>.</param>
+    /// <param name="action">Name of the action for the log text.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="mayRecalculate">Whether the reader may recalculate the whole document; asked only when a publish keeps failing.</param>
+    public static async Task<BusinessRuleException?> FindForSubmissionAsync(
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, bool outdated, string action, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null)
+    {
+        var pending = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate).ConfigureAwait(false);
+        if (pending is not null || !outdated)
+        {
+            return pending;
+        }
+
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Submission refused: source data of period {periodKey} of document {documentId} changed after its last calculation."),
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = SourceDataChangedMessageKey,
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            });
+    }
+
     /// <summary>Кидає <see cref="BusinessRuleException"/>, якщо місяць документа ще чекає каскаду від зміни джерела.</summary>
     /// <param name="gate">Ворота; <c>null</c> (тестові фабрики обробників) — перевірки немає.</param>
     /// <param name="documentId">Документ-споживач.</param>

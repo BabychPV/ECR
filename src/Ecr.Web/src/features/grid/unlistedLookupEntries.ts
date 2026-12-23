@@ -65,20 +65,26 @@ export function unlistedEntryLabel(detail: RegistryEntryDetailDto): string {
   return detail.validTo === null ? name : t('grid.lookupClosedEntry', { name });
 }
 
+/** The entries by registry and id, and which of the asked ones the server does not give. */
+export type UnlistedDetails = ReadonlyMap<number, ReadonlyMap<number, RegistryEntryDetailDto>> & {
+  readonly refused: readonly { readonly registryId: number; readonly id: number }[];
+};
+
 interface Flat {
   readonly registryId: number;
   readonly id: number;
   readonly code: string;
 }
 
-function combineLabels(results: UseQueryResult<RegistryEntryDetailDto>[]): (RegistryEntryDetailDto | undefined)[] {
-  return results.map((result) => result.data);
+/** `null` - the server does not give this entry (deleted, no right); `undefined` - on its way. */
+function combineLabels(results: UseQueryResult<RegistryEntryDetailDto>[]): (RegistryEntryDetailDto | null | undefined)[] {
+  return results.map((result) => result.data ?? (result.isError ? null : undefined));
 }
 
 /**
  * Labels of closed/off-list entries: `registryId → (id → label)`.
- * An entry that is not found or was refused is simply absent — the display stays the raw id
- * (`lookupCellDisplay`), not emptiness.
+ * An entry that is not found or was refused is there in words («Name not available»), never as its raw id; one that is still on its way
+ * is absent («…», `lookupCellDisplay`).
  */
 export function useUnlistedLookupLabels(
   requests: readonly UnlistedLookupRequest[],
@@ -90,12 +96,15 @@ export function useUnlistedLookupLabels(
 }
 
 /** Labels from the entries: `registryId → (id → label)`. */
-export function unlistedLabelsOf(
-  details: ReadonlyMap<number, ReadonlyMap<number, RegistryEntryDetailDto>>,
-): ReadonlyMap<number, ReadonlyMap<number, string>> {
+export function unlistedLabelsOf(details: UnlistedDetails): ReadonlyMap<number, ReadonlyMap<number, string>> {
   const byRegistry = new Map<number, Map<number, string>>();
   for (const [registryId, entries] of details) {
     byRegistry.set(registryId, new Map([...entries].map(([id, detail]) => [id, unlistedEntryLabel(detail)])));
+  }
+  for (const { registryId, id } of details.refused) {
+    const names = byRegistry.get(registryId) ?? new Map<number, string>();
+    names.set(id, t('grid.nameUnknown'));
+    byRegistry.set(registryId, names);
   }
 
   return byRegistry;
@@ -109,7 +118,7 @@ export function unlistedLabelsOf(
 export function useUnlistedLookupDetails(
   requests: readonly UnlistedLookupRequest[],
   accessDocumentId: number | null = null,
-): ReadonlyMap<number, ReadonlyMap<number, RegistryEntryDetailDto>> {
+): UnlistedDetails {
   const flat = useMemo<Flat[]>(
     () =>
       requests.flatMap((request) =>
@@ -136,9 +145,15 @@ export function useUnlistedLookupDetails(
 
   return useMemo(() => {
     const byRegistry = new Map<number, Map<number, RegistryEntryDetailDto>>();
+    const refused: { registryId: number; id: number }[] = [];
     flat.forEach(({ registryId, id }, index) => {
       const detail = details[index];
       if (detail === undefined) return;
+      if (detail === null) {
+        refused.push({ registryId, id });
+
+        return;
+      }
 
       let entries = byRegistry.get(registryId);
       if (entries === undefined) {
@@ -148,6 +163,6 @@ export function useUnlistedLookupDetails(
       entries.set(id, detail);
     });
 
-    return byRegistry;
+    return Object.assign(byRegistry, { refused });
   }, [flat, details]);
 }

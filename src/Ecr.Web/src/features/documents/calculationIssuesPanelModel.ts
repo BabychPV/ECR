@@ -34,6 +34,10 @@ export type IssueCauseKind =
   | 'sourceAmbiguous'
   | 'sourceNotApproved'
   | 'sourceChanged'
+  /** A month not approved yet was calculated from source data that has changed since: recalculate it. */
+  | 'sourceOutdated'
+  /** The same in a closed month after the end of the project window: it cannot be recalculated until somebody opens it. */
+  | 'sourceOutdatedClosed'
   | 'sourceOther'
   | 'sourceDocument'
   | 'formula'
@@ -322,6 +326,8 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     sourceProjectMissing: -1,
     sourceNotApproved: 0,
     sourceChanged: 1,
+    sourceOutdated: 1,
+    sourceOutdatedClosed: 1,
     sourceEmptyMonth: 2,
     sourceAmbiguous: 3,
     sourceOther: 4,
@@ -345,6 +351,8 @@ export function sourceKindOf(kind: string): IssueCauseKind {
   if (kind === 'SourceProjectMissing') return 'sourceProjectMissing';
   if (kind === 'SourceMonthNotApproved') return 'sourceNotApproved';
   if (kind === 'SourceChangedAfterApproval') return 'sourceChanged';
+  if (kind === 'SourceChangedAfterCalculation') return 'sourceOutdated';
+  if (kind === 'SourceChangedInClosedMonth') return 'sourceOutdatedClosed';
   if (kind === 'SourceMonthEmpty') return 'sourceEmptyMonth';
   if (kind === 'SourceStreamAmbiguous') return 'sourceAmbiguous';
 
