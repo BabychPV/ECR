@@ -3027,6 +3027,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (isInCellEditor(event.target)) return;
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]') !== null) return;
 
+      // The total row: the reason of the cell selected before would be a wrong one.
+      if (totalsSelection.current !== null) return;
       const anchor = selection.current?.anchor;
       if (anchor === undefined) return;
 

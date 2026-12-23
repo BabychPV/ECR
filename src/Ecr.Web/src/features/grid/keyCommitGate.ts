@@ -102,9 +102,9 @@ interface QueuedKey {
 interface QueuedMouse {
   readonly type: string;
   readonly init: MouseEventInit;
-  /** The place the person pressed: the element, the section it stands in, and its row and column there. */
+  /** The place the person pressed: the element, and where it stands - its section, row and column. */
   readonly target: Element;
-  readonly section: Element | null;
+  readonly section: string;
   readonly row: string | null;
   readonly column: string | null;
   /** The pointer inside the cell. */
@@ -355,10 +355,20 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
 
   const mouseWaits = (): boolean => queue.some((one) => one.mouse !== undefined);
 
+  /** The section of the grid a cell stands in (pinned or not, the total row), as a selector. */
+  const sectionOf = (cell: Element | null): string => {
+    const section = cell?.closest('revogr-data');
+
+    return `revogr-data${['type', 'col-type'].map((name) => (section?.hasAttribute(name) === true ? `[${name}="${String(section.getAttribute(name))}"]` : '')).join('')}`;
+  };
+
   const enqueueMouse = (event: MouseEvent): void => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const target = event.target as Element;
+    const target = event.target instanceof Element ? event.target : doc.documentElement;
+    // A release somewhere else is the business of that place as well.
+    if (container.contains(target)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
     const cell = target.closest('.rgCell');
     const box = (cell ?? target).getBoundingClientRect();
     queue.push({
@@ -368,7 +378,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
         type: event.type,
         init: { button: event.button, buttons: event.buttons, detail: event.detail, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey },
         target: cell ?? target,
-        section: cell?.closest('revogr-data') ?? null,
+        section: sectionOf(cell),
         row: cell?.getAttribute('data-rgrow') ?? null,
         column: cell?.getAttribute('data-rgcol') ?? null,
         dx: event.clientX - box.left,
@@ -380,7 +390,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   /** The click on the very cell the person pressed: the step before it may have scrolled the table, and the grid uses its elements again for other rows. */
   const replayMouse = ({ type, init, target, section, row, column, dx, dy }: QueuedMouse): void => {
     const same = target.isConnected && target.getAttribute('data-rgrow') === row && target.getAttribute('data-rgcol') === column;
-    const cell = same ? target : (section?.querySelector(`.rgCell[data-rgrow="${String(row)}"][data-rgcol="${String(column)}"]`) ?? null);
+    // ⛔ From the container: the grid may have built the whole section anew, and the old one is no longer on the page.
+    const cell = same ? target : container.querySelector(`${section} .rgCell[data-rgrow="${String(row)}"][data-rgcol="${String(column)}"]`);
     if (cell === null) {
       // The cell has gone (scrolled away): what was typed after the click has no place.
       if (queue.some(isTyped)) onTypedLost();
@@ -794,6 +805,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       enqueueMouse(event as MouseEvent);
       return;
     }
+    if (!onCell && !inEditor(event.target)) fillField();
     if (onCell && holding !== null && clickAhead()) onTypedLost();
     if (onCell) onTyped = false;
     typedOpenAt = null;
@@ -802,14 +814,34 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
 
   /** The rest of a click that waits: its release, its second half. */
   const onMouseRest = (event: Event): void => {
-    if (!passing && mouseWaits() && event.target instanceof Element && container.contains(event.target)) enqueueMouse(event as MouseEvent);
+    if (!passing && mouseWaits()) enqueueMouse(event as MouseEvent);
+  };
+
+  /** A click on no cell (a header, a button, a tab, another document) does not wait: the field gets the rest of what was typed first, whatever closes it then. */
+  const fillField = (): void => {
+    if (!passing && holding === 'open' && queue.length > 0 && !editorClosed()) release();
+  };
+
+  /** Something outside the table is pressed. */
+  const leaveTable = (): void => {
+    // ⛔ A click that still waits is older than this one: carried out later, it would take the selection and the next keys back.
+    const first = queue.findIndex((one) => one.mouse !== undefined);
+    let lost = first >= 0 && queue.splice(first).some(isTyped);
+    closedForClick = false;
+    // The grid ends the edit at this press. A field not drawn yet never will be, and what was typed for it is gone.
+    if (holding === 'open' && editRequested && !editorSeen && editorClosed()) {
+      lost = lost || typedOpenAt !== null || queue.some(isTyped);
+      queue = [];
+      typedOpenAt = null;
+      editRequested = false;
+    } else fillField();
+    if (lost) onTypedLost();
   };
 
   // Focus or click OUTSIDE the grid (not `<body>`) - the grid is no longer active.
   const onOutside = (event: Event): void => {
     const target = event.target;
-    // A button, a tab, another document: the field gets the rest of what was typed first, so that whatever closes it has the whole value.
-    if (event.type === 'mousedown' && holding === 'open' && queue.length > 0 && !editorClosed() && !(target instanceof Node && container.contains(target))) release();
+    if (event.type === 'mousedown' && !(target instanceof Node && container.contains(target))) leaveTable();
     if (activeGrid !== container || target === doc.body || target === doc.documentElement) return;
     if (!(target instanceof Node && container.contains(target))) activeGrid = null;
   };

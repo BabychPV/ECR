@@ -964,7 +964,7 @@ describe('a click while the field is only opening waits for the value', () => {
   afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
 
   interface Table { press: (...keys: string[]) => void; mouse: (type: string, row: number, init?: MouseEventInit) => boolean; log: string[]; lost: ReturnType<typeof vi.fn>; root: HTMLElement; dispose: () => void }
-  function table({ opens = 20, stays = false }: { opens?: number; stays?: boolean } = {}): Table {
+  function table({ opens = 20, stays = false, drawn = 0, refuses = false }: { opens?: number; stays?: boolean; drawn?: number; refuses?: boolean } = {}): Table {
     const root = document.createElement('div');
     root.innerHTML = `<revogr-overlay-selection><revogr-data>${[0, 1, 2, 3, 4, 5].map((row) => `<div class="rgCell" data-rgrow="${String(row)}" data-rgcol="1"></div>`).join('')}</revogr-data></revogr-overlay-selection>`;
     document.body.appendChild(root);
@@ -977,7 +977,7 @@ describe('a click while the field is only opening waits for the value', () => {
       if (field === null) return;
       const { input, row } = field;
       field = null;
-      if (save) { log.push(`R${String(row)}=${input.value}`); send('celledit'); }
+      if (save) { log.push(refuses ? `refused ${input.value}` : `R${String(row)}=${input.value}`); send('celledit'); }
       input.parentElement?.remove();
     };
     const step = (by: number): void => {
@@ -994,8 +994,13 @@ describe('a click while the field is only opening waits for the value', () => {
       const input = document.createElement('input');
       input.value = text;
       wrapper.appendChild(input);
-      grid.appendChild(wrapper);
-      field = { input, row: at };
+      const draw = (): void => { grid.appendChild(wrapper); field = { input, row: at }; };
+      // The real grid draws the field on its next frame, and forgets it when something outside is pressed before.
+      if (drawn === 0) draw();
+      else {
+        const pending = setTimeout(draw, drawn);
+        document.addEventListener('mousedown', (event) => { if (!root.contains(event.target as Node)) clearTimeout(pending); }, { once: true });
+      }
       send('setedit');
       input.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && !stays) { close(true); step(1); }
@@ -1111,6 +1116,79 @@ describe('a click while the field is only opening waits for the value', () => {
     const button = document.body.appendChild(document.createElement('button'));
     press('7', '5');
     button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(root.querySelector('input')?.value).toBe('75');
+    dispose();
+  });
+
+  it('a click waits and then something outside is pressed: the value stays whole, the click is not carried out after the newer one', () => {
+    for (const later of [0, 40]) {
+      const { press, mouse, log, lost, root, dispose } = table();
+      const button = document.body.appendChild(document.createElement('button'));
+      press('7', '5');
+      mouse('mousedown', 4);
+      press('9');
+      vi.advanceTimersByTime(later); // 40: the field has been closed already, the click waits for the step
+      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      expect(later === 0 ? root.querySelector('input')?.value : log[0]).toBe(later === 0 ? '75' : 'R0=75');
+      vi.advanceTimersByTime(3_000);
+      expect(log.filter((one) => one.startsWith('click')), `${String(later)} ms`).toEqual([]);
+      expect(lost).toHaveBeenCalledTimes(1); // the 9, typed for the cell of that click
+      dispose();
+      document.body.replaceChildren();
+    }
+  });
+
+  it.each([['7'], ['7', '5']])('something outside is pressed before the field is drawn (%s): it never will be, and it is said', (...keys) => {
+    const { press, log, lost, dispose } = table({ drawn: 10 });
+    const button = document.body.appendChild(document.createElement('button'));
+    press(...keys);
+    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(lost).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(3_000);
+    expect(log).toEqual([]);
+    dispose();
+  });
+
+  it('the grid has built its section anew: the click still finds the pressed cell', () => {
+    const { press, mouse, log, root, dispose } = table();
+    press('7', '5');
+    mouse('mousedown', 4);
+    const section = root.querySelector('revogr-data') as HTMLElement;
+    section.replaceWith(section.cloneNode(true));
+    vi.advanceTimersByTime(3_000);
+    expect(log).toEqual(['R0=75', 'click R4']);
+    dispose();
+  });
+
+  it('the button is released outside the table: the release follows the click, the selection does not stay on the pointer', () => {
+    const { press, mouse, log, dispose } = table();
+    const released: string[] = [];
+    const note = (event: Event): void => { released.push(`${log.at(-1) ?? 'nothing yet'} / ${(event.target as Element).nodeName}`); };
+    press('7', '5');
+    mouse('mousedown', 4);
+    document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+    document.addEventListener('mouseup', note);
+    vi.advanceTimersByTime(3_000);
+    document.removeEventListener('mouseup', note);
+    expect(released).toEqual(['click R4 / BODY']);
+    dispose();
+  });
+
+  it('a refused value: the field closes, nothing is saved, the click is carried out', () => {
+    const { press, mouse, log, dispose } = table({ refuses: true });
+    press('a', 'b');
+    mouse('mousedown', 4);
+    vi.advanceTimersByTime(3_000);
+    expect(log).toEqual(['refused ab', 'click R4']);
+    dispose();
+  });
+
+  it('a click on a column header: the field has the whole value at that moment', () => {
+    const { press, root, dispose } = table();
+    const header = root.appendChild(document.createElement('div'));
+    header.className = 'rgHeaderCell';
+    press('7', '5');
+    header.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     expect(root.querySelector('input')?.value).toBe('75');
     dispose();
   });
