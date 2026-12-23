@@ -82,6 +82,53 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
         Assert.All(late, t => Assert.Contains("SELECT DISTINCT c.DocumentId, c.ColumnDefId", t, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// perf-doc-card: for a reader from whom nothing is hidden one late edit answers the question. Before, every late edit of the
+    /// document was read: the card of a document with 68 631 of them took 58-123 ms CPU for a yes.
+    /// </summary>
+    [Fact]
+    public async Task The_mark_of_late_edits_costs_the_same_for_ten_edits_and_for_ten_thousand()
+    {
+        var few = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        var many = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        var none = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        await LateEditsAsync(few.DocumentId, few.ColumnDefIds[0], 10);
+        foreach (var _ in Enumerable.Range(0, 10))
+        {
+            await LateEditsAsync(many.DocumentId, many.ColumnDefIds[0], 1_000);
+        }
+
+        await using var db = sql.CreateContext();
+        var store = new DocumentStore(db);
+        var pages = 0;
+        await db.Database.OpenConnectionAsync();
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON;");
+        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) =>
+        {
+            var read = System.Text.RegularExpressions.Regex.Match(e.Message, "'CellChange'.*?logical reads (\\d+)");
+            pages += read.Success ? int.Parse(read.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        };
+
+        var fewPages = await PagesAsync(few.DocumentId, expected: true);
+        var manyPages = await PagesAsync(many.DocumentId, expected: true);
+        _ = await PagesAsync(none.DocumentId, expected: false);
+
+        Assert.True(fewPages > 0, "The reads of aud.CellChange were not seen.");
+        Assert.True(manyPages <= fewPages + 3, $"10 late edits: {fewPages} pages, 10 000: {manyPages}.");
+
+        async Task<int> PagesAsync(long documentId, bool expected)
+        {
+            foreach (var period in new int?[] { Period, null })
+            {
+                pages = 0;
+                Assert.Equal(expected, await store.HasVisibleLateEditsAsync(
+                    documentId, new PeriodKeyFilter(period), default, CancellationToken.None));
+            }
+
+            return pages;
+        }
+    }
+
     [Fact]
     public async Task Смуга_року_і_фільтр_стану_виконавця_не_везуть_схованих_пар_у_базу()
     {

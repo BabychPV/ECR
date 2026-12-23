@@ -65,6 +65,9 @@ public sealed class DocumentCardStaleYearRuleTests
 
         Assert.NotNull(card);
         Assert.False(card.ResultsStale);
+
+        // perf-doc-card: the staleness is worked out once, by the state of the months; the store does not do it as well.
+        await documents.DidNotReceive().FindAsync(Arg.Any<long>(), Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>());
         if (expectedMonths == 12)
         {
             await methodologies.Received(1).GetCalculationFreshnessManyAsync(
