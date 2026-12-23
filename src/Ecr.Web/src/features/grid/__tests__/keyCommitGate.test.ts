@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installBodyPasteRedirect } from '../bodyPaste';
-import { deferWhileCommitting, hasWaitingKeys, MaxQueuedKeys, installCopyDefer, installKeyCommitGate, installPasteQueue } from '../keyCommitGate';
+import { deferWhileCommitting, hasWaitingKeys, MaxQueuedKeys, MaxQueuedText, installCopyDefer, installKeyCommitGate, installPasteQueue } from '../keyCommitGate';
 
 /**
  * T3-01 (P2): a fast sequence `Enter, 1, Enter, Enter, 2, Enter` with no pauses
@@ -1120,6 +1120,30 @@ describe('the grid draws late: no key is lost, however long it takes', () => {
     vi.advanceTimersByTime(10_000);
     expect(document.querySelector<HTMLInputElement>('.edit-input-wrapper input')?.value).toHaveLength(MaxQueuedKeys);
     dispose();
+  });
+
+  it('a paste that waits is an unsaved change too, and the queue ends by the size of the text as well', () => {
+    const one = late(3_000);
+    installBodyPasteRedirect(one.root, () => undefined, () => true);
+    const ran: number[] = [];
+    installPasteQueue(one.root, (text) => { ran.push(text.length); }, vi.fn());
+    const paste = (length: number): void => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: { getData: () => 'x'.repeat(length) } });
+      one.grid.dispatchEvent(event);
+    };
+    one.press('ArrowDown');
+    expect(hasWaitingKeys(one.root)).toBe(false);
+    paste(MaxQueuedText + 1); // one alone is taken whatever its size
+    expect(hasWaitingKeys(one.root)).toBe(true);
+    expect(one.lost).not.toHaveBeenCalled();
+    paste(5);
+    paste(5);
+    expect(one.lost).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1_000);
+    expect(ran).toEqual([MaxQueuedText + 1]);
+    expect(hasWaitingKeys(one.root)).toBe(false);
+    one.dispose();
   });
 
   it('frames come, but this field never does: the keys do not wait for ever, and it is said that they are gone', () => {

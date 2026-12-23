@@ -2663,7 +2663,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (readOnly) {
         // The sheet was closed while the value was on its way (the keys wait for a field that is drawn late): not drawn, not saved, and it is said.
         event.preventDefault();
-        if ((event.detail as { val?: unknown } | undefined)?.val !== undefined) showWarning(t('grid.editTurnedReadOnly'));
+        // Opened and left without a change - nothing of the person's was refused.
+        const changed = (event.detail as { val?: unknown } | undefined)?.val !== undefined && !untouchedEditor();
+        editorTouched.current?.reset();
+        if (changed) showWarning(t('grid.editTurnedReadOnly'));
         return;
       }
       if (data === undefined) return;

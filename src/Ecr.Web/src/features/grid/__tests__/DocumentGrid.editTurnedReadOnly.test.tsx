@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
@@ -20,7 +20,13 @@ vi.mock('@revolist/react-datagrid', () => ({
     handlers.edit = props.onBeforeedit;
     handlers.range = props.onBeforerangeedit;
 
-    return <div data-testid="revogrid-stub" />;
+    return (
+      <div data-testid="revogrid-stub">
+        <div className="edit-input-wrapper">
+          <input data-testid="cell-editor" />
+        </div>
+      </div>
+    );
   },
 }));
 
@@ -104,6 +110,9 @@ describe('DocumentGrid: the sheet became read only while a value was on its way'
 
       return event.preventDefault.mock.calls.length > 0;
     };
+    const editor = await screen.findByTestId('cell-editor');
+    fireEvent.focusIn(editor);
+    if (kind === 'edit') fireEvent.input(editor, { target: { value: '20' } });
     expect(send('20')).toBe(false);
     expect(warned).not.toHaveBeenCalled();
 
@@ -112,6 +121,12 @@ describe('DocumentGrid: the sheet became read only while a value was on its way'
     expect(warned).toHaveBeenCalledTimes(1);
     expect(warned).toHaveBeenCalledWith('⟦grid.editTurnedReadOnly⟧');
     expect(pendingCount()).toBe(0);
+    if (kind === 'edit') {
+      // Opened and left without a change: there is nothing that was not saved.
+      fireEvent.focusIn(editor);
+      expect(send('1')).toBe(true);
+      expect(warned).toHaveBeenCalledTimes(1);
+    }
     if (kind === 'edit') {
       expect(send(undefined)).toBe(true);
       expect(warned).toHaveBeenCalledTimes(1);

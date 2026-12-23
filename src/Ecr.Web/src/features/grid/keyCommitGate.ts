@@ -131,6 +131,8 @@ export type TypedLost = 'click' | 'late';
 
 /** So many keys wait at most: a key held down on a page that does not draw must not fill the memory. More than anybody types ahead. */
 export const MaxQueuedKeys = 500;
+/** So much pasted text waits at most, in characters; a single paste is taken whatever its size, as without the queue. */
+export const MaxQueuedText = 10_000_000;
 
 /** A key that would change a cell: a character, Delete, Backspace; or a paste. */
 const isTyped = ({ init: { key = '' }, paste }: QueuedKey): boolean => paste !== undefined || key.length === 1 || key === 'Delete' || key === 'Backspace';
@@ -303,10 +305,10 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     afterSettled: (run) => {
       afterSettled.push(run);
     },
-    waiting: () => typedWaits(),
+    waiting: () => typedWaits() || queue.some((one) => one.paste !== undefined),
     enqueue: (paste) => {
       if (holding === null) return false;
-      if (queueFull()) return true;
+      if (queueFull(paste.text.length)) return true;
       queue.push({ init: {}, target: null, paste });
 
       return true;
@@ -405,8 +407,9 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
 
   /** The queue takes no more; said once, until it has been worked off. */
   let fullSaid = false;
-  const queueFull = (): boolean => {
-    if (queue.length < MaxQueuedKeys) return false;
+  const queueFull = (more = 0): boolean => {
+    const text = queue.reduce((sum, one) => sum + (one.paste?.text.length ?? 0), 0);
+    if (queue.length < MaxQueuedKeys && (text === 0 || text + more <= MaxQueuedText)) return false;
     if (!fullSaid) onTypedLost('late');
     fullSaid = true;
 
