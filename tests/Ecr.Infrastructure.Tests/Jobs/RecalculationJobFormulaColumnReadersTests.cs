@@ -147,7 +147,12 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
 
         await RunAsync(world, scheduler, new Runner(), Request(world, Period(2)));
 
-        await AssertPassesAsync(world, scheduler, wakes ? NeighbourMonths : []);
+        var queued = scheduler.ReceivedCalls()
+            .SelectMany(call => call.GetArguments().OfType<RecalculationRequest>())
+            .Where(request => request.ForeignOwnerPass)
+            .Select(request => request.PeriodKey!.Value % 100)
+            .Order();
+        Assert.Equal(wakes ? NeighbourMonths : [], queued);
     }
 
     [Fact]
