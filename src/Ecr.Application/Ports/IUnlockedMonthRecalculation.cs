@@ -29,8 +29,9 @@ public interface IUnlockedMonthRecalculation
 {
     /// <summary>
     /// Inside the transaction that opens the months, after its changes are saved: finds the months whose last calculation is older
-    /// than their last migration, journals the rows added since and marks every migrated sheet of these months
-    /// (<see cref="RowChangeRecord"/> without a row), whatever the migration changed, so that the one staleness predicate sees them.
+    /// than their last migration and marks every migrated sheet of these months, whatever the migration changed, and every table that got
+    /// rows since (<see cref="RowChangeRecord"/> without a row), so that the one staleness predicate sees them. The added rows get
+    /// entries of their own only where the rules of an approved year ask for them, with the time of the row, not of the opening.
     /// </summary>
     /// <remarks>
     /// Until the recalculation ends the month is also held by <see cref="ISourceCascadePendingGate"/> (submit and approve are refused

@@ -616,12 +616,14 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         await PinYearAsync(doc.ProjectId, year);
         _ = await CalcSnapshotSeed.CreateAsync(sql, doc);
         const string Profile = """{"inputsScope":"doc"}""";
+        const string Label = """{"en":"Added"}""";
         await ExecuteAsync($"""
             UPDATE calc.CalculationRun SET StartedAt = '{(calculatedAfterMigration ? "2026-04-01" : "2026-02-01")}', ModulesProfileJson = N'{Profile}'
              WHERE DocumentId = {doc.DocumentId} AND Status = N'Current';
             UPDATE doc.TableInstance SET CreatedAt = '2026-01-01', ModifiedAt = '2026-03-01' WHERE PeriodKey = {Key(year)} AND Id = {doc.TableInstanceId};
+            INSERT cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind) VALUES ({doc.TableDefId}, N'ADDED', 9, N'{Label}', 1);
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
-            VALUES ({Key(year)}, NEXT VALUE FOR doc.TableRowSeq, {doc.TableInstanceId}, N'ADDED', {doc.RowDefIds[0]}, 9, 0, 0, '2026-03-01');
+            VALUES ({Key(year)}, NEXT VALUE FOR doc.TableRowSeq, {doc.TableInstanceId}, N'ADDED', SCOPE_IDENTITY(), 9, 0, 0, '2026-03-01');
             EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
             """);
         long? requestId = null;
@@ -644,7 +646,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
                 queued);
             Assert.Equal(calculatedAfterMigration ? 0 : 1, await ScalarAsync<int>($"""
                 SELECT COUNT(*) FROM aud.RowChange
-                 WHERE DocumentId = {doc.DocumentId} AND PeriodKey = {Key(year)} AND RowKey = N'ADDED' AND Action = 1 AND Origin = N'VersionMigration'
+                 WHERE DocumentId = {doc.DocumentId} AND PeriodKey = {Key(year)} AND TableInstanceId = {doc.TableInstanceId}
+                   AND TableRowId = 0 AND Action = 3 AND Origin = N'VersionMigration'
                 """));
         }
         finally
