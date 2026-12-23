@@ -45,7 +45,7 @@ public sealed class MonthResultLinkTests
         var reads = await stand.Module.ReadsBindingsAsync(
             stand.Methodology, stand.Main.InstanceId, new DateOnly(2099, 1, 31), CancellationToken.None);
 
-        Assert.Equal([(Source, stand.Main.InstanceId)], reads);
+        Assert.Equal((Source, stand.Main.InstanceId), Assert.Single(reads));
     }
 
     /// <summary>
@@ -66,7 +66,7 @@ public sealed class MonthResultLinkTests
 
         var input = await stand.InputAsync("R1");
 
-        Assert.Equal(["Hours"], input.ActivityAliases);
+        Assert.Equal("Hours", Assert.Single(input.ActivityAliases!));
     }
 
     private static ScriptStand Stand(string text, string january, string february, bool linked)
