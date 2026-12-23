@@ -18,6 +18,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
@@ -29,7 +30,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// The outbox is shared by the collection: every test starts with an empty one and leaves an empty one.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
 {
     private const int Year = 2026;
 
@@ -222,13 +223,16 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
         var many = await ReadsAsync(CascadePendingReason.None);
 
         var text = $"10 parts: {string.Join('+', few)} pages, 2,000 parts and 5,000 dispatched: {string.Join('+', many)}";
+        output.WriteLine(text);
         Assert.True(few.Count == 2 && many.Count == 2, text);
         Assert.True(few.All(r => r > 0), text);
         Assert.True(many.All(r => r <= OutboxReadsCeiling), text);
 
         // Control: among the thousands the part of the source is found.
         await InsertAsync(Part(w.Source.DocumentId, Year, March), Intent.Waiting);
-        Assert.All(await ReadsAsync(CascadePendingReason.SourceCascade), r => Assert.True(r <= OutboxReadsCeiling, $"{r} pages"));
+        var held = await ReadsAsync(CascadePendingReason.SourceCascade);
+        output.WriteLine($"held by the part of its source: {string.Join('+', held)} pages");
+        Assert.All(held, r => Assert.True(r <= OutboxReadsCeiling, $"{r} pages"));
     }
 
     /// <summary>
