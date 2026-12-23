@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Ecr.Infrastructure.Persistence.Configurations;
 
-/// <summary>Configuration of <see cref="RecalcOutboxItem"/> (<c>ops.RecalcOutbox</c>, integ-recalc-self-heal).</summary>
+/// <summary>Configuration of <see cref="RecalcOutboxItem"/> (<c>itg.RecalcOutbox</c>, integ-recalc-self-heal).</summary>
 /// <remarks>
 /// <para>
 /// <c>IX_RecalcOutbox_Pending</c> — the dispatcher cycle reads only due pending rows: one seek, whatever the history size.
@@ -21,7 +21,7 @@ public sealed class RecalcOutboxConfiguration : IEntityTypeConfiguration<RecalcO
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("RecalcOutbox", "ops");
+        builder.ToTable("RecalcOutbox", "itg");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Kind).HasMaxLength(RecalcOutboxItem.KindMaxLength).IsUnicode(false).IsRequired();
         builder.Property(x => x.DedupKey).HasMaxLength(RecalcOutboxItem.DedupKeyMaxLength).IsRequired();

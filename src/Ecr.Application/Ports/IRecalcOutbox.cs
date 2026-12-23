@@ -2,7 +2,7 @@ namespace Ecr.Application.Ports;
 
 /// <summary>
 /// integ-recalc-self-heal (E1): a recalculation intent — what has to be recalculated because of a change, stored in the
-/// SAME transaction as the change (<c>ops.RecalcOutbox</c>).
+/// SAME transaction as the change (<c>itg.RecalcOutbox</c>).
 /// </summary>
 /// <param name="Kind">Handler name (<see cref="IRecalcIntentHandler.Kind"/>), at most 40 characters.</param>
 /// <param name="DedupKey">
@@ -24,7 +24,7 @@ public readonly record struct RecalcIntentRef(long Id);
 /// <param name="Detail">Kind-specific result for the fast path (e.g. what a methodology publish queued); may be <c>null</c>.</param>
 /// <param name="ClosedReason">
 /// With <paramref name="Done"/> = <c>true</c>: nothing was enqueued and never will be (the target is deleted or archived); the
-/// reason stays in <c>ops.RecalcOutbox.LastError</c>. <c>null</c> — dispatched normally.
+/// reason stays in <c>itg.RecalcOutbox.LastError</c>. <c>null</c> — dispatched normally.
 /// </param>
 public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null)
 {

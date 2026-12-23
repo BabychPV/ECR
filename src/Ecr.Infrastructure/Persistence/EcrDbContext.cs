@@ -345,7 +345,7 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Черга сповіщень; доставку виконує NotificationJob (P-13).</summary>
     public DbSet<NotificationOutboxItem> NotificationOutbox => Set<NotificationOutboxItem>();
 
-    /// <summary>integ-recalc-self-heal: recalculation intents written in the change's transaction (<c>ops.RecalcOutbox</c>).</summary>
+    /// <summary>integ-recalc-self-heal: recalculation intents written in the change's transaction (<c>itg.RecalcOutbox</c>).</summary>
     public DbSet<RecalcOutboxItem> RecalcOutbox => Set<RecalcOutboxItem>();
     public DbSet<JobProgress> JobProgresses => Set<JobProgress>();
 

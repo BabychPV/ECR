@@ -7480,7 +7480,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UX_RecalcOutbox_Dedup")
                         .HasFilter("[DispatchedAt] IS NULL AND [ClaimedUntil] IS NULL");
 
-                    b.ToTable("RecalcOutbox", "ops");
+                    b.ToTable("RecalcOutbox", "itg");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.ScanCursor", b =>

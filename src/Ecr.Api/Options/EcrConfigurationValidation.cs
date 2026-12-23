@@ -135,6 +135,9 @@ public static partial class EcrConfigurationValidation
         ("Jobs:Recalculation:YieldToSystemAfterMs", 0), // how long a system job waits before a running chain stops for it; shorter - more stops in a batch; 0 - never
         ("Jobs:Recalculation:YieldToStartedAfterMs", 0), // the same for a system chain between its steps; as short as YieldToSystemAfterMs, chains stop each other every month; 0 - never
 
+        ("Jobs:RecalcOutbox:IntervalSeconds", 1), // how often recalculations that could not be queued are tried again; one short read when there are none
+        ("Jobs:RecalcOutbox:RetentionDays", 1), // how long the record of a queued recalculation is kept
+
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),
         (Infrastructure.Jobs.JobWorkerOptions.InteractiveReservedConcurrencyKey, 1),

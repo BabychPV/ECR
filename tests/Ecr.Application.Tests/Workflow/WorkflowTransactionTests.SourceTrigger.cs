@@ -158,7 +158,7 @@ public sealed partial class WorkflowTransactionTests
         var clock = new TestClock(Now);
         var handler = new FailOnceIntentHandler("SourceApproval");
         await using var db = CreateContext();
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM ops.RecalcOutbox WHERE Kind = 'SourceApproval';").ConfigureAwait(true);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM itg.RecalcOutbox WHERE Kind = 'SourceApproval';").ConfigureAwait(true);
         await using var scopes = new ServiceCollection()
             .AddScoped(_ => CreateContext())
             .AddSingleton(Substitute.For<IBackgroundJobScheduler>())

@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// integ-recalc-self-heal (E1, design §3): <see cref="IRecalcOutbox"/> on <c>ops.RecalcOutbox</c> plus its dispatcher.
+/// integ-recalc-self-heal (E1, design §3): <see cref="IRecalcOutbox"/> on <c>itg.RecalcOutbox</c> plus its dispatcher.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -58,18 +58,18 @@ public sealed partial class RecalcOutbox(
     /// <summary>How long a claim holds an intent (Quartz mode: a dispatcher that died releases it after this).</summary>
     public static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
-    /// <summary>How long dispatched intents are kept.</summary>
+    /// <summary>How long dispatched intents are kept when <see cref="RecalcOutboxService.RetentionKey"/> is not set.</summary>
     public static readonly TimeSpan Retention = TimeSpan.FromDays(7);
 
     private static readonly TimeSpan[] Backoff =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)];
 
     private const string AddSql = """
-        DECLARE @id bigint = (SELECT TOP (1) Id FROM ops.RecalcOutbox WITH (UPDLOCK, HOLDLOCK)
+        DECLARE @id bigint = (SELECT TOP (1) Id FROM itg.RecalcOutbox WITH (UPDLOCK, HOLDLOCK)
                               WHERE Kind = @kind AND DedupKey = @key AND DispatchedAt IS NULL AND ClaimedUntil IS NULL);
         IF @id IS NULL
         BEGIN
-            INSERT INTO ops.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+            INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
             VALUES (@kind, @key, @payload, @now, @available, 0);
             SET @id = CAST(SCOPE_IDENTITY() AS bigint);
         END
@@ -77,7 +77,7 @@ public sealed partial class RecalcOutbox(
         """;
 
     private const string DueSql = """
-        SELECT TOP (@batch) Id AS Value FROM ops.RecalcOutbox WITH (READPAST, READCOMMITTEDLOCK)
+        SELECT TOP (@batch) Id AS Value FROM itg.RecalcOutbox WITH (READPAST, READCOMMITTEDLOCK)
         WHERE DispatchedAt IS NULL AND AvailableAt <= @now AND (ClaimedUntil IS NULL OR ClaimedUntil < @now)
         ORDER BY AvailableAt, Id;
         """;
@@ -86,13 +86,13 @@ public sealed partial class RecalcOutbox(
     private const string ClaimSql = """
         UPDATE o SET ClaimedUntil = @lease, Attempts = Attempts + 1
         OUTPUT inserted.Id, inserted.Kind, inserted.PayloadJson, inserted.Attempts
-        FROM ops.RecalcOutbox o WITH (READPAST, UPDLOCK, ROWLOCK)
+        FROM itg.RecalcOutbox o WITH (READPAST, UPDLOCK, ROWLOCK)
         WHERE o.Id = @id AND o.DispatchedAt IS NULL AND (o.ClaimedUntil IS NULL OR o.ClaimedUntil < @now)
           AND (@force = 1 OR o.AvailableAt <= @now);
         """;
 
     private const string MarkDispatchedSql =
-        "UPDATE ops.RecalcOutbox SET DispatchedAt = @now, ClaimedUntil = NULL, LastError = @reason WHERE Id = @id;";
+        "UPDATE itg.RecalcOutbox SET DispatchedAt = @now, ClaimedUntil = NULL, LastError = @reason WHERE Id = @id;";
 
     // One statement, so no intent with this key can appear between the look for a twin and the update. Attempts is the fence:
     // a dispatcher whose lease expired never touches the claim of the next one.
@@ -102,14 +102,14 @@ public sealed partial class RecalcOutbox(
             DispatchedAt = CASE WHEN twin.Id IS NULL THEN NULL ELSE @now END,
             LastError = CASE WHEN twin.Id IS NULL THEN @error
                              ELSE LEFT(CONCAT(N'Superseded by intent ', twin.Id, N'. ', @error), @max) END
-        FROM ops.RecalcOutbox o
-        OUTER APPLY (SELECT TOP (1) t.Id FROM ops.RecalcOutbox t WITH (UPDLOCK, HOLDLOCK)
+        FROM itg.RecalcOutbox o
+        OUTER APPLY (SELECT TOP (1) t.Id FROM itg.RecalcOutbox t WITH (UPDLOCK, HOLDLOCK)
                      WHERE t.Kind = o.Kind AND t.DedupKey = o.DedupKey AND t.Id <> o.Id
                        AND t.DispatchedAt IS NULL AND t.ClaimedUntil IS NULL) AS twin
         WHERE o.Id = @id AND o.DispatchedAt IS NULL AND o.Attempts <= @attempts;
         """;
 
-    private const string PurgeSql = "DELETE TOP (@batch) FROM ops.RecalcOutbox WHERE DispatchedAt < @cutoff;";
+    private const string PurgeSql = "DELETE TOP (@batch) FROM itg.RecalcOutbox WHERE DispatchedAt < @cutoff;";
 
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -171,9 +171,15 @@ public sealed partial class RecalcOutbox(
     /// <summary>Deletes dispatched intents older than <see cref="Retention"/>, in portions.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Rows deleted.</returns>
-    public async Task<int> PurgeAsync(CancellationToken ct)
+    public Task<int> PurgeAsync(CancellationToken ct) => PurgeAsync(Retention, ct);
+
+    /// <summary>Deletes dispatched intents older than <paramref name="retention"/>, in portions.</summary>
+    /// <param name="retention">How long a dispatched intent is kept.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Rows deleted.</returns>
+    public async Task<int> PurgeAsync(TimeSpan retention, CancellationToken ct)
     {
-        var cutoff = clock.UtcNow - Retention;
+        var cutoff = clock.UtcNow - retention;
         var total = 0;
         int deleted;
         do

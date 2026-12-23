@@ -303,7 +303,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
     private async Task<int> IntentsAsync(string where)
     {
         await using var db = _builder.CreateContext();
-        var text = "SELECT COUNT(*) AS Value FROM ops.RecalcOutbox WHERE " + where;
+        var text = "SELECT COUNT(*) AS Value FROM itg.RecalcOutbox WHERE " + where;
         return await db.Database.SqlQueryRaw<int>(text).SingleAsync();
     }
 
@@ -315,7 +315,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
 
     private async Task ClearAsync()
     {
-        await ExecuteAsync($"DELETE FROM ops.RecalcOutbox");
+        await ExecuteAsync($"DELETE FROM itg.RecalcOutbox");
         await ExecuteAsync($"DELETE FROM itg.JobProgress WHERE Lane IS NOT NULL");
     }
 

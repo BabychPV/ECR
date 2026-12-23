@@ -11,12 +11,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.EnsureSchema(
-                name: "ops");
-
             migrationBuilder.CreateTable(
                 name: "RecalcOutbox",
-                schema: "ops",
+                schema: "itg",
                 columns: table => new
                 {
                     Id = table.Column<long>(type: "bigint", nullable: false)
@@ -38,21 +35,21 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
             migrationBuilder.CreateIndex(
                 name: "IX_RecalcOutbox_Dispatched",
-                schema: "ops",
+                schema: "itg",
                 table: "RecalcOutbox",
                 column: "DispatchedAt",
                 filter: "[DispatchedAt] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_RecalcOutbox_Pending",
-                schema: "ops",
+                schema: "itg",
                 table: "RecalcOutbox",
                 columns: new[] { "AvailableAt", "Id" },
                 filter: "[DispatchedAt] IS NULL");
 
             migrationBuilder.CreateIndex(
                 name: "UX_RecalcOutbox_Dedup",
-                schema: "ops",
+                schema: "itg",
                 table: "RecalcOutbox",
                 columns: new[] { "Kind", "DedupKey" },
                 unique: true,
@@ -64,7 +61,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         {
             migrationBuilder.DropTable(
                 name: "RecalcOutbox",
-                schema: "ops");
+                schema: "itg");
         }
     }
 }

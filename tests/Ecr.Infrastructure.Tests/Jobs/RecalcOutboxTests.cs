@@ -12,7 +12,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
-/// integ-recalc-self-heal step 1 (foundation): <c>ops.RecalcOutbox</c> — the intent is atomic with the change, a failed
+/// integ-recalc-self-heal step 1 (foundation): <c>itg.RecalcOutbox</c> — the intent is atomic with the change, a failed
 /// enqueue is retried within the bound (AC-1), every intent is dispatched exactly once (AC-D), and the cost of a dispatcher
 /// cycle is one statement plus two per DUE intent (AC-P; the handlers — <c>RecalcOutboxRealHandlersTests</c>).
 /// </summary>
@@ -250,14 +250,14 @@ public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
     private async Task ClearAsync()
     {
         await using var db = Context();
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM ops.RecalcOutbox;");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM itg.RecalcOutbox;");
     }
 
     /// <param name="where">Fixed predicate text of the test itself (no input).</param>
     private async Task<int> CountAsync(string where)
     {
         await using var db = Context();
-        var sqlText = "SELECT COUNT(*) AS Value FROM ops.RecalcOutbox WHERE " + where;
+        var sqlText = "SELECT COUNT(*) AS Value FROM itg.RecalcOutbox WHERE " + where;
         return await db.Database.SqlQueryRaw<int>(sqlText).SingleAsync();
     }
 

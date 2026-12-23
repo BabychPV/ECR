@@ -3,7 +3,7 @@ using Ecr.Domain.Abstractions;
 namespace Ecr.Domain.Entities.Integration;
 
 /// <summary>
-/// integ-recalc-self-heal (E1): a recalculation intent (<c>ops.RecalcOutbox</c>) written in the SAME transaction as the
+/// integ-recalc-self-heal (E1): a recalculation intent (<c>itg.RecalcOutbox</c>) written in the SAME transaction as the
 /// change that needs it; the dispatcher turns it into ordinary coalesced jobs after the commit.
 /// </summary>
 /// <remarks>
