@@ -141,8 +141,23 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
     }
   }
 
+  // The name of a sheet, a table or a column stands in the sentence instead of its code, as on the server (`MessageNames`).
+  for (const [code, name] of Object.entries(NameOf)) {
+    const text = params[name];
+    if (code in params && typeof text === 'string' && text.trim() !== '') params[code] = text;
+  }
+
   return t(key, params);
 }
+
+const NameOf: Readonly<Record<string, string>> = {
+  sheetDefId: 'sheetName',
+  sheetCode: 'sheetName',
+  tableDefId: 'tableName',
+  tableCode: 'tableName',
+  columnDefId: 'columnName',
+  columnCode: 'columnName',
+};
 
 /**
  * Splits a failure into what to show and what to hide.

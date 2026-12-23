@@ -85,15 +85,7 @@ public sealed class RecallSheetHandler(
             || (sheetCopyId is { } copy
                 && !await documents.HasSheetCopyAsync(documentId, sheetDefId, copy, ct).ConfigureAwait(false)))
         {
-            throw new NotFoundException(
-                "ECR-DOC-0404",
-                $"Аркуша {sheetDefId} немає в складі документа {documentId}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-DOC-0404.sheetNotInDocument",
-                    ["sheetDefId"] = sheetDefId.ToString(CultureInfo.InvariantCulture),
-                    ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
-                });
+            throw Documents.DocumentVisibility.SheetNotInDocument(documentId, sheetDefId);
         }
 
         // ⛔ Схований від читача аркуш — та сама відмова, що й аркуш поза складом, ДО гранта й стану.
@@ -112,11 +104,12 @@ public sealed class RecallSheetHandler(
             throw new AccessDeniedException(
                 "ECR-ACCS-0403",
                 $"Відкликання аркуша {sheetDefId} відхилено: немає рівня Submit.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-ACCS-0403.recallDenied",
-                    ["sheetDefId"] = sheetDefId.ToString(CultureInfo.InvariantCulture),
-                });
+                await Documents.RefusedSheet.NameAsync(
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-ACCS-0403.recallDenied",
+                    },
+                    documents, documentId, sheetDefId, sheetCopyId, ct).ConfigureAwait(false));
         }
 
         var firstStepId = await FirstStepIdAsync(documentId, projectId, key.Value, ct).ConfigureAwait(false);

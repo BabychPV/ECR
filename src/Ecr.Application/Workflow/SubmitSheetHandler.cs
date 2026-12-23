@@ -214,15 +214,7 @@ public sealed class SubmitSheetHandler(
             || (sheetCopyId is { } copy
                 && !await documents.HasSheetCopyAsync(documentId, sheetDefId, copy, ct).ConfigureAwait(false)))
         {
-            throw new NotFoundException(
-                "ECR-DOC-0404",
-                $"Аркуша {sheetDefId} немає в складі документа {documentId}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-DOC-0404.sheetNotInDocument",
-                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                });
+            throw Documents.DocumentVisibility.SheetNotInDocument(documentId, sheetDefId);
         }
 
         // ⛔ Схований від читача аркуш — та сама відмова, що й аркуш поза складом, ДО перевірки
@@ -310,24 +302,25 @@ public sealed class SubmitSheetHandler(
             throw new AccessDeniedException(
                 "ECR-ACCS-0403",
                 $"Подання аркуша {sheetDefId} відхилено: {decision.Reason}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-ACCS-0403.submitDenied",
-                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["reason"] = decision.Reason.ToString(),
-                    // ✎ D-285: «рівень замалий» для ПОДАННЯ має власний текст — він
-                    // називає право Document.Submit; загальний `deny.InsufficientGrantLevel`
-                    // бачать і при вставці в комірку, і при погодженні.
-                    // ✎ D-441: «період ще не відкрито» для ПОДАННЯ теж має власний текст —
-                    // загальний `deny.PeriodNotOpenYet` говорить про введення даних.
-                    ["reasonKey"] = decision.Reason switch
+                await Documents.RefusedSheet.NameAsync(
+                    new Dictionary<string, object?>
                     {
-                        EditDenyReason.InsufficientGrantLevel => SubmitInsufficientLevelReasonKey,
-                        EditDenyReason.PeriodNotOpenYet => SubmitPeriodNotOpenReasonKey,
-                        EditDenyReason.NoGrant => SubmitNoRightReasonKey,
-                        _ => $"deny.{decision.Reason}",
+                        ["messageKey"] = "err.ECR-ACCS-0403.submitDenied",
+                        ["reason"] = decision.Reason.ToString(),
+                        // ✎ D-285: «рівень замалий» для ПОДАННЯ має власний текст — він
+                        // називає право Document.Submit; загальний `deny.InsufficientGrantLevel`
+                        // бачать і при вставці в комірку, і при погодженні.
+                        // ✎ D-441: «період ще не відкрито» для ПОДАННЯ теж має власний текст —
+                        // загальний `deny.PeriodNotOpenYet` говорить про введення даних.
+                        ["reasonKey"] = decision.Reason switch
+                        {
+                            EditDenyReason.InsufficientGrantLevel => SubmitInsufficientLevelReasonKey,
+                            EditDenyReason.PeriodNotOpenYet => SubmitPeriodNotOpenReasonKey,
+                            EditDenyReason.NoGrant => SubmitNoRightReasonKey,
+                            _ => $"deny.{decision.Reason}",
+                        },
                     },
-                });
+                    documents, documentId, sheetDefId, sheetCopyId, ct).ConfigureAwait(false));
         }
 
         // ✎ B80 (N2b, R3.1 A3): місяць документа-джерела (HSE400) не затверджено — подання неможливе. Після рішення про

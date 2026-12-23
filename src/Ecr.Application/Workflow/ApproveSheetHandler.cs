@@ -379,15 +379,16 @@ public sealed class ApproveSheetHandler(
             throw new AccessDeniedException(
                 "ECR-ACCS-0403",
                 $"Затвердження аркуша {sheetDefId} відхилено: {decision.Reason}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-ACCS-0403.approveDenied",
-                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["reason"] = decision.Reason.ToString(),
-                    // ✎ UI-тест 20.11: «немає гранту» для ЗАТВЕРДЖЕННЯ має власний текст — загальний `deny.NoGrant`
-                    // говорить «немає права редагувати цю комірку» (як і в клієнті, `sheetDenial.ts`, D4).
-                    ["reasonKey"] = DenyReasonKey(decision.Reason),
-                });
+                await Documents.RefusedSheet.NameAsync(
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-ACCS-0403.approveDenied",
+                        ["reason"] = decision.Reason.ToString(),
+                        // ✎ UI-тест 20.11: «немає гранту» для ЗАТВЕРДЖЕННЯ має власний текст — загальний `deny.NoGrant`
+                        // говорить «немає права редагувати цю комірку» (як і в клієнті, `sheetDenial.ts`, D4).
+                        ["reasonKey"] = DenyReasonKey(decision.Reason),
+                    },
+                    documents, documentId, sheetDefId, sheetCopyId, ct).ConfigureAwait(false));
         }
     }
 
