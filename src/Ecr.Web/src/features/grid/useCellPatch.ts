@@ -16,6 +16,7 @@ import { settleQueryOf, type SettleFresh, freshOfSettle } from './settleFresh';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
+import { isYearLayout } from '@/features/documents/yearLayout';
 import { calcStatusKey, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
 
@@ -122,6 +123,21 @@ function takeRecalculation(jobId: string, documentId: number, periodKey: number)
 }
 
 /**
+ * Months a job wrote → periods whose slices the page keeps.
+ *
+ * ⛔ fx-year-page-stale-after-job: a "year" document keeps ALL months of the year in slices of the page's own month (the anchor), while the
+ * job names each month. Opened on January, a written November matched no slice: the fresh answer of `settle` was dropped, nothing was
+ * re-read, and the old number stood under "Recalculated". Any written month of the page's year IS the page - once, however many there are.
+ */
+function pagePeriodsOf(queryClient: QueryClient, documentId: number, periodKey: number, written: readonly number[]): readonly number[] {
+  const card = queryClient.getQueryData<{ readonly templateLayout?: string | null }>(['document', documentId, periodKey]);
+  if (!isYearLayout(card?.templateLayout)) return written;
+  const yearOf = (period: number): number => Math.trunc(period / 100);
+
+  return [...new Set(written.map((period) => (yearOf(period) === yearOf(periodKey) ? periodKey : period)))];
+}
+
+/**
  * N-1 (RC15): resets the document's slices for the period AFTER the recalculation completes - once per job.
  * Returns `false` if this job has already been handled (the grid and the background follower do not duplicate requests).
  *
@@ -168,7 +184,7 @@ export function settleRecalculation(
   if (!nothingWritten) {
     const known = writtenPeriods !== undefined && writtenPeriods !== null && writtenPeriods.length > 0;
     // Unaccounted older jobs (olderPending) know about the edit's period only that it might have changed.
-    const periods = known ? (olderPending ? [...writtenPeriods, periodKey] : writtenPeriods) : [periodKey];
+    const periods = known ? pagePeriodsOf(queryClient, documentId, periodKey, olderPending ? [...writtenPeriods, periodKey] : writtenPeriods) : [periodKey];
     const runAhead = methodologyRunAhead(queryClient, documentId, periodKey);
     const registeredAt = jobRegisteredAt.get(jobId) ?? null;
     // ✎ integ-fx-grid-requests AC-2: a methodology run that started AFTER this job was queued has already finished and re-read the slices

@@ -49,6 +49,12 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] =
             "огляд року: екземпляри документа (усі копії) за Id з будівника; зведення групує за (TableDefId, SheetCopyId) — копія окремою таблицею",
         ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = "стан і крок маршруту — своєї копії (SheetKey)",
+        ["src/Ecr.Infrastructure/Security/FormulaOverrideFacts.cs"] =
+            "manual marks of a table: an instance by its id (the original and a copy each have their own); the marks kept in another "
+            + "month are looked for in originals only (SheetCopyId IS NULL), because a copy keeps every cell in its own month",
+        ["src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs"] =
+            "moves misplaced marks of originals only, to the original of the owner's month (SheetCopyId IS NULL on both sides); the "
+            + "marks of a copy were never misplaced",
         ["src/Ecr.Infrastructure/Persistence/RowLockStore.cs"] =
             "B75: наявні рядки блокування — екземпляр САМЕ своєї копії (SheetCopyId = запиту; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/WorkflowStore.cs"] =
@@ -165,7 +171,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "зміни екземплярів і повернення затвердженого — будь-яка копія будить документ (надмножина, «сумніваєшся — рахуй»)",
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] =
             "читачі за (таблиця, колонка); вид розрізняє прогін періоду-читача; Distinct за періодами",
-        ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId",
+        ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId; "
+            + "marks kept in another month (ReadRoutedInstanceAsync) - originals only (SheetCopyId IS NULL), a copy is never read this way",
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = "Q-17 для копій не діє: екземпляр копії не «маршрутизований»",
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = "Q-17 — лише оригінали (OriginalOnly)",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = "заповненість — лише оригінали (OriginalOnly), копії не входять",

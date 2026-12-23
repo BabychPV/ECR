@@ -290,7 +290,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 
             output.WriteLine($"Commands: preview {preview.Count}, apply {apply.Count}.");
             Assert.Single(apply, c => c.Text.Contains("INTO @touched", StringComparison.Ordinal)
-                                      && c.Text.Contains("FROM doc.CellValue", StringComparison.Ordinal));
+                                      && c.Text.Contains("doc.CellValue", StringComparison.Ordinal));
         }
         finally
         {

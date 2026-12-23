@@ -45,6 +45,11 @@ interface DocumentSheetBannerProps {
     | null
     | undefined;
   /**
+   * ✎ fx-returned-reason-year-strip: "year" document — the month the header SHOWS (strip, column mark, link) and its state. The reason of
+   * a return and "Reply" belong to it, not to the month the page is anchored to. Unset — no month strip: the page period, as before.
+   */
+  readonly chosenMonth?: { readonly periodKey: number; readonly status: string | null } | undefined;
+  /**
    * ✎ DOCUX L8 (human decision Q7): the permanent states "Submitted / Approved … by …" — a CHIP in the status row (`chips`), not a banner;
    * banners that require action (wider locks, "Rejected" with a reason) — under the action row (`alerts`). `all` — both.
    */
@@ -103,10 +108,28 @@ function SheetBannerBody({
   periodAction = null,
   yearLayout = false,
   monthTarget,
+  chosenMonth,
   part = 'all',
 }: DocumentSheetBannerProps): JSX.Element | null {
   const chips = part !== 'alerts';
   const alerts = part !== 'chips';
+  if (chosenMonth !== undefined) {
+    const common = { documentId, sheetCode, sheetCopyId, yearOf: periodKey };
+
+    return (
+      <>
+        {alerts && widerLock(lock) && <DocumentLockBanner lock={lock} periodKey={periodKey} periodAction={periodAction} yearLayout={yearLayout} />}
+        {alerts && chosenMonth.status === 'Rejected' && (
+          <SheetStateBanner {...common} periodKey={chosenMonth.periodKey} state="Rejected" canDecide={false} month />
+        )}
+        {alerts && chosenMonth.status === 'Draft' && !widerLock(lock) && <ReturnedBanner {...common} periodKey={chosenMonth.periodKey} />}
+        {chips && !widerLock(lock) && monthTarget !== undefined && monthTarget !== null && (
+          <SheetStateBanner {...common} periodKey={monthTarget.periodKey} state={monthTarget.state} canDecide={monthTarget.canDecide} month />
+        )}
+      </>
+    );
+  }
+
   // ✎ fx-doc-workflow-ux AC-0 (A-06): a draft returned to work ("Return for edits") — a banner with the reason, as with Reject.
   const returned =
     alerts && state === 'Draft' && !widerLock(lock) ? (
@@ -188,6 +211,7 @@ function SheetStateBanner({
   state,
   canDecide,
   month,
+  yearOf,
 }: {
   readonly documentId: number;
   readonly periodKey: number;
@@ -196,13 +220,14 @@ function SheetStateBanner({
   readonly state: 'Submitted' | 'Approved' | 'Rejected';
   readonly canDecide: boolean;
   readonly month: boolean;
+  readonly yearOf?: number;
 }): JSX.Element {
-  const history = useWorkflowHistory(documentId, periodKey, true, sheetCopyId);
+  const history = useMonthHistory(documentId, periodKey, sheetCode, sheetCopyId, yearOf, state);
   const period = periodLabel(periodKey);
   // ✎ D-6: "Submitted 17 Sep by D. Akhmetova · April 2026" — the month in the heading, so it does not read as about the anchor.
   const monthSuffix = month ? ` · ${period}` : '';
 
-  const event = latestInto(history.data, sheetCode, sheetCopyId, state);
+  const event = latestInto(history, sheetCode, sheetCopyId, state);
   const who = event === null ? null : { name: event.byDisplayName, date: formatDate(event.at) };
   const lock = state === 'Submitted' ? 'sheetSubmitted' : state === 'Approved' ? 'sheetApproved' : undefined;
 
@@ -290,15 +315,17 @@ function ReturnedBanner({
   periodKey,
   sheetCode,
   sheetCopyId,
+  yearOf,
 }: {
   readonly documentId: number;
   readonly periodKey: number;
   readonly sheetCode: string;
   readonly sheetCopyId: number | null;
+  readonly yearOf?: number;
 }): JSX.Element | null {
-  const history = useWorkflowHistory(documentId, periodKey, true, sheetCopyId);
-  const latest = Array.isArray(history.data)
-    ? (history.data.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId)) ?? null)
+  const history = useMonthHistory(documentId, periodKey, sheetCode, sheetCopyId, yearOf, 'Draft');
+  const latest = Array.isArray(history)
+    ? (history.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId)) ?? null)
     : null;
   if (latest === null || latest.action !== 'Reopen' || latest.toState !== 'Draft') return null;
 
@@ -315,6 +342,51 @@ function ReturnedBanner({
 /** A reason wider than the sheet state (`F-18`). */
 function widerLock(lock: DocumentLock | null): boolean {
   return lock === 'projectArchived' || lock === 'periodClosed' || lock === 'periodNotOpen';
+}
+
+/** A year's answer shorter than this was not cut: a draft without events there simply has none, and nothing more is asked. */
+const LongYear = 50;
+
+/**
+ * Events of one month. In a "year" document (`yearOf` — its page period) they come from ONE request for the whole year, so choosing
+ * another month asks the server for nothing.
+ *
+ * ⛔ The year's answer holds only the newest events, of all sheets together, and may be older than the month's state. It is trusted only when
+ * the NEWEST event of THIS sheet in this month led into the state the month has; otherwise the month is asked for by itself. (Review of
+ * #1502: events of other sheets hid that ours was gone, and an older reason could stand there as the present one.)
+ */
+function useMonthHistory(
+  documentId: number,
+  periodKey: number,
+  sheetCode: string,
+  sheetCopyId: number | null,
+  yearOf: number | undefined,
+  state: string,
+): readonly WorkflowEvent[] | undefined {
+  const { data } = useWorkflowHistory(documentId, yearOf ?? periodKey, true, sheetCopyId, yearOf !== undefined);
+  const own = yearOf === undefined || !Array.isArray(data) ? data : data.filter((event) => event.periodKey === periodKey);
+  const newest = Array.isArray(own) ? own.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId)) : undefined;
+  const missing =
+    yearOf !== undefined && Array.isArray(data) && newest?.toState !== state && (state !== 'Draft' || newest !== undefined || data.length >= LongYear);
+  const single = useWorkflowHistory(documentId, periodKey, missing, sheetCopyId);
+
+  return missing ? single.data : own;
+}
+
+/** Reason of the last return of every month of the year that has one — for the hint of the month strip. */
+export function returnReasonsOf(events: readonly WorkflowEvent[] | undefined, sheetCode: string, sheetCopyId: number | null): ReadonlyMap<number, string> {
+  const reasons = new Map<number, string>();
+  if (!Array.isArray(events)) return reasons;
+  const seen = new Set<number>();
+  for (const event of events as readonly WorkflowEvent[]) {
+    const month = event.periodKey ?? null;
+    if (month === null || seen.has(month) || !isEventOfSheet(event, sheetCode, sheetCopyId)) continue;
+    // Only the newest event of the month speaks: the reason of an earlier return is not the present one.
+    seen.add(month);
+    if (event.toState === 'Rejected') reasons.set(month, event.reason ?? '');
+  }
+
+  return reasons;
 }
 
 /** The newest transition event of the sheet into this state (the log — newest first). */
