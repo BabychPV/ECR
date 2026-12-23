@@ -204,7 +204,22 @@ async function arrangePermits(request: APIRequestContext, stamp: string): Promis
     await request.post('/api/v1/permit-types', { data: { code, category: 'Water', nameL10n: names('Water use (example)', 'Водопользование (пример)', 'Су пайдалану (мысал)') } }),
     'permit type',
   );
-  await ok(await request.post(`/api/v1/permit-types/${code}/publish`, { data: { reason: 'Pictures of the guide', rowVersion: created.rowVersion } }), 'publish permit type');
+  const replaced = await ok<{ rowVersion: string }>(
+    await request.put(`/api/v1/permit-types/${code}`, {
+      data: {
+        category: 'Water', nameL10n: created.nameL10n, rowVersion: created.rowVersion, rules: [],
+        tables: [{
+          code: 'Limits', nameL10n: names('Limits', 'Лимиты', 'Лимиттер'), order: 1, rules: [],
+          columns: [{
+            code: 'Name', nameL10n: { en: 'Name' }, dataType: 'String', unitId: null, required: true, key: true, group: null, precision: null,
+            scale: null, listScope: null, listRegistryCode: null, siblingTableCode: null, choices: null, order: 1,
+          }],
+        }],
+      },
+    }),
+    'permit type table',
+  );
+  await ok(await request.post(`/api/v1/permit-types/${code}/publish`, { data: { reason: 'Pictures of the guide', rowVersion: replaced.rowVersion } }), 'publish permit type');
   const year = new Date().getUTCFullYear();
   let first = 0;
   for (const [index, location] of ['North site', 'South site', 'River pump station'].entries()) {
@@ -264,6 +279,8 @@ async function save(page: Page, language: Language, name: string): Promise<void>
   writeFileSync(file, Buffer.from(webp, 'base64'));
 }
 
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split('\n').slice(0, 5).join(' ').slice(0, 480);
+
 let world: World;
 const missing: string[] = [];
 
@@ -274,7 +291,10 @@ async function view(page: Page, language: Language, picture: string | readonly s
     await open();
     for (const file of files) await save(page, language, file);
   } catch (error) {
-    missing.push(`${language} ${files.join(', ')}: ${(error instanceof Error ? error.message : String(error)).split('\n').slice(0, 4).join(' ').slice(0, 420)}`);
+    missing.push(`${language} ${files.join(', ')}: ${reasonOf(error)}`);
+    // What the page shows instead, for the next try; it is not a picture of the guide.
+    mkdirSync(path.join(OutputDirectory, 'failed'), { recursive: true });
+    await page.screenshot({ path: path.join(OutputDirectory, 'failed', `${language}-${path.basename(files[0] ?? 'view')}.png`) }).catch(() => undefined);
   }
 }
 
@@ -297,20 +317,32 @@ test.beforeAll(async ({ browser }) => {
   try {
     const stamp = `${String(Date.now()).slice(-7)}${randomBytes(2).toString('hex')}`;
     const document = await arrangeDocument(admin.request, stamp);
-    const permitId = await arrangePermits(admin.request, stamp);
-    world = { ...document, permitId };
-    for (const [index, name] of ['Fuel gas, North site', 'Flare gas, North site', 'Sour gas, South site'].entries()) {
-      const stream = { name, number: `EX-${String(index + 1)}`, group: null, hidden: false, hmbDoc: null, isHmb: false, isOnshore: true, isSour: index === 2 };
-      await ok(await admin.request.post('/api/v1/gas-composition/streams', { data: stream }), `gas stream ${name}`);
-    }
-    const api = `/api/v1/documents/${String(world.documentId)}/edit-assignments`;
-    const found = await ok<{ userId: number; userName?: string }[]>(await admin.request.get(`${api}/candidates?q=${encodeURIComponent('E2E operator')}`), 'candidates');
-    for (const m of [4, 5]) {
-      await ok(
-        await admin.request.post(api, { data: { slice: { monthNumber: m }, recipientUserIds: found.slice(0, 1).map((f) => f.userId), isExclusive: true } }),
-        `assignment ${String(m)}`,
-      );
-    }
+    world = { ...document, permitId: 0 };
+    // Each of these serves only some of the pictures: without it those are missing by name, the others are taken.
+    const prepare = async (what: string, work: () => Promise<void>): Promise<void> => {
+      try {
+        await work();
+      } catch (error) {
+        missing.push(`preparation, ${what}: ${reasonOf(error)}`);
+      }
+    };
+    await prepare('permits', async () => { world = { ...world, permitId: await arrangePermits(admin.request, stamp) }; });
+    await prepare('gas streams', async () => {
+      for (const [index, name] of ['Fuel gas, North site', 'Flare gas, North site', 'Sour gas, South site'].entries()) {
+        const stream = { name, number: `EX-${String(index + 1)}`, group: null, hidden: false, hmbDoc: null, isHmb: false, isOnshore: true, isSour: index === 2 };
+        await ok(await admin.request.post('/api/v1/gas-composition/streams', { data: stream }), `gas stream ${name}`);
+      }
+    });
+    await prepare('assignments', async () => {
+      const api = `/api/v1/documents/${String(world.documentId)}/edit-assignments`;
+      const found = await ok<{ userId: number }[]>(await admin.request.get(`${api}/candidates?q=${encodeURIComponent('E2E operator')}`), 'candidates');
+      for (const m of [4, 5]) {
+        await ok(
+          await admin.request.post(api, { data: { slice: { monthNumber: m }, recipientUserIds: found.slice(0, 1).map((f) => f.userId), isExclusive: true } }),
+          `assignment ${String(m)}`,
+        );
+      }
+    });
   } finally {
     await admin.close();
   }
