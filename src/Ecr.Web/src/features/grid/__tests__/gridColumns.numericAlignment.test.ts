@@ -144,6 +144,17 @@ describe('gridColumns — числова колонка вирівнюється
     expect(columnTotals(data).has('C1')).toBe(true);
   });
 
+  it('Total of a column without a unit says that the rows may have different ones; with a unit it does not', () => {
+    const data = slice([column({ code: 'C1' }), column({ code: 'C2', unitSymbol: 't' })], { C1: '5', C2: '7' });
+    const columns = gridColumns(data, false, NoLocalFlags, {}, noRequiredInput, new Map(), new Map(), columnTotals(data));
+    const title = (code: string): string => String(cellProps(columns, code, { __rowKey: TotalsRowKey })['title'] ?? '');
+
+    expect(title('C1')).toContain('grid.totalsCellHint');
+    expect(title('C1')).toContain('grid.totalsNoUnitHint');
+    expect(title('C2')).toContain('grid.totalsCellHint');
+    expect(title('C2')).not.toContain('grid.totalsNoUnitHint');
+  });
+
   it('pinned total row cell shows the read-only mark and says why it cannot be typed into', () => {
     // ✎ UAT-p3 #2: the empty totals cell next to "Total" (a column with no sum) had neither a lock nor a hint,
     // and typing silently did nothing. Now - the same readOnly state as other read-only cells.

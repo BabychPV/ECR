@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseClipboard, toClipboard } from '../tsvClipboard';
+import { parseClipboard } from '../tsvClipboard';
+import { toClipboard } from '../tsvCopy';
 
 /**
  * AN-39 / L8-06: Excel puts cells with a newline/tab/quote in quotes (RFC-4180).

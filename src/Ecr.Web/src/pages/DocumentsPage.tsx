@@ -15,12 +15,12 @@ import {
 } from '@mantine/core';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { listDocuments, listDocumentTemplateVersions, type DocumentListPage } from '@/features/documents/api';
+import { listDocuments, listDocumentTemplateVersions, type DocumentListPage } from '@/features/documents/documentListApi';
 import { DocumentListFilterBar } from '@/features/documents/DocumentListFilterBar';
 import { DocumentOwnerCell } from '@/features/documents/DocumentOwnerCell';
 import { DocumentListSummaryStrip } from '@/features/documents/DocumentListSummaryStrip';
 import { useDocumentListFilters } from '@/features/documents/documentListFilters';
-import { EyeIcon, IssueCount } from '@/features/documents/DocumentListMarks';
+import { DocumentIssues, documentIssueTotal, EyeIcon } from '@/features/documents/DocumentListMarks';
 import { distinctVersions, mergeVersionOptions, nextVersionSort } from '@/features/documents/documentVersion';
 import { DocumentVersionCell, DocumentVersionTh } from '@/features/documents/DocumentVersionColumn';
 import { parseDocumentsView } from '@/features/documents/documentsBoardModel';
@@ -34,7 +34,6 @@ import { mergePages, nextCursorOf } from '@/features/common/infiniteList/mergePa
 import type { PeriodCalendarDto } from '@/api/types';
 import { useCalendarsOf } from '@/features/projects/projectCalendars';
 import { statusKey } from '@/shared/ui/StatusBadge';
-import { formatNumber } from '@/shared/format';
 import { can, useSession } from '@/shared/session/useSession';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
@@ -622,7 +621,6 @@ export function DocumentsPage(): JSX.Element {
                   <Table.Tbody>
                     {rows.map((document) => {
                       const name = localized(document.nameL10n);
-                      const errors = document.errorCount;
 
                       return (
                         <Table.Tr key={document.id} data-document-row={document.businessKey}>
@@ -681,19 +679,8 @@ export function DocumentsPage(): JSX.Element {
                               reopenedPeriods={document.reopenedPeriods}
                             />
                           </Table.Td>
-                          <Table.Td data-column="issues" data-document-errors={errors ?? 'none'}>
-                            {/* ⛔ BE-09: `null` — документ НЕ ПЕРЕВІРЯЛИ (або роль не
-                                бачить усіх аркушів) — «—», а не «0»: нуль під
-                                неперевіреним документом — та сама неправда, що `A7-28`. */}
-                            {errors === null || errors === undefined ? (
-                              <Text c="dimmed">—</Text>
-                            ) : errors > 0 ? (
-                              <IssueCount count={errors} />
-                            ) : (
-                              <Text size="sm" c="dimmed">
-                                {formatNumber(errors)}
-                              </Text>
-                            )}
+                          <Table.Td data-column="issues" data-document-issues={documentIssueTotal(document) ?? 'none'}>
+                            <DocumentIssues document={document} />
                           </Table.Td>
                           <Table.Td data-column="updated">
                             <Box>

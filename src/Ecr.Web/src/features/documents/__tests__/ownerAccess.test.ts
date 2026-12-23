@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EcrApiError } from '@/api/client';
-import { deleteDocument } from '@/features/documents/api';
+import { deleteDocument } from '@/features/documents/documentActionsApi';
 import type { MeDto } from '@/shared/session/useSession';
 import { limitRefusalDocuments } from '@/features/documents/CreateDocumentModal';
 import { lostDataLines } from '@/features/documents/lostData';

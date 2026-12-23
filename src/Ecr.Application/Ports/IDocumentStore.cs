@@ -27,12 +27,13 @@ namespace Ecr.Application.Ports;
 /// <param name="ModifiedAt">Остання зміна (UTC); <c>null</c> — шлях читання її не несе.</param>
 /// <param name="ModifiedByDisplayName">Хто змінив; <c>null</c> — користувача вже немає.</param>
 /// <param name="ErrorCount">
-/// Помилки з ОСТАННЬОГО збереженого підсумку перевірки за період (<c>BE-09</c>).
-/// ⛔ <c>null</c> — документ за цей період не перевіряли (або період не
-/// задано); це НЕ нуль: «0 зауважень» під неперевіреним документом — та сама
-/// неправда, що <c>A7-28</c>.
+/// Issues of the document that block submission, for the month or — when only a year is asked for — for all months of the year
+/// together. With <c>warningCount</c> it is what the Issues panel shows as «Whole document»: findings of the latest saved
+/// check of each month and the current calculation problems.
+/// ⛔ <c>null</c> — nothing was checked in these months (or neither month nor year is given), or the reader does not see the whole
+/// document. This is NOT zero (<c>A7-28</c>).
 /// </param>
-/// <param name="WarningCount">Попередження звідти ж; <c>null</c> — за тим самим правилом.</param>
+/// <param name="WarningCount">The other issues of the same months; <c>null</c> — by the same rule.</param>
 /// <param name="HasLateEdits">
 /// Чи є в журналі правки з позначкою <c>IsLateEdit</c> (<c>D-70</c>) — за період,
 /// якщо його задано, інакше за будь-який (<c>BE-09b</c>).
@@ -248,6 +249,12 @@ public sealed record DocumentSummary(
     /// <summary>Шаблон документа — лише для зрізу меж читача (<see cref="DocumentSlice"/>); у відповіді — <c>TemplateCode</c>.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public int? TemplateId { get; init; }
+
+    /// <summary>
+    /// The document reads a source document, so <c>errorCount + warningCount</c> is «at least»: notes about the source (its month is
+    /// empty, not approved, changed) are only in the document's Issues panel. <c>null</c> — no number. Only the list.
+    /// </summary>
+    public bool? IssuesAtLeast { get; init; }
 }
 
 /// <summary>

@@ -1,6 +1,6 @@
 import type { ColumnDto } from '@/api/types';
 import { formatLocale } from '@/shared/format';
-import { readNumber } from './clipboard';
+import { readNumber } from './numberReading';
 
 /**
  * Rounding on paste (`FR-9.16c`, `D-116`).
