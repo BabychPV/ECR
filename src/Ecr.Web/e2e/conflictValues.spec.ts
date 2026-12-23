@@ -194,6 +194,44 @@ async function covered(page: Page, panel: Locator): Promise<string[]> {
   return found;
 }
 
+/** One message in the bar, then three: Issues and History end above it, whatever its height. */
+async function panelsAboveBar(page: Page): Promise<string[]> {
+  const found: string[] = [];
+  const bar = page.getByTestId('document-notice-line');
+  const heights: number[] = [];
+  await page.locator('[data-inspector-issues]').click();
+  const tabs = page.locator('aside[data-inspector] [role="tab"]');
+  for (const messages of [1, 3]) {
+    // Two more messages of the same kind: what is measured is the place the bar leaves, not where the messages come from.
+    if (messages === 3) {
+      await bar.locator('.ecr-notice-list').evaluate((list) => {
+        const own = list.firstElementChild;
+        if (own !== null) list.append(own.cloneNode(true), own.cloneNode(true));
+      });
+    }
+    for (const [index, tab] of (['issues', 'history'] as const).entries()) {
+      await tabs.nth(index).click();
+      const aside = page.locator(`aside[data-inspector="${tab}"]`);
+      await expect(aside).toBeVisible();
+      await page.waitForTimeout(300);
+      const a = await aside.boundingBox();
+      const b = await bar.boundingBox();
+      if (a === null || b === null) {
+        found.push(`${tab}, ${String(messages)} message(s): not on the screen`);
+        continue;
+      }
+      heights.push(b.height);
+      if (a.y + a.height > b.y + 1 && a.x < b.x + b.width && b.x < a.x + a.width) {
+        found.push(`${tab}, ${String(messages)} message(s): the panel ends at ${a.y + a.height}, the bar begins at ${b.y}`);
+      }
+      await page.screenshot({ path: `${Shots}/panel-${tab}-${String(messages)}-${String(page.viewportSize()?.width)}.png` });
+    }
+  }
+  if ((heights[2] ?? 0) <= (heights[0] ?? 0)) found.push(`three messages did not make the bar higher: ${heights.join(', ')}`);
+
+  return found;
+}
+
 test('conflictValues: every kind of value is readable whole in the conflict panel - en/ru/kz × 1366/1600', async ({ page: admin, browser }) => {
   await signIn(admin);
   const world = await arrange(admin.request);
@@ -249,6 +287,11 @@ test('conflictValues: every kind of value is readable whole in the conflict pane
           await page.screenshot({ path: `${Shots}/${name}-opened.png` });
         }
 
+        if (language === 'kz') {
+          cut.push(...(await panelsAboveBar(page)).map((piece) => `${name} ${piece}`));
+          await context.close();
+          continue;
+        }
         await page.getByTestId('grid-conflict-discard').click();
         await expect(panel).toBeHidden({ timeout: 15_000 });
         await context.close();
