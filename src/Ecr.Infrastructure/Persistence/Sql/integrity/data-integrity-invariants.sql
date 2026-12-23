@@ -313,6 +313,19 @@ WITH need AS (
      CROSS JOIN (VALUES (N'permit.number'), (N'permit.location'), (N'permit.issueDate'), (N'permit.actualEnd')) AS v (Role)
      WHERE t.Status = 1
     UNION
+    SELECT t.RegistryDefId, v.Role
+      FROM cfg.PermitTypeTable AS t
+      JOIN cfg.PermitTypeDef AS p ON p.Id = t.PermitTypeDefId AND p.Status = 1
+      JOIN (VALUES (N'air.sources', N'air.nae'), (N'air.sources', N'air.region'), (N'air.sources', N'air.area'),
+                    (N'air.sources', N'air.siteLabel'), (N'air.sources', N'air.productionCode'), (N'air.sources', N'air.sourceName'),
+                    (N'air.sources', N'air.quantity'), (N'air.sources', N'air.hoursPerYear'), (N'air.sources', N'air.pointName'),
+                    (N'air.sources', N'air.sourceType'), (N'air.sources', N'air.height'), (N'air.sources', N'air.diameter'),
+                    (N'air.sources', N'air.velocity'), (N'air.sources', N'air.volume'), (N'air.sources', N'air.temperature'),
+                    (N'air.sources', N'air.x1'), (N'air.sources', N'air.y1'), (N'air.sources', N'air.x2'),
+                    (N'air.sources', N'air.y2'), (N'air.sourceSubstances', N'air.source'), (N'air.sourceSubstances', N'air.substance'),
+                    (N'air.sourceSubstances', N'air.gramsPerSecond'), (N'air.sourceSubstances', N'air.mgPerNm3'), (N'air.sourceSubstances', N'air.tonsPerYear')) AS v (TableRole, Role)
+        ON v.TableRole = t.SystemRole
+    UNION
     SELECT e.RegistryDefId, N'substance.code'
       FROM (SELECT DISTINCT SubstanceEntryId FROM calc.MethodologySubstance) AS s
       JOIN dic.RegistryEntry AS e ON e.Id = s.SubstanceEntryId

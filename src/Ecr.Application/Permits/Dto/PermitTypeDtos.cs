@@ -16,6 +16,7 @@ namespace Ecr.Application.Permits.Dto;
 /// <param name="SiblingTableCode">Код сестринської таблиці того самого типу (<c>SamePermitTable</c>).</param>
 /// <param name="Choices">Значення списку <c>TypeOnly</c>, по одному підпису.</param>
 /// <param name="Order">Позиція в таблиці.</param>
+/// <param name="SystemRole">Роль стовпця для застосунку (<c>air.quantity</c>); <c>null</c> — звичайний стовпець.</param>
 public sealed record PermitTypeColumnDto(
     string Code,
     Dictionary<string, string> NameL10n,
@@ -30,7 +31,8 @@ public sealed record PermitTypeColumnDto(
     string? ListRegistryCode,
     string? SiblingTableCode,
     IReadOnlyList<string>? Choices,
-    int Order);
+    int Order,
+    string? SystemRole = null);
 
 /// <summary>Перевірка типу чи таблиці: вираз над стовпцями і рівень.</summary>
 /// <param name="Code">Код перевірки (унікальний у межах реєстру).</param>
@@ -49,12 +51,14 @@ public sealed record PermitTypeRuleDto(
 /// <param name="Order">Позиція в складі типу.</param>
 /// <param name="Columns">Стовпці.</param>
 /// <param name="Rules">Перевірки таблиці.</param>
+/// <param name="SystemRole">Роль таблиці для застосунку (<c>air.sources</c>); <c>null</c> — звичайна таблиця.</param>
 public sealed record PermitTypeTableDto(
     string Code,
     Dictionary<string, string> NameL10n,
     int Order,
     IReadOnlyList<PermitTypeColumnDto> Columns,
-    IReadOnlyList<PermitTypeRuleDto> Rules);
+    IReadOnlyList<PermitTypeRuleDto> Rules,
+    string? SystemRole = null);
 
 /// <summary>Короткий опис таблиці в переліку типів.</summary>
 /// <param name="Code">Код таблиці.</param>

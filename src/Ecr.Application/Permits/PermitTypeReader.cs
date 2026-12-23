@@ -50,7 +50,8 @@ internal sealed class PermitTypeReader(IRegistryStore registries, IPermitTypeSto
                 Copy(table.NameL10n.Values),
                 table.Ordinal,
                 columns,
-                await RulesAsync(table.RegistryDefId, ct).ConfigureAwait(false)));
+                await RulesAsync(table.RegistryDefId, ct).ConfigureAwait(false),
+                table.SystemRole));
         }
 
         return new PermitTypeContent(
@@ -99,7 +100,8 @@ internal sealed class PermitTypeReader(IRegistryStore registries, IPermitTypeSto
             listCode,
             meta?.ListSiblingTableCode,
             choices,
-            field.Ordinal);
+            field.Ordinal,
+            field.SystemRole);
     }
 
     private async Task<IReadOnlyList<PermitTypeRuleDto>> RulesAsync(int registryDefId, CancellationToken ct)

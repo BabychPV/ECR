@@ -765,7 +765,7 @@ public static class TemplatePackageMapper
                 [.. permit.Tables
                     .OrderBy(t => t.Ordinal).ThenBy(t => t.Code, StringComparer.Ordinal)
                     .Select(t => new TemplatePackagePermitTableDto(
-                        t.Code, t.NameL10n, t.Ordinal, Registry(t.RegistryDefId, $"{owner}, таблиця {t.Code}") ?? string.Empty))],
+                        t.Code, t.NameL10n, t.Ordinal, Registry(t.RegistryDefId, $"{owner}, таблиця {t.Code}") ?? string.Empty, t.SystemRole))],
                 [.. fields
                     .OrderBy(f => f.Registry, StringComparer.Ordinal)
                     .ThenBy(f => f.Field, StringComparer.Ordinal)]);

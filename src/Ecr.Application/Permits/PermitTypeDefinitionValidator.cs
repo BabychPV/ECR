@@ -113,6 +113,7 @@ public static class PermitTypeDefinitionValidator
             ValidateRules(table.Rules);
         }
 
+        ValidateRoles(content);
         ValidateRules(content.Rules);
         ValidateSiblingCycles(content.Tables);
 
@@ -132,6 +133,43 @@ public static class PermitTypeDefinitionValidator
         if (content.Tables.Count == 0)
         {
             throw Invalid("Тип без жодної таблиці не публікується.", "err.ECR-PRM-0422.noTables");
+        }
+    }
+
+    /// <summary>Роль відома застосунку і належить одній таблиці типу або одному стовпцю таблиці.</summary>
+    private static void ValidateRoles(PermitTypeContent content)
+    {
+        RequireRoles(
+            "*", content.Tables.Select(t => (t.Code, t.SystemRole)),
+            new HashSet<string>(StringComparer.Ordinal) { AirLimits.AirLimitsSchema.SourcesRole, AirLimits.AirLimitsSchema.SubstancesRole });
+        var known = AirLimits.AirLimitsSchema.ColumnRoles.Values.ToHashSet(StringComparer.Ordinal);
+        foreach (var table in content.Tables)
+        {
+            RequireRoles(table.Code, table.Columns.Select(c => (c.Code, c.SystemRole)), known);
+        }
+    }
+
+    private static void RequireRoles(string where, IEnumerable<(string Code, string? Role)> items, HashSet<string> known)
+    {
+        var holders = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (code, role) in items)
+        {
+            if (role is null)
+            {
+                continue;
+            }
+
+            if (!known.Contains(role))
+            {
+                throw Invalid($"Ролі «{role}» («{code}») немає.", "err.ECR-PRM-0422.roleUnknown", ("tableCode", where), ("item", code), ("role", role));
+            }
+
+            if (!holders.TryAdd(role, code))
+            {
+                throw Invalid(
+                    $"Роль «{role}» мають «{holders[role]}» і «{code}».", "err.ECR-PRM-0422.roleTaken",
+                    ("tableCode", where), ("item", code), ("other", holders[role]), ("role", role));
+            }
         }
     }
 

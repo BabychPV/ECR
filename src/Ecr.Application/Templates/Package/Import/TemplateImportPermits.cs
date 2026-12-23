@@ -211,10 +211,11 @@ public static class TemplateImportPermits
                     listCode,
                     meta?.ListScope == PermitListScope.SamePermitTable ? meta.ListSiblingTableCode : null,
                     choices,
-                    field.Ordinal));
+                    field.Ordinal,
+                    field.SystemRole));
             }
 
-            tables.Add(new PermitTypeTableDto(table.Code, Copy(table.NameL10n.Values), table.Ordinal, columns, Rules(registry, table.Code, problems)));
+            tables.Add(new PermitTypeTableDto(table.Code, Copy(table.NameL10n.Values), table.Ordinal, columns, Rules(registry, table.Code, problems), table.SystemRole));
         }
 
         IReadOnlyList<PermitTypeRuleDto> headerRules = [];

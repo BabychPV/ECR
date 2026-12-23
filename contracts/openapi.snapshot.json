@@ -798,29 +798,6 @@
         ],
         "type": "object"
       },
-      "AirLimitsSchemaDto": {
-        "description": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them\n(«Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).",
-        "properties": {
-          "sourcesTable": {
-            "description": "Table of sources (one row per NAE in the permit).",
-            "type": "string"
-          },
-          "substancesTable": {
-            "description": "Table of substances (one row per NAE and substance).",
-            "type": "string"
-          },
-          "typeCode": {
-            "description": "Permit type code.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "typeCode",
-          "sourcesTable",
-          "substancesTable"
-        ],
-        "type": "object"
-      },
       "AirRegionCodeDto": {
         "description": "One region.",
         "properties": {
@@ -26612,6 +26589,13 @@
               "string"
             ]
           },
+          "systemRole": {
+            "description": "Роль стовпця для застосунку (`air.quantity`); `null` — звичайний стовпець.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitId": {
             "description": "Одиниця виміру; `null` — безрозмірне.",
             "format": "int32",
@@ -26886,6 +26870,13 @@
               "$ref": "#/components/schemas/PermitTypeRuleDto"
             },
             "type": "array"
+          },
+          "systemRole": {
+            "description": "Роль таблиці для застосунку (`air.sources`); `null` — звичайна таблиця.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -45925,6 +45916,12 @@
           },
           "registry": {
             "type": "string"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -50254,36 +50251,6 @@
         ]
       }
     },
-    "/api/v1/air-limits/schema": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes\nreveal no permit data.",
-        "tags": [
-          "AirLimits"
-        ]
-      }
-    },
     "/api/v1/air-limits/scope-codes": {
       "get": {
         "responses": {
@@ -50337,6 +50304,16 @@
     "/api/v1/air-limits/scope-fields": {
       "get": {
         "description": "A missing registry is not created: `registryFound = false`, no options (empty state).",
+        "parameters": [
+          {
+            "description": "Permit type; without it - the first type with emission tables.",
+            "in": "query",
+            "name": "typeCode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

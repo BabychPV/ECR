@@ -154,7 +154,18 @@ public sealed class PublishPermitTypeHandler(
             }
             else
             {
-                permits.Add(new PermitTypeTable(type.Id, EcrCode.Create(table.Code), Localized(table.NameL10n), table.Order, tableDefs[table.Code].Id));
+                var added = new PermitTypeTable(type.Id, EcrCode.Create(table.Code), Localized(table.NameL10n), table.Order, tableDefs[table.Code].Id);
+                added.AssignSystemRole(table.SystemRole);
+                permits.Add(added);
+            }
+        }
+
+        // Ролі таблиць: склад, у якому є хоч одна, — повний перелік (роль можна перенести); без жодної — ролі не чіпаються.
+        if (content.Tables.Any(t => t.SystemRole is not null))
+        {
+            foreach (var (code, existing) in existingTables)
+            {
+                existing.AssignSystemRole(content.Tables.FirstOrDefault(t => string.Equals(t.Code, code, StringComparison.OrdinalIgnoreCase))?.SystemRole);
             }
         }
 
@@ -265,6 +276,16 @@ public sealed class PublishPermitTypeHandler(
 
         await apply.ApplyAsync(def, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, ct)
             .ConfigureAwait(false);
+
+        // Ролі стовпців - за тим самим правилом, що й ролі таблиць.
+        if (table.Columns.Any(c => c.SystemRole is not null))
+        {
+            var roles = table.Columns.ToDictionary(c => c.Code, c => c.SystemRole, StringComparer.OrdinalIgnoreCase);
+            foreach (var field in def.Fields.Where(f => f.RelationKind != RegistryRelationKind.Composition))
+            {
+                field.AssignSystemRole(roles.GetValueOrDefault(field.Code));
+            }
+        }
 
         UpsertMetas(type, def, table.Columns, metas, listIds, tableDefs);
     }

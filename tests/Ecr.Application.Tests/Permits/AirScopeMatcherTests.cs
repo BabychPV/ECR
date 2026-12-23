@@ -54,19 +54,19 @@ public sealed class AirScopeMatcherTests
     {
         static PermitTypeColumnDto Column(string code, string dataType, string? scope, string? registry)
             => new(code, new() { ["en"] = code }, dataType, null, code == "REGION", false, null, null, null, scope, registry, null,
-                scope == "TypeOnly" ? ["A", "B"] : null, 1);
+                scope == "TypeOnly" ? ["A", "B"] : null, 1, AirLimitsSchema.ColumnRoles[code]);
 
         PermitTypeTableDto Table(params PermitTypeColumnDto[] columns) => new(AirLimitsSchema.SourcesTable, new() { ["en"] = "S" }, 1, columns, []);
 
         Assert.Equal(
             new AirScopeColumn("REGION", AirLimitsSchema.KindRegistry, "LAND_REGION", true),
-            AirScopeColumns.Of(Table(Column("REGION", "Lookup", "SharedRegistry", "LAND_REGION")), "REGION"));
+            AirScopeColumns.Of("AIR", Table(Column("REGION", "Lookup", "SharedRegistry", "LAND_REGION")), "REGION"));
         Assert.Equal(
             new AirScopeColumn("AREA", AirLimitsSchema.KindText, null, false),
-            AirScopeColumns.Of(Table(Column("AREA", "String", null, null)), "AREA"));
-        var list = AirScopeColumns.Of(Table(Column("AREA", "Lookup", "TypeOnly", null)), "AREA");
+            AirScopeColumns.Of("AIR", Table(Column("AREA", "String", null, null)), "AREA"));
+        var list = AirScopeColumns.Of("AIR", Table(Column("AREA", "Lookup", "TypeOnly", null)), "AREA");
         Assert.Equal(AirLimitsSchema.KindList, list!.Kind);
         Assert.Equal(PermitHeaderFields.ListRegistryCode("AIR", AirLimitsSchema.SourcesTable, "AREA"), list.RegistryCode);
-        Assert.Null(AirScopeColumns.Of(Table(), "AREA"));
+        Assert.Null(AirScopeColumns.Of("AIR", Table(), "AREA"));
     }
 }

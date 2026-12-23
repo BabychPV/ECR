@@ -428,7 +428,8 @@ public sealed record TemplatePackagePermitTypeDto(
 
 /// <summary>Таблиця типу дозволу.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record TemplatePackagePermitTableDto(string Code, LocalizedText NameL10n, int Ordinal, string Registry);
+public sealed record TemplatePackagePermitTableDto(
+    string Code, LocalizedText NameL10n, int Ordinal, string Registry, string? SystemRole = null);
 
 // Registry: Код реєстру поля.
 // Field: Код поля.

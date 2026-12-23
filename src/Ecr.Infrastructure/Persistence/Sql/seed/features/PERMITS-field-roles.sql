@@ -3,6 +3,10 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-PRM-0422.headerRoleMissing', N'ru', N'Разрешение не сохранено: в типе разрешения (реестр {registryCode}) ни одно поле не имеет роли «{role}», записать значение некуда. Попросите администратора открыть тип в «Типы разрешений» и опубликовать его заново.'),
+    (N'err.ECR-PRM-0422.roleUnknown', N'ru', N'Роли «{role}» («{item}») не существует. Обновите страницу и сохраните тип ещё раз.'),
+    (N'err.ECR-PRM-0422.roleUnknown', N'kz', N'«{role}» рөлі («{item}») жоқ. Бетті жаңартып, түрді қайта сақтаңыз.'),
+    (N'err.ECR-PRM-0422.roleTaken', N'ru', N'Роль «{role}» имеют и «{other}», и «{item}», а может иметь только один. Уберите её у одного из них.'),
+    (N'err.ECR-PRM-0422.roleTaken', N'kz', N'«{role}» рөлі «{other}» пен «{item}» екеуінде де бар, ал ол тек біреуінде бола алады. Оны біреуінен алып тастаңыз.'),
     (N'consistency.rule.FIELD_ROLE_MISSING', N'ru', N'В справочнике нет поля с нужной ролью'),
     (N'consistency.rule.FIELD_ROLE_MISSING', N'kz', N'Анықтамалықта қажетті рөлі бар өріс жоқ'),
     (N'consistency.finding.FIELD_ROLE_MISSING', N'ru', N'Справочник {registryCode}: ни одно поле не имеет роли {roles}, поэтому система не находит эти значения (вместо кода вещества берётся код записи). Для типа разрешения (PRM_…) опубликуйте тип заново в «Типы разрешений»; для другого справочника задайте роль полю в конструкторе справочника.'),
@@ -18,6 +22,8 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-PRM-0422.headerRoleMissing', N'en', N'The permit was not saved: no field of the permit type (registry {registryCode}) has the role "{role}", so there is no place for the value. Ask an administrator to open the type in "Permit types" and publish it again.', 1),
+    (N'err.ECR-PRM-0422.roleUnknown', N'en', N'There is no role "{role}" ("{item}"). Refresh the page and save the type again.', 1),
+    (N'err.ECR-PRM-0422.roleTaken', N'en', N'Both "{other}" and "{item}" have the role "{role}", but only one can. Remove it from one of them.', 1),
     (N'consistency.rule.FIELD_ROLE_MISSING', N'en', N'A registry has no field with a needed role', 1),
     (N'consistency.finding.FIELD_ROLE_MISSING', N'en', N'Registry {registryCode}: no field has the role {roles}, so the system can''t find these values (the entry code is used instead of a substance code). For a permit type (PRM_…), publish the type again in "Permit types"; for another registry, give the role to a field in the registry constructor.', 1)
        ) AS v ([Key], Lang, Val, Scope)
