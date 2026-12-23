@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Ecr.TestKit;
 using Xunit;
@@ -60,6 +61,37 @@ public sealed partial class RawSqlBraceGuardTests
             "EF reads a brace in raw SQL as a parameter. Write NCHAR(123) / NCHAR(125), or double it. Lines:\n"
             + string.Join('\n', found.Where(f => !Exceptions.ContainsKey(f.Key)).Select(f => $"{f.Key}: {f.Value}")));
         Assert.Empty(Exceptions.Keys.Except(found.Keys));
+    }
+
+    /// <summary>
+    /// The same for the texts as they are ASSEMBLED: a constant put together from pieces of other files (the stages of the version
+    /// migration are) carries the braces of every piece.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void Assembled_constants_have_no_brace_either()
+    {
+        var root = SourceTree.Root;
+        var callers = Directory.EnumerateFiles(Path.Combine(root, "src", "Ecr.Infrastructure"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => RawCall().IsMatch(File.ReadAllText(f)))
+            .Select(f => Path.GetFileName(f).Split('.')[0])
+            .ToHashSet(StringComparer.Ordinal);
+        callers.Add(nameof(Ecr.Infrastructure.Persistence.ApprovedBindingSetSql));
+        callers.ExceptWith(Exceptions.Keys.Select(k => Path.GetFileName(k).Split('.')[0]));
+
+        var constants = typeof(Ecr.Infrastructure.Persistence.EcrDbContext).Assembly.GetTypes()
+            .Where(t => callers.Contains(t.Name))
+            .SelectMany(t => t.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (Name: $"{f.DeclaringType!.Name}.{f.Name}", Text: (string)f.GetRawConstantValue()!))
+            .Where(c => Sql().IsMatch(c.Text))
+            .ToList();
+
+        // The step of the version migration that failed is one of them, with the statement of the approved bindings inside.
+        Assert.Contains(constants, c => c.Name.EndsWith(".WorkflowSql", StringComparison.Ordinal) && c.Text.Contains("@frzItem", StringComparison.Ordinal));
+        Assert.Empty(constants
+            .Where(c => Allowed().Replace(c.Text, string.Empty) is var rest && (rest.Contains('{') || rest.Contains('}')))
+            .Select(c => c.Name));
     }
 
     [Theory]

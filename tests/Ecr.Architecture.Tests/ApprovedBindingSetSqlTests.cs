@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Xunit;
@@ -38,6 +39,31 @@ public sealed class ApprovedBindingSetSqlTests
     [InlineData(ApprovedBindingSetSql.Translate)]
     public void The_statements_have_no_brace(string statement)
         => Assert.DoesNotContain(statement, c => c is '{' or '}');
+
+    /// <summary>
+    /// The hidden rows of an approval have a foreign key without cascade: a place that deletes approvals and forgets them works until
+    /// the first such row exists, and then fails at the user.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Who_deletes_approvals_removes_their_hidden_rows_first()
+    {
+        var deletes = new Regex(
+            @"ApprovalStates\b[^;]*?\.ExecuteDelete|ApprovalStates\.Remove|DELETE\s+(?:FROM\s+wf\.ApprovalState\b|(?<a>\w+)\s+FROM\s+wf\.ApprovalState\s+(?:AS\s+)?\k<a>\b)",
+            RegexOptions.None, TimeSpan.FromSeconds(5));
+        var places = Directory.EnumerateFiles(Path.Combine(Root(), "src"), "*.*", SearchOption.AllDirectories)
+            .Where(f => (f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".sql", StringComparison.Ordinal))
+                        && !f.Split(Path.DirectorySeparatorChar).Any(p => p is "bin" or "obj" or "node_modules" or "Migrations"))
+            .Select(f => (File: Path.GetFileName(f), Text: File.ReadAllText(f)))
+            .Where(f => deletes.IsMatch(f.Text))
+            .ToList();
+
+        Assert.True(places.Count >= 3, $"Only {places.Count} places found: the search is broken.");
+        Assert.Empty(places
+            .Where(f => f.Text.IndexOf("ApprovedHiddenRow", StringComparison.Ordinal) is var at && (at < 0 || at > deletes.Match(f.Text).Index))
+            .Select(f => f.File));
+    }
 
     private static List<string> Lines(string text)
         => [.. text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0)];
