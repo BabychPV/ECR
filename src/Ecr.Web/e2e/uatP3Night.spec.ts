@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { chooseSubmitPeriod } from './submitPeriod';
+import { firstDataCell } from './gridCells';
 
 /**
  * Три дрібні пункти людського проходу W15k (lane `integ-uat-p3-night`) — на справжньому стенді
@@ -76,7 +77,7 @@ test.describe('uatP3Night Total row cells are read only and say why', () => {
     await openDocument(page);
 
     const grid = page.locator('revo-grid').first();
-    await expect(grid.locator('revogr-data .rgCell').first(), 'рядки сітки не завантажилися').toBeVisible({ timeout: 60_000 });
+    await expect(firstDataCell(grid), 'рядки сітки не завантажилися').toBeVisible({ timeout: 60_000 });
     const totals = page.locator('.rgCell[data-grid-totals]');
     test.skip((await totals.count()) === 0, 'у першої таблиці стенда немає рядка підсумків');
 
