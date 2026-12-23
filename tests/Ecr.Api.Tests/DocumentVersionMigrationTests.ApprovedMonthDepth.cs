@@ -138,6 +138,33 @@ public sealed partial class DocumentVersionMigrationTests
                 db.SaveChanges();
             });
 
+    /// <summary>
+    /// Owner, 23.12: the target hides a column that holds numbers in an approved month - refused until the month is reopened. A hidden
+    /// column without a value, or a month that is only submitted, doesn't refuse. A copy of the sheet counts by its own values.
+    /// </summary>
+    [Theory]
+    [InlineData(55, true, false, true)]
+    [InlineData(null, true, false, false)]
+    [InlineData(55, false, false, false)]
+    [InlineData(55, true, true, false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_hidden_column_with_numbers_of_an_approved_month_refuses(int? value, bool approved, bool approveCopy, bool refused)
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, value), new(November, SharedRow, value)], [(November, approved)],
+            (client, y, _) => refused
+                ? AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved")
+                : AssertAppliedAsync(client, y),
+            approveCopy: approveCopy,
+            extend: (db, s, target) =>
+            {
+                if (target)
+                {
+                    db.ColumnDefs.Single(c => c.Id == s.Value).SetHidden(true);
+                    db.SaveChanges();
+                }
+            });
+
     /// <summary>The preview and the refusal name the columns: sheet, table, column.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
