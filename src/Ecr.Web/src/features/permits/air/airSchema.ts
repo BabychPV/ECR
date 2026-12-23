@@ -1,21 +1,22 @@
-import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '@/api/client';
-import type { components } from '@/api/schema';
+import type { PermitType } from '@/features/permits/api/types';
 
 /**
- * ✎ no-hardcode-templates PR9c: the codes of the AIR permit type and its two import tables — from the server (`AirLimitsSchema`), not from the
- * client code. Immutable during the server's lifetime, so read once.
+ * Tables of a permit type the emission import fills, found by the ROLE of the table (integ-permit-field-roles): the client knows no
+ * type and no table code.
  */
-export type AirSchema = components['schemas']['AirLimitsSchemaDto'];
-
-export const airSchemaKey = ['permits', 'air', 'schema'] as const;
-
-export function getAirSchema(): Promise<AirSchema> {
-  return apiFetch<AirSchema>('/api/v1/air-limits/schema');
+export interface AirSchema {
+  readonly typeCode: string;
+  readonly sourcesTable: string;
+  readonly substancesTable: string;
 }
 
-export function useAirSchema(enabled = true) {
-  return useQuery<AirSchema>({ queryKey: airSchemaKey, queryFn: getAirSchema, enabled, staleTime: Infinity });
+/** `null` - the type has no emission tables. */
+export function airSchemaOf(type: Pick<PermitType, 'code' | 'tables'>): AirSchema | null {
+  const withRole = (role: string): string | undefined => type.tables.find((table) => table.systemRole === role)?.code;
+  const sourcesTable = withRole('air.sources');
+  const substancesTable = withRole('air.sourceSubstances');
+
+  return sourcesTable === undefined || substancesTable === undefined ? null : { typeCode: type.code, sourcesTable, substancesTable };
 }
 
 /** Tables shown by the "Sources & parameters" tab (not the permit's general table tabs). */

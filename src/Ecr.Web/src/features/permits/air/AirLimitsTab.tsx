@@ -324,7 +324,7 @@ function Card({ data, permitId, mayImport }: { readonly data: AirLimitsPermit; r
   const [view, setView] = useState<View>('sources');
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<AirEditTarget | null>(null);
-  const scopeFields = useAirScopeFields();
+  const scopeFields = useAirScopeFields(data.typeCode);
   const shown = useMemo(() => filterSources(data.sources, query), [data.sources, query]);
   const empty = data.sources.length === 0;
   const lang = language();

@@ -116,6 +116,6 @@ export function getAirScopeCodes(): Promise<AirScopeCodes> {
 }
 
 /** AIR-ON-AIR: REGION / AREA scope columns of the AIR type (Text / Registry / List) with their values. Registry.View. */
-export function getAirScopeFields(): Promise<AirScopeFields> {
-  return apiFetch<AirScopeFields>('/api/v1/air-limits/scope-fields');
+export function getAirScopeFields(typeCode: string): Promise<AirScopeFields> {
+  return apiFetch<AirScopeFields>(`/api/v1/air-limits/scope-fields?typeCode=${encodeURIComponent(typeCode)}`);
 }

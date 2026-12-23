@@ -49,6 +49,8 @@ export interface AirImportOptions {
   /** `ownerKey` (permit id as text) of permits whose rows the person agreed to replace; `apply` only. */
   readonly confirmedOtherOwners?: readonly string[];
   readonly expectedFingerprint?: string;
+  /** Permit type whose tables the analysis reads (preview and apply take the type of the permit). */
+  readonly typeCode?: string;
 }
 
 /** Body of `PUT /air-limits/import-profiles/{code}`. */
