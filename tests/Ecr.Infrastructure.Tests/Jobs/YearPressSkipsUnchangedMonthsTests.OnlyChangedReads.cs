@@ -351,6 +351,57 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         }
     }
 
+    /// <summary>
+    /// The last run of April to June calculated one sheet only: it proves nothing about the rest of the month, so a change of March made
+    /// before it is still open.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_run_of_one_sheet_does_not_prove_that_the_month_saw_the_change()
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var (builder, document) = await ArrangeAsync();
+        var read = await ComputedColumnAsync(document);
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, read, Baseline.AddMinutes(1));
+        await using (var host = NewHost())
+        {
+            var jobId = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                CalculationTrigger.SourceCascadeTargetOf(document.DocumentId, Year), CascadePayload(document, 202603),
+                CancellationToken.None);
+            var steps = new List<int>();
+            await StepAsync(builder, host, Press, steps, null);
+            Assert.Equal([202603], steps);
+            await ExecAsync("UPDATE itg.JobProgress SET [State] = 'Cancelled' WHERE JobId = @id;", jobId);
+        }
+
+        var sheet = await PressAsync(builder, document, screen: 202604, Press.AddMinutes(5), sheet: document.SheetDefId);
+        Assert.Contains(202604, sheet.Steps);
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press.AddMinutes(20), 202603));
+    }
+
+    /// <summary>
+    /// February was written after its own run and has no newer one yet; April to June read that column. Watching a cascade of March must
+    /// not call leaving them out right.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_month_written_after_its_run_counts_as_changed()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var read = await ComputedColumnAsync(document);
+        await ReadsAsync(document, read, kind: 5, offset: 2);
+        await ReadsAsync(document, await ComputedColumnAsync(document), kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202602, read, Baseline.AddMinutes(1));
+        var log = new RecordingLogger();
+        _logger = log;
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+
+        Assert.DoesNotContain(log.Entries, e => e.Text.Contains("would be left out", StringComparison.Ordinal));
+    }
+
     /// <summary>One cascade over <paramref name="periods"/> until its job is done; the months that got a new run, in order.</summary>
     private async Task<List<int>> CascadeAsync(TestDocumentBuilder builder, TestDocument document, DateTime at, params int[] periods)
     {

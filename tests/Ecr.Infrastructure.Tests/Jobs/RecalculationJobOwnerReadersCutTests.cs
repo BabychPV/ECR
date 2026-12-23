@@ -64,6 +64,30 @@ public sealed class RecalculationJobOwnerReadersCutTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// perf-chain-only-months-that-read-changes: asked about certain changed columns, the pass names only the months whose script
+    /// reads one of them; without the list it answers as before.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "perf-chain-only-months-that-read-changes")]
+    public async Task Only_scripts_that_read_a_changed_column_are_named(bool aliasReader)
+    {
+        var world = await ArrangeAsync(olderBindings: 0, aliasReader);
+        var all = new List<int>();
+        for (var owner = 1; owner <= Months; owner++)
+        {
+            var expected = await ReadersAsync(world, owner);
+            all.AddRange(expected);
+
+            Assert.Equal(expected, await ReadersAsync(world, owner, world.Doc.MonthColumnDefIds.ToHashSet()));
+            Assert.Empty(await ReadersAsync(world, owner, new HashSet<int> { int.MaxValue }));
+        }
+
+        Assert.NotEmpty(all);
+    }
+
+    /// <summary>
     /// The year button («skip unchanged») repairs the months: its plan wakes a reader month whose run is older than the
     /// numbers of its owner (<c>ChangedMonthsAsync</c>, branch 5). With the cut the plan saw no reader and skipped them.
     /// </summary>
@@ -104,10 +128,10 @@ public sealed class RecalculationJobOwnerReadersCutTests(SqlServerFixture sql)
         return [.. flagged.Order()];
     }
 
-    private static async Task<List<int>> ReadersAsync(World world, int owner)
+    private static async Task<List<int>> ReadersAsync(World world, int owner, IReadOnlySet<int>? onlyColumns = null)
     {
         await using var db = world.Builder.CreateContext();
-        var readers = await Job(db).ReaderPeriodsByYearAsync(world.Doc.DocumentId, [Period(owner)], CancellationToken.None);
+        var readers = await Job(db).ReaderPeriodsByYearAsync(world.Doc.DocumentId, [Period(owner)], CancellationToken.None, onlyColumns);
         return [.. readers.Order()];
     }
 
