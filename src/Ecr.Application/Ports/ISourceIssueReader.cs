@@ -83,6 +83,18 @@ public interface ISourceIssueReader
     public const string SourceChangedAfterApproval = "SourceChangedAfterApproval";
 
     /// <summary>
+    /// The consumer month is a draft and its numbers were calculated from source data that has changed since; no recalculation is
+    /// queued. Recalculating the document clears it, and submission is refused until then.
+    /// </summary>
+    public const string SourceChangedAfterCalculation = "SourceChangedAfterCalculation";
+
+    /// <summary>
+    /// The same in a month that is closed and whose project window has ended: a recalculation would be refused there, so the way out
+    /// is another one (extend the window or reopen the month). It never blocks anything.
+    /// </summary>
+    public const string SourceChangedInClosedMonth = "SourceChangedInClosedMonth";
+
+    /// <summary>
     /// ✎ hse400-direct-ref P1 (P-1130-HSE400-NOSRC, AC-4; людина 30.11: «Немає даних» з причиною): формули документа
     /// читають <c>DOCVALUE</c>, а в ПРОЄКТІ документа за рік немає документа шаблону-джерела (HSE400). Даних немає, подання
     /// й затвердження заблоковано; <see cref="SourceIssueRow.SourceDocumentId"/> = 0, код проєкту — проєкту споживача.
@@ -116,6 +128,18 @@ public interface ISourceIssueReader
     public Task<IReadOnlyList<SourceEmptyMonthRow>> ListEmptyMonthsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<SourceEmptyMonthRow>>([]);
+
+    /// <summary>
+    /// Months not approved yet whose numbers come from older source data, without those a queued job will calculate again
+    /// (<see cref="SourceChangedAfterCalculation"/>). Apart from <see cref="ListSourceIssuesAsync"/>: the targets of submission ask
+    /// that one often and do not need this.
+    /// </summary>
+    /// <param name="documentId">Consumer document.</param>
+    /// <param name="periodKeys">Periods of the document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<SourceIssueRow>> ListOutdatedMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<SourceIssueRow>>([]);
 
     /// <summary>Проблеми джерела для документа за періоди.</summary>
     /// <param name="documentId">Документ-споживач.</param>

@@ -53,7 +53,16 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     /// <summary>Links of a stream to projects: periods and time zones come from the projects (live), filters - by order.</summary>
     /// <param name="subjectId">Stream.</param>
     /// <param name="ct">Cancellation.</param>
-    public async Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct)
+    public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct)
+        => ProjectsAsync(db, windowDefaults, subjectId, ct);
+
+    /// <summary>The same read for <see cref="CalcSubjectStore"/> (it cannot depend on this store, which depends on it).</summary>
+    /// <param name="db">Context, with the caller's transaction.</param>
+    /// <param name="windowDefaults">System window offset; <c>null</c> - the product default.</param>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
+    internal static async Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(
+        EcrDbContext db, IProjectWindowDefaults? windowDefaults, int subjectId, CancellationToken ct)
     {
         // ✎ project-window: effective window offset - COALESCE(own, system default), the default read once per call.
         var systemDefault = await Application.Projects.ProjectWindowResolution

@@ -56,6 +56,7 @@ public sealed class RecalculateApprovedDependentsHandler(
                      ?? throw new AccessDeniedException(
                          "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
+        var confirmedAt = clock.UtcNow;
         var key = PeriodKey.Parse(periodKey);
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         await Documents.DocumentVisibility.RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
@@ -130,7 +131,8 @@ public sealed class RecalculateApprovedDependentsHandler(
             : await trigger.RequestApprovedDependentsRecalculationAsync(
                     // ✎ D-581 (огляд H1): явне «перерахувати й затверджені» — УВЕСЬ рік, не місяці першої правки: після неї людина
                     // могла правити й інші місяці, а затверджені пізніші читачі ([Period:-1]) теж мають отримати нові числа.
-                    documentId, sheetDefId, periodKey, cascadeMonths: null, new ApprovedRecalculationOverride(userId, trimmed), ct)
+                    documentId, sheetDefId, periodKey, cascadeMonths: null,
+                    new ApprovedRecalculationOverride(userId, trimmed, ConfirmedAt: confirmedAt), ct)
                 .ConfigureAwait(false);
         return new RecalculateApprovedDependentsResult(queued, approved.Count);
     }

@@ -77,6 +77,84 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         Assert.Empty(await ParentRowsAsync(bindingId));
     }
 
+    /// <summary>
+    /// fx-source-state-misses-computed-cell (1): the queue refuses once (a short database or scheduler outage). The dependents must be
+    /// queued all the same; today the failure is only logged.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_failed_queueing_is_repeated()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (registryId, _) = world.Link();
+        var source = await world.DocumentAsync([Month]);
+        await world.BindingAsync(source.TemplateId, registryId);
+
+        var queued = 0;
+        var calls = 0;
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
+                Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns(_ =>
+            {
+                if (++calls == 1)
+                {
+                    throw new InvalidOperationException("queue is down");
+                }
+
+                queued++;
+                return Task.FromResult("job");
+            });
+        await using var host = NewHost();
+        await new SourceDocumentChangeHook(host.Db, jobs)
+            .OnSucceededAsync(
+                new Dictionary<long, int[]> { [source.DocumentId] = [SourceDependencyWorld.Period(Month)] }, 0, CancellationToken.None);
+
+        Assert.Equal(1, queued);
+    }
+
+    /// <summary>The queue stays down: the hook gives up after its repeats, does not throw, and says so to the job.</summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_queueing_that_keeps_failing_is_reported_not_thrown()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (registryId, _) = world.Link();
+        var source = await world.DocumentAsync([Month]);
+        await world.BindingAsync(source.TemplateId, registryId);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
+                Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns<Task<string>>(_ => throw new InvalidOperationException("queue is down"));
+        await using var host = NewHost();
+        var hook = new SourceDocumentChangeHook(host.Db, jobs);
+
+        await hook.OnSucceededAsync(
+            new Dictionary<long, int[]> { [source.DocumentId] = [SourceDependencyWorld.Period(Month)] }, 0, CancellationToken.None);
+
+        Assert.True(hook.QueueingFailed);
+    }
+
+    /// <summary>
+    /// A source job that is postponed twice and then succeeds announces its month three times; one job waits in the queue.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_month_announced_by_every_attempt_of_a_postponed_job_is_queued_once()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (registryId, _) = world.Link();
+        var source = await world.DocumentAsync([Month]);
+        var bindingId = await world.BindingAsync(source.TemplateId, registryId);
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await RunHookAsync(source, [Month], hop: 0);
+        }
+
+        Assert.Single(await ParentRowsAsync(bindingId));
+    }
+
     /// <summary>Документ не шаблону-джерела — нічого.</summary>
     [Fact]
     public async Task Документ_іншого_шаблону_нічого_не_ставить()

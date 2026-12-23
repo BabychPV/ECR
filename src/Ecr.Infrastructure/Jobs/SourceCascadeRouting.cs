@@ -39,14 +39,10 @@ internal static class SourceCascadeRouting
     /// <param name="month">Місяць зміни 1–12; інше — увесь рік.</param>
     /// <param name="onCycle">Споживач у циклі з джерелом (не ставиться): шаблон-джерело, шаблон-споживач.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="anyPeriodState">
-    /// ✎ D-581: і періоди будь-якого стану (політика зв'язки — затверджений закритий місяць теж застаріє); лише зі сховищем
-    /// <see cref="Persistence.RegistryImpactStore"/>. Каскад — <c>false</c> (відкриті й пільгові).
-    /// </param>
     /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі проєкти (зміна налаштувань джерела).</param>
     internal static async Task<IReadOnlyList<ConsumerRouting>> ConsumersAsync(
         DependencyGraphSnapshot snapshot, IRegistryImpactStore impact, int edgeKey, int year, int? month,
-        Action<int, int>? onCycle, CancellationToken ct, bool anyPeriodState = false, int? sourceProjectId = null)
+        Action<int, int>? onCycle, CancellationToken ct, int? sourceProjectId = null)
     {
         var edges = snapshot.TemplateDependencies.Where(d => d.EdgeKey == edgeKey).ToList();
         if (edges.Count == 0)
@@ -92,13 +88,9 @@ internal static class SourceCascadeRouting
             var monthScope = scope.Kind == PeriodScopeKind.Month;
             var routedVersions = reason is null && !monthScope ? Persistence.MonthOwnerRouting.OwnedVersions(consumerEdges) : null;
             int? routedMonth = reason is null && !monthScope ? month : null;
-            var found = anyPeriodState && impact is Persistence.RegistryImpactStore store
-                ? await store
-                    .ListRoutedConsumersAsync([consumer.Key], first, last, onlyMonth, routedMonth, routedVersions, anyPeriodState: true, ct)
-                    .ConfigureAwait(false)
-                : await impact
-                    .ListTemplateConsumersRoutedAsync([consumer.Key], first, last, onlyMonth, routedMonth, routedVersions, ct)
-                    .ConfigureAwait(false);
+            var found = await impact
+                .ListTemplateConsumersRoutedAsync([consumer.Key], first, last, onlyMonth, routedMonth, routedVersions, ct)
+                .ConfigureAwait(false);
 
             // ✎ hse400-direct-ref P2 (P-1130-HSE400-PROJ): лише пряме посилання — документи лише проєкту джерела.
             if (sourceProjectId is { } project && consumerEdges.TrueForAll(e => e.ProjectScoped))

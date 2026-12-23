@@ -1195,7 +1195,7 @@ function headerSummaryValue(
     return Number.isFinite(id) ? lookupCellDisplay(id, lookupEntries, unlisted) : null;
   }
 
-  if (field.dataType === 'Unit') return Number.isFinite(id) ? unitCellDisplay(id, units ?? []) : null;
+  if (field.dataType === 'Unit') return Number.isFinite(id) ? unitCellDisplay(id, units) : null;
 
   return typeof value === 'string' || typeof value === 'number' ? String(value) : null;
 }
@@ -1287,7 +1287,7 @@ function HeaderFieldInput({
       ...(units ?? []).map((unit) => ({ value: String(unit.id), label: `${unit.code} · ${unit.dimensionCode}` })),
       // ⚠ A unit that is not in the list stays visible — the data exists.
       ...(selectedIdValid && !known
-        ? [{ value: String(selectedId), label: unitCellDisplay(selectedId, units ?? []) }]
+        ? [{ value: String(selectedId), label: unitCellDisplay(selectedId, units) }]
         : []),
     ];
 

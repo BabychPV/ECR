@@ -918,6 +918,7 @@ public sealed class CalculationTrigger(
                     IncludeApproved = true,
                     OverrideUserId = (int?)approvedOverride.UserId,
                     OverrideReason = approvedOverride.Reason,
+                    OverrideConfirmedAt = approvedOverride.ConfirmedAt,
                 }
                 :
             // B179 L2: ланка — лише коли вона є (форма payload без ланки — та сама, що доти).
