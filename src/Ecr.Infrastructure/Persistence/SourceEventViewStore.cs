@@ -131,8 +131,8 @@ public sealed class SourceEventViewStore(
                 // RS: події джерел пишуть лише в оригінал — стан копії аркуша його не замикає (як у синку).
                 join a in db.ApprovalStates.AsNoTracking().OriginalOnly() on t.SheetDefId equals a.SheetDefId
                 where a.DocumentId == map.DocumentId
-                      && Application.Security.SourceMonthRule.KeepingStates.Contains(a.Status)
-                select a.PeriodKey)
+                      && Application.Security.SourceMonthRule.RowKeepingStates.Contains(a.Status)
+                select new { a.PeriodKey, a.Status })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -142,7 +142,8 @@ public sealed class SourceEventViewStore(
             set.Columns.Values.ToDictionary(c => c.Id, c => c.Scale),
             catalog,
             periods,
-            locked.ToHashSet());
+            locked.Where(a => Application.Security.SourceMonthRule.Keeps(a.Status)).Select(a => a.PeriodKey).ToHashSet(),
+            locked.Select(a => a.PeriodKey).ToHashSet());
     }
 
     /// <inheritdoc />

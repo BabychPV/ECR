@@ -41,7 +41,11 @@ public enum SourceEventAction
 /// <param name="SheetLocked">
 /// D-464: аркуш таблиці мапінгу в цьому періоді затверджений — запис рядків заборонено до повернення.
 /// </param>
-public sealed record SourceEventPeriodTarget(int PeriodKey, PeriodState State, long? TableInstanceId, bool SheetLocked = false);
+/// <param name="RowsKept">
+/// The sheet is submitted for this period: values of its rows are written, a new row waits until the sheet is returned to work.
+/// </param>
+public sealed record SourceEventPeriodTarget(
+    int PeriodKey, PeriodState State, long? TableInstanceId, bool SheetLocked = false, bool RowsKept = false);
 
 /// <summary>Наявний зв'язок «подія ↔ рядок» — те, що синхронізація знає з минулих прогонів.</summary>
 /// <param name="SourceEventId">ID події в джерелі, за яким зв'язок зараз ключований.</param>
@@ -483,7 +487,7 @@ public static class SourceEventSyncPlanner
 
         // ⛔ D-464: затверджений аркуш — без запису (раніше кожен прогін слав патчеру кожну подію року й
         // писав по події покриття на кожну відмову). Зв'язок не чіпаємо: після повернення аркуша подія запишеться.
-        return target.SheetLocked
+        return target.SheetLocked || (target.RowsKept && !hasRow)
             ? new SourceEventPlanItem(ev, SourceEventAction.SheetLocked, link, rowKey, target)
             : new SourceEventPlanItem(ev, SourceEventAction.Write, link, rowKey, target);
     }

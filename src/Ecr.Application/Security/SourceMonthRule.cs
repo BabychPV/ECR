@@ -24,6 +24,20 @@ public static class SourceMonthRule
     public static readonly string KeepingStatesSql =
         string.Join(", ", KeepingStates.Select(s => ((byte)s).ToString(CultureInfo.InvariantCulture)));
 
+    /// <summary>
+    /// The states in which a sheet keeps its set of rows. A source adds a row to a submitted sheet, or removes one, only after the
+    /// sheet has been returned to work; until then the person is told how many rows wait.
+    /// </summary>
+    public static readonly DocumentStatus[] RowKeepingStates = [DocumentStatus.Submitted, DocumentStatus.Approved];
+
+    /// <summary><see cref="RowKeepingStates"/> as a list of numbers for a SQL text.</summary>
+    public static readonly string RowKeepingStatesSql =
+        string.Join(", ", RowKeepingStates.Select(s => ((byte)s).ToString(CultureInfo.InvariantCulture)));
+
+    /// <summary>Whether a sheet in this state keeps its set of rows.</summary>
+    /// <param name="status">State of the sheet for the month.</param>
+    public static bool KeepsRows(DocumentStatus status) => RowKeepingStates.Contains(status);
+
     /// <summary>Whether a sheet in this state keeps its values.</summary>
     /// <param name="status">State of the sheet for the month.</param>
     public static bool Keeps(DocumentStatus status) => KeepingStates.Contains(status);

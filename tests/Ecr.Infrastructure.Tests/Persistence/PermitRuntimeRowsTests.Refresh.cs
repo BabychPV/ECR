@@ -96,19 +96,31 @@ public sealed partial class PermitRuntimeRowsTests
     }
 
     /// <summary>
-    /// fx-submitted-sheet-source-data (owner, 21.12): the values of a permit are source data too, so the refresh writes them into a
-    /// submitted sheet, asks for the recalculation and leaves the sheet submitted.
+    /// fx-submitted-sheet-source-data (owner, 21.12): the values of a permit are source data too, so the refresh writes them into the
+    /// rows of a submitted sheet, asks for the recalculation and leaves the sheet submitted. A new row of the permit waits, and the
+    /// person who clicked is told so.
     /// </summary>
-    [Fact]
+    /// <param name="newRow">The permit in force has a row the sheet doesn't have; otherwise only a limit is different.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-submitted-sheet-source-data")]
-    public async Task Refresh_writes_into_a_submitted_sheet_which_stays_submitted()
+    public async Task Refresh_writes_into_a_submitted_sheet_which_stays_submitted(bool newRow)
     {
         var scene = await ArrangeAsync();
         await using var _ = scene.H;
         var profile = await OpenPeriodProfileAsync(scene);
-        await scene.H.SeedPermitAsync(Type, $"N3{_tag}", "Site A", new DateOnly(2026, 1, 15), null, true, ("NEW1", 1m, null));
+        if (newRow)
+        {
+            await scene.H.SeedPermitAsync(Type, $"N3{_tag}", "Site A", new DateOnly(2026, 1, 15), null, true, ("NEW1", 1m, null));
+        }
+        else
+        {
+            await SetPermitLimitAsync(scene, scene.Permit.RowEntryIds[0], 99m);
+        }
+
         await using (var db = scene.NewContext())
         {
             var state = new ApprovalState(scene.DocumentId, scene.Sheet.Doc.SheetDefId, January.Value);
@@ -120,9 +132,10 @@ public sealed partial class PermitRuntimeRowsTests
         var jobs = Jobs();
         var result = await HandleAsync(scene, profile, jobs);
 
-        Assert.Equal(1, result.Added);
-        Assert.Equal(4, (await scene.RowsAsync()).Count);
-        await jobs.Received(1).EnqueueCoalescedAsync<IFormulaRecalculationJob>(
+        Assert.Equal((0, newRow ? 0 : 1), (result.Added, result.Updated));
+        Assert.Equal(3, (await scene.RowsAsync()).Count);
+        Assert.Equal(newRow, result.Warnings.Any(w => w.Code.EndsWith("sheetLocked", StringComparison.Ordinal)));
+        await jobs.Received(newRow ? 0 : 1).EnqueueCoalescedAsync<IFormulaRecalculationJob>(
             Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
         await using var check = scene.NewContext();
         Assert.Equal(
@@ -130,10 +143,16 @@ public sealed partial class PermitRuntimeRowsTests
             (await check.ApprovalStates.AsNoTracking().SingleAsync(s => s.DocumentId == scene.DocumentId)).Status);
 
         // The history names the person who clicked and says that the values are the permit's.
+        if (newRow)
+        {
+            Assert.Empty(await check.ApprovalEvents.AsNoTracking().Where(e => e.DocumentId == scene.DocumentId).ToListAsync());
+            return;
+        }
+
         var note = await check.ApprovalEvents.AsNoTracking().SingleAsync(e => e.DocumentId == scene.DocumentId);
         Assert.Equal(ApprovalAction.SourceRefreshed, note.Action);
         Assert.Equal(profile.UserId, note.ByUserId);
-        Assert.StartsWith("permitCells=", note.Reason, StringComparison.Ordinal);
+        Assert.Equal("permitCells=1", note.Reason);
     }
 
     [Fact]

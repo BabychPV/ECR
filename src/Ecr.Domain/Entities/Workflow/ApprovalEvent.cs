@@ -38,8 +38,11 @@ public static class SourceRefreshWords
     /// <summary>Cells changed by a collection or by the events of a source.</summary>
     public const string Cells = "cells";
 
-    /// <summary>Rows removed because the source has no such event any more.</summary>
-    public const string RowsRemoved = "rowsRemoved";
+    /// <summary>New rows of the source that wait until the sheet is returned to work.</summary>
+    public const string RowsWaitToAdd = "rowsWaitToAdd";
+
+    /// <summary>Rows the source has no more; they go when the sheet is returned to work.</summary>
+    public const string RowsWaitToRemove = "rowsWaitToRemove";
 
     /// <summary>Cells changed by a refresh from a permit.</summary>
     public const string PermitCells = "permitCells";

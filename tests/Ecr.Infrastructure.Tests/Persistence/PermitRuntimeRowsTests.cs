@@ -320,10 +320,10 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// fx-permit-rows-approved-month: a table that appears in a month after the sheet was approved (a move to
+    /// fx-permit-rows-approved-month: a table that appears in a month after the sheet was submitted or approved (a move to
     /// another template version) is created without the rows of the permit: the month stays what was approved.
     /// </summary>
-    /// <param name="status">State of the sheet for the month; only an approved one gets no rows.</param>
+    /// <param name="status">State of the sheet for the month; <c>Draft</c> — returned, the rows are created.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -331,7 +331,7 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
     [InlineData(DocumentStatus.Submitted)]
     [InlineData(DocumentStatus.Approved)]
     [InlineData(DocumentStatus.Draft)]
-    public async Task Permit_adds_rows_to_a_month_unless_it_is_approved(DocumentStatus status)
+    public async Task Permit_adds_no_rows_to_a_submitted_or_approved_month(DocumentStatus status)
     {
         var scene = await ArrangeAsync();
         await using var _ = scene.H;
@@ -352,11 +352,11 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         await using var db = scene.NewContext();
         await NewStore(db, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
 
-        Assert.Equal(status == DocumentStatus.Approved ? 0 : 3, (await scene.RowsAsync()).Count);
+        Assert.Equal(status == DocumentStatus.Draft ? 3 : 0, (await scene.RowsAsync()).Count);
     }
 
     /// <summary>
-    /// fx-permit-rows-approved-month: the rows an approved month did not get are created when the sheet is returned, whatever the
+    /// fx-permit-rows-approved-month: the rows a submitted month did not get are created when the sheet is returned, whatever the
     /// kind of the queue; the formulas are asked for; a second return and rows a person removed create nothing.
     /// </summary>
     /// <remarks>Mutation: drop the call in <c>SheetMaterializationTrigger.AfterCommitAsync</c>, or the check of rows of the key P.</remarks>
@@ -365,7 +365,7 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_return_creates_the_rows_of_the_permit_that_an_approved_month_did_not_get(bool enlists)
+    public async Task A_return_creates_the_rows_of_the_permit_that_a_submitted_month_did_not_get(bool enlists)
     {
         var scene = await ArrangeAsync();
         await using var _ = scene.H;
@@ -374,7 +374,6 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         {
             var state = new Ecr.Domain.Entities.Workflow.ApprovalState(scene.DocumentId, sheet, January.Value);
             state.Submit(userId: 1, Now);
-            state.Approve(userId: 1, Now);
             submit.ApprovalStates.Add(state);
             await submit.SaveChangesAsync();
             await NewStore(submit, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
@@ -387,7 +386,7 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         jobs.EnlistsInCallerTransaction.Returns(enlists);
         var scheduler = new Ecr.Infrastructure.Jobs.MaterializationScheduler(db, jobs, permits: NewService(db));
 
-        // Still approved: nothing is created.
+        // Still submitted: nothing is created.
         await SheetMaterializationTrigger.AfterCommitAsync(scheduler, scene.DocumentId, sheet, January.Value, default);
         Assert.Empty(await scene.RowsAsync());
 

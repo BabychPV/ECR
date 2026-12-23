@@ -109,12 +109,14 @@ public sealed record PiEventMapField(
 /// <param name="Units">Довідник одиниць; <c>null</c> — жодне поле не має одиниці джерела.</param>
 /// <param name="Periods">Періоди проєкту з межами в UTC.</param>
 /// <param name="LockedPeriods">Періоди, у яких аркуш таблиці затверджений.</param>
+/// <param name="RowsKeptPeriods">Periods in which the sheet gets no new row: submitted or approved.</param>
 public sealed record PiEventMapContext(
     IReadOnlyList<SourceEventFieldPlan> Fields,
     IReadOnlyDictionary<int, byte?> ColumnScales,
     UnitCatalogSnapshot? Units,
     IReadOnlyList<SourceEventPeriod> Periods,
-    IReadOnlySet<int> LockedPeriods);
+    IReadOnlySet<int> LockedPeriods,
+    IReadOnlySet<int> RowsKeptPeriods);
 
 /// <summary>Вікно й фільтри списку подій.</summary>
 /// <param name="FromUtc">Початок події не раніше (включно).</param>

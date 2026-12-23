@@ -1039,9 +1039,9 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "HSE301-EFSYNC")]
-    [InlineData(DocumentStatus.Approved, false)]
-    [InlineData(DocumentStatus.Submitted, true)]
-    public async Task Sheet_decided_between_the_plan_and_the_removal_keeps_the_row_only_when_approved(DocumentStatus status, bool removed)
+    [InlineData(DocumentStatus.Approved)]
+    [InlineData(DocumentStatus.Submitted)]
+    public async Task Sheet_decided_between_the_plan_and_the_removal_keeps_the_row(DocumentStatus status)
     {
         // ⛔ L3-04: стан аркуша читався ДО транзакції видалення. Подання між рішенням і видаленням
         // (тут — перехоплювач на останньому запиті рішення) інакше видаляло рядок з уже поданого
@@ -1068,10 +1068,10 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
         });
 
-        Assert.Equal(removed ? ["EF-E2"] : ["EF-E1", "EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
-        Assert.Equal(removed ? 1 : 0, await JournalCountAsync(stand));
+        Assert.Equal(["EF-E1", "EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+        Assert.Equal(0, await JournalCountAsync(stand));
         Assert.Equal(
-            removed ? 0 : 1,
+            1,
             Convert.ToInt32(
                 await ScalarAsync(
                     $"SELECT COUNT(*) FROM itg.CollectionCoverage WHERE SourceEntityId = {stand.EntityId} "
@@ -1620,14 +1620,15 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// fx-submitted-sheet-source-data (owner, 21.12): a submitted sheet follows the source as a draft does - a new event adds its
-    /// row, a changed one updates it, a missing one removes it - and stays submitted.
+    /// fx-submitted-sheet-source-data (owner, 21.12): values of the rows that are there come into a submitted sheet, which stays
+    /// submitted. A new event adds no row and a missing one removes none; the history says how many wait. After the return the next
+    /// collection adds and removes them.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-submitted-sheet-source-data")]
-    public async Task Submitted_sheet_follows_the_events_of_its_source_and_stays_submitted()
+    public async Task Submitted_sheet_takes_new_values_of_its_rows_and_its_rows_wait_for_the_return()
     {
         await using var stand = await ArrangeAsync();
         var trigger = Substitute.For<ICalculationTrigger>();
@@ -1650,12 +1651,12 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
             [Ev("E2", Start.AddHours(1), End.AddHours(3)), Ev("E3", Start.AddHours(2), End.AddHours(2))], false, null);
         await RunAsync(stand, source, trigger: trigger);
 
-        Assert.Equal(["EF-E2", "EF-E3"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+        Assert.Equal(["EF-E1", "EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
         Assert.NotEqual(before, await CellsAsync(stand, "EF-E2"));
-        Assert.Equal(1, await JournalCountAsync(stand));
+        Assert.Equal(0, await JournalCountAsync(stand));
         Assert.NotEmpty(trigger.ReceivedCalls());
         Assert.Equal(
-            "cells=4,rowsRemoved=1",
+            "cells=1,rowsWaitToAdd=1,rowsWaitToRemove=1",
             await ScalarAsync($"SELECT STRING_AGG(Reason, N',') WITHIN GROUP (ORDER BY Reason) FROM wf.ApprovalEvent WHERE DocumentId = {stand.DocumentId} AND Action = 7"));
         Assert.Equal(
             (int)DocumentStatus.Submitted,
@@ -1663,13 +1664,18 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
                 await ScalarAsync(
                     $"SELECT Status FROM wf.ApprovalState WHERE DocumentId = {stand.DocumentId} AND SheetDefId = {sheetDefId} AND PeriodKey = 202601"),
                 CultureInfo.InvariantCulture));
-        Assert.Equal(
-            0,
-            Convert.ToInt32(
-                await ScalarAsync(
-                    $"SELECT COUNT(*) FROM itg.CollectionCoverage WHERE SourceEntityId = {stand.EntityId} "
-                    + "AND (Details LIKE N'%eventSheetLocked%' OR Details LIKE N'%eventRemovalSheetSubmitted%')"),
-                CultureInfo.InvariantCulture));
+
+        // Returned to work: the next run does what waited.
+        await using (var db = sql.CreateContext())
+        {
+            var state = await db.ApprovalStates.SingleAsync(s => s.DocumentId == stand.DocumentId && s.PeriodKey == 202601);
+            state.Reject(stand.HumanId, "again", Now.AddHours(1));
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(stand, source, trigger: trigger);
+        Assert.Equal(["EF-E2", "EF-E3"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+        Assert.Equal(1, await JournalCountAsync(stand));
     }
 
     [Fact]

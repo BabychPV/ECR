@@ -78,28 +78,44 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
     /// Мутації: прибрати гілку <c>SheetLocked</c> планувальника — з'являються <c>eventWriteFailed</c> на кожну подію;
     /// прибрати виклик <c>SourceEventSyncTrigger</c> з <c>MaterializationScheduler</c> — немає постановки синку.
     /// </remarks>
-    [Fact]
+    [Theory]
+    [InlineData(DocumentStatus.Approved)]
+    [InlineData(DocumentStatus.Submitted)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-464")]
-    public async Task Затверджений_річний_аркуш_без_шуму_а_після_повернення_негайний_синк_пише_й_видаляє()
+    public async Task Yearly_sheet_keeps_its_rows_until_the_return_and_then_the_sync_adds_and_removes_them(DocumentStatus status)
     {
         await using var stand = await ArrangeAsync();
         var source = new FakeEventSource(Ev("FEB", Feb, 1m), Ev("MAY", May, 1m));
         await RunAsync(stand, source);
-        await ApproveSheetAsync(stand);
+        await DecideSheetAsync(stand, status);
 
         source.Result = new SourceEventResult([Ev("MAY", May, 5m), Ev("JUL", Jul, 1m)], false, null);
         await RunAsync(stand, source);
         await RunAsync(stand, source);
 
         Assert.Equal(["EF-FEB", "EF-MAY"], await RowKeysAsync(stand));
-        Assert.Equal(1m, await VolumeAsync(stand, "EF-MAY"));
+
+
+        // Values of the rows that are there come into a submitted sheet; an approved one keeps them.
+        var approved = status == DocumentStatus.Approved;
+        Assert.Equal(approved ? 1m : 5m, await VolumeAsync(stand, "EF-MAY"));
         Assert.Equal(0, await CoverageCountAsync(stand, "eventWriteFailed"));
         Assert.Equal(0, await CoverageCountAsync(stand, "eventRemovalSheetSubmitted"));
         Assert.Equal(2, await CoverageCountAsync(stand, "coverageEvents.eventSheetLocked"));
-        Assert.Contains("\"writes\":\"2\"", await LastCoverageAsync(stand, "coverageEvents.eventSheetLocked"), StringComparison.Ordinal);
+        Assert.Contains(approved ? "\"writes\":\"2\"" : "\"writes\":\"1\"", await LastCoverageAsync(stand, "coverageEvents.eventSheetLocked"), StringComparison.Ordinal);
         Assert.Contains("\"removals\":\"1\"", await LastCoverageAsync(stand, "coverageEvents.eventSheetLocked"), StringComparison.Ordinal);
+
+        // The history of the submitted sheet says it once, although the sync ran twice.
+        await using (var read = sql.CreateContext())
+        {
+            Assert.Equal(
+                approved ? [] : ["rowsWaitToAdd=1", "rowsWaitToRemove=1"],
+                await read.ApprovalEvents.AsNoTracking()
+                    .Where(e => e.DocumentId == stand.DocumentId && e.Reason!.StartsWith("rowsWait"))
+                    .OrderBy(e => e.Reason).Select(e => e.Reason!).ToListAsync());
+        }
 
         // Повернення: аркуш знову редагований — планувальник ставить синк подій цього аркуша (без вікна: повна звірка).
         await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {stand.DocumentId}");
@@ -442,13 +458,17 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
-    private async Task ApproveSheetAsync(Stand stand)
+    private async Task DecideSheetAsync(Stand stand, DocumentStatus status)
     {
         await using var db = sql.CreateContext();
         var userId = await db.Users.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
         var state = new ApprovalState(stand.DocumentId, stand.SheetDefId, 202601);
         state.Submit(userId, Now);
-        state.Approve(userId, Now);
+        if (status == DocumentStatus.Approved)
+        {
+            state.Approve(userId, Now);
+        }
+
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
     }
