@@ -173,6 +173,7 @@ bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxSettleTab
 bounded|src/Ecr.Api/Security/CspReportParser.cs|Take(MaxReportsPerRequest)|1|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Documents/Discussions/TableDiscussionAccess.cs|Take(MaxMentions)|1|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|loop<4|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Documents/TableQuery/TableQueryEngine.cs|Take(FormulaSampleRows)|1|a sample in memory that only chooses the kind of the filter (the rule of the client); no row leaves the answer
 bounded|src/Ecr.Application/Integration/DataSourceHandlers.cs|loop<16|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Application/Integration/JobCompletionWarning.cs|loop<4|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Application/Integration/ProbeSourcePathHandler.cs|Take(MaxSuggestions)|1|suggestions of similar names

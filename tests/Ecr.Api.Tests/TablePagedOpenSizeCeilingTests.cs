@@ -41,8 +41,8 @@ public sealed class TablePagedOpenSizeCeilingTests(PagedOpenSizesDatabase data, 
 
         Write("before: whole /compact", results);
 
-        // The defect this work removes: bytes of an open grow with the table.
-        Assert.True(results[^1].Bytes > results[0].Bytes * 10, $"whole table: {results[0].Bytes} B at {results[0].Rows} rows, {results[^1].Bytes} B at {results[^1].Rows}");
+        // The defect this work removes: bytes of an open grow with the table. At least half as fast as its rows, whatever sizes are measured.
+        Assert.True(results[^1].Bytes * 2L * results[0].Rows > (long)results[0].Bytes * results[^1].Rows, $"whole table: {results[0].Bytes} B at {results[0].Rows} rows, {results[^1].Bytes} B at {results[^1].Rows}");
     }
 
     [Fact]
