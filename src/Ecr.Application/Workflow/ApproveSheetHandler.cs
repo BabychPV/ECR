@@ -42,12 +42,12 @@ public sealed class ApproveSheetHandler(
     // ✎ F5: місяць споживача, що ще чекає каскаду від зміни джерела (HSE400, D-566), не затверджується (на жодному кроці
     // маршруту); `null` — тестові фабрики обробника.
     ISourceCascadePendingGate? cascadeGate = null,
-    // Q-17: owner month of a column, for the texts of a refusal; `null` - test factories.
-    IMonthColumnRouter? monthRouter = null,
-    IMetadataCache? metadata = null,
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the approval transaction; `null` — the old
     // after-commit trigger call.
-    IRecalcOutbox? recalcOutbox = null)
+    IRecalcOutbox? recalcOutbox = null,
+    // Q-17: owner month of a column, for the texts of a refusal; `null` - test factories.
+    IMonthColumnRouter? monthRouter = null,
+    IMetadataCache? metadata = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -419,7 +419,10 @@ public sealed class ApproveSheetHandler(
             // ✎ F5: місяць ще чекає каскаду від зміни джерела — затверджений аркуш каскад не переписує, тож підпис закріпив
             // би застарілі числа. Будь-який крок маршруту; відхилення не блокується.
             await SourceCascadePendingCheck
-                .EnsureNotPendingAsync(cascadeGate, documentId, periodKey, "Затвердження", ct)
+                .EnsureNotPendingAsync(
+                    cascadeGate, documentId, periodKey, "Затвердження", ct,
+                    token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
+                    async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed)
                 .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).

@@ -77,7 +77,14 @@ public sealed partial class RecalcOutbox(
         """;
 
     // The dispatcher and other changes write the same table meanwhile: the seek per key locks only the places of these parts.
+    // The same part of an earlier publish still waits: it takes over the new payload. `changedAt` makes it different from the one a running
+    // recalculation has seen (RecalculationJob.WaitingParts), and the periods settled for the earlier publish are to be done again.
     private const string AddDueSql = """
+        UPDATE t SET PayloadJson = CASE WHEN ISJSON(n.p) = 1 THEN JSON_MODIFY(n.p, '$.changedAt', CONVERT(varchar(33), SYSUTCDATETIME(), 126)) ELSE n.p END
+        FROM OPENJSON(@parts) WITH (k nvarchar(200), p nvarchar(max)) AS n
+        JOIN itg.RecalcOutbox AS t WITH (UPDLOCK, HOLDLOCK, FORCESEEK) ON t.Kind = @kind AND t.DedupKey = n.k
+        WHERE t.DispatchedAt IS NULL AND t.ClaimedUntil IS NULL
+        OPTION (LOOP JOIN);
         INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
         SELECT @kind, n.k, n.p, @now, @now, 0
         FROM OPENJSON(@parts) WITH (k nvarchar(200), p nvarchar(max)) AS n
