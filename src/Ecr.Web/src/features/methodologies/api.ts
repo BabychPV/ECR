@@ -1,6 +1,9 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import type {
+  BindingPageDto,
+  BindingState,
+  BindingSummaryDto,
   CalculationBindingDto,
   CalculationLevel,
   CalculationResultDto,
@@ -255,16 +258,35 @@ export function renameMethodology(methodologyId: number, body: RenameMethodology
   );
 }
 
+/** Bindings in short: what the program connected by itself in numbers, exceptions and problems as lines. */
+export function bindingSummary(methodologyId: number): Promise<BindingSummaryDto> {
+  return apiFetch<BindingSummaryDto>(`/api/v1/methodologies/${String(methodologyId)}/bindings/summary`);
+}
+
+/** Rows of one page of the full list. */
+const BindingPageSize = 100;
+
+/** What the full list is narrowed to. */
+export interface BindingFilter {
+  readonly search: string;
+  readonly state: BindingState | null;
+  readonly templateVersionId: number | null;
+}
+
 /**
- * Bindings of a methodology to document columns.
+ * Bindings of a methodology to document columns, one page; the search is made by the server over all of them.
  *
  * ⚠ A binding lives on the METHODOLOGY, not on its version: it outlives all versions
  * at once and is not copied by cloning. So there is no version in the address.
  */
-export function calculationBindings(methodologyId: number): Promise<CalculationBindingDto[]> {
-  return apiFetch<CalculationBindingDto[]>(
-    `/api/v1/methodologies/${String(methodologyId)}/bindings`,
-  );
+export function calculationBindings(methodologyId: number, filter: BindingFilter, cursor: string | null): Promise<BindingPageDto> {
+  const query = new URLSearchParams({ limit: String(BindingPageSize) });
+  if (filter.search !== '') query.set('search', filter.search);
+  if (filter.state !== null) query.set('state', filter.state);
+  if (filter.templateVersionId !== null) query.set('templateVersionId', String(filter.templateVersionId));
+  if (cursor !== null) query.set('cursor', cursor);
+
+  return apiFetch<BindingPageDto>(`/api/v1/methodologies/${String(methodologyId)}/bindings?${query.toString()}`);
 }
 
 /**

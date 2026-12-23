@@ -16589,13 +16589,24 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Прив'язки методології до колонок. Право `Calculation.View`.
+         * Прив'язки методології до колонок, сторінками. Право `Calculation.View`.
          * @description ⚠ Прив'язка живе на МЕТОДОЛОГІЇ, а не на версії: вона переживає всі її
          *     версії одразу і клонуванням не копіюється. Тому маршрут без `vid`.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Part of a table, column, output or condition. */
+                    search?: string;
+                    /** @description Kind, as in the summary; an unknown one is a 422. */
+                    state?: string;
+                    /** @description Only this template version. */
+                    templateVersionId?: number;
+                    /** @description Page size 1..500; 100 by default. */
+                    limit?: number;
+                    /** @description Cursor of the previous page. */
+                    cursor?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Методологія. */
@@ -16611,9 +16622,72 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["CalculationBindingDto"][];
-                        "text/json": components["schemas"]["CalculationBindingDto"][];
-                        "text/plain": components["schemas"]["CalculationBindingDto"][];
+                        "application/json": components["schemas"]["PagedResultOfBindingRowDto"];
+                        "text/json": components["schemas"]["PagedResultOfBindingRowDto"];
+                        "text/plain": components["schemas"]["PagedResultOfBindingRowDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/methodologies/{id}/bindings/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bindings in short: the automatic part in numbers, exceptions and problems as lines. Permission `Calculation.View`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Methodology. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BindingSummaryDto"];
+                        "text/json": components["schemas"]["BindingSummaryDto"];
+                        "text/plain": components["schemas"]["BindingSummaryDto"];
                     };
                 };
                 /** @description Not Found */
@@ -41838,6 +41912,92 @@ export interface components {
              */
             registryDefId: null | number;
         };
+        /** @description Size of a group of bindings. */
+        BindingCountsDto: {
+            /**
+             * Format: int32
+             * @description Columns.
+             */
+            columns: number;
+            /**
+             * Format: int32
+             * @description Outputs.
+             */
+            outputs: number;
+            /**
+             * Format: int32
+             * @description Pairs of a table and an output; fewer than tables times outputs when not every table has every output.
+             */
+            pairs: number;
+            /**
+             * Format: int32
+             * @description Tables.
+             */
+            tables: number;
+        };
+        /** @description An exception or a problem of one kind. */
+        BindingIssueDto: {
+            /** @description Full counts. */
+            counts: components["schemas"]["BindingCountsDto"];
+            /** @description The first outputs. */
+            outputCodes: string[];
+            /** @description Kind. */
+            state: components["schemas"]["BindingState"];
+            /** @description Codes of the first tables; empty when the script names no table. */
+            tableCodes: string[];
+        };
+        /** @description A binding in the full list. */
+        BindingRowDto: {
+            /** @description Binding. */
+            binding: components["schemas"]["CalculationBindingDto"];
+            /** @description The template version published last. */
+            isCurrentVersion: boolean;
+            /** @description Kind. */
+            state: components["schemas"]["BindingState"];
+            /** @description Template code. */
+            templateCode: string;
+            /** @description Template version number. */
+            templateVersion: string;
+        };
+        /**
+         * @description How a binding, or a result without one, compares with what the program connects by itself.
+         * @enum {unknown}
+         */
+        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
+        /** @description Bindings of a methodology in short: what is automatic, and only what is not in detail. */
+        BindingSummaryDto: {
+            /** @description Script version the bindings are compared with; null when the methodology has none. */
+            scriptVersion: null | string;
+            /** @description Template versions, the current ones first, then the newest. */
+            templateVersions: components["schemas"]["BindingTemplateVersionDto"][];
+            /**
+             * Format: int32
+             * @description All bindings of the methodology.
+             */
+            total: number;
+        };
+        /** @description Bindings of a methodology in one template version. */
+        BindingTemplateVersionDto: {
+            /** @description What the program connected by itself. */
+            automatic: components["schemas"]["BindingCountsDto"];
+            /** @description The version published last. */
+            isCurrent: boolean;
+            /** @description Exceptions and problems, equal ones of several tables as one. */
+            issues: components["schemas"]["BindingIssueDto"][];
+            /** @description Status of the version. */
+            status: components["schemas"]["TemplateVersionStatus"];
+            /** @description Template code. */
+            templateCode: string;
+            /** @description Template name. */
+            templateNameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Template version.
+             */
+            templateVersionId: number;
+            /** @description Version number. */
+            version: string;
+        };
         /** @description Перерахунок документа в черзі чи той, що виконується. */
         CalcActiveJobDto: {
             /**
@@ -51861,6 +52021,21 @@ export interface components {
              * @description Parent rows.
              */
             parents: number;
+        };
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
+        PagedResultOfBindingRowDto: {
+            /** @description Елементи сторінки. */
+            items: components["schemas"]["BindingRowDto"][];
+            /** @description Курсор наступної сторінки; `null` — кінець. */
+            nextCursor: null | string;
+            /**
+             * Format: int32
+             * @description Загальна кількість; `null`, якщо підрахунок дорогий.
+             */
+            totalCount: null | number;
         };
         /**
          * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —

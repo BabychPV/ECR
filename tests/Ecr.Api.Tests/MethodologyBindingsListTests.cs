@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/MethodologyBindingsListTests.cs
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Calculations.Dto;
 using Ecr.Application.Common;
@@ -9,6 +10,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -22,7 +24,8 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// Every template version keeps its own copies of the bindings, so one methodology collects thousands of them. The handler
-/// used to read the code of each bound column with a command of its own.
+/// used to read the code of each bound column with a command of its own. ms-bindings-summary: the list comes in pages, and the
+/// summary above it is short whatever the number of bindings.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
@@ -41,15 +44,45 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
 
         // An empty answer would be cheap too.
         Assert.Equal(10, small.Rows);
-        Assert.Equal(1_000, large.Rows);
+        Assert.Equal(CursorRequest.MaxLimit, large.Rows);
         Assert.True(
             small.Commands == large.Commands,
             $"10 bindings: {small.Commands} commands, 1000 bindings: {large.Commands} commands.\n10 bindings:\n{small.Detail}");
     }
 
     /// <summary>
+    /// The summary: the same number of commands for 10 and 1 000 bindings, every binding counted, and an answer that does not grow.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ms-bindings-summary AC-P")]
+    public async Task Summary_costs_and_weighs_the_same_for_10_and_1000_bindings()
+    {
+        var small = await MeasureSummaryAsync(10).ConfigureAwait(true);
+        var large = await MeasureSummaryAsync(1_000).ConfigureAwait(true);
+
+        Assert.Equal((10, 1_000), (small.Summary.Total, large.Summary.Total));
+        foreach (var summary in new[] { small.Summary, large.Summary })
+        {
+            // The removed column stands on the draft version, the rest is spread over both.
+            Assert.Equal([true, false], summary.TemplateVersions.Select(v => v.IsCurrent));
+            Assert.Equal(
+                summary.Total,
+                summary.TemplateVersions.Sum(v => v.Automatic.Columns + v.Issues.Sum(i => i.Counts.Columns)));
+            Assert.Equal(1, summary.TemplateVersions[0].Automatic.Columns);
+            Assert.Contains(summary.TemplateVersions[1].Issues, i => i is { State: BindingState.ColumnDeleted, Counts.Columns: 1 });
+        }
+
+        Assert.True(
+            small.Commands == large.Commands,
+            $"10 bindings: {small.Commands} commands, 1000 bindings: {large.Commands} commands.\n10 bindings:\n{small.Detail}");
+        Assert.InRange(JsonSerializer.Serialize(large.Summary).Length, 1, JsonSerializer.Serialize(small.Summary).Length + 200);
+    }
+
+    /// <summary>
     /// AC-1, AC-U: the rows of two template versions, one of them published, switched-off bindings, two outputs of one column and
-    /// a removed column (its code stays empty) — in the order "column, output". The expected list is built here from the
+    /// a removed column — the current version first, inside a version in the order "column, output". The expected list is built here from the
     /// stored rows, one lookup per binding, and not with the store that the handler uses.
     /// </summary>
     /// <param name="count">Number of bindings.</param>
@@ -75,16 +108,38 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
         var columns = await db.ColumnDefs.AsNoTracking()
             .Where(c => tableIds.Contains(c.TableDefId))
             .ToDictionaryAsync(c => c.Id).ConfigureAwait(true);
+        var published = await (
+                from t in db.TableDefs
+                join s in db.SheetDefs on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions on s.TemplateVersionId equals v.Id
+                where tableIds.Contains(t.Id) && v.Status == TemplateVersionStatus.Published
+                select t.Id)
+            .ToListAsync().ConfigureAwait(true);
         var expected = stored
-            .OrderBy(b => b.ColumnDefId).ThenBy(b => b.OutputCode, StringComparer.Ordinal)
+            .OrderByDescending(b => published.Contains(b.TableDefId))
+            .ThenBy(b => b.ColumnDefId).ThenBy(b => b.OutputCode, StringComparer.Ordinal)
             .Select(b => (
                 b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode, b.MatchJson, b.IsActive,
                 (string?)tables[b.TableDefId].Code,
                 tables[b.TableDefId].NameL10n.Get("en"),
-                columns[b.ColumnDefId].IsDeleted ? null : (string?)columns[b.ColumnDefId].Code))
+                (string?)columns[b.ColumnDefId].Code))
             .ToList();
 
-        var list = await Handler(db).HandleAsync(methodologyId, CancellationToken.None).ConfigureAwait(true);
+        var handler = Handler(db);
+        var rows = new List<BindingRowDto>();
+        string? cursor = null;
+        do
+        {
+            var page = await handler
+                .HandleAsync(methodologyId, new BindingListFilter(), new CursorRequest(CursorRequest.MaxLimit, cursor), CancellationToken.None)
+                .ConfigureAwait(true);
+            Assert.Equal(count, page.TotalCount);
+            rows.AddRange(page.Items);
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        var list = rows.Select(r => r.Binding).ToList();
 
         Assert.Equal(count, list.Count);
         Assert.Equal(
@@ -96,7 +151,7 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
         {
             Assert.Equal(2, list.Select(b => b.TableCode).Distinct().Count());
             Assert.Contains(list, b => !b.IsActive);
-            Assert.Single(list, b => b.ColumnCode is null);
+            Assert.Single(rows, r => r.State == BindingState.ColumnDeleted);
         }
     }
 
@@ -107,18 +162,36 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
         var handler = Handler(db);
 
         // The first command of a connection brings the service commands of EF with it.
+        var page = new CursorRequest(CursorRequest.MaxLimit);
+        await handler.HandleAsync(methodologyId, new BindingListFilter(), page, CancellationToken.None).ConfigureAwait(false);
+        counter.Tally.Reset();
+        var list = await handler.HandleAsync(methodologyId, new BindingListFilter(), page, CancellationToken.None).ConfigureAwait(false);
+        var seen = counter.Tally.Snapshot();
+        return (seen.Total, list.Items.Count, seen.Format());
+    }
+
+    private async Task<(int Commands, BindingSummaryDto Summary, string Detail)> MeasureSummaryAsync(int count)
+    {
+        var methodologyId = await SeedAsync(count).ConfigureAwait(false);
+        var counter = new DbCommandCounter();
+        await using var db = Context(counter);
+        var handler = SummaryHandler(db);
+
         await handler.HandleAsync(methodologyId, CancellationToken.None).ConfigureAwait(false);
         counter.Tally.Reset();
-        IReadOnlyList<CalculationBindingDto> list =
-            await handler.HandleAsync(methodologyId, CancellationToken.None).ConfigureAwait(false);
+        var summary = await handler.HandleAsync(methodologyId, CancellationToken.None).ConfigureAwait(false);
         var seen = counter.Tally.Snapshot();
-        return (seen.Total, list.Count, seen.Format());
+
+        // The page only reads.
+        Assert.False(db.ChangeTracker.HasChanges());
+        return (seen.Total, summary, seen.Format());
     }
 
     /// <summary>
     /// A methodology with <paramref name="count"/> bindings: the first half on a draft template version, the rest on a published
     /// one. From two bindings on: the first column takes two outputs, every seventh binding is switched off and the second
-    /// column is removed (it is on the draft version: a published one is immutable).
+    /// column is removed (it is on the draft version: a published one is immutable). The script names the published table; its output
+    /// OUT_B has one column there by the rule.
     /// </summary>
     private async Task<int> SeedAsync(int count)
     {
@@ -144,7 +217,7 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
             [
                 .. Enumerable.Range(1, parts[part]).Select(i =>
                 {
-                    var column = $"OUT_{i.ToString("00000", CultureInfo.InvariantCulture)}";
+                    var column = part == 1 && i == 1 ? "OUT_B" : $"OUT_{i.ToString("00000", CultureInfo.InvariantCulture)}";
                     return new ColumnDef(document.TableDefId, EcrCode.Create(column), Name(column), 100 + i, CellDataType.Calculated);
                 }),
             ];
@@ -155,6 +228,14 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
             {
                 var version = await db.TemplateVersions.SingleAsync(v => v.Id == document.TemplateVersionId).ConfigureAwait(false);
                 version.Publish(1, DateTime.UtcNow);
+                await db.SaveChangesAsync().ConfigureAwait(false);
+
+                var table = await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == document.TableDefId).ConfigureAwait(false);
+                var text = $"rows from {table.Code};\noutput OUT_A : t = 1;\noutput OUT_B : t = 1;";
+                var script = new MethodologyVersion(
+                    methodology.Id, "1.0", CalculationLevel.Configuration, 1, DateTime.UtcNow, MethodologyEngine.Script);
+                script.SetScript(text, ScriptCompiler.Hash(text));
+                db.MethodologyVersions.Add(script);
                 await db.SaveChangesAsync().ConfigureAwait(false);
             }
         }
@@ -187,12 +268,28 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
 
     private static ListCalculationBindingsHandler Handler(EcrDbContext db)
     {
+        var (access, user) = Reader();
+        return new ListCalculationBindingsHandler(
+            new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), access, user, Clock);
+    }
+
+    private static GetBindingSummaryHandler SummaryHandler(EcrDbContext db)
+    {
+        var (access, user) = Reader();
+        return new GetBindingSummaryHandler(
+            new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), access, user, Clock);
+    }
+
+    private static readonly TestClock Clock = new(new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc));
+
+    private static (IAccessDecisionService Access, ICurrentUser User) Reader()
+    {
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = 9 }.Permission(ListCalculationBindingsHandler.Permission).Build());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(9);
-        return new ListCalculationBindingsHandler(new CalculationBindingStore(db), new MethodologyDraftStore(db), access, user);
+        return (access, user);
     }
 
     private EcrDbContext Context(DbCommandCounter? counter)

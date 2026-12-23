@@ -77,15 +77,58 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    /// <remarks>The columns are found through the bindings, not through a list of ids: thousands of ids would travel as parameters.</remarks>
-    public async Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct)
-        => await db.ColumnDefs
-            .AsNoTracking()
-            .Where(c => !c.IsDeleted
-                        && db.CalculationBindings.Any(b => b.MethodologyId == methodologyId && b.ColumnDefId == c.Id))
-            .Select(c => new { c.Id, c.Code })
-            .ToDictionaryAsync(c => c.Id, c => c.Code, ct)
+    public async Task<IReadOnlyList<BindingFact>> ListBindingFactsAsync(int methodologyId, CancellationToken ct)
+        => await (
+                from binding in db.CalculationBindings.AsNoTracking()
+                where binding.MethodologyId == methodologyId
+                join column in db.ColumnDefs.AsNoTracking() on binding.ColumnDefId equals column.Id
+                orderby binding.ColumnDefId, binding.OutputCode
+                select new BindingFact(
+                    binding.Id, column.TableDefId, column.Id, column.Code, column.DataType, column.IsMonthColumn, column.MonthNumber,
+                    column.IsDeleted, binding.OutputCode, binding.MatchJson, binding.IsActive))
+            .ToListAsync(ct)
             .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BoundTable>> ListBoundTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => tableDefIds.Count == 0
+            ? []
+            : await (
+                    from table in db.TableDefs.AsNoTracking()
+                    where tableDefIds.Contains(table.Id)
+                    join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                    join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
+                    join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+                    orderby table.Id
+                    select new BoundTable(
+                        table.Id, table.Code, table.NameL10n, table.IsDeleted || sheet.IsDeleted,
+                        new BoundTemplateVersion(
+                            version.Id, template.Id, template.Code, template.NameL10n, version.Version, version.Status, version.PublishedAt)))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BoundTemplateVersion>> ListCurrentTemplateVersionsAsync(
+        IReadOnlyCollection<int> templateIds, CancellationToken ct)
+    {
+        if (templateIds.Count == 0)
+        {
+            return [];
+        }
+
+        var published = await (
+                from version in db.TemplateVersions.AsNoTracking()
+                where templateIds.Contains(version.TemplateId) && version.Status == TemplateVersionStatus.Published
+                join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+                select new BoundTemplateVersion(
+                    version.Id, template.Id, template.Code, template.NameL10n, version.Version, version.Status, version.PublishedAt))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. published
+            .GroupBy(v => v.TemplateId)
+            .Select(g => g.OrderByDescending(v => v.PublishedAt).ThenByDescending(v => v.Id).First())];
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, BoundTableName>> ListTableNamesAsync(
