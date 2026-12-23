@@ -32,8 +32,9 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
     /// at, between and after the changes. The answers are the ones of the rule as it was written first.
     /// </summary>
     /// <remarks>
-    /// MUTATION: <c>K = -2</c> treated as 0, an origin dropped, <c>mc.IsDeleted = 0</c> dropped, <c>LastAt &gt;= Since</c> dropped, a branch
-    /// of the union dropped - red.
+    /// MUTATION (each tried, each red): <c>K = -2</c> treated as 0; <c>CalcErrorResolved</c> counted; <c>mc.IsDeleted = 0</c> dropped;
+    /// <c>LastAt &gt;= Since</c> dropped; <c>MIN(Since)</c> as <c>MAX</c>; the part of <c>K = -1</c> off; the rows without <c>K = -2</c>; the
+    /// period of the run dropped.
     /// </remarks>
     [Fact]
     public async Task Every_kind_of_question_gets_the_answer_of_the_first_rule()
