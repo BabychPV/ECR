@@ -2215,15 +2215,16 @@ public sealed class MigrateDocumentVersionHandler(
             return;
         }
 
-        var paths = string.Join(", ", different.Take(NamedBindingDifferences).Select(d => d.Item.Path));
+        var columns = string.Join(
+            "; ", different.Take(NamedBindingDifferences).Select(d => $"{d.Item.Path}: {d.Item.OldValue ?? "-"} → {d.Item.NewValue ?? "-"}"));
         throw new ConcurrencyConflictException(
             ErrorCodes.DocumentSubmitted,
-            $"The bindings of {different.Count} columns were changed while the data was being moved ({paths}): the move is not finished.",
+            $"The bindings of {different.Count} columns were changed while the data was being moved ({columns}): the move is not finished.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-DOC-0409.migrateBindingsChanged",
                 ["count"] = different.Count.ToString(CultureInfo.InvariantCulture),
-                ["columns"] = paths,
+                ["columns"] = columns,
             });
     }
 
