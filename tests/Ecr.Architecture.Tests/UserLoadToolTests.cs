@@ -36,9 +36,13 @@ public sealed class UserLoadToolTests
             $a = Get-AppStartArguments $dll (Join-Path $dir 'app.log')
             "same=$($a.WorkingDirectory -eq (Get-Item $dir).FullName)"
             "quoted=$($a.ArgumentList -eq ('"' + (Get-Item $dll).FullName + '"'))"
+            $exe = Join-Path $dir 'App.exe'; Set-Content $exe 'x'
+            $b = Get-AppStartArguments $exe (Join-Path $dir 'app.log')
+            "exe=$($b.FilePath -eq (Get-Item $exe).FullName -and -not $b.ContainsKey('ArgumentList'))"
             Remove-Item $dir -Recurse -Force
             """, Script);
 
+        Assert.Equal("True", r["exe"]);
         Assert.Equal("True", r["same"]);
         Assert.Equal("True", r["quoted"]);
     }
@@ -153,5 +157,49 @@ public sealed class UserLoadToolTests
         Assert.Equal("True", r["steady"]);
         Assert.Equal("True", r["leak"]);
         Assert.Equal("850", r["max"]);
+    }
+
+    /// <summary>An active source, a schedule, a channel or mail settings of the copy: refused by name, with the statement that turns them off.</summary>
+    [Fact]
+    public void A_copy_that_reaches_sources_or_mail_is_refused()
+    {
+        var r = DeployScriptHarness.Run(["Assert-NothingOutside"], """
+            function Rows($n) { $i = 0; foreach ($w in 'ext.DataSource', 'ext.CollectionSchedule', 'sys_ecr.NotificationChannel', 'sys_ecr.SmtpSettings') {
+                [pscustomobject]@{ What = $w; Switch = 'IsEnabled'; Number = $n[$i] }; $i++ } }
+            function T($rows) { try { Assert-NothingOutside $rows 'scratch' 'now'; 'ok' } catch { $_.Exception.Message -replace '=', ':' } }
+            "off=$(T @(Rows @(0, 0, 0, 0)))"
+            "source=$(T @(Rows @(2, 0, 0, 0)))"
+            "schedule=$(T @(Rows @(0, 1, 0, 0)))"
+            "channel=$(T @(Rows @(0, 0, 1, 0)))"
+            "mail=$(T @(Rows @(0, 0, 0, 1)))"
+            "unread=$(T @())"
+            """, Script);
+
+        Assert.Equal("ok", r["off"]);
+        Assert.Contains("ext.DataSource (2)", r["source"], StringComparison.Ordinal);
+        Assert.Contains("UPDATE ext.DataSource SET", r["source"], StringComparison.Ordinal);
+        Assert.Contains("ext.CollectionSchedule (1)", r["schedule"], StringComparison.Ordinal);
+        Assert.Contains("sys_ecr.NotificationChannel (1)", r["channel"], StringComparison.Ordinal);
+        Assert.Contains("sys_ecr.SmtpSettings (1)", r["mail"], StringComparison.Ordinal);
+        Assert.DoesNotContain("ext.DataSource", r["mail"], StringComparison.Ordinal);
+        Assert.NotEqual("ok", r["unread"]);
+    }
+
+    /// <summary>The database and the address were checked by name; settings passed on to the application can't replace them.</summary>
+    [Fact]
+    public void Settings_for_the_application_cannot_change_the_database_or_the_address()
+    {
+        var r = DeployScriptHarness.Run(["Assert-AppEnv"], """
+            function T($name) { try { Assert-AppEnv @{ $name = 'x' }; 'ok' } catch { 'refused' } }
+            "base=$(T 'ECR_ConnectionStrings__Ecr')"
+            "url=$(T 'ASPNETCORE_URLS')"
+            "mail=$(T 'ECR_Smtp__Host')"
+            "other=$(T 'ECR_Jobs__Queue__Workers')"
+            """, Script);
+
+        Assert.Equal("refused", r["base"]);
+        Assert.Equal("refused", r["url"]);
+        Assert.Equal("refused", r["mail"]);
+        Assert.Equal("ok", r["other"]);
     }
 }

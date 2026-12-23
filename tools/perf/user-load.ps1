@@ -24,6 +24,9 @@
       8. records the memory of the application with its child processes and of -WatchProcess (names, for example a browser):
          growth is the last quarter of the run against the first one after the ramp;
       9. stops ONLY the process it started (by PID). It never deletes data; PATCH writes synthetic numbers into the copy.
+     10. refuses to start while the copy can reach the outside world: an active data source, an enabled collection schedule,
+         an enabled notification channel or mail settings. It names them, prints the statement that turns them off and looks
+         again after the application has started. It never changes them itself; the mail server of the configuration is hidden.
     -DryRun: no network, no database, no application - compiles the driver, checks the guards and runs the same engine on
     a fake transport (random delays and canned answers) to prove the statistics and the report end to end.
 
@@ -44,6 +47,7 @@ param(
     [int] $Port = 5790,
     [ValidateSet('Quartz', 'Database')] [string] $QueueMode = 'Database',
     [hashtable] $AppEnv = @{},
+    [string] $SqlLogin,   # SQL sign-in instead of the Windows account; its password comes only from ECR_SQL_PASSWORD
     # Text on purpose: PowerShell reads "25,50" as the number 2550. See Read-Count.
     $Users = '1000',
     [int] $MaxUsers = 2000,
@@ -99,8 +103,9 @@ $Sessions = Read-Count 'Sessions' $Sessions 1
 $DurationSeconds = Read-Count 'DurationSeconds' $DurationSeconds 1
 $RampSeconds = Read-Count 'RampSeconds' $RampSeconds 0
 if ($Users -gt $MaxUsers) { throw "Refused: -Users $Users is above -MaxUsers $MaxUsers. If you mean it, pass a bigger -MaxUsers." }
+if ($SqlLogin -and -not $env:ECR_SQL_PASSWORD) { throw 'Refused: -SqlLogin needs the password in the environment variable ECR_SQL_PASSWORD.' }
 if (-not $DryRun) {
-    if (-not $AppDll -or -not (Test-Path $AppDll)) { throw "Application not found: '$AppDll' (pass -AppDll, a Release build of Ecr.Api.dll)." }
+    if (-not $AppDll -or -not (Test-Path $AppDll)) { throw "Application not found: '$AppDll' (pass -AppDll: Ecr.Api.dll of a Release build or Ecr.Api.exe of an unpacked MSI)." }
     if (-not $PeriodKey) { throw 'Pass -PeriodKey (an open period of the copy, e.g. 202612).' }
     if ($UsersCsv -and -not (Test-Path $UsersCsv)) { throw "Users file not found: $UsersCsv" }
 }
@@ -128,10 +133,10 @@ function ConvertFrom-JsonItems([string] $json) {
 # The application reads appsettings.json from its working folder.
 function Get-AppStartArguments([string] $dll, [string] $log) {
     $file = (Get-Item -LiteralPath $dll).FullName
-    return @{
-        FilePath = 'dotnet'; ArgumentList = "`"$file`""; WorkingDirectory = (Split-Path $file)
-        RedirectStandardOutput = $log; RedirectStandardError = "$log.err"
-    }
+    $a = @{ WorkingDirectory = (Split-Path $file); RedirectStandardOutput = $log; RedirectStandardError = "$log.err" }
+    # Ecr.Api.exe of an unpacked MSI brings its own runtime; a build output is started by dotnet.
+    if ($file -like '*.exe') { $a.FilePath = $file } else { $a.FilePath = 'dotnet'; $a.ArgumentList = "`"$file`"" }
+    return $a
 }
 
 function Assert-Targets([int] $found, [int] $patchable, [int] $wanted, [double] $patchShare, [bool] $allowFewer) {
@@ -143,6 +148,39 @@ function Assert-Targets([int] $found, [int] $patchable, [int] $wanted, [double] 
     $text = $problems -join '; '
     if (-not $allowFewer) { throw "Refused: $text. Use a copy with more documents, a smaller -Users or -MaxTargets, or pass -AllowFewerTargets." }
     Write-Warning "$text (-AllowFewerTargets)."
+}
+
+# What of the copy could reach a real source or a mailbox during the run: one row per kind with the number of enabled ones.
+$outsideSql = @'
+SELECT N'ext.DataSource' AS What, N'IsActive' AS Switch, COUNT(*) AS Number FROM ext.DataSource WHERE IsActive = 1
+UNION ALL SELECT N'ext.CollectionSchedule', N'IsEnabled', COUNT(*) FROM ext.CollectionSchedule WHERE IsEnabled = 1
+UNION ALL SELECT N'sys_ecr.NotificationChannel', N'IsEnabled', COUNT(*) FROM sys_ecr.NotificationChannel WHERE IsEnabled = 1
+UNION ALL SELECT N'sys_ecr.SmtpSettings', N'IsEnabled', COUNT(*) FROM sys_ecr.SmtpSettings WHERE IsEnabled = 1
+'@
+
+function Assert-NothingOutside($rows, [string] $database, [string] $when) {
+    if (@($rows).Count -ne 4) { throw "Refused $($when): the sources and the mail of $database could not be checked." }
+    $on = @($rows | Where-Object { [int]$_.Number -gt 0 })
+    if ($on.Count -eq 0) { return }
+    $names = ($on | ForEach-Object { "$($_.What) ($($_.Number))" }) -join ', '
+    $sql = ($on | ForEach-Object { "UPDATE $($_.What) SET $($_.Switch) = 0 WHERE $($_.Switch) = 1;" }) -join ' '
+    throw "Refused $($when): $database still has something switched on that reaches real sources or sends messages: $names. Run this in the COPY and start again: USE [$database]; $sql"
+}
+
+# -AppEnv is for settings of the application; the database and the address were checked above and stay as they are.
+function Assert-AppEnv([hashtable] $values) {
+    foreach ($k in $values.Keys) {
+        if ("$k" -match '(?i)ConnectionStrings|^ASPNETCORE_|^(ECR_)?(Kestrel|URLS|Smtp)') { throw "Refused: -AppEnv may not set $k. Use -Server, -Database and -Port." }
+    }
+}
+
+function Read-Rows([string] $connection, [string] $sql) {
+    $c = New-Object System.Data.SqlClient.SqlConnection $connection
+    try {
+        $c.Open(); $cmd = $c.CreateCommand(); $cmd.CommandText = $sql; $cmd.CommandTimeout = 60
+        $table = New-Object System.Data.DataTable; $table.Load($cmd.ExecuteReader()); foreach ($row in $table.Rows) { $row }
+    }
+    finally { $c.Dispose() }
 }
 
 function New-Guard([int] $slowMs, [int] $strikes, [int] $cpuPercent, [int] $cpuSeconds) {
@@ -223,6 +261,8 @@ function Invoke-Watched($engine, [int] $appId, [string] $appName, [double] $inte
     foreach ($s in @(Get-MemorySample $appId $appName $WatchProcess $watch.Elapsed.TotalSeconds)) { $null = $memory.Add($s) }
     return @{ stopped = $why; memory = @($memory.ToArray()) }
 }
+
+Assert-AppEnv $AppEnv
 
 # --- 2. Driver (C# 5: compiles on Windows PowerShell 5.1 and on PowerShell 7) ------------------------------------------
 $driver = @'
@@ -655,7 +695,11 @@ catch { $busy = $_.Exception.Message }
 if ($busy) { throw "Port $Port is busy (a foreign process): the load would go to a foreign application. Pass another -Port." }
 
 $base = "http://localhost:$Port"
-$cs = "Server=$Server;Database=$Database;Integrated Security=true;TrustServerCertificate=True;Application Name=ecr-user-load"
+$csb = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
+$csb['Server'] = $Server; $csb['Database'] = $Database; $csb['TrustServerCertificate'] = $true; $csb['Application Name'] = 'ecr-user-load'
+if ($SqlLogin) { $csb['User ID'] = $SqlLogin; $csb['Password'] = $env:ECR_SQL_PASSWORD } else { $csb['Integrated Security'] = $true }
+$cs = $csb.ConnectionString
+Assert-NothingOutside @(Read-Rows $cs $outsideSql) $Database 'before the start'
 $envs = @{
     'ECR_ConnectionStrings__Ecr'                    = $cs
     'ASPNETCORE_URLS'                               = $base
@@ -664,13 +708,15 @@ $envs = @{
     'ECR_Auth__Negotiate__AllowNtlm'                = 'true'   # Negotiate to localhost goes over NTLM
     'ECR_Jobs__Queue__Mode'                         = $QueueMode
     'ECR_Jobs__NightlyRecalculation__Enabled'       = 'false'
+    'ECR_Smtp__Host'                                = ' '      # hides a mail server of the configuration file of this PC
 }
 foreach ($k in $AppEnv.Keys) { $envs["$k"] = "$($AppEnv[$k])" }
 foreach ($k in $envs.Keys) { [Environment]::SetEnvironmentVariable($k, $envs[$k], 'Process') }
 
 $log = Join-Path $OutDir 'user-load-app.log'
 $start = Get-AppStartArguments $AppDll $log
-$app = Start-Process @start -PassThru -WindowStyle Hidden
+if ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows) { $start.WindowStyle = 'Hidden' }  # not supported elsewhere
+$app = Start-Process @start -PassThru
 try {
     $deadline = (Get-Date).AddSeconds($StartupTimeoutSec)
     while ($true) {
@@ -679,6 +725,8 @@ try {
         if ((Get-Date) -gt $deadline) { throw "Application did not start in $StartupTimeoutSec s (see $log)." }
         Start-Sleep -Seconds 2
     }
+
+    Assert-NothingOutside @(Read-Rows $cs $outsideSql) $Database 'after the start of the application'  # its seed may switch something on
 
     # --- 5. Sessions -------------------------------------------------------------------------------------------------------
     $http = New-Object EcrUserLoad.HttpTransport ($base, $Sessions, $RequestTimeoutSec)
