@@ -30,9 +30,17 @@ test('userLoadTool: refuses while a source is on, then runs 5 users', () => {
   sql("IF NOT EXISTS (SELECT 1 FROM ext.DataSource WHERE IsActive = 1) THROW 50000, 'the stand has no active source: nothing to refuse', 1;");
   const refused = run();
   expect(refused.code).toBe(1);
-  expect(refused.text).toContain('Refused before the start');
+  expect(refused.text).toContain('can still reach real sources or people');
 
-  sql('UPDATE ext.DataSource SET IsActive = 0 WHERE IsActive = 1; UPDATE ext.CollectionSchedule SET IsEnabled = 0 WHERE IsEnabled = 1; UPDATE sys_ecr.NotificationChannel SET IsEnabled = 0 WHERE IsEnabled = 1; UPDATE sys_ecr.SmtpSettings SET IsEnabled = 0 WHERE IsEnabled = 1;');
+  // The switch of every kind on at least one row, then the tool twice: it can be repeated.
+  sql('UPDATE sec.[User] SET ReceivesAlerts = 1;');
+  const harmless = (...more: string[]) => execFileSync('pwsh', ['-NoProfile', '-File', path.join(root, 'tools', 'copy-harmless.ps1'), '-Server', server, '-Database', database, '-SqlLogin', login, ...more], { encoding: 'utf8' });
+  const first = harmless();
+  console.log(first);
+  expect(first).toMatch(/ext\.DataSource: [1-9]/);
+  expect(first).toMatch(/sec\.\[User\]: [1-9]/);
+  expect(harmless()).not.toMatch(/: [1-9]\d* switched off/);
+  harmless('-Check');
   const done = run();
   expect([0, 2], 'finished: within the budget or over it').toContain(done.code);
   for (const step of ['list', 'open', 'issues-year', 'patch']) expect(done.text).toMatch(new RegExp(`\\| ${step} \\| [1-9]\\d* \\| [1-9]`));
