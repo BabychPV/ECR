@@ -174,11 +174,14 @@ public static class SourceCascadePendingCheck
         PublishHold hold, long documentId, int periodKey, string action, Func<CancellationToken, Task<bool>>? mayRecalculate,
         Func<long, CancellationToken, Task<bool>>? maySeeSource, CancellationToken ct)
     {
+        // The rule of the Issues panel (GetCalculationIssuesHandler): a source document is named only to a reader who may open it.
+        var named = hold is { FailedAttempts: > 0, SourceDocumentId: { } sourceId } && maySeeSource is not null
+                    && await maySeeSource(sourceId, ct).ConfigureAwait(false);
         var key = hold switch
         {
             { FailedAttempts: 0 } => PublishWaitingMessageKey,
             { PeriodKeys.Count: 0 } => PublishNotPreparedMessageKey,
-            { SourceDocument: not null } => PublishSourceFailingMessageKey,
+            { SourceDocument: not null } => named ? PublishSourceFailingMessageKey : PublishSourceFailingHiddenMessageKey,
             _ => mayRecalculate is not null && await mayRecalculate(ct).ConfigureAwait(false)
                 ? PublishFailingMessageKey
                 : PublishFailingNoRightMessageKey,
@@ -197,7 +200,7 @@ public static class SourceCascadePendingCheck
             details["intentId"] = hold.IntentId.ToString(CultureInfo.InvariantCulture);
             details["months"] = string.Join(
                 ", ", hold.PeriodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
-            if (hold.SourceDocument is { } source)
+            if (named && hold.SourceDocument is { } source)
             {
                 details["sourceDocument"] = source;
             }
