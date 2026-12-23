@@ -753,13 +753,13 @@ public sealed class DocumentHeaderHandlersTests
 
     /// <summary>The same value again changes nothing, so an approved month doesn't refuse it; another value still does.</summary>
     [Theory]
-    [InlineData("Kashagan", false)]
-    [InlineData("Tengiz", true)]
+    [InlineData("Nordfield", false)]
+    [InlineData("Southfield", true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "fx-header-entry-approved-month")]
     public async Task The_same_value_of_an_approved_document_is_not_refused(string value, bool refused)
     {
-        var version = await VersionOfAsync(new() { [_area.Id] = new() { ValueString = "Kashagan" } });
+        var version = await VersionOfAsync(new() { [_area.Id] = new() { ValueString = "Nordfield" } });
         SheetIs(DocumentStatus.Approved);
 
         var error = await Record.ExceptionAsync(() => Patch().HandleAsync(
