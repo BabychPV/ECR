@@ -130,15 +130,22 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql, ITestOutput
         Assert.Contains(many.TemplateId, (await SourceLinks.LoadAsync(db, ct, [many.TemplateId])).ConvertAll(l => l.SourceTemplateId));
     }
 
-    /// <summary>Pages of one read of the list; the read before it pays for the plan.</summary>
+    /// <summary>
+    /// Pages of one read of the list, the lowest of five: a read that also makes a plan or its statistics costs more, and a high number
+    /// before the change would hide a growth.
+    /// </summary>
     private static async Task<long> PagesOfListAsync(EcrDbContext db, int source, CancellationToken ct)
     {
-        await SourceLinks.LoadAsync(db, ct);
-        var before = await SessionPagesAsync(db, ct);
-        var links = await SourceLinks.LoadAsync(db, ct);
-        var after = await SessionPagesAsync(db, ct);
-        Assert.Contains(links, l => l.SourceTemplateId == source);
-        return after - before;
+        var lowest = long.MaxValue;
+        for (var i = 0; i < 5; i++)
+        {
+            var before = await SessionPagesAsync(db, ct);
+            var links = await SourceLinks.LoadAsync(db, ct);
+            lowest = Math.Min(lowest, await SessionPagesAsync(db, ct) - before);
+            Assert.Contains(links, l => l.SourceTemplateId == source);
+        }
+
+        return lowest;
     }
 
     private static async Task<long> SessionPagesAsync(EcrDbContext db, CancellationToken ct)
