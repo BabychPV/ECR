@@ -17,11 +17,11 @@ internal static class ProjectRecalcIntents
     public const string Kinds = $"'{RecalcIntents.MigrationRecalc}', '{RecalcIntents.DocumentPeriods}'";
 
     /// <summary>
-    /// Rows <c>(DedupKey, Id)</c>: the unclaimed intents that hold the document <c>@doc</c> in the year of <c>@period</c>. A seek per
+    /// Rows <c>(DedupKey, Id, Attempts, AvailableAt)</c>: the unclaimed intents that hold the document <c>@doc</c> in the year of <c>@period</c>. A seek per
     /// kind with the project in the key; a payload is opened only for intents of this project.
     /// </summary>
     public static readonly string WaitingForDocumentSql = $"""
-        SELECT waiting.DedupKey, waiting.Id
+        SELECT waiting.DedupKey, waiting.Id, waiting.Attempts, waiting.AvailableAt
           FROM doc.Document AS owner
          CROSS APPLY (
                {WaitingPart(RecalcIntents.MigrationRecalc, "o.DedupKey = CONCAT(N'project', owner.ProjectId)")}
@@ -47,7 +47,7 @@ internal static class ProjectRecalcIntents
         """;
 
     private static string WaitingPart(string kind, string key) => $"""
-        SELECT o.DedupKey, o.Id
+        SELECT o.DedupKey, o.Id, o.Attempts, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind, DedupKey)))
          WHERE o.Kind = '{kind}' AND {key} AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
            AND {Names("owner.ProjectId", "@doc", "@period / 100")}

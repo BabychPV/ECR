@@ -7609,6 +7609,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   **`….publishNotPrepared`** (не складено навіть перелік документів). Деталі: `methodology`; крім `publishWaiting` — `attempts`,
   `minutes` (до наступної спроби), `nextAttemptAt` (UTC), `months` (`yyyy-MM, …`), `intentId`, для джерела — `sourceDocument`.
   Успішний перерахунок усього документа, що почався після публікації, закриває її частину, коли охоплено всі місяці.
+  Після переносу версії шаблону та після погодження чи повернення аркуша-джерела ворота так само тримають рік від коміту зміни. Доки
+  задачу ставлять уперше або вона жива - ключі `ownRecalculationPending` / `sourceCascadePending`; коли поставити не вдалося і нічого не
+  йде - **`….queueFailing`** (зміна проєкту самого документа) або **`….queueSourceFailing`** (зміна документа-джерела) з деталями
+  `attempts`, `minutes`, `nextAttemptAt`, `intentId`. Перерахунок руками цієї відмови не знімає.
 - ✎ B80 N4 (R3.2) — `GET /documents/{id}/calculation-issues` (і `?year=true`): нове необов'язкове поле
   **`sourceIssues`** (`SourceIssueDto[] | null`, лише додаванням) у `CalculationIssuesDto`. Запис: `kind`, `monthNumber`
   (місяць споживача 1–12), `sourcePeriodKey` (`yyyyMM`), `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey`,
