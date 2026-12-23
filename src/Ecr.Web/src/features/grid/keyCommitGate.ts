@@ -338,6 +338,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     }
   };
 
+  const stopHere = (event: Event): void => event.stopPropagation();
+
   const release = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
@@ -359,7 +361,10 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
         replayPaste(next.paste);
         continue;
       }
+      // ⛔ For the field only: the click has ended the edit in the grid, and there the same key would open or leave the clicked cell.
+      if (left) container.addEventListener('keydown', stopHere);
       replay(next);
+      container.removeEventListener('keydown', stopHere);
       if (left && holding === 'commit') {
         staleSteps = 1;
         focusSeen = true;
@@ -720,10 +725,16 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       if (queue.length === 0 && typedOpenAt === null) return waited;
       // A second click: what was typed after the first one has no cell any more.
       if (beforeClick > 0) return queue.splice(beforeClick).some(isTyped) || waited;
-      if (queue.at(-1)?.init.key !== 'Enter') queue.push({ init: { key: 'Enter', code: 'Enter' }, target: null });
+      // ⛔ The click has ended the edit in the grid already: an arrow sent into the field would be a step of its own, from the clicked cell.
+      // After typing an arrow (always Tab, Enter) leaves the cell; what followed it was for a cell the grid has not reached.
+      const leaves = ({ init: { key = '' } }: QueuedKey): boolean => key === 'Enter' || key === 'Tab' || (typedOpenAt !== null && ArrowKeys.has(key));
+      const end = queue.findIndex(leaves);
+      const beyond = end < 0 ? [] : queue.splice(end);
+      queue = queue.filter((one) => !NavKeys.has(one.init.key ?? ''));
+      queue.push({ init: { key: 'Enter', code: 'Enter' }, target: null });
       beforeClick = queue.length;
 
-      return waited;
+      return waited || beyond.some(isTyped);
     }
     // Keys still waiting were meant for a cell the grid has not reached. An Enter alone is nothing to tell about.
     const lost = waited || queue.some(isTyped);
