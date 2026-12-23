@@ -89,8 +89,9 @@
   overflow-y: auto;
 }
 
-/* A row scrolled to stands under the pinned header, not behind it. */
-.ecr-policy-list tr {
+/* A row or its button brought into sight (also by Shift+Tab) stands under the pinned header, not behind it. */
+.ecr-policy-list tr,
+.ecr-policy-list button {
   scroll-margin-top: 2.5rem;
 }
 
