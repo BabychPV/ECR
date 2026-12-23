@@ -175,6 +175,24 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
               AND (q.TargetKey LIKE N'%-auto' OR q.TargetKey LIKE N'%-auto-s%')
         """;
 
+    /// <summary>
+    /// integ-recalc-queue: the waiter <c>f</c> is somebody's work (<see cref="QueueYieldRule.PersonAfter"/>): a job a person queued
+    /// (<see cref="ManualFilter"/>), a recalculation after an edit (<see cref="AfterEditFilter"/>) or a source cascade that a
+    /// person's edit caused (<c>$.personEdit</c>).
+    /// </summary>
+    /// <remarks>
+    /// Review N1: this says only for whom a chain stops, never who is claimed next. Except for presses the claim knows one line,
+    /// oldest first, and a chain that stopped goes to its end - so nobody waits longer than one month of each older job.
+    /// </remarks>
+    private const string PersonWaiter = """
+        ((f.CreatedByUserId IS NOT NULL
+          AND ISNULL(CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.foreignOwnerPass') END, N'false') <> N'true')
+         OR (f.CreatedByUserId IS NULL
+             AND (f.TargetKey LIKE N'%-auto' OR f.TargetKey LIKE N'%-auto-s%'
+                  OR (f.TargetKey LIKE N'%-dependents'
+                      AND CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.personEdit') END = N'true'))))
+        """;
+
     /// <summary>Момент «запарковано» в <c>AvailableAt</c>: claim такий рядок не бере ніколи (PSS-06).</summary>
     internal const string ParkedAt = "CAST(N'9999-12-31T00:00:00' AS datetime2(3))";
 
@@ -384,10 +402,24 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// ✎ Огляд M1: період <c>@settlePeriod</c> покривна СПРАВДІ порахувала (і він уже актуальний): запарковані нею на
     /// цей період — <c>Succeeded</c>. Лише поки оренда покривної жива.
     /// </summary>
+    /// <remarks>
+    /// integ-recalc-queue: a covered job of several months (<c>$.p.months</c> = <c>,202603,202605,</c>, <see cref="CoveredJob.Months"/>)
+    /// loses the computed month from that list and is closed only when the list is empty - whatever the order of the months, and
+    /// never for a month the chain skipped. The list lives in the row, so it survives a crash between two steps.
+    /// </remarks>
     private const string SettleParkedSql =
-        "UPDATE p SET [State] = 'Succeeded', [Percent] = 100, UpdatedAt = @shown, HeartbeatAt = @shown "
-        + "FROM itg.JobProgress AS p WITH (INDEX(IX_JobProgress_Claim)) WHERE " + ParkedBy
-        + " AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) = @settlePeriod"
+        "DECLARE @settled TABLE ([State] nvarchar(32));\n"
+        + "UPDATE p SET [State] = CASE WHEN ISNULL(l.months, N',') = N',' THEN 'Succeeded' ELSE p.[State] END, "
+        + "[Percent] = CASE WHEN ISNULL(l.months, N',') = N',' THEN 100 ELSE p.[Percent] END, "
+        + "[Message] = CASE WHEN ISNULL(l.months, N',') = N',' THEN p.[Message] ELSE JSON_MODIFY(p.[Message], '$.p.months', l.months) END, "
+        + "UpdatedAt = @shown, HeartbeatAt = @shown "
+        + "OUTPUT inserted.[State] INTO @settled "
+        + "FROM itg.JobProgress AS p WITH (INDEX(IX_JobProgress_Claim)) "
+        + "CROSS APPLY (SELECT REPLACE(JSON_VALUE(p.[Message], '$.p.months'), "
+        + "N',' + CAST(@settlePeriod AS nvarchar(11)) + N',', N',') AS months) AS l WHERE " + ParkedBy
+        + " AND ((JSON_VALUE(p.[Message], '$.p.months') IS NULL "
+        + "AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) = @settlePeriod) "
+        + "OR l.months <> JSON_VALUE(p.[Message], '$.p.months'))"
         + " AND EXISTS (SELECT 1 FROM itg.JobProgress AS c WHERE c.JobId = @id AND c.ClaimToken = @token AND c.[State] = 'Running');";
 
     /// <summary>
@@ -421,10 +453,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// і <c>$.cascadeAppend</c> — його періоди вже в <c>$.cascadePeriods</c> (об'єднання), з якого перший крок планує знову.
     /// </remarks>
     internal const string ChainResetTemplate =
-        "JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY("
+        "JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY("
         + "{0}, '$.chainAfter', NULL), '$.chainDone', NULL), "
         + "'$.chainReaders', NULL), '$.chainStartedAt', NULL), '$.chainElapsedMs', NULL), '$.chainTotal', NULL), "
-        + "'$.chainPlan', NULL), '$.chainSkipped', NULL), '$.chainRecheck', NULL), '$.cascadeAppend', NULL)";
+        + "'$.chainPlan', NULL), '$.chainSkipped', NULL), '$.chainRecheck', NULL), '$.cascadeAppend', NULL), '$.chainRefused', NULL)";
 
     /// <summary>
     /// ✎ PERF-01/02 (<c>D-564a</c>/<c>D-564b</c>): поля натискання з <c>@payload</c> (нова постановка) у <c>@existing</c>
@@ -532,6 +564,20 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 BEGIN
                     -- ✎ Огляд H2 (b): злитий запит без «пропустити, якщо актуально» (натискання, хук джерела, збір) має виконатись.
                     SET @existing = JSON_MODIFY(@existing, '$.skipIfFresh', CAST(0 AS bit));
+                    SET @rewrite = 1;
+                END
+                IF ISNULL(JSON_VALUE(@payload, '$.personEdit'), N'false') = N'true'
+                   AND ISNULL(JSON_VALUE(@existing, '$.personEdit'), N'false') <> N'true'
+                BEGIN
+                    -- integ-recalc-queue: a change by a person merged into a system job - the job now carries a person's change.
+                    SET @existing = JSON_MODIFY(@existing, '$.personEdit', CAST(1 AS bit));
+                    SET @rewrite = 1;
+                END
+                IF ISNULL(JSON_VALUE(@payload, '$.settingsChanged'), N'false') = N'true'
+                   AND ISNULL(JSON_VALUE(@existing, '$.settingsChanged'), N'false') <> N'true'
+                BEGIN
+                    -- integ-recalc-queue (review H2): a changed setting merged into a waiting cascade - no running chain may cover it.
+                    SET @existing = JSON_MODIFY(@existing, '$.settingsChanged', CAST(1 AS bit));
                     SET @rewrite = 1;
                 END
                 IF ISNULL(JSON_VALUE(@payload, '$.forceFull'), N'false') = N'true'
@@ -1559,15 +1605,16 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// One batch under the row's UPDLOCK, the same checks <see cref="ContinueAsync"/> acts on: a cancel request, a queued
     /// job on the target (absorption), parked jobs on done periods (they would be restored) and a waiting cell edit of the
     /// document (<see cref="EditFirstExclusion"/>) — any of them means "yield". Review #1366 MED: so does a job of another
-    /// target available in the lane for <paramref name="yieldToQueuedAfter"/> or longer — it waits for a slot (free slots
+    /// target available in the lane for as long as <paramref name="rule"/> says (integ-recalc-queue: a person's work at once, a
+    /// system job later - the batch's own cascades must not stop every chain each month) — it waits for a slot (free slots
     /// claim a job at once, so an aged one means the pool, or its reserve, is busy). Re-review LOW: only a waiter the yield
     /// can help counts — not a fan-out child (its cap counts children, which this job is not) and not a job of another
     /// document that runs elsewhere (<see cref="DocumentExclusion"/>); one under the heavy ceiling does count, the yield
     /// frees exactly that slot. Such a yield also gives up the chain's FIFO place (<c>AvailableAt</c> = now), so the waiter
     /// is claimed before the continuation. Otherwise only the payload changes; the claim, lease and FIFO place stay.
     /// </remarks>
-    public Task<bool> TryContinueInPlaceAsync(
-        JobClaimToken claim, string payloadJson, int stepPeriod, TimeSpan yieldToQueuedAfter, CancellationToken ct)
+    public Task<InPlaceDecision> TryContinueInPlaceAsync(
+        JobClaimToken claim, string payloadJson, int stepPeriod, QueueYieldRule rule, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(claim);
         ArgumentException.ThrowIfNullOrWhiteSpace(payloadJson);
@@ -1578,40 +1625,63 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             DECLARE @target nvarchar(200), @doc bigint, @cancel datetime2(3), @lane varchar({JobLanes.MaxLength}), @ok int = 0,
-                    @behindWaiter bit = 0;
-            SELECT @target = TargetKey, @doc = DocumentId, @cancel = CancelRequestedAt, @lane = Lane, @ok = 1
+                    @press bit = 0, @reason varchar(16) = NULL, @waiter nvarchar(100) = NULL, @waitedMs bigint = NULL,
+                    @now datetime2(3) = SYSUTCDATETIME();
+            SELECT @target = TargetKey, @doc = DocumentId, @cancel = CancelRequestedAt, @lane = Lane, @ok = 1,
+                   @press = CASE WHEN CreatedByUserId IS NOT NULL AND FanOutParentJobId IS NULL
+                                      AND ISNULL(CASE WHEN ISJSON(Payload) = 1 THEN JSON_VALUE(Payload, '$.foreignOwnerPass') END, N'false') <> N'true'
+                                 THEN 1 ELSE 0 END
             FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
-            IF @ok = 1 AND (@cancel IS NOT NULL
-                OR (@target IS NOT NULL AND EXISTS (
-                    SELECT 1 FROM itg.JobProgress WITH (INDEX(UX_JobProgress_Target_Queued))
-                    WHERE TargetKey = @target AND TargetKey IS NOT NULL AND [State] = 'Queued'))
-                OR (@doc > 0 AND EXISTS (
-                    SELECT 1 FROM itg.JobProgress AS e WITH (INDEX(IX_JobProgress_Document_Active))
-                    WHERE e.DocumentId = @doc AND e.DocumentId IS NOT NULL AND e.[State] = 'Queued'
-                      AND e.Lane = @editLane AND e.AvailableAt <= CAST(SYSUTCDATETIME() AS datetime2(3))))
-                OR EXISTS (
-                    SELECT 1 FROM itg.JobProgress AS p WITH (INDEX(IX_JobProgress_Claim))
-                    WHERE {ParkedBy} AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) <= @restoreThrough))
-                SET @ok = 0;
-            IF @ok = 1 AND (@fairWaitMs > 0 AND EXISTS (
-                    SELECT 1 FROM itg.JobProgress AS f WITH (INDEX(IX_JobProgress_Claim))
-                    WHERE f.Lane = @lane AND f.Lane IS NOT NULL AND f.[State] = 'Queued'
-                      AND f.AvailableAt <= DATEADD(millisecond, -@fairWaitMs, CAST(SYSUTCDATETIME() AS datetime2(3)))
-                      AND ISNULL(f.TargetKey, N'') <> ISNULL(@target, N'')
-                      AND f.FanOutParentJobId IS NULL
-                      AND (f.DocumentId IS NULL OR f.DocumentId <= 0 OR f.DocumentId = @doc OR NOT EXISTS (
-                          SELECT 1 FROM itg.JobProgress AS r WITH (INDEX(IX_JobProgress_Document_Active))
-                          WHERE r.DocumentId = f.DocumentId AND r.DocumentId IS NOT NULL AND r.[State] = 'Running'
-                            AND r.Lane IN (@lane, @editLane)))))
+            IF @ok = 1
+                SET @reason = CASE
+                    WHEN @cancel IS NOT NULL THEN 'cancel'
+                    WHEN @target IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM itg.JobProgress WITH (INDEX(UX_JobProgress_Target_Queued))
+                        WHERE TargetKey = @target AND TargetKey IS NOT NULL AND [State] = 'Queued') THEN 'target'
+                    WHEN @doc > 0 AND EXISTS (
+                        SELECT 1 FROM itg.JobProgress AS e WITH (INDEX(IX_JobProgress_Document_Active))
+                        WHERE e.DocumentId = @doc AND e.DocumentId IS NOT NULL AND e.[State] = 'Queued'
+                          AND e.Lane = @editLane AND e.AvailableAt <= @now) THEN 'edit'
+                    WHEN EXISTS (
+                        SELECT 1 FROM itg.JobProgress AS p WITH (INDEX(IX_JobProgress_Claim))
+                        WHERE {ParkedBy} AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) <= @restoreThrough) THEN 'parked'
+                    END;
+            IF @ok = 1 AND @reason IS NULL AND (@personWaitMs > 0 OR @systemWaitMs > 0 OR @startedWaitMs > 0)
+            BEGIN
+                SELECT TOP (1) @reason = CASE WHEN {PersonWaiter} THEN 'person' ELSE 'system' END,
+                       @waiter = f.JobId, @waitedMs = DATEDIFF_BIG(millisecond, f.AvailableAt, @now)
+                FROM itg.JobProgress AS f WITH (INDEX(IX_JobProgress_Claim))
+                WHERE f.Lane = @lane AND f.Lane IS NOT NULL AND f.[State] = 'Queued' AND f.AvailableAt <= @now
+                  AND ISNULL(f.TargetKey, N'') <> ISNULL(@target, N'')
+                  AND f.FanOutParentJobId IS NULL
+                  -- A press goes first in the claim, so it would get its slot straight back from anybody but another press.
+                  AND (@press = 0 OR (f.CreatedByUserId IS NOT NULL
+                       AND ISNULL(CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.foreignOwnerPass') END, N'false') <> N'true'))
+                  AND ((@systemWaitMs > 0 AND f.AvailableAt <= DATEADD(millisecond, -@systemWaitMs, @now)
+                        AND CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.chainAfter') END IS NULL)
+                       -- A system chain between its steps has a longer patience, or the chains would stop each other every month.
+                       OR (@startedWaitMs > 0 AND f.AvailableAt <= DATEADD(millisecond, -@startedWaitMs, @now)
+                           AND CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.chainAfter') END IS NOT NULL)
+                       OR (@personWaitMs > 0 AND f.AvailableAt <= DATEADD(millisecond, -@personWaitMs, @now) AND {PersonWaiter}))
+                  AND (f.DocumentId IS NULL OR f.DocumentId <= 0 OR f.DocumentId = @doc OR NOT EXISTS (
+                      SELECT 1 FROM itg.JobProgress AS r WITH (INDEX(IX_JobProgress_Document_Active))
+                      WHERE r.DocumentId = f.DocumentId AND r.DocumentId IS NOT NULL AND r.[State] = 'Running'
+                        AND r.Lane IN (@lane, @editLane)))
+                ORDER BY f.AvailableAt;
+
                 -- The chain keeps its FIFO place on a continuation (review H2); a fairness yield gives it up, or the claim
                 -- would take this press again ahead of the waiter it yields to.
-                SELECT @ok = 0, @behindWaiter = 1;
-            IF @behindWaiter = 1
-                UPDATE itg.JobProgress SET AvailableAt = CAST(SYSUTCDATETIME() AS datetime2(3)) {OwnedBy};
+                IF @reason IS NOT NULL
+                    UPDATE itg.JobProgress SET AvailableAt = @now {OwnedBy};
+            END
+            IF @ok = 1 AND @reason IS NULL AND @budgetSpent = 1
+                SET @reason = 'budget';
+            IF @reason IS NOT NULL
+                SET @ok = 0;
             IF @ok = 1
                 UPDATE itg.JobProgress SET Payload = @nextPayload, UpdatedAt = @shown, HeartbeatAt = @shown {OwnedBy};
             COMMIT TRANSACTION;
-            SELECT @ok;
+            SELECT @ok, @reason, @waiter, @waitedMs;
             """,
             p =>
             {
@@ -1620,11 +1690,20 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 p.Add("@restoreThrough", SqlDbType.Int).Value = stepPeriod;
                 p.Add("@nextPayload", SqlDbType.NVarChar, -1).Value = payloadJson;
                 p.Add("@editLane", SqlDbType.VarChar, JobLanes.MaxLength).Value = JobLanes.Interactive;
-                p.Add("@fairWaitMs", SqlDbType.Int).Value = (int)Math.Clamp(yieldToQueuedAfter.TotalMilliseconds, 0, int.MaxValue);
+                p.Add("@personWaitMs", SqlDbType.Int).Value = WaitMs(rule.PersonAfter);
+                p.Add("@systemWaitMs", SqlDbType.Int).Value = WaitMs(rule.SystemAfter);
+                p.Add("@startedWaitMs", SqlDbType.Int).Value = WaitMs(rule.StartedSystemAfter);
+                p.Add("@budgetSpent", SqlDbType.Bit).Value = rule.BudgetSpent;
                 AddShown(p);
             },
-            async r => await r.ReadAsync(ct).ConfigureAwait(false) && r.GetInt32(0) == 1,
+            async r => await r.ReadAsync(ct).ConfigureAwait(false)
+                ? new InPlaceDecision(
+                    r.GetInt32(0) == 1, r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2),
+                    r.IsDBNull(3) ? null : r.GetInt64(3))
+                : default,
             ct);
+
+        static int WaitMs(TimeSpan wait) => (int)Math.Clamp(wait.TotalMilliseconds, 0, int.MaxValue);
     }
 
     /// <inheritdoc />
@@ -1633,7 +1712,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         ArgumentNullException.ThrowIfNull(coverer);
 
         return RunAsync(
-            SettleParkedSql + "\nSELECT @@ROWCOUNT;",
+            SettleParkedSql + "\nSELECT COUNT(*) FROM @settled WHERE [State] = 'Succeeded';",
             p =>
             {
                 BindClaim(p, coverer);
@@ -1713,13 +1792,9 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         var rows = System.Text.Json.JsonSerializer.Serialize(covered.Select(c => new
         {
             id = c.JobId,
+            payload = c.PayloadJson,
             m = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
-                IJobQueue.ParkedMessageKey,
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["jobId"] = coverer.JobId,
-                    ["period"] = c.PeriodKey.ToString(CultureInfo.InvariantCulture),
-                })),
+                IJobQueue.ParkedMessageKey, ParkedParams(coverer.JobId, c))),
         }));
 
         return RunAsync(
@@ -1728,11 +1803,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 -- ✎ Огляд L8: колишнє місце в FIFO — у конверті, повернення його відновлює.
                 [Message] = JSON_MODIFY(j.m, '$.p.at', CONVERT(nvarchar(30), q.AvailableAt, 126))
             OUTPUT inserted.JobId
-            FROM OPENJSON(@rows) WITH (id nvarchar(100) '$.id', m nvarchar(400) '$.m') AS j
+            FROM OPENJSON(@rows) WITH (id nvarchar(100) '$.id', m nvarchar(400) '$.m', payload nvarchar(max) '$.payload') AS j
             -- ✎ Огляд L5: лише пошук за ключем рядка — без скану таблиці з U-локами.
             INNER LOOP JOIN itg.JobProgress AS q WITH (FORCESEEK) ON q.JobId = j.id
             WHERE q.Lane = @parkLane AND q.Lane IS NOT NULL AND q.[State] = 'Queued' AND q.AvailableAt <> {ParkedAt}
               AND q.JobId <> @id
+              -- Review H1: the decision was made on this body; a change merged since then (or committed while this statement
+              -- waited for the row) may have added a month the covering job has already passed.
+              AND (j.payload IS NULL OR q.Payload COLLATE Latin1_General_100_BIN2 = j.payload COLLATE Latin1_General_100_BIN2)
               AND EXISTS (SELECT 1 FROM itg.JobProgress AS c WHERE c.JobId = @id AND c.ClaimToken = @token AND c.[State] = 'Running');
             """,
             p =>
@@ -1753,6 +1831,22 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 return (IReadOnlyList<string>)parked;
             },
             ct);
+    }
+
+    /// <summary>Parameters of the parked envelope; the months of a job of several months - <c>,202603,202605,</c> (<see cref="SettleParkedSql"/>).</summary>
+    private static Dictionary<string, string> ParkedParams(string covererJobId, CoveredJob covered)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["jobId"] = covererJobId,
+            ["period"] = covered.PeriodKey.ToString(CultureInfo.InvariantCulture),
+        };
+        if (covered.Months is { Count: > 0 } months)
+        {
+            values["months"] = $",{string.Join(',', months.Distinct().Order().Select(m => m.ToString(CultureInfo.InvariantCulture)))},";
+        }
+
+        return values;
     }
 
     /// <inheritdoc />

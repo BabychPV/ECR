@@ -12,8 +12,20 @@
  * він переноситься всередині стану (`flex-wrap` групи Mantine), а `min-width: 0` не дає йому розпирати рядок.
  * База 20rem - чип аркуша з підсумком заповнення в один рядок; вужче - дії йдуть під стан цілою групою.
  */
-div.ecr-doc-status {
+div.ecr-doc-left {
+  display: flex;
   flex: 1 1 20rem;
+  align-items: flex-start;
+  gap: var(--mantine-spacing-md);
+  min-width: 0;
+}
+
+/*
+ * ✎ fx-doc-discussion-history-placement (owner 22.12): the constant base belongs to the LEFT PART (state + «Issues»); inside it the
+ * state takes the width of its texts and shrinks first, so «Issues» stands right after them and is never cut.
+ */
+div.ecr-doc-status {
+  flex: 0 1 auto;
   min-width: 0;
   /* ✎ integ-fx-grid-requests (A-10): «1 unsaved change · not saved» під час збою збереження додає рядок статусу (+24 px на CI) — резервуємо два рядки. */
   min-height: calc(2 * var(--button-height-xs, 1.875rem));
@@ -33,6 +45,11 @@ div.ecr-doc-actions {
  * дозволено переносити кнопки, і вона не ширша за рядок.
  */
 @media (max-width: 640px) {
+  div.ecr-doc-left {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
   /* Без `!important`: `div.` + клас специфічніші за клас Mantine з `--group-wrap`. */
   div.ecr-doc-actions,
   div.ecr-doc-actions .ecr-action-group {
@@ -90,8 +107,14 @@ div.ecr-doc-actions {
     margin-bottom: 0.625rem;
   }
 
+  /* The container of the queries is the left part: `inline-size` containment on the state itself would take its content width away. */
+  body div.ecr-doc-left {
+    align-items: center;
+    container-type: inline-size;
+    container-name: doc-status;
+  }
+
   body div.ecr-doc-status {
-    flex: 1 1 0;
     min-width: 0;
     /* Стала висота (чип прогресу 34 px вищий за збереження/бейдж): рядок однаковий і з прогресом, і без нього. */
     height: 2.125rem;
@@ -100,8 +123,6 @@ div.ecr-doc-actions {
     align-content: center;
     flex-wrap: nowrap;
     overflow: hidden;
-    container-type: inline-size;
-    container-name: doc-status;
   }
 
   /* Прогрес і перелік місяців - лише коли є місце: уламок («Tr», «5») гірший за відсутність; повні - у шапці/підказці. */

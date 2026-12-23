@@ -53,6 +53,34 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         Assert.Equal(expected.Select(c => JsonSerializer.Serialize(c)), large.Select(c => JsonSerializer.Serialize(c)));
     }
 
+    /// <summary>perf-doc-open-slow-panel-reads F2: the same for the columns the server fills; a value typed by hand keeps its mark.</summary>
+    [Fact]
+    public async Task Owner_read_of_calculated_columns_returns_every_kind_of_value()
+    {
+        var s = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        await db.ColumnDefs.Where(c => c.TableDefId == s.Document.TableDefId)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.DataType, CellDataType.Calculated));
+        var typed = s.Document.ColumnDefIds[1];
+        await db.CellValues.Where(c => c.PeriodKeyValue == January && c.TableDefId == s.Document.TableDefId && c.ColumnDefId != typed)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsCalculated, true));
+        int[] periods = [January];
+        int[] tables = [s.Document.TableDefId];
+
+        var expected = await MonthRoutedCellStore
+            .OwnerComputedCellsQuery(db, s.Document.DocumentId, periods, tables, periods)
+            .ToListAsync();
+        var actual = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+            db, s.Document.DocumentId, await OwnedByJanuaryAsync(db, s), CancellationToken.None);
+
+        Assert.Equal(s.Values.Count, actual.Count);
+        Assert.Contains(actual, c => c.ValueRegistryEntryId == s.EntryId);
+        Assert.False(Assert.Single(actual, c => c.ColumnDefId == typed).IsCalculated);
+        Assert.Equal(
+            expected.OrderBy(c => c.ColumnDefId).Select(c => JsonSerializer.Serialize(c)),
+            actual.OrderBy(c => c.ColumnDefId).Select(c => JsonSerializer.Serialize(c)));
+    }
+
     [Fact]
     public async Task Read_by_address_returns_every_kind_of_value()
     {
@@ -95,9 +123,9 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>In a recalculation both reads have a serial plan: the interceptor skips a batch, so the batch says it itself.</summary>
+    /// <summary>In a recalculation these reads have a serial plan: the interceptor skips a batch, so the batch says it itself.</summary>
     [Fact]
-    public async Task Both_reads_are_serial_in_a_recalculation()
+    public async Task These_reads_are_serial_in_a_recalculation()
     {
         var s = await ArrangeAsync();
         var recorder = new Recorder();
@@ -106,14 +134,20 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         {
             _ = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
                 db, s.Document.DocumentId, [January], [s.Document.TableDefId], [January], CancellationToken.None);
+            _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+                db, s.Document.DocumentId, await OwnedByJanuaryAsync(db, s), CancellationToken.None);
             _ = await new NormalizedCellStore(db).ReadCellsAsync([.. s.Values.Keys], CancellationToken.None);
         }
 
-        Assert.Equal(2, recorder.Texts.Count);
+        Assert.Equal(3, recorder.Texts.Count);
         Assert.All(recorder.Texts, t => Assert.EndsWith("OPTION (MAXDOP 1)", t.TrimEnd(';', '\n', '\r', ' '), StringComparison.Ordinal));
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
+
+    private static async Task<List<ForeignColumn>> OwnedByJanuaryAsync(EcrDbContext db, Scene s)
+        => [.. (await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Document.TableDefId).ToListAsync())
+            .Select(c => new ForeignColumn(c, new PeriodKey(January)))];
 
     private sealed record Scene(TestDocument Document, long EntryId, IReadOnlyDictionary<CellAddress, CellValueData> Values);
 

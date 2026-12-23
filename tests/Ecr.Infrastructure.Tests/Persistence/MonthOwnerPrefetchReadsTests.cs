@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Xml.Linq;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -197,7 +198,129 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// perf-doc-open-slow-panel-reads F2: the calculated owner cells are the ones of the query it replaces, a deleted row excluded.
+    /// </summary>
+    /// <param name="periods">Owner months.</param>
+    /// <param name="anchor">Whether January is read as the anchor of the year.</param>
+    [Theory]
+    [InlineData(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, true)]
+    [InlineData(new[] { 11, 4 }, true)]
+    [InlineData(new[] { 1, 12 }, false)]
+    public async Task Calculated_owner_cells_are_the_ones_of_the_query_it_replaces(int[] periods, bool anchor)
+    {
+        var s = await ArrangeAsync(3);
+        await MakeCalculatedAsync(s);
+        await AddOthersAsync(s, 2);
+        await using var db = sql.CreateContext();
+        await db.TableRows.Where(r => r.PeriodKeyValue == Period(4) && r.Id == db.TableRows
+                .Where(x => x.PeriodKeyValue == Period(4) && x.TableInstanceId == s.Instances[4]).Min(x => x.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.IsDeleted, true));
+        int[] keys = [.. periods.Select(Period)];
+        int[] tables = [s.Document.TableDefId];
+        int[] anchors = anchor ? [Period(1)] : [];
+
+        var expected = await MonthRoutedCellStore.OwnerComputedCellsQuery(db, s.Document.DocumentId, keys, tables, anchors).ToListAsync();
+        var actual = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+            db, s.Document.DocumentId, await OwnedAsync(db, s, keys, anchors), CancellationToken.None);
+
+        Assert.NotEmpty(expected);
+        Assert.Equal(Texts(expected), Texts(actual));
+
+        static IEnumerable<string> Texts(IEnumerable<MonthOwnerCellRow> cells)
+            => cells.Select(c => System.Text.Json.JsonSerializer.Serialize(c)).Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>F2, the ceiling: 50 other documents of the same tables do not change what is read.</summary>
+    [Fact]
+    public async Task Calculated_owner_cells_are_read_only_from_rows_of_their_own_document()
+    {
+        var large = await ArrangeAsync(Large);
+        await MakeCalculatedAsync(large);
+        var small = await ArrangeAsync(Small);
+        await MakeCalculatedAsync(small);
+        await AddOthersAsync(large, 1);
+        var largeRead = await CalculatedCommandAsync(large);
+        var smallRead = await CalculatedCommandAsync(small);
+        var one = await RowsReadAsync(first: largeRead, measured: largeRead);
+
+        await AddOthersAsync(large, OtherDocuments - 1);
+        var many = await RowsReadAsync(first: smallRead, measured: largeRead);
+
+        var detail = $"1 other: {one}\n50 others, compiled for the small document: {many}";
+        Assert.True(one.Rows >= 12 * Large && one.Instances >= 12, detail);
+        Assert.True(many.WithinTenPercentOf(one), detail);
+    }
+
+    /// <summary>
+    /// F2, the ceiling of a recalculation: it reads the slices of a yearly document again and again, and the calculated columns come
+    /// from the metadata the store already has. 50 slices look for columns in <c>cfg.ColumnDef</c> no more often than one does.
+    /// </summary>
+    [Fact]
+    public async Task Fifty_slices_read_the_column_definitions_no_more_often_than_one()
+    {
+        var s = await ArrangeAsync(2);
+        await using (var arrange = s.Builder.CreateContext())
+        {
+            await arrange.ColumnDefs.Where(c => c.TableDefId == s.Document.TableDefId)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.DataType, CellDataType.Calculated));
+        }
+
+        var recorder = new ColumnDefReads();
+        await using var db = sql.CreateContext(recorder);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var store = new MonthRoutedCellStore(
+            new NormalizedCellStore(db),
+            new MonthColumnRouter(db, new ConfigurationBuilder().Build(), new YearVersion(s.Document.TemplateVersionId)),
+            new MetadataCache(memory, db),
+            db);
+
+        await ReadAsync(6);
+        var one = recorder.Count;
+        for (var i = 0; i < 49; i++)
+        {
+            await ReadAsync((i % 12) + 1);
+        }
+
+        Assert.True(one > 0, "The metadata of the version was not read: the recorder sees nothing.");
+        Assert.Equal(50, store.OwnerComputedQueryCount);
+        Assert.Equal(one, recorder.Count);
+
+        async Task ReadAsync(int month)
+        {
+            var cells = await store.ReadSliceAsync(s.Instances[month], new PeriodKey(Period(month)), CancellationToken.None);
+            // Every month column shows its own month, so the read under test did return the owners.
+            Assert.Equal(12, cells.Where(c => c.Value.ValueNumeric is { } v && v % 100 > 0 && v % 100 == Math.Floor(v / 100) % 100)
+                .Select(c => c.Address.ColumnDefId).Distinct().Count());
+        }
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>The calculated columns with their owners: a month column in its month, any other in the anchor.</summary>
+    private static async Task<List<ForeignColumn>> OwnedAsync(EcrDbContext db, Scene s, int[] periods, int[] anchors)
+        => [.. (await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Document.TableDefId).ToListAsync())
+            .Where(c => c.IsComputed)
+            .SelectMany(c => periods
+                .Where(p => c.IsMonthColumn ? c.MonthNumber == p % 100 : anchors.Contains(p))
+                .Select(p => new ForeignColumn(c, new PeriodKey(p))))];
+
+    /// <summary>All columns with a number become calculated ones; what the periods hold does not change.</summary>
+    private static async Task MakeCalculatedAsync(Scene s)
+    {
+        await using var db = s.Builder.CreateContext();
+        await db.ColumnDefs.Where(c => c.TableDefId == s.Document.TableDefId && c.DataType == CellDataType.Decimal)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.DataType, CellDataType.Calculated));
+    }
+
+    private async Task<Recorded> CalculatedCommandAsync(Scene s)
+    {
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        var owned = await OwnedAsync(db, s, [.. Enumerable.Range(1, 12).Select(Period)], [Period(1)]);
+        _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(db, s.Document.DocumentId, owned, CancellationToken.None);
+        return Assert.Single(recorder.Commands);
+    }
 
     private sealed record Scene(TestDocumentBuilder Builder, TestDocument Document, IReadOnlyDictionary<int, long> Instances);
 
@@ -407,6 +530,33 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private sealed class YearVersion(int templateVersionId) : ITemplateLayoutRegistry
+    {
+        public bool HasAny => true;
+
+        public bool IsYearVersion(int id) => id == templateVersionId;
+
+        public bool IsYearSheet(int sheetDefId) => true;
+
+        public Task RefreshAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    /// <summary>Counts the commands that read <c>cfg.ColumnDef</c>, whoever sends them.</summary>
+    private sealed class ColumnDefReads : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            Count += command.CommandText.Replace("[", "", StringComparison.Ordinal).Replace("]", "", StringComparison.Ordinal)
+                .Contains("cfg.ColumnDef", StringComparison.Ordinal) ? 1 : 0;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     /// <summary>Records the owner reads: only they return a column <c>OwnerPeriodKey</c>.</summary>
     private sealed class Recorder : DbCommandInterceptor

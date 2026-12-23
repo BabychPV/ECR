@@ -407,20 +407,102 @@ public sealed class MonthRoutedCellStore(
         int maxCells = int.MaxValue,
         bool largeTable = false)
     {
-        var periods = System.Text.Json.JsonSerializer.Serialize(
-            ownerPeriods.Distinct().Select(p => new { p, a = anchorPeriods.Contains(p) }));
-        var tables = System.Text.Json.JsonSerializer.Serialize(tableDefIds.Distinct());
         var cells = await db.Database
             .SqlQueryRaw<MonthOwnerCellRow>(
                 largeTable ? OwnerCellsOfLargeTableSql : OwnerCellsSql,
-                new SqlParameter("@documentId", documentId),
-                new SqlParameter("@periods", System.Data.SqlDbType.NVarChar, -1) { Value = periods },
-                new SqlParameter("@tables", System.Data.SqlDbType.NVarChar, -1) { Value = tables },
-                new SqlParameter("@top", maxCells))
+                [.. OwnerParameters(documentId, ownerPeriods, tableDefIds, anchorPeriods), new SqlParameter("@top", maxCells)])
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return [.. cells.OrderBy(c => c.OwnerPeriodKey).ThenBy(c => c.RowId).ThenBy(c => c.ColumnDefId)];
     }
+
+    /// <summary>The statement of <see cref="OwnerComputedCellsOfDocumentAsync"/>: one batch, one round trip.</summary>
+    /// <remarks>
+    /// <para>
+    /// The order document -> rows -> cells, the <c>CAST</c> and <c>MAXDOP 1</c> are those of <see cref="OwnerCellsSql"/>, for the same
+    /// reasons. Only instances that own a wanted column are read: most tables have no calculated column of the month. The columns are
+    /// a hash join, because a yearly document may have tens of thousands of calculated cells and a lookup per cell costs more.
+    /// </para>
+    /// <para>
+    /// The columns come from the caller, who has them from the metadata of the version. The statement must not look for them in
+    /// <c>cfg.ColumnDef</c>: a recalculation calls it for every step, and each call read about 39,000 pages there (every column of the
+    /// tables plus the inserts into a table variable), 142 s of CPU in 1,450 calls.
+    /// </para>
+    /// <para>
+    /// A value typed by hand into a calculated column is not calculated, so <c>IsCalculated</c> is returned, not filtered.
+    /// </para>
+    /// </remarks>
+    internal const string OwnerComputedCellsSql = """
+        DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+        INSERT @i (PeriodKey, Id)
+        SELECT i.PeriodKey, i.Id
+          FROM OPENJSON(@owners) WITH (p int '$.p', t nvarchar(max) '$.t' AS JSON) AS w
+         CROSS APPLY OPENJSON(w.t) AS t
+         INNER LOOP JOIN doc.TableInstance AS i
+            ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.TableDefId = CAST(t.[value] AS int) AND i.SheetCopyId IS NULL
+        OPTION (MAXDOP 1);
+
+        SELECT c.PeriodKey AS [OwnerPeriodKey], CAST(0 AS bigint) AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString,
+               c.ValueNumeric, c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId,
+               c.IsEmpty, c.IsCalculated
+          FROM (SELECT w.p AS PeriodKey, CAST(x.[value] AS int) AS ColumnDefId
+                  FROM OPENJSON(@owners) WITH (p int '$.p', c nvarchar(max) '$.c' AS JSON) AS w
+                 CROSS APPLY OPENJSON(w.c) AS x) AS k
+         INNER HASH JOIN (@i AS i
+                          INNER LOOP JOIN doc.TableRow AS r
+                             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+                          INNER LOOP JOIN doc.CellValue AS c
+                             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id)
+            ON k.ColumnDefId = c.ColumnDefId AND k.PeriodKey = c.PeriodKey
+        OPTION (MAXDOP 1);
+        """;
+
+    /// <summary>
+    /// The stored cells of the given calculated columns, each in the period that owns it. The read starts from the table instances
+    /// of the document, so its cost does not depend on other documents or on the plan the server compiled.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document of the owners.</param>
+    /// <param name="columns">Columns with their owner periods; repeated pairs count once.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static Task<List<MonthOwnerCellRow>> OwnerComputedCellsOfDocumentAsync(
+        EcrDbContext db, long documentId, IEnumerable<ForeignColumn> columns, CancellationToken ct)
+    {
+        var owners = columns
+            .GroupBy(f => f.OwnerPeriod.Value)
+            .Select(g => new
+            {
+                p = g.Key,
+                t = g.Select(f => f.Column.TableDefId).Distinct(),
+                c = g.Select(f => f.Column.Id).Distinct(),
+            });
+        return db.Database
+            .SqlQueryRaw<MonthOwnerCellRow>(
+                OwnerComputedCellsSql,
+                new SqlParameter("@documentId", documentId),
+                new SqlParameter("@owners", System.Data.SqlDbType.NVarChar, -1)
+                {
+                    Value = System.Text.Json.JsonSerializer.Serialize(owners),
+                })
+            .ToListAsync(ct);
+    }
+
+    /// <summary>The document, its owner periods (with the mark of an anchor) and tables, as <see cref="OwnerCellsSql"/> takes them.</summary>
+    private static SqlParameter[] OwnerParameters(
+        long documentId, IReadOnlyCollection<int> ownerPeriods, IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<int> anchorPeriods)
+        =>
+        [
+            new("@documentId", documentId),
+            new("@periods", System.Data.SqlDbType.NVarChar, -1)
+            {
+                Value = System.Text.Json.JsonSerializer.Serialize(
+                    ownerPeriods.Distinct().Select(p => new { p, a = anchorPeriods.Contains(p) })),
+            },
+            new("@tables", System.Data.SqlDbType.NVarChar, -1)
+            {
+                Value = System.Text.Json.JsonSerializer.Serialize(tableDefIds.Distinct()),
+            },
+        ];
 
     private async Task<IReadOnlyList<CellRecord>> RouteOneAsync(
         long tableInstanceId, IReadOnlyList<CellRecord> physical, PeriodKey? period, CancellationToken ct)
@@ -667,16 +749,24 @@ public sealed class MonthRoutedCellStore(
         }
 
         OwnerComputedQueryCount++;
-        var rows = await OwnerComputedCellsQuery(
-                db,
-                documentId,
-                computedEntries.SelectMany(e => e.ForeignComputed.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList(),
-                computedEntries.Select(e => e.Instance.TableDefId).Distinct().ToList(),
-                computedEntries.SelectMany(e => e.ForeignComputed.Values.Where(f => !f.Column.IsMonthColumn)
-                    .Select(f => f.OwnerPeriod.Value)).Distinct().ToList(),
-                rowKeys)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var ownerPeriods = computedEntries.SelectMany(e => e.ForeignComputed.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
+        var tableDefIds = computedEntries.Select(e => e.Instance.TableDefId).Distinct().ToList();
+        var anchors = computedEntries.SelectMany(e => e.ForeignComputed.Values.Where(f => !f.Column.IsMonthColumn)
+            .Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
+        var rows = rowKeys is null
+            ? await OwnerComputedCellsOfDocumentAsync(db, documentId, computedEntries.SelectMany(e => e.ForeignComputed.Values), ct)
+                .ConfigureAwait(false)
+            : await OwnerComputedCellsQuery(db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+        // integ-recalc-atomic-visibility (review MED-4): inside a recalculation step an owner's computed cells may be computed
+        // but not written yet - the formula layer takes precedence over the stored values, as in the port's slice reads.
+        var pending = Application.Recalculation.FormulaOverlay.PendingIn(ownerPeriods, tableDefIds);
+        if (pending.Count > 0)
+        {
+            rows = await WithPendingOwnerCellsAsync(documentId, rows, pending, rowKeys, ct).ConfigureAwait(false);
+        }
 
         var byTable = rows.ToLookup(c => c.TableDefId);
         foreach (var entry in computedEntries)
@@ -712,6 +802,74 @@ public sealed class MonthRoutedCellStore(
                     }));
             }
         }
+    }
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility (review MED-4): stored owner cells with the formula layer applied - a layer cell of an
+    /// original owner row of the document replaces the stored cell at the same (owner period, row key, column) or is added
+    /// (first evaluation). Which owner and column a cell may come from is decided by the caller, as for stored cells.
+    /// </summary>
+    /// <param name="documentId">Document of the owners.</param>
+    /// <param name="rows">Stored owner cells.</param>
+    /// <param name="pending">Layer cells of the owner periods and tables.</param>
+    /// <param name="rowKeys">Only rows with these keys; <c>null</c> - all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The merged cells.</returns>
+    private async Task<List<MonthOwnerCellRow>> WithPendingOwnerCellsAsync(
+        long documentId,
+        List<MonthOwnerCellRow> rows,
+        IReadOnlyList<CellRecord> pending,
+        IReadOnlyCollection<string>? rowKeys,
+        CancellationToken ct)
+    {
+        var periods = pending.Select(c => c.Address.PeriodKey.Value).Distinct().ToList();
+        var rowIds = pending.Select(c => c.Address.TableRowId).Distinct().ToList();
+        var ownerRows = await (
+                from row in db.TableRows.AsNoTracking()
+                where periods.Contains(row.PeriodKeyValue) && rowIds.Contains(row.Id) && !row.IsDeleted
+                join instance in db.TableInstances.AsNoTracking().OriginalOnly()
+                    on new { P = row.PeriodKeyValue, I = row.TableInstanceId }
+                    equals new { P = instance.PeriodKeyValue, I = instance.Id }
+                where instance.DocumentId == documentId
+                select new { row.PeriodKeyValue, row.Id, row.RowKeyValue })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var keyOfRow = ownerRows.ToDictionary(r => (r.PeriodKeyValue, r.Id), r => r.RowKeyValue);
+
+        var merged = new Dictionary<(int Period, string RowKey, int ColumnDefId), MonthOwnerCellRow>();
+        foreach (var row in rows)
+        {
+            merged[(row.OwnerPeriodKey, row.RowKey, row.ColumnDefId)] = row;
+        }
+
+        foreach (var cell in pending)
+        {
+            if (!keyOfRow.TryGetValue((cell.Address.PeriodKey.Value, cell.Address.TableRowId), out var rowKey)
+                || (rowKeys is not null && !rowKeys.Contains(rowKey)))
+            {
+                continue;
+            }
+
+            var value = cell.Value;
+            merged[(cell.Address.PeriodKey.Value, rowKey, cell.Address.ColumnDefId)] = new MonthOwnerCellRow
+            {
+                OwnerPeriodKey = cell.Address.PeriodKey.Value,
+                RowId = cell.Address.TableRowId,
+                RowKey = rowKey,
+                ColumnDefId = cell.Address.ColumnDefId,
+                TableDefId = cell.TableDefId,
+                ValueString = value.ValueString,
+                ValueNumeric = value.ValueNumeric,
+                ValueDate = value.ValueDate,
+                ValueBool = value.ValueBool,
+                ValueRegistryEntryId = value.ValueRegistryEntryId,
+                ValueUnitId = value.ValueUnitId,
+                IsEmpty = value.IsEmpty,
+                IsCalculated = value.IsCalculated,
+            };
+        }
+
+        return [.. merged.Values];
     }
 
     /// <summary>

@@ -26,6 +26,12 @@ public sealed class ArchivedLargeSliceReadTests(SqlServerFixture sql)
     /// <summary>One cell more than the reader used to give.</summary>
     private const int Cells = Rows * Columns;
 
+    /// <summary>
+    /// Cells per transaction. All at once took the log of the shared test database from 40 to 168 MB; with a CHECKPOINT between
+    /// the portions its space is used again (see <see cref="TestDatabaseSizeTests"/>).
+    /// </summary>
+    private const int Portion = 10_000;
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -55,7 +61,13 @@ public sealed class ArchivedLargeSliceReadTests(SqlServerFixture sql)
         finally
         {
             await ExecuteAsync($"""
-                DELETE FROM arc.CellValue WHERE PeriodKey = {PeriodKey} AND TableRowId BETWEEN {rows} AND {rows + Rows};
+                DECLARE @deleted int = 1;
+                WHILE @deleted > 0
+                BEGIN
+                    DELETE TOP ({Portion}) FROM arc.CellValue WHERE PeriodKey = {PeriodKey} AND TableRowId BETWEEN {rows} AND {rows + Rows};
+                    SET @deleted = @@ROWCOUNT;
+                    CHECKPOINT;
+                END;
                 DELETE FROM arc.TableRow WHERE PeriodKey = {PeriodKey} AND TableInstanceId IN ({large}, {small});
                 DELETE FROM arc.TableInstance WHERE PeriodKey = {PeriodKey} AND Id IN ({large}, {small});
                 """);
@@ -86,12 +98,21 @@ public sealed class ArchivedLargeSliceReadTests(SqlServerFixture sql)
                    ({PeriodKey}, {firstRow + 2}, {large}, N'R2', NULL, 3, 0, '2020-01-01'),
                    ({PeriodKey}, {firstRow + Rows}, {small}, N'R0', NULL, 1, 0, '2020-01-01');
 
-            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
-                                       ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
-            SELECT {PeriodKey}, {firstRow} + (n.N - 1) / {Columns}, (n.N - 1) % {Columns} + 1, {TableDefId}, NULL,
-                   (n.N - 1) % {Columns} + 1, NULL, NULL, NULL, NULL, 0, 0
-            FROM (SELECT TOP ({Cells}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) AS N
-                  FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
+            -- RECOMPILE and TOP (@n) inside the derived table: a plan made for unknown variables sorts the whole cross join.
+            DECLARE @from int = 0, @n int;
+            WHILE @from < {Cells}
+            BEGIN
+                SET @n = IIF({Cells} - @from < {Portion}, {Cells} - @from, {Portion});
+                INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
+                                           ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
+                SELECT {PeriodKey}, {firstRow} + n.N / {Columns}, n.N % {Columns} + 1, {TableDefId}, NULL,
+                       n.N % {Columns} + 1, NULL, NULL, NULL, NULL, 0, 0
+                FROM (SELECT TOP (@n) @from + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) - 1 AS N
+                      FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+                OPTION (RECOMPILE);
+                SET @from += {Portion};
+                CHECKPOINT;
+            END;
 
             INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
                                        ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)

@@ -2,10 +2,11 @@ import type { JSX, ReactNode } from 'react';
 import { Alert, Button, Group, List, Text } from '@mantine/core';
 import type { CellConflictDto } from '@/api/types';
 import { isHumanOrigin } from '@/features/audit/api';
+import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { conflictValues, type ConflictColumn } from './conflictValue';
-import { rowKeyText } from './rowKeyText';
+import { isOpaqueRowKey } from './rowKeyText';
 import { conflictTimeLabel } from './useCellPatch';
 import { hasCurrentVersion, type OpenConflict } from './conflictModel';
 
@@ -66,7 +67,11 @@ export function ConflictPanel({
   const rowText = (rowKey: string): string => {
     const label = rowLabel(rowKey);
 
-    return label === rowKey ? rowKeyText(rowKey, rowOrdinal?.(rowKey) ?? null) : label;
+    if (label !== rowKey) return label;
+    const ordinal = rowOrdinal?.(rowKey) ?? null;
+
+    // The sentences say «Row {row}» themselves: here only the number, or it reads «Row Row 1».
+    return isOpaqueRowKey(rowKey) ? (ordinal === null ? '—' : String(ordinal)) : rowKey;
   };
 
   return (
@@ -115,6 +120,12 @@ export function conflictAuthor(conflict: CellConflictDto): string {
 }
 
 function itemText(item: CellConflictDto, row: string, column: string, source: ConflictColumn | undefined): ReactNode {
+  if (item.theirParts != null) {
+    const parts = item.theirParts.map((part) => (part == null ? '—' : (formatDecimal(part) ?? String(part)))).join(' + ');
+
+    return t('grid.conflictParts', { row, column, parts });
+  }
+
   const [yours, theirs] = conflictValues(item.yourValue, item.theirValue, source);
 
   return sentenceWithValues(

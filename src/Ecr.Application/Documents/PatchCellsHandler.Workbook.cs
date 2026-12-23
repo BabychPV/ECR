@@ -866,7 +866,9 @@ public sealed partial class PatchCellsHandler
         // ✎ D-461: позначки ручних значень — тією самою транзакцією й ПЕРЕД значеннями (див. поштучний шлях).
         foreach (var item in active)
         {
-            await ApplyFormulaOverrideMarksAsync(item.Context, item.Applied!, now, ct).ConfigureAwait(false);
+            await ApplyFormulaOverrideMarksAsync(
+                    item.Context, item.Applied!, routedItems.GetValueOrDefault(item.Id), now, ct)
+                .ConfigureAwait(false);
         }
 
         IReadOnlyDictionary<long, IReadOnlyDictionary<long, string>> written;
@@ -931,7 +933,12 @@ public sealed partial class PatchCellsHandler
         // ✎ Feature (j): cells the workbook clears take their split parts with them — the book's transaction.
         foreach (var item in active)
         {
-            await ClearPartsOfClearedCellsAsync(item.Context, item.Applied!, ct).ConfigureAwait(false);
+            // fx-import-split-month: only parts the person saw in the preview; others — 409 and the whole workbook is rolled back.
+            await BlamedAsync(item.Id, async () =>
+            {
+                await ClearPartsOfClearedCellsAsync(item.Context, item.Applied!, seenByPerson: true, ct).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
         }
 
         // Попередні значення для аудиту: фізичні адреси власників додаються до прочитаних на вході.
@@ -1010,7 +1017,8 @@ public sealed partial class PatchCellsHandler
                         item.Context.Instance.DocumentId, item.Context.Table.SheetDefId, item.Context.ColumnPeriods,
                         item.Planned, ct, item.Context.AnnualPeriods, item.Context.AnnualTextOnly,
                         dependentInputWritten: item.Context.DependentInputWritten,
-                        readerSheets: item.Context.DependentReaderSheets)
+                        readerSheets: item.Context.DependentReaderSheets,
+                        approvedBeforeRow: item.Context.ApprovedBeforeRows)
                     .ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false);

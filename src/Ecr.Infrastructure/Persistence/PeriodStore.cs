@@ -314,11 +314,15 @@ public sealed class PeriodStore(
                  WHERE DocumentId = {documentId} AND PeriodKey = {periodKey} AND ClosedAt IS NULL
                 """);
         var row = await (
-                from period in held.AsNoTracking()
-                join project in db.Projects.AsNoTracking() on period.ProjectId equals project.Id
+                from document in db.Documents.AsNoTracking()
+                where document.Id == documentId
+                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                join ofProject in held.AsNoTracking() on project.Id equals ofProject.ProjectId into calendar
+                from period in calendar.DefaultIfEmpty()
                 select new
                 {
-                    Period = period,
+                    // No such row in the calendar: nothing to hold and nothing closed, but an archive still refuses.
+                    Period = (Period?)period,
                     Project = project,
                     LastArchiveDirection = db.ArchiveRuns
                         .Where(r => r.ProjectId == project.Id && r.Status == "Completed"
@@ -341,7 +345,7 @@ public sealed class PeriodStore(
         var archived = RecalculationWritePolicy.CheckProject(
             row.Project.Status, row.Project.IsArchiving,
             row.LastArchiveDirection == Ecr.Domain.Entities.Integration.ArchiveRun.ToArchive);
-        if (archived != RecalculationWriteDenial.None || clock is null)
+        if (archived != RecalculationWriteDenial.None || clock is null || row.Period is null)
         {
             return archived;
         }

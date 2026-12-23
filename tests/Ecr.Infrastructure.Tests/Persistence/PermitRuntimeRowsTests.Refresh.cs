@@ -4,16 +4,19 @@ using Ecr.Application.Errors;
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Xunit;
 
@@ -179,6 +182,144 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.Equal(3, (await scene.RowsAsync()).Count);
     }
 
+    /// <summary>
+    /// A year sheet with February approved, refreshed from January: the shared values of a row that was there when February
+    /// was approved stay, with a warning; the new row of the permit is added with its values. The approval may come before
+    /// the refresh or between its decision and its locks. Controls: February not approved, and a row added after the approval.
+    /// </summary>
+    /// <param name="when">When February is approved: before, between the decision and the locks, never, or before the rows were added.</param>
+    /// <param name="kept">The limit of the existing row stays as it was.</param>
+    /// <param name="onReader">The approved February is of another sheet, whose formula reads the limit.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData("before", true, false)]
+    [InlineData("between", true, false)]
+    [InlineData("never", false, false)]
+    [InlineData("beforeRows", false, false)]
+    [InlineData("before", true, true)]
+    [InlineData("between", true, true)]
+    [InlineData("never", false, true)]
+    [InlineData("beforeRows", false, true)]
+    public async Task Refresh_keeps_the_shared_values_of_an_approved_month(string when, bool kept, bool onReader)
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        var profile = await OpenPeriodProfileAsync(scene);
+        var limitColumn = scene.Sheet.Doc.ColumnDefIds[1];
+        var row = (await scene.RowsAsync()).Single(r => r.RowKey == $"P{scene.Permit.RowEntryIds[0]}");
+        await using (var db = scene.NewContext())
+        {
+            await db.TableDefs.Where(t => t.Id == scene.Sheet.Doc.TableDefId)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.LayoutKind, TableLayoutKind.MonthsInColumns));
+            var february = new Period(scene.ProjectId, new PeriodKey(202602), 2, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28));
+            february.AdvanceTo(PeriodState.Open, Now);
+            db.Periods.Add(february);
+            await db.SaveChangesAsync();
+        }
+
+        var approvedSheet = onReader ? await AddReaderSheetAsync(scene, limitColumn) : scene.Sheet.Doc.SheetDefId;
+        if (when == "beforeRows")
+        {
+            await scene.ExecuteAsync(
+                "INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, "
+                + "ChangedByUserId, Origin) VALUES "
+                + $"('{Now.AddHours(1):yyyy-MM-ddTHH:mm:ss}', {scene.DocumentId}, {January.Value}, {await scene.InstanceIdAsync()}, "
+                + $"{scene.Sheet.Doc.TableDefId}, {row.Id}, N'{row.RowKey}', {(byte)RowChangeAction.Added}, {profile.UserId}, N'Permit')");
+        }
+
+        async Task ApproveAsync()
+        {
+            await using var db = scene.NewContext();
+            var state = new ApprovalState(scene.DocumentId, approvedSheet, 202602);
+            state.Submit(profile.UserId, Now);
+            state.Approve(profile.UserId, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        if (when is "before" or "beforeRows")
+        {
+            await ApproveAsync();
+        }
+
+        await SetPermitLimitAsync(scene, scene.Permit.RowEntryIds[0], 99m);
+        var result = await HandleAsync(scene, profile, Jobs(), when == "between" ? ApproveAsync : null);
+
+        Assert.Equal(kept ? 12.5m : 99m, (await scene.CellsAsync(row.Id))[limitColumn].Number);
+        Assert.Equal(kept ? 0 : 1, result.Updated);
+        var warning = result.Warnings.SingleOrDefault(w => w.Code.EndsWith("approvedMonths", StringComparison.Ordinal));
+        Assert.Equal(kept, warning is not null);
+        if (warning is not null)
+        {
+            // How many cells, which months and on which sheet: without them nobody knows what to return for editing.
+            await using var db = scene.NewContext();
+            var code = await db.SheetDefs.Where(s => s.Id == approvedSheet).Select(s => s.Code).SingleAsync();
+            Assert.Equal(("1", $"{code}: 02.2026"), (warning.Args?["count"], warning.Args?["months"]));
+        }
+    }
+
+    /// <summary>
+    /// A refresh of a later month takes the locks of the sheet from the first month up, as a save and «Add row» do. Taking
+    /// its own month first would let the two wait for each other.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Refresh_of_a_later_month_takes_the_locks_of_the_year_in_the_order_of_the_months()
+    {
+        var february = new PeriodKey(202602);
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        var profile = await OpenPeriodProfileAsync(scene);
+        await using (var db = scene.NewContext())
+        {
+            await db.TableDefs.Where(t => t.Id == scene.Sheet.Doc.TableDefId)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.LayoutKind, TableLayoutKind.MonthsInColumns));
+            var period = new Period(scene.ProjectId, february, 2, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28));
+            period.AdvanceTo(PeriodState.Open, Now);
+            db.Periods.Add(period);
+            await db.SaveChangesAsync();
+            await NewStore(db, permits: true).EnsureTableInstancesAsync(scene.DocumentId, february, default);
+        }
+
+        var months = new List<int>();
+        await using var handlerDb = scene.NewContext();
+        await NewHandler(handlerDb, Jobs(), gate: SheetLockOrder.Wrap(new SheetEditGate(handlerDb), months))
+            .HandleAsync(scene.DocumentId, $"B{_tag}", february.Value, profile, default);
+
+        Assert.Equal([January.Value, february.Value], months.Distinct());
+        Assert.Equal(months.Order(), months);
+    }
+
+    /// <summary>Another sheet of the same version, in the document, with a formula that reads <paramref name="columnDefId"/>.</summary>
+    private static async Task<int> AddReaderSheetAsync(Scene scene, int columnDefId)
+    {
+        await using var db = scene.NewContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var sheet = new SheetDef(scene.Sheet.Doc.TemplateVersionId, EcrCode.Create($"RS{tag}"), PermitHarness.Text("Reader sheet"), 9);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        db.DocumentSheets.Add(new DocumentSheet(scene.DocumentId, sheet.Id));
+        var table = new TableDef(
+            sheet.Id, EcrCode.Create($"RT{tag}"), PermitHarness.Text("Reader table"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        var column = new ColumnDef(table.Id, EcrCode.Create($"RC{tag}"), PermitHarness.Text("Reader"), 1, CellDataType.Formula);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync();
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, "0", ExpressionDialect.Template);
+        formula.AssignColumn(column.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+            formula.Id, dependsOnKind: 0, scene.Sheet.Doc.TableDefId, rowKey: null, columnDefId, filterJson: null, periodOffset: null, sortOrder: 0));
+        await db.SaveChangesAsync();
+        return sheet.Id;
+    }
+
     private static IBackgroundJobScheduler Jobs()
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
@@ -189,20 +330,22 @@ public sealed partial class PermitRuntimeRowsTests
         return jobs;
     }
 
-    private RefreshPermitBindingHandler NewHandler(EcrDbContext db, IBackgroundJobScheduler jobs, Func<Task>? afterDecision = null)
+    private RefreshPermitBindingHandler NewHandler(EcrDbContext db, IBackgroundJobScheduler jobs, Func<Task>? afterDecision = null, ISheetEditGate? gate = null)
     {
         var clock = new TestClock(Now);
         var memory = new MemoryCache(new MemoryCacheOptions());
         var serviceDb = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var access = new AccessDecisionService(
             serviceDb, new MetadataCache(memory, serviceDb), new AccessProfileCache(memory), clock,
-            Substitute.For<ICurrentUser>(), new WorkflowStore(serviceDb));
+            Substitute.For<ICurrentUser>(), new WorkflowStore(serviceDb),
+            new MonthColumnRouter(serviceDb, new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { [MonthColumnRouter.EnabledKey] = "true" }).Build()));
 
         IAccessDecisionService decided = afterDecision is null ? access : AfterRowDecision.Wrap(access, afterDecision);
 
         return new RefreshPermitBindingHandler(
             NewStore(db, permits: true), new DocumentStore(db), new PermitBindingStore(db), new PeriodStore(db), NewService(db),
-            new PermitTypeStore(db), new MetadataCache(memory, db), decided, new UnitOfWork(db), clock, new SheetEditGate(db), jobs,
+            new PermitTypeStore(db), new MetadataCache(memory, db), decided, new UnitOfWork(db), clock, gate ?? new SheetEditGate(db), jobs,
             new EditAssignmentStore(db), new RowLockStore(db));
     }
 
@@ -265,5 +408,34 @@ public class AfterRowDecision : System.Reflection.DispatchProxy
         var found = await decisions.ConfigureAwait(false);
         await _hook().ConfigureAwait(false);
         return found;
+    }
+}
+
+/// <summary>Writes down the month of every sheet lock, in the order the locks are taken.</summary>
+public class SheetLockOrder : System.Reflection.DispatchProxy
+{
+    private ISheetEditGate _inner = null!;
+    private List<int> _months = null!;
+
+    /// <summary>Wraps the gate.</summary>
+    public static ISheetEditGate Wrap(ISheetEditGate inner, List<int> months)
+    {
+        var proxy = Create<ISheetEditGate, SheetLockOrder>();
+        var self = (SheetLockOrder)(object)proxy;
+        self._inner = inner;
+        self._months = months;
+        return proxy;
+    }
+
+    /// <inheritdoc />
+    protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+    {
+        ArgumentNullException.ThrowIfNull(targetMethod);
+        if (args?.OfType<PeriodKey>().FirstOrDefault() is { Value: > 0 } period)
+        {
+            _months.Add(period.Value);
+        }
+
+        return targetMethod.Invoke(_inner, args);
     }
 }

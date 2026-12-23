@@ -169,7 +169,7 @@ public sealed class RefreshPermitBindingHandler(
             {
                 result = await RefreshUnderLockAsync(
                         documentId, periodKey, instance, table, view, plan, profile, assignmentsPresent, sheetCode, keys,
-                        innerCt)
+                        decisions, innerCt)
                     .ConfigureAwait(false);
 
                 // ⛔ MI-02 (в): постановка перерахунку - останнім оператором транзакції (черга в базі) або після коміту.
@@ -190,7 +190,7 @@ public sealed class RefreshPermitBindingHandler(
             final.Added,
             final.Updated,
             final.RemovedFromPermit,
-            [.. final.Warnings.DistinctBy(w => w.MessageKey + w.Text).Select(w => new PermitPreviewWarningDto(w.Case, w.Text))]);
+            [.. final.Warnings.DistinctBy(w => w.MessageKey + w.Text).Select(w => new PermitPreviewWarningDto(w.Case, w.Text, w.Args.Count == 0 ? null : w.Args))]);
     }
 
     private async Task<PermitRefreshResult> RefreshUnderLockAsync(
@@ -204,6 +204,7 @@ public sealed class RefreshPermitBindingHandler(
         bool assignmentsPresent,
         string? sheetCode,
         IReadOnlyList<string> keys,
+        IReadOnlyDictionary<string, NewRowAccess> decisions,
         CancellationToken ct)
     {
         // ⛔ L6-02: структура документа - першою, до блокування аркуша (як у створенні рядка).
@@ -212,8 +213,7 @@ public sealed class RefreshPermitBindingHandler(
             instance.TemplateVersionId,
             instance.DocumentId);
 
-        await RowWriteLock.EnterAsync(sheetGate, instance.DocumentId, table.SheetDefId, periodKey, ct).ConfigureAwait(false);
-        var status = await sheetGate.EnterEditAsync(instance.DocumentId, table.SheetDefId, periodKey, ct).ConfigureAwait(false);
+        var (status, protectedBy) = await EnterSheetsAsync(instance, table.SheetDefId, sheetCode ?? string.Empty, decisions, ct).ConfigureAwait(false);
 
         // Поданий і затверджений аркуш не оновлюється (ті самі причини, що й у створення рядка).
         if (status == DocumentStatus.Submitted)
@@ -241,7 +241,7 @@ public sealed class RefreshPermitBindingHandler(
         }
 
         var result = await service
-            .RefreshAsync(documentId, periodKey, instance.TableInstanceId, view, plan, ct, profile.UserId)
+            .RefreshAsync(documentId, periodKey, instance.TableInstanceId, view, plan, ct, profile.UserId, protectedBy)
             .ConfigureAwait(false);
 
         if (result.Added > 0 || result.Updated > 0)
@@ -252,6 +252,80 @@ public sealed class RefreshPermitBindingHandler(
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return result;
+    }
+
+    /// <summary>
+    /// Takes the sheet under the lock: the month of the table and, for a sheet of the year, every month of it and of the sheets
+    /// that read the columns. Returns the state of the month and the approved months that protect a cell of an existing row
+    /// (<c>null</c> — none): the same rule and the same lock order as an edit (<see cref="AnnualDecisionRecheck"/>).
+    /// </summary>
+    private async Task<(DocumentStatus Status, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? ProtectedBy)> EnterSheetsAsync(
+        TableInstanceRef instance, int sheetDefId, string sheetCode, IReadOnlyDictionary<string, NewRowAccess> decisions, CancellationToken ct)
+    {
+        var shared = decisions.Values
+            .SelectMany(d => d.Columns.Values)
+            .Where(d => d.AnnualPeriods is { Count: > 0 })
+            .ToList();
+        if (shared.Count == 0)
+        {
+            await RowWriteLock
+                .EnterAsync(sheetGate, instance.DocumentId, sheetDefId, new PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false);
+            return (await sheetGate
+                .EnterEditAsync(instance.DocumentId, sheetDefId, new PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false), null);
+        }
+
+        var year = shared[0].AnnualPeriods!;
+        var readers = shared.SelectMany(d => d.DependentReaderSheets ?? []).DistinctBy(r => r.SheetDefId).ToList();
+        var own = new Dictionary<int, DocumentStatus>(year.Count);
+        var statuses = await DependentReaderLocks
+            .EnterAsync(
+                sheetGate, instance.DocumentId,
+                DependentReaderLocks.Plan(sheetDefId, null, year.Append(instance.PeriodKey), readers, year),
+                async period =>
+                {
+                    // ⛔ The exclusive lock of the month the rows go to is taken in its place among the months: taken first,
+                    // it would let a refresh of March and «Add row» (January and up) wait for each other.
+                    if (period == instance.PeriodKey)
+                    {
+                        await RowWriteLock
+                            .EnterAsync(sheetGate, instance.DocumentId, sheetDefId, new PeriodKey(period), ct)
+                            .ConfigureAwait(false);
+                    }
+
+                    own[period] = await sheetGate
+                        .EnterEditAsync(instance.DocumentId, sheetDefId, new PeriodKey(period), ct)
+                        .ConfigureAwait(false);
+                },
+                ct)
+            .ConfigureAwait(false);
+
+        IReadOnlyList<(string Sheet, int Period)> ProtectedBy(string rowKey, int columnDefId)
+        {
+            if (!decisions.TryGetValue(rowKey, out var row)
+                || !row.Columns.TryGetValue(columnDefId, out var decision)
+                || decision.AnnualPeriods is not { } months)
+            {
+                return [];
+            }
+
+            var older = decision.ApprovedBeforeRow;
+            var readerIds = (decision.DependentReaderSheets ?? []).DistinctBy(r => r.SheetDefId).ToDictionary(r => r.SheetDefId, r => r.SheetCode);
+            return
+            [
+                .. months.Where(p => DependentMonthsRule.Blocks(own[p]) && older?.Contains((sheetDefId, p)) != true)
+                    .Select(p => (sheetCode, p))
+                    .Concat(statuses
+                        .Where(s => readerIds.ContainsKey(s.Key.SheetDefId)
+                                    && DependentMonthsRule.Blocks(s.Value)
+                                    && older?.Contains((s.Key.SheetDefId, s.Key.Period)) != true)
+                        .Select(s => (readerIds[s.Key.SheetDefId], s.Key.Period)))
+                    .Distinct(),
+            ];
+        }
+
+        return (own[instance.PeriodKey], ProtectedBy);
     }
 
     private async Task EnsureAssignmentsHoldAsync(

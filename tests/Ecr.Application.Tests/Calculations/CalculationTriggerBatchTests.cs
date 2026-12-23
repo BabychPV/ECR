@@ -50,7 +50,7 @@ public sealed partial class CalculationTriggerBatchTests
         var newQueued = new List<string>();
         var trigger = new CalculationTrigger(
             world.Jobs(newQueued), world.Periods(), world.Workflow(), world.Documents(), world.Copies());
-        var result = await trigger.RequestManyAsync(targets, CancellationToken.None);
+        var result = await trigger.RequestManyAsync(targets, CascadeOrigins.System, CancellationToken.None);
 
         // Повтори пари в пакеті черга злила б в одну задачу — порівнюємо множини постановок.
         Assert.NotEmpty(oldQueued);
@@ -60,6 +60,38 @@ public sealed partial class CalculationTriggerBatchTests
         // І пропуски є: правило справді відсіює (інакше рівність нічого не доводить).
         Assert.True(oldQueued.Distinct().Count() < targets.Distinct().Count(), "усі пари поставлено — дані не покривають відмов");
     }
+
+    /// <summary>
+    /// integ-recalc-queue: what caused the recalculation reaches the job, queued as one batch or one by one. Without the mark of a
+    /// changed setting a chain that has read the old one could close the job.
+    /// </summary>
+    /// <remarks>MUTATION: either branch of <c>RequestManyAsync</c> does not pass <c>origins</c> - red (its row).</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Changed_setting_reaches_every_job_of_the_batch(bool inBatch)
+    {
+        var world = new World();
+        world.Add(1, 202601, PeriodState.Open, included: [10]);
+        world.Add(2, 202601, PeriodState.Open, included: [10]);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueuesInBatch.Returns(inBatch);
+        jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(default!, default).ReturnsForAnyArgs(
+            Task.FromResult<IReadOnlyList<string>>(["a", "b"]));
+        jobs.EnqueueCoalescedAsync<IRecalculationJob>(default!, default!, default).ReturnsForAnyArgs("a");
+        var trigger = new CalculationTrigger(jobs, world.Periods(), world.Workflow(), world.Documents(), world.Copies());
+
+        await trigger.RequestManyAsync(
+            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))],
+            CascadeOrigins.SettingsChanged, CancellationToken.None);
+
+        var sent = string.Join('\n', jobs.ReceivedCalls().SelectMany(c => c.GetArguments())
+            .Where(argument => argument is not null and not CancellationToken)
+            .Select(argument => System.Text.Json.JsonSerializer.Serialize(argument, Fields)));
+        Assert.Equal(2, sent.Split("\"SettingsChanged\":true").Length - 1);
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Fields = new() { IncludeFields = true };
 
     /// <summary>
     /// ⛔ B79 (правило людини: погоджені місяці не перераховуються): документ, де затверджено кожен аркуш складу й кожну копію,
@@ -78,7 +110,7 @@ public sealed partial class CalculationTriggerBatchTests
         var queued = new List<string>();
         var trigger = new CalculationTrigger(world.Jobs(queued), world.Periods(), world.Workflow(), world.Documents(), world.Copies());
         var result = await trigger.RequestManyAsync(
-            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CancellationToken.None);
+            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CascadeOrigins.System, CancellationToken.None);
 
         var only = Assert.Single(result);
         Assert.Equal(new CalculationTarget(2, new PeriodKey(202601)), only.Key);
@@ -97,9 +129,9 @@ public sealed partial class CalculationTriggerBatchTests
         var documents = world.Documents();
 
         var trigger = new CalculationTrigger(world.Jobs([]), periods, workflow, documents, world.Copies());
-        Assert.Empty(await trigger.RequestManyAsync([], CancellationToken.None));
+        Assert.Empty(await trigger.RequestManyAsync([], CascadeOrigins.System, CancellationToken.None));
         Assert.Empty(await trigger.RequestManyAsync(
-            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CancellationToken.None));
+            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CascadeOrigins.System, CancellationToken.None));
 
         await periods.DidNotReceiveWithAnyArgs().DocumentsWithArchivedProjectAsync(default!, default);
         await workflow.DidNotReceiveWithAnyArgs().GetSheetsOfDocumentsAsync(default!, default, default);

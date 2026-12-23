@@ -54,6 +54,35 @@ public sealed class AnnualDecisionRecheckTests
 
     private const int ReaderSheet = 3;
 
+    /// <summary>
+    /// January approved between the decision and the lock refuses a shared value that nothing reads; not when the row was
+    /// added after that approval. MUTATION: without the <c>SharedYearInput</c> check the first case is written.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Shared_value_is_refused_when_a_month_was_approved_before_the_lock(bool rowAddedAfter)
+    {
+        var decision = Annual() with
+        {
+            SharedYearInput = true,
+            ApprovedBeforeRow = rowAddedAfter ? new HashSet<(int, int)> { (SheetDefId, Jan) } : null,
+        };
+        var write = RunAsync(Gate(DocumentStatus.Approved, DocumentStatus.Draft), decision);
+
+        if (rowAddedAfter)
+        {
+            await write;
+            return;
+        }
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => write);
+        Assert.Equal(nameof(EditDenyReason.DependentMonthsLocked), denied.Details?["reason"]);
+        Assert.Equal([Jan], Assert.IsType<int[]>(denied.Details?[DependentMonthsRule.MonthsDetail]));
+    }
+
     /// <remarks>
     /// ✎ Квіз 16.11: стовпець читає лише формула аркуша-читача (Id 3 &lt; 5). Його лютий затверджено — відмова з
     /// <c>sheets = [{ RDR, [лютий] }]</c>; власний затверджений січень не блокує (<c>DependentOnlyOtherSheets</c>).

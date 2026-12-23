@@ -219,8 +219,8 @@ describe('DocumentGrid · table filter never changes stored data (AC-D)', () => 
     expect(patches[0]).toEqual([{ rowKey: Guid, columnCode: 'A', value: '7' }]);
     const panel = await screen.findByTestId('grid-conflict');
     // Document position 4 (r1, r2, r3, Guid), not the on-screen position 3.
-    expect(panel.textContent).toMatch(/grid\.rowLabelHeader\S*\s4\b/);
-    expect(panel.textContent).not.toMatch(/grid\.rowLabelHeader\S*\s3\b/);
+    expect(panel.textContent).toMatch(/row=4\b/); // the sentence itself says «Row»
+    expect(panel.textContent).not.toMatch(/row=3\b/);
   });
 });
 
