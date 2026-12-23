@@ -3,6 +3,7 @@ import { isSliceKey, queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryK
 import type { DocumentTableDto, TableSliceDto } from '@/api/types';
 import { loadedPages, markPagesStale, storeOpened, writeCountOf } from './paging/pagedRows';
 import type { SliceFrame } from './paging/pageFetch';
+import { keepSliceRead } from './sliceReadTime';
 
 /**
  * Targeted slice invalidation (`CL-02`, `DIRECTIVE-14-ARCH.md` §3.5).
@@ -427,7 +428,7 @@ export function applyFreshSlices(
   const written = new Set<string>();
   for (const { address, frame, slice } of targets) {
     void markPagesStale(client, address);
-    storeOpened(client, address, { ...frame, slice: { ...slice, rows: [] }, totalRows: slice.rows.length }, { from: 0, rowsetToken: frame.rowsetToken, slice });
+    storeOpened(client, address, { ...frame, slice: keepSliceRead(slice, { ...slice, rows: [] }), totalRows: slice.rows.length }, { from: 0, rowsetToken: frame.rowsetToken, slice });
     written.add(sliceId(address.tableInstanceId, address.periodKey));
   }
   recordMissedWhileHidden(client);

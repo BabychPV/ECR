@@ -42,7 +42,7 @@ public sealed class ColumnRenameMap(EcrDbContext db) : IColumnRenameMap
                                                                          && p.ProjectId == projectId));
         }
 
-        var rows = await query.OrderBy(r => r.FromColumnDefId).ThenBy(r => r.ToColumnDefId).Take(100_000)
+        var rows = await query.OrderBy(r => r.FromColumnDefId).ThenBy(r => r.ToColumnDefId)
             .ToListAsync(ct).ConfigureAwait(false);
         var forward = new Dictionary<int, int>();
         var backward = new Dictionary<int, int>();

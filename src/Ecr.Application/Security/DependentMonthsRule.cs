@@ -65,6 +65,17 @@ public static class DependentMonthsRule
     public static bool Blocks(DocumentStatus status) => status == DocumentStatus.Approved;
 
     /// <summary>
+    /// Approved months as text for a person, by the sheet they are approved on: <c>GAS: 01.2026, 03.2026; FUEL: 03.2026</c>. The same
+    /// month may be open on the sheet the person looks at, so a month is never named without its sheet.
+    /// </summary>
+    /// <param name="months">Sheet code and period key, in any order.</param>
+    public static string Describe(IEnumerable<(string Sheet, int Period)> months)
+        => string.Join("; ", months
+            .GroupBy(m => m.Sheet, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"{g.Key}: {Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(m => m.Period))}"));
+
+    /// <summary>
     /// Рішення з урахуванням правила: дозвіл на стовпець із залежними розрахунками стає відмовою
     /// <see cref="EditDenyReason.DependentMonthsLocked"/>, якщо є місяці, що блокують. Відмову не чіпає.
     /// </summary>

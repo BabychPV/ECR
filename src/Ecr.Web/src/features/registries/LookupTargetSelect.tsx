@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Box, CheckIcon, Group, Select, Text, type ComboboxItem, type ComboboxParsedItem, type OptionsFilter } from '@mantine/core';
-import type { LookupTargetData, LookupTargetOption } from './lookupTargets';
+import type { LookupTargetData, LookupTargetOption } from './lookupTargetOptions';
 
 /**
  * Target search by name AND by description (KIT §6.8.1): case does not matter, a group without matches disappears from the opened list.

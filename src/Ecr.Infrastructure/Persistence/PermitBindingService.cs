@@ -337,7 +337,7 @@ public sealed partial class PermitBindingService(
     /// <inheritdoc />
     public async Task<PermitRefreshResult> RefreshAsync(
         long documentId, PeriodKey periodKey, long tableInstanceId, PermitBindingView view, PermitBindingPlan plan, CancellationToken ct,
-        int? actorUserId = null, Func<string, int, bool>? isProtected = null)
+        int? actorUserId = null, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null)
     {
         var author = actorUserId ?? SystemUserId;
         ArgumentNullException.ThrowIfNull(view);
@@ -379,7 +379,7 @@ public sealed partial class PermitBindingService(
                 documentId, periodKey, tableInstanceId, view, plan.Rows, existingKeys, warnings, changed, ct, author)
             .ConfigureAwait(false);
         var updated = await UpdateExistingAsync(
-                documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author, isProtected)
+                documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author, protectedBy)
             .ConfigureAwait(false);
 
         return new PermitRefreshResult(added, updated, removed, warnings, changed);
@@ -403,7 +403,7 @@ public sealed partial class PermitBindingService(
         List<(long RowId, int ColumnId)> changed,
         CancellationToken ct,
         int author = SystemUserId,
-        Func<string, int, bool>? isProtected = null)
+        Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null)
     {
         var live = existing.Where(r => !r.IsDeleted).ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
         var targets = plan.Rows.Where(p => live.ContainsKey(p.RowKey)).ToList();
@@ -445,6 +445,7 @@ public sealed partial class PermitBindingService(
         var touchedRows = new HashSet<long>();
         var notFromPermit = 0;
         var ofApprovedMonth = 0;
+        var approvedMonths = new HashSet<(string Sheet, int Period)>();
 
         foreach (var target in targets)
         {
@@ -488,9 +489,10 @@ public sealed partial class PermitBindingService(
                 }
 
                 // fx-shared-value-edit-in-approved-month: a value that an approved month shows stays as it was approved.
-                if (isProtected?.Invoke(target.RowKey, column.Id) == true)
+                if (protectedBy?.Invoke(target.RowKey, column.Id) is { Count: > 0 } months)
                 {
                     ofApprovedMonth++;
+                    approvedMonths.UnionWith(months);
                     continue;
                 }
 
@@ -522,9 +524,15 @@ public sealed partial class PermitBindingService(
 
         if (ofApprovedMonth > 0)
         {
-            warnings.Add(Warning(
+            var months = Application.Security.DependentMonthsRule.Describe(approvedMonths);
+            warnings.Add(new PermitBindingIssue(
                 "binding.warning.approvedMonths",
-                $"{ofApprovedMonth} cells were not updated: approved months of the year show them."));
+                new Dictionary<string, string>
+                {
+                    ["count"] = ofApprovedMonth.ToString(CultureInfo.InvariantCulture),
+                    ["months"] = months,
+                },
+                $"{ofApprovedMonth} cells were not updated: approved months ({months}) show them."));
         }
 
         if (audits.Count == 0)

@@ -84,7 +84,6 @@ public sealed class AccessDecisionService(
                 Rows = db.RoleAssignments
                     .Where(a => a.UserId == userId || (a.PrincipalSid != null && groupSids.Contains(a.PrincipalSid)))
                     .OrderByDescending(a => a.Id)
-                    .Take(MaxRoleAssignments)
                     .Select(x => new AssignmentRow(x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))
                     .ToList(),
 
@@ -145,9 +144,6 @@ public sealed class AccessDecisionService(
             : await AdministratorAsync(profile, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Стеля проєктів у профілі адміністратора всього: проєктів — одиниці-сотні (захист від зіпсованих даних).</summary>
-    private const int MaxAdministeredProjects = 10_000;
-
     /// <summary>
     /// ✎ AC-45: профіль адміністратора всього на цей запит — з усіма проєктами й журналом обходів (лише власний профіль
     /// автора дії). Решті — той самий об'єкт, без жодного звернення до бази.
@@ -163,7 +159,6 @@ public sealed class AccessDecisionService(
             .AsNoTracking()
             .OrderByDescending(p => p.Id)
             .Select(p => p.Id)
-            .Take(MaxAdministeredProjects)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return profile.ForAdministrator(
@@ -252,13 +247,10 @@ public sealed class AccessDecisionService(
             return string.Empty;
         }
 
-        // Ті самі призначення й та сама стеля, що в `LoadAsync`: ревізія
-        // описує рівно ту вибірку, з якої профіль будується.
+        // The same assignments as in `LoadAsync`, all of them: the revision describes exactly what the profile is built of.
         var assignments = db.RoleAssignments
             .AsNoTracking()
-            .Where(a => a.PrincipalSid != null && groupSids.Contains(a.PrincipalSid))
-            .OrderByDescending(a => a.Id)
-            .Take(MaxRoleAssignments);
+            .Where(a => a.PrincipalSid != null && groupSids.Contains(a.PrincipalSid));
 
         var grants = db.ResourceGrants
             .AsNoTracking()
@@ -323,8 +315,7 @@ public sealed class AccessDecisionService(
     /// <summary>Відбиток ВМІСТУ рядків призначень, з яких будується профіль (AN-138).</summary>
     /// <remarks>
     /// ⛔ Чому не <c>CHECKSUM_AGG</c>: той слабкий (XOR 32-бітних хешів, колізії тривіальні, а колізія тут =
-    /// застарілі права — небезпека, не незручність). Вибірка обмежена <see cref="MaxRoleAssignments"/> (≤200
-    /// вузьких рядків, ті самі, що читає <see cref="LoadAsync"/>), тому SHA-256 рахується в застосунку: сталий між
+    /// застарілі права — небезпека, не незручність). Рядків — одиниці (вузькі, ті самі, що читає <see cref="LoadAsync"/>), тому SHA-256 рахується в застосунку: сталий між
     /// вузлами, без схеми/міграції/SQL-функцій, 128 біт у ключі. Хешуються Id, роль, субʼєкт, ScopeJson,
     /// ValidFrom/ValidTo; вставка/видалення рядка змінює набір. Один індексований запит (без груп — по UserId).
     /// ✎ P-1201-OWNER-REOPEN (AC-5): ПЕРЕХІД часу теж покрито — доба (місцева, та сама, що в <see cref="AssembleProfileAsync"/>) входить
@@ -439,16 +430,6 @@ public sealed class AccessDecisionService(
                 System.Text.Encoding.UTF8.GetBytes(joined)))[..16];
     }
 
-    /// <summary>
-    /// Стеля вибірки призначень ролей на одну людину.
-    /// </summary>
-    /// <remarks>
-    /// Двісті призначень на одного користувача — це вже не права, а наслідок
-    /// помилки в адмініструванні. Межа існує, щоб така помилка не
-    /// перетворилася на повільний вхід, який ніхто не пов'яже з її причиною.
-    /// </remarks>
-    private const int MaxRoleAssignments = 200;
-
     /// <summary>Збирає профіль із бази. Викликається лише при промаху кешу.</summary>
     /// <param name="userId">Користувач, для якого будується профіль.</param>
     /// <param name="securityStamp">Його поточний штамп безпеки.</param>
@@ -490,11 +471,8 @@ public sealed class AccessDecisionService(
         var assignments = await db.RoleAssignments
             .AsNoTracking()
             .Where(a => a.UserId == userId || (a.PrincipalSid != null && groupSids.Contains(a.PrincipalSid)))
-            // Найновіші призначення першими — той самий порядок, що й у
-            // відбитку груп вище: на стелі обидва бачать ОДНІ Й ТІ САМІ
-            // призначення, а не дві різні довільні вибірки (EF 10102).
+            // ⛔ No limit: a role left out may be the one that denies, and the resource it closes would open.
             .OrderByDescending(a => a.Id)
-            .Take(MaxRoleAssignments)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -520,7 +498,7 @@ public sealed class AccessDecisionService(
     /// <param name="groupsFingerprint">Третій компонент ключа кешу.</param>
     /// <param name="participates">Ознака учасника документа.</param>
     /// <param name="ownerScoped">✎ P-1129-ACCESS: проєкти режиму власника.</param>
-    /// <param name="assignments">Призначення (до 200, найновіші першими).</param>
+    /// <param name="assignments">Призначення (усі, найновіші першими).</param>
     /// <param name="calendar">P-1201-LIMITS: календар строків (північ проєкту області / майданчика).</param>
     /// <param name="preloadedPermissions">Права ролей (надмножина; відбирається за ролями користувача) або <c>null</c> — з бази.</param>
     /// <param name="preloadedGrants">Гранти ролей (надмножина) або <c>null</c> — з бази.</param>
@@ -1297,7 +1275,6 @@ public sealed class AccessDecisionService(
             .Select(t => t.TemplateVersionId)
             .Distinct()
             .OrderBy(v => v)
-            .Take(200)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1416,6 +1393,7 @@ public sealed class AccessDecisionService(
             return current;   // ознака приїхала у вже наявному запиті документа: зайвого звернення на звичайному шляху немає
         }
 
+        // ⛔ No limit: the export and the search hide what this snapshot KNOWS to be denied, so a version left out would show it.
         var others = await db.ProjectTemplateVersions
             .AsNoTracking()
             .Where(t => t.ProjectId == projectId && t.TemplateVersionId != currentVersionId)
@@ -1424,7 +1402,6 @@ public sealed class AccessDecisionService(
             .Select(t => t.TemplateVersionId)
             .Distinct()
             .OrderBy(v => v)
-            .Take(200)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (others.Count == 0)
@@ -3021,7 +2998,7 @@ public sealed class AccessDecisionService(
                 overrideFacts = await FormulaOverrideFacts
                     .LoadAsync(
                         db, snapshot, [.. group.Select(i => (i.Id, i.TableDefId))], periodKey, ct, cellBindings,
-                        await OverrideOwnersAsync([.. group.Select(i => (i, snapshot))], periodKey, ct).ConfigureAwait(false))
+                        await OverrideOwnersAsync([.. group.Select(i => (i, snapshot, projectId))], periodKey, ct).ConfigureAwait(false))
                     .ConfigureAwait(false);
             }
 
@@ -3326,7 +3303,8 @@ public sealed class AccessDecisionService(
     /// replace, and never a copy of a sheet: it keeps all its cells, and so its marks, in its own month.
     /// </summary>
     private async Task<Dictionary<long, OverrideOwners>> OverrideOwnersAsync(
-        IReadOnlyList<(SliceInstance Instance, TemplateVersionSnapshot Snapshot)> instances, PeriodKey periodKey, CancellationToken ct)
+        IReadOnlyList<(SliceInstance Instance, TemplateVersionSnapshot Snapshot, int ProjectId)> instances, PeriodKey periodKey,
+        CancellationToken ct)
     {
         var result = new Dictionary<long, OverrideOwners>();
         if (monthRouter is not { Enabled: true })
@@ -3334,38 +3312,21 @@ public sealed class AccessDecisionService(
             return result;
         }
 
-        var tables = new Dictionary<long, (SliceInstance Instance, TableDef Table)>();
-        foreach (var (instance, snapshot) in instances)
+        foreach (var (instance, snapshot, projectId) in instances)
         {
-            if (instance.SheetCopyId is null
-                && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId) is { } table
-                && monthRouter.AppliesToTable(table)
-                && Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).HasTargets)
-            {
-                tables[instance.Id] = (instance, table);
-            }
-        }
-
-        if (tables.Count == 0)
-        {
-            return result;
-        }
-
-        // One command for any number of documents, with the template version of the opened month.
-        var routed = await monthRouter.ResolveInstancesAsync([.. tables.Keys], periodKey, ct).ConfigureAwait(false);
-        foreach (var (id, (instance, table)) in tables)
-        {
-            if (!routed.TryGetValue(id, out var resolved))
+            if (instance.SheetCopyId is not null
+                || snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId) is not { } table
+                || !Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).HasTargets)
             {
                 continue;
             }
 
             var columns = await Application.Documents.FormulaOverride.ComputedColumnOwners
-                .ForAsync(monthRouter, resolved.Document, table, periodKey, ct)
+                .ForAsync(monthRouter, projectId, table, periodKey, ct)
                 .ConfigureAwait(false);
             if (columns.Count > 0)
             {
-                result[id] = new OverrideOwners(instance.DocumentId, instance.TableDefId, columns);
+                result[instance.Id] = new OverrideOwners(instance.DocumentId, instance.TableDefId, columns);
             }
         }
 
@@ -3452,7 +3413,7 @@ public sealed class AccessDecisionService(
         var bindingsOf = new Dictionary<int, Ecr.Application.Documents.CellSources.CellSourceBindingSet?>();
         foreach (var byPeriod in covered.GroupBy(g => g.Key.PeriodKeyValue))
         {
-            var routed = new List<(SliceInstance Instance, TemplateVersionSnapshot Snapshot)>();
+            var routed = new List<(SliceInstance Instance, TemplateVersionSnapshot Snapshot, int ProjectId)>();
             var instances = new List<(long InstanceId, int TableDefId, TemplateVersionSnapshot Snapshot, Ecr.Application.Documents.CellSources.CellSourceBindingSet? Bindings)>();
             foreach (var group in byPeriod)
             {
@@ -3465,7 +3426,8 @@ public sealed class AccessDecisionService(
                 }
 
                 instances.AddRange(group.Select(i => (i.Id, i.TableDefId, snapshot, cellBindings)));
-                routed.AddRange(group.Select(i => (i, snapshot)));
+                var projectId = batch.StateOf(group.Key.DocumentId, group.Key.PeriodKeyValue)!.ProjectId;
+                routed.AddRange(group.Select(i => (i, snapshot, projectId)));
             }
 
             foreach (var (id, facts) in await FormulaOverrideFacts
@@ -4392,11 +4354,11 @@ public sealed class AccessDecisionService(
             return result;
         }
 
-        // Штамп, ознака учасника й призначення (найновіші ≤ MaxRoleAssignments, як у BuildProfileAsync) — ОДНИМ запитом.
+        // Штамп, ознака учасника й призначення (усі, найновіші першими, як у BuildProfileAsync) — ОДНИМ запитом.
         var accounts = await db.Users
             .AsNoTracking()
             .Where(u => batch.Contains(u.Id) && u.IsActive)
-            .Select(u => new { u.Id, u.SecurityStamp, Participates = db.EditAssignmentRecipients.Any(r => r.UserId == u.Id), Assignments = db.RoleAssignments.Where(a => a.UserId == u.Id).OrderByDescending(a => a.Id).Take(MaxRoleAssignments).ToList() })
+            .Select(u => new { u.Id, u.SecurityStamp, Participates = db.EditAssignmentRecipients.Any(r => r.UserId == u.Id), Assignments = db.RoleAssignments.Where(a => a.UserId == u.Id).OrderByDescending(a => a.Id).ToList() })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (accounts.Count == 0)

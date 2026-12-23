@@ -33,8 +33,8 @@ vi.mock('@/features/grid/autosave', async (importOriginal) => ({
   scheduleAutosave: (): void => undefined,
 }));
 const seen = vi.hoisted(() => ({ jumps: [] as number[], errors: 0, warnings: [] as string[] }));
-vi.mock('@/features/grid/cellNavigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/grid/cellNavigation')>()),
+vi.mock('@/features/grid/gridPieces', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/grid/gridPieces')>()),
   revealGridCell: (_: unknown, cell: { y: number }): Promise<boolean> => {
     seen.jumps.push(cell.y);
     return Promise.resolve(true);

@@ -208,7 +208,7 @@ public sealed class ManualCellsHandler(
         var instance = open.Instance;
         var period = new PeriodKey(instance.PeriodKey);
         var owners = instance.SheetCopyId is null
-            ? await FormulaOverride.ComputedColumnOwners.ForAsync(monthRouter, instance.DocumentId, open.Table, period, ct).ConfigureAwait(false)
+            ? await FormulaOverride.ComputedColumnOwners.ForAsync(monthRouter, open.AnyPeriod.ProjectId, open.Table, period, ct).ConfigureAwait(false)
             : null;
         return owners is { Count: > 0 }
             ? (await marks.ReadRoutedInstanceCellsAsync(instance.TableInstanceId, instance.DocumentId, open.Table.Id, period, owners, ct)

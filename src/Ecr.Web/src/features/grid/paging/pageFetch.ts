@@ -1,6 +1,7 @@
 import { apiFetch } from '@/api/client';
 import type { CompactRowsPageDto, CompactTableSliceDto, TableSliceDto } from '@/api/types';
 import { expandCompactSlice, isCompact } from '../sliceFetch';
+import { keepSliceRead, noteSliceRead } from '../sliceReadTime';
 
 /**
  * Server paging contract (DESIGN-doc-server-paging §7, PR 1): the open response is `CompactTableSliceDto` with `totalRows`,
@@ -54,11 +55,20 @@ export function pageOf(frame: SliceFrame, dto: CompactRowsPageDto): SlicePage {
     cellColumns: own.cellColumns.length > 0 ? own.cellColumns : [...frame.cellColumns],
   });
 
-  return { from: dto.from ?? 0, rowsetToken: dto.rowsetToken, slice };
+  return { from: dto.from ?? 0, rowsetToken: dto.rowsetToken, slice: keepSliceRead(own.slice, slice) };
 }
 
 /** `GET …/compact?rows=N`: frame + the first `rows` rows (`rows = 0` - the frame alone, the frame query's own `queryFn`). */
 export async function fetchOpen(documentId: number, tableInstanceId: number, rows: number, signal?: AbortSignal): Promise<OpenedSlice> {
+  const startedAt = Date.now();
+  const opened = await readOpen(documentId, tableInstanceId, rows, signal);
+  noteSliceRead(opened.frame.slice, startedAt);
+  if (opened.page !== null) noteSliceRead(opened.page.slice, startedAt);
+
+  return opened;
+}
+
+async function readOpen(documentId: number, tableInstanceId: number, rows: number, signal?: AbortSignal): Promise<OpenedSlice> {
   const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(`/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?rows=${String(rows)}`, { signal: signal ?? null });
   // The full form (test stubs of the old route): the whole table in one page.
   if (!isCompact(body)) return wholeTable(body, rows);
@@ -92,6 +102,15 @@ function wholeTable(slice: TableSliceDto, rows: number): OpenedSlice {
   return { frame, page: rows === 0 ? null : { from: 0, rowsetToken: '', slice } };
 }
 
+/** Notes when the read of the rows began (`sliceReadTime`); `pageOf` passes it on to the page. */
+export async function notedRows(read: () => Promise<CompactRowsPageDto>): Promise<CompactRowsPageDto> {
+  const startedAt = Date.now();
+  const dto = await read();
+  noteSliceRead(dto.page.slice, startedAt);
+
+  return dto;
+}
+
 /** `GET …/rows?from&count&rowset` - rows by position in the order of `rowset`. */
 export function fetchRowsPage(
   documentId: number,
@@ -102,5 +121,5 @@ export function fetchRowsPage(
   signal?: AbortSignal,
 ): Promise<CompactRowsPageDto> {
   const query = `from=${String(from)}&count=${String(count)}&rowset=${encodeURIComponent(rowset)}`;
-  return apiFetch<CompactRowsPageDto>(`/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/rows?${query}`, { signal: signal ?? null });
+  return notedRows(() => apiFetch<CompactRowsPageDto>(`/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/rows?${query}`, { signal: signal ?? null }));
 }

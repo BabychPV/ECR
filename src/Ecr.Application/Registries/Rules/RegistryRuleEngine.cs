@@ -100,9 +100,6 @@ public sealed class RegistryRuleEngine(
     /// </summary>
     public const int DefaultPackageBudgetSteps = 250 * Evaluator.MaxEvaluationSteps;
 
-    /// <summary>Скільки рівнів композиції вгору перевіряється — запобіжник від кола в даних.</summary>
-    private const int MaxDepth = 16;
-
     /// <summary>
     /// Спільний бюджет кроків одного виклику <see cref="EvaluateAsync"/>; за замовчуванням
     /// <see cref="DefaultPackageBudgetSteps"/>. Змінюється лише тестами.
@@ -234,7 +231,7 @@ public sealed class RegistryRuleEngine(
         var current = definition;
         var ids = changed.Concat(removed).Distinct().ToList();
 
-        for (var depth = 0; depth < MaxDepth && ids.Count > 0; depth++)
+        while (ids.Count > 0)   // ends at a registry already visited
         {
             var composition = current.Fields.FirstOrDefault(
                 f => f.RelationKind == RegistryRelationKind.Composition && f.RefRegistryDefId is not null);

@@ -11,7 +11,6 @@ import {
   filterKindOf,
   isDataRow,
   operatorsFor,
-  runSliced,
   type FacetValue,
   type FilterKind,
   type FilterOp,
@@ -21,6 +20,7 @@ import {
 } from './tableQuery';
 import { FilterButtonFace } from './FilterButtonFace';
 import { SyncRows } from './useTableQueryView';
+import { runSliced } from './slicedWork';
 import './tableQueryBar.css';
 
 export interface TableQueryBarProps {

@@ -933,7 +933,7 @@ public sealed class GetTableSliceHandler(
             var period = new Domain.ValueObjects.PeriodKey(periodKey);
             var owners = instance.SheetCopyId is null
                 ? await FormulaOverride.ComputedColumnOwners.ForAsync(
-                        monthRouter, instance.DocumentId, table, period, ct)
+                        monthRouter, projectId, table, period, ct)
                     .ConfigureAwait(false)
                 : null;
             IEnumerable<(string? RowKey, FormulaOverrideMark Mark)> marks = owners is { Count: > 0 }

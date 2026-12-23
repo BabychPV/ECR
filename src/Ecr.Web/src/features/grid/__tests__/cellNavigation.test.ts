@@ -5,10 +5,9 @@ import {
   FirstRowKey,
   currentCellNavigation,
   requestCellNavigation,
-  revealGridCell,
   subscribeCellNavigation,
 } from '../cellNavigation';
-import { holdPageScroll, keepInUpperThird, scrollIntoUpperThird } from '../pagePosition';
+import { holdPageScroll, keepInUpperThird, revealGridCell, scrollIntoUpperThird } from '../cellReveal';
 
 describe('scrollIntoUpperThird (fg6 F13: рядок — у верхній третині вікна, не на нижньому краї)', () => {
   function at(top: number): Element {

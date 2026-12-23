@@ -17,7 +17,7 @@ import {
 import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
 import { SplitConflictNotice } from './SplitConflictNotice';
 import type { SplitTarget } from './splitRequest';
-import { useSaveCellSplits } from './usePermitHistory';
+import { useSaveCellSplits } from './usePermitChanges';
 
 export interface CellSplitDialogProps {
   readonly target: SplitTarget;

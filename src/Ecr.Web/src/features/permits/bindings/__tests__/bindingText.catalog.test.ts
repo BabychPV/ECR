@@ -5,7 +5,7 @@ import { warningText } from '../bindingText';
 
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string) => key,
+  t: (key: string, params?: Record<string, unknown>) => (params === undefined ? key : `${key} ${JSON.stringify(params)}`),
 }));
 
 /**
@@ -21,5 +21,13 @@ describe('тексти попереджень прив’язки (CL-30)', () =
     expect(kind).toBe('periodClosed');
     expect(warningText(kind)).toBe('permits.sheetBinding.warning.periodClosed');
     expect(Catalog['permits.sheetBinding.warning.periodClosed']).toBe('The period is closed, so no rows were created from the permit.');
+  });
+
+  it('approved months: the text names how many cells and which months; without them the general text stays', () => {
+    const args = { count: '2', months: '02.2026' };
+    expect(warningText('approvedMonths', args)).toBe('permits.sheetBinding.warning.approvedMonthsNamed {"count":"2","months":"02.2026"}');
+    expect(warningText('approvedMonths')).toBe('permits.sheetBinding.warning.approvedMonths');
+    expect(warningText('approvedMonths', null)).toBe('permits.sheetBinding.warning.approvedMonths');
+    expect(Catalog['permits.sheetBinding.warning.approvedMonthsNamed']).toContain('{months}');
   });
 });

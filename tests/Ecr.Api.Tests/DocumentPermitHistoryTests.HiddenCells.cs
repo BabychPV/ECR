@@ -190,6 +190,7 @@ public sealed partial class DocumentPermitHistoryTests
                         baseVersion = row.GetProperty("rowVersion").GetString(),
                         parts = new decimal?[] { 5.5m, 7.25m },
                         expected = SeenCell.Of(row, s.SepColumnCode),
+                        expectedParts = new decimal?[] { null, null },
                     },
                 },
             })).ConfigureAwait(false);

@@ -1693,10 +1693,7 @@ public sealed partial class RecalculationJob(
             // конвертом «ресурс зайнятий» (причина видна), а кнопка «Перерахувати» проєкту лишається повтором.
             if (RecalculationDocumentLock.IsLockWaitTimeout(ex))
             {
-                throw new JobDeferredException(
-                    RecalculationDocumentLock.LockWaitDeferDelay(request.DocumentId),
-                    "Document data is busy with a long operation; recalculation deferred.",
-                    RecalculationDocumentLock.Resource(request.DocumentId));
+                throw RecalculationDocumentLock.LockWaitDeferral(ex, request.DocumentId);
             }
 
             // ⛔ Зупинка бази (15.10, EcrLandUi): автоприріст файлу `Ecr_hot` стояв 71 с, `SqlException -2`
@@ -2981,9 +2978,6 @@ public sealed partial class RecalculationJob(
         return text.Length <= 400 ? text : text[..400];
     }
 
-    /// <summary>Стеля скоупів (аркуш × копія) одного документа за місяць — межа вибірки для позначки закритого вводу.</summary>
-    private const int MaxSheetScopes = 2000;
-
     /// <summary>
     /// ✎ recalc-window (план §6 п. 4): аркуші (з копіями) таблиць, у яких фаза формул змінила збережені числа місяця,
     /// закритого для вводу, — у набір позначок прогону.
@@ -3003,7 +2997,6 @@ public sealed partial class RecalculationJob(
             .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { td.SheetDefId, i.SheetCopyId })
             .Distinct()
             .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-            .Take(MaxSheetScopes)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -3042,7 +3035,6 @@ public sealed partial class RecalculationJob(
                                     || a.Status == Domain.Enums.DocumentStatus.Submitted))
                     .Select(a => new { a.SheetDefId, a.SheetCopyId })
                     .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-                    .Take(MaxSheetScopes)
                     .ToListAsync(ct)
                     .ConfigureAwait(false))
                 .Select(a => (a.SheetDefId, a.SheetCopyId))

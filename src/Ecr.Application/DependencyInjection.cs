@@ -332,6 +332,7 @@ public static class DependencyInjection
         services.AddScoped<Permits.History.AddHeaderPermitHandler>();
         services.AddScoped<Permits.History.UndoHeaderPermitHandler>();
         services.AddScoped<Permits.History.GetPermitHistoryHandler>();
+        services.AddScoped<Permits.History.ImportSplitCells>();
         services.AddScoped<Permits.History.SaveCellSplitsHandler>();
         services.AddScoped<Periods.GetPeriodCalendarHandler>();
         services.TryAddSingleton<Ports.IProjectWindowResolver>(Projects.ProjectWindowResolver.Instance); // project-window

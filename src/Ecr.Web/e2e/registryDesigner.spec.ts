@@ -83,7 +83,7 @@ test.describe('Конструктор довідника: записи, вкла
       await expect(page.getByRole('tab', { name: 'Mapping' })).toHaveCount(0);
 
       await page.getByRole('tab', { name: 'Relations' }).click();
-      await expect(page.getByText(/Relations are derived from fields/)).toBeVisible();
+      await expect(page.getByText(/A relation points from a record of this registry/)).toBeVisible();
       await page.getByRole('tab', { name: 'History' }).click();
       await expect(page.getByText(/Who changed the description of this registry/)).toBeVisible();
       await page.getByRole('tab', { name: 'Where used' }).click();
@@ -139,6 +139,90 @@ test.describe('Конструктор довідника: записи, вкла
       await expect(forms.nth(0).getByRole('textbox', { name: /^Code/ })).toHaveValue('PARENT');
       await expect(forms.nth(0).getByRole('textbox', { name: /^Looks up/ })).toHaveValue(`${targetName} (${target})`);
       await expect(forms.nth(1).getByRole('textbox', { name: /^Unit/ })).toHaveValue(pickedUnit);
+    });
+  }
+
+  // A relation goes the whole way on its own tab: added, published, shown in the list, and seen from the registry it points at.
+  for (const hierarchical of [false, true]) {
+    test(`relation added on its tab, ${hierarchical ? 'hierarchical' : 'flat'} registry: published, listed, in «Where used»`, async ({ page }, testInfo) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signIn(page, 'light');
+
+      const stamp = `${hierarchical ? 'TREE' : 'FLAT'}_${Date.now()}`;
+      const owner = `E2E_REL_${stamp}`;
+      const target = `E2E_TGT_${stamp}`;
+      const ownerName = `E2E relation owner ${stamp}`;
+      const targetName = `E2E relation target ${stamp}`;
+      await createRegistry(page, target, targetName);
+      await createRegistry(page, owner, ownerName);
+      // A registry without a key field can't be published.
+      const described = await page.request.put(`/api/v1/registries/${owner}/definition`, {
+        headers: { 'If-Match': '1' },
+        data: {
+          fields: [
+            {
+              id: null, code: 'OWN_CODE', nameL10n: { values: { en: 'Own code' } }, dataType: 'String', ordinal: 1, isRequired: true, isKey: true,
+              lookupRegistryDefId: null, unitId: null,
+            },
+          ],
+          rules: [],
+          reason: 'e2e fixture: key field',
+        },
+      });
+      expect(described.ok(), `definition of ${owner}: ${await described.text()}`).toBe(true);
+      if (hierarchical) {
+        const levels = await page.request.put(`/api/v1/registries/${owner}/hierarchy`, {
+          data: {
+            isHierarchical: true,
+            levels: ['REGION', 'SITE'].map((code) => ({ code, name: { values: { en: code } }, isOptional: false })),
+          },
+        });
+        expect(levels.ok(), `levels of ${owner}: ${await levels.text()}`).toBe(true);
+      }
+
+      await page.goto(`/admin/registries/${owner}/definition`);
+      await page.getByRole('tab', { name: 'Relations' }).click({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Add relation' }).click();
+
+      const form = page.locator('[data-registry-field-form]');
+      await expect(form).toHaveCount(1);
+      await form.getByRole('textbox', { name: /^Code/ }).fill('TARGET_LINK');
+      await form.getByRole('textbox', { name: /^Name/ }).fill('Linked record');
+      await pickOption(page, form.getByRole('textbox', { name: /^Looks up/ }), `${targetName} (${target})`);
+      await page.getByRole('textbox', { name: /^Reason/ }).fill('e2e: relation on its tab');
+      await page.getByRole('button', { name: 'Save draft' }).click();
+      await expect(page.getByText('The draft has been saved.')).toBeVisible({ timeout: 30_000 });
+
+      await page.locator('[data-publish-definition]').click();
+      const confirm = page.getByRole('dialog');
+      await expect(confirm).toContainText(owner);
+      const answered = page.waitForResponse((response) => response.url().endsWith(`/registries/${owner}/definition/publish`));
+      await confirm.getByRole('button', { name: 'Publish', exact: true }).click();
+      const published = await answered;
+      expect(published.ok(), `publish ${owner}: ${String(published.status())} ${await published.text()}`).toBe(true);
+      await expect(confirm).toHaveCount(0, { timeout: 30_000 });
+
+      // Published: no longer a form, but a row that says what it points at and where it comes from. Also after a reload.
+      const row = page.getByRole('row').filter({ hasText: 'TARGET_LINK' });
+      await page.reload();
+      await page.getByRole('tab', { name: 'Relations' }).click({ timeout: 30_000 });
+      await expect(row).toHaveCount(1, { timeout: 30_000 });
+      // The target can be changed here, so it is the value of a list, not text.
+      await expect(row.getByRole('textbox')).toHaveValue(`${targetName} (${target})`);
+      await expect(row).toContainText('Field of this registry');
+      await expect(form).toHaveCount(0);
+      await testInfo.attach(`relation-${hierarchical ? 'hierarchical' : 'flat'}`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+
+      await page.goto(`/admin/registries/${target}/definition`);
+      await page.getByRole('tab', { name: 'Where used' }).click({ timeout: 30_000 });
+      const usage = page.locator('[data-registry-usage="list"]');
+      await expect(usage).toBeVisible({ timeout: 30_000 });
+      await expect(usage).toContainText('Registry field');
+      await expect(usage).toContainText(/TARGET_LINK|Linked record/);
     });
   }
 });

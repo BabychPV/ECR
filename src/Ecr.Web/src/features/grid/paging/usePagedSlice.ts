@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryObserver, useQuery, useQueryClient, type Query, type UseQueryResult } from '@tanstack/react-query';
 import { queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
-import { keepWanted, KeyedView, loadedPages, missedWhileHidden, pageEntriesOf, rowsLoaded, rowsOutdated, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
+import { keepWanted, KeyedView, loadedPages, missedWhileHidden, oldestReadAt, outdatedReadAt, pageEntriesOf, rowsLoaded, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
 import { fetchRowsPage, type SliceFrame, type SlicePage } from './pageFetch';
 import { composeSlice, composeView } from './pagedSource';
 import { createPageLoader, type PageLoader } from './pageLoader';
 import { frameQueryOptions } from './pagedRows';
+import { sliceReadAt } from '../sliceReadTime';
 
 /** Rows assumed visible until the grid reports its first viewport (two screens of a `70vh` dense grid). */
 export const FirstViewportRows = 60;
@@ -31,6 +32,8 @@ export interface PagedSlice {
   readonly complete: boolean;
   /** A row in view still shows what it had before the table was re-read: its own page has not come yet. */
   readonly outdated: boolean;
+  /** When the read of the rows in view began, of the oldest of them (`sliceReadTime`); `null` - the table is not read yet. */
+  readonly readAt: number | null;
   /** Visible rows `[first, last]`: natural positions, in a view - positions of its order (RevoGrid `viewportscroll`). */
   readonly onViewport: (first: number, last: number) => void;
 }
@@ -196,20 +199,26 @@ export function usePagedSlice(
     };
   }, [makeLoader]);
 
-  const [outdated, setOutdated] = useState(false);
-  const checkOutdated = (): void => {
+  /** When the oldest row in view was read whose page is behind its table; `null` - none is. */
+  const findOutdated = (): number | null => {
     const current = frameRef.current;
-    if (current === undefined || frameState()?.isInvalidated === true) return setOutdated(false);
+    if (current === undefined || frameState()?.isInvalidated === true) return null;
     const { first, last } = viewport.current;
     const inView = viewRef.current;
     if (inView === null) {
-      return setOutdated([...loadedPages(client, at, current.rowsetToken)].some(([n, entry]) => entry.stale && n >= Math.floor(first / current.pageRows) && n <= Math.floor(last / current.pageRows)));
+      const [from, to] = [Math.floor(first / current.pageRows), Math.floor(last / current.pageRows)];
+      return oldestReadAt([...loadedPages(client, at, current.rowsetToken)].flatMap(([n, entry]) => (entry.stale && n >= from && n <= to ? [entry.page] : [])));
     }
-    setOutdated(rowsOutdated(client, at, inView.order.slice(first, last + 1)));
+    return outdatedReadAt(client, at, inView.order.slice(first, last + 1));
   };
-  const checkRef = useRef(checkOutdated);
-  checkRef.current = checkOutdated;
-  useEffect(() => checkRef.current(), [frameData, pagesVersion, view]);
+  // Asked in the render itself (a new frame and its old pages are one moment, not two paints); scrolling has no render of its own,
+  // so there a changed answer brings one.
+  const outdatedAt = findOutdated();
+  const [, renderAgain] = useState(0);
+  const checkRef = useRef((): void => undefined);
+  checkRef.current = () => {
+    if (findOutdated() !== outdatedAt) renderAgain((n) => n + 1);
+  };
 
   const onViewport = useCallback(
     (first: number, last: number) => {
@@ -279,5 +288,5 @@ export function usePagedSlice(
     return composeView(frameData, order, [...entries.filter((entry) => entry.queryKey[4] !== token), ...own].map((entry) => entry.page));
   }, [frameData, order, token, pagesVersion, client, at]);
 
-  return { frame, data: composed.data, view: shown, complete: composed.complete, outdated, onViewport };
+  return { frame, data: composed.data, view: shown, complete: composed.complete, outdated: outdatedAt !== null, readAt: outdatedAt ?? (frameData === undefined ? null : sliceReadAt(frameData.slice)), onViewport };
 }

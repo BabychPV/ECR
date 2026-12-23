@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { listDocuments, type DocumentSummary } from '@/features/documents/api';
+import { type DocumentSummary } from '@/features/documents/api';
+import { listDocuments } from '@/features/documents/documentListApi';
 
 /**
  * Перелік документів із фільтрами `state`/`mine` (`BE-09b`).

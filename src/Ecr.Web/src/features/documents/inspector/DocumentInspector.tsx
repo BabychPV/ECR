@@ -153,6 +153,8 @@ export interface DocumentInspectorProps {
    * ✎ D-584: calculation problems (months; originals and the open copy) — Issues items. Not set — none.
    */
   readonly calcIssues?: readonly MonthUnmatchedRows[] | undefined;
+  /** Sheet states of the page month: missing inputs of a submitted sheet are not issues. */
+  readonly sheetStates?: Readonly<Record<string, string>> | undefined;
   /** ✎ D-584: navigate to a table row/cell (calculation reasons, required cells). */
   readonly onRevealCell?: ((tableInstanceId: number, rowKey: string, columnCode: string | null) => void) | undefined;
   /**
@@ -189,6 +191,7 @@ export function DocumentInspector({
   onOpenCell,
   checkedAt = null,
   calcIssues = NoCalc,
+  sheetStates,
   onRevealCell,
   onOpenSourceDocument,
   onOpenSource,
@@ -226,6 +229,7 @@ export function DocumentInspector({
     calc: calcIssues,
     activeCopyId,
     revalidate: revalidateAfterRecalc,
+    sheetStates,
   });
   const totals = useMemo(() => issueTotals(issues, activeSheetKey), [issues, activeSheetKey]);
   // ✎ fx-issues-counters-1215: ONE summary with an explicit scope for the button, tabs, the "Validate" toast and the "!" of the header.

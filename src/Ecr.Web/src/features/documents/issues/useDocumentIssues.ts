@@ -12,7 +12,7 @@ import {
   type CalculationIssues,
 } from '@/features/calculationIssues/api';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
-import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
+import { isLockedByWorkflow, useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 import { calcStatusKey, getCalcStatus } from '../calcStatus/useDocumentCalcStatus';
 import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import { useNeedsInputTables } from '@/features/grid/needsInputState';
@@ -51,6 +51,8 @@ export interface DocumentIssuesArgs {
    * "still recalculating" (the `recalcPending` gate): otherwise "Recalculating… issues will update" stayed until a manual check.
    */
   readonly revalidate?: (() => void) | null;
+  /** Sheet states of the page month (`DocumentSummary.sheetStates`): which sheets are submitted. Not set — unknown. */
+  readonly sheetStates?: Readonly<Record<string, string>> | undefined;
 }
 
 /**
@@ -69,6 +71,7 @@ export function useDocumentIssues({
   calc,
   activeCopyId,
   revalidate = null,
+  sheetStates,
 }: DocumentIssuesArgs): DocumentIssues {
   const queryClient = useQueryClient();
   const waitsForRecalc = useMemo(() => (messages ?? []).some((finding) => gateOf(finding) === 'recalcPending'), [messages]);
@@ -83,6 +86,8 @@ export function useDocumentIssues({
   );
   const calcState = calcFreshnessOf(calcStatus, savedSinceRun.cells.length);
   const lockedMonths = useLockedMonths(documentId, periodKey, yearLayout, tables);
+
+  const submittedTables = useMemo(() => submittedTablesOf(yearLayout ? undefined : sheetStates, tables), [yearLayout, sheetStates, tables]);
 
   const copyIds = useMemo(
     () =>
@@ -130,12 +135,13 @@ export function useDocumentIssues({
         names: namesFrom(queryClient, periodKey, rowLabelsOf(attention), tables),
         calcSaved,
         lockedMonths,
+        submittedTables,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,
       }),
     // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables],
   );
 
   // ✎ fx-issues-counters-1215: sheets whose page month is SUBMITTED or APPROVED (`lockedMonths`) — the empty "This sheet"
@@ -217,6 +223,20 @@ function useRefreshAfterRecalculation(
   }, [queryClient, documentId, periodKey, signal, running]);
 
   return data;
+}
+
+/** Template tables of the ORIGINAL sheets submitted or approved in the page month (a validation finding is about the original). */
+export function submittedTablesOf(
+  sheetStates: Readonly<Record<string, string>> | undefined,
+  tables: readonly DocumentTableDto[],
+): ReadonlySet<number> {
+  const submitted = new Set<number>();
+  if (sheetStates === undefined) return submitted;
+  for (const table of tables) {
+    if ((table.sheetCopyId ?? null) === null && isLockedByWorkflow(sheetStates[table.sheetCode] ?? '')) submitted.add(table.tableDefId);
+  }
+
+  return submitted;
 }
 
 /** Copy query data (`useQueries.combine`): a module function — a stable reference. */

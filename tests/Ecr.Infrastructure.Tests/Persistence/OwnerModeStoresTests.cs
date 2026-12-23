@@ -142,7 +142,9 @@ public sealed class OwnerModeStoresTests(SqlServerFixture sql)
                 INSERT wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId)
                 VALUES ({id}, {sheet}, {doc.PeriodKey.Value}, 1, SYSUTCDATETIME(), 1)
                 """);
-            db.ValidationResults.Add(new Ecr.Domain.Entities.Workflow.ValidationResult(id, doc.PeriodKey.Value, DateTime.UtcNow, 3, 0, 0, "[]"));
+            db.ValidationResults.Add(new Ecr.Domain.Entities.Workflow.ValidationResult(
+                id, doc.PeriodKey.Value, DateTime.UtcNow, 1, 0, 0,
+                """[{"Severity":2,"RuleCode":"CAP","Message":"over the cap","TableDefId":2147483647,"RowKey":"R1"}]"""));
         }
 
         await db.SaveChangesAsync();

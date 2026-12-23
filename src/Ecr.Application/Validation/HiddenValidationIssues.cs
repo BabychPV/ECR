@@ -47,21 +47,28 @@ public static class HiddenValidationIssues
     /// <summary>Rule code of <see cref="HiddenWarning"/>.</summary>
     public const string HiddenWarningCode = "HIDDEN-WARNING";
 
+    /// <summary>Catalogue key of the text of <see cref="HiddenWarning"/>.</summary>
+    public const string HiddenWarningKey = "err.ECR-SUB-4221.hiddenWarnings";
+
+    /// <summary>The same text in English, for a catalogue without the key.</summary>
+    public const string HiddenWarningFallback =
+        "There are also warnings in cells you cannot see. Before you confirm, ask the project owner about them.";
+
     /// <summary>
     /// One note for the warnings of a refused submit that the submitter may not read: they still need his confirmation. No number, place
     /// or text of them.
     /// </summary>
-    /// <param name="language">Language of the reader.</param>
+    /// <param name="catalog">Catalogue of the reader's language; <c>null</c> - English.</param>
     /// <remarks>Its own code: <see cref="IsPlaceholder"/> is about the note that says the submit is blocked, and this one does not.</remarks>
-    public static ValidationMessage HiddenWarning(string language) => new(
+    public static ValidationMessage HiddenWarning(Ports.UiStringCatalog? catalog) => new(
         ValidationSeverity.Warning,
         HiddenWarningCode,
-        ValidationMessageTemplates.Render(ValidationMessageTemplates.HiddenWarning, language, new Dictionary<string, string>()),
+        catalog?.Strings.GetValueOrDefault(HiddenWarningKey) is { Length: > 0 } text ? text : HiddenWarningFallback,
         TableDefId: 0,
         RowKey: null,
         ColumnCode: null,
         BlocksSave: false,
-        MessageKey: ValidationMessageTemplates.HiddenWarning);
+        MessageKey: HiddenWarningKey);
 
     /// <summary>
     /// ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): ключ каталогу, яким знахідка називає свій ВИД клієнту (<c>messageKey</c> у

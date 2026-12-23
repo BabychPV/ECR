@@ -4,6 +4,7 @@ import type { RowDto, TableSliceDto } from '@/api/types';
 import { fetchOpen, pageOf, type CompactRowsPageDto, type SliceFrame, type SlicePage } from './pageFetch';
 import { mergeLoaded } from './pagedSource';
 import { takeMissedInvalidation } from '../sliceCache';
+import { keepSliceRead, sliceReadAt } from '../sliceReadTime';
 
 /** Pages kept per view (DESIGN §1): the rest leave the cache, least recently used first. */
 export const PageLru = 12;
@@ -139,7 +140,7 @@ export function storeOpened(client: QueryClient, at: SliceAddress, frame: SliceF
     writePage(client, queryKeys.slices.page(at.tableInstanceId, at.periodKey, frame.rowsetToken, n), {
       ...page,
       from,
-      slice: { ...page.slice, rows: part },
+      slice: keepSliceRead(page.slice, { ...page.slice, rows: part }),
     });
     numbers.push(n);
   }
@@ -232,6 +233,11 @@ export function dropView(client: QueryClient, at: SliceAddress, viewToken: strin
   client.removeQueries({ predicate: isPageOf(at, viewToken) });
 }
 
+/** When the read of the oldest of `pages` began; `null` - no page. */
+export function oldestReadAt(pages: readonly SlicePage[]): number | null {
+  return pages.length === 0 ? null : Math.min(...pages.map((page) => sliceReadAt(page.slice)));
+}
+
 /** Row keys of a page, collected once: a view asks about its rows on every scroll event. Weak: they leave with the page. */
 const keysOfPage = new WeakMap<SlicePage, ReadonlySet<string>>();
 
@@ -253,14 +259,18 @@ export function rowsLoaded(client: QueryClient, at: SliceAddress, rowKeys: reado
   return rowKeys.every((rowKey) => pages.some((keys) => keys.has(rowKey)));
 }
 
-/** Whether some of `rowKeys` are loaded in stale pages only. No stale page, the usual case: no row is looked at. */
-export function rowsOutdated(client: QueryClient, at: SliceAddress, rowKeys: readonly string[]): boolean {
+/**
+ * When the oldest page was read that still shows some of `rowKeys` although it is stale (no fresh page has them); `null` - none does.
+ * No stale page, the usual case: no row is looked at.
+ */
+export function outdatedReadAt(client: QueryClient, at: SliceAddress, rowKeys: readonly string[]): number | null {
   const pages = pagesOf(client, at);
-  const stale = pages.filter(isStale).map(rowKeysOf);
-  if (stale.length === 0) return false;
+  const stale = pages.filter(isStale);
+  if (stale.length === 0) return null;
   const fresh = pages.filter((query) => !isStale(query)).map(rowKeysOf);
+  const old = rowKeys.filter((rowKey) => !fresh.some((keys) => keys.has(rowKey)));
 
-  return rowKeys.some((rowKey) => stale.some((keys) => keys.has(rowKey)) && !fresh.some((keys) => keys.has(rowKey)));
+  return oldestReadAt(stale.filter((query) => old.some((rowKey) => rowKeysOf(query).has(rowKey))).map((query) => query.state.data as SlicePage));
 }
 
 /** Every page entry of the table (all views, by-key rows too) becomes stale without a request: the next read takes fresh rows. */
@@ -295,7 +305,7 @@ export function updatePagesWithRows(
     if (slice === page.slice) continue;
     // A page marked stale (recalculation, R6) stays stale after an own edit lands in it: the loader still re-reads its other rows.
     const stale = query.state.isInvalidated;
-    client.setQueryData<SlicePage>(query.queryKey, { ...page, slice });
+    client.setQueryData<SlicePage>(query.queryKey, { ...page, slice: keepSliceRead(page.slice, slice) });
     if (stale) void client.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' });
     changed += 1;
   }

@@ -15,6 +15,7 @@ import { applyFreshSlices, invalidateSlicesForPeriods, markDocumentPeriodStale }
 import { settleQueryOf, type SettleFresh, freshOfSettle } from './settleFresh';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
+import { noteSliceRead } from './sliceReadTime';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
 import { isYearLayout } from '@/features/documents/yearLayout';
 import { calcStatusKey, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
@@ -192,6 +193,8 @@ export function settleRecalculation(
     const alreadyRead = !runAhead && periods.every((period) => period === periodKey) && runEndAlreadyRead(documentId, periodKey, registeredAt);
     if (!alreadyRead) {
       // ✎ fx-cell-commit-3-requests: slices read by `settle` after the job ended — into the cache without a separate `GET …/compact`.
+      // No run ahead: nothing is read again after this, these slices are the final ones.
+      if (!runAhead) for (const slice of fresh?.slices ?? []) noteSliceRead(slice, Date.now());
       const fromSettle = fresh?.slices != null && applyFreshSlices(queryClient, documentId, periods, fresh.slices, fresh.sliceUpdates);
       if (!fromSettle) void invalidateSlicesForPeriods(queryClient, documentId, periods);
       noteSettleRead(documentId, periodKey, runAhead);
@@ -267,9 +270,14 @@ async function settleJob(
   // `calc-status` every second: ≈ 3-4 background requests per edit). Registered BEFORE writing the state to the cache — the chip's interval already sees the job as followed.
   const runs = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.kind === 'auto' && run.jobId !== jobId);
   for (const run of runs) followedAutoRuns.add(run.jobId);
-  setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
+  const statusTaken = setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
   for (const run of runs) followRecalculation(queryClient, run.jobId, documentId, periodKey, { settle: true });
-  return { job: settled.job, fresh: freshOfSettle(settled, asked, periodKey) };
+  const fresh = freshOfSettle(settled, asked, periodKey);
+  // The server reads the slices after `calcStatus`: they are newer than what the page has just learned from it. If the page knows a newer
+  // state, only the start of the request is sure.
+  const readAt = statusTaken ? Date.now() : askedAt;
+  for (const slice of fresh.slices ?? []) noteSliceRead(slice, readAt);
+  return { job: settled.job, fresh };
 }
 
 /**
