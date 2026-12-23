@@ -21,6 +21,10 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// refreshed.
 /// </para>
 /// <para>
+/// Every tenth change is one of a row filter: it reaches the tables through the bindings of the methodology, and no index of the bindings
+/// starts with the methodology.
+/// </para>
+/// <para>
 /// The limit is the same thought for every table: it is read a fixed number of times, never once per document, per change or per run. The
 /// cost of the rest of the statement is taken away: it is measured before the first change of the binding.
 /// </para>
@@ -38,7 +42,9 @@ public sealed partial class DocumentStaleResultsStoreTests
 
     private const string AllOperators = "all operators";
 
-    private static readonly string[] MarkTables = ["[StructureChange]", "[TableInstance]", "[CalculationRun]"];
+    private const string BindingTable = "[CalculationBinding]";
+
+    private static readonly string[] MarkTables = ["[StructureChange]", "[TableInstance]", "[CalculationRun]", BindingTable];
 
     [Theory]
     [InlineData(203109, 15, 200, 4)]
@@ -65,7 +71,9 @@ public sealed partial class DocumentStaleResultsStoreTests
             WITH n AS (SELECT TOP ({changes}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b)
             INSERT INTO aud.StructureChange
                 (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, ChangedByUserId)
-            SELECT DATEADD(second, n.n % 3600, {Now}), {chain.TemplateVersionId}, {CalculationBindingChange.BindingEntityType}, {version.BindingId},
+            SELECT DATEADD(second, n.n % 3600, {Now}), {chain.TemplateVersionId},
+                   CASE WHEN n.n % 10 = 0 THEN {CalculationBindingChange.RowFilterEntityType} ELSE {CalculationBindingChange.BindingEntityType} END,
+                   CASE WHEN n.n % 10 = 0 THEN {version.MethodologyId} ELSE {version.BindingId} END,
                    1, {CalculationBindingChange.UpdatePublished}, {Me}
               FROM n;
             """);
@@ -77,6 +85,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             ["[TableInstance]"] = await db.Database
                 .SqlQuery<long>($"SELECT COUNT_BIG(*) AS Value FROM doc.TableInstance WHERE PeriodKey / 100 = {period / 100}").SingleAsync(),
             ["[CalculationRun]"] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM calc.CalculationRun"),
+            [BindingTable] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM cfg.CalculationBinding"),
         };
 
         var red = new List<string>();
@@ -113,8 +122,8 @@ public sealed partial class DocumentStaleResultsStoreTests
                     var reads = cost[table].Reads - before[key][table].Reads;
 
                     // At most six readings, plus some seeks per document (twelve months of its table instances, its runs); a row that is
-                    // looked up by its key costs up to four pages.
-                    var rowLimit = (6 * once[table]) + (12L * documents);
+                    // looked up by its key costs up to four pages. The bindings have nothing to seek per document.
+                    var rowLimit = (6 * once[table]) + (table == BindingTable ? 0 : 12L * documents);
                     var readLimit = (4 * rowLimit) + (40L * documents) + 500;
                     if (rows > rowLimit || reads > readLimit)
                     {
@@ -147,21 +156,27 @@ public sealed partial class DocumentStaleResultsStoreTests
     [Trait("Requirement", "fx-binding-change-marks-months")]
     public async Task Marks_are_compared_with_the_run_and_the_approval_of_each_sheet()
     {
-        (string Case, int Run, DocumentStatus? Sheet, int? Approved, int? Reopened, int? First, int? Last)[] cases =
+        (string Case, string Runs, DocumentStatus? Sheet, int? Approved, int? Reopened, int? First, int? Last)[] cases =
         [
-            ("run before all changes", 0, null, null, null, 1, 7),
-            ("run at the moment of a change", 3, null, null, null, 4, 7),
-            ("run at the moment of two changes", 5, null, null, null, 7, 7),
-            ("run at the moment of the last change", 7, null, null, null, null, null),
-            ("run after all changes", 8, null, null, null, null, null),
-            ("submitted", 0, DocumentStatus.Submitted, null, null, 1, 7),
-            ("approved at the moment of a change", 0, DocumentStatus.Approved, 5, null, 1, 4),
-            ("approved after all changes", 0, DocumentStatus.Approved, 8, null, 1, 7),
-            ("approved at the moment of the first change", 0, DocumentStatus.Approved, 1, null, null, null),
-            ("no change between the run and the approval", 3, DocumentStatus.Approved, 4, null, null, null),
-            ("approved, the moment is not known", 0, DocumentStatus.Approved, null, null, null, null),
-            ("run over an approved sheet", 8, DocumentStatus.Approved, 6, null, null, null),
-            ("run over an approved sheet that returned to work", 8, DocumentStatus.Draft, 6, 9, 7, 7),
+            ("run before all changes", "doc@0", null, null, null, 1, 7),
+            ("run at the moment of a change", "doc@3", null, null, null, 4, 7),
+            ("run at the moment of two changes", "doc@5", null, null, null, 7, 7),
+            ("run at the moment of the last change", "doc@7", null, null, null, null, null),
+            ("run after all changes", "doc@8", null, null, null, null, null),
+            ("submitted", "doc@0", DocumentStatus.Submitted, null, null, 1, 7),
+            ("approved at the moment of a change", "doc@0", DocumentStatus.Approved, 5, null, 1, 4),
+            ("approved after all changes", "doc@0", DocumentStatus.Approved, 8, null, 1, 7),
+            ("approved at the moment of the first change", "doc@0", DocumentStatus.Approved, 1, null, null, null),
+            ("no change between the run and the approval", "doc@3", DocumentStatus.Approved, 4, null, null, null),
+            ("approved, the moment is not known", "doc@0", DocumentStatus.Approved, null, null, null, null),
+            ("run over an approved sheet", "doc@8", DocumentStatus.Approved, 6, null, null, null),
+            ("run over an approved sheet that returned to work", "doc@8", DocumentStatus.Draft, 6, 9, 7, 7),
+            ("the last run is of another sheet, an earlier one of the document", "doc@4 sheet:-1@8", null, null, null, 5, 7),
+            ("the earlier run of the document is after all changes", "sheet:-1@2 doc@7 sheet:-1@8", null, null, null, null, null),
+            ("no run calculated the sheet", "sheet:-1@2 sheet:-1@8", null, null, null, 1, 7),
+            ("the first run is of another sheet", "sheet:-1@8", null, null, null, 1, 7),
+            ("the latest of several earlier runs", "doc@1 doc@3 sheet:-1@4 sheet:-1@8", null, null, null, 4, 7),
+            ("another sheet, approved between the changes", "doc@1 sheet:-1@4", DocumentStatus.Approved, 5, null, 3, 4),
         ];
 
         var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
@@ -179,23 +194,33 @@ public sealed partial class DocumentStaleResultsStoreTests
             var ids = new Dictionary<string, long>();
             foreach (var one in cases)
             {
-                var id = await db.Database.SqlQuery<long>($$"""
+                var id = await db.Database.SqlQuery<long>($"""
                     DECLARE @id bigint;
                     INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedByUserId, CreatedAt, ModifiedByUserId, ModifiedAt)
-                    VALUES ({{chain.ProjectId}}, {{$"BM-{chain.ProjectId}-{ids.Count}"}}, 1, {{Now}}, 1, {{Now}});
+                    VALUES ({chain.ProjectId}, {$"BM-{chain.ProjectId}-{ids.Count}"}, 1, {Now}, 1, {Now});
                     SET @id = SCOPE_IDENTITY();
                     INSERT INTO doc.TableInstance (Id, DocumentId, TableDefId, PeriodKey, CreatedAt, ModifiedAt)
-                    VALUES (-@id, @id, {{chain.TableDefId}}, {{YearMonth}}, {{Now}}, {{Now}});
-                    INSERT INTO calc.CalculationRun (ProjectId, DocumentId, PeriodKey, StartedAt, FinishedAt, Status, ModulesProfileJson)
-                    VALUES ({{chain.ProjectId}}, @id, {{YearMonth}}, {{Now.AddHours(one.Run)}}, {{Now.AddHours(one.Run)}}, N'Current', N'{"inputsScope":"doc"}');
+                    VALUES (-@id, @id, {chain.TableDefId}, {YearMonth}, {Now}, {Now});
                     SELECT @id AS Value;
                     """).ToListAsync();
                 ids.Add(one.Case, Assert.Single(id));
-                if (one.Sheet is { } status)
+                var runs = one.Runs.Split(' ');
+                foreach (var (scope, startedAt, status) in runs.Select((run, i) => (
+                             $$"""{"inputsScope":"{{run.Split('@')[0]}}"}""",
+                             At(int.Parse(run.Split('@')[1], CultureInfo.InvariantCulture)),
+                             i == runs.Length - 1 ? "Current" : "Superseded")))
+                {
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO calc.CalculationRun (ProjectId, DocumentId, PeriodKey, StartedAt, FinishedAt, Status, ModulesProfileJson)
+                        VALUES ({chain.ProjectId}, {ids[one.Case]}, {YearMonth}, {startedAt}, {startedAt}, {status}, {scope});
+                        """);
+                }
+
+                if (one.Sheet is { } sheet)
                 {
                     await db.Database.ExecuteSqlInterpolatedAsync($"""
                         INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ReopenedAt, ReopenReason)
-                        VALUES ({ids[one.Case]}, {chain.SheetDefId}, {YearMonth}, {(int)status}, {At(one.Approved)}, {At(one.Reopened)},
+                        VALUES ({ids[one.Case]}, {chain.SheetDefId}, {YearMonth}, {(int)sheet}, {At(one.Approved)}, {At(one.Reopened)},
                                 {(one.Reopened is null ? null : "back to work")});
                         """);
                 }
