@@ -13115,6 +13115,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/waiting-values/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leaves the approved values of a sheet and period, or takes that decision back. No value and no state is changed. The right is the
+         *     one that reopening the period asks for.
+         * @description `409` — the values that wait are others than those the person has seen.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["LeaveAsApprovedRequest"];
+                    "application/json": components["schemas"]["LeaveAsApprovedRequest"];
+                    "text/json": components["schemas"]["LeaveAsApprovedRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/workflow/history": {
         parameters: {
             query?: never;
@@ -42680,6 +42759,8 @@ export interface components {
              *     немає або хоч одна колонка прихована від читача).
              */
             tables?: null | components["schemas"]["CalculationIssueTableHintDto"][];
+            /** @description Values of sources that wait for an approved period, with what to do about them; `null` — none. */
+            waitingValues?: null | components["schemas"]["WaitingIssueDto"][];
         };
         /**
          * @description Рівень драбини виразності для методології (ФВ-9.2).
@@ -50213,6 +50294,28 @@ export interface components {
             isDefault: boolean;
             /** @description Назва мови нею самою: «Русский», «Қазақша». */
             nameNative: string;
+        };
+        /** @description The decision about the waiting values of one approved sheet and period. */
+        LeaveAsApprovedRequest: {
+            /** @description `true` — leave the approved values; `false` — take that decision back. */
+            left: boolean;
+            /**
+             * Format: int32
+             * @description Period.
+             */
+            periodKey: number;
+            /**
+             * Format: int64
+             * @description Copy of the sheet; `null` — the original.
+             */
+            sheetCopyId?: null | number;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+            /** @description The stamp of the issue the person has seen. */
+            stamp: string;
         };
         /** @description Запит локального входу. */
         LocalLoginRequest: {
@@ -63824,6 +63927,88 @@ export interface components {
              * @description Період, якого стосується (напр. ефективний початок).
              */
             periodKey?: null | number;
+        };
+        /** @description Values of sources that wait for an approved period, as an issue of the document. */
+        WaitingIssueDto: {
+            /** @description The reader has the right to reopen the period, and so may also leave the approved values. */
+            canDecide: boolean;
+            /**
+             * Format: int32
+             * @description How many values.
+             */
+            count: number;
+            /** @description A person has decided to leave the approved values: not counted, only to be found again. */
+            left: boolean;
+            /**
+             * Format: date-time
+             * @description When it was decided (UTC).
+             */
+            leftAt: null | string;
+            /** @description Who decided. */
+            leftBy: null | string;
+            /**
+             * Format: int32
+             * @description Period to reopen; `null` — as above.
+             */
+            periodKey: null | number;
+            /** @description Sheet to reopen; `null` — a sheet the reader may not see, or nothing blocks any more. */
+            sheetCode: null | string;
+            /**
+             * Format: int64
+             * @description Its copy.
+             */
+            sheetCopyId: null | number;
+            /**
+             * Format: int32
+             * @description The same sheet, for the action.
+             */
+            sheetDefId: null | number;
+            /**
+             * Format: date-time
+             * @description Since when the oldest of them waits (UTC).
+             */
+            since: string;
+            /** @description What the reader sees; sent back with the decision. */
+            stamp: string;
+            /** @description `Waiting`, `BeingWritten` or `Stuck`. */
+            state: string;
+            /** @description The first of them, a hundred at most. */
+            values: components["schemas"]["WaitingIssueValueDto"][];
+        };
+        /** @description One cell of <see cref="WaitingIssueDto"/>. */
+        WaitingIssueValueDto: {
+            /** @description What stands in the cell; `null` — it is empty. */
+            approved: null | string;
+            /** @description Column. */
+            columnCode: string;
+            /** @description Type of the column: how to show the two values. */
+            dataType: string;
+            /**
+             * Format: int32
+             * @description Period of the cell.
+             */
+            periodKey: number;
+            /** @description Why the last run did not write it. */
+            reason: string;
+            /** @description Whether the row is in the table; `false` — the source brings a new one. */
+            rowExists: boolean;
+            /** @description Row. */
+            rowKey: string;
+            /** @description The value belongs to every period of the year. */
+            shared: boolean;
+            /** @description Sheet of the cell; not always the one to reopen. */
+            sheetCode: null | string;
+            /**
+             * Format: int64
+             * @description Copy of the sheet of the cell.
+             */
+            sheetCopyId: null | number;
+            /** @description What the source has; `null` — it clears the cell. */
+            source: null | string;
+            /** @description Name of the source. */
+            sourceName: null | string;
+            /** @description Table. */
+            tableCode: string;
         };
         /** @description Подія журналу переходів стану аркуша (`BE-11b`). */
         WorkflowEventDto: {

@@ -40,7 +40,10 @@ public sealed class GetCalculationIssuesHandler(
     ISourceIssueReader? sourceIssues = null,
 
     // ✎ D-565: факт прогону «чиї кроки записано» для StepError; `null` (старі тести) — поля немає.
-    ICalculationTraceReader? traces = null)
+    ICalculationTraceReader? traces = null,
+
+    // Values of sources that wait for an approved period; `null` - factories of tests.
+    Waiting.WaitingIssues? waiting = null)
 {
     private readonly CalculationIssueHints? hints =
         rowStore is null || cellStore is null || metadata is null || periods is null || methodologies is null
@@ -109,6 +112,9 @@ public sealed class GetCalculationIssuesHandler(
                 SourceIssues = view.IsValid
                     ? await SourceIssuesAsync(profile, documentId, [periodKey], ct).ConfigureAwait(false)
                     : null,
+                WaitingValues = view.IsValid && waiting is not null
+                    ? await waiting.ListAsync(profile, documentId, [periodKey], sheetCopyId, ct).ConfigureAwait(false)
+                    : null,
             };
         }
 
@@ -139,7 +145,8 @@ public sealed class GetCalculationIssuesHandler(
             tables.Count == 0 ? null : tables,
             errors.Count == 0 ? null : [.. errors.Take(CalculationIssuesDto.MaxFormulaErrors)],
             errors.Count == 0 ? null : parts.Sum(p => p.FormulaErrorTotal ?? 0),
-            await SourceIssuesAsync(profile, documentId, months, ct).ConfigureAwait(false));
+            await SourceIssuesAsync(profile, documentId, months, ct).ConfigureAwait(false),
+            waiting is null ? null : await waiting.ListAsync(profile, documentId, months, sheetCopyId, ct).ConfigureAwait(false));
     }
 
     /// <summary>

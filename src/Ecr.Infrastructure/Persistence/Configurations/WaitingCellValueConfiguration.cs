@@ -19,6 +19,8 @@ public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<Wai
         builder.ToTable("WaitingCellValue", "ext", t => t.HasCheckConstraint(
             "CK_WCV_Kinds", "Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5"));
         builder.ToTable("WaitingCellValue", "ext", t => t.HasCheckConstraint("CK_WCV_Blockers", "ISJSON(BlockersJson) = 1"));
+        builder.ToTable("WaitingCellValue", "ext", t => t.HasCheckConstraint(
+            "CK_WCV_Left", "(LeftAt IS NULL AND LeftByUserId IS NULL) OR (LeftAt IS NOT NULL AND LeftByUserId IS NOT NULL)"));
 
         builder.HasKey(x => new { x.PeriodKey, x.TableInstanceId, x.RowKey, x.ColumnDefId, x.Origin }).HasName("PK_WaitingCellValue");
 
@@ -28,7 +30,7 @@ public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<Wai
         builder.Property(x => x.BlockersJson).IsRequired();
         builder.Property(x => x.Since).HasColumnType("datetime2(3)");
         builder.Property(x => x.LastSeenAt).HasColumnType("datetime2(3)");
-
+        builder.Property(x => x.LeftAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.RowVersion).IsRowVersion();
 
         // Whether a table of a document has anything waiting (asked for every instance written) and what waits in a document; what a

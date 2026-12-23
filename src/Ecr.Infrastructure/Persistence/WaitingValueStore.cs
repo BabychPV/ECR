@@ -23,18 +23,22 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
     /// <summary>The waiting values of the asked cells, each by its key.</summary>
     public const string ReadSql = $"""
         SELECT w.PeriodKey, w.TableInstanceId, w.RowKey, w.ColumnDefId, w.Origin, w.DocumentId, w.TableDefId, w.Value, w.Reason,
-               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt, w.RowVersion
+               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt, w.LeftAt, w.LeftByUserId, w.RowVersion
           FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
           JOIN ext.WaitingCellValue AS w
             ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
            AND w.ColumnDefId = c.ColumnDefId AND w.Origin = c.Origin
         """;
 
+    /// <summary>The value of the line and that of the source are the same, letter by letter, two empty ones included.</summary>
+    private const string SameValue = "EXISTS (SELECT t.Value COLLATE Latin1_General_BIN2 INTERSECT SELECT s.Value COLLATE Latin1_General_BIN2)";
+
     /// <summary>
-    /// Saves the values. <c>HOLDLOCK</c>: two runs may find the same new cell at once. An instance that is gone or belongs to another
-    /// table by now takes nothing.
+    /// Saves the values. The decision of a person to leave the approved value stays only with the value it was about.
+    /// <c>HOLDLOCK</c>: two runs may find the same new cell at once. An instance that is gone or belongs to another table by now takes
+    /// nothing.
     /// </summary>
-    public const string SaveSql = """
+    public const string SaveSql = $"""
         SET NOCOUNT ON;
         MERGE ext.WaitingCellValue WITH (HOLDLOCK) AS t
         USING (SELECT v.PeriodKey, v.TableInstanceId, v.RowKey, v.ColumnDefId, v.Origin, v.DocumentId, v.TableDefId, v.Value, v.Reason,
@@ -48,7 +52,9 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
                    ON i.PeriodKey = v.PeriodKey AND i.Id = v.TableInstanceId AND i.TableDefId = v.TableDefId) AS s
            ON t.PeriodKey = s.PeriodKey AND t.TableInstanceId = s.TableInstanceId AND t.RowKey = s.RowKey
           AND t.ColumnDefId = s.ColumnDefId AND t.Origin = s.Origin
-        WHEN MATCHED THEN UPDATE SET Value = s.Value, Reason = s.Reason, BlockersJson = s.BlockersJson,
+        WHEN MATCHED THEN UPDATE SET
+             LeftAt = CASE WHEN {SameValue} THEN t.LeftAt END, LeftByUserId = CASE WHEN {SameValue} THEN t.LeftByUserId END,
+             Value = s.Value, Reason = s.Reason, BlockersJson = s.BlockersJson,
              SourceEntityId = s.SourceEntityId, MapId = s.MapId, Since = s.Since, LastSeenAt = s.LastSeenAt
         WHEN NOT MATCHED BY TARGET THEN
              INSERT (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason, BlockersJson,
@@ -184,6 +190,43 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
                 ct)
             .ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<int> LeaveAsync(IReadOnlyCollection<WaitingCellValue> values, int userId, DateTime? leftAt, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var json = JsonSerializer.Serialize(values.Select(v => new
+        {
+            k = v.PeriodKey,
+            i = v.TableInstanceId,
+            r = v.RowKey,
+            c = v.ColumnDefId,
+            o = (byte)v.Origin,
+            v = v.Value,
+        }));
+        return await db.Database
+            .ExecuteSqlRawAsync(
+                LeaveSql,
+                [
+                    Json("@cells", json),
+                    new SqlParameter("@at", SqlDbType.DateTime2) { Scale = 3, Value = (object?)leftAt ?? DBNull.Value },
+                    new SqlParameter("@user", SqlDbType.Int) { Value = leftAt is null ? DBNull.Value : userId },
+                ],
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The decision of a person about the values he saw; a line whose value is another by now is not touched.</summary>
+    public const string LeaveSql = $"""
+        UPDATE t
+           SET LeftAt = @at, LeftByUserId = @user
+          FROM OPENJSON(@cells) WITH (PeriodKey int '$.k', TableInstanceId bigint '$.i', RowKey nvarchar(100) '$.r', ColumnDefId int '$.c',
+                                      Origin tinyint '$.o', Value nvarchar(max) '$.v') AS s
+          JOIN ext.WaitingCellValue AS t
+            ON t.PeriodKey = s.PeriodKey AND t.TableInstanceId = s.TableInstanceId AND t.RowKey = s.RowKey
+           AND t.ColumnDefId = s.ColumnDefId AND t.Origin = s.Origin
+         WHERE {SameValue};
+        """;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<WaitingCellValue>> ListAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)

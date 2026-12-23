@@ -6924,6 +6924,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<DateTime?>("LeftAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("LeftByUserId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("MapId")
                         .HasColumnType("int");
 
@@ -6962,6 +6968,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_WCV_Blockers", "ISJSON(BlockersJson) = 1");
 
                             t.HasCheckConstraint("CK_WCV_Kinds", "Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_WCV_Left", "(LeftAt IS NULL AND LeftByUserId IS NULL) OR (LeftAt IS NOT NULL AND LeftByUserId IS NOT NULL)");
                         });
                 });
 

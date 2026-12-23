@@ -1,0 +1,261 @@
+// tests/Ecr.Api.Tests/WaitingValuesDecisionApiTests.cs
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ecr.Application.Documents.Waiting;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Security;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// fx-held-back-values: a value of a source that waits for an approved month is an issue of the document; whoever may reopen the month may
+/// also leave the approved value, which hides the issue and changes nothing else.
+/// </summary>
+/// <remarks>Every document has a template, sheet, table and columns with names of its own.</remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage3)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "fx-held-back-values")]
+public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
+{
+    private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
+    private const int First = 209901;
+    private const int Later = 209911;
+    private static readonly DateTime Approved = new(2026, 11, 14, 10, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Approved_values_are_left_by_whoever_may_reopen_until_the_source_has_another_value(bool yearLayout)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            First, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed,
+            layoutKind: yearLayout ? TableLayoutKind.MonthsInColumns : TableLayoutKind.PerPeriodInstance, monthColumns: yearLayout ? 12 : 0);
+        try
+        {
+            // The value of the year stands in the first month of it and is held back by a later one; a value of a month by that month.
+            var month = yearLayout ? Later : First;
+            var rowKey = await PrepareAsync(builder, doc, yearLayout, month);
+            var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true);
+            var reader = await AddUserAsync(builder, doc, GrantLevel.Read, mayReopen: false);
+            var blocker = new WaitingBlocker(doc.SheetDefId, null, [month], yearLayout);
+            await ObserveAsync(builder, doc, rowKey, "7.5", blocker);
+
+            using var app = CreateApp();
+            using var deciding = await SignInAsync(app, decider);
+            using var reading = await SignInAsync(app, reader);
+            var issuesUrl = $"/api/v1/documents/{doc.DocumentId}/calculation-issues?periodKey={month}";
+
+            async Task<JsonElement> OnlyAsync(HttpClient client, string url)
+                => Assert.Single((await GetJsonAsync(app, client, url)).GetProperty("waitingValues").EnumerateArray());
+            async Task<int?> CountInListAsync()
+                => (await GetJsonAsync(app, deciding, $"/api/v1/documents?limit=200&periodKey={month}"))
+                    .GetProperty("items").EnumerateArray().Single(d => d.GetProperty("id").GetInt64() == doc.DocumentId)
+                    .GetProperty("errorCount") is { ValueKind: JsonValueKind.Number } n ? n.GetInt32() : null;
+            Task<HttpResponseMessage> DecideAsync(HttpClient client, string stamp, bool left)
+                => client.PostAsJsonAsync(
+                    new Uri($"/api/v1/documents/{doc.DocumentId}/waiting-values/decision", UriKind.Relative),
+                    new { sheetDefId = doc.SheetDefId, periodKey = month, stamp, left });
+
+            // The month and the year say the same.
+            var issue = await OnlyAsync(deciding, issuesUrl);
+            Assert.Equal(issue.GetRawText(), (await OnlyAsync(deciding, issuesUrl + "&year=true")).GetRawText());
+            Assert.Equal(
+                ("Waiting", doc.SheetCode, month, 1, false, true),
+                (issue.GetProperty("state").GetString(), issue.GetProperty("sheetCode").GetString(), issue.GetProperty("periodKey").GetInt32(),
+                    issue.GetProperty("count").GetInt32(), issue.GetProperty("left").GetBoolean(), issue.GetProperty("canDecide").GetBoolean()));
+            var value = Assert.Single(issue.GetProperty("values").EnumerateArray());
+            Assert.Equal(
+                (rowKey, "3", "7.5", true, yearLayout),
+                (value.GetProperty("rowKey").GetString(), value.GetProperty("approved").GetString(), value.GetProperty("source").GetString(),
+                    value.GetProperty("rowExists").GetBoolean(), value.GetProperty("shared").GetBoolean()));
+            Assert.Equal(1, await CountInListAsync());
+
+            // Whoever may not reopen the month sees it and cannot decide, not even past the screen.
+            var stamp = issue.GetProperty("stamp").GetString()!;
+            Assert.False((await OnlyAsync(reading, issuesUrl)).GetProperty("canDecide").GetBoolean());
+            Assert.Equal(HttpStatusCode.Forbidden, (await DecideAsync(reading, stamp, left: true)).StatusCode);
+
+            // Another number than the person has seen is not hidden.
+            await ObserveAsync(builder, doc, rowKey, "8", blocker);
+            var refused = await DecideAsync(deciding, stamp, left: true);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Contains("ECR-DOC-0409", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            issue = await OnlyAsync(deciding, issuesUrl);
+            Assert.False(issue.GetProperty("left").GetBoolean());
+
+            stamp = issue.GetProperty("stamp").GetString()!;
+            var done = await DecideAsync(deciding, stamp, left: true);
+            Assert.True(done.StatusCode == HttpStatusCode.NoContent, $"{done.StatusCode}: {app.ErrorsText}");
+            issue = await OnlyAsync(deciding, issuesUrl);
+            Assert.True(issue.GetProperty("left").GetBoolean());
+            Assert.Equal(decider.Name, issue.GetProperty("leftBy").GetString());
+            Assert.Contains(await CountInListAsync(), new int?[] { null, 0 });
+            Assert.Equal((DocumentStatus.Approved, 3m), await StateAndNumberAsync(builder, doc, month));
+
+            // The same number with other blockers keeps the decision; another number does not.
+            await ObserveAsync(builder, doc, rowKey, "8", blocker with { Periods = [month, month + 1] });
+            Assert.True((await OnlyAsync(deciding, issuesUrl)).GetProperty("left").GetBoolean());
+            await ObserveAsync(builder, doc, rowKey, "9", blocker);
+            issue = await OnlyAsync(deciding, issuesUrl);
+            Assert.False(issue.GetProperty("left").GetBoolean());
+            Assert.Equal(1, await CountInListAsync());
+
+            // Taken back by the same person, and void after a later approval.
+            stamp = issue.GetProperty("stamp").GetString()!;
+            Assert.Equal(HttpStatusCode.NoContent, (await DecideAsync(deciding, stamp, left: true)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await DecideAsync(deciding, stamp, left: false)).StatusCode);
+            Assert.False((await OnlyAsync(deciding, issuesUrl)).GetProperty("left").GetBoolean());
+            Assert.Equal(HttpStatusCode.NoContent, (await DecideAsync(deciding, stamp, left: true)).StatusCode);
+            await using (var db = builder.CreateContext())
+            {
+                await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.ApprovedAt, DateTime.UtcNow.AddMinutes(5)));
+                Assert.Equal(
+                    ["leftAsApproved=1", "leftAsApproved=1", "leftTakenBack=1", "leftAsApproved=1"],
+                    await db.ApprovalEvents.AsNoTracking()
+                        .Where(e => e.DocumentId == doc.DocumentId && e.Action == ApprovalAction.WaitingValuesDecided)
+                        .OrderBy(e => e.Id).Select(e => e.Reason).ToListAsync());
+            }
+
+            Assert.False((await OnlyAsync(deciding, issuesUrl)).GetProperty("left").GetBoolean());
+        }
+        finally
+        {
+            await using var db = builder.CreateContext();
+            await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]);
+            await db.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).ExecuteDeleteAsync();
+        }
+    }
+
+    private static async Task<string> PrepareAsync(TestDocumentBuilder builder, TestDocument doc, bool yearLayout, int month)
+    {
+        await using var db = builder.CreateContext();
+        db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
+        if (yearLayout)
+        {
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+            db.Entry(version).Property(v => v.Layout).CurrentValue = TemplateLayout.YearWithMonthColumns;
+            for (var m = 2; m <= 12; m++)
+            {
+                db.Periods.Add(new Period(
+                    doc.ProjectId, new PeriodKey((First / 100 * 100) + m), (byte)m, new DateOnly(First / 100, m, 1),
+                    new DateOnly(First / 100, m, DateTime.DaysInMonth(First / 100, m))));
+            }
+        }
+
+        db.CellValues.Add(new CellValue(
+            new CellAddress(new PeriodKey(First), doc.RowIds[0], doc.ColumnDefIds[0]), doc.TableDefId, new CellValueData { ValueNumeric = 3m }));
+        await db.SaveChangesAsync();
+        foreach (var period in await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ToListAsync())
+        {
+            period.AdvanceTo(PeriodState.Open, Approved);
+        }
+
+        var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, month);
+        state.Submit(userId: 1, Approved.AddHours(-1));
+        state.Approve(userId: 1, Approved);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        return await db.TableRows.Where(r => r.Id == doc.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
+    }
+
+    /// <summary>What a run of a source records when the month holds the value back.</summary>
+    private static async Task ObserveAsync(TestDocumentBuilder builder, TestDocument doc, string rowKey, string number, WaitingBlocker blocker)
+    {
+        await using var db = builder.CreateContext();
+        var stored = await db.WaitingCellValues.AsNoTracking().Where(w => w.DocumentId == doc.DocumentId).ToListAsync();
+        var plan = WaitingValuePlan.Of(
+            stored,
+            new WaitingValueWrite(
+                doc.DocumentId, doc.TableDefId, doc.TableInstanceId, First, WaitingValueOrigin.Collection,
+                [
+                    new WaitingCellOutcome(
+                        new WaitingCellAddress(rowKey, doc.ColumnDefIds[0]), WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, number,
+                        [blocker], 7001, 7002),
+                ]),
+            DateTime.UtcNow);
+        await new WaitingValueStore(db).SaveAsync(plan, CancellationToken.None);
+    }
+
+    private static async Task<(DocumentStatus Status, decimal? Number)> StateAndNumberAsync(TestDocumentBuilder builder, TestDocument doc, int month)
+    {
+        await using var db = builder.CreateContext();
+        return (
+            await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId && a.PeriodKey == month).Select(a => a.Status).SingleAsync(),
+            await db.CellValues.Where(v => v.PeriodKeyValue == First && v.TableRowId == doc.RowIds[0] && v.ColumnDefId == doc.ColumnDefIds[0])
+                .Select(v => v.ValueNumeric).SingleAsync());
+    }
+
+    private static async Task<(string Name, string Password)> AddUserAsync(
+        TestDocumentBuilder builder, TestDocument doc, GrantLevel level, bool mayReopen)
+    {
+        var name = $"test_wv_{Guid.NewGuid():N}"[..24];
+        var password = $"T{Guid.NewGuid():N}!a1";
+        await using var db = builder.CreateContext();
+        var user = new User(name, name, AuthProvider.Local);
+        user.SetPassword(new PasswordHasher().Hash(password));
+        db.Users.Add(user);
+        var role = new Role(
+            EcrCode.Create($"TWV{Guid.NewGuid():N}"[..14]),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "test waiting values" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync();
+        db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+        if (mayReopen)
+        {
+            db.RolePermissions.Add(new RolePermission(role.Id, "Document.Reopen"));
+        }
+
+        var assignment = new RoleAssignment(role.Id, user.Id, null);
+        assignment.SetScope(RoleAssignmentScope.Create(
+            [doc.ProjectId], periodFrom: new PeriodKey(First), periodTo: new PeriodKey((First / 100 * 100) + 12)));
+        db.RoleAssignments.Add(assignment);
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, level));
+        await db.SaveChangesAsync();
+        return (name, password);
+    }
+
+    private EcrApiFactory CreateApp()
+    {
+        Environment.SetEnvironmentVariable(FlagVariable, "false");
+        try
+        {
+            return new EcrApiFactory(sql);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(FlagVariable, null);
+        }
+    }
+
+    private static async Task<HttpClient> SignInAsync(EcrApiFactory app, (string Name, string Password) user)
+    {
+        var client = app.CreateClient();
+        var login = await client.PostAsJsonAsync(
+            new Uri("/api/v1/login/local", UriKind.Relative), new { userName = user.Name, password = user.Password });
+        Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+        return client;
+    }
+
+    private static async Task<JsonElement> GetJsonAsync(EcrApiFactory app, HttpClient client, string url)
+    {
+        using var response = await client.GetAsync(new Uri(url, UriKind.Relative));
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"{url}: {(int)response.StatusCode}\n{text}\n{app.ErrorsText}");
+        return JsonDocument.Parse(text).RootElement.Clone();
+    }
+}

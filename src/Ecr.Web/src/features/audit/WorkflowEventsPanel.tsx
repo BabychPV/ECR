@@ -19,12 +19,12 @@ import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { formatPeriodKey } from '@/shared/format';
-import { sourceRefreshText } from '@/features/workflow/sourceRefresh';
+import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { humanizeIdentifier } from './auditLabels';
 import './auditTable.css';
 
 /** Approval journal actions — the same values that `wf.ApprovalEvent.Action` writes. */
-const WorkflowActions = ['Submit', 'Approve', 'ApproveStep', 'Reject', 'Reopen', 'Recall', 'SourceRefreshed'] as const;
+const WorkflowActions = ['Submit', 'Approve', 'ApproveStep', 'Reject', 'Reopen', 'Recall', 'SourceRefreshed', 'WaitingValuesDecided'] as const;
 
 /** Comment length in a cell: the rest is in `title` (full text) and in the CSV. */
 export const CommentCellMaxChars = 140;
@@ -47,6 +47,8 @@ export function workflowActionLabel(action: string): string {
       return t('audit.workflowAction.Recall');
     case 'SourceRefreshed':
       return t('workflow.eventAction.SourceRefreshed');
+    case 'WaitingValuesDecided':
+      return t('workflow.eventAction.WaitingValuesDecided');
     default:
       return humanizeIdentifier(action);
   }
@@ -54,7 +56,7 @@ export function workflowActionLabel(action: string): string {
 
 /** The comment of a person; for source data after the submission — what came, in words. */
 function commentText(event: WorkflowEventPage['items'][number]): string | null {
-  return event.action === 'SourceRefreshed' ? sourceRefreshText(event.comment) : (event.comment ?? null);
+  return countsSourceValues(event.action) ? sourceRefreshText(event.comment) : (event.comment ?? null);
 }
 
 /** Comment for a cell: plain text truncated with «…»; the full one is in `title`. */

@@ -59,6 +59,14 @@ public interface IWaitingValueStore
     /// <param name="ct">Cancellation token.</param>
     public Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, long mark, CancellationToken ct);
 
+    /// <summary>Records or takes back the decision of a person to leave the approved values. Values that are others by now are not touched.</summary>
+    /// <param name="values">The values as the person saw them.</param>
+    /// <param name="userId">Who decides.</param>
+    /// <param name="leftAt">Time of the decision; <c>null</c> — it is taken back.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many lines were changed.</returns>
+    public Task<int> LeaveAsync(IReadOnlyCollection<WaitingCellValue> values, int userId, DateTime? leftAt, CancellationToken ct);
+
     /// <summary>What waits in the document in the given periods, by period, table, row and column; the reader's rights are the caller's.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKeys">Periods of the instances.</param>

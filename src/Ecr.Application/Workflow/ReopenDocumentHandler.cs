@@ -64,7 +64,7 @@ public sealed class ReopenDocumentHandler(
                    && PermissionCheck.IsGrantedIn(profile, Permission, documentProject));
     }
 
-    private static AccessDeniedException PermissionDenied()
+    internal static AccessDeniedException PermissionDenied()
         => new(
             "ECR-ACCS-0403", $"Permission {Permission} required.",
             new Dictionary<string, object?>
@@ -351,7 +351,7 @@ public sealed class ReopenDocumentHandler(
             });
 
     /// <summary>Відмова рішення про повернення — та сама до транзакції й у ній (C-8).</summary>
-    private static AccessDeniedException ReopenDenied(int sheetDefId, EditDecision decision)
+    internal static AccessDeniedException ReopenDenied(int sheetDefId, EditDecision decision)
         => new AccessDeniedException(
             "ECR-ACCS-0403",
             $"Повернення аркуша {sheetDefId} у роботу відхилено: {decision.Reason}.",

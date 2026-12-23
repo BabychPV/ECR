@@ -133,12 +133,31 @@ public sealed class WaitingValueStepsTests
         Assert.Equal(WaitingValueState.Stuck, State(T0.AddDays(3)));
     }
 
+    [Fact]
+    public void The_stamp_is_another_when_the_source_has_another_value_or_the_cells_are_others()
+    {
+        var blocker = new WaitingBlocker(Own, null, [January], false);
+        string Of(string? number, int column = OfMonth)
+        {
+            var value = new WaitingCellValue(January, 7, "R1", column, WaitingValueOrigin.Event, 1, 2, 2, 5);
+            Assert.True(value.Observe(number, WaitingValueReason.ApprovedMonth, WaitingBlockers.Json([blocker]), T0));
+            return Assert.Single(Issues([value])).StampOf();
+        }
+
+        Assert.Equal(Of("1"), Of("1"));
+        Assert.Equal(4, new[] { Of("1"), Of("1.0"), Of(null), Of("1", OfMonth + 1) }.Distinct().Count());
+    }
+
     private static IReadOnlyList<WaitingValueIssue> Issues(
         IReadOnlyList<WaitingCellValue> values, DocumentStatus status = DocumentStatus.Approved, DateTime? returnedAt = null,
-        Func<int, int, int, bool>? canSeeCell = null, Func<int, int, bool>? canSeeSheet = null, DateTime? now = null)
+        Func<int, int, int, bool>? canSeeCell = null, Func<int, int, bool>? canSeeSheet = null, DateTime? now = null,
+        DateTime? approvedAt = null)
         => WaitingValueIssue.Of(
-            values, (_, _, _) => status, _ => returnedAt, canSeeCell ?? ((_, _, _) => true), canSeeSheet ?? ((_, _) => true),
-            column => column == OfMonth, now ?? T0);
+            values,
+            (_, _, _) => new WaitingSheetState(status, approvedAt, returnedAt),
+            new WaitingValueSight(
+                canSeeCell ?? ((_, _, _) => true), canSeeSheet ?? ((_, _) => true), value => value.ColumnDefId != OfMonth, _ => [January, March]),
+            now ?? T0);
 
     private static WaitingCellOutcome Held(string row, params WaitingBlocker[] blockers)
         => new(new(row, Shared), WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, "1", blockers, 2, 5);

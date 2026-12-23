@@ -35,6 +35,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings)
 /// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
 /// layout no finding of such a sheet;</item>
 /// <item>a row with an empty required cell is counted once, as that cell; a failed step in a row with a formula error too;</item>
+/// <item>a value of a source that waits for an approved month is one warning, unless a person has decided to leave the approved one;</item>
 /// <item>nothing of a sheet that is excluded from the document is counted.</item>
 /// </list>
 /// <para>
@@ -214,6 +215,21 @@ internal static class DocumentIssueCounts
         JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
         WHERE NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = e.DocumentId AND h.code = s.Code AND h.copy = ISNULL(e.SheetCopyId, 0));
 
+        -- Values that wait for an approved month (2: Approved); a decision to leave the approved value holds until a later approval. A
+        -- value of the whole year is stored in another month of it than the one that holds it back, so the year is read.
+        DECLARE @waiting TABLE (d bigint NOT NULL, n int NOT NULL);
+        INSERT INTO @waiting (d, n)
+        SELECT w.DocumentId, COUNT(*)
+        FROM @docs x
+        JOIN ext.WaitingCellValue w ON w.DocumentId = x.d AND w.PeriodKey >= @issueFrom / 100 * 100 AND w.PeriodKey <= @issueTo / 100 * 100 + 99
+        CROSS APPLY (SELECT MAX(a.ApprovedAt) AS lastAt, COUNT(CASE WHEN a.PeriodKey >= @issueFrom AND a.PeriodKey <= @issueTo THEN 1 END) AS here
+                     FROM OPENJSON(w.BlockersJson) WITH (s int '$.sheetDefId', c bigint '$.copyId', periods nvarchar(max) '$.periods' AS JSON) b
+                     CROSS APPLY OPENJSON(b.periods) p
+                     JOIN wf.ApprovalState a ON a.DocumentId = w.DocumentId AND a.SheetDefId = b.s AND a.PeriodKey = CAST(p.value AS int)
+                                            AND (a.SheetCopyId = b.c OR (a.SheetCopyId IS NULL AND b.c IS NULL)) AND a.Status = 2) held
+        WHERE held.here > 0 AND (w.LeftAt IS NULL OR held.lastAt > w.LeftAt)
+        GROUP BY w.DocumentId;
+
         SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings
         FROM (
             SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
@@ -223,6 +239,8 @@ internal static class DocumentIssueCounts
             LEFT JOIN @locked l ON l.d = k.d AND l.p = k.p AND l.s = k.s AND l.copy = 0
             WHERE ISNULL(l.yearly, 0) = 0
               AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.SheetDef s ON s.Id = k.s WHERE h.d = k.d AND h.code = s.Code AND h.copy = 0)
+            UNION ALL
+            SELECT g.d, 0, g.n FROM @waiting g
             UNION ALL
             SELECT e.d, 1, 0 FROM @errors e WHERE e.isRoot = 1
             UNION ALL
