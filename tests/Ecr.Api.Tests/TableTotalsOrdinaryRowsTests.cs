@@ -3,8 +3,10 @@ using System.Text.Json;
 using Ecr.Application.Documents.TableQuery;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -17,7 +19,7 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class TableTotalsOrdinaryRowsTests(PagingDatabase database) : IClassFixture<PagingDatabase>
+public sealed class TableTotalsOrdinaryRowsTests(PagingDatabase database, ITestOutputHelper output) : IClassFixture<PagingDatabase>
 {
     /// <summary>One row of each kind that is not an ordinary one, by its place in the table; row 3 has row defaults.</summary>
     private static readonly (int Row, RowKind Kind)[] Structure =
@@ -63,6 +65,63 @@ public sealed class TableTotalsOrdinaryRowsTests(PagingDatabase database) : ICla
         using var sorted = JsonDocument.Parse(body);
         AssertSame(expected, TableRowsPagingApiTests.TotalsOf(sorted.RootElement, "totals"));
     }
+
+    /// <summary>
+    /// 2,000 rows: naming the four rows to leave out costs no SQL command and no more pages of the cells than a table without them.
+    /// </summary>
+    [Fact]
+    public async Task The_rows_left_out_cost_no_command_and_no_more_pages()
+    {
+        var results = new List<(int Commands, long CellReads, long AllReads, int Bytes)>();
+        foreach (var structured in new[] { false, true })
+        {
+            var (doc, _) = await TableRowsPagingApiTests.SeedAsync(sql, 2_000, yearly: false).ConfigureAwait(true);
+            if (structured)
+            {
+                _ = await AddStructureAsync(doc).ConfigureAwait(true);
+            }
+
+            var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(true);
+            using var app = PinnedCaches.Create(sql);
+            app.Server.PreserveExecutionContext = true;
+            using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
+            var url = $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}/totals";
+            (await TableRowsPagingApiTests.GetAsync(client, url).ConfigureAwait(true)).Dispose();
+
+            var commands = new List<SqlCommand>();
+            var bytes = 0;
+            using (new SqlClientCommandCounter(new CommandTally(), command =>
+                   {
+                       if (Measuring.Value)
+                       {
+                           lock (commands)
+                           {
+                               commands.Add(((SqlCommand)command).Clone());
+                           }
+                       }
+
+                       return Measuring.Value;
+                   }))
+            {
+                Measuring.Value = true;
+                using var answer = await TableRowsPagingApiTests.GetAsync(client, url).ConfigureAwait(true);
+                Measuring.Value = false;
+                bytes = answer.RootElement.GetRawText().Length;
+            }
+
+            var (reads, _, skipped) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, commands).ConfigureAwait(true);
+            Assert.Equal(0, skipped);
+            results.Add((commands.Count, reads.GetValueOrDefault("CellValue"), reads.Values.Sum(), bytes));
+            output.WriteLine($"structure {structured}: {commands.Count} commands, {bytes} bytes, {PagedOpenLoadKit.FormatReads(reads)}");
+        }
+
+        Assert.Equal(results[0].Commands, results[1].Commands);
+        Assert.True(
+            results[1].CellReads <= results[0].CellReads * 1.05,
+            $"pages of the cells: {results[1].CellReads} with rows left out, {results[0].CellReads} without");
+    }
+
+    private static readonly AsyncLocal<bool> Measuring = new();
 
     private static void AssertSame(Dictionary<string, (decimal Sum, int Count)> expected, Dictionary<string, (decimal Sum, int Count)> actual)
         => Assert.All(
