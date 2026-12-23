@@ -136,6 +136,23 @@ export function draftLevelEdits(
   return edits;
 }
 
+/** Role edits of existing fields: the role; `''` - no role (`RegistryFieldSaveDto.systemRole`). */
+export type RoleEdits = Readonly<Record<number, string>>;
+
+/** Role edits of existing fields that differ from the published description (restoring from a draft); `null` is "no change". */
+export function draftRoleEdits(
+  fields: readonly { readonly id: number | null; readonly systemRole?: string | null | undefined }[],
+  definition: RegistryDefinitionDto,
+): RoleEdits {
+  const edits: Record<number, string> = {};
+  for (const field of fields) {
+    if (field.id === null || field.systemRole === undefined || field.systemRole === null) continue;
+    const current = definition.fields.find((f) => f.id === field.id)?.systemRole ?? '';
+    if (current !== field.systemRole) edits[field.id] = field.systemRole;
+  }
+  return edits;
+}
+
 /**
  * Relation edits of existing fields that differ from the published description (restoring from a draft).
  *
@@ -184,6 +201,7 @@ export function buildSaveRequest(
   language: string,
   linkEdits: LinkEdits = {},
   levelEdits: LevelEdits = {},
+  roleEdits: RoleEdits = {},
 ): SaveRegistryDefinitionDto {
   const existingFields: RegistryFieldSaveDto[] = definition.fields.map((field, index) => ({
     id: field.id,
@@ -202,6 +220,7 @@ export function buildSaveRequest(
     unitId: field.unitId,
     // Node types: an existing field's level changes only by an explicit edit; `null` - no change (an old client does not remove the binding).
     ...(field.id in levelEdits ? { levelCode: levelEdits[field.id] ?? null } : {}),
+    ...(field.id in roleEdits ? { systemRole: roleEdits[field.id] ?? null } : {}),
   }));
 
   const addedFields: RegistryFieldSaveDto[] = newFields.map((draft, index) => ({
@@ -220,6 +239,7 @@ export function buildSaveRequest(
     unitId: NumericFieldTypes.includes(draft.dataType) ? draft.unitId : null,
     // A new field without a chosen level - a field of all levels (`null`).
     ...(draft.levelCode === '' ? {} : { levelCode: draft.levelCode }),
+    ...(draft.systemRole === '' ? {} : { systemRole: draft.systemRole }),
     // FR-8.16: composition (`relationKind`, `onParentDelete`; the composition field is required).
     ...compositionSave(draft),
   }));
@@ -282,6 +302,8 @@ export interface FieldDraft extends CompositionDraft {
   readonly unitId: number | null;
   /** The level of a hierarchical registry the field belongs to (`''` - all levels). */
   readonly levelCode: string;
+  /** What the field means for the application (`''` - an ordinary field). */
+  readonly systemRole: string;
 }
 
 /** An empty new field for the "add" form. */
@@ -295,6 +317,7 @@ export function emptyField(dataType: FieldDataType = 'String'): FieldDraft {
     lookupRegistryDefId: null,
     unitId: null,
     levelCode: '',
+    systemRole: '',
   };
 }
 

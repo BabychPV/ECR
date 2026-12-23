@@ -263,6 +263,7 @@ export function draftNewFields(draft: RegistryDraftDto, language: string): Field
       lookupRegistryDefId: field.lookupRegistryDefId,
       unitId: field.unitId,
       levelCode: field.levelCode ?? '',
+      systemRole: field.systemRole ?? '',
       ...compositionFromSave(field),
     }));
 }
