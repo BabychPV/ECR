@@ -197,10 +197,35 @@ public sealed class RecalculateImpactedHandlerTests
         await _impact.Received(1).ListImpactedAsync(
             RegistryId,
             Arg.Is<IReadOnlyCollection<int>?>(p => p != null && p.Order().SequenceEqual(new[] { MyProject, OtherProject })),
-
-            // All of them: the list on the screen shows the first thousand rows, the recalculation takes every document.
             int.MaxValue,
             Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Review M1 of #1516: the button takes every affected document, not those of the first thousand rows of document x month: with
+    /// closed months counted, 83 of 200 documents were queued and the job said done.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task Every_affected_document_is_queued_however_many_months_they_have()
+    {
+        const int Documents = 200;
+        RegistryImpactRow[] rows =
+        [
+            .. Enumerable.Range(1, Documents).SelectMany(d => Enumerable.Range(1, 12).Select(m =>
+                new RegistryImpactRow(d, $"D{d}", MyProject, 202600 + m, PeriodState.Closed, "M"))),
+        ];
+        _impact.ListImpactedAsync(
+                RegistryId, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ci => Task.FromResult<IReadOnlyList<RegistryImpactRow>>([.. rows.Take(ci.ArgAt<int>(2))]));
+
+        await Handler().HandleAsync(Code, new RecalculateImpactedRequest(null, "r"), default);
+        Assert.Equal(Documents, Enqueued().DocumentIds.Count);
+
+        _jobs.ClearReceivedCalls();
+        await Handler().HandleAsync(Code, new RecalculateImpactedRequest([Documents], "r"), default);
+        Assert.Equal([(long)Documents], Enqueued().DocumentIds);
     }
 
     [Fact]
@@ -208,7 +233,7 @@ public sealed class RecalculateImpactedHandlerTests
     public async Task Невидимий_документ_відсутній_навіть_коли_сховище_його_віддало()
     {
         GlobalRoleProfile();
-        _impact.ListImpactedForDocumentsAsync(RegistryId, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+        _impact.ListOfferedForDocumentsAsync(RegistryId, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
             .Returns([Row(1, MyProject), Row(3, HiddenProject)]);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(
@@ -222,7 +247,7 @@ public sealed class RecalculateImpactedHandlerTests
     /// <summary>Сховище, що поводиться як справжнє: фільтр проєктів — до стелі.</summary>
     private void Rows(params RegistryImpactRow[] rows)
     {
-        _impact.ListImpactedForDocumentsAsync(RegistryId, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+        _impact.ListOfferedForDocumentsAsync(RegistryId, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<RegistryImpactRow>>(
                 [.. rows.Where(r => ci.ArgAt<IReadOnlyCollection<long>>(1).Contains(r.DocumentId))]));
         _impact.ListImpactedAsync(

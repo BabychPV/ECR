@@ -63,7 +63,7 @@ public sealed partial class RegistryImpactRecalculationJob(
         // `Succeeded` з `queued = 0` — результати лишались на старому довіднику.
         //
         // HSE400 3b: зміна документа-джерела — системна постановка без переліку людини; набір — усі залежні
-        // документи року, тим самим запитом сховища (відкриті періоди, методологія читає довідник).
+        // документи року, тим самим запитом сховища (методологія читає довідник).
         IReadOnlyList<RegistryImpactRow> rows;
         if (request.IsSourceDocumentChange)
         {
@@ -112,7 +112,7 @@ public sealed partial class RegistryImpactRecalculationJob(
         // періодів, ланцюжок, що вже йде, дописує нові. Перекриття адміністратора (затверджені) — поперіодно, як доти.
         // ✎ PERF-06b (D-572): і на черзі без об'єднання (Quartz, live InProcess) — через ту саму постановку на документ і рік:
         // вона ставить поперіодно (payload першої, як до D-566), але читання документа — пакетом на всі його періоди.
-        // A registry change goes the same way: a call per document and month made 12,000 of them for 1,000 documents.
+        // A registry change goes the same way: a call per document and month made 2,400 of them for 200 documents.
         var cascade = !(request.IsSourceDocumentChange && request.IncludeApproved);
         var hop = request.IsSourceDocumentChange ? request.Hop + 1 : 0;
         if (cascade)
@@ -202,7 +202,7 @@ public sealed partial class RegistryImpactRecalculationJob(
     /// <item><c>Month</c> — лише період, що володіє місяцем зміни (без місяця — увесь рік);</item>
     /// <item><c>Year</c> — усі періоди року; з літеральними місяцями (<c>MonthMask</c>) — лише коли маска містить
     /// місяць зміни;</item>
-    /// <item><c>All</c> — усі відкриті періоди.</item>
+    /// <item><c>All</c> — усі періоди.</item>
     /// </list>
     /// ⛔ Ланка ≥ <see cref="RegistryImpactRecalculationRequest.MaxHops"/> — нічого (журнал помилки): ланцюжок джерел
     /// глибший за стелю — це цикл чи помилка налаштування, а не робота. Споживач у тій самій компоненті циклу графа,

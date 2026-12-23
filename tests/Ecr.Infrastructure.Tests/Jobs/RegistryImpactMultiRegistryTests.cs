@@ -58,13 +58,13 @@ public sealed class RegistryImpactMultiRegistryTests
         await trigger.Received(1).RequestDependentsAsync(ReadsBoth, new PeriodKey(202603), Arg.Any<CancellationToken>());
     }
 
-    /// <summary>A document is asked for once per year: a call per month made 12,000 of them for 1,000 documents.</summary>
+    /// <summary>A document is asked for once per year: a call per month made 2,400 of them for 200 documents.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "integ-silent-read-limits")]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
     public async Task A_document_is_asked_for_once_per_year()
     {
-        const int Documents = 30;
+        const int Documents = 200;
         var impact = Substitute.For<IRegistryImpactStore>();
         impact.ListImpactedForDocumentsAsync(Case, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>()).Returns(
             [.. Enumerable.Range(1, Documents).SelectMany(d => Enumerable.Range(1, 12).Select(m => Row(d, 202600 + m, "M")))]);
@@ -80,7 +80,7 @@ public sealed class RegistryImpactMultiRegistryTests
 
         Assert.Equal(Documents, trigger.ReceivedCalls().Count());
         await trigger.Received(1).RequestSourceCascadeAsync(
-            7, 2026, Arg.Is<IReadOnlyCollection<int>>(p => p.Count == 12), 0, Arg.Any<CascadeOrigins>(), Arg.Any<CancellationToken>());
+            7, 2026, Arg.Is<IReadOnlyCollection<int>>(p => p.Count == 12), 0, CascadeOrigins.SettingsChanged, Arg.Any<CancellationToken>());
     }
 
     private static (IRegistryImpactStore Impact, ICalculationTrigger Trigger) Stores()

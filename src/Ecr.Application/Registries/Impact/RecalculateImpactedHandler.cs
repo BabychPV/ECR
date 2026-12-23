@@ -96,9 +96,10 @@ public sealed class RecalculateImpactedHandler(
 
         // ⛔ All of them: with the limit of the screen list the documents beyond a thousand rows were neither recalculated nor
         // named, and one asked for by its number was refused as not affected.
-        // Documents asked for by number are read by their numbers, not together with every other affected one.
+        // Documents asked for by number are read by their numbers, not together with every other affected one,
+        // and by the rule of the list: a document whose months are all approved or cannot be recalculated is refused, not accepted for nothing.
         var rows = request.DocumentIds is { } asked
-            ? [.. (await impact.ListImpactedForDocumentsAsync(definition.Id, [.. asked.Distinct()], ct).ConfigureAwait(false))
+            ? [.. (await impact.ListOfferedForDocumentsAsync(definition.Id, [.. asked.Distinct()], ct).ConfigureAwait(false))
                 .Where(r => visible.Contains(r.ProjectId))]
             : await impact.ListImpactedAsync(definition.Id, visible, int.MaxValue, ct).ConfigureAwait(false);
 
@@ -127,13 +128,13 @@ public sealed class RecalculateImpactedHandler(
         {
             foreach (var documentId in request.DocumentIds.Distinct())
             {
-                // ⛔ Документ поза переліком — і закритий період, і «не залежить від довідника»: сервер
+                // ⛔ Документ поза переліком — і закритий період поза вікном проєкту, і «не залежить від довідника»: сервер
                 // не розкриває різниці (перелік `impact` — єдине, що людина вже бачила).
                 if (!projectOf.TryGetValue(documentId, out var projectId))
                 {
                     throw new BusinessRuleException(
                         "ECR-REG-0422",
-                        $"Документ {documentId} не входить до зачеплених відкритих періодів довідника.",
+                        $"Document {documentId} has no month affected by the registry that can be recalculated.",
                         new Dictionary<string, object?>
                         {
                             ["messageKey"] = "err.ECR-REG-0422.impactDocumentNotAffected",
@@ -150,7 +151,7 @@ public sealed class RecalculateImpactedHandler(
         {
             throw new BusinessRuleException(
                 "ECR-REG-0422",
-                "Немає зачеплених документів відкритих періодів, які можна перерахувати.",
+                "There are no affected documents that can be recalculated.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REG-0422.impactNothingToRecalculate" });
         }
 
