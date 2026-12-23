@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ecr.TestKit;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -81,15 +82,19 @@ public sealed partial class AirLimitsImportHttpTests
         await AssertErrorAsync(app, refused, HttpStatusCode.UnprocessableEntity, "err.ECR-IMP-0422.airNotAirPermit");
     }
 
+    private static readonly string[] SourceProperties =
+    [
+        "naeCode", "region", "area", "siteLabel", "productionCode", "sourceName", "quantity", "hoursPerYear", "emissionPointName", "sourceType",
+        "height", "diameter", "velocity", "volume", "temperature", "x1", "y1", "x2", "y2",
+    ];
+
+    private static readonly string[] SubstanceProperties = ["substanceCode", "gramsPerSecond", "mgPerNm3", "tonsPerYear"];
+
     /// <summary>Everything a person sees on the card, without identifiers.</summary>
     private static List<string> Comparable(JsonElement card)
-        => [.. card.GetProperty("sources").EnumerateArray().Select(s => string.Join('|', new[]
-            {
-                "naeCode", "region", "area", "siteLabel", "productionCode", "sourceName", "quantity", "hoursPerYear", "emissionPointName", "sourceType",
-                "height", "diameter", "velocity", "volume", "temperature", "x1", "y1", "x2", "y2",
-            }.Select(p => s.GetProperty(p).ToString()))
+        => [.. card.GetProperty("sources").EnumerateArray().Select(s => string.Join('|', SourceProperties.Select(p => s.GetProperty(p).ToString()))
             + " => " + string.Join(';', s.GetProperty("substances").EnumerateArray().Select(x => string.Join(
-                '|', new[] { "substanceCode", "gramsPerSecond", "mgPerNm3", "tonsPerYear" }.Select(p => x.GetProperty(p).ToString())))))];
+                '|', SubstanceProperties.Select(p => x.GetProperty(p).ToString())))))];
 
     private static async Task<string> CopyOfAirAsync(EcrApiFactory app, HttpClient client, bool otherCodes = true, bool roles = true)
     {
