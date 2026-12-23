@@ -8,7 +8,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
  * screen: scrolled, filtered, with pinned columns, in the last row, after an arrow, on a slow machine. The stand page has its server in the browser.
  */
 const Stand = '/_key-commit-gate/document';
-const DelaysMs = [0, 10, 30, 50, 70, 100];
+/** 0 several times: the click comes before or after the editor has opened, by chance. */
+const DelaysMs = [0, 0, 0, 0, 10, 30, 50, 70, 100];
 
 async function open(page: Page, query = ''): Promise<void> {
   await page.goto(`${Stand}${query}`);
@@ -25,14 +26,23 @@ async function cell(page: Page, header: string, row: number): Promise<Locator> {
 
 const keyOf = async (page: Page, row: number): Promise<string> => (await (await cell(page, 'CODE', row)).innerText()).trim();
 
-/** «Row=value» in the order in which they went to the server. */
+/** «Row.column=value» of everything that went to the server; read until two values are there and it has been quiet (a slow machine needs seconds). */
 async function sent(page: Page): Promise<string[]> {
-  await page.waitForTimeout(1_300);
+  let before = '';
+  for (let quiet = 0, i = 0; quiet < 2 && i < 20; i += 1) {
+    await page.waitForTimeout(700);
+    const now = (await patches(page)).join(' ');
+    quiet = now === before && (now.split(' ').length >= 2 || i >= 10) ? quiet + 1 : 0;
+    before = now;
+  }
 
-  return page.evaluate(() =>
+  return patches(page);
+}
+
+const patches = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
     ((window as unknown as { __standPatches?: { rowKey: string; cells: { columnCode: string; value: unknown }[] }[] }).__standPatches ?? [])
       .flatMap((row) => row.cells.map((one) => `${row.rowKey}.${one.columnCode}=${String(one.value)}`)).sort());
-}
 
 interface Place { readonly column: string; readonly row: number }
 
@@ -83,7 +93,7 @@ async function lastWholeRow(page: Page): Promise<number> {
 }
 
 test.describe('clickAfterEnter: what is typed after a click goes into the clicked cell', () => {
-  test.setTimeout(170_000);
+  test.setTimeout(400_000);
 
   test('a short table', async ({ page }) => {
     await allDelays(page, '', () => Promise.resolve({ from: { column: 'QTY', row: 0 }, to: { column: 'QTY', row: 4 } }));
@@ -138,6 +148,27 @@ test.describe('clickAfterEnter: what is typed after a click goes into the clicke
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await allDelays(page, '', () => Promise.resolve({ from: { column: 'QTY', row: 0 }, to: { column: 'QTY', row: 4 } }));
+  });
+
+  test('a paste asked for before the click does not go into the clicked cell', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const wrong: string[] = [];
+    for (const delay of [0, 10, 30]) {
+      await open(page);
+      const box = await (await cell(page, 'QTY', 4)).boundingBox();
+      if (box === null) throw new Error('the target cell is not on the screen');
+      await (await cell(page, 'QTY', 0)).click();
+      await page.waitForTimeout(400);
+      await page.evaluate(() => navigator.clipboard.writeText('41\n42'));
+      await page.keyboard.press('7');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Control+v');
+      if (delay > 0) await page.waitForTimeout(delay);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const got = (await sent(page)).filter((one) => /^R[5-8]\./.test(one));
+      if (got.length > 0) wrong.push(`${String(delay)} ms: ${got.join(' ')}`);
+    }
+    expect(wrong, wrong.join(' | ')).toEqual([]);
   });
 
   test('without a click nothing changes: Enter steps down', async ({ page }) => {

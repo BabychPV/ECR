@@ -94,6 +94,9 @@ interface QueuedKey {
   readonly target: EventTarget | null;
 }
 
+/** A key that would change a cell: a character, Delete, Backspace. */
+const isTyped = ({ init: { key = '' } }: QueuedKey): boolean => key.length === 1 || key === 'Delete' || key === 'Backspace';
+
 /** State of the commit hold of the grid container (for deferring paste, AN-39/L8-16). */
 interface GateState {
   isCommitting(): boolean;
@@ -165,7 +168,7 @@ export function installCopyDefer(container: HTMLElement, run: () => void): () =>
 /**
  * Installs the key queue on the grid container; returns an unsubscribe function.
  *
- * @param onTypedLost characters typed faster than the grid could step were dropped, because a click took the person elsewhere.
+ * @param onTypedLost keys (or a paste) that came faster than the grid could step were dropped, because a click took the person elsewhere.
  */
 export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => void = () => undefined): () => void {
   const doc = container.ownerDocument;
@@ -194,6 +197,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
    */
   let staleSteps = 0;
   let staleOverdue = false;
+  /** How many of the first waiting keys were typed before the click: they belong to the editor of the cell the person left. */
+  let beforeClick = 0;
   // A1-03: commit by arrow - no focus transition, the window only waits for the editor to close.
   let inPlace = false;
   // A1-03: our own synthetic commit keys must not end up in the queue.
@@ -271,7 +276,19 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     // Replay may open the window again (Enter in the editor) - then the rest stays in the queue.
     while (queue.length > 0 && holding === null) {
       const next = queue.shift();
-      if (next !== undefined) replay(next);
+      if (next === undefined) continue;
+      const left = beforeClick > 0;
+      if (left) beforeClick -= 1;
+      // The grid has closed (and saved) that editor by itself: its keys must not go into the clicked cell.
+      if (left && editorClosed()) {
+        if (isTyped(next)) onTypedLost();
+        continue;
+      }
+      replay(next);
+      if (left && holding === 'commit') {
+        staleSteps = 1;
+        focusSeen = true;
+      }
     }
 
     // The window is truly closed (the queue did not open a new one) - deferred pastes go into the already
@@ -301,7 +318,6 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
    */
   const settled = (): boolean => {
     const elapsed = Date.now() - startedAt;
-    if (elapsed >= MaxHoldMs) return true;
 
     // Until the stale step has come, no key: the grid closes any open editor when its step is refused. It may never come (another section
     // of the grid took the focus); its timer was set before ours, so one more round after the deadline is enough.
@@ -314,6 +330,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       }
       staleSteps = 0;
     }
+    if (elapsed >= MaxHoldMs) return true;
 
     // ⛔ `focuscell` arrives earlier than DOM focus returns to the grid (live CPU ×4 log:
     // focuscell 52074, `<body>` still active, focusin 52097): a character on `<body>` in this gap
@@ -581,20 +598,39 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     staleSteps -= 1;
   };
 
-  /** A click on a cell while the grid is still stepping: the click goes on by itself, what belonged to the cell before it does not. */
-  const clickAhead = (): void => {
+  /**
+   * A click on a cell while the grid is still stepping: the click goes on by itself, what belonged to the cell before it does not.
+   * `true` - something the person did was dropped.
+   */
+  const clickAhead = (): boolean => {
+    // ⛔ A paste or copy waiting for the step was meant for the cell below; after the click it would overwrite the clicked one.
+    const waited = afterSettled.length > 0;
+    afterSettled = [];
+    if (holding === 'open') {
+      // The editor of the cell before is only just opening. What waits for it still goes there, and it is closed as by Enter.
+      if (queue.length === 0 && typedOpenAt === null) return waited;
+      // A second click: what was typed after the first one has no cell any more.
+      if (beforeClick > 0) return queue.splice(beforeClick).some(isTyped) || waited;
+      if (queue.at(-1)?.init.key !== 'Enter') queue.push({ init: { key: 'Enter', code: 'Enter' }, target: null });
+      beforeClick = queue.length;
+
+      return waited;
+    }
     // Keys still waiting were meant for a cell the grid has not reached. An Enter alone is nothing to tell about.
-    if (queue.some((key) => key.init.key?.length === 1)) onTypedLost();
+    const lost = waited || queue.some(isTyped);
     queue = [];
+    beforeClick = 0;
     staleOverdue = false;
     // The larger one: a second click must not forget the step the first one is still waiting for.
     staleSteps = Math.max(staleSteps, holding === 'nav' ? navPending : focusSeen || inPlace ? 0 : 1);
+
+    return lost;
   };
 
   // A mouse click in the field - Excel's "edit mode": arrows move the cursor again.
   const onPointerDown = (event: Event): void => {
     const onCell = event.target instanceof Element && !inEditor(event.target) && event.target.closest('.rgCell') !== null;
-    if (onCell && (holding === 'commit' || holding === 'nav')) clickAhead();
+    if (onCell && holding !== null && clickAhead()) onTypedLost();
     typedOpenAt = null;
     if (event.target !== null) typedEditors.delete(event.target);
   };

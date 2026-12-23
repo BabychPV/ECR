@@ -896,8 +896,45 @@ describe('a click while the grid is still stepping', () => {
     dispose();
   });
 
+  it('a click while the editor is only opening: what waits goes into that editor, it is closed as by Enter, and its step is refused', () => {
+    const { container, click, focus, dispose } = stand();
+    const cell = container.querySelector('.rgCell') as HTMLElement;
+    const wrapper = container.querySelector('.edit-input-wrapper') as HTMLElement;
+    const input = wrapper.querySelector('input') as HTMLInputElement;
+    const seen: string[] = [];
+    wrapper.remove();
+    input.addEventListener('keydown', (event) => { seen.push(event.key); });
+    const type = (key: string): boolean => cell.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    type('7');
+    type('5');
+    click();
+    type('9'); // for the clicked cell
+    container.appendChild(wrapper);
+    input.focus();
+    expect(input.value).toBe('5'); // the 7 opens the editor in the real grid
+    expect(seen).toEqual(['5', 'Enter']);
+    expect(focus({ y: 1 })).toBe(false);
+    dispose();
+  });
+
+  it('a paste or copy waiting for the step is dropped by a click, with a word; one asked for after the click runs', () => {
+    const { container, lost, enter, click, focus, dispose } = stand();
+    const early = vi.fn();
+    const late = vi.fn();
+    enter();
+    expect(deferWhileCommitting(container, early)).toBe(true);
+    click();
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(deferWhileCommitting(container, late)).toBe(true);
+    focus({ y: 1 });
+    vi.advanceTimersByTime(400);
+    expect(early).not.toHaveBeenCalled();
+    expect(late).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
   it('characters typed before the click are dropped with a word, an Enter alone without one', () => {
-    for (const [key, times] of [['5', 1], ['Enter', 0]] as const) {
+    for (const [key, times] of [['5', 1], ['Delete', 1], ['Backspace', 1], ['Enter', 0]] as const) {
       const { container, lost, enter, click, dispose } = stand();
       enter();
       container.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
