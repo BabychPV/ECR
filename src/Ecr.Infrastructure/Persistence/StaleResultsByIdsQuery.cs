@@ -145,7 +145,7 @@ internal static class StaleResultsByIdsQuery
                 SELECT x.DocumentId AS DocumentId, c.ChangedAt AS At
                   FROM {{CurrentRuns(documents)}}
                   JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-                  {{StaleInputChanges.JournalOfRun("{0}")}}
+                  {{StaleInputChanges.JournalOfRun("{0}", withReadNumbers: true)}}
                 UNION ALL
                 SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
                   FROM {{CurrentRuns(documents)}}

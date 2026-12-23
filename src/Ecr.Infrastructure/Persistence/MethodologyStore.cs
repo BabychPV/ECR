@@ -1385,7 +1385,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                  AND rc.ChangedAt > r.StartedAt
                                  AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
                                  AND ({2} = CAST(0 AS bit)
-                                      OR rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))))
+                                      OR rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j)))),
+                             ({{ReaderMonthMarks.Moment("r", "{2}", "{3}")}})
                              ) AS v (At)) AS InputsChangedAt
                         FROM doc.Document AS d
                         JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
@@ -1495,7 +1496,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                   AND rc.ChangedAt > r.StartedAt
                                   AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
                                   AND ({2} = CAST(0 AS bit)
-                                       OR rc.TableDefId IN (SELECT CAST(t.value AS int) FROM OPENJSON({3}) AS t))))
+                                       OR rc.TableDefId IN (SELECT CAST(t.value AS int) FROM OPENJSON({3}) AS t)))),
+                              ({{ReaderMonthMarks.Moment("r", "{2}", "{3}")}})
                               ) AS v (At)) AS InputsChangedAt
                          FROM doc.Document AS d
                          JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))

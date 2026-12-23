@@ -606,6 +606,14 @@ public sealed class CalculationRunConfiguration : IEntityTypeConfiguration<Calcu
         // fx-registry-use-complete: since when the month stands calculated in full (NULL - unknown, FullCalculation).
         builder.Property(x => x.FullAsOfUtc).HasColumnType("datetime2(3)");
 
+        // fx-missed-month-looks-current: a month reads a number of another month that is newer than its run (ReaderMonthMarks). The index
+        // holds only the marked runs.
+        builder.Property(x => x.ReadNumbersChangedAtUtc).HasColumnType("datetime2(3)");
+        builder.Property(x => x.ReadNumbersChangedSheets).HasColumnType("nvarchar(max)");
+        builder.HasIndex(x => new { x.PeriodKey, x.DocumentId }, "IX_CalculationRun_ReadNumbersChanged")
+               .IncludeProperties(x => new { x.ProjectId, x.Status, x.ReadNumbersChangedAtUtc })
+               .HasFilter("[ReadNumbersChangedAtUtc] IS NOT NULL");
+
         // ✎ PERF-01 (D-564a, review H2): the cell log boundary at the moment the run finishes (no clocks).
         builder.Property(x => x.CellChangeWatermark);
 

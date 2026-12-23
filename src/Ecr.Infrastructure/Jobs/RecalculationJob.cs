@@ -1337,7 +1337,9 @@ public sealed partial class RecalculationJob(
 
                     // Review MED-1(b): all in one statement per run (a known value only; an unknown one leaves the column).
                     await PartialRunInheritance
-                        .ApplyAsync(db, run.Id, previousRunIds.GetValueOrDefault(period), partial, watermark, state, ct)
+                        .ApplyAsync(
+                            db, run.Id, previousRunIds.GetValueOrDefault(period), partial, watermark, state,
+                            request.SheetDefId, leftOut.GetValueOrDefault(period), ct)
                         .ConfigureAwait(false);
                 }
             }
@@ -1436,6 +1438,11 @@ public sealed partial class RecalculationJob(
                                         .ConfigureAwait(false);
                                     periodResultChanges = attemptChanges;
 
+                                    // Read once in this attempt: the S1 comparison and the marks of the reader months ask the same.
+                                    IReadOnlyList<ChangedResultScope>? resultChanges = null;
+                                    async Task<IReadOnlyList<ChangedResultScope>> ResultsChangedOnceAsync(CancellationToken t)
+                                        => resultChanges ??= await StepResultsChangedAsync(run.Id, guards, t).ConfigureAwait(false);
+
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
                                     // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
                                     // so the planner's "owner is newer than reader" rule does not wake readers for it.
@@ -1447,11 +1454,17 @@ public sealed partial class RecalculationJob(
                                             || (MarksSinglePeriod(request, chain) && request.PeriodKey == period)))
                                     {
                                         stepNumbersChanged = stepFormulasChanged
-                                            || await StepResultsChangedAsync(run.Id, guards, token).ConfigureAwait(false);
+                                            || (await ResultsChangedOnceAsync(token).ConfigureAwait(false)).Count > 0;
                                         periodUnchanged = stepNumbersChanged == false
                                             && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
+
+                                    // fx-missed-month-looks-current: whatever happens to their passes, the months that read a changed
+                                    // number are out of date from the moment it is current.
+                                    await MarkReaderMonthsAsync(
+                                            request, period, formulaOutputs?.ChangedColumns, ResultsChangedOnceAsync, token)
+                                        .ConfigureAwait(false);
 
                                     waitingParts = await SettleWaitingPartsAsync(request, projectId, period, run.Id, token)
                                         .ConfigureAwait(false);
@@ -2689,6 +2702,15 @@ public sealed partial class RecalculationJob(
     /// <remarks>⛔ B2 L4: <paramref name="routing"/> — маршрут версії РОКУ <paramref name="scope"/> (<see cref="ReaderPeriodsByYearAsync"/>).</remarks>
     private async Task<IReadOnlyList<int>> ReaderPeriodsOfOwnersAsync(
         MonthRoutingDocument routing, int[] scope, CancellationToken ct)
+        => [.. (await ReaderSheetsOfOwnersAsync(routing, scope, changed: null, ct).ConfigureAwait(false)).Select(r => r.PeriodKey).Distinct()];
+
+    /// <summary>The same reader months with the sheets that read.</summary>
+    /// <param name="routing">Route of the version of the year.</param>
+    /// <param name="scope">Owner months.</param>
+    /// <param name="changed">Only readers of these columns; <c>null</c> - of any, and the first sheet of a month is enough.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task<IReadOnlyList<(int PeriodKey, int SheetDefId)>> ReaderSheetsOfOwnersAsync(
+        MonthRoutingDocument routing, int[] scope, HashSet<int>? changed, CancellationToken ct)
     {
         var meta = await OwnerReaderMetadataAsync(routing.TemplateVersionId, ct).ConfigureAwait(false);
         if (meta is null)
@@ -2732,7 +2754,8 @@ public sealed partial class RecalculationJob(
             return value;
         }
 
-        var result = new List<int>();
+        var sheetOf = tables.ToDictionary(t => t.Id, t => t.SheetDefId);
+        var result = new List<(int PeriodKey, int SheetDefId)>();
         foreach (var inPeriod in instances.GroupBy(i => i.PeriodKeyValue))
         {
             var tableDefIds = inPeriod.Select(i => i.TableDefId).ToHashSet();
@@ -2747,7 +2770,8 @@ public sealed partial class RecalculationJob(
                 var owned = (await monthRouter!
                         .ForeignColumnsAsync(routing, table, new PeriodKey(inPeriod.Key), ct)
                         .ConfigureAwait(false))
-                    .Where(f => OwnerReadColumn(f.Column.DataType) && scope.Contains(f.OwnerPeriod.Value))
+                    .Where(f => OwnerReadColumn(f.Column.DataType) && scope.Contains(f.OwnerPeriod.Value)
+                                && (changed is null || changed.Contains(f.Column.Id)))
                     .ToList();
                 if (owned.Count == 0)
                 {
@@ -2772,8 +2796,23 @@ public sealed partial class RecalculationJob(
                                   && owned.Exists(f => ReadsForeignOf(m, reads, f))));
                 if (ownReader || readCodes.Contains(table.Code))
                 {
-                    result.Add(inPeriod.Key);
-                    break;
+                    result.Add((inPeriod.Key, table.SheetDefId));
+                    if (changed is null)
+                    {
+                        break;
+                    }
+                }
+
+                // A script that reads the table by an alias writes its numbers where it is bound, maybe on another sheet.
+                if (changed is not null)
+                {
+                    var byAlias = readers
+                        .Where(r => string.Equals(r.TableCode, table.Code, StringComparison.OrdinalIgnoreCase))
+                        .Select(r => r.MethodologyId)
+                        .ToHashSet();
+                    result.AddRange(bound
+                        .Where(b => byAlias.Contains(b.MethodologyId) && tableDefIds.Contains(b.TableDefId))
+                        .Select(b => (inPeriod.Key, sheetOf[b.TableDefId])));
                 }
             }
         }
@@ -2782,7 +2821,7 @@ public sealed partial class RecalculationJob(
     }
 
     /// <summary>Прив'язка (таблиця, колонка, методологія) для проходу читачів.</summary>
-    private sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
+    private sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode);
 
     /// <summary>
     /// Метадані проходу читачів версії шаблону: маршрутизовані таблиці з колонками-власниками, читачі таблиць, ребра
@@ -2934,11 +2973,12 @@ public sealed partial class RecalculationJob(
         var bound = await db.CalculationBindings
             .AsNoTracking()
             .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
-            .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
+            .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode })
             .Distinct()
             .OrderBy(b => b.TableDefId)
             .ThenBy(b => b.ColumnDefId)
             .ThenBy(b => b.MethodologyId)
+            .ThenBy(b => b.OutputCode)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -2973,7 +3013,7 @@ public sealed partial class RecalculationJob(
         }
 
         return new OwnerReaderMetadata(
-            tables, readers, edges, [.. bound.Select(b => new OwnerReaderBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId))],
+            tables, readers, edges, [.. bound.Select(b => new OwnerReaderBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode))],
             fieldReads, aliasesByColumn);
     }
 
@@ -4493,21 +4533,20 @@ public sealed partial class RecalculationJob(
     private static int SubmitMarginSeconds => (int)NightlyInputChangeQuery.SubmitRecalculationMargin.TotalSeconds;
 
     /// <summary>
-    /// ✎ S1: whether the step's new run changed at least one methodology number (any document of the step) — the same
+    /// ✎ S1: which methodology numbers the step's new run changed (any document of the step) — the same
     /// symmetric difference as <see cref="ResultChangesAsync"/>, before the run switch. No methodologies in the step — no change.
     /// </summary>
-    private async Task<bool> StepResultsChangedAsync(long runId, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
+    private async Task<IReadOnlyList<ChangedResultScope>> StepResultsChangedAsync(
+        long runId, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
     {
+        var changed = new List<ChangedResultScope>();
         foreach (var byDocument in guards.Where(g => g.Bindings.Count > 0).GroupBy(g => g.DocumentId))
         {
             var methodologies = byDocument.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct().ToList();
-            if ((await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false)).Count > 0)
-            {
-                return true;
-            }
+            changed.AddRange(await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false));
         }
 
-        return false;
+        return changed;
     }
 
     /// <summary>

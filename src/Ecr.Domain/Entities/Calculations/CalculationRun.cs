@@ -148,6 +148,19 @@ public sealed class CalculationRun : Entity<long>
     public DateTime? FullAsOfUtc { get; private set; }
 
     /// <summary>
+    /// Since when (UTC) a number of another month, which the scripts of this month read, is newer than this run; <c>null</c> - none is.
+    /// The month is out of date until its reading sheets are calculated again.
+    /// </summary>
+    /// <remarks>
+    /// Written on the reader's run by the run of the month it reads, in the transaction that makes the new numbers current, so it does not
+    /// depend on whether the reader can be recalculated or its job is lost. Set by <c>ReaderMonthMarks</c> with raw SQL.
+    /// </remarks>
+    public DateTime? ReadNumbersChangedAtUtc { get; private set; }
+
+    /// <summary>The sheets that read the newer number: a JSON array of their ids, set together with <see cref="ReadNumbersChangedAtUtc"/>.</summary>
+    public string? ReadNumbersChangedSheets { get; private set; }
+
+    /// <summary>
     /// ✎ PERF-01 (<c>D-564a</c>, огляд H2): <c>IDENT_CURRENT('aud.CellChange')</c> у мить завершення прогону документа, ще під
     /// локом документа: кожен запис комірки документа, зроблений ПІСЛЯ прогону (каскад формул з іншого місяця бере той самий
     /// лок), має більший <c>Id</c>. Порівняння без годинників (Api і воркер — різні хости). <c>null</c> — прогін до

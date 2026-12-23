@@ -49,10 +49,17 @@ internal static class StaleInputChanges
     /// ⛔ <c>TOP (2147483647)</c> cuts nothing, it is a barrier for the optimizer: joined as a plain table the journals were read for the
     /// whole month and spooled for every document when the plan came from a small month (2.1 million spooled rows for 400 documents).
     /// </remarks>
-    public static string JournalOfRun(string period) => $"""
+    /// <param name="withReadNumbers">
+    /// Also the mark that the month read a number which is newer now (<see cref="ReaderMonthMarks"/>): a column of the run that is read
+    /// anyway. The map of the authors leaves it out, as the registries: no person of the journal made it.
+    /// </param>
+    public static string JournalOfRun(string period, bool withReadNumbers = false) => $"""
         CROSS APPLY (SELECT TOP (2147483647) c.ChangedAt AS ChangedAt, c.ChangedByUserId AS ChangedByUserId
                          FROM {Journal(period)}
                         WHERE c.DocumentId = x.DocumentId
-                          AND c.ChangedAt > r.StartedAt) AS c
+                          AND c.ChangedAt > r.StartedAt{(withReadNumbers ? ReadNumbers : string.Empty)}) AS c
         """;
+
+    private const string ReadNumbers =
+        "\n                       UNION ALL SELECT r.ReadNumbersChangedAtUtc, NULL WHERE r.ReadNumbersChangedAtUtc IS NOT NULL";
 }

@@ -235,7 +235,9 @@ public sealed record SupersededRun(long RunId, int PeriodKey, long? DocumentId);
 /// таблиць, до яких методологія прив'язана.
 /// </param>
 /// <param name="Numbers">How many numbers are different (a number that came or went counts too).</param>
-public sealed record ChangedResultScope(int MethodologyId, long? TableInstanceId, int Numbers = 1);
+/// <param name="Outputs">Codes of the outputs that are different; <c>null</c> - not known, every output counts.</param>
+public sealed record ChangedResultScope(
+    int MethodologyId, long? TableInstanceId, int Numbers = 1, IReadOnlyCollection<string>? Outputs = null);
 
 /// <summary>Актуальний прогін документа й збережений профіль (D14).</summary>
 /// <param name="RunId">Прогін.</param>
