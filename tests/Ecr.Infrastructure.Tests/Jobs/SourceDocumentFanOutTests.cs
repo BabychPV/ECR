@@ -171,6 +171,44 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     }
 
     /// <summary>
+    /// Two source templates in one project: a change of each recalculates the closed month of its own consumers and of the document that
+    /// reads both, not of the other source's consumers.
+    /// </summary>
+    [Fact]
+    public async Task Each_of_two_sources_in_a_project_moves_the_closed_month_of_its_own_consumers()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (firstLink, firstCode) = world.Link();
+        var (secondLink, secondCode) = world.Link();
+        var firstSource = await world.DocumentAsync([Month]);
+        var secondSource = await world.DocumentAsync([Month]);
+        await SourceDependencyWorld.MoveAsync(Sql, secondSource.DocumentId, firstSource.ProjectId);
+        var firstReader = await world.DocumentAsync([Month], firstCode);
+        var secondReader = await world.DocumentAsync([Month], secondCode);
+        var both = await world.DocumentAsync([Month], firstCode);
+        await using (var db = Sql.CreateContext())
+        {
+            var code = await db.Templates.Where(t => t.Id == secondSource.TemplateId).Select(t => t.Code).SingleAsync();
+            var formula = new FormulaDef(
+                both.TableDefId, FormulaScope.Column, $"DOCVALUE('{code}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
+            formula.AssignColumn(both.ColumnDefIds[2]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+        }
+
+        var first = await world.BindingAsync(firstSource.TemplateId, firstLink);
+        var second = await world.BindingAsync(secondSource.TemplateId, secondLink);
+        await world.CloseAsync(both, Month);
+        await ActivateAsync(both);
+
+        Assert.Equal(Targets(firstReader, both), (await RunAsync(Request(first, Month, hop: 0))).Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Targets(secondReader, both), (await RunAsync(Request(second, Month, hop: 0))).Keys.Order(StringComparer.Ordinal));
+
+        static IEnumerable<string> Targets(params TestDocument[] documents)
+            => documents.Select(d => SourceDependencyWorld.DependentsTarget(d, Month)).Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Review L1 of #1516: closed months of a project whose window has ended are left out before the trigger, which would read four
     /// times per document and year only to refuse them; a month reopened for the document stays.
     /// </summary>
