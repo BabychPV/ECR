@@ -178,7 +178,7 @@ public sealed partial class RecalculationJob
     }
 
     /// <summary>The one line of a chain: what leaving out would have done.</summary>
-    private void ReportLaterMonths(long documentId, IReadOnlyCollection<string> verdicts)
+    private void ReportLaterMonths(long documentId, List<string> verdicts)
     {
         if (logger is null || verdicts.Count == 0)
         {
