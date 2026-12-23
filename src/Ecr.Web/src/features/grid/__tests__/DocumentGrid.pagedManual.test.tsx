@@ -32,12 +32,12 @@ vi.mock('@/features/grid/autosave', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/grid/autosave')>()),
   scheduleAutosave: (): void => undefined,
 }));
-const seen = vi.hoisted(() => ({ jumps: [] as number[], errors: 0, warnings: [] as string[] }));
+const seen = vi.hoisted(() => ({ jumps: [] as number[], revealed: Promise.resolve(true), errors: 0, warnings: [] as string[] }));
 vi.mock('@/features/grid/gridPieces', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/grid/gridPieces')>()),
   revealGridCell: (_: unknown, cell: { y: number }): Promise<boolean> => {
     seen.jumps.push(cell.y);
-    return Promise.resolve(true);
+    return seen.revealed;
   },
 }));
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
@@ -140,6 +140,7 @@ beforeEach(() => {
   sent = [];
   version = 1;
   seen.jumps.length = 0;
+  seen.revealed = Promise.resolve(true);
   seen.warnings.length = 0;
   seen.errors = 0;
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => Promise.resolve(answer(input, init))));
@@ -328,6 +329,24 @@ describe('a long table: a jump from a remark', () => {
     await open();
     jump('R1500');
     await waitFor(() => expect(seen.jumps).toEqual([1499]));
+  });
+
+  it('rows that come while the grid is still on its way to the cell do not start the jump again; the next jump there does', async () => {
+    let arrive: (there: boolean) => void = () => undefined;
+    seen.revealed = new Promise((resolve) => { arrive = resolve; });
+    const client = await open();
+    jump('R1500');
+    await waitFor(() => expect(seen.jumps).toContain(1499));
+
+    total = 1990;
+    await liveRefresh(client);
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('1990'));
+    await wait(100);
+    expect(seen.jumps).toEqual([1499]);
+
+    await act(async () => { arrive(true); await seen.revealed; });
+    jump('R1500');
+    await waitFor(() => expect(seen.jumps).toEqual([1499, 1499]));
   });
 
   it('to a row that is no longer in the table: said so', async () => {
