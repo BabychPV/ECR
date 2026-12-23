@@ -3,6 +3,7 @@ import type { TableSliceDto } from '@/api/types';
 import { rowIndexOf } from './rowIndex';
 import type { QueryContext, QueryResult, TableQuery } from './tableQuery';
 import { EmptyQuery, isEmptyQuery, type TableQueryEngine } from './tableQueryBasics';
+import { runSliced } from './slicedWork';
 
 export interface TableQueryView {
   /** The slice the grid shows (the same object as `base` when there is no query). */
@@ -63,7 +64,7 @@ export function useTableQueryView(
 
     const basis = { base, context: contextRef.current };
 
-    return engine.runSliced(engine.applyQuerySteps(base, query, basis.context), (result) => {
+    return runSliced(engine.applyQuerySteps(base, query, basis.context), (result) => {
       baseline.current = { basis, query, queryKey, seq, result, known: keysOf(base) };
       startTransition(() => setFinished((n) => n + 1));
     });
