@@ -3,8 +3,9 @@ import { signIn } from './multiSheet';
 import { arrange, createEditor, Editor, editorContext, type Arranged } from './missingInputsFixture';
 
 /**
- * integ-recalc-atomic-visibility step 5: a recalculation replaces the results of a month in one switch. Until the shown month is
- * switched, the calculation chip says that the previous results are shown; after the switch the words are gone, although the run goes on.
+ * integ-recalc-atomic-visibility step 5: a recalculation replaces the results of a month in one switch. The calculation chip says that the
+ * previous results are shown until the rows on the screen are read again: the words stay when the run goes on to the next month, and go
+ * after the run has ended and the page has read the table (its own re-read, nothing is pressed).
  * The rule of `gridToolbarStatuses.spec.ts` holds: the grid top stays within 1 px before the run, with the words, after the switch and
  * after the end - en/ru/kz x 1366/1600 px. The words are readable without a click: the chip is not cut.
  *
@@ -44,7 +45,7 @@ async function gridTop(page: Page): Promise<number> {
   return seen.at(-1) ?? -1;
 }
 
-test('recalcPreviousState: the chip says «previous results shown» until the shown month is switched, and the grid stays in place — en/ru/kz × 1366/1600', async ({ page, browser }) => {
+test('recalcPreviousState: the chip says «previous results shown» until the table is read again, and the grid stays in place — en/ru/kz × 1366/1600', async ({ page, browser }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1366, height: 900 });
   const created = { roleId: 0, userId: 0 };
@@ -88,7 +89,7 @@ test('recalcPreviousState: the chip says «previous results shown» until the sh
           const line = `${language} ${String(width)} ${what}: ${String(calm.get(width))} -> ${String(top)}`;
           lines.push(line);
           if (Math.abs(top - (calm.get(width) ?? Number.NaN)) > 1) moved.push(line);
-          if (what === 'previous results') {
+          if (what === 'previous results' || what === 'after the switch') {
             const cut = await words.evaluate((element) => {
               const limit = Math.min(...['[data-testid="calc-status-chip"]', '.ecr-doc-status'].map((part) => element.closest(part)?.getBoundingClientRect().right ?? 0));
               return Math.round(element.getBoundingClientRect().right - limit);
@@ -117,16 +118,22 @@ test('recalcPreviousState: the chip says «previous results shown» until the sh
       await expect(page.getByRole('dialog').getByText(Texts[language].sentence)).toBeVisible();
       await page.keyboard.press('Escape');
 
-      // The shown month is switched, the run is on the next one. December has no next month in its year: there the run just ends.
+      // The shown month is switched, the run is on the next one, the table still has the old rows. December has no next month in its year:
+      // there the run just ends.
       if (periodKey % 100 < 12) {
         answer = run(periodKey + 1, 11);
-        await expect(words, 'the shown month is already switched').toHaveCount(0, { timeout: 15_000 });
+        // The second answer: the page has surely worked through the first one.
+        for (let seen = 0; seen < 2; seen += 1) await page.waitForResponse(/calc-status\?/, { timeout: 15_000 });
+        await expect(words, 'the rows on the screen are still the old ones').toContainText(Texts[language].words);
         await expect(chip).toHaveAttribute('data-calc-status', 'running');
         await measure('after the switch');
       }
 
+      const reread = page.waitForResponse(/\/tables\/\d+(\/|\?|$)/, { timeout: 30_000 });
       answer = status([]);
       await expect(running, 'the run has ended').toHaveCount(0, { timeout: 15_000 });
+      expect((await reread).ok(), 'the page reads the table again by itself').toBe(true);
+      await expect(words, 'the new rows are on the screen').toHaveCount(0, { timeout: 15_000 });
       await measure('after the end');
     }
     console.log(`recalcPreviousState: ${lines.join(' | ')}`);
