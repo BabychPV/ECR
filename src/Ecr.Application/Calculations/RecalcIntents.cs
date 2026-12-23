@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
-using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Calculations;
 
@@ -22,6 +21,9 @@ public static class RecalcIntents
 
     /// <summary>A3: the range of a published methodology version (<see cref="MethodologyPublishRecalculation"/>).</summary>
     public const string MethodologyPublished = "MethodologyPublished";
+
+    /// <summary>A3, one document and year of that range: written by the handler of <see cref="MethodologyPublished"/>.</summary>
+    public const string MethodologyDocument = "MethodologyDocument";
 
     /// <summary>A4: dependents of a source sheet approved or reopened (<see cref="ISourceApprovalChangeTrigger"/>).</summary>
     public const string SourceApproval = "SourceApproval";
@@ -55,6 +57,15 @@ public static class RecalcIntents
     /// <param name="versionId">The published version.</param>
     public static RecalcIntent ForMethodologyPublish(int methodologyId, int versionId)
         => Create(MethodologyPublished, Invariant($"version{versionId}"), new MethodologyPublishedPayload(methodologyId, versionId));
+
+    /// <summary>One document and year of a published range.</summary>
+    /// <remarks>The key names the periods, not the version: two publishes over the same periods are the same work.</remarks>
+    /// <param name="part">Document, year and periods.</param>
+    public static RecalcIntent ForMethodologyDocument(PublishRecalculationPart part)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        return Create(MethodologyDocument, Invariant($"doc{part.DocumentId}:{string.Join(',', part.PeriodKeys)}"), part);
+    }
 
     /// <summary>A4 intent.</summary>
     /// <param name="documentId">Source document.</param>
@@ -129,15 +140,18 @@ public static class RecalcIntents
 }
 
 /// <summary>
-/// A3 handler: <see cref="MethodologyPublishRecalculation.EnqueueAsync"/>; done only when nothing failed to queue. Its result
-/// is the <see cref="PublishRecalculationOutcome"/> shown to the publisher.
+/// A3 handler: splits the range of the version into one intent per document and year. Its result is the
+/// <see cref="PublishRecalculationOutcome"/> shown to the publisher: how much is going to be recalculated.
 /// </summary>
-/// <remarks>Documents of archived projects are left out by <see cref="ICalculationTrigger.RequestSourceCascadeAsync"/>.</remarks>
+/// <remarks>
+/// ⛔ It runs inside the publish request and in one transaction, so its cost must not depend on the number of documents: enqueueing
+/// them here held the job queue for thousands of statements, and a second publish or an edit of the same documents waited for all of
+/// them. The dispatcher takes each part in its own short transaction, and a part that fails is retried without the others.
+/// </remarks>
 public sealed class MethodologyPublishedIntentHandler(
     IMethodologyStore methodologies,
     ICalculationBindingStore bindings,
-    ICalculationTrigger trigger,
-    ILogger<MethodologyPublishedIntentHandler> log) : IRecalcIntentHandler
+    IRecalcOutbox outbox) : IRecalcIntentHandler
 {
     /// <inheritdoc />
     public string Kind => RecalcIntents.MethodologyPublished;
@@ -153,10 +167,10 @@ public sealed class MethodologyPublishedIntentHandler(
                 string.Create(CultureInfo.InvariantCulture, $"Methodology version {p.VersionId} no longer exists"));
         }
 
-        var outcome = await MethodologyPublishRecalculation
-            .EnqueueAsync(bindings, trigger, log, methodology, version, ct)
-            .ConfigureAwait(false);
-        return new RecalcIntentOutcome(!outcome.Failed && outcome.FailedPeriods == 0, outcome);
+        var plan = await MethodologyPublishRecalculation.PlanAsync(bindings, methodology, version, ct).ConfigureAwait(false);
+        await outbox.AddDueAsync(RecalcIntents.MethodologyDocument, [.. plan.Select(RecalcIntents.ForMethodologyDocument)], ct).ConfigureAwait(false);
+        return new RecalcIntentOutcome(
+            true, new PublishRecalculationOutcome(plan.Sum(p => p.PeriodKeys.Count), plan.Count, FailedPeriods: 0, Failed: false));
     }
 }
 

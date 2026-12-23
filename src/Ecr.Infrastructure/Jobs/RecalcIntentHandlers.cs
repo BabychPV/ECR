@@ -96,6 +96,35 @@ public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTr
     }
 }
 
+/// <summary>
+/// A3 handler of one document and year (<see cref="RecalcIntents.MethodologyDocument"/>): the coalesced job of the document-year, as
+/// for a change of a registry. It skips closed and approved periods, as at the publish itself.
+/// </summary>
+public sealed class MethodologyDocumentIntentHandler(EcrDbContext db, ICalculationTrigger trigger) : IRecalcIntentHandler
+{
+    /// <inheritdoc />
+    public string Kind => RecalcIntents.MethodologyDocument;
+
+    /// <inheritdoc />
+    public async Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct)
+    {
+        var p = RecalcIntents.Read<PublishRecalculationPart>(payloadJson);
+        var project = db.Documents.Where(d => d.Id == p.DocumentId).Join(db.Projects, d => d.ProjectId, x => x.Id, (_, x) => x);
+        var target = await RecalcIntentTarget
+            .OfProjectAsync(db, project, $"Document {p.DocumentId}", p.PeriodKeys, ct).ConfigureAwait(false);
+        if (target.ClosedReason is { } reason)
+        {
+            return RecalcIntentOutcome.Closed(reason);
+        }
+
+        var queued = await trigger
+            .RequestSourceCascadeAsync(
+                p.DocumentId, p.Year, target.LivePeriods, MethodologyPublishRecalculation.SourceHop, CascadeOrigins.SettingsChanged, ct)
+            .ConfigureAwait(false);
+        return new RecalcIntentOutcome(true, queued.JobId);
+    }
+}
+
 /// <summary>A4 handler (integ-recalc-self-heal): <see cref="SourceApprovalChangeTrigger.ApplyApprovalChangeAsync"/>.</summary>
 /// <remarks>
 /// ⛔ The consumers of a source document are documents of ITS project (<see cref="SourceLink.Target"/>), so an archived source

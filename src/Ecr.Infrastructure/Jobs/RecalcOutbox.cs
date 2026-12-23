@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
@@ -21,8 +22,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// handler and the «dispatched» mark commit together — exactly once; a failure rolls all of them back. Quartz: claim,
 /// enqueue, mark; a crash in between repeats the intent after <see cref="Lease"/>, which is harmless because every handler
 /// enqueue is coalesced. A failure — even of the «failed» mark itself — stops only its own intent. ⚠ A handler that returns
-/// <see cref="RecalcIntentOutcome.Done"/> = <c>false</c> (a methodology publish that could not queue SOME documents) keeps what
-/// it did enqueue: one bad document must not hold back the others; the retry coalesces with the jobs still waiting.
+/// <see cref="RecalcIntentOutcome.Done"/> = <c>false</c> keeps what it did enqueue; the retry coalesces with the jobs still waiting.
 /// </para>
 /// <para>
 /// ⛔ <c>UX_RecalcOutbox_Dedup</c>: while an intent is claimed, the same change may write a new intent with its key. When the
@@ -32,9 +32,9 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// Cost (AC-P): an idle cycle is ONE statement (<c>IX_RecalcOutbox_Pending</c>). A due intent adds two of the outbox (claim,
 /// mark) plus those of its handler, up to <see cref="BatchSize"/> intents per cycle: linear in the DUE intents. In the
-/// number of documents it is constant for A1, A2 and A4; a methodology publish (A3) adds about 7 statements per document and
-/// year of the version's range (<see cref="ICalculationTrigger.RequestSourceCascadeAsync"/>). Measured (database queue, claim
-/// and mark included): A1 5, A2 11, A3 6 + 7 per document-year, A4 10 — <c>RecalcOutboxRealHandlersTests</c>.
+/// number of documents every intent is constant: a methodology publish (A3) only writes one intent per document and year of the
+/// version's range with one statement, and each of them is dispatched in its own short transaction. Measured by
+/// <c>RecalcOutboxRealHandlersTests</c>.
 /// </para>
 /// </remarks>
 public sealed partial class RecalcOutbox(
@@ -74,6 +74,16 @@ public sealed partial class RecalcOutbox(
             SET @id = CAST(SCOPE_IDENTITY() AS bigint);
         END
         SELECT @id AS Value;
+        """;
+
+    // The dispatcher and other changes write the same table meanwhile: the seek per key locks only the places of these parts.
+    private const string AddDueSql = """
+        INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+        SELECT @kind, n.k, n.p, @now, @now, 0
+        FROM OPENJSON(@parts) WITH (k nvarchar(200), p nvarchar(max)) AS n
+        WHERE NOT EXISTS (SELECT 1 FROM itg.RecalcOutbox AS t WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
+                          WHERE t.Kind = @kind AND t.DedupKey = n.k AND t.DispatchedAt IS NULL AND t.ClaimedUntil IS NULL)
+        OPTION (LOOP JOIN);
         """;
 
     private const string DueSql = """
@@ -141,6 +151,27 @@ public sealed partial class RecalcOutbox(
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return new RecalcIntentRef(ids.Single());
+    }
+
+    /// <inheritdoc />
+    public Task AddDueAsync(string kind, IReadOnlyList<RecalcIntent> parts, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(kind.Length, RecalcOutboxItem.KindMaxLength, nameof(kind));
+        if (parts.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        return db.Database.ExecuteSqlRawAsync(
+            AddDueSql,
+            [
+                new SqlParameter("@kind", kind), new SqlParameter("@now", clock.UtcNow),
+                new SqlParameter("@parts", System.Data.SqlDbType.NVarChar, -1)
+                    { Value = JsonSerializer.Serialize(parts.Select(p => new { k = p.DedupKey, p = p.PayloadJson })) },
+            ],
+            ct);
     }
 
     /// <inheritdoc />

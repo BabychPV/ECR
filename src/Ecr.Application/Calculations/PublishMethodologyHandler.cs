@@ -1948,8 +1948,8 @@ public sealed class PublishMethodologyHandler(
 
     /// <summary>Template batch AC-3: queues the recalculation of the published version's range (never throws).</summary>
     /// <remarks>
-    /// integ-recalc-self-heal (A3): with the outbox — the fast path of the intent written by the publish transaction; a failure
-    /// is shown to the publisher as before AND stays pending, so the dispatcher retries it.
+    /// integ-recalc-self-heal (A3): with the outbox — the fast path of the intent written by the publish transaction: it only plans the
+    /// work, the dispatcher queues it document by document after the response; a failure is shown AND stays pending, so it is retried.
     /// </remarks>
     private async Task<PublishRecalculationOutcome?> QueueRangeRecalculationAsync(
         Methodology methodology, MethodologyVersion version, CancellationToken ct)

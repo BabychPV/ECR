@@ -53,8 +53,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
     /// job nor the «dispatched» mark; the cycle enqueues exactly one job and marks the intent; one more cycle adds nothing.
     /// </summary>
     /// <remarks>
-    /// ⚠ A3 reports a failed document instead of throwing and keeps the documents it did queue (the publisher sees both numbers),
-    /// so there the enqueue fails before the insert, as a refused statement does.
+    /// A3 is one document and year of a publish; the publish itself enqueues nothing: <see cref="Publish_writes_one_intent_per_document_and_year_once"/>.
     /// </remarks>
     [Theory]
     [MemberData(nameof(Sites))]
@@ -64,7 +63,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
     {
         var target = await ArrangeAsync(site);
         var clock = new TestClock(Now);
-        var plan = new FailFirstEnqueue.Plan(target.JobType, afterInsert: site != "A3");
+        var plan = new FailFirstEnqueue.Plan(target.JobType, afterInsert: true);
         await using var app = Provider(clock, plan);
 
         var intent = await CommitAsync(app, target);
@@ -103,9 +102,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
         Assert.Equal(1, await CycleAsync(app));
         Assert.Empty(await JobsAsync(target));
         Assert.Equal(1, await IntentsAsync("DispatchedAt IS NOT NULL"));
-
-        // A3 names a methodology, not a project: its archived documents are left out one by one.
-        Assert.Equal(site == "A3" ? 0 : 1, await IntentsAsync("LastError LIKE 'Project % is archived'"));
+        Assert.Equal(1, await IntentsAsync("LastError LIKE 'Project % is archived'"));
     }
 
     /// <summary>The target is deleted before the dispatch: no job (A4: not for every project either), closed with the reason.</summary>
@@ -121,7 +118,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
                 "A1" => RecalcIntents.ForMigration(Gone, 1, Now),
                 "A1 rows" => RecalcIntents.ForDocumentPeriods(Gone, [new(Gone, live.Document.PeriodKey)])!,
                 "A2" => RecalcIntents.ForOpenedPeriods(Gone, [PeriodKeyValue]),
-                "A3" => RecalcIntents.ForMethodologyPublish(Gone, Gone),
+                "A3" => RecalcIntents.ForMethodologyDocument(new(Gone, 2026, [PeriodKeyValue])),
                 _ => RecalcIntents.ForSourceApproval(Gone, live.Document.SheetDefId, PeriodKeyValue, SourceApprovalChange.Approved, 7, null, Now),
             },
         };
@@ -140,6 +137,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
     [Theory]
     [InlineData("A1 rows")]
     [InlineData("A2")]
+    [InlineData("A3")]
     [InlineData("A4")]
     public async Task Archived_period_closes_the_intent(string site)
     {
@@ -159,6 +157,37 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
         Assert.Equal(1, await CycleAsync(app));
         Assert.Empty(await JobsAsync(target));
         Assert.Equal(1, await IntentsAsync("DispatchedAt IS NOT NULL AND LastError LIKE 'Periods % are archived'"));
+    }
+
+    /// <summary>
+    /// The publish itself enqueues no job: it writes one intent per document and year, and publishing the same again while they wait adds
+    /// nothing. The next cycle enqueues one job for each document. A version that is gone closes the intent.
+    /// </summary>
+    [Fact]
+    public async Task Publish_writes_one_intent_per_document_and_year_once()
+    {
+        var target = await ArrangeAsync("A3 publish", documents: 3);
+        var clock = new TestClock(Now);
+        await using var app = Provider(clock);
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            var intent = await CommitAsync(app, target);
+            await using var scope = app.CreateAsyncScope();
+            var outcome = await scope.ServiceProvider.GetRequiredService<IRecalcOutbox>().DispatchNowAsync(intent, CancellationToken.None);
+            Assert.Equal(new PublishRecalculationOutcome(3, 3, 0, Failed: false), outcome?.Detail);
+        }
+
+        Assert.Equal(3, await IntentsAsync("Kind = 'MethodologyDocument' AND DispatchedAt IS NULL"));
+        await using var db = _builder.CreateContext();
+        Assert.Equal(0, await db.JobProgresses.CountAsync(j => j.Lane != null));
+
+        Assert.Equal(3, await CycleAsync(app));
+        Assert.Equal(3, await db.JobProgresses.CountAsync(j => j.Lane != null));
+
+        await CommitAsync(app, target with { Intent = RecalcIntents.ForMethodologyPublish(Gone, Gone) });
+        clock.Advance(RecalcOutbox.FastPathGrace);
+        Assert.Equal(1, await CycleAsync(app));
+        Assert.Equal(1, await IntentsAsync("DispatchedAt IS NOT NULL AND LastError LIKE 'Methodology version % no longer exists'"));
     }
 
     /// <summary>The archive is still running and may fail: the intent waits; back to active — the job is enqueued.</summary>
@@ -204,6 +233,9 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
                     $"{nameof(IRecalculationJob)}~{CalculationTrigger.AutoTargetOf(doc.DocumentId, doc.PeriodKey)}");
 
             case "A3":
+                return new(doc, RecalcIntents.ForMethodologyDocument(new(doc.DocumentId, 2026, [PeriodKeyValue])), typeof(IRecalculationJob),
+                    $"{nameof(IRecalculationJob)}~{CalculationTrigger.SourceCascadeTargetOf(doc.DocumentId, 2026)}");
+
             case "A3 publish":
             {
                 await using var db = _builder.CreateContext();

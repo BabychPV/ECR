@@ -18,3 +18,18 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- CALC:recalc-outbox ── кінець секції ──
+
+-- CALC:recalc-outbox ── changed texts of existing keys: a publish now plans the recalculation and queues it after the response ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'methodologies.recalcQueued', N'en', N'Recalculation queued: periods {periods}, jobs {jobs}.', N'The recalculation is being queued: periods {periods}, jobs {jobs}. Closed and approved periods are skipped. The progress is in the list of jobs.'),
+    (N'methodologies.recalcQueued', N'ru', N'Перерасчёт поставлен в очередь: периодов {periods}, заданий {jobs}.', N'Перерасчёт ставится в очередь: периодов {periods}, заданий {jobs}. Закрытые и утверждённые периоды пропускаются. Ход — в списке заданий.'),
+    (N'methodologies.recalcQueued', N'kz', N'Қайта есептеу кезекке қойылды: кезеңдер {periods}, тапсырмалар {jobs}.', N'Қайта есептеу кезекке қойылуда: кезеңдер {periods}, тапсырмалар {jobs}. Жабық және бекітілген кезеңдер өткізіледі. Барысы — тапсырмалар тізімінде.'),
+    (N'methodologies.recalcFailed', N'en', N'The recalculation could not be queued. Recalculate the affected documents manually.', N'The recalculation could not be queued yet. The system tries again by itself; if the numbers stay old, recalculate the affected documents manually.'),
+    (N'methodologies.recalcFailed', N'ru', N'Перерасчёт не удалось поставить в очередь. Пересчитайте затронутые документы вручную.', N'Перерасчёт пока не удалось поставить в очередь. Система повторит это сама; если числа останутся старыми, пересчитайте затронутые документы вручную.'),
+    (N'methodologies.recalcFailed', N'kz', N'Қайта есептеуді кезекке қою мүмкін болмады. Қатысты құжаттарды қолмен қайта есептеңіз.', N'Қайта есептеуді әзірге кезекке қою мүмкін болмады. Жүйе мұны өзі қайталайды; сандар ескі болып қалса, қатысты құжаттарды қолмен қайта есептеңіз.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+-- CALC:recalc-outbox ── кінець секції ──

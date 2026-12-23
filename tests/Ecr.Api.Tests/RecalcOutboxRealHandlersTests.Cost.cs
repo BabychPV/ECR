@@ -52,6 +52,9 @@ public sealed partial class RecalcOutboxRealHandlersTests
             var clock = new TestClock(Now);
             await using var app = Provider(clock);
             await MeasureAsync(app, clock, target, 1);
+
+            // The parts of the first publish would be due by now and would count as well.
+            await ExecuteAsync($"DELETE FROM itg.RecalcOutbox");
             costs[documents] = await MeasureAsync(app, clock, target, 1);
         }
 

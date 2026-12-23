@@ -69,6 +69,15 @@ public interface IRecalcOutbox
     public Task<RecalcIntentRef> AddAsync(RecalcIntent intent, CancellationToken ct);
 
     /// <summary>
+    /// Writes the parts of an intent, all with one statement and due at once: there is no fast path for them. A part that already waits
+    /// is left as it is, so a handler that runs again after a crash adds nothing twice.
+    /// </summary>
+    /// <param name="kind">Kind of every part.</param>
+    /// <param name="parts">The parts, with different keys; empty - nothing is written.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task AddDueAsync(string kind, IReadOnlyList<RecalcIntent> parts, CancellationToken ct);
+
+    /// <summary>
     /// Fast path right after the commit: dispatches this intent now instead of waiting for the dispatcher cycle.
     /// </summary>
     /// <param name="intent">The stored intent.</param>
