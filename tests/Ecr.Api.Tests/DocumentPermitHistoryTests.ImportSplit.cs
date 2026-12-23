@@ -224,6 +224,57 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal(Entered(5.5m, 7.25m), await StoredPartsAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// The permit history hides a row whose permit column the reader may not see; uploading a workbook must not show it either.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-import-split-month")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Who_may_not_see_the_permit_column_learns_only_that_the_cell_is_divided(bool cleared)
+    {
+        var s = await ArrangeSplitAsync("2026-01-31", header: false).ConfigureAwait(true);
+        var other = await TextColumnAsync(s).ConfigureAwait(true);
+        using (var before = new EcrApiFactory(sql))
+        using (var full = await SignedInAsync(before, s.UserName).ConfigureAwait(true))
+        {
+            await DivideAsync(before, full, s, "2026-01-15", header: false, 5.5m, 7.25m).ConfigureAwait(true);
+        }
+
+        await HidePermitColumnAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, cleared ? null : 40), (other, "new")).ConfigureAwait(true);
+
+        var split = Assert.Single(preview.GetProperty("splitCells").EnumerateArray());
+        Assert.Equal(s.DataColumnCode, split.GetProperty("columnCode").GetString());
+        Assert.True(split.GetProperty("partsHidden").GetBoolean());
+        Assert.False(split.GetProperty("canReplace").GetBoolean());
+        Assert.Empty(split.GetProperty("parts").EnumerateArray());
+
+        // A mark sent by hand is refused, without it the rest is written and the split stays.
+        var marked = await ApplyBookAsync(client, s, preview, s.DataColumnCode).ConfigureAwait(true);
+        Assert.True(marked.Status == HttpStatusCode.UnprocessableEntity, $"{marked.Status}: {marked.Body}\n{app.ErrorsText}");
+        var plain = await ApplyBookAsync(client, s, preview).ConfigureAwait(true);
+        Assert.True(plain.Status == HttpStatusCode.OK, $"{plain.Status}: {plain.Body}\n{app.ErrorsText}");
+        Assert.Equal("new", await CellOfAsync(s, other).ConfigureAwait(true));
+        Assert.Equal(Entered(5.5m, 7.25m), await StoredPartsAsync(s).ConfigureAwait(true));
+    }
+
+    private async Task HidePermitColumnAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var table = await db.ColumnDefs.Where(c => c.Id == s.DataColumnId).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(false);
+        var permit = (await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == table).ToListAsync().ConfigureAwait(false))
+            .Single(c => c.Code.ToString() == s.PermitColumnCode);
+        var role = await db.RoleAssignments.Where(a => a.UserId == s.UserId).Select(a => a.RoleId).FirstAsync().ConfigureAwait(false);
+        db.ResourceGrants.Add(new Domain.Entities.Security.ResourceGrant(role, ResourceKind.Column, permit.Id, GrantLevel.Read, isDeny: true));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
     private async Task<Scenario> ArrangeSplitAsync(string periodEnd, bool header)
     {
         var s = await ArrangeAsync(rowBase: header ? null : "year").ConfigureAwait(false);
