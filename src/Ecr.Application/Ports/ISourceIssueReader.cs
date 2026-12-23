@@ -115,6 +115,11 @@ public interface ISourceIssueReader
     /// </summary>
     public const string SourceStreamAmbiguous = "SourceStreamAmbiguous";
 
+    /// <summary>Templates whose documents read a source document (from the cached dependency graph).</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlySet<int>> ConsumerTemplateIdsAsync(CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<int>>(new HashSet<int>());
+
     /// <summary>✎ land-gas-silent-zero: місяці джерела без складу з рядками споживача (<see cref="SourceMonthEmpty"/>).</summary>
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="periodKeys">Періоди документа.</param>

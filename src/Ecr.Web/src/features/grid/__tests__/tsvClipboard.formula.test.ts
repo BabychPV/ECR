@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseClipboard, toClipboard } from '../tsvClipboard';
+import { parseClipboard } from '../tsvClipboard';
+import { toClipboard } from '../tsvCopy';
 
 describe('tsvClipboard: нейтралізація формул Excel (C-1)', () => {
   it('поля-формули дістають апостроф, звичайні числа й текст — ні', () => {

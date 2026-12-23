@@ -247,4 +247,25 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, _saved.MessagesJson, StringComparison.Ordinal);
         await _results.Received(1).SaveAsync(Arg.Any<ValidationSummary>(), Arg.Any<CancellationToken>());
     }
+
+    /// <summary>
+    /// fx-doc-list-year-issue-counts: the check is saved with its counts by sheet for the document list; a gate that passes by itself is
+    /// not in them, and the findings themselves carry nothing extra.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Check_is_saved_with_the_counts_for_the_document_list()
+    {
+        _sourceGate.FindUnapprovedSourceMonthAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new UnapprovedSourceMonth(11, 202601, "P-SRC", "SRC"));
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(CascadePendingReason.OwnRecalculation);
+
+        await RunAsync();
+
+        var sheet = Assert.Single(_saved!.IssueCounts!.Sheets);
+        Assert.Equal((0, 1, 0), (sheet.SheetDefId, sheet.Errors, sheet.Warnings));
+        Assert.Empty(_saved.IssueCounts.EmptyRequired);
+        Assert.DoesNotContain("IssueCounts", _saved.MessagesJson, StringComparison.Ordinal);
+    }
 }

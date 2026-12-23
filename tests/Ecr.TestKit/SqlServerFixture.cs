@@ -38,6 +38,16 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
     /// </remarks>
     private const string LocalServerVariable = "ECR_TEST_SQL";
 
+    /// <summary>
+    /// Collation of the test database instead of <see cref="ReferenceCollation"/>. One part of CI runs on
+    /// <c>SQL_Latin1_General_CP1_CI_AS</c>, which databases created without COLLATE have: there a <c>varchar</c> column compared with
+    /// an <c>nvarchar</c> parameter is scanned, and <c>FORCESEEK</c> is refused (8622). Tests on one collation do not see it.
+    /// </summary>
+    public const string CollationVariable = "ECR_TEST_COLLATION";
+
+    /// <summary>The collation of the product (02a, 1.0).</summary>
+    public const string ReferenceCollation = "Latin1_General_100_CI_AS_SC";
+
     /// <summary>Префікс імені тестової бази. Перевизначається <c>ECR_TEST_DB</c>.</summary>
     private const string DatabaseNamePrefix = "EcrTest";
 
@@ -363,6 +373,20 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
         return Convert.ToHexString(bytes.AsSpan(0, 3));
     }
 
+    /// <summary>The collation of the test database (<see cref="CollationVariable"/>).</summary>
+    private static string Collation()
+    {
+        var name = Environment.GetEnvironmentVariable(CollationVariable)?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            return ReferenceCollation;
+        }
+
+        return name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
+            ? name
+            : throw new InvalidOperationException($"{CollationVariable}: '{name}' is not the name of a collation.");
+    }
+
     /// <summary>Скидає і створює порожню базу; повертає рядок підключення до неї.</summary>
     private async Task<string> CreateEmptyDatabaseAsync(string serverConnection)
     {
@@ -394,7 +418,7 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
             // одному ноутбуці seed вставляється, на іншому падає.
             await ExecuteAsync(
                 connection,
-                $"CREATE DATABASE [{DatabaseName}]{FilesClause()} COLLATE Latin1_General_100_CI_AS_SC;")
+                $"CREATE DATABASE [{DatabaseName}]{FilesClause()} COLLATE {Collation()};")
                 .ConfigureAwait(false);
         }).ConfigureAwait(false);
 

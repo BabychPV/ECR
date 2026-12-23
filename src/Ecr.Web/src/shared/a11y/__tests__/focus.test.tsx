@@ -1,7 +1,8 @@
 import { useState, type JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { focusIsLost, useFocusAfterBusy, useListFocus, useReturnFocusOnUnmount } from '../focus';
+import { focusIsLost } from '../focus';
+import { useFocusAfterBusy, useListFocus, useReturnFocusOnUnmount } from '../focusHooks';
 
 /**
  * Утримання фокуса клавіатури (WCAG 2.4.3): три місця, де Mantine і браузер кидають фокус на `<body>`.
