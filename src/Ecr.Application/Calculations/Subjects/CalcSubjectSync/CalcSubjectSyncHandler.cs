@@ -1093,7 +1093,11 @@ public sealed partial class CalcSubjectSyncHandler(
             CancellationToken.None);
         try
         {
-            return await read.WaitAsync(settings.ChunkTimeout, ct).ConfigureAwait(false);
+            // One clock: the token that cancels the read is the one that gives it up. With a second timer of the same length a read
+            // that ended between the two was a success although it had been cancelled, and then it may hold a part of the rows only.
+            var result = await read.WaitAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return result;
         }
         catch (SourceReadTimeoutException) when (!ct.IsCancellationRequested)
         {

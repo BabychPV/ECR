@@ -1287,6 +1287,63 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Equal(1, source.MaxConcurrent);
     }
 
+    /// <summary>
+    /// A read that ran out of time is not a success because it ends in the moment it is cancelled, whichever is seen first: it may
+    /// hold a part of the rows, and the rest would be taken as deleted in the source.
+    /// </summary>
+    /// <remarks>
+    /// The order is forced. Read first: callbacks of a token run last registered first, so this one runs before the wait gives up, and
+    /// it holds the cancellation until the read has ended. Wait first: the read ends only when the wait has been given up.
+    /// Mutation: without the look at the token after the wait - the first case writes the day.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-flaky-subject-sync-timeout")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_read_that_ends_when_it_is_cancelled_is_not_a_success(bool readIsSeenFirst)
+    {
+        // One day: it is not split, so there is one read and one timeout.
+        var oneDay = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 1), "UTC", 0, 0, 0, []);
+        var (handler, store, source, _) = Create(links: [oneDay], options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(600), TimeSpan.Zero));
+        source.BeforeRead = async (_, _, ct) =>
+        {
+            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (readIsSeenFirst)
+            {
+                await Task.Delay(100, CancellationToken.None);
+                _ = ct.Register(() =>
+                {
+                    ended.TrySetResult();
+                    Thread.Sleep(300);
+                });
+            }
+            else
+            {
+                _ = ct.Register(() => Task.Delay(300, CancellationToken.None).ContinueWith(_ => ended.TrySetResult(), TaskScheduler.Default));
+            }
+
+            await ended.Task;
+        };
+        // The read brings one of the two events that are stored: a part of the interval, with no sign that it is a part.
+        var (start, end) = (Utc(2026, 2, 1, 3), Utc(2026, 2, 1, 4));
+        source.Rows = [["E1", start, end, 1m]];
+        store.ListRowHeadsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns(
+            [new CalcSubjectRowHead("E1", "E1", start, 202602, "x"), new CalcSubjectRowHead("E2", "E2", start, 202602, "x")]);
+        var writes = Capture(store);
+
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        // Nothing is written and nothing deleted; the state of the stream does not move, so the next sync reads the interval again.
+        Assert.NotEmpty(source.Calls);
+        Assert.Empty(writes);
+
+        // The person sees that the source did not answer in time, and what happens next.
+        var message = (string)error.Details![CalcSubjectSyncHandler.StateMessageDetail]!;
+        Assert.Contains("extcalc.syncTimeout.restart", message, StringComparison.Ordinal);
+        await store.Received(1).RecordSyncFailureAsync(SubjectId, message, Now, Arg.Any<CancellationToken>());
+    }
+
     /// <summary>✎ integ-pi-sync-chunked: місяць, що не прочитався за тайм-аут шматка, — синк невдалий, записане лишається.</summary>
     /// <remarks>Мутація: без переведення скасування за тайм-аутом у TimeoutException — невдачу не записано.</remarks>
     [Fact]
