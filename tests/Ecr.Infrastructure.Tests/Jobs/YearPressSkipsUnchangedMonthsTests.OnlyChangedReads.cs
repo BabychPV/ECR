@@ -6,6 +6,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -219,6 +220,95 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         Assert.Equal(expected, hook.Told.Where(t => t.DocumentId == document.DocumentId).SelectMany(t => t.Periods).Distinct().Order());
         Assert.All(hook.Told, t => Assert.Equal(1, t.Hop));
+    }
+
+    /// <summary>
+    /// A to B to C over three documents, with the real queue, graph and hook: a cascade of A recalculates March of B; April to June of B
+    /// follow only if they read what changed, and C is asked for exactly the months of B that were recalculated.
+    /// </summary>
+    [Theory]
+    [InlineData(false, new[] { 202603 })]
+    [InlineData(true, new[] { 202603, 202604, 202605, 202606 })]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_third_document_follows_the_recalculated_months_of_the_second(bool read, int[] expected)
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var (builder, second) = await ArrangeAsync();
+        var (changed, other) = (await ComputedColumnAsync(second), await ComputedColumnAsync(second));
+        await ReadsAsync(second, read ? changed : other, kind: 5, offset: 3);
+        await RecalculatedAsync(second, 202603, changed, Baseline.AddMinutes(1));
+        var third = await ReaderDocumentAsync(second);
+        _completionHook = new QueueingHook(this);
+
+        Assert.Equal(expected, await CascadeAsync(builder, second, Press, 202603));
+
+        // The parent jobs B's finished months left behind, one per month; then what they queue for C.
+        var prefix = $"{nameof(IRegistryImpactRecalculationJob)}~src-t{second.TemplateId}-";
+        await using var host = NewHost();
+        var parents = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            host.Db.JobProgresses.Where(p => p.TargetKey!.StartsWith(prefix)));
+        Assert.Equal(expected.Length, parents.Count);
+        foreach (var parent in parents)
+        {
+            await new RegistryImpactRecalculationJob(
+                    new RegistryImpactStore(host.Db),
+                    new CalculationTrigger(
+                        Scheduler(host), new PeriodStore(host.Db), new WorkflowStore(host.Db), new DocumentStore(host.Db),
+                        new DocumentSheetCopyStore(host.Db)),
+                    graph: SourceDependencyWorld.Graph(host.Db))
+                .ExecuteAsync(parent.Payload, new Progress(null), CancellationToken.None);
+        }
+
+        var target = $"{nameof(IRecalculationJob)}~{CalculationTrigger.SourceCascadeTargetOf(third.DocumentId, Year)}";
+        var queued = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
+            Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsNoTracking(host.Db.JobProgresses).Where(p => p.TargetKey == target));
+        Assert.Equal(expected, System.Text.Json.JsonSerializer.Deserialize<RecalculationRequest>(queued.Payload!, Web)!.CascadePeriods!);
+    }
+
+    /// <summary>A document of the same project, with its own template and all months, whose formula reads <paramref name="source"/>.</summary>
+    private async Task<TestDocument> ReaderDocumentAsync(TestDocument source)
+    {
+        await SourceDependencyWorld.MakeSourceAsync(Sql, source.TemplateId);
+        var builder = new TestDocumentBuilder(Sql.ConnectionString);
+        var reader = await builder.BuildAsync();
+        foreach (var month in Months.Skip(1))
+        {
+            await builder.AddPeriodInstanceAsync(reader, new PeriodKey(month));
+        }
+
+        await using (var db = Sql.CreateContext())
+        {
+            var code = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
+                db.Templates.Where(t => t.Id == source.TemplateId).Select(t => t.Code));
+            var formula = new FormulaDef(
+                reader.TableDefId, FormulaScope.Column, $"DOCVALUE('{code}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
+            formula.AssignColumn(reader.ColumnDefIds[1]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+        }
+
+        await SourceDependencyWorld.MoveAsync(Sql, reader.DocumentId, source.ProjectId);
+        await using var periods = Sql.CreateContext();
+        foreach (var period in await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+                     periods.Periods.Where(p => p.ProjectId == source.ProjectId)))
+        {
+            period.AdvanceTo(PeriodState.Open, Baseline);
+        }
+
+        await periods.SaveChangesAsync();
+        return reader;
+    }
+
+    /// <summary>The product's hook, each time with a connection of its own.</summary>
+    private sealed class QueueingHook(YearPressSkipsUnchangedMonthsTests test) : IRecalculationCompletionHook
+    {
+        public async Task OnSucceededAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, int sourceHop, CancellationToken ct)
+        {
+            await using var host = test.NewHost();
+            await new SourceDocumentChangeHook(host.Db, Scheduler(host)).OnSucceededAsync(periodsByDocument, sourceHop, ct);
+        }
+
+        public Task OnCellsEditedAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, CancellationToken ct) => Task.CompletedTask;
     }
 
     /// <summary>
