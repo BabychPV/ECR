@@ -317,7 +317,8 @@ public sealed class UnarchiveProjectHandler(
     IClock clock,
     IProjectWindowDefaults? windowDefaults = null,
     IProjectWindowResolver? windowResolver = null,
-    IMaintenanceWindow? maintenance = null)
+    IMaintenanceWindow? maintenance = null,
+    IManualMarkProtection? manualMarks = null)
 {
     /// <summary>Право повернення з архіву (глобальне).</summary>
     public const string Permission = "Project.Unarchive";
@@ -420,6 +421,13 @@ public sealed class UnarchiveProjectHandler(
         var year = ProjectUnarchiving.YearOf(project);
         var (from, to) = ProjectUnarchiving.RangeOf(year);
         var transferred = await archived.ArchivedPeriodKeysAsync(from, to, ct).ConfigureAwait(false);
+
+        // The year is hot already: never transferred, or a return whose last step failed. Manual marks of an older version may
+        // lie in another month; they are moved before anyone can recalculate the project.
+        if (transferred.Count == 0 && manualMarks is not null)
+        {
+            await manualMarks.MoveAsync(ct).ConfigureAwait(false);
+        }
 
         UnarchiveProjectResult? result = null;
         RecalcIntentRef? migrated = null;

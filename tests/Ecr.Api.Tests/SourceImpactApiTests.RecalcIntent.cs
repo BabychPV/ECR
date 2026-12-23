@@ -23,6 +23,7 @@ public sealed partial class SourceImpactApiTests
     [InlineData("another month approved", false)]
     [InlineData("source approved again", false)]
     [InlineData("a week", false)]
+    [InlineData("the same month approved again", false)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
     public async Task Late_retry_recalculates_approved_months_only_as_confirmed(string between, bool confirmed)
@@ -49,6 +50,16 @@ public sealed partial class SourceImpactApiTests
         {
             case "another month approved":
                 await ImpactWorld.AddStateAsync(sql, s.World.Land.DocumentId, second, March, T1, T1).ConfigureAwait(true);
+                break;
+            case "the same month approved again":
+                // Reopened, corrected and approved again: the same months are approved, but not with the numbers that were confirmed.
+                await using (var db = sql.CreateContext())
+                {
+                    Assert.NotEqual(0, await db.ApprovalStates
+                        .Where(x => x.DocumentId == s.World.Land.DocumentId && x.PeriodKey == March && x.Status == DocumentStatus.Approved)
+                        .ExecuteUpdateAsync(x => x.SetProperty(y => y.ApprovedAt, DateTime.UtcNow)).ConfigureAwait(true));
+                }
+
                 break;
             case "source approved again":
                 await using (var db = sql.CreateContext())

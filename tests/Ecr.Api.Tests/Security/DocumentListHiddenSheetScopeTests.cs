@@ -169,6 +169,46 @@ public sealed class DocumentListHiddenSheetScopeTests(SqlServerFixture sql)
         Assert.True(summary.GetProperty("withIssues").GetInt32() >= 1);
     }
 
+    /// <summary>
+    /// fx-doc-list-year-issue-counts: the YEAR list. A full reader sees the number of the whole document and the counter «With issues»
+    /// counts it; a reader of a part of the sheets gets no number, and the counter does not say that something is there.
+    /// </summary>
+    [Theory]
+    [InlineData("none")]
+    [InlineData("scope")]
+    [InlineData("deny")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-6.14")]
+    public async Task Year_list_and_counter_show_issues_only_to_a_reader_of_the_whole_document(string how)
+    {
+        var s = await ArrangeAsync(how).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        var year = s.PeriodKey / 100;
+
+        var body = await client.GetStringAsync(new Uri($"/api/v1/documents?limit=200&year={year}", UriKind.Relative)).ConfigureAwait(true);
+        var item = JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray()
+            .Single(d => d.GetProperty("id").GetInt64() == s.DocumentId);
+        var withIssues = JsonDocument.Parse(await client.GetStringAsync(
+                new Uri($"/api/v1/documents/summary?year={year}", UriKind.Relative)).ConfigureAwait(true))
+            .RootElement.GetProperty("withIssues").GetInt32();
+
+        if (how == "none")
+        {
+            Assert.Equal(
+                (1 + HiddenErrors, 1 + HiddenWarnings, 1),
+                (Count(item, "errorCount"), Count(item, "warningCount"), withIssues));
+            return;
+        }
+
+        Assert.Equal((null, null, 0), (Count(item, "errorCount"), Count(item, "warningCount"), withIssues));
+        AssertNoLeak("GET /documents?year", body, item, s);
+    }
+
+    private static int? Count(JsonElement row, string name)
+        => row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : null;
+
     /// <summary>Спільні твердження: жодної ознаки B у відповіді, лічильники лише видимого.</summary>
     private static void AssertNoLeak(string endpoint, string body, JsonElement doc, Scenario s)
     {

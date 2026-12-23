@@ -15,7 +15,7 @@ vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>();
   return { ...actual, apiFetch: (path: string) => apiFetch(path) as unknown };
 });
-vi.mock('@/features/documents/api', () => ({ listDocuments: (params: unknown) => listDocuments(params) as unknown }));
+vi.mock('@/features/documents/documentListApi', () => ({ listDocuments: (params: unknown) => listDocuments(params) as unknown }));
 vi.mock('@/features/projects/allProjects', () => ({ fetchAllProjects: () => fetchAllProjects() as unknown }));
 
 const { findSourceDocument } = await import('@/features/documents/findSourceDocument');

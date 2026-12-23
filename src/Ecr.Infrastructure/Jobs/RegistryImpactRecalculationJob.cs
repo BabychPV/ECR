@@ -151,7 +151,9 @@ public sealed partial class RegistryImpactRecalculationJob(
                     ? request.IncludeApproved
                         ? await trigger.RequestDependentsAsync(
                                 documentId, new PeriodKey(periodKey), request.Hop + 1,
-                                new ApprovedRecalculationOverride(request.OverrideUserId ?? 0, request.OverrideReason ?? string.Empty), ct)
+                                new ApprovedRecalculationOverride(
+                                    request.OverrideUserId ?? 0, request.OverrideReason ?? string.Empty, ConfirmedAt: request.OverrideConfirmedAt),
+                                ct)
                             .ConfigureAwait(false)
                         : await trigger.RequestDependentsAsync(documentId, new PeriodKey(periodKey), request.Hop + 1, ct).ConfigureAwait(false)
                     : await trigger.RequestDependentsAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false);

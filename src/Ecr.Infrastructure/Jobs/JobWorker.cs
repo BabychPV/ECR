@@ -1061,16 +1061,16 @@ public sealed partial class JobWorker(
     {
         var claim = job.Claim;
         var shown = JobDeferral.Format(waited);
-        LogDeferralExhausted(logger, claim.JobId, job.JobCode, deferred.Resource ?? "—", shown);
+        LogDeferralExhausted(logger, claim.JobId, job.JobCode, deferred.Resource ?? deferred.ExhaustedKey ?? "—", shown);
         Observability.InfrastructureMetrics.RecordJobFailed(job.JobCode, "deferral_exhausted");
 
         await WriteProgressAsync(claim.JobId, store => store.ReportAsync(
-                claim.JobId, 0, JobDeferral.Envelope(deferred.Resource, waited), clock.UtcNow, CancellationToken.None))
+                claim.JobId, 0, JobDeferral.Envelope(deferred, waited), clock.UtcNow, CancellationToken.None))
             .ConfigureAwait(false);
 
         await SettleAsync(claim.JobId, q => q.FailAsync(
                 claim,
-                $"The job was deferred for {shown} waiting for resource {deferred.Resource ?? "—"} and was stopped.",
+                JobDeferral.ErrorText(deferred, waited),
                 errorCode: null, CancellationToken.None))
             .ConfigureAwait(false);
     }

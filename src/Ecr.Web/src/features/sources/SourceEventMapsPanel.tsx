@@ -4,7 +4,7 @@ import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/reac
 import { EcrApiError } from '@/api/client';
 import type { DocumentSummary } from '@/api/types';
 import { formatNumber } from '@/shared/format';
-import { useFocusAfterBusy } from '@/shared/a11y/focus';
+import { useFocusAfterBusy } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';

@@ -8,6 +8,8 @@ import { DefaultLanguage, setLanguage } from '@/shared/i18n';
 import { cancelAutosave } from '../autosave';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 import { MemoryRouter } from 'react-router-dom';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { resetNotices } from '@/features/documents/notices/noticeStore';

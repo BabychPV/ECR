@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
-import type { DocumentStateFilter } from './api';
+import type { DocumentStateFilter } from './documentListApi';
 import { parseVersionSort, parseVersionsParam, versionsToParam, type VersionSort } from './documentVersion';
 
 /**

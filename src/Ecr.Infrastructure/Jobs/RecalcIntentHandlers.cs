@@ -101,7 +101,7 @@ public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTr
 
 /// <summary>
 /// A3 handler of one document and year (<see cref="RecalcIntents.MethodologyDocument"/>): the coalesced job of the document-year, as
-/// for a change of a registry. It skips closed and approved periods, as at the publish itself.
+/// for a change of a registry. It skips months closed outside the window of the project and fully approved ones, as at the publish itself.
 /// </summary>
 public sealed class MethodologyDocumentIntentHandler(EcrDbContext db, ICalculationTrigger trigger) : IRecalcIntentHandler
 {
@@ -228,9 +228,34 @@ public sealed class SourceApprovalIntentHandler(
         }
 
         var now = await impact.AssessAsync(p.DocumentId, p.SheetDefId, p.PeriodKey, p.Change, ct).ConfigureAwait(false);
-        return string.Equals(now.Hash, asked.ImpactHash, StringComparison.Ordinal)
-            ? null
-            : "the approved dependents are no longer the ones that were confirmed";
+        if (!string.Equals(now.Hash, asked.ImpactHash, StringComparison.Ordinal))
+        {
+            return "the approved dependents are no longer the ones that were confirmed";
+        }
+
+        // The fingerprint says which months are approved, not when: a month reopened, corrected and approved again looks the same.
+        var approved = now.Consumers
+            .Where(c => c.PolicyRelevant && c.Sheets.Any(s => s.Approved))
+            .Select(c => (c.DocumentId, c.PeriodKey))
+            .ToHashSet();
+        if (approved.Count == 0)
+        {
+            return null;
+        }
+
+        var confirmedAt = asked.ConfirmedAt ?? p.At;
+        long[] documents = [.. approved.Select(c => c.DocumentId).Distinct()];
+        var (from, to) = (approved.Min(c => c.PeriodKey), approved.Max(c => c.PeriodKey));
+        var later = await db.ApprovalStates.AsNoTracking()
+            .Where(s => documents.Contains(s.DocumentId) && s.PeriodKey >= from && s.PeriodKey <= to
+                        && s.Status == DocumentStatus.Approved && s.ApprovedAt > confirmedAt)
+            .Select(s => new { s.DocumentId, s.PeriodKey })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return later.Exists(s => approved.Contains((s.DocumentId, s.PeriodKey)))
+            ? "a dependent month was approved again after the confirmation"
+            : null;
     }
 }
 
