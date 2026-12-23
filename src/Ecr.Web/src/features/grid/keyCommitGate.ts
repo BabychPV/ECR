@@ -223,6 +223,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   // (`setedit`) and whether its wrapper has already appeared in the DOM.
   let startedAt = 0;
   let saved = false;
+  /** The commit was made by Tab: only there does the grid leave the closing of the field to its step. */
+  let byTab = false;
   let focusSeen = false;
   let editRequested = false;
   let editorSeen = false;
@@ -402,6 +404,16 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     return false;
   };
 
+  /** Closes the field of a value that is saved already: Escape rolls nothing back then. */
+  const closeSaved = (): void => {
+    passing = true;
+    try {
+      container.querySelector(`${EditWrapper} input`)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    } finally {
+      passing = false;
+    }
+  };
+
   const settled = (): boolean => {
     const elapsed = Date.now() - startedAt;
 
@@ -428,7 +440,12 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       // editor (log at 50 ms interval: focuscell 1543 → focusin DIV 1545).
       // An Enter replayed at that moment hit the still-live `<input>` of the previous
       // cell. So the window closes only when the editor is no longer in the DOM.
-      return editorClosed() && (focusSeen || overdue(elapsed));
+      if (editorClosed()) return focusSeen || overdue(elapsed);
+      // ⛔ Tab in the last column: the value is saved, no step comes, and the grid leaves the field open. What went into it then (a paste, a
+      // character) was thrown away when it closed at last.
+      if (byTab && !focusSeen && overdue(elapsed)) closeSaved();
+
+      return false;
     }
 
     if (!editorClosed()) editorSeen = true;
@@ -563,6 +580,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       }
 
       if (key === 'Enter' || key === 'Tab') hold('commit');
+      byTab = key === 'Tab';
       if (key === 'F2') typedEditors.delete(event.target as EventTarget);
 
       return;
