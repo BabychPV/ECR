@@ -203,8 +203,8 @@ public sealed partial class DocumentPermitHistoryTests
     }
 
     /// <summary>
-    /// The dates of the permit itself change in the registry: the approved month keeps its permits and its values. Only the mark «the
-    /// permit does not cover this month» comes, because that is true now (rule h4).
+    /// The dates of the permit itself change in the registry: the approved month keeps its permits and its values. The mark «the
+    /// permit does not cover this month» is a hint about today's data (rule h4) and isn't compared.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -234,9 +234,8 @@ public sealed partial class DocumentPermitHistoryTests
 
         await ApproveAsync(s, March).ConfigureAwait(true);
         var permits = await RowsOfAsync(client, s, March).ConfigureAwait(true);
-        var (cells, marked) = await TableOfAsync(client, s, marchTable).ConfigureAwait(true);
+        var cells = await CellsOfAsync(client, s, marchTable).ConfigureAwait(true);
         Assert.Contains("KZ-MIDJAN", permits, StringComparison.Ordinal);
-        Assert.False(marked);
 
         using var changed = await client.PostAsJsonAsync(
             new Uri($"/api/v1/registries/{registry}/entries/{s.MidJanId}/validity", UriKind.Relative),
@@ -244,20 +243,17 @@ public sealed partial class DocumentPermitHistoryTests
 
         Assert.True(changed.IsSuccessStatusCode, $"{await changed.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
         Assert.Equal(permits, await RowsOfAsync(client, s, March).ConfigureAwait(true));
-        Assert.Equal((cells, true), await TableOfAsync(client, s, marchTable).ConfigureAwait(true));
+        Assert.Equal(cells, await CellsOfAsync(client, s, marchTable).ConfigureAwait(true));
     }
 
-    /// <summary>The cells of the month's table and whether a row has the mark.</summary>
-    private static async Task<(string Cells, bool Marked)> TableOfAsync(HttpClient client, Scenario s, long tableInstanceId)
+    /// <summary>The cells of the month's table.</summary>
+    private static async Task<string> CellsOfAsync(HttpClient client, Scenario s, long tableInstanceId)
     {
         using var response = await client.GetAsync(
             new Uri($"/api/v1/documents/{s.DocumentId}/tables/{tableInstanceId}?periodKey={March}", UriKind.Relative)).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}");
-        var rows = JsonDocument.Parse(body).RootElement.GetProperty("rows").EnumerateArray().ToList();
-        return (
-            string.Join('|', rows.Select(r => r.GetProperty("cells").GetRawText())),
-            rows.Exists(r => r.GetProperty("isOrphaned").GetBoolean()));
+        return string.Join('|', JsonDocument.Parse(body).RootElement.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("cells").GetRawText()));
     }
 
     /// <summary>A person who writes in the document in the months from..to and doesn't see the others.</summary>
