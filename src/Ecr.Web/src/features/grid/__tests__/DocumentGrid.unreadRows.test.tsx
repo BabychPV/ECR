@@ -8,6 +8,7 @@ import { slicePartOf } from '@/api/queryKeys';
 import { cancelAutosave } from '../autosave';
 import { pendingSlices, resetPending } from '../pendingStore';
 import { DocumentGrid, forgetAsOfRequired } from '../DocumentGrid';
+import { copyPiece } from '../gridPieces';
 import { compactSlice } from '../sliceFetch';
 
 /**
@@ -81,6 +82,8 @@ async function open(readOnly = false): Promise<Server> {
   const shown = render(table(readOnly));
   await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset['rows']).toBe(String(Total)));
   await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+  // The part that copies comes with the table; on a busy computer later than the pause above.
+  await waitFor(() => expect(copyPiece.now()).toBeTruthy(), { timeout: 20_000 });
 
   return server;
 }
