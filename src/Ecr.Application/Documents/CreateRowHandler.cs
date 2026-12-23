@@ -141,6 +141,7 @@ public sealed class CreateRowHandler(
                 {
                     ["messageKey"] = "err.ECR-ROW-0409.rowsFromTemplate",
                     ["tableCode"] = table.Code,
+                    ["tableName"] = table.NameL10n,
                     ["rowMode"] = table.RowMode.ToString(),
                 });
         }
@@ -616,6 +617,7 @@ public sealed class CreateRowHandler(
             {
                 ["messageKey"] = "err.ECR-ROW-0409.rowLimitReached",
                 ["tableCode"] = table.Code,
+                ["tableName"] = table.NameL10n,
                 ["max"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
 
