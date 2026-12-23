@@ -79,6 +79,9 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="db">Контекст (запит іде в його підключенні й транзакції обробника).</param>
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="graph">Граф залежностей (споживачі зв'язок); <c>null</c> — ланок джерел не перевіряти (тести).</param>
+/// <param name="clock">Clock for the age of a waiting intent; <c>null</c> - the system clock (tests).</param>
+/// <param name="configuration">Source of <see cref="HoldMinutesKey"/>; <c>null</c> - the default limit (tests).</param>
+/// <param name="jobs">The queue: its kind decides whether claimed intents are read too; <c>null</c> - they are (tests).</param>
 public sealed class SourceCascadePendingGate(
     EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null, IClock? clock = null,
     IConfiguration? configuration = null, IBackgroundJobScheduler? jobs = null) : ISourceCascadePendingGate
