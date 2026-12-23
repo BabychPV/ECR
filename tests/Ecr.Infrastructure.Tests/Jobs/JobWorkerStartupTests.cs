@@ -24,12 +24,12 @@ public sealed class JobWorkerStartupTests
     [Fact]
     public async Task RCSI_вимкнено_Critical_один_раз_і_наступний_claim_не_раніше_паузи()
     {
-        var firstClaim = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var claims = System.Threading.Channels.Channel.CreateUnbounded<long>();
         var queue = Substitute.For<IJobQueue>();
         queue.ClaimAsync(default!, default!, default, default)
             .ReturnsForAnyArgs(_ =>
             {
-                firstClaim.TrySetResult();
+                claims.Writer.TryWrite(System.Diagnostics.Stopwatch.GetTimestamp());
                 return Task.FromException<ClaimedJob?>(new InvalidOperationException(
                     "Черга задач не захоплює задачі: у базі «x» вимкнено READ_COMMITTED_SNAPSHOT (RCSI)."));
             });
@@ -39,16 +39,20 @@ public sealed class JobWorkerStartupTests
 
         await worker.StartAsync(CancellationToken.None);
 
-        // ⚠ Вікно міряємо від ПЕРШОГО claim, а не від StartAsync: у .NET 10
-        // ExecuteAsync іде через пул потоків, і на навантаженому CI (Evidence,
-        // run 36851912117) за 1 с від старту не траплявся жоден claim — «Actual: 0».
-        await firstClaim.Task.WaitAsync(TimeSpan.FromSeconds(60));
-        await Task.Delay(1_000);
-        await worker.StopAsync(CancellationToken.None);
+        // The distance between attempts, not their number in a second: a busy machine only makes it longer.
+        // Without the pause the poll of 10 ms sets it.
+        var at = new List<long>();
+        while (at.Count < 3)
+        {
+            at.Add(await claims.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(60)));
+        }
 
-        // Без паузи опитування раз на 10 мс дало б ~100 claim; з паузою 400 мс — 1 + ⌊1000/400⌋.
-        var claims = queue.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IJobQueue.ClaimAsync));
-        Assert.InRange(claims, 1, 4);
+        await worker.StopAsync(CancellationToken.None);
+        for (var i = 1; i < at.Count; i++)
+        {
+            var pause = System.Diagnostics.Stopwatch.GetElapsedTime(at[i - 1], at[i]);
+            Assert.True(pause >= TimeSpan.FromMilliseconds(380), $"attempt {i + 1} after {pause.TotalMilliseconds:0} ms, the pause is 400 ms");
+        }
 
         var critical = logger.OfLevel(LogLevel.Critical);
         Assert.Single(critical);
