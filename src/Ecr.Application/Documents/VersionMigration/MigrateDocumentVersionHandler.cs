@@ -2463,7 +2463,7 @@ public sealed class MigrateDocumentVersionHandler(
                     ? monthLinkConflicts.Count.ToString(CultureInfo.InvariantCulture)
                     : null,
                 ["monthLinkConflicts"] = monthLinkConflicts is { Count: > 0 }
-                    ? monthLinkConflicts.Take(MaxItems).Select(c => string.Create(
+                    ? monthLinkConflicts.Select(c => string.Create(
                             CultureInfo.InvariantCulture, $"{c.First}|{c.Second}|{c.Name}|{c.Month}"))
                         .ToList()
                     : null,
