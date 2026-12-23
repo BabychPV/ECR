@@ -2485,6 +2485,23 @@ public interface IAuditWriter
 }
 ```
 
+#### `ISubmittedSheetChangeStore`
+
+What changed in a submitted sheet since its submission (fx-submitted-sheet-source-data): the numbers the person who approves reads
+before the decision. Every method is one command; the token of the list goes back with the approval (`ApproveSheetRequest.SeenChanges`),
+and `409 err.ECR-DOC-0409.changedSinceSeen` with `count` refuses numbers not seen: cells of the sheet and results of methodologies.
+A page looks at a limited number of records (`window`), so it has the same price whatever has changed; the count is exact when all
+the records fit, otherwise the screen says «at least».
+
+```csharp
+public interface ISubmittedSheetChangeStore
+{
+    Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct);
+    Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct);
+    Task<SubmittedSheetCells> ReadCellsAsync(SubmittedSheetScope scope, int take, int window, JournalPosition? after, CancellationToken ct);
+}
+```
+
 #### `IRowChangeAudit`
 
 Журнал додавання й видалення рядків таблиць документа (`aud.RowChange`, `11-audit-tables.sql`): запис — у ТІЙ САМІЙ транзакції, що й зміна рядка (POST row, DELETE row, нові рядки PATCH і книги Excel); читання — третє джерело журналу аркуша (`SheetActivityQuery`, тег 2) з межами читання за видимими таблицями до `TOP`. Окремий порт, а не метод `IAuditWriter`, щоб обгортки того порту в тестах не мусили знати про новий журнал. `Action` 3 (`Restored`) зарезервовано — шляху відновлення рядка ще немає.
@@ -2617,6 +2634,38 @@ public static class PeriodOpenedRecalculationTrigger
 {
     public static bool Requires(PeriodState before, PeriodState after);
 }
+```
+
+#### `IUnlockedMonthRecalculation`
+
+fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it marks every migrated sheet of a month that has a result, whatever the migration changed, and every table that got rows since (one `aud.RowChange` entry without a row per document, table and month: `TableRowId = 0`, empty `RowKey`); the added rows get entries of their own only where the rules of an approved year ask for them by id (a month of the year is approved; the first month of the year, for a sheet copy its own month), one per row and with the time of the row (`ModifiedAt`), so that an approval made after the row was added still protects it, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it queues after the commit (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
+
+```csharp
+public interface IUnlockedMonthRecalculation
+{
+    public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+
+    public Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct);
+
+    public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+}
+
+public sealed record UnlockedMonths(
+    int ProjectId, long? DocumentId = null, IReadOnlyCollection<int>? PeriodKeys = null, ReturnedSheet? Returned = null);
+
+public sealed record ReturnedSheet(int SheetDefId, DateTime ApprovedAt);
+```
+
+#### `IProjectMonthsRecalculationJob`
+
+fx-reopen-after-version-migration: marker of the job that asks for the recalculation of the named months of many documents of one project. The transaction that opens the months of a project writes this one job (`MigrationRecalculation.EnqueueProjectMonthsAsync`; more only above 1000 documents); after the commit the job asks for each document (`ICalculationTrigger`), one job per document and year. While it is `Queued` or `Running`, `ISourceCascadePendingGate` holds the documents it names and their consumers. Documents that failed go to a new job with the next `Attempt` (30, 60, 120 s), then the job is `Failed`. Only for the queue in the database.
+
+```csharp
+public interface IProjectMonthsRecalculationJob : IBackgroundJob;
+
+public sealed record DocumentMonths(long Document, IReadOnlyList<int> Months);
+
+public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0);
 ```
 
 #### `IRecalcOutbox`
@@ -5646,6 +5695,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/documents/{id}/sheets/{sheetDefId}/name` | `Document.Create` + запис у проєкті (перейменовує групу «<Назва> N» для всіх копій; тіло `{ nameL10n }`; → 204) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/sheet-copies/{sheetCopyId}` | `Document.Create` + запис у проєкті (видаляє копію в усіх періодах і перенумеровує решту; оригінал — 409 `ECR-DOC-0409` `sheetCopyIsOriginal`; копія з поданням/затвердженням/зрізом у будь-якому періоді — 409 `sheetCopyHasWorkflow`; → 204) | 8 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/activity` | `Document.View` | 3 |
+| `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes` | `Document.View` (живе оновлення сітки: `periodKey`, `since` — маркер попереднього опитування; → `SheetChangesDto { marker, changed, lastChangedByUserId, lastChangedBy, lastChangedAt, changedTables: [{ tableCode, tableInstanceId }] }`; власні записи викликача лише пересувають маркер; схована таблиця не потрапляє в `changedTables`; невидимий документ і схований аркуш — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/calc-status` | `Document.View` (✎ D-577 L3: `periodKey`; → `DocumentCalcStatusDto { resultsStale, resultsStaleSince, staleMonths: [{ periodKey, since, recalculable, lockedReason }], activeJobs: [{ jobId, state, kind, percent, queuePosition, estimatedStartAt, stepDone, stepTotal, currentPeriodKey, own, startedByDisplayName }], calculatedAt, lastFailure }`; `resultsStale` — лише місяці, які перерахунок перерахує (Q3); невидимий документ — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/source-templates` | `Document.View` (✎ no-hardcode-templates PR9d: → `DocumentSourceTemplateDto[] { templateId, templateCode }` — шаблони, документи яких цей документ читає напряму (ребра `DOCVALUE` графа залежностей), за Id; порожньо — джерел немає; невидимий документ — 404. Клієнт: «Відкрити джерело» панелі проблем шукає документ року цих шаблонів замість коду шаблону в коді) | 8 |
@@ -7529,7 +7579,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
 - ✎ B80 N2b — порт `ISourceMonthApprovalGate` (без нових ендпоінтів, полів і кодів): `POST /documents/{id}/submit` і
   `POST /documents/{id}/approve` (`approved: true`, будь-який крок маршруту, і оригінал, і копія аркуша) відмовляють
   422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceMonthNotApproved`** (деталі `sourceDocumentId`,
-  `sourcePeriodKey` `yyyyMM`, `sourceProjectCode`, `sourceDocumentKey`), коли водночас: шаблон документа є споживачем
+  `sourcePeriodKey` `yyyyMM`, `sourceProjectCode`, `sourceDocumentKey`; for a reader who may not open the source document
+  `err.ECR-SUB-4221.sourceMonthNotApprovedHidden` with `sourcePeriodKey` only), коли водночас: шаблон документа є споживачем
   зв'язки на `approvedOnly` і читання з документа діє (біт `readFromDocument` або ключ); документ-джерело року є (той
   самий вибір, що в завантажувачі); місяць джерела, яким володіє період аркуша (річний якір — кожен із 12), не має
   `Approved` на оригіналі аркуша. За `any`, без зв'язки, без документа-джерела року — як доти (один запит зв'язки).
@@ -7547,7 +7598,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   повернення в роботу не блокуються.
   ✎ b11 (огляд b11-2 (A) + огляд координатора 24.11): ворота тримають рік і тоді, коли жива ВЛАСНА задача перерахунку чи
   формул документа (натискання, `-auto`, прохід читача, формули, SHEETNAME); тоді той самий 422 `ECR-SUB-4221` несе
-  `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** («триває перерахунок цього документа»). Каскад залежних
+  `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** (перерахунок документа в черзі або йде). Так само тримає
+  перерахунок проєкту після переносу версії (`project{id}-migrate-recalc`), доки не поставить завдань документів. Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу
   (`itg.RecalcOutbox`), без обмеження в часі. Той самий 422 `ECR-SUB-4221` (і знахідка `validate`) несе один із ключів

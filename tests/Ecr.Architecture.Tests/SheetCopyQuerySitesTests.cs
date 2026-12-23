@@ -87,6 +87,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "P-1123-18: лише факт ЗАТВЕРДЖЕНОГО стану в періоді — оригінал чи будь-яка копія однаково знімає період із прибирання",
         ["src/Ecr.Infrastructure/Jobs/OpenedPeriodRecalculation.cs"] =
             "D-575: лише DISTINCT DocumentId екземплярів відкритого періоду — перерахунок документа сам рахує оригінал і кожну копію",
+        ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] =
+            "whole document month: every instance counts, original and copies; a table and a row are journalled under their own instance, the job calculates all of them",
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] =
             "лише факт існування рядків за аркушем/таблицею версії — і копія, і оригінал однаково блокують відкидання",
         ["src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs"] = "OriginalOnly (адресати й відсутні екземпляри)",
@@ -210,6 +212,13 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] =
             "опитування змін і стан аркуша — екземплярів і стану своєї копії (@copy)",
         ["src/Ecr.Infrastructure/Persistence/AuditReader.cs"] = "журнал переходів несе SheetCopyId події",
+        ["src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs"] =
+            "changes since the submission: cells and rows of the instances of the copy asked for (@copy, NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/AuditWriter.cs"] =
+            "moment of a cell change: never before the latest submission of its document and month, original and copies alike "
+            + "(the journal of cells knows no copy)",
+        ["src/Ecr.Infrastructure/Jobs/SubmittedSheetResultNote.cs"] =
+            "history row of changed results: for the sheet of its own copy (0 in the key is the original, NULL in the table)",
         ["src/Ecr.Infrastructure/Persistence/AuditReader.PermitLabels.cs"] =
             "(j6) назва рядка в підписі зміни дозволу/поділу — з екземпляра копії, яку несе запис (sheetCopyId; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/AuditReader.Lineage.cs"] =

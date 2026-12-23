@@ -103,7 +103,7 @@ function mount(props: { mayImport?: boolean; mayEditProfile?: boolean; mayAddCol
         <MemoryRouter>
           <AirImportWizard
             permitId={5}
-            permitNumber="KZ87VCZ14622157"
+            permitNumber="KZ09TST00000009"
             mayImport={props.mayImport ?? true}
             mayEditProfile={props.mayEditProfile ?? true}
             mayAddColumn={props.mayAddColumn ?? false}
@@ -154,7 +154,7 @@ async function toPreview(): Promise<void> {
 describe('кроки 1-2: регіон і ділянка, файл', () => {
   it('без регіону далі не йде; без файлу аналіз не шле нічого', async () => {
     mount();
-    expect(await screen.findByDisplayValue('KZ87VCZ14622157')).toBeTruthy();
+    expect(await screen.findByDisplayValue('KZ09TST00000009')).toBeTruthy();
     await screen.findByLabelText(new RegExp(text('permits.air.import.region.label')));
     fireEvent.click(button('wizard.next'));
     expect(await screen.findByText(text('permits.air.import.region.required'))).toBeTruthy();
@@ -398,8 +398,8 @@ describe('крок 3: перегляд, відсутні НАЕ, заміна ч
 
   it('чужі дозволи перелічені, підтвердження - явний прапорець', async () => {
     await toPreview();
-    expect(screen.getByText('KZ46VCZ14622410: 12 NAE · 96 rows')).toBeTruthy();
-    expect(screen.getByText('KZ79UKR00003155: 3 NAE · 24 rows')).toBeTruthy();
+    expect(screen.getByText('KZ05TST00000005: 12 NAE · 96 rows')).toBeTruthy();
+    expect(screen.getByText('KZ08TST00000008: 3 NAE · 24 rows')).toBeTruthy();
     const confirm = screen.getByRole('checkbox', { name: text('permits.air.import.replace.confirm') });
     expect((confirm as HTMLInputElement).checked).toBe(false);
   });
@@ -455,7 +455,7 @@ describe('крок 3: перегляд, відсутні НАЕ, заміна ч
     fireEvent.click(await screen.findByRole('option', { name: text('permits.air.import.missing.create') }));
     const under = await screen.findByLabelText('Node to create NAE 3544 under');
     fireEvent.click(under);
-    fireEvent.click(await screen.findByRole('option', { name: 'Atyrau › Offshore › DC05_Island' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Atyrau › Offshore › TC05_Island' }));
     fireEvent.click(screen.getByRole('button', { name: 'Skip all undecided (1)' }));
 
     api.previewAirImport.mockResolvedValue(preview({ fingerprint: 'fp-3' }));
@@ -544,7 +544,7 @@ describe('крок 4: результат', () => {
     const stats = await screen.findByTestId('air-import-result');
     expect(stats.textContent).toContain('373');
     expect(stats.textContent).toContain('2,624');
-    expect(screen.getByText('KZ46VCZ14622410: 12 NAE · 96 rows')).toBeTruthy();
+    expect(screen.getByText('KZ05TST00000005: 12 NAE · 96 rows')).toBeTruthy();
     expect(screen.getByRole('link', { name: text('permits.air.import.done.open') }).getAttribute('href')).toBe('/admin/permits/5?tab=air');
   });
 });

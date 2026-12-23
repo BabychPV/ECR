@@ -259,7 +259,7 @@ function ConvertTo-DecimalText {
     if ($t.Contains(',') -and -not $t.Contains('.')) { $t = $t.Replace(',', '.') }
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     $styles = [System.Globalization.NumberStyles]::Float
-    # Excel stores doubles (16.3329999999999984 for the 16.333 the user typed): 15 significant digits is what Excel shows.
+    # Excel stores doubles (14.7769999999999992 for the 14.777 the user typed): 15 significant digits is what Excel shows.
     $dbl = 0.0
     if ([double]::TryParse($t, $styles, $inv, [ref]$dbl) -and -not [double]::IsInfinity($dbl) -and -not [double]::IsNaN($dbl)) { $t = $dbl.ToString('G15', $inv) }
     $d = [decimal]0

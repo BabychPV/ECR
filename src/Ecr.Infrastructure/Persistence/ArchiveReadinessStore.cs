@@ -3,6 +3,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -74,7 +75,8 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
     /// </summary>
     /// <remarks>
     /// ⚠ A recalculation — the <c>JobCode</c> of the recalculation marker with the project's document or with the project target/identifier
-    /// (<see cref="JobListKinds.ProjectTargetPrefix"/>). A stream sync — the queue target
+    /// (<see cref="JobListKinds.ProjectTargetPrefix"/>), or the job that will queue such recalculations for many documents of the
+    /// project (<see cref="IProjectMonthsRecalculationJob"/>). A stream sync — the queue target
     /// <c>ICalcSubjectSyncJob~calc-subject-sync:{id}</c> for streams bound to the project (<c>calc.CalcSubjectProject</c>).
     /// Recurring Quartz syncs (a key by fingerprint) are not bound to a project — a limitation documented in the
     /// release notes.
@@ -82,10 +84,12 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
     private const string JobsSql = """
         SELECT
           (SELECT COUNT(*) FROM itg.JobProgress j
-           WHERE j.State IN ('Queued', 'Running') AND j.JobCode = @recalcCode
-             AND (j.DocumentId IN (SELECT d.Id FROM doc.Document d WHERE d.ProjectId = @projectId)
-                  OR j.TargetKey LIKE @projectPrefix ESCAPE '\'
-                  OR j.JobId LIKE @projectPrefix ESCAPE '\')) AS Recalculations,
+           WHERE j.State IN ('Queued', 'Running')
+             AND ((j.JobCode = @recalcCode
+                   AND (j.DocumentId IN (SELECT d.Id FROM doc.Document d WHERE d.ProjectId = @projectId)
+                        OR j.TargetKey LIKE @projectPrefix ESCAPE '\'
+                        OR j.JobId LIKE @projectPrefix ESCAPE '\'))
+                  OR (j.JobCode = @monthsCode AND j.TargetKey LIKE @monthsPrefix))) AS Recalculations,
           (SELECT COUNT(*) FROM itg.JobProgress j
            WHERE j.State IN ('Queued', 'Running')
              AND j.TargetKey IN (SELECT CONCAT(N'ICalcSubjectSyncJob~calc-subject-sync:', c.CalcSubjectId)
@@ -116,7 +120,9 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
                 JobsSql,
                 new SqlParameter("@projectId", projectId),
                 new SqlParameter("@recalcCode", JobListKinds.RecalculationJobCode),
-                new SqlParameter("@projectPrefix", prefix))
+                new SqlParameter("@projectPrefix", prefix),
+                new SqlParameter("@monthsCode", ProjectMonthsJobs.Code),
+                new SqlParameter("@monthsPrefix", ProjectMonthsJobs.TargetPrefixOf(projectId) + "%"))
             .SingleAsync(ct)
             .ConfigureAwait(false);
 

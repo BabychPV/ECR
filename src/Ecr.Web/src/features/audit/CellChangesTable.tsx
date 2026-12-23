@@ -80,6 +80,9 @@ const OriginIcons: Readonly<Record<string, string>> = {
   Recalculation: 'M18 7V5H6l7 7-7 7h12v-2',
   Migration:
     'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  // Row journal only (sheet log): the template version migration removed, added or restored a row.
+  VersionMigration:
+    'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   // ✎ D-461: a manual value instead of a formula — the human edit pencil (the reason stands next to it in words);
   // restoring the formula — the recalculation sign. The catalog name says the rest.
   FormulaOverride: 'M4 20l4-1L19 8l-3-3L5 16z',
@@ -185,20 +188,22 @@ export function showsOverwriteMark(change: Pick<CellChange, 'isOverwrite' | 'ori
  * ✎ D-461: the change reason (`reason`) — under the origin, when there is one. A long human reason (up to 1000 characters)
  * is truncated to two lines; the full text is in the tooltip. The word «Reason» is hidden text for the screen reader.
  */
-function Reason({ reason }: { readonly reason: string | null | undefined }): ReactNode {
+function Reason({ reason, origin }: { readonly reason: string | null | undefined; readonly origin: string }): ReactNode {
   const text = cellChangeReasonText(reason);
   if (text === null) return null;
+  // The server writes the code of the source there for a value a source brought: it is a source, not somebody's reason.
+  const label = origin === 'Integration' ? t('audit.source') : t('audit.reason');
 
   return (
     <Text
       fz="xs"
       c="var(--ecr-muted)"
       lineClamp={2}
-      title={`${t('audit.reason')}: ${text}`}
+      title={`${label}: ${text}`}
       style={{ overflowWrap: 'anywhere' }}
       data-audit-reason=""
     >
-      <VisuallyHidden>{`${t('audit.reason')}: `}</VisuallyHidden>
+      {origin === 'Integration' ? `${label}: ` : <VisuallyHidden>{`${label}: `}</VisuallyHidden>}
       {text}
     </Text>
   );
@@ -222,7 +227,7 @@ function OriginCell({ change }: { readonly change: CellChange }): JSX.Element {
           </Badge>
         )}
       </Group>
-      <Reason reason={change.reason} />
+      <Reason reason={change.reason} origin={change.origin} />
     </>
   );
 }

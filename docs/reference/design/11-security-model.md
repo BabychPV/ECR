@@ -163,7 +163,7 @@ services.AddAuthentication(options =>
 ┌──────────────────────────▼──────────────────────────────────────┐
 │  ПРИЗНАЧЕННЯ                                                    │
 │  Роль → AD-група "ECR_Water_Mangistau"  АБО  локальний користувач│
-│  Область: Project=2026, Region=Mangistau, Contractor=AGS        │
+│  Область: Project=2026, Region=Mangistau, Contractor=C007        │
 │  IsReadOnly=false, ValidTo=2027-01-31, ExtraGraceDays=+10        │
 └─────────────────────────────────────────────────────────────────┘
 ```

@@ -125,7 +125,8 @@ function mockFetch(
         if (calendarFails) return jsonResponse({ title: 'boom', status: 500 }, 500);
         return jsonResponse({
           projectId: 1, periodKind: 'Monthly', currentPeriodMode: 'Auto', timeZoneId: 'UTC', policy: {},
-          periods: Calendar.map(period),
+          // A yearly project has one period, the anchor: its months are columns, not periods.
+          periods: (yearlyProject ? [Anchor] : Calendar).map(period),
         });
       }
       if (url.includes('/period-reopen')) {
@@ -333,6 +334,7 @@ describe('DocumentPage: проблеми розрахунку документа
   it(
     'рік, річний проєкт як HSE400 (monthColumns порожній): перехід до колонки жовтня з monthColumnCodes',
     async () => {
+      // The month is no period of the project: the correction of a period outside the calendar must not drop it from the address.
       navigation.requests.length = 0;
       show(`/documents/1?periodKey=${String(October)}`, 'YearWithMonthColumns', { yearlyProject: true });
 

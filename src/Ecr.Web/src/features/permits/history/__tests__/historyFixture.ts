@@ -10,11 +10,11 @@ export function seaWaterRow(overrides: Partial<RowPermitHistory> = {}): RowPermi
     columnCode: 'Permit',
     permitSource: 'row',
     permits: [
-      { segmentId: null, registryEntryId: 11, permit: 'KZ29VCZ14622425', from: null, until: '2026-02-14', addedBy: null, addedAt: null },
+      { segmentId: null, registryEntryId: 11, permit: 'KZ04TST00000004', from: null, until: '2026-02-14', addedBy: null, addedAt: null },
       {
         segmentId: 5,
         registryEntryId: 12,
-        permit: 'KZ46VCZ14622410',
+        permit: 'KZ05TST00000005',
         from: '2026-02-15',
         until: null,
         addedBy: 'e2e-admin',
@@ -26,8 +26,8 @@ export function seaWaterRow(overrides: Partial<RowPermitHistory> = {}): RowPermi
         month: '2026-02-01',
         columnCodes: ['Feb'],
         parts: [
-          { partNo: 1, registryEntryId: 11, permit: 'KZ29VCZ14622425', dayFrom: '2026-02-01', dayTo: '2026-02-14' },
-          { partNo: 2, registryEntryId: 12, permit: 'KZ46VCZ14622410', dayFrom: '2026-02-15', dayTo: '2026-02-28' },
+          { partNo: 1, registryEntryId: 11, permit: 'KZ04TST00000004', dayFrom: '2026-02-01', dayTo: '2026-02-14' },
+          { partNo: 2, registryEntryId: 12, permit: 'KZ05TST00000005', dayFrom: '2026-02-15', dayTo: '2026-02-28' },
         ],
         cells: [{ columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false }],
       },

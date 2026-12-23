@@ -246,6 +246,7 @@ import { installF2Edit } from './f2Edit';
 import { installEnterKeyCompat } from './keyboardCompat';
 import {
   deferWhileCommitting,
+  hasWaitingKeys,
   installPasteQueue,
   installCopyDefer,
   installKeyCommitGate,
@@ -340,6 +341,8 @@ import {
 } from '@/features/registries/lookupTargets';
 import { splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitRefusal';
 import { usePermitGridMarks } from '@/features/permits/history/usePermitGridMarks';
+import { useEditAfterMarks } from '@/features/permits/history/useEditAfterMarks';
+import { headerEnds } from './headerEnds';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
 import { permitHistoryKey } from '@/features/permits/history/api';
 import { usePermitHistory } from '@/features/permits/history/usePermitHistory';
@@ -2090,7 +2093,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     );
   }, [data?.columns, registryTargets]);
   const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
-  const permitMarks = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
+  const { marks: permitMarks, ready: permitMarksReady } = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
   useEffect(() => {
     seenPartsRef.current = permitMarks?.withSeenParts ?? null;
   }, [permitMarks]);
@@ -2116,20 +2119,29 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [columns, frozenCount, data, permitMarks, locksByRow]);
 
   // ✎ (j) j2: Enter/F2/double-click/typing on a month cell shared by two permits opens the split dialog, not the editor.
-  const onBeforeEditStart = useCallback(
-    (event: CustomEvent<{ prop?: unknown; model?: unknown }>) => {
-      if (tableDefId === undefined) return;
-      const target = permitMarks?.splitTarget(
-        event.detail,
-        { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId },
-        rowKeyOf,
-      );
-      if (target === null || target === undefined) return;
-
-      event.preventDefault();
+  // ⛔ Which cells are shared is known later than the cells themselves: an editor asked for before that waits (`useEditAfterMarks`).
+  // A failed answer ends the wait: the marks may never come.
+  const sharedCellsUnknown =
+    tableDefId !== undefined &&
+    (hasPermitColumn
+      ? !permitMarksReady || (permitHistory.isPending && permitHistory.failureCount === 0)
+      : lookupRegistryDefIds.length > 0 && registriesList.isPending && registriesList.failureCount === 0);
+  const mayBeShared = useCallback(
+    (prop: unknown) => data?.columns.some((column) => column.code === prop && isNumericColumn(column)) === true,
+    [data?.columns],
+  );
+  const onBeforeEditStart = useEditAfterMarks(
+    sharedCellsUnknown,
+    mayBeShared,
+    (start) => {
+      if (tableDefId === undefined) return false;
+      const target = permitMarks?.splitTarget(start, { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }, rowKeyOf);
+      if (target === null || target === undefined) return false;
       requestCellSplit(target);
+
+      return true;
     },
-    [permitMarks, documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId],
+    rowKeyOf,
   );
 
   const gridColumnData = useMemo(
@@ -2660,7 +2672,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const onBeforeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
       if (data === undefined) event.preventDefault();
-      if (data === undefined || readOnly) return;
+      if (readOnly) {
+        // The sheet was closed while the value was on its way (the keys wait for a field that is drawn late): not drawn, not saved, and it is said.
+        event.preventDefault();
+        // Opened and left without a change - nothing of the person's was refused.
+        const changed = (event.detail as { val?: unknown } | undefined)?.val !== undefined && !untouchedEditor();
+        editorTouched.current?.reset();
+        if (changed) showWarning(t('grid.editTurnedReadOnly'));
+        return;
+      }
+      if (data === undefined) return;
 
       const detail = event.detail as
         | { prop?: string | number; model?: unknown; val?: unknown }
@@ -2803,7 +2824,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         event.preventDefault();
         refuseOnFirstRows();
       }
-      if (data === undefined || readOnly || !isRangeEdit(event.detail)) return;
+      if (data === undefined || !isRangeEdit(event.detail)) return;
+      if (readOnly) {
+        event.preventDefault();
+        showWarning(t('grid.editTurnedReadOnly'));
+        return;
+      }
 
       const detail = event.detail;
       // Delete over several cells of the total row: they must not even look empty until the next drawing.
@@ -3284,7 +3310,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         installF2Edit(node),
         // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
         // keys after Enter/Tab are queued until the focus move finishes.
-        installKeyCommitGate(node, () => showWarning(t('grid.typedBeforeClickLost'))),
+        installKeyCommitGate(node, (why) => showWarning(t(why === 'click' ? 'grid.typedBeforeClickLost' : 'grid.typedLate'))),
         // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
         installPasteQueue(
           node,
@@ -3323,7 +3349,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           // The session is closed (logout, change in another tab) — no prompt, as in
           // `useDocumentPending`: there is nothing left to save.
           const onUnload = (event: BeforeUnloadEvent): void => {
-            if (isSessionClosed() || !tracker.isTouched() || node.querySelector('.edit-input-wrapper') === null) return;
+            const typed = hasWaitingKeys(node) || (tracker.isTouched() && node.querySelector('.edit-input-wrapper') !== null);
+            if (isSessionClosed() || !typed) return;
 
             event.preventDefault();
             event.returnValue = '';
@@ -4356,6 +4383,7 @@ export function gridColumns(
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
   // contextual type that the function's return type itself used to give them — and
   // `model` becomes `any`. The same value, but silently without checks.
+  const ends = headerEnds(slice.columns.map((column) => column.header));
   const dataColumns: ColumnRegular[] = slice.columns.map((column) => {
     // ⛔ Requiredness — ON THE GRID, BEFORE a save attempt, not only at the moment
     // of a rejected PATCH. Two independent axes merge into one signal
@@ -4374,6 +4402,7 @@ export function gridColumns(
         : null;
     const needsCount = needsHeader?.counts.get(column.code) ?? 0;
     const monthState = monthStatus.get(column.code) ?? null;
+    const endsAt = ends.get(column.header);
     // ✎ D-6: the column's period and whether it is a decision target / can be made one.
     const monthPeriod = monthDecision?.periodOf.get(column.code)?.periodKey ?? null;
     // ✎ D-6 (item 7): the "Approve/Reject" target (submitted month) and the "Return for edits" target (approved) are different targets with their own
@@ -4476,15 +4505,15 @@ export function gridColumns(
       // hears "Name, Submitted". A column without a mark and without a unit stays an ordinary header.
       // ✎ DOCUX L2 (§4.3): the asterisk is a separate "value needed" colour sign (`aria-hidden`: the requirement is told to the screen reader by
       // the header's `aria-required` and the tooltip), next to it — the number of empty required cells of the column (a button — to the first).
-      ...(column.unitSymbol === null && monthState === null && !isRequired
+      ...(column.unitSymbol === null && monthState === null && !isRequired && endsAt === undefined
         ? {}
         : {
             columnTemplate: (h) =>
               h('span', { class: 'ecr-header-two-line' }, [
                 monthState === null
-                  ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
+                  ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt))
                   : h('span', { class: 'ecr-header-name' }, [
-                      h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader)),
+                      h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt)),
                       h('span', { class: 'ecr-header-sr' }, ', '),
                       decisionKind === undefined || monthPeriod === null || monthDecision === undefined
                         ? h(
@@ -5054,11 +5083,20 @@ function requiredHeaderParts(
   count: number,
   columnCode: string,
   needsHeader: { readonly goTo: (columnCode: string) => void } | undefined,
+  /** Where the end that tells the header from its neighbours starts (`headerEnds`). */
+  endsAt: number | undefined,
 ): ReturnType<Parameters<NonNullable<ColumnRegular['columnTemplate']>>[0]>[] {
-  if (!isRequired) return [h('span', {}, header)];
+  const name =
+    endsAt === undefined
+      ? h('span', {}, header)
+      : h('span', { class: 'ecr-header-ends' }, [
+          h('span', { class: 'ecr-header-start' }, header.slice(0, endsAt)),
+          h('span', { class: 'ecr-header-end' }, header.slice(endsAt)),
+        ]);
+  if (!isRequired) return [name];
 
   return [
-    h('span', {}, header),
+    name,
     h('span', { class: 'ecr-header-required', 'aria-hidden': 'true' }, ' *'),
     ...(count === 0 || needsHeader === undefined
       ? []

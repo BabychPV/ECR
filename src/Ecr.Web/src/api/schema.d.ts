@@ -12082,6 +12082,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What changed in a submitted sheet since its submission: totals (first page), then one entry per cell, the submitted value
+         *     against the present one, newest first. A sheet that is not submitted — an empty list.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period. */
+                    periodKey?: number;
+                    /** @description Copy of the sheet; without it — the original. */
+                    sheetCopyId?: number;
+                    /** @description Page size; `0` — 50, at most 100. */
+                    limit?: number;
+                    /** @description Cursor of the next page. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                    /** @description Sheet. */
+                    sheetDefId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChangesSinceSubmissionPage"];
+                        "text/json": components["schemas"]["ChangesSinceSubmissionPage"];
+                        "text/plain": components["schemas"]["ChangesSinceSubmissionPage"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/sheets/{sheetDefId}/copies": {
         parameters: {
             query?: never;
@@ -41621,6 +41698,12 @@ export interface components {
             /** @description Причина; обов'язкова при відхиленні. */
             reason: null | string;
             /**
+             * @description `token` of `GET …/sheets/{sheetDefId}/changes-since-submission` the person had on the screen: numbers written after it
+             *     was read refuse the approval (`409 err.ECR-DOC-0409.changedSinceSeen` with `count`). Optional: without it the server
+             *     doesn't compare.
+             */
+            seenChanges?: null | string;
+            /**
              * Format: int64
              * @description RS: копія аркуша; `null` — оригінал.
              */
@@ -41991,6 +42074,8 @@ export interface components {
         BindingIssueDto: {
             /** @description Full counts. */
             counts: components["schemas"]["BindingCountsDto"];
+            /** @description Months (1 to 12) without a link; empty for the other kinds. */
+            months: number[];
             /** @description The first outputs. */
             outputCodes: string[];
             /** @description Kind. */
@@ -42015,7 +42100,7 @@ export interface components {
          * @description How a binding, or a result without one, compares with what the program connects by itself.
          * @enum {unknown}
          */
-        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
+        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
         /** @description Bindings of a methodology in short: what is automatic, and only what is not in detail. */
         BindingSummaryDto: {
             /** @description Script version the bindings are compared with; null when the methodology has none. */
@@ -44483,6 +44568,46 @@ export interface components {
             level: null | components["schemas"]["StreamEnforcement"];
             /** @description Причина; обов'язкова. */
             reason: null | string;
+        };
+        /** @description A page of what changed in a sheet since it was submitted. */
+        ChangesSinceSubmissionPage: {
+            /** @description Cells, the submitted value against the present one; newest first. */
+            items: components["schemas"]["SheetActivityItem"][];
+            /** @description Cursor of the next page; `null` — the end. */
+            nextCursor: null | string;
+            /**
+             * Format: date-time
+             * @description Moment of the submission; `null` — the sheet is not submitted, nothing to show.
+             */
+            submittedAt: null | string;
+            /** @description What the reader has seen; goes back with the approval. Only on the first page of a submitted sheet. */
+            token: null | string;
+            totals: null | components["schemas"]["ChangesSinceSubmissionTotals"];
+        };
+        /** @description How much changed in a sheet since it was submitted. */
+        ChangesSinceSubmissionTotals: {
+            /**
+             * Format: int32
+             * @description Cells whose value differs from the submitted one.
+             */
+            cells: number;
+            /** @description Only the newest changes have been counted: there may be more cells than Cells. */
+            moreCells: boolean;
+            /**
+             * Format: int32
+             * @description Changes of results of methodologies; they are not in the list, only counted.
+             */
+            resultChanges: number;
+            /**
+             * Format: int32
+             * @description New rows of the source; they are added when the sheet is returned to work.
+             */
+            rowsWaitToAdd: number;
+            /**
+             * Format: int32
+             * @description Rows the source has no more; they are removed when the sheet is returned to work.
+             */
+            rowsWaitToRemove: number;
         };
         /** @description Запит кратності приєднання. */
         CheckReportDatasetJoinRequest: {
@@ -49256,6 +49381,7 @@ export interface components {
         ImportChange: {
             /** @description Колонка. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Значення з файлу; `null` — порожньо. */
             newValue: unknown;
             /** @description Поточне значення; `null` — порожньо. */
@@ -49575,6 +49701,7 @@ export interface components {
         ImportRejection: {
             /** @description Колонка; для відмови цілої таблиці — її код. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /**
              * @description Адреса комірки книги (`B3`), у якій стоїть відхилене значення (P3);
              *     для значення поза рядками таблиці (`V-10`) — єдиний її орієнтир.
@@ -49643,6 +49770,7 @@ export interface components {
             canReplace: boolean;
             /** @description Column. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Address of the cell in the workbook: rows that people added have no name of their own. */
             excelCell?: null | string;
             /** @description The value from the workbook; `null` — the cell is empty there. */
@@ -59341,6 +59469,8 @@ export interface components {
              * @description Лише правка: номер рядка на екрані (як int? CellChangeView.RowOrdinal).
              */
             rowOrdinal?: null | number;
+            /** @description Code of the source a value came from; `null` — not a value of a source. */
+            source?: null | string;
             /** @description Правка й рядок: код таблиці. */
             tableCode: null | string;
             tableNameL10n: null | components["schemas"]["LocalizedText"];

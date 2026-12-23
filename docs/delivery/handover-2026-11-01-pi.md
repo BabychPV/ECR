@@ -275,7 +275,7 @@ $db = 'EcrUpg_<lane>'
 Set-Location $main
 powershell -ExecutionPolicy Bypass -File tools\setup-dev-db.ps1 -Server localhost -Database $db -Documents 1 -DataPath F:\EcrData
 if ($LASTEXITCODE -ne 0) { throw "setup main $LASTEXITCODE" }
-powershell -ExecutionPolicy Bypass -File tools\smoke.ps1 -Server localhost -Database $db -ExistingDatabase -AdminPassword 'Dev-Bootstrap-2026!' -Port 5097
+powershell -ExecutionPolicy Bypass -File tools\smoke.ps1 -Server localhost -Database $db -ExistingDatabase -AdminPassword '<разовий пароль bootstrap>' -Port 5097
 if ($LASTEXITCODE -ne 0) { throw "smoke main $LASTEXITCODE" }
 sqlcmd -S localhost -E -d $db -Q "EXEC sp_createstats;" | Out-Null
 Set-Location $cand

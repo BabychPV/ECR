@@ -1,8 +1,10 @@
 import { useState, type JSX } from 'react';
 import { Badge, Box, Button, Checkbox, Group, Text } from '@mantine/core';
 import { auditValueText, rowText } from '@/features/audit/auditValue';
+import { originLabel } from '@/features/audit/CellChangesTable';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/sheetActivityApi';
+import { sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -117,7 +119,8 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
   );
 }
 
-function SheetLogRow({
+/** One line of the log; also the list of changes since the submission in the approval dialog. */
+export function SheetLogRow({
   item,
   sheetCode,
   onOpenCell,
@@ -125,7 +128,7 @@ function SheetLogRow({
 }: {
   item: SheetActivityItem;
   sheetCode: string;
-  onOpenCell: ((target: SheetLogTarget) => void) | undefined;
+  onOpenCell?: ((target: SheetLogTarget) => void) | undefined;
   year: boolean;
 }): JSX.Element {
   const month = year ? <MonthTag periodKey={item.periodKey} /> : null;
@@ -147,7 +150,9 @@ function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
 
 /** /** Row added / deleted: action, time, performer, table · row key, origin. */
 function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const where = [
+  // An entry without a row: the version of the whole sheet changed. It says what happened and what to do, not a table and a row.
+  const outOfDate = item.action === 'ResultsOutOfDate';
+  const row = [
     localized(item.tableNameL10n) || (item.tableCode ?? ''),
     // ✎ ux-tester-b48-meds AC-2: a row - by name or "Row N", not by a hex key.
     rowText({
@@ -160,6 +165,7 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
   ]
     .filter((part) => part.length > 0)
     .join(' · ');
+  const where = outOfDate ? t('inspector.resultsOutOfDateHint') : row;
 
   return (
     <div role="listitem" className="ecr-insp-hist" data-inspector-sheet-event={item.action ?? 'RowChange'}>
@@ -180,7 +186,7 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
       </Text>
       <Group gap="xs">
         <Badge size="xs" variant="default" radius="sm" tt="none">
-          {`${t('audit.origin')}: ${item.origin ?? ''}`}
+          {`${t('audit.origin')}: ${originLabel(item.origin ?? '')}`}
         </Badge>
       </Group>
     </div>
@@ -189,7 +195,7 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
 
 /**
  * Literal keys for the catalog guard. The existing texts "Row added" / "Row deleted" (ru/kz in the catalog) are the same
- * words as here; we do not add separate inspector keys. An unknown action — the raw code.
+ * words as here; "Row restored" has its own key. An unknown action — the raw code.
  */
 function rowActionLabel(action: string): string {
   switch (action) {
@@ -197,6 +203,10 @@ function rowActionLabel(action: string): string {
       return t('permits.page.row.added');
     case 'RowDeleted':
       return t('permits.page.row.deleted');
+    case 'RowRestored':
+      return t('inspector.rowRestored');
+    case 'ResultsOutOfDate':
+      return t('documents.calculationResultsStale');
     default:
       return action;
   }
@@ -272,8 +282,13 @@ function CellEditRow({
       </div>
       <Group gap="xs">
         <Badge size="xs" variant="default" radius="sm" tt="none">
-          {`${t('audit.origin')}: ${item.origin ?? ''}`}
+          {`${t('audit.origin')}: ${originLabel(item.origin ?? '')}`}
         </Badge>
+        {(item.source ?? '') !== '' && (
+          <Badge size="xs" variant="default" radius="sm" tt="none" data-inspector-source="">
+            {`${t('audit.source')}: ${item.source ?? ''}`}
+          </Badge>
+        )}
       </Group>
     </>
   );
@@ -301,7 +316,7 @@ function CellEditRow({
 }
 
 function WorkflowRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const reason = item.reason ?? '';
+  const reason = item.action === 'SourceRefreshed' ? sourceRefreshText(item.reason) : (item.reason ?? '');
   const clipped = reason.length > SheetLogReasonMax ? `${reason.slice(0, SheetLogReasonMax)}…` : reason;
 
   return (
@@ -342,6 +357,8 @@ function eventActionLabel(action: string): string {
       return t('workflow.eventAction.Reopen');
     case 'Recall':
       return t('workflow.eventAction.Recall');
+    case 'SourceRefreshed':
+      return t('workflow.eventAction.SourceRefreshed');
     default:
       return action;
   }
