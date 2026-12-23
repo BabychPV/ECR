@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 import { SlicePath, sliceBody } from './sliceWire';
+import { firstDataCell } from './gridCells';
 
 /**
  * CELL-STYLE «область»: фарбування рядка/таблиці ОДНИМ запитом (`PATCH …/cell-styles` із `scope`) проти РЕАЛЬНОГО
@@ -483,11 +484,11 @@ async function makeSheetEditable(page: Page): Promise<void> {
 async function submitSheet(page: Page): Promise<void> {
   await page.goto(DocumentUrl);
   const grid = page.locator('revo-grid').first();
-  await expect(grid.locator('revogr-data .rgCell').first(), 'рядки сітки не завантажилися').toBeVisible({
+  await expect(firstDataCell(grid), 'рядки сітки не завантажилися').toBeVisible({
     timeout: 60_000,
   });
 
-  await grid.locator('revogr-data .rgCell').first().click();
+  await firstDataCell(grid).click();
   await page.evaluate(async () => {
     await navigator.clipboard.writeText('101');
   });

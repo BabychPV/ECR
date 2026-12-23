@@ -221,6 +221,7 @@ public static class DependencyInjection
         services.AddScoped<IRowLockStore, RowLockStore>();
         services.AddScoped<IPermitHistoryStore, PermitHistoryStore>();
         services.AddScoped<IAuditReader, AuditReader>();
+        services.AddScoped<ISubmittedSheetChangeStore, AuditReader>();
         services.AddScoped<IConsistencyIssueReader, ConsistencyIssueReader>();
         services.AddScoped<IDocumentStore, DocumentStore>();
         services.AddScoped<IDocumentAccessModeStore, DocumentAccessModeStore>(); // P-1129-ACCESS (порція 4)

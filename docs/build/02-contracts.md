@@ -2485,6 +2485,23 @@ public interface IAuditWriter
 }
 ```
 
+#### `ISubmittedSheetChangeStore`
+
+What changed in a submitted sheet since its submission (fx-submitted-sheet-source-data): the numbers the person who approves reads
+before the decision. Every method is one command; the token of the list goes back with the approval (`ApproveSheetRequest.SeenChanges`),
+and `409 err.ECR-DOC-0409.changedSinceSeen` with `count` refuses numbers not seen: cells of the sheet and results of methodologies.
+A page looks at a limited number of records (`window`), so it has the same price whatever has changed; the count is exact when all
+the records fit, otherwise the screen says «at least».
+
+```csharp
+public interface ISubmittedSheetChangeStore
+{
+    Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct);
+    Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct);
+    Task<SubmittedSheetCells> ReadCellsAsync(SubmittedSheetScope scope, int take, int window, JournalPosition? after, CancellationToken ct);
+}
+```
+
 #### `IRowChangeAudit`
 
 Журнал додавання й видалення рядків таблиць документа (`aud.RowChange`, `11-audit-tables.sql`): запис — у ТІЙ САМІЙ транзакції, що й зміна рядка (POST row, DELETE row, нові рядки PATCH і книги Excel); читання — третє джерело журналу аркуша (`SheetActivityQuery`, тег 2) з межами читання за видимими таблицями до `TOP`. Окремий порт, а не метод `IAuditWriter`, щоб обгортки того порту в тестах не мусили знати про новий журнал. `Action` 3 (`Restored`) зарезервовано — шляху відновлення рядка ще немає.
@@ -5660,6 +5677,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/documents/{id}/sheets/{sheetDefId}/name` | `Document.Create` + запис у проєкті (перейменовує групу «<Назва> N» для всіх копій; тіло `{ nameL10n }`; → 204) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/sheet-copies/{sheetCopyId}` | `Document.Create` + запис у проєкті (видаляє копію в усіх періодах і перенумеровує решту; оригінал — 409 `ECR-DOC-0409` `sheetCopyIsOriginal`; копія з поданням/затвердженням/зрізом у будь-якому періоді — 409 `sheetCopyHasWorkflow`; → 204) | 8 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/activity` | `Document.View` | 3 |
+| `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes` | `Document.View` (живе оновлення сітки: `periodKey`, `since` — маркер попереднього опитування; → `SheetChangesDto { marker, changed, lastChangedByUserId, lastChangedBy, lastChangedAt, changedTables: [{ tableCode, tableInstanceId }] }`; власні записи викликача лише пересувають маркер; схована таблиця не потрапляє в `changedTables`; невидимий документ і схований аркуш — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/calc-status` | `Document.View` (✎ D-577 L3: `periodKey`; → `DocumentCalcStatusDto { resultsStale, resultsStaleSince, staleMonths: [{ periodKey, since, recalculable, lockedReason }], activeJobs: [{ jobId, state, kind, percent, queuePosition, estimatedStartAt, stepDone, stepTotal, currentPeriodKey, own, startedByDisplayName }], calculatedAt, lastFailure }`; `resultsStale` — лише місяці, які перерахунок перерахує (Q3); невидимий документ — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/source-templates` | `Document.View` (✎ no-hardcode-templates PR9d: → `DocumentSourceTemplateDto[] { templateId, templateCode }` — шаблони, документи яких цей документ читає напряму (ребра `DOCVALUE` графа залежностей), за Id; порожньо — джерел немає; невидимий документ — 404. Клієнт: «Відкрити джерело» панелі проблем шукає документ року цих шаблонів замість коду шаблону в коді) | 8 |
@@ -7545,7 +7563,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
 - ✎ B80 N2b — порт `ISourceMonthApprovalGate` (без нових ендпоінтів, полів і кодів): `POST /documents/{id}/submit` і
   `POST /documents/{id}/approve` (`approved: true`, будь-який крок маршруту, і оригінал, і копія аркуша) відмовляють
   422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceMonthNotApproved`** (деталі `sourceDocumentId`,
-  `sourcePeriodKey` `yyyyMM`, `sourceProjectCode`, `sourceDocumentKey`), коли водночас: шаблон документа є споживачем
+  `sourcePeriodKey` `yyyyMM`, `sourceProjectCode`, `sourceDocumentKey`; for a reader who may not open the source document
+  `err.ECR-SUB-4221.sourceMonthNotApprovedHidden` with `sourcePeriodKey` only), коли водночас: шаблон документа є споживачем
   зв'язки на `approvedOnly` і читання з документа діє (біт `readFromDocument` або ключ); документ-джерело року є (той
   самий вибір, що в завантажувачі); місяць джерела, яким володіє період аркуша (річний якір — кожен із 12), не має
   `Approved` на оригіналі аркуша. За `any`, без зв'язки, без документа-джерела року — як доти (один запит зв'язки).

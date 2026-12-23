@@ -165,6 +165,177 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// fx-submitted-sheet-source-data (AC-1, human 21.12): a SUBMITTED sheet receives the latest PI values, its methodology
+    /// recalculates, and the sheet stays submitted; a person's PATCH on it is still refused; an APPROVED sheet stays frozen.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Red before the fix: after submission the cell stayed 4 and EMISSION stayed 10 from the first run (the integration
+    /// write was refused with <c>DocumentSubmitted</c> and the job counted the sheet as locked).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task Submitted_sheet_receives_pi_values_recalculates_and_stays_submitted()
+    {
+        var pi = new FakePi();
+        pi.Set(Flow, Mid, 1.5m);
+        pi.Set(Flow, Mid.AddHours(6), 2.5m);
+
+        var stand = await ArrangeAsync(pi, routing: false);
+        using var app = stand.App;
+
+        try
+        {
+            await stand.CollectAsync(From, To);
+            var first = await stand.EmissionAsync();
+            Assert.Equal(10m, first.Value);
+
+            // Submitted: the correction in PI reaches the cell and the methodology; the state does not change.
+            await stand.SubmitSheetAsync();
+            pi.Set(Flow, Mid.AddHours(6), 6.5m);
+            await stand.CollectAsync(From, To);
+
+            Assert.Equal(8m, await stand.CellAsync(stand.ColumnA));
+            var refreshed = await stand.EmissionAsync();
+            Assert.Equal(20m, refreshed.Value);
+            Assert.NotEqual(first.RunId, refreshed.RunId);
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+
+            // The history says what came and when, the journal of changes from which source.
+            var (reason, by, sources) = await stand.SourceTraceAsync();
+            Assert.Equal(["cells=1", "results=1"], reason);
+            Assert.Equal([null, null], by);
+            Assert.Equal([stand.SourceCode], sources);
+
+            // Nothing new in the source: no new row in the history.
+            await stand.CollectAsync(From, To);
+            Assert.Equal(2, (await stand.SourceTraceAsync()).Reasons.Count);
+
+            // A person still cannot edit the submitted sheet (P-1201-SUBMIT-LOCK).
+            var human = await stand.HumanPatchAsync(stand.ColumnACode, 100m);
+            var body = await human.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.Forbidden, human.StatusCode);
+            Assert.Contains("DocumentSubmitted", body, StringComparison.Ordinal);
+            Assert.Equal(8m, await stand.CellAsync(stand.ColumnA));
+
+            // The person who approves sees the submitted value, the present one and the source.
+            var seen = await stand.ChangesSinceSubmissionAsync();
+            var change = seen.Items.Single(i => i.ColumnDefId == stand.ColumnA);
+            Assert.Equal((4m, 8m), (decimal.Parse(change.OldValue!, CultureInfo.InvariantCulture), decimal.Parse(change.NewValue!, CultureInfo.InvariantCulture)));
+            Assert.Equal(stand.SourceCode, change.Source);
+            Assert.Equal((seen.Items.Count, false), (seen.Totals!.Cells, seen.Totals.MoreCells));
+            Assert.Equal(1, seen.Totals.ResultChanges);
+
+            // Another value arrives between the list and the click: refused, with how many, and the sheet stays submitted.
+            pi.Set(Flow, Mid.AddHours(6), 7.5m);
+            await stand.CollectAsync(From, To);
+            var stale = await stand.ApproveAsync(seen.Token);
+            var refusal = await stale.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            Assert.Contains("err.ECR-DOC-0409.changedSinceSeen", refusal, StringComparison.Ordinal);
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+
+            // Read again: approved. From then on frozen - a new PI value does not reach the cell, no new run.
+            var again = await stand.ChangesSinceSubmissionAsync();
+            Assert.NotEqual(seen.Token, again.Token);
+
+            // Only results of methodologies have changed since then, no cell of the sheet: refused too, with how many.
+            await stand.NoteChangedResultsAsync(3);
+            var unseen = await stand.ApproveAsync(again.Token);
+            Assert.Equal(HttpStatusCode.Conflict, unseen.StatusCode);
+            Assert.Contains("\"count\":\"3\"", await unseen.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            again = await stand.ChangesSinceSubmissionAsync();
+            var approved = await stand.ApproveAsync(again.Token);
+            Assert.True(approved.IsSuccessStatusCode, await approved.Content.ReadAsStringAsync());
+            var last = await stand.EmissionAsync();
+            pi.Set(Flow, Mid.AddHours(6), 9.5m);
+            await stand.CollectAsync(From, To);
+
+            Assert.Equal(9m, await stand.CellAsync(stand.ColumnA));
+            Assert.Equal(last.RunId, (await stand.EmissionAsync()).RunId);
+            Assert.Null((await stand.ChangesSinceSubmissionAsync()).Token);
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
+    /// fx-submitted-sheet-source-data: a value a person entered by hand before submission is kept over PI on the submitted
+    /// sheet (<c>ConflictKeptManual</c>), exactly as on an open sheet.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task Submitted_sheet_keeps_a_manual_value_over_pi()
+    {
+        var pi = new FakePi();
+        pi.Set(Flow, Mid, 4m);
+
+        var stand = await ArrangeAsync(pi, routing: false);
+        using var app = stand.App;
+
+        try
+        {
+            await stand.CollectAsync(From, To);
+            await stand.HumanEditAsync(stand.ColumnACode, 100m);
+            await stand.SubmitSheetAsync();
+
+            pi.Set(Flow, Mid, 7m);
+            await stand.CollectAsync(From, To);
+
+            Assert.Equal(100m, await stand.CellAsync(stand.ColumnA));
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
+    /// fx-submitted-sheet-source-data (AC-U): the same rule on ANOTHER template, period and PI source, all created here -
+    /// a "months in columns" table (October 2026) with month-column routing: the submitted October sheet receives the PI
+    /// correction of its month column.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task Submitted_month_column_sheet_of_another_template_receives_pi()
+    {
+        var october = new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc);
+        var pi = new FakePi();
+        pi.Set(Flow, october, 3m);
+
+        var stand = await ArrangeAsync(pi, routing: true);
+        using var app = stand.App;
+
+        try
+        {
+            var from = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+            var to = new DateTime(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc);
+
+            await stand.CollectAsync(from, to);
+            Assert.Equal([(202610, 3m)], await stand.StoredAsync(stand.MonthColumn!.Value));
+
+            await stand.SubmitSheetAsync();
+            pi.Set(Flow, october, 5m);
+            await stand.CollectAsync(from, to);
+
+            Assert.Equal([(202610, 5m)], await stand.StoredAsync(stand.MonthColumn!.Value));
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
     /// Q-17 разом зі збором: таблиця «місяці в колонках», прапор <c>Collection:MonthColumnRouting</c> увімкнено.
     /// Атрибут, змаплений на колонку жовтня, лягає в екземпляр жовтня; змаплений на не-місячну колонку — у якір
     /// року; повторне незмінне читання не пише й не ставить перерахунку; правка людини в колонці якоря не
@@ -413,19 +584,18 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ D-462 (річний період, рішення власника продукту): ручний збір за РІК → комірка (сума року) → результат;
-    /// аркуш подано — виправлення й видалення з PI до комірки не доходять; аркуш відкликано — комірка наздоганяє
-    /// сирий шар за ВЕСЬ рік, перерахунок дає новий результат.
+    /// D-462 (a period of a year) and fx-submitted-sheet-source-data: a collection by hand for the YEAR fills the cell with the sum
+    /// of the year and the result follows; the sheet is submitted, and corrections and removals in PI still reach the cell at once,
+    /// without a recall.
     /// </summary>
     /// <remarks>
-    /// ⛔ МУТАЦІЯ: прибрати <c>SheetMaterializationTrigger.AfterCommitAsync</c> у <c>RecallSheetHandler</c> — після
-    /// відкликання задачі матеріалізації немає, комірка лишається 4, тест червоний.
+    /// Mutation: add <c>Submitted</c> to the states <c>SourceMonthRule</c> keeps from a source — the cell stays as submitted, red.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-462")]
-    public async Task Річний_період_збір_за_рік_і_відкликаний_аркуш_наздоганяє_виправлення_й_видалення()
+    public async Task Submitted_sheet_of_a_year_receives_corrections_and_removals_at_once()
     {
         var january = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc);
         var june = new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc);
@@ -446,21 +616,22 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             var first = await stand.EmissionAsync();
             Assert.Equal(10m, first.Value);
 
-            // 2. Аркуш подано: виправлення (червень 2.5 → 6.5) і видалення (січень) з PI сирий шар бачить, комірка — ні.
+            // 2. The submitted sheet of the year receives the correction (June) and the removal (January) at once.
             await stand.SubmitSheetAsync();
             pi.Set(Flow, june, 6.5m);
             pi.Remove(Flow, january);
             await stand.CollectAsync(yearFrom, yearTo);
             Assert.Equal([june], await stand.RawTimestampsAsync());
-            Assert.Equal(4m, await stand.CellAsync(stand.ColumnA));
-            Assert.Equal(first.RunId, (await stand.EmissionAsync()).RunId);
-
-            // 3. Відкликання повертає аркуш у роботу — матеріалізація за весь рік: A = 6.5, EMISSION = 16.25, новий прогін.
-            await stand.RecallSheetAsync();
             Assert.Equal(6.5m, await stand.CellAsync(stand.ColumnA));
             var caughtUp = await stand.EmissionAsync();
             Assert.Equal(16.25m, caughtUp.Value);
             Assert.NotEqual(first.RunId, caughtUp.RunId);
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+
+            // 3. The recall returns the sheet to work with the same number.
+            await stand.RecallSheetAsync();
+            Assert.Equal(6.5m, await stand.CellAsync(stand.ColumnA));
+            Assert.Equal(16.25m, (await stand.EmissionAsync()).Value);
         }
         finally
         {
@@ -593,7 +764,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
 
             userId = user.Id;
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
-            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Submit));
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Approve));
             await db.SaveChangesAsync();
         }
 
@@ -909,9 +1080,83 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
 
         public async Task HumanEditAsync(string columnCode, decimal value)
         {
+            var response = await HumanPatchAsync(columnCode, value);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"правка людини: {response.StatusCode}: {await response.Content.ReadAsStringAsync()}: {factory.ErrorsText}");
+            await PumpAsync();
+        }
+
+        /// <summary>fx-submitted-sheet-source-data: approves the submitted sheet (state in the database, no route).</summary>
+        public async Task ApproveSheetAsync()
+        {
+            await using var db = builder.CreateContext();
+            var state = await db.ApprovalStates.SingleAsync(
+                s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId && s.PeriodKey == doc.PeriodKey.Value);
+            state.Approve(userId, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+
+        /// <summary>fx-submitted-sheet-source-data: state of the stand sheet.</summary>
+        public async Task<DocumentStatus> SheetStatusAsync()
+        {
+            await using var db = builder.CreateContext();
+            return await db.ApprovalStates.AsNoTracking()
+                .Where(s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId && s.PeriodKey == doc.PeriodKey.Value)
+                .Select(s => s.Status)
+                .SingleAsync();
+        }
+
+        /// <summary>The history row a recalculation writes when it switches to other results.</summary>
+        public async Task NoteChangedResultsAsync(int numbers)
+        {
+            await using var db = builder.CreateContext();
+            var reason = $"{Ecr.Domain.Entities.Workflow.SourceRefreshWords.Results}={numbers}";
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, [At], Reason)
+                SELECT DocumentId, SheetDefId, PeriodKey, Status, Status, 7, DATEADD(SECOND, 1, SubmittedAt), {reason}
+                  FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId} AND SheetDefId = {doc.SheetDefId}
+                """);
+        }
+
+        /// <summary>The list the person who approves reads.</summary>
+        public async Task<Ecr.Application.Audit.ChangesSinceSubmissionPage> ChangesSinceSubmissionAsync()
+            => (await client.GetFromJsonAsync<Ecr.Application.Audit.ChangesSinceSubmissionPage>(
+                new Uri(
+                    $"/api/v1/documents/{doc.DocumentId}/sheets/{doc.SheetDefId}/changes-since-submission?periodKey={doc.PeriodKey.Value}",
+                    UriKind.Relative)))!;
+
+        /// <summary>The approval of a person who read the list with this token.</summary>
+        public Task<HttpResponseMessage> ApproveAsync(string? seenChanges)
+            => client.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{doc.DocumentId}/approve", UriKind.Relative),
+                new { doc.SheetDefId, PeriodKey = doc.PeriodKey.Value, Approved = true, SeenChanges = seenChanges });
+
+        /// <summary>Code of the source of the stand.</summary>
+        public string SourceCode { get; private set; } = string.Empty;
+
+        /// <summary>History rows about values of a source, and the sources named for the changes after the submission.</summary>
+        public async Task<(List<string?> Reasons, List<int?> By, List<string?> Sources)> SourceTraceAsync()
+        {
+            await using var db = builder.CreateContext();
+            SourceCode = await db.SourceEntities.AsNoTracking().Where(e => e.Id == entityId).Select(e => e.Code).SingleAsync();
+            var submittedAt = await db.ApprovalStates.AsNoTracking()
+                .Where(s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId).Select(s => s.SubmittedAt).SingleAsync();
+            var events = await db.ApprovalEvents.AsNoTracking()
+                .Where(e => e.DocumentId == doc.DocumentId && e.Action == Ecr.Domain.Entities.Workflow.ApprovalAction.SourceRefreshed)
+                .Select(e => new { e.Reason, e.ByUserId }).ToListAsync();
+            var sources = await db.Database
+                .SqlQuery<string?>(
+                    $"SELECT Reason AS Value FROM aud.CellChange WHERE DocumentId = {doc.DocumentId} AND Origin = N'Integration' AND ChangedAt > {submittedAt}")
+                .ToListAsync();
+            return ([.. events.Select(e => e.Reason)], [.. events.Select(e => e.ByUserId)], sources);
+        }
+
+        /// <summary>A person's PATCH of one cell of the stand row; the response as is.</summary>
+        public async Task<HttpResponseMessage> HumanPatchAsync(string columnCode, decimal value)
+        {
             var slice = await client.GetStringAsync(
                 new Uri($"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}", UriKind.Relative));
-            var response = await client.PatchAsJsonAsync(
+            return await client.PatchAsJsonAsync(
                 new Uri($"/api/v1/documents/{doc.DocumentId}/cells", UriKind.Relative),
                 new
                 {
@@ -928,8 +1173,6 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                         },
                     },
                 });
-            Assert.True(response.StatusCode == HttpStatusCode.OK, $"правка людини: {response.StatusCode}: {await response.Content.ReadAsStringAsync()}: {factory.ErrorsText}");
-            await PumpAsync();
         }
 
         /// <summary>Методологія-скрипт через API: EF = 2.5, EMISSION = row.A × EF (прив'язку до EMISSION дає публікація), публікація.</summary>

@@ -31,7 +31,8 @@ public sealed class GetDocumentRequiredInputsHandler(
     IMetadataCache metadata,
     RequiredInputsScanner scanner,
     // ✎ perf-missing-inputs-panel (огляд L, M2): та сама пам'ять переліків, що й у таблиці; без неї (тести) — щоразу зріз.
-    IMemoryCache? memory = null)
+    IMemoryCache? memory = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Скільки таблиць читається одним запитом зрізу (і тримається в пам'яті разом).</summary>
     public const int SliceChunkTables = 32;
@@ -53,7 +54,10 @@ public sealed class GetDocumentRequiredInputsHandler(
             .ConfigureAwait(false);
 
         var period = new Domain.ValueObjects.PeriodKey(periodKey);
-        var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(period);
+        var readable = await MonthOwnerReadScope
+            .InPeriodAsync(
+                monthRouter, metadata, documentId, period, await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
         var instances = (await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false))
             .Where(i => readable.CanReadTable(i.TableDefId))
             .ToList();

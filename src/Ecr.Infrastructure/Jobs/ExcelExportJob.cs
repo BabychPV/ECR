@@ -121,7 +121,7 @@ public sealed class ExcelExportJob(
             {
                 var scope = await access.ReadScopeAsync(profile, task.DocumentId, ct).ConfigureAwait(false);
                 var required = rowStatusVisibility is null
-                    ? new Dictionary<int, IReadOnlyCollection<int>>()
+                    ? new Dictionary<int, RowStatusColumns>()
                     : await rowStatusVisibility
                         .RequiredColumnsAsync(
                             task.DocumentId,
@@ -131,7 +131,10 @@ public sealed class ExcelExportJob(
                         .ConfigureAwait(false);
                 var scopes = statusLines.Select(l => l.PeriodKey).Distinct()
                     .ToDictionary(p => p, p => scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(p)));
-                statusLines = RowStatusVisibility.Filter(statusLines, required, p => scopes[p]);
+                var statusScopes = rowStatusVisibility is null
+                    ? scopes
+                    : await rowStatusVisibility.StatusScopesAsync(task.DocumentId, scopes.Keys, scope, ct).ConfigureAwait(false);
+                statusLines = RowStatusVisibility.Filter(statusLines, required, p => scopes[p], p => statusScopes[p]);
             }
         }
 

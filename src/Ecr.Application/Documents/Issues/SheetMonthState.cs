@@ -350,6 +350,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
         Workflow.SourceCascadePendingCheck.SourceDataChangedMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
+        Workflow.SourceMonthApprovalCheck.HiddenMessageKey,
         Workflow.SourceMonthApprovalCheck.ProjectMissingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishFailingMessageKey,
@@ -399,7 +400,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
-    /// <param name="maySeeSource">Whether the reader may open the source document of that text (its id); <c>null</c> - no.</param>
+    /// <param name="maySeeSource">Whether the reader may open a source document (its id), for both checks; <c>null</c> - no, it is not named.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
         CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null,
@@ -411,7 +412,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         }
 
         var gates = new List<ValidationMessage>();
-        if (await Workflow.SourceMonthApprovalCheck.FindAsync(sourceMonthGate, documentId, periodKey, "Подання", ct).ConfigureAwait(false)
+        if (await Workflow.SourceMonthApprovalCheck.FindAsync(sourceMonthGate, documentId, periodKey, "Подання", ct, maySeeSource).ConfigureAwait(false)
             is { } sourceMonth)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));
