@@ -419,7 +419,7 @@ public sealed partial class EndpointCoverageTests
         new("features/templates/templateImportModel.ts", "reason.messageKey", 1, null, [],
             "Текст причини несумісності звіту імпорту шаблону: reason.messageKey з сервера."),
 
-        new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/DocumentGrid.tsx",
+        new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/gridPieces.ts",
             ["grid.pasteNotLoaded", "grid.goToCellNotLoaded"],
             "A part of the grid loaded for an action could not be loaded (lazyPiece)."),
 

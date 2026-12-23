@@ -61,7 +61,7 @@ import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
 import { createUnitCellEditor, unitCellDisplay, unitIdOfCode } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
-import { lazyPiece } from './lazyPiece';
+import { pastePiece, revealGridCell, revealPiece, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
   cellKey,
@@ -161,12 +161,6 @@ const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('.
 // Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
 const loadNeedsInputCounter = () => import('./NeedsInputCounter');
 const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
-// Grid chunk budget: laying out a paste and scrolling to a cell are needed only for these actions; loaded when the grid mounts.
-type PastePiece = typeof import('./pastePlan');
-const pastePiece = lazyPiece<PastePiece>(() => import('./pastePlan'), 'grid.pasteNotLoaded');
-const revealPiece = lazyPiece<typeof import('./cellReveal')>(() => import('./cellReveal'), 'grid.goToCellNotLoaded');
-const revealGridCell = async (...cell: Parameters<typeof import('./cellReveal').revealGridCell>): Promise<boolean> =>
-  (await (revealPiece.now() ?? revealPiece.get()))?.revealGridCell(...cell) ?? false;
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
 
