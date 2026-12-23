@@ -13,6 +13,9 @@ import { overSeen, type SeenRow } from './seenCell';
  * To renew them: run the workflow `e2e-stand` on the branch with `grep` = «guide pictures», take `test-results/guide` from the artifact and
  * copy it over `docs/user/guide`. Labels come from the catalogue of the stand, not from this file: a renamed button needs no change here.
  *
+ * One view is not here: the popover of the calculation state (`user/calc-status-popover`). The chip appears only when a calculation went
+ * wrong or is out of date, and a document in that state would show it in every other picture too.
+ *
  * ⛔ A view that cannot be opened is an error with its name, not a missing file: the guide would show an old picture for ever.
  */
 test.describe.configure({ mode: 'default', timeout: 1_500_000, retries: 0 });
@@ -261,9 +264,9 @@ async function textsOf(context: BrowserContext, language: Language): Promise<Tex
 }
 
 /** WebP, as the guide keeps its pictures: Playwright writes PNG only, the browser itself can write the other. */
-async function save(page: Page, language: Language, name: string): Promise<void> {
+async function save(page: Page, language: Language, name: string, height?: number): Promise<void> {
   await page.waitForTimeout(700);
-  const png = await page.screenshot({ type: 'png', animations: 'disabled' });
+  const png = await page.screenshot({ type: 'png', animations: 'disabled', ...(height === undefined ? {} : { clip: { x: 0, y: 0, width: Size.width, height } }) });
   const webp = await page.evaluate(async (data) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
@@ -285,11 +288,11 @@ let world: World;
 const missing: string[] = [];
 
 /** One picture; a view that did not open is remembered with its reason, the others are still taken. */
-async function view(page: Page, language: Language, picture: string | readonly string[], open: () => Promise<void>): Promise<void> {
+async function view(page: Page, language: Language, picture: string | readonly string[], open: () => Promise<void>, height?: number): Promise<void> {
   const files = typeof picture === 'string' ? [picture] : picture;
   try {
     await open();
-    for (const file of files) await save(page, language, file);
+    for (const file of files) await save(page, language, file, height);
   } catch (error) {
     missing.push(`${language} ${files.join(', ')}: ${reasonOf(error)}`);
     // What the page shows instead, for the next try; it is not a picture of the guide.
@@ -355,7 +358,7 @@ for (const language of Languages) {
     try {
       await setLanguage(context, language);
       const t = await textsOf(context, language);
-      const take = (picture: string | readonly string[], open: () => Promise<void>): Promise<void> => view(page, language, picture, open);
+      const take = (picture: string | readonly string[], open: () => Promise<void>, height?: number): Promise<void> => view(page, language, picture, open, height);
       const close = async (): Promise<void> => {
         await page.keyboard.press('Escape');
         await page.waitForTimeout(300);
@@ -383,11 +386,11 @@ for (const language of Languages) {
       });
       await openDocument(page, 6);
       await take('user/document-more-menu', async () => { await openDocumentMore(page); });
-      await take('user/month-picker', async () => {
-        await openDocumentMore(page);
-        await page.getByTestId('document-submit-other').click(short);
-        await expect(page.getByTestId('document-submit-pick').first().or(page.getByRole('dialog').last()).first()).toBeVisible(short);
-      });
+      // The strip of months and the status line: only the head of the document, otherwise nobody sees which part is meant.
+      await openDocument(page, 6);
+      await take('user/month-picker', async () => { await expect(page.getByTestId('document-month-strip')).toBeVisible(short); }, 300);
+      await openDocument(page, 2);
+      await take('user/submit-info-popover', async () => { await expect(page.getByTestId('document-status')).toContainText('E2E', short); }, 300);
       await openDocument(page, 2);
       await take('user/document-history', async () => {
         await more(() => page.locator('[data-document-log="history"]'));
@@ -401,14 +404,9 @@ for (const language of Languages) {
       await openDocument(page, 2);
       await take('user/document-header-expanded', async () => {
         await page.getByTestId('document-header-toggle').click(short);
-        await expect(page.getByText('Energy section').first()).toBeVisible(short);
+        await expect(page.getByTestId('document-header-toggle')).toHaveAttribute('aria-expanded', 'true', short);
+        await expect(page.locator('input:visible').first()).toBeVisible(short);
       });
-      await openDocument(page, 2);
-      await take('user/submit-info-popover', async () => {
-        await page.getByTestId('document-status').locator('button').first().click(short);
-      });
-      await openDocument(page, 2);
-      await take('user/calc-status-popover', async () => { await page.getByTestId('calc-status-chip').click(short); });
       await openDocument(page, 2);
       await take('user/discussion-panel', async () => { await page.locator('[data-discussion-trigger]').click(short); });
       await openDocument(page, 2);
@@ -487,10 +485,14 @@ for (const language of Languages) {
       });
       await take('admin-howto/a11-gas-new-dialog', async () => {
         await page.getByRole('button', { name: t('gasComposition.newStream') }).first().click(short);
-        await expect(page.getByTestId('gas-stream-form')).toBeVisible(short);
+        await expect(page.getByRole('dialog').last().getByRole('textbox').first()).toBeVisible(short);
       });
       await take(['admin/admin_audit', 'admin-howto/a14-audit'], async () => { await table('/admin/audit'); });
-      await take('admin/security-users', async () => { await table('/admin/security'); });
+      await take('admin/security-users', async () => {
+        await page.goto('/admin/security');
+        await page.getByRole('tab', { name: t('security.users'), exact: true }).click({ timeout: 60_000 });
+        await expect(page.locator('table tbody tr').first()).toBeVisible({ timeout: 60_000 });
+      });
     } finally {
       await setLanguage(context, null);
       await context.close();
