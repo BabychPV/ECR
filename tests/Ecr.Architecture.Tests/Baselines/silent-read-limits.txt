@@ -113,10 +113,12 @@ told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the l
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at PiAfCatalogReader.MaxNodesPerLevel|2|the listing is marked as cut
 told|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|break at MaxCatalogRows|1|the listing is marked as cut
 told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
+told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(UnmatchedKeysKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/MethodologyCategoryRuleChecks.cs|Take(ListedCodes)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Application/Calculations/PublicationApprovedBindings.cs|Take(MaxListedMonths)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Calculations/RecalculationSkips.cs|Take(MaxListed)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Calculations/Subjects/CalcSubjectService.cs|Take(MaxResultRows)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Calculations/Subjects/RunCalcSubjectHandler.cs|Take(MaxReportedRejections)|2|examples in a message; the check itself reads everything
