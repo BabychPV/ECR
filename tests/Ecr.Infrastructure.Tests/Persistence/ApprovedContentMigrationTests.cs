@@ -27,16 +27,31 @@ public sealed class ApprovedContentMigrationTests(SqlServerFixture sql)
         var index = all.FindIndex(m => m.EndsWith(Name, StringComparison.Ordinal));
         Assert.True(index > 0, $"There is no migration *{Name}.");
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(all[index]);
 
+        // States of every kind from before the update: the new constraint accepts them as they are.
+        await migrator.MigrateAsync(all[index - 1]);
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE wf.ApprovalState NOCHECK CONSTRAINT ALL;
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+            VALUES (11, 70, 202601, 0, NULL), (12, 70, 202601, 1, NULL), (13, 70, 202601, 2, '2026-02-01'), (14, 70, 202601, 3, '2026-02-01');
+            """);
+        await migrator.MigrateAsync(all[index]);
+        Assert.Equal(4, await CountAsync(cs, "wf.ApprovalState WHERE ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL"));
+        Assert.Equal(1, await CountAsync(cs, "sys.check_constraints WHERE name = N'CK_ApprState_Content' AND is_not_trusted = 0"));
+
+        await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO cfg.ApprovedBindingSet (SheetDefId, ContentHash) VALUES (70, 0x01), (70, 0x02);
             INSERT INTO cfg.ApprovedBindingSetItem (SetId, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
             SELECT Id, 5, 6, 7, 8, N'OUT', N'{{}}' FROM cfg.ApprovedBindingSet WHERE ContentHash = 0x02;
             INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ApprovedBindingSetId, ApprovedRowMark)
-            SELECT v.D, 70, 202601, 2, '2026-02-01', s.Id, 900 FROM (VALUES (1), (2)) v(D) JOIN cfg.ApprovedBindingSet s ON s.ContentHash = 0x02;
+            SELECT v.D, 70, 202601, 2, v.At, s.Id, 900 FROM (VALUES (1, '2026-02-01'), (2, '2026-02-01'), (3, NULL)) v(D, At)
+            JOIN cfg.ApprovedBindingSet s ON s.ContentHash = 0x02;
             """);
+
+        // What an old build does on reopening: it does not know the columns, so the content would stay. The database refuses.
+        var old = await Assert.ThrowsAsync<SqlException>(
+            () => db.Database.ExecuteSqlRawAsync("UPDATE wf.ApprovalState SET Status = 0 WHERE DocumentId = 1;"));
+        Assert.Contains("CK_ApprState_Content", old.Message, StringComparison.Ordinal);
 
         await migrator.MigrateAsync(all[index - 1]);
         Assert.Equal(0, await CountAsync(cs, "sys.columns WHERE name = N'ApprovedBindingSetId' AND object_id = OBJECT_ID(N'wf.ApprovalState')"));
@@ -45,9 +60,9 @@ public sealed class ApprovedContentMigrationTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlRawAsync("UPDATE wf.ApprovalState SET ApprovedAt = '2026-03-01' WHERE DocumentId = 2;");
         await migrator.MigrateAsync(all[index]);
 
-        Assert.Equal(1, await CountAsync(cs, """
+        Assert.Equal(2, await CountAsync(cs, """
             wf.ApprovalState a JOIN cfg.ApprovedBindingSetItem i ON i.SetId = a.ApprovedBindingSetId
-            WHERE a.DocumentId = 1 AND a.ApprovedRowMark = 900 AND i.BindingId = 5 AND i.OutputCode = N'OUT'
+            WHERE a.DocumentId IN (1, 3) AND a.ApprovedRowMark = 900 AND i.BindingId = 5 AND i.OutputCode = N'OUT'
             """));
         Assert.Equal(1, await CountAsync(cs, "wf.ApprovalState WHERE DocumentId = 2 AND ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL"));
         Assert.Equal(2, await CountAsync(cs, "cfg.ApprovedBindingSet"));

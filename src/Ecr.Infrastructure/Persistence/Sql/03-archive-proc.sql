@@ -1482,7 +1482,12 @@ BEGIN
                JOIN   cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
                JOIN   cfg.TemplateVersion AS v ON v.Id = sd.TemplateVersionId
                WHERE  a.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
-                 AND  a.Status = 2 AND a.ApprovedBindingSetId IS NULL AND v.WorkflowMode = 0) AS x;
+                 AND  a.Status = 2 AND a.ApprovedBindingSetId IS NULL AND v.WorkflowMode = 0
+                 -- Only where the archive has this sheet of the document. After a version migration the approval is on the sheet of the
+                 -- new version and the copy on the tables of the old one: nothing would match, and an EMPTY set would say "approved
+                 -- without bindings". Unknown stays NULL.
+                 AND  EXISTS (SELECT 1 FROM arc.TableInstance AS ti JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
+                                 WHERE ti.PeriodKey = a.PeriodKey AND ti.DocumentId = a.DocumentId AND t.SheetDefId = a.SheetDefId)) AS x;
 
         INSERT INTO @frz (Grp, SheetDefId) SELECT Grp, SheetDefId FROM @frzMonth;
 
@@ -1541,7 +1546,25 @@ BEGIN
         FROM   wf.ApprovalState AS a
         JOIN   @frzMonth AS f ON f.PeriodKey = a.PeriodKey AND f.SheetDefId = a.SheetDefId
         JOIN   @frz AS g ON g.Grp = f.Grp
-        WHERE  a.Status = 2 AND a.ApprovedBindingSetId IS NULL;
+        WHERE  a.Status = 2 AND a.ApprovedBindingSetId IS NULL
+          AND  EXISTS (SELECT 1 FROM arc.TableInstance AS ti JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
+                                 WHERE ti.PeriodKey = a.PeriodKey AND ti.DocumentId = a.DocumentId AND t.SheetDefId = a.SheetDefId);
+
+        -- What stays unknown is said in the journal of the run (and counted by the health check `approvedcontent`).
+        UPDATE r
+        SET    r.ErrorMessage = LEFT(CONCAT(r.ErrorMessage + N' ', N'Approved sheet months without stored result bindings: ', u.N,
+                                            N'. They follow the present bindings. Run tools/approved-content/Freeze-ApprovedBindings.sql.'), 2000)
+        FROM   itg.ArchiveRun AS r
+        JOIN   @Runs AS rr ON rr.RunId = r.Id
+        JOIN  (SELECT dd.ProjectId, COUNT(*) AS N
+               FROM   wf.ApprovalState AS a
+               JOIN   doc.Document AS dd ON dd.Id = a.DocumentId
+               JOIN   arc.CalcSnapshotPeriod AS m ON m.PeriodKey = a.PeriodKey
+               JOIN   cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
+               JOIN   cfg.TemplateVersion AS v ON v.Id = sd.TemplateVersionId
+               WHERE  a.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+                 AND  a.Status = 2 AND a.ApprovedBindingSetId IS NULL AND v.WorkflowMode = 0
+               GROUP BY dd.ProjectId) AS u ON u.ProjectId = rr.ProjectId;
 
         DELETE FROM arc.CellValue     WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
         DELETE FROM arc.TableRow      WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;

@@ -171,6 +171,29 @@ public sealed partial class WorkflowTransactionTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task An_approval_that_fails_takes_its_new_set_with_it_and_the_waiting_one_stores_its_own()
+    {
+        var world = await ArrangeAsync();
+        await AddBindingsAsync(world, "A", "B");
+
+        await using var first = CreateContext();
+        await using var second = CreateContext();
+        await using var firstTx = await first.Database.BeginTransactionAsync();
+        await using var secondTx = await second.Database.BeginTransactionAsync();
+        await new ApprovedContentStore(first).CaptureAsync(world.SheetDefId, CancellationToken.None);
+        var waiting = new ApprovedContentStore(second).CaptureAsync(world.SheetDefId, CancellationToken.None);
+        await firstTx.RollbackAsync();
+        var two = await waiting;
+        await secondTx.CommitAsync();
+
+        await using var db = CreateContext();
+        Assert.Equal(two.BindingSetId, (await db.ApprovedBindingSets.AsNoTracking().SingleAsync(s => s.SheetDefId == world.SheetDefId)).Id);
+        Assert.Equal(2, await db.ApprovedBindingSetItems.CountAsync(i => i.SetId == two.BindingSetId));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task A_sheet_copy_holds_its_own_content_and_leaves_the_original_alone()
     {
         var world = await ArrangeAsync(submitted: true);

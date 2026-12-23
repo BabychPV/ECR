@@ -41,7 +41,8 @@ public static class ApprovedContentMigrationSql
         UPDATE a
         SET    a.ApprovedBindingSetId = k.ApprovedBindingSetId, a.ApprovedRowMark = k.ApprovedRowMark
         FROM   wf.ApprovalState a
-        JOIN   wf.KeptApprovedContent k ON k.StateId = a.Id AND k.SheetDefId = a.SheetDefId AND k.ApprovedAt = a.ApprovedAt
+        JOIN   wf.KeptApprovedContent k ON k.StateId = a.Id AND k.SheetDefId = a.SheetDefId
+               AND EXISTS (SELECT k.ApprovedAt INTERSECT SELECT a.ApprovedAt)
         WHERE  a.Status = 2;
         DROP TABLE wf.KeptApprovedContent, cfg.KeptApprovedBindingSetItem, cfg.KeptApprovedBindingSet;');
         """;

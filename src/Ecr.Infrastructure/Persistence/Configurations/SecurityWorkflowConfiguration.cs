@@ -135,8 +135,15 @@ public sealed class ApprovalStateConfiguration : IEntityTypeConfiguration<Approv
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("ApprovalState", "wf", t => t.HasCheckConstraint(
-            "CK_ApprState_Reopen", "ReopenedAt IS NULL OR ReopenReason IS NOT NULL"));
+        builder.ToTable("ApprovalState", "wf", t =>
+        {
+            t.HasCheckConstraint("CK_ApprState_Reopen", "ReopenedAt IS NULL OR ReopenReason IS NOT NULL");
+
+            // R4: only an approved sheet holds content. An old build left running does not know these columns: reopening by it would
+            // leave the content, and the next approval would carry the bindings of the one before. It gets an error instead.
+            t.HasCheckConstraint(
+                "CK_ApprState_Content", "Status = 2 OR (ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL)");
+        });
 
         // Ключ — сурогат; трійка «документ × аркуш × період» тримається
         // окремим UNIQUE (02a-db-schema.md).
