@@ -63,7 +63,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.Equal(12m, await SliceValueAsync(u.Worker, b, 0, "OUT_B").ConfigureAwait(true));
 
-        using var approver = await SignInAsync(app, ["Document.View", "Document.Reopen"], s, GrantLevel.Write).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, ["Document.View", "Document.Reopen"], s, GrantLevel.Approve).ConfigureAwait(true);
         using var returned = await approver.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Document.DocumentId}/reopen", UriKind.Relative),
             new { sheetDefId = b.Document.SheetDefId, periodKey = s.PeriodKey, reason = "correction" }).ConfigureAwait(true);
