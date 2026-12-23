@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// порожній базі скан і пошук однакові, і замір нічого б не довів.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class TableFillMonthRoutedReadsTests(SqlServerFixture sql, ITestOutputHelper output) : IDisposable
+public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql, ITestOutputHelper output) : IDisposable
 {
     private const int ViewMonth = 10;
 
