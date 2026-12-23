@@ -322,7 +322,11 @@ public sealed class MigrateDocumentVersionHandler(
 
     // ✎ P-1123-4: каталог одиниць - лише для заяв перепідписання одиниць у мапі переносу. `null` (прямий конструктор у
     // тестах) - заява відхиляється (migrateRenameMapInvalid), без неї нічого не змінюється.
-    IUnitCatalog? units = null)
+    IUnitCatalog? units = null,
+
+    // integ-recalc-self-heal (A1): the post-migration recalculation as an intent in T2 (both or neither); `null` (direct
+    // constructor in tests) — the old after-commit enqueue.
+    IRecalcOutbox? recalcOutbox = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1003,6 +1007,7 @@ public sealed class MigrateDocumentVersionHandler(
         DocumentVersionMigrationDto? result = null;
         var grantedUsers = new GrantedUsers([], Overflow: false);
         var formulaTables = 0;
+        RecalcIntentRef? migrationIntent = null;
 
         // ⛔ Б1 (P1-1/P1-2): ДВІ транзакції з зафіксованим маркером «міграція в процесі» між ними.
         //  T1 — блок проєкту, структура документів, план, відмови; наприкінці ставить маркер і КОМІТИТЬСЯ: відтоді писарі
@@ -1277,6 +1282,13 @@ public sealed class MigrateDocumentVersionHandler(
             }
 
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
+
+            // integ-recalc-self-heal (A1): the recalculation intent commits with the migration; a lost after-commit enqueue is
+            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate».
+            migrationIntent = recalcOutbox is not null && result is not null && formulaTables > 0
+                ? await recalcOutbox.AddAsync(Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow), innerCt)
+                    .ConfigureAwait(false)
+                : null;
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
@@ -1295,7 +1307,11 @@ public sealed class MigrateDocumentVersionHandler(
         // ⛔ LP-41: нова/змінена формула без перерахунку лишається порожньою до явної дії людини (інкрементний
         // шлях не бере формул поза зміненими комірками). Один coalesced перерахунок проєкту — лише коли план
         // щось додав чи змінив і лише ПІСЛЯ коміту; сухий прогін і перенос без змін формул нічого не ставлять.
-        if (result is not null && formulaTables > 0)
+        if (migrationIntent is { } intent)
+        {
+            await recalcOutbox!.DispatchNowAsync(intent, CancellationToken.None).ConfigureAwait(false);
+        }
+        else if (result is not null && formulaTables > 0)
         {
             await MigrationRecalculation
                 .EnqueueAsync(jobs, log, clock.UtcNow, projectId, formulaTables, CancellationToken.None)

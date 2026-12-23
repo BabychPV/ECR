@@ -464,6 +464,9 @@ IF @@ROWCOUNT = 0
 | `Jobs:Queue:Mode` | так, поза Development (`deploy-ecr.ps1` пише сам) | *порожньо* | Одне з: Quartz, Database. |
 | `Jobs:Queue:PollIntervalMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
+| `Jobs:RecalcOutbox:ApprovedOverrideHours` | ні | `24` | Ціле число, не менше 1. how long after the confirmation a delayed recalculation may still rewrite approved months |
+| `Jobs:RecalcOutbox:IntervalSeconds` | ні | `5` | Ціле число, не менше 1. how often recalculations that could not be queued are tried again; one short read when there are none |
+| `Jobs:RecalcOutbox:RetentionDays` | ні | `7` | Ціле число, не менше 1. how long the record of a queued recalculation is kept |
 | `Jobs:Recalculation:CellChangeSkewSeconds` | ні | `3600` | Ціле число, не менше 60. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |

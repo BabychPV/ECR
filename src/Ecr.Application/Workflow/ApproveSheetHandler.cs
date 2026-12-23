@@ -1,4 +1,5 @@
-﻿using Ecr.Application.Common;
+﻿using Ecr.Application.Calculations;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -40,7 +41,10 @@ public sealed class ApproveSheetHandler(
     ISourceImpactAssessor? sourceImpact = null,
     // ✎ F5: місяць споживача, що ще чекає каскаду від зміни джерела (HSE400, D-566), не затверджується (на жодному кроці
     // маршруту); `null` — тестові фабрики обробника.
-    ISourceCascadePendingGate? cascadeGate = null)
+    ISourceCascadePendingGate? cascadeGate = null,
+    // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the approval transaction; `null` — the old
+    // after-commit trigger call.
+    IRecalcOutbox? recalcOutbox = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -200,6 +204,7 @@ public sealed class ApproveSheetHandler(
         // змінений першою спробою (`ApproveStep`), на повторі дав би
         // `wrongState` замість затвердження.
         var finalApproved = false;
+        RecalcIntentRef? sourceIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         var approvedOverride = new System.Runtime.CompilerServices.StrongBox<ApprovedRecalculationOverride?>(null);
         await uow.ExecuteInTransactionAsync(
@@ -252,6 +257,16 @@ public sealed class ApproveSheetHandler(
                         .InsideTransactionAsync(materialization, documentId, sheetDefId, periodKey, innerCt)
                         .ConfigureAwait(false);
                 }
+
+                // integ-recalc-self-heal (A4): the dependents' recalculation commits with the final approval; the last write (see Reopen).
+                sourceIntent = await recalcOutbox
+                    .TryAddAsync(
+                        finalApproved && sourceTrigger is not null
+                            ? Calculations.RecalcIntents.ForSourceApproval(
+                                documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, approvedOverride.Value, clock.UtcNow)
+                            : null,
+                        innerCt)
+                    .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
@@ -265,11 +280,15 @@ public sealed class ApproveSheetHandler(
         // ✎ B80 (T-A): після коміту; тригер сам вирішує за зв'язкою (ApprovedOnly) і не кидає на збій постановки.
         if (finalApproved && sourceTrigger is not null)
         {
-            await (approvedOverride.Value is { } over
-                    ? sourceTrigger.OnSourceSheetApprovalChangedAsync(
-                        documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, over, ct)
-                    : sourceTrigger.OnSourceSheetApprovalChangedAsync(
-                        documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, ct))
+            await recalcOutbox
+                .AfterCommitAsync(
+                    sourceIntent,
+                    () => approvedOverride.Value is { } over
+                        ? sourceTrigger.OnSourceSheetApprovalChangedAsync(
+                            documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, over, ct)
+                        : sourceTrigger.OnSourceSheetApprovalChangedAsync(
+                            documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, ct),
+                    ct)
                 .ConfigureAwait(false);
         }
 

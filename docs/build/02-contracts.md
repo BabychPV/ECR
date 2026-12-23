@@ -2619,6 +2619,28 @@ public static class PeriodOpenedRecalculationTrigger
 }
 ```
 
+#### `IRecalcOutbox`
+
+integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
+
+```csharp
+public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
+public readonly record struct RecalcIntentRef(long Id);
+public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null);
+
+public interface IRecalcIntentHandler
+{
+    public string Kind { get; }
+    public Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct);
+}
+
+public interface IRecalcOutbox
+{
+    public Task<RecalcIntentRef> AddAsync(RecalcIntent intent, CancellationToken ct);
+    public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct);
+}
+```
+
 #### `ICollectionScheduleStore`
 
 Розклади збору (`ext.CollectionSchedule`) для редагування з інтерфейсу (`BE-21b`, ФВ-14.3). Окремо від `ICollectionStore`: той обслуговує ПРОГІН збору і живе в адаптерах джерела, а цей — конфігурацію, яку править людина. Розклад завжди віддається разом із кодом і підписом сутності джерела (`ScheduledSourceEntity`): сам по собі він має лише `SourceEntityId`, і перелік із голими числами не каже, ЩО збирається за цим cron.
@@ -8160,7 +8182,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   проєкта-власника поза вікном — ні додати, ні замінити, ні видалити; перевіряється перед погодженими місяцями; повтор
   того самого проєкту й видалення відсутнього запису — без змін і без відмови; вікно проєкту продовжено — можна).
   `POST {id}/periods/{periodKey}/run` за тієї самої умови для місяця — `409` `calcSubjectRunWindowClosed`; автоматичний
-  запуск (прохід перерахунку, синхронізація потоку) такий місяць пропускає без збою задачі. Якщо проєкт-власник
+  запуск (прохід перерахунку, синхронізація потоку) такий місяць пропускає без збою задачі. Вікно закрилось під час
+  самого прогону — те саме: результати не записано, прогін `Failed` з причиною `windowClosed`, числа місяця лишаються. Якщо проєкт-власник
   закритого місяця в архіві, відмови ті самі, але з ключами `calcSubjectRunProjectArchived` і
   `calcSubjectSourceYearOwnerArchived` (без обіцянки продовжити вікно).
   Перевірка погоджених місяців і запис — однією транзакцією під блоком періодів року, разом із
