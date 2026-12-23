@@ -80,7 +80,7 @@ public static class RecalcIntents
         ApprovedRecalculationOverride? approvedOverride, DateTime at)
         => Create(
             SourceApproval,
-            Invariant($"doc{documentId}:sheet{sheetDefId}:p{periodKey}:{change}:u{userId}:o{approvedOverride?.UserId}:{approvedOverride?.ImpactHash}:{approvedOverride?.Reason}"),
+            Invariant($"doc{documentId}:sheet{sheetDefId}:p{periodKey}:{change}:u{userId}:o{approvedOverride?.UserId}:{approvedOverride?.ConfirmedAt?.Ticks}:{approvedOverride?.ImpactHash}:{approvedOverride?.Reason}"),
             new SourceApprovalPayload(documentId, sheetDefId, periodKey, change, userId, approvedOverride, at));
 
     /// <summary>Intent of given documents × periods of one project.</summary>

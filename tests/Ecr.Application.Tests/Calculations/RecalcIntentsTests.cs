@@ -21,7 +21,10 @@ public sealed class RecalcIntentsTests
 
         RecalcIntent[] different =
         [
-            Of(7, null), Of(8, null), Of(7, new(7, "Act 1")), Of(7, new(7, "Act 1", "impact 1")), Of(7, new(7, "Act 1", "impact 2")), Of(7, new(7, "Act 2")), Of(7, new(8, "Act 1")),
+            Of(7, null), Of(8, null), Of(7, new(7, "Act 1")), Of(7, new(7, "Act 1", "impact 1")), Of(7, new(7, "Act 1", "impact 2")),
+            // Confirmed again with the same words: a waiting intent keeps its first moment, so it must not swallow the new confirmation.
+            Of(7, new(7, "Act 1", "impact 2", DateTime.UnixEpoch)), Of(7, new(7, "Act 1", "impact 2", DateTime.UnixEpoch.AddMinutes(1))),
+            Of(7, new(7, "Act 2")), Of(7, new(8, "Act 1")),
             Of(7, new(7, new string('x', 400))), Of(7, new(7, new string('x', 401))),
         ];
         Assert.Equal(different.Length, different.Select(i => i.DedupKey).Distinct().Count());
