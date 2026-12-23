@@ -99,4 +99,37 @@ public sealed partial class DocumentVersionMigrationTests
         // The set is shared: the one of the old sheet is still complete for approvals that stay on the old version.
         Assert.Equal(2, await check.ApprovedBindingSetItems.CountAsync(i => i.SetId == oldSet));
     }
+
+    /// <summary>An approval of a sheet the new version does not have goes, and its hidden rows go before it: the key has no cascade.</summary>
+    /// <remarks>Mutation: leave the hidden rows out of the workflow step - the foreign key stops the migration.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task An_approval_of_a_dropped_sheet_goes_together_with_its_hidden_rows()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+                VALUES ({s.Doc.DocumentId}, {s.Doc.SheetDefId}, {s.Doc.PeriodKey.Value}, 2, '2026-12-01');
+                INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId) VALUES (SCOPE_IDENTITY(), {s.Doc.RowIds[0]});
+                """);
+        }
+
+        var empty = new Dictionary<int, int>();
+        var plan = new VersionMigrationPlan(
+            Sheets: empty, Tables: empty, Columns: [], Rows: empty, HeaderFields: empty, NewRows: [], Items: [],
+            TransferredValues: 0, LostValues: 0, GuardedValues: 0);
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await new DocumentVersionMigrationStore(db).ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, plan, CancellationToken.None);
+            await tx.CommitAsync();
+        }
+
+        await using var check = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        Assert.False(await check.ApprovalStates.AnyAsync(a => a.DocumentId == s.Doc.DocumentId));
+        Assert.False(await check.ApprovedHiddenRows.AnyAsync(h => h.TableRowId == s.Doc.RowIds[0]));
+    }
 }

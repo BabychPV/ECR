@@ -46,7 +46,15 @@ public sealed class ApprovedContentHealthCheck(
                 .ConfigureAwait(false));
         }
 
-        var count = missing?.ToString(CultureInfo.InvariantCulture) ?? "?";
+        if (missing is null)
+        {
+            return HealthCheckResult.Degraded(await Text(
+                "health.approvedcontent.unknown",
+                "It could not be checked whether every approved sheet has its result bindings: the database did not answer.", null,
+                cancellationToken).ConfigureAwait(false));
+        }
+
+        var count = missing.Value.ToString(CultureInfo.InvariantCulture);
         return HealthCheckResult.Degraded(
             await Text(
                 "health.approvedcontent.missing",

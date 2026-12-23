@@ -3056,7 +3056,7 @@ SELECT COUNT(*) FROM sys.check_constraints
 Коли: один раз після оновлення, доки `EcrApi` і `EcrWorker` ще зупинені; пізніше — щоразу, коли картка `approvedcontent` жовта.
 
 1. Перелік (нічого не змінює й нікого не блокує):
-   `sqlcmd -S <сервер> -E -d <база> -I -b -W -s ";" -v Database="<база>" Mode="DryRun" Token="" -i tools\approved-content\Freeze-ApprovedBindings.sql -o list.txt`
+   `sqlcmd -S <сервер> -E -d <база> -I -b -W -s ";" -v Database="<база>" Mode="DryRun" Token="none" -i tools\approved-content\Freeze-ApprovedBindings.sql -o list.txt`
 2. Перелік переглядає власник даних. Другий набір рядків — місяці, у яких прив'язку змінено вже після затвердження: вони
    залишаться такими, як показані зараз. Окремий місяць виправляють поверненням у роботу.
 3. Запис: та сама команда з `Mode="Apply"` і `Token` з останнього рядка переліку (без `-o`). Усе — однією транзакцією.

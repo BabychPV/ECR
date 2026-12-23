@@ -85,7 +85,9 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
         var refused = await Assert.ThrowsAsync<SqlException>(async () => await RunTextAsync(other, await ScriptAsync("DryRun", "", "tempdb")));
         Assert.Equal(51902, refused.Number);
 
+        // Without -b sqlcmd runs on past a refusal, into the batch that writes.
         var text = await File.ReadAllTextAsync(ScriptPath);
+        Assert.True(text.IndexOf("\n:on error exit", StringComparison.Ordinal) is var stop && stop > 0 && stop < text.IndexOf("THROW 519", StringComparison.Ordinal));
         Assert.DoesNotMatch(@"DB_NAME\(\)\s+(?:NOT\s+)?IN|DB_NAME\(\)\s*(?:=|<>)\s*N'[^$]", text);
     }
 
@@ -181,7 +183,7 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
     private static string ScriptPath => Path.Combine(Root(), "tools", "approved-content", "Freeze-ApprovedBindings.sql");
 
     private static async Task<string> ScriptAsync(string mode, string token, string database)
-        => (await File.ReadAllTextAsync(ScriptPath))
+        => string.Join('\n', (await File.ReadAllLinesAsync(ScriptPath)).Where(l => !l.StartsWith(':')))   // sqlcmd's own lines
             .Replace("$(Mode)", mode, StringComparison.Ordinal)
             .Replace("$(Token)", token, StringComparison.Ordinal)
             .Replace("$(Database)", database, StringComparison.Ordinal);

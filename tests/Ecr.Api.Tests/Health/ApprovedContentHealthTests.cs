@@ -41,6 +41,24 @@ public sealed class ApprovedContentHealthTests(SqlServerFixture sql)
         await content.Received(1).CountMissingAsync(Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task Without_an_answer_of_the_database_the_card_names_no_number()
+    {
+        var content = Substitute.For<IApprovedContentStore>();
+        content.CountMissingAsync(Arg.Any<CancellationToken>()).Returns<int>(_ => throw new NoAnswerException());
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+
+        var result = await new ApprovedContentHealthCheck(content, memory, Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>())
+            .CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("could not be checked", result.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("?", result.Description!, StringComparison.Ordinal);
+    }
+
+    private sealed class NoAnswerException : System.Data.Common.DbException;
+
     /// <summary>The handler takes the store as an optional parameter: without a registration approvals would store nothing, silently.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]

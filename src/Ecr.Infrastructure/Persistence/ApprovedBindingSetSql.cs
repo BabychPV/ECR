@@ -124,7 +124,7 @@ public static class ApprovedBindingSetSql
         SELECT i.SetId
         FROM  (SELECT DISTINCT OldSetId FROM @frzState) x
         JOIN   cfg.ApprovedBindingSetItem i ON i.SetId = x.OldSetId
-        CROSS APPLY OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = N'{' THEN i.MatchJson ELSE N'{}' END) j
+        CROSS APPLY OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = NCHAR(123) THEN i.MatchJson ELSE NCHAR(123) + NCHAR(125) END) j
         JOIN  (SELECT DISTINCT o FROM @monthColumnMap) mm ON mm.o = TRY_CAST(j.[key] AS int);
 
         UPDATE s SET s.Mon = 0 FROM @frzState s WHERE NOT EXISTS (SELECT 1 FROM @frzMonthly m WHERE m.SetId = s.OldSetId);
@@ -143,15 +143,16 @@ public static class ApprovedBindingSetSql
         JOIN   cfg.ApprovedBindingSetItem i ON i.SetId = g.OldSetId
         LEFT JOIN @columnMap c       ON c.o = i.ColumnDefId
         LEFT JOIN @monthColumnMap mm ON mm.o = i.ColumnDefId AND mm.m = g.Mon
+        -- (Braces as NCHAR(123) and NCHAR(125): EF reads a brace in raw SQL as a parameter.)
         -- The condition names columns by id: they follow to the new version like the bound one, or it would match no row there. A column
         -- the new version does not have keeps its old id and matches nothing, as its cells are gone.
         OUTER APPLY (SELECT COUNT(*) AS N,
-                            CONCAT(N'{', STRING_AGG(CAST(CONCAT(
+                            CONCAT(NCHAR(123), STRING_AGG(CAST(CONCAT(
                                 N'"', STRING_ESCAPE(COALESCE(CAST(COALESCE(kc.n, km.n) AS nvarchar(20)), j.[key] COLLATE DATABASE_DEFAULT), 'json'), N'":',
                                 CASE j.[type] WHEN 1 THEN CONCAT(N'"', STRING_ESCAPE(j.[value], 'json') COLLATE DATABASE_DEFAULT, N'"')
                                               WHEN 0 THEN N'null' ELSE j.[value] COLLATE DATABASE_DEFAULT END) AS nvarchar(max)), N',')
-                                WITHIN GROUP (ORDER BY j.[key]), N'}') AS Json
-                     FROM   OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = N'{' THEN i.MatchJson ELSE N'{}' END) j
+                                WITHIN GROUP (ORDER BY j.[key]), NCHAR(125)) AS Json
+                     FROM   OPENJSON(CASE WHEN ISJSON(i.MatchJson) = 1 AND LEFT(LTRIM(i.MatchJson), 1) = NCHAR(123) THEN i.MatchJson ELSE NCHAR(123) + NCHAR(125) END) j
                      LEFT JOIN @columnMap kc      ON kc.o = TRY_CAST(j.[key] AS int)
                      LEFT JOIN @monthColumnMap km ON km.o = TRY_CAST(j.[key] AS int) AND km.m = g.Mon) k
         WHERE  c.o IS NOT NULL OR mm.o IS NOT NULL;

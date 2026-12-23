@@ -8778,6 +8778,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("ApprovalStep", "wf");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Workflow.ApprovedHiddenRow", b =>
+                {
+                    b.Property<long>("ApprovalStateId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TableRowId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ApprovalStateId", "TableRowId");
+
+                    b.ToTable("ApprovedHiddenRow", "wf");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.SubmissionSnapshot", b =>
                 {
                     b.Property<long>("Id")
@@ -11257,6 +11270,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_AS_Route");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Workflow.ApprovedHiddenRow", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Workflow.ApprovalState", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalStateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ApprHiddenRow_State");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.SubmissionSnapshot", b =>
