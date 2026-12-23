@@ -35,6 +35,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ecr.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="Ecr.Api.Tests" />
   </ItemGroup>
 
   <ItemGroup>

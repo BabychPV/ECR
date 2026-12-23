@@ -44,6 +44,10 @@ public class ArchiveRestoreExecutor(EcrDbContext db, ISqlCapabilities capabiliti
                     new SqlParameter("@BatchSize", capabilities.ArchiveBatchSize),
                 ],
                 ct).ConfigureAwait(false);
+
+            // A year archived by a version before may bring back manual marks that lie at the opened month: moved before the
+            // project is opened and its months are recalculated. An error fails the return, and the next night repeats both.
+            _ = await new OverrideMarkOwnerRepair(db).MoveAsync(ct).ConfigureAwait(false);
         }
         finally
         {

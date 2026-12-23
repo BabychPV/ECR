@@ -89,7 +89,9 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
         // one request at N concurrent users. Window-driven re-reads (template revision probe, binding catalogue) happen once
         // per window per process whatever N is; with a 5 min window the long N=100 phase crossed it and showed +5 commands
         // (cfg.TemplateVersion x4, ext.CellSourceBinding x1) that are a clock effect, not growth with N.
-        using var app = new EcrApiFactory(database, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(30))
+        // The security stamp of a session is the same kind of read: with 300 s a slow runner crossed the window and showed +6
+        // commands of the first users. Both windows are longer than the whole run.
+        using var app = new EcrApiFactory(database, stampCacheSeconds: 1800, revisionWindow: TimeSpan.FromMinutes(30))
         {
             LayoutRegistry = EmptyLayoutRegistry.Instance,
             ExtraServices = services => services.AddSingleton<IStartupFilter, CountRequestsWhileMeasuring>(),

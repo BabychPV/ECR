@@ -543,6 +543,30 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         Assert.Equal([Period(4), Period(5), Period(6), Period(7)], seen[world.Doc.DocumentId]);
     }
 
+    /// <summary>integ-recalc-queue: the hook learns whether the edit was a person's (marker of the edit), not a system write.</summary>
+    /// <remarks>MUTATION: <c>PersonEdit</c> is not passed, or is always true - red.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Edit_hook_knows_whether_a_person_made_the_edit(bool person)
+    {
+        var world = await ArrangeAsync(Chain);
+        await SetInputAsync(world, 4, 47m);
+        var hook = Substitute.For<IRecalculationCompletionHook>();
+        IReadOnlyDictionary<long, int[]>? seen = null;
+        hook.OnCellsEditedAsync(Arg.Do<IReadOnlyDictionary<long, int[]>>(s => seen = s), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        DirtyCell[] cells = person
+            ? [Seed(world, 4), new DirtyCell(0, 0, PeriodKey: Period(4), TableInstanceId: world.Instance(4).InstanceId, HumanEdit: true)]
+            : [Seed(world, 4)];
+
+        await RunJobAsync(
+            world, new FormulaRecalculationRequest(world.Instance(4).InstanceId, Period(4), cells, world.Doc.DocumentId),
+            new RecordingAuditWriter(), hook);
+
+        Assert.Equal(person, Assert.IsType<ChangedPeriodsDictionary>(seen).PersonEdit);
+    }
+
     /// <summary>
     /// ✎ PERF-06b (<c>D-572</c>): хук правки отримує колонки, змінені в кожному періоді проходу (насіння й похідні) — з них
     /// хук джерела виводить місяці правки річного/квартального документа-джерела.
