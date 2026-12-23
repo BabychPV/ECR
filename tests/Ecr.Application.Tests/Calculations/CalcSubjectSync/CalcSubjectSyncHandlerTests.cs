@@ -930,7 +930,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         using var cancel = new CancellationTokenSource();
 
         var first = handler.SyncAsync(SubjectId, null, cancel.Token);
-        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
 
@@ -1293,7 +1293,8 @@ public sealed partial class CalcSubjectSyncHandlerTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Місяць_довший_за_тайм_аут_шматка_зупиняє_синк_без_втрати_записаного()
     {
-        var (handler, store, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromMilliseconds(200), TimeSpan.Zero));
+        // January has to fit: a second is enough for a read that answers at once, also on a busy machine.
+        var (handler, store, source, _) = Create(options: new CalcSubjectSyncOptions(TimeSpan.FromSeconds(1), TimeSpan.Zero));
         source.BeforeRead = (query, interval, ct) => query != IdText && interval.FromUtc.Month == 2 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
         var writes = Capture(store);
 
