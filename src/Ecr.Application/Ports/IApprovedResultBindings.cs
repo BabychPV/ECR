@@ -20,6 +20,23 @@ public interface IApprovedResultBindings
     /// <param name="ct">Cancellation token.</param>
     public Task<ResultBindings> GetResultBindingsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds, bool present, CancellationToken ct);
+
+    /// <summary>
+    /// The same with the present bindings but without the versions of the methodologies (<see cref="ColumnResultBinding.VersionIds"/>
+    /// is empty): for who only names the methodologies of a table. One command once the approved sets are in memory.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months; for a year table also those that own its month columns.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<ResultBindings> GetResultBindingsWithoutVersionsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
+    /// <summary>Code and name of the methodology of each binding, in the order of column and methodology; one command.</summary>
+    /// <param name="bindings">Present or approved bindings.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<ColumnBindingInfo>> DescribeBindingsAsync(
+        IReadOnlyCollection<ColumnResultBinding> bindings, CancellationToken ct);
 }
 
 /// <summary>The bindings an approval holds for one table; an empty list - the table had none.</summary>

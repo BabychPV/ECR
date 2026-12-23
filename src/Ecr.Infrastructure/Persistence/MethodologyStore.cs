@@ -1304,8 +1304,46 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// As many commands as <see cref="GetColumnResultBindingsAsync"/>: bindings with approvals, then versions. An approved set this
     /// process has not read yet costs one more, once.
     /// </remarks>
-    public async Task<ResultBindings> GetResultBindingsAsync(
+    public Task<ResultBindings> GetResultBindingsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds, bool present, CancellationToken ct)
+        => ResultBindingsAsync(documentId, periodKeys, tableDefIds, present, withVersions: true, ct);
+
+    /// <inheritdoc />
+    public Task<ResultBindings> GetResultBindingsWithoutVersionsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => ResultBindingsAsync(documentId, periodKeys, tableDefIds, present: true, withVersions: false, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ColumnBindingInfo>> DescribeBindingsAsync(
+        IReadOnlyCollection<ColumnResultBinding> bindings, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(bindings);
+        if (bindings.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = bindings.Select(b => b.MethodologyId).Distinct().ToList();
+        var named = (await db.Methodologies.AsNoTracking()
+                .Where(m => ids.Contains(m.Id))
+                .Select(m => new { m.Id, m.Code, m.NameL10n })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(m => m.Id);
+
+        return
+        [
+            .. bindings
+                .Where(b => named.ContainsKey(b.MethodologyId))
+                .OrderBy(b => b.ColumnDefId).ThenBy(b => b.MethodologyId)
+                .Select(b => new ColumnBindingInfo(
+                    b.MethodologyId, named[b.MethodologyId].Code.ToString(), named[b.MethodologyId].NameL10n, b.ColumnDefId, b.OutputCode)),
+        ];
+    }
+
+    private async Task<ResultBindings> ResultBindingsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds, bool present, bool withVersions,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
         ArgumentNullException.ThrowIfNull(tableDefIds);
@@ -1324,8 +1362,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return new ResultBindings([], [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, []))]);
         }
 
-        var byMethodology = await VersionsOfAsync(methodologyIds, ct).ConfigureAwait(false);
-        var versions = methodologyIds.ToDictionary(m => m, m => (IReadOnlyList<int>)[.. byMethodology[m]]);
+        var byMethodology = withVersions ? await VersionsOfAsync(methodologyIds, ct).ConfigureAwait(false) : null;
+        var versions = methodologyIds.ToDictionary(m => m, m => (IReadOnlyList<int>)(byMethodology is null ? [] : [.. byMethodology[m]]));
         ColumnResultBinding Full(ApprovedSetItem b)
             => new(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson, versions[b.MethodologyId]);
 

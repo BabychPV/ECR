@@ -448,7 +448,7 @@ public sealed class GetTableSliceHandler(
         // методології зараз чинна для цієї таблиці й що вона вимагає)
         // рахується для позначки в заголовку, а не для gate.
         var methodologyColumns = await RequiredByMethodologyColumnIdsAsync(
-            table, documentId, instance.PeriodKey, instance.TemplateVersionId, ct).ConfigureAwait(false);
+            table, documentId, instance, ct).ConfigureAwait(false);
         var requiredByMethodology = methodologyColumns.Required;
 
         // ✎ D-577 (інспектор комірки): хто пише колонку і хто читає її як обов'язковий вхід — по КОЛОНЦІ. Лише коли до
@@ -1113,55 +1113,62 @@ public sealed class GetTableSliceHandler(
     /// склад прив'язок, який кешувати не можна (він і є ключем кешу).
     /// </remarks>
     private async Task<MethodologyColumns> RequiredByMethodologyColumnIdsAsync(
-        Domain.Entities.Configuration.TableDef table, long documentId, int periodKey, int templateVersionId, CancellationToken ct)
+        Domain.Entities.Configuration.TableDef table, long documentId, TableInstanceRef instance, CancellationToken ct)
     {
         var tableDefId = table.Id;
+        var templateVersionId = instance.TemplateVersionId;
         // ⚠ Цей запит лишається на кожен зріз навмисно: увімкнення чи зняття
         // прив'язки (`cfg.CalculationBinding`) мусить бути видно негайно, і
         // саме склад прив'язок входить у ключ кешу нижче.
-        var methodologyIds = await methodologies
-            .GetMethodologyIdsBoundToTableAsync(tableDefId, ct).ConfigureAwait(false);
-
-        if (methodologyIds.Count == 0)
+        // R4: a column of an approved month goes by the bindings of its approval (ShownTableBindings).
+        var shown = await ShownTableBindings.ReadAsync(methodologies, monthRouter, documentId, instance, table, ct).ConfigureAwait(false);
+        if (shown.Groups.Count == 0)
         {
             return MethodologyColumns.None;
         }
 
-        var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        var bounds = await periods.FindPeriodBoundsAsync(documentId, instance.PeriodKey, ct).ConfigureAwait(false);
         if (bounds is null)
         {
-            return MethodologyColumns.None with { Bound = true };
+            return MethodologyColumns.None with { Shown = shown };
         }
-
-        var versionIds = await _required.CurrentVersionIdsAsync(
-            tableDefId, bounds.PeriodEnd, methodologyIds,
-            token => CurrentVersionIdsAsync(methodologyIds, bounds.PeriodEnd, token), ct)
-            .ConfigureAwait(false);
 
         var result = new HashSet<int>();
         var byVersion = new List<(int VersionId, IReadOnlySet<int> Columns)>();
 
-        foreach (var versionId in versionIds)
+        foreach (var group in shown.Groups)
         {
-            // ⛔ C1: вміст версії методології — Id колонок версії-джерела; кеш ключується ще й версією шаблону
-            // документа, інакше документ на клоні отримав би закешований набір Id іншої версії.
-            var columns = await _required.RequiredColumnIdsAsync(
-                versionId, templateVersionId, tableDefId,
-                token => RequiredColumnIdsOfVersionAsync(versionId, templateVersionId, table, token), ct)
+            var versionIds = await _required.CurrentVersionIdsAsync(
+                tableDefId, bounds.PeriodEnd, group.MethodologyIds,
+                token => CurrentVersionIdsAsync(group.MethodologyIds, bounds.PeriodEnd, token), ct)
                 .ConfigureAwait(false);
 
-            result.UnionWith(columns);
-            byVersion.Add((versionId, columns));
+            foreach (var versionId in versionIds)
+            {
+                // ⛔ C1: вміст версії методології — Id колонок версії-джерела; кеш ключується ще й версією шаблону
+                // документа, інакше документ на клоні отримав би закешований набір Id іншої версії.
+                var columns = await _required.RequiredColumnIdsAsync(
+                    versionId, templateVersionId, tableDefId,
+                    token => RequiredColumnIdsOfVersionAsync(versionId, templateVersionId, table, token), ct)
+                    .ConfigureAwait(false);
+                if (group.Columns is { } own)
+                {
+                    columns = columns.Where(own.Contains).ToHashSet();
+                }
+
+                result.UnionWith(columns);
+                byVersion.Add((versionId, columns));
+            }
         }
 
-        return new MethodologyColumns(result, byVersion, Bound: true);
+        return new MethodologyColumns(result, byVersion, shown);
     }
 
-    /// <summary>✎ D-577: обов'язкові входи методологій таблиці — разом і по версіях; <see cref="Bound"/> — є прив'язка.</summary>
+    /// <summary>✎ D-577: обов'язкові входи методологій таблиці — разом і по версіях; <see cref="Shown"/> — прив'язки, які називає заголовок.</summary>
     private sealed record MethodologyColumns(
-        HashSet<int> Required, IReadOnlyList<(int VersionId, IReadOnlySet<int> Columns)> ByVersion, bool Bound)
+        HashSet<int> Required, IReadOnlyList<(int VersionId, IReadOnlySet<int> Columns)> ByVersion, ShownTableBindings Shown)
     {
-        public static readonly MethodologyColumns None = new([], [], Bound: false);
+        public static readonly MethodologyColumns None = new([], [], ShownTableBindings.None);
     }
 
     /// <summary>
@@ -1174,7 +1181,7 @@ public sealed class GetTableSliceHandler(
     {
         var calculatedBy = new Dictionary<int, IReadOnlyList<ColumnMethodologyDto>>();
         var readBy = new Dictionary<int, IReadOnlyList<ColumnMethodologyDto>>();
-        if (!columns.Bound)
+        if (columns.Shown.Groups.Count == 0)
         {
             return (calculatedBy, readBy);
         }
@@ -1183,14 +1190,14 @@ public sealed class GetTableSliceHandler(
         // (таблиця, версії-читачі з колонками, мова) з тим самим строком, що й вибір версій (MethodologyRequiredColumnsCache).
         var key = string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"col-provenance:{tableDefId}:{language}:{string.Join(';', columns.ByVersion.Select(v => v.VersionId + "=" + string.Join(',', v.Columns.Order())))}");
+            $"col-provenance:{tableDefId}:{language}:{string.Join(';', columns.ByVersion.Select(v => v.VersionId + "=" + string.Join(',', v.Columns.Order())))}:{columns.Shown.Key}");
         if (memory is not null
             && memory.TryGetValue(key, out (Dictionary<int, IReadOnlyList<ColumnMethodologyDto>>, Dictionary<int, IReadOnlyList<ColumnMethodologyDto>>) known))
         {
             return known;
         }
 
-        foreach (var group in (await methodologies.GetColumnBindingsOfTableAsync(tableDefId, ct).ConfigureAwait(false))
+        foreach (var group in (await columns.Shown.DescribeAsync(methodologies, tableDefId, ct).ConfigureAwait(false))
                      .GroupBy(b => b.ColumnDefId))
         {
             calculatedBy[group.Key] =
@@ -1204,7 +1211,7 @@ public sealed class GetTableSliceHandler(
         if (readers.Count > 0)
         {
             var labels = await methodologies
-                .GetVersionLabelsAsync([.. readers.Select(v => v.VersionId)], ct).ConfigureAwait(false);
+                .GetVersionLabelsAsync([.. readers.Select(v => v.VersionId).Distinct()], ct).ConfigureAwait(false);
             foreach (var group in readers
                          .SelectMany(v => v.Columns.Select(c => (Column: c, Label: labels.GetValueOrDefault(v.VersionId))))
                          .Where(x => x.Label is not null)
