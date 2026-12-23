@@ -275,14 +275,20 @@ function Get-Hse400GoldenCellWrites {
 }
 
 function New-Hse400CellsPatchBody {
-    <# PATCH /api/v1/documents/{id}/cells: рядки одного екземпляра таблиці; baseVersion наявного рядка - його rowVersion. #>
-    param([Parameter(Mandatory)][int]$PeriodKey, [Parameter(Mandatory)][long]$TableInstanceId, [Parameter(Mandatory)]$Rows, [hashtable]$RowVersions = @{})
+    <#
+    PATCH /api/v1/documents/{id}/cells: рядки одного екземпляра таблиці; baseVersion наявного рядка - його rowVersion,
+    `expected` комірки - значення з прочитаного зрізу (GET documents/{id}/tables/{instanceId}). Потрібен EcrApi.ps1.
+    #>
+    param([Parameter(Mandatory)][int]$PeriodKey, [Parameter(Mandatory)][long]$TableInstanceId, [Parameter(Mandatory)]$Rows, $Slice = $null)
     $prepared = @()
+    $versions = @{}
+    if ($null -ne $Slice) { foreach ($r in @($Slice.rows)) { if ($null -ne $r) { $versions[[string]$r.rowKey] = [string]$r.rowVersion } } }
     foreach ($r in @($Rows)) {
         $bv = $null
-        if ($RowVersions.ContainsKey([string]$r.rowKey)) { $bv = $RowVersions[[string]$r.rowKey] }
+        if ($versions.ContainsKey([string]$r.rowKey)) { $bv = $versions[[string]$r.rowKey] }
         $prepared += , @{ rowKey = [string]$r.rowKey; baseVersion = $bv; cells = @($r.cells) }
     }
+    Add-EcrExpectedValue -Rows $prepared -Slice $Slice
     return @{ origin = 'UserEdit'; periodKey = $PeriodKey; tableInstanceId = $TableInstanceId; rows = $prepared }
 }
 

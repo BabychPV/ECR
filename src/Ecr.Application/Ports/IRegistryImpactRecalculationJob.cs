@@ -53,6 +53,8 @@ public interface IRegistryImpactRecalculationJob : IBackgroundJob;
 /// ✎ hse400-direct-ref P2 (P-1130-HSE400-PROJ): проєкт документа-джерела — ребра лише прямого посилання будять споживачів
 /// лише цього проєкту; <c>null</c> — усі проєкти (зміна налаштувань джерела, старі payload).
 /// </param>
+/// <param name="PersonEdit">integ-recalc-queue: the source changed by a person's edit (merging: either one).</param>
+/// <param name="SettingsChanged">integ-recalc-queue: not a number but the state of the source changed (<see cref="CascadeOrigins"/>; merging: either one).</param>
 public sealed record RegistryImpactRecalculationRequest(
     int RegistryDefId,
     IReadOnlyList<long> DocumentIds,
@@ -65,7 +67,9 @@ public sealed record RegistryImpactRecalculationRequest(
     string? OverrideReason = null,
     IReadOnlyList<int>? AlsoRegistryDefIds = null,
     int? SourceTemplateId = null,
-    int? SourceProjectId = null)
+    int? SourceProjectId = null,
+    bool PersonEdit = false,
+    bool SettingsChanged = false)
 {
     /// <summary>✎ SGF-flaring AC-3: усі довідники постановки — <see cref="RegistryDefId"/> і <see cref="AlsoRegistryDefIds"/>, без дублів.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -74,6 +78,15 @@ public sealed record RegistryImpactRecalculationRequest(
 
     /// <summary>B179 L2: стеля ланцюжка «джерело → споживач-джерело → …» (як <c>CrossPeriodFanOut.MaxHops</c>).</summary>
     public const int MaxHops = 8;
+
+    /// <summary>
+    /// What the cascade of the consumers carries. A registry change counts as a setting: a running chain has read the entries of
+    /// its scripts once for the whole claim.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CascadeOrigins Origins
+        => (PersonEdit ? CascadeOrigins.PersonEdit : CascadeOrigins.System)
+           | (SettingsChanged || !IsSourceDocumentChange ? CascadeOrigins.SettingsChanged : CascadeOrigins.System);
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 

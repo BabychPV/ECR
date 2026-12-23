@@ -87,7 +87,7 @@ public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTr
         var queued = await trigger
             .RequestManyAsync(
                 [.. from d in p.Documents from key in d.PeriodKeys where live.Contains(key) select new CalculationTarget(d.DocumentId, new PeriodKey(key))],
-                ct)
+                CascadeOrigins.SettingsChanged, ct)
             .ConfigureAwait(false);
         return new RecalcIntentOutcome(true, queued.Count);
     }

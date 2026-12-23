@@ -29,6 +29,20 @@ public interface IFormulaOverrideStore
     public Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
+    /// <summary>
+    /// Marks of a table of the year layout as the opened month shows it, in one command: its own ones, and for the columns
+    /// kept in other months the ones that lie at the owner.
+    /// </summary>
+    /// <param name="tableInstanceId">Instance of the opened month.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefId">Table.</param>
+    /// <param name="periodKey">The opened month.</param>
+    /// <param name="ownerPeriods">Column → the month its cells are kept in; columns of the opened month are not named.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<RoutedOverrideMark>> ReadRoutedInstanceAsync(
+        long tableInstanceId, long documentId, int tableDefId, PeriodKey periodKey,
+        IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct);
+
     /// <summary>Marks at addresses (batch write: what was manual before the edit).</summary>
     public Task<IReadOnlyDictionary<CellAddress, CellFormulaOverride>> ReadAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct);
@@ -96,6 +110,11 @@ public sealed record FormulaOverrideTarget(
 public sealed record FormulaOverrideMark(
     long TableRowId, int ColumnDefId, string Reason, int SetByUserId, string? SetByDisplayName, DateTime SetAt,
     CellOverrideSourceKind SourceKind = CellOverrideSourceKind.Formula, int? BindingId = null);
+
+/// <summary>A mark by the key of its row: the row of the owner's month has another id than the row on screen.</summary>
+/// <param name="RowKey">Key of the row.</param>
+/// <param name="Mark">The mark (its row id is of the month the cell is kept in).</param>
+public sealed record RoutedOverrideMark(string RowKey, FormulaOverrideMark Mark);
 
 /// <summary>Позначка ручного значення в документі проєкту (перенос версії).</summary>
 /// <param name="Address">Комірка.</param>

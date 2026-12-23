@@ -476,6 +476,37 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
             new RowWindowFetchRequest(stand.InstanceId, 202601), Substitute.For<IJobProgress>(), CancellationToken.None);
     }
 
+    /// <summary>
+    /// fx-integration-approved-month: a number held back by a submitted or approved month is told with the number and the month,
+    /// once; a new number is told again.
+    /// </summary>
+    /// <remarks>Mutation: drop the call of <c>JournalWaitingAsync</c> (no events), or its check of the previous record (three).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_number_held_back_by_an_approved_month_is_told_with_the_number_and_the_month()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var held = Substitute.For<ICellPatcher>();
+        held.ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(call => new IntegrationWriteResult(0, [], SkippedApprovedMonth:
+            [
+                .. ((IReadOnlyList<IntegrationCellValue>)call[3]).Select(c => new ApprovedMonthSkip($"{c.RowKey}:VOL", c.Value, "202602")),
+            ]));
+
+        await RunAsync(stand, new FakeWindowSource(Result(5m)), patcher: (_, _) => held);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)), patcher: (_, _) => held);
+        Assert.Contains("\"value\":\"5\"", Assert.Single(await EventsAsync(stand, "coverageEvents.approvedMonth")).Details, StringComparison.Ordinal);
+
+        await RunAsync(stand, new FakeWindowSource(Result(6m)), patcher: (_, _) => held);
+        var events = await EventsAsync(stand, "coverageEvents.approvedMonth");
+        Assert.Equal(2, events.Count);
+        Assert.All(events, e => Assert.Contains("202602", e.Details, StringComparison.Ordinal));
+    }
+
     /// <summary>Джерело з готовою відповіддю вікна; запам'ятовує запити.</summary>
     private sealed class FakeWindowSource(WindowResult result) : IExternalDataSource
     {
@@ -723,7 +754,9 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
     private sealed record Stored(string? Text, decimal? Numeric, DateTime? Date, long? EntryId);
 
     /// <summary>Події «у комірці число попереднього вікна чи джерела» для сутності стенда.</summary>
-    private async Task<List<CollectionCoverage>> StaleEventsAsync(Stand stand)
+    private Task<List<CollectionCoverage>> StaleEventsAsync(Stand stand) => EventsAsync(stand, "coverageEvents.rowWindowStale");
+
+    private async Task<List<CollectionCoverage>> EventsAsync(Stand stand, string key)
     {
         await using var db = sql.CreateContext();
         var entities = await db.RowWindowValues.AsNoTracking()
@@ -733,7 +766,7 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
             .ToListAsync();
 
         return await db.CollectionCoverages.AsNoTracking()
-            .Where(c => entities.Contains(c.SourceEntityId) && c.Details != null && c.Details.Contains("coverageEvents.rowWindowStale"))
+            .Where(c => entities.Contains(c.SourceEntityId) && c.Details != null && c.Details.Contains(key))
             .ToListAsync();
     }
 

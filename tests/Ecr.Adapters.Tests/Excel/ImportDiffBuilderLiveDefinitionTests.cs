@@ -224,7 +224,8 @@ public sealed class ImportDiffBuilderLiveDefinitionTests
 
         // Передумова: хвіст справді за межею сховища — інакше тест нічого не
         // доводив би.
-        Assert.Equal("0.30000000000000004", worksheet.Cell(2, 1).GetString());
+        Assert.Equal(
+            "0.30000000000000004", worksheet.Cell(2, 1).Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         var block = Block([new ExcelColumnRef(amount.Id, "Amount", 1, false, null)]);
 

@@ -49,6 +49,8 @@ export function warningText(kind: WarningKind): string {
       return t('permits.sheetBinding.warning.rowDeleted');
     case 'cellNotFromPermit':
       return t('permits.sheetBinding.warning.cellNotFromPermit');
+    case 'approvedMonths':
+      return t('permits.sheetBinding.warning.approvedMonths');
     case 'periodUnknown':
       return t('permits.sheetBinding.warning.periodUnknown');
     case 'periodClosed':

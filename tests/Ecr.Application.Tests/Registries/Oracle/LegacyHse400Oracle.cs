@@ -1,4 +1,4 @@
-// ⛔ ОРАКУЛ ПАРИТЕТУ (no-hardcode-templates, DESIGN §4): незмінна копія Ecr.Application.Registries.Hse400CompositionMapping
+// ⛔ ОРАКУЛ ПАРИТЕТУ (no-hardcode-templates, DESIGN §4): незмінна копія Ecr.Application.Registries.SourceDocumentCompositionMapping
 // з origin/main 562c24323 — правила імен складу HSE400, які переносяться в дані (RowDef.ExportName/ExportAliases).
 // Не правити: це еталон «як було», з яким порівнюється загальний розв'язувач SourceExportNames.
 using System.Globalization;
@@ -32,7 +32,7 @@ public sealed record OracleRow(int Year, int Month, string Stream, string Indica
 /// порядку. «Колонка існує» імпорту тут — «рядок із таким показником є в таблиці шаблону»: шаблон HSE400 збудовано
 /// з тих самих колонок старих таблиць, тож перевірка існування точна, а не наближена.
 ///
-/// Чиста логіка без БД: читання документа — <c>Hse400CompositionReader</c> (Infrastructure).
+/// Чиста логіка без БД: читання документа — <c>SourceDocumentCompositionReader</c> (Infrastructure).
 /// </remarks>
 public static partial class LegacyHse400Oracle
 {

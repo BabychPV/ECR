@@ -440,7 +440,7 @@ function IssueRow({
           )}
           {go !== null && (
             <Button size="xs" variant="light" onClick={() => onGo(go)} data-issue-go="">
-              {item.targetLabel === 'openHse400' ? t('document.calcIssues.openHse400') : t('inspector.issues.goTo')}
+              {item.targetLabel === 'openSource' ? t('document.calcIssues.openHse400') : t('inspector.issues.goTo')}
             </Button>
           )}
           {item.secondary !== null && (

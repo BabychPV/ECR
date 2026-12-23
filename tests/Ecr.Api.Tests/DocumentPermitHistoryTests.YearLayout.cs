@@ -123,6 +123,7 @@ public sealed partial class DocumentPermitHistoryTests
                             columnCode = s.SepColumnCode,
                             baseVersion = row.GetProperty("rowVersion").GetString(),
                             parts = new decimal?[] { 5.5m, 7.25m },
+                            expectedParts = new decimal?[] { null, null },
                             expected = SeenCell.Of(row, s.SepColumnCode),
                         },
                     },

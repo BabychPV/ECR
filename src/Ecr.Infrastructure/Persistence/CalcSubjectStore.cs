@@ -634,7 +634,7 @@ public sealed class CalcSubjectStore(
             ? new Dictionary<int, string>()
             : periodKeys.Distinct().ToDictionary(
                 p => p, p => CalcSubjectInputStamp.Compute(
-                    p, inputs.Value.RegistryIds, inputs.Value.Entries, inputs.Value.Sources, inputs.Value.References));
+                    p, inputs.Value.RegistryIds, inputs.Value.Entries, inputs.Value.Sources, inputs.Value.References, inputs.Value.ImplicitIds));
     }
 
     /// <inheritdoc />
@@ -658,6 +658,19 @@ public sealed class CalcSubjectStore(
         }
 
         return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, DateTime>> LastImplicitUseChangesAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var resolved = await ResolveRegistryInputsAsync(subjectId, periodKeys.Count == 0, ct).ConfigureAwait(false);
+        var entries = resolved is null ? [] : await EntryFactsAsync(resolved.Value.ImplicitIds, ct).ConfigureAwait(false);
+        return periodKeys.Distinct()
+            .Select(p => (Period: p, Last: CalcSubjectInputStamp.LastChange(p, entries, [])))
+            .Where(x => x.Last is not null)
+            .ToDictionary(x => x.Period, x => x.Last!.Value);
     }
 
     /// <inheritdoc />
@@ -767,7 +780,7 @@ public sealed class CalcSubjectStore(
     /// Subject inputs: registries (edges and <c>REG*</c>), their entries (cache), source documents of the period years and (✎ calc-pi-2b)
     /// rows of the reference streams <c>STREAMVALUE</c> with time up to the end of the latest period.
     /// </summary>
-    private async Task<(List<int> RegistryIds, IReadOnlyList<CalcSubjectRegistryEntryFact> Entries, List<CalcSubjectSourceDocumentFact> Sources, List<CalcSubjectReferenceRowFact> References)?>
+    private async Task<(List<int> RegistryIds, IReadOnlyList<CalcSubjectRegistryEntryFact> Entries, List<CalcSubjectSourceDocumentFact> Sources, List<CalcSubjectReferenceRowFact> References, List<int> ImplicitIds)?>
         InputsAsync(int subjectId, IReadOnlyCollection<int> periodKeys, bool withChanges, CancellationToken ct)
     {
 
@@ -777,7 +790,7 @@ public sealed class CalcSubjectStore(
             return null;
         }
 
-        var (subject, edges, registryIds) = resolved.Value;
+        var (subject, edges, registryIds, implicitIds) = resolved.Value;
 
         var entries = await EntryFactsAsync(registryIds, ct).ConfigureAwait(false);
 
@@ -840,7 +853,7 @@ public sealed class CalcSubjectStore(
                 .ConfigureAwait(false);
         }
 
-        return (registryIds, entries, sources, references);
+        return (registryIds, entries, sources, references, implicitIds);
     }
 
     /// <inheritdoc />
@@ -857,7 +870,7 @@ public sealed class CalcSubjectStore(
     /// ✎ fx-low-followups-1312: registries of the subject inputs (edges <c>cfg.RegistryUse</c> of versions and <c>REG*</c> of scripts) - shared
     /// by the stamp (<see cref="InputsAsync"/>) and the cheap question "does the subject read a registry" (<see cref="ReadsAnyRegistryAsync"/>).
     /// </summary>
-    private async Task<(SubjectHead Subject, List<CalcSubjectInputEdge> Edges, List<int> RegistryIds)?> ResolveRegistryInputsAsync(
+    private async Task<(SubjectHead Subject, List<CalcSubjectInputEdge> Edges, List<int> RegistryIds, List<int> ImplicitIds)?> ResolveRegistryInputsAsync(
         int subjectId, bool noPeriods, CancellationToken ct)
     {
         var subject = await db.CalcSubjects.AsNoTracking()
@@ -902,16 +915,23 @@ public sealed class CalcSubjectStore(
         var registryCodes = edges.Where(e => e.Kind == CalcSubjectEdgeKind.Registry).Select(e => e.Code)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var versionIds = versions.Select(v => v.Id).ToList();
-        var registryIds = await db.RegistryDefs.AsNoTracking()
-            .Where(rd => registryCodes.Contains(rd.Code)
-                         || db.RegistryUses.Any(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
-                                                     && u.RegistryDefId == rd.Id
-                                                     && versionIds.Contains(u.SourceId)))
-            .Select(rd => rd.Id)
+
+        // The row activity filter is about document rows: a subject has none.
+        var uses = db.RegistryUses.Where(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
+                                              && u.FormulaCode != MethodologyImplicitRegistryUses.RowFilter
+                                              && versionIds.Contains(u.SourceId));
+        var registries = await db.RegistryDefs.AsNoTracking()
+            .Where(rd => registryCodes.Contains(rd.Code) || uses.Any(u => u.RegistryDefId == rd.Id))
+            .Select(rd => new
+            {
+                rd.Id,
+                Named = registryCodes.Contains(rd.Code)
+                        || uses.Any(u => u.RegistryDefId == rd.Id && u.FormulaCode != MethodologyImplicitRegistryUses.Substances),
+            })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return (subject, edges, registryIds);
+        return (subject, edges, [.. registries.Select(r => r.Id)], [.. registries.Where(r => !r.Named).Select(r => r.Id)]);
     }
 
     /// <summary>

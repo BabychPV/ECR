@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Documents.Dto;
 using Ecr.Application.Errors;
 using Ecr.Application.Permits.Validity;
 using Ecr.Application.Ports;
@@ -537,7 +538,19 @@ public sealed partial class PatchCellsHandler
     /// Feature (j) P2: parts of the cells this batch clears (deleted or explicitly empty), in rows with a permit history —
     /// removed in the write transaction. Rows without history cost nothing (no segment, no query of parts).
     /// </summary>
-    private async Task ClearPartsOfClearedCellsAsync(RequestContext context, CellChangeLists changes, CancellationToken ct)
+    /// <param name="context">Request context.</param>
+    /// <param name="changes">What the request has written.</param>
+    /// <param name="seenByPerson">
+    /// A person cleared the cell in the table: parts that were not on the screen are not removed (409). A workbook and a source have
+    /// no parts to show, so there the journal alone keeps what is gone.
+    /// </param>
+    /// <param name="ct">Cancellation.</param>
+    /// <remarks>
+    /// fx-permit-split-lost-update: an unfinished split changes neither the value nor the version of the row, so nothing else would
+    /// notice somebody else's parts. The locks go as in the save of parts: the row, then its parts.
+    /// </remarks>
+    private async Task ClearPartsOfClearedCellsAsync(
+        RequestContext context, CellChangeLists changes, bool seenByPerson, CancellationToken ct)
     {
         if (permitHistory is null)
         {
@@ -561,32 +574,119 @@ public sealed partial class PatchCellsHandler
 
         var monthOf = PermitMonthCoverage.MonthColumns(context.Table).ToDictionary(c => c.Id, c => (int)c.MonthNumber!.Value);
         var year = context.PeriodKey.Year;
-        var removed = false;
-        foreach (var address in cleared.Where(a => history.Keys.Any(k => k.RowId == a.TableRowId)))
-        {
-            if (changes.RowKeyById.GetValueOrDefault(address.TableRowId) is not { } rowKey)
-            {
-                continue;
-            }
 
-            // ✎ C-10: ключ частин колонки без місяця — сам PeriodKey комірки (= YYYYMM у місячному проєкті, як досі).
-            var partKey = monthOf.TryGetValue(address.ColumnDefId, out var m) ? (year * 100) + m : context.PeriodKey.Value;
-            var parts = await permitHistory.CellPartsAsync(
-                    partKey, context.Instance.DocumentId, context.Instance.TableDefId, context.Instance.SheetCopyId,
-                    rowKey, address.ColumnDefId, ct)
-                .ConfigureAwait(false);
-            foreach (var part in parts)
-            {
-                permitHistory.RemovePart(part);
-                removed = true;
-            }
+        // ✎ C-10: ключ частин колонки без місяця — сам PeriodKey комірки (= YYYYMM у місячному проєкті, як досі).
+        var rowsWithHistory = history.Keys.Select(k => k.RowId).ToHashSet();
+        var keys = cleared
+            .Where(a => rowsWithHistory.Contains(a.TableRowId) && changes.RowKeyById.ContainsKey(a.TableRowId))
+            .Select(a => (
+                PartKey: monthOf.TryGetValue(a.ColumnDefId, out var m) ? (year * 100) + m : context.PeriodKey.Value,
+                RowKey: changes.RowKeyById[a.TableRowId],
+                a.ColumnDefId))
+            .ToHashSet();
+        if (keys.Count == 0)
+        {
+            return;
         }
 
-        if (removed)
+        var parts = (await permitHistory.LockCellPartsAsync(
+                    context.Instance.DocumentId, context.Instance.TableDefId, context.Instance.SheetCopyId,
+                    [.. keys.Select(k => k.PartKey).Distinct()], [.. keys.Select(k => k.RowKey).Distinct(StringComparer.Ordinal)],
+                    [.. keys.Select(k => k.ColumnDefId).Distinct()], ct)
+                .ConfigureAwait(false))
+            .GroupBy(p => (PartKey: p.PeriodKeyValue, p.RowKey, p.ColumnDefId))
+            .Where(g => keys.Contains(g.Key))
+            .Select(g => new ClearedParts(g.Key.PartKey, g.Key.RowKey, context.Snapshot.ColumnsById[g.Key.ColumnDefId], [.. g]))
+            .ToList();
+        if (parts.Count == 0)
         {
-            await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+            return;
         }
+
+        if (seenByPerson)
+        {
+            EnsureClearedPartsAsSeen(context, parts);
+        }
+
+        foreach (var part in parts.SelectMany(c => c.Stored))
+        {
+            permitHistory.RemovePart(part);
+        }
+
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        var now = clock.UtcNow;
+        await audit.WriteStructureChangesAsync(
+            [
+                .. parts.Select(c => new StructureChangeRecord(
+                    now,
+                    context.Instance.TemplateVersionId,
+                    Permits.History.SaveCellSplitsHandler.AuditEntityType,
+                    c.Column.Id,
+                    ChangeClass.Safe,
+                    Operation: "Remove",
+                    OldJson: System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        documentId = context.Instance.DocumentId,
+                        table = context.Table.Code,
+                        sheetCopyId = context.Instance.SheetCopyId,
+                        rowKey = c.RowKey,
+                        column = c.Column.Code,
+                        period = c.PartKey,
+                        parts = c.Stored.Select(p => new
+                        {
+                            part = p.PartNo,
+                            permitId = p.RegistryEntryId,
+                            from = p.DayFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                            to = p.DayTo.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                            value = p.ValueNumeric,
+                        }),
+                    }),
+                    NewJson: null,
+                    ChangeReason: null,
+                    ChangedByUserId: context.Profile.UserId,
+                    CorrelationId: currentUser.CorrelationId)),
+            ],
+            ct).ConfigureAwait(false);
     }
+
+    /// <summary>409 when a cleared cell holds parts the person has not seen; the answer names the cells and the parts.</summary>
+    private static void EnsureClearedPartsAsSeen(RequestContext context, List<ClearedParts> parts)
+    {
+        var cells = CellsByAddress(context);
+        var entered = parts.Where(c => c.Stored.Any(p => p.ValueNumeric is not null)).ToList();
+        var unseen = entered.Count(c => cells.GetValueOrDefault((c.RowKey, c.Column.Code))?.ExpectedParts is null);
+        if (unseen > 0)
+        {
+            throw UnseenValueRefusal(unseen);
+        }
+
+        var stale = entered
+            .Where(c => !Permits.History.CellPartsSeen.Same(cells[(c.RowKey, c.Column.Code)].ExpectedParts!, c.Stored))
+            .ToList();
+        if (stale.Count == 0)
+        {
+            return;
+        }
+
+        throw new ConcurrencyConflictException(
+            ErrorCodes.CellConflict,
+            $"Cleared cells hold parts the user has not seen: {stale.Count}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-CELL-0409.batchStale",
+                ["rowCount"] = stale.Select(c => c.RowKey).Distinct(StringComparer.Ordinal).Count().ToString(CultureInfo.InvariantCulture),
+                ["conflicts"] = stale.Take(MaxConflictDetails)
+                    .Select(c => new CellConflictDto(
+                        c.RowKey, c.Column.Code, null, cells[(c.RowKey, c.Column.Code)].Expected?.Value, null, null, null,
+                        context.Versions.GetValueOrDefault(c.RowKey) ?? string.Empty, Permits.History.CellPartsSeen.Values(c.Stored)))
+                    .ToList(),
+                [MoreConflictsDetail] = Math.Max(0, stale.Count - MaxConflictDetails).ToString(CultureInfo.InvariantCulture),
+            });
+    }
+
+    /// <summary>The parts of one cleared cell.</summary>
+    private sealed record ClearedParts(
+        int PartKey, string RowKey, Domain.Entities.Configuration.ColumnDef Column, IReadOnlyList<Domain.Entities.Documents.CellPermitPart> Stored);
 
     /// <summary>The permit as people know it: its number (display text in the reader's language), else its code.</summary>
     internal static string PermitName(RegistryEntry entry, string? language)

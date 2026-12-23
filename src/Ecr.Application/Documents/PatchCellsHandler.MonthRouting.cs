@@ -57,6 +57,7 @@ public sealed partial class PatchCellsHandler
     /// <param name="PreviousPhysical">Попередні значення на фізичних адресах.</param>
     /// <param name="OutOfWindowPhysical">Позначки «поза вікном» на фізичних адресах.</param>
     /// <param name="Groups">Насіння перерахунку по фізичних екземплярах.</param>
+    /// <param name="OwnerInstances">Owner's period → its instance of the table.</param>
     /// <param name="AlreadyHeld">Cells that turned out to hold the written value already (<see cref="CellChangeSet.AlreadyHeld"/>).</param>
     private sealed record RoutedWrite(
         CellChangeSet ViewSet,
@@ -65,6 +66,7 @@ public sealed partial class PatchCellsHandler
         Dictionary<CellAddress, CellValueData> PreviousPhysical,
         IReadOnlyCollection<CellAddress> OutOfWindowPhysical,
         IReadOnlyList<RecalcGroup> Groups,
+        IReadOnlyDictionary<int, long> OwnerInstances,
         HashSet<CellAddress> AlreadyHeld)
     {
         /// <summary>
@@ -83,6 +85,10 @@ public sealed partial class PatchCellsHandler
                 PreviousPhysical.Remove(delete);
             }
         }
+
+        /// <summary>Whether one of the cells is written by this item.</summary>
+        public bool Writes(IReadOnlyDictionary<CellAddress, CellValueData?> cells)
+            => Physical.Upserts.Any(u => cells.ContainsKey(u.Address)) || Physical.Deletes.Any(cells.ContainsKey);
     }
 
     /// <summary>
@@ -495,8 +501,8 @@ public sealed partial class PatchCellsHandler
             }
         }
 
-        // The user's own edits only: the integration has no screen, and an import brings the versions of its file.
-        var expected = string.Equals(origin, UserEditOrigin, StringComparison.Ordinal)
+        // Of a person only: he saw a value on the page or in the import preview. The integration has no screen.
+        var expected = origin is UserEditOrigin or CellChangeOrigins.Import
             ? await EnsureOwnersHoldSeenValuesAsync(context, physUpserts, physDeletes, physRowKeys, previousPhysical, ct)
                 .ConfigureAwait(false)
             : null;
@@ -557,6 +563,7 @@ public sealed partial class PatchCellsHandler
         var physical2 = new CellChangeLists(
             physUpserts, physDeletes, changes.Touched, physRowKeys, changes.ExpectedRowVersions);
 
-        return new RoutedWrite(viewSet, ownerSets, physical2, previousPhysical, outOfWindow, groups, alreadyHeld);
+        return new RoutedWrite(viewSet, ownerSets, physical2, previousPhysical, outOfWindow, groups,
+            ownerInstance.ToDictionary(p => p.Key, p => p.Value.TableInstanceId), alreadyHeld);
     }
 }

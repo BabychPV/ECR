@@ -69,3 +69,18 @@ export function columnIndexOf(slice: TableSliceDto): ReadonlyMap<string, ColumnD
 
   return index;
 }
+
+const entryCache = new WeakMap<readonly { readonly id: number }[], ReadonlyMap<number, unknown>>();
+
+/** Registry entries by id (the list is up to 50,000 long and is asked once per row); the first entry wins, as with `find`. */
+export function entryIndexOf<T extends { readonly id: number }>(entries: readonly T[] | undefined): ReadonlyMap<number, T> | undefined {
+  if (entries === undefined) return undefined;
+  let index = entryCache.get(entries) as Map<number, T> | undefined;
+  if (index === undefined) {
+    index = new Map();
+    for (const entry of entries) if (!index.has(entry.id)) index.set(entry.id, entry);
+    entryCache.set(entries, index);
+  }
+
+  return index;
+}

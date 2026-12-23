@@ -1604,6 +1604,15 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<int?> FindPublishedVersionIdAsync(int templateId, CancellationToken ct)
+        => await db.TemplateVersions.AsNoTracking()
+            .Where(v => v.TemplateId == templateId && v.Status == TemplateVersionStatus.Published)
+            .OrderByDescending(v => v.PublishedAt).ThenByDescending(v => v.Id)
+            .Select(v => (int?)v.Id)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<MonthInputAlias>> ListMonthInputAliasesAsync(int templateVersionId, CancellationToken ct)
         => await (
                 from a in db.MonthInputAliases.AsNoTracking()
