@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
 import { CellSplitDialog } from './CellSplitDialog';
@@ -14,9 +14,13 @@ import { usePermitHistory } from './usePermitHistory';
  * permits from the permit history.
  */
 export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }): JSX.Element {
-  const queryClient = useQueryClient();
   const history = usePermitHistory(target.documentId, target.periodKey);
-  const slice = queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(target.tableInstanceId, target.periodKey));
+  // Subscribed, without a request of its own (the grid reads the slice): after a conflict the save needs the NEW row version,
+  // and the slice may arrive later than the history that has just redrawn this window.
+  const slice = useQuery<TableSliceDto>({
+    queryKey: queryKeys.slices.one(target.tableInstanceId, target.periodKey),
+    enabled: false,
+  }).data;
   const row = slice?.rows.find((candidate) => candidate.rowKey === target.rowKey);
   const column = slice?.columns.find((candidate) => candidate.code === target.columnCode);
   const mark =

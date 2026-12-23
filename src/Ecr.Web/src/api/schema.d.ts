@@ -43701,6 +43701,8 @@ export interface components {
              *     лишає користувача з тим самим питанням.
              */
             theirOrigin: null | string;
+            /** @description The stored values divided between permits (A, B, …; `null` - not entered), when they are what differs; otherwise `null`. */
+            theirParts?: null | unknown[];
             /**
              * @description Відображуване ім'я автора останньої зміни. Правка в сітці (`UserEdit`)
              *     та імпорт книги Excel (`Import`, `ImportOverwrite`) — ім'я людини,
@@ -43992,6 +43994,11 @@ export interface components {
             /** @description The month column (or a numeric column of a table without month columns). */
             columnCode: string;
             expected?: null | components["schemas"]["ExpectedCellValue"];
+            /**
+             * @description The part values the user saw (A, B, …; `null` — not entered). Other stored parts are
+             *                 `409 ECR-CELL-0409`, and so is a request without this field, unless the parts are stored already.
+             */
+            expectedParts?: null | unknown[];
             /** @description Part values A, B, … in date order; `null` — not entered yet. */
             parts: unknown[];
             /** @description Row key. */
@@ -52072,6 +52079,12 @@ export interface components {
             /** @description Код колонки. */
             columnCode: string;
             expected?: null | components["schemas"]["ExpectedCellValue"];
+            /**
+             * @description Only when a cell is cleared: the values divided between permits that the user saw in it (A, B, …; `null` - not entered;
+             *     an empty list - none). Clearing removes them, so other stored ones are `409 ECR-CELL-0409`, and so is a request without
+             *     this field if there are any.
+             */
+            expectedParts?: null | unknown[];
             /**
              * @description Явна порожнеча.
              * @default false

@@ -99,12 +99,14 @@ public sealed class PermitHistoryStore(EcrDbContext db) : IPermitHistoryStore
     public void Remove(PermitSegment segment) => db.PermitSegments.Remove(segment);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<CellPermitPart>> CellPartsAsync(
-        int periodKey, long documentId, int tableDefId, long? sheetCopyId, string rowKey, int columnDefId, CancellationToken ct)
+    public async Task<IReadOnlyList<CellPermitPart>> LockCellPartsAsync(
+        long documentId, int tableDefId, long? sheetCopyId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<string> rowKeys,
+        IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
         => await db.CellPermitParts
-            .Where(p => p.PeriodKeyValue == periodKey && p.DocumentId == documentId && p.TableDefId == tableDefId
-                        && p.SheetCopyId == sheetCopyId && p.RowKey == rowKey && p.ColumnDefId == columnDefId)
-            .OrderBy(p => p.PartNo)
+            .FromSql($"SELECT * FROM doc.CellPermitPart WITH (UPDLOCK)")
+            .Where(p => periodKeys.Contains(p.PeriodKeyValue) && p.DocumentId == documentId && p.TableDefId == tableDefId
+                        && p.SheetCopyId == sheetCopyId && rowKeys.Contains(p.RowKey) && columnDefIds.Contains(p.ColumnDefId))
+            .OrderBy(p => p.RowKey).ThenBy(p => p.ColumnDefId).ThenBy(p => p.PartNo)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
