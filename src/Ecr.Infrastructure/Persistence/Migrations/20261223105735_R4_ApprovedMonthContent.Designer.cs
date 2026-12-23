@@ -1773,6 +1773,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("SetId", "BindingId");
 
+                    b.HasIndex("TableDefId", "SetId")
+                        .HasDatabaseName("IX_ApprovedBindingSetItem_Table");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId", "SetId"), new[] { "ColumnDefId", "MethodologyId", "OutputCode", "MatchJson" });
+
                     b.ToTable("ApprovedBindingSetItem", "cfg");
                 });
 
