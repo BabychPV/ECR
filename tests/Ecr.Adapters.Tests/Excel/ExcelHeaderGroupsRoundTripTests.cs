@@ -162,6 +162,12 @@ public sealed class ExcelHeaderGroupsRoundTripTests
         sheet.Cell(20, 1).Value = "orphan";
         var stray = Assert.Single(StrayValueDetector.Find(sheet, [(block, table)]));
         Assert.Equal(ImportMessageKeys.OutsideRows, stray.MessageKey);
+
+        // fx-small-findings AC-2: "t" alone says nothing, so the name has the header groups; a hidden column gets no name.
+        Assert.Equal(
+            "Emissions · Q1 2026 · January · t",
+            Assert.Single(StrayValueDetector.Find(sheet, [(block, table)], _ => true)).ColumnNameL10n?.Get("en"));
+        Assert.Null(Assert.Single(StrayValueDetector.Find(sheet, [(block, table)], _ => false)).ColumnNameL10n);
         sheet.Cell(20, 1).Clear();
 
         // Перейменована в Excel група - розкладка змінена: відмова таблиці, не правдоподібний diff.
