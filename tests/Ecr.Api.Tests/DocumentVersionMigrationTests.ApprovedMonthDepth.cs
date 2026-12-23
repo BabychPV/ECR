@@ -115,6 +115,55 @@ public sealed partial class DocumentVersionMigrationTests
             }).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// Another binding gives a shared column another number, and a formula with an unchanged text reads it: the calculation of the first
+    /// month writes the formula anew. The bound column itself is hidden in both versions or stands on a sheet nobody approved.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public async Task A_formula_that_reads_a_column_with_another_binding_refuses(bool hidden, bool otherSheet)
+    {
+        int methodology;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var version = await ResultVersionAsync(db).ConfigureAwait(true);
+            methodology = await db.MethodologyVersions.Where(v => v.Id == version).Select(v => v.MethodologyId).SingleAsync().ConfigureAwait(true);
+        }
+
+        SharedCell[] cells = [new(YearAnchor, SharedRow, 55m, Calculated: 1m), new(November, SharedRow, 55m, Calculated: 1m)];
+        if (otherSheet)
+        {
+            await ReaderMoveAsync(cells, ("1", "1"), refused: true, Bind).ConfigureAwait(true);
+            return;
+        }
+
+        await SharedMoveAsync(
+            cells, [(November, true)],
+            (client, y, _) => AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved"),
+            formulas: ("1", "1"), methodologyColumn: true,
+            extend: (db, s, target) =>
+            {
+                var column = Bind(db, s, target);
+                if (target)
+                {
+                    AddDependency(db, s.Table, s.Table, column);
+                }
+            }).ConfigureAwait(true);
+
+        int Bind(EcrDbContext db, SharedStructure s, bool target)
+        {
+            var column = db.ColumnDefs.Single(c => c.TableDefId == s.Table && c.DataType == CellDataType.Calculated);
+            column.SetHidden(hidden);
+            db.CalculationBindings.Add(new CalculationBinding(s.Table, column.Id, methodology, target ? "E_CH4" : "E_CO2", "{}"));
+            db.SaveChanges();
+            return column.Id;
+        }
+    }
+
     /// <summary>An empty cell is not stored: the approved month shows the default value of the column or of the row.</summary>
     [Theory]
     [InlineData("5", "5", false, false)]
@@ -507,7 +556,12 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>SHM with FSM, SHR with BSR that reads FSM; the numbers of SHR are equal in both months; only SHR is approved.</summary>
-    private Task ReaderMoveAsync(SharedCell[] cells, (string Before, string After) formulas, bool refused)
+    /// <param name="cells">Values of SHM.</param>
+    /// <param name="formulas">The formula of FSM in both versions.</param>
+    /// <param name="refused">What is expected.</param>
+    /// <param name="bind">Binds the column of a methodology on SHM, and BSR reads that one instead of FSM.</param>
+    private Task ReaderMoveAsync(
+        SharedCell[] cells, (string Before, string After) formulas, bool refused, Func<EcrDbContext, SharedStructure, bool, int>? bind = null)
     {
         SharedStructure? reader = null;
         return SharedMoveAsync(
@@ -532,13 +586,15 @@ public sealed partial class DocumentVersionMigrationTests
                     .ConfigureAwait(false);
             },
             formulas,
+            methodologyColumn: bind is not null,
             extend: (db, s, target) =>
             {
+                var read = bind?.Invoke(db, s, target) ?? s.Calculated!.Value;
                 var added = AddReaderSheet(db, s.Sheet);
                 if (target)
                 {
                     AddDependency(db, s.Table, s.Table, s.Value);
-                    AddDependency(db, added.Table, s.Table, s.Calculated!.Value);
+                    AddDependency(db, added.Table, s.Table, read);
                 }
                 else
                 {
