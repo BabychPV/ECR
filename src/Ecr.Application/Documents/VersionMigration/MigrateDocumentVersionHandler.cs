@@ -1326,11 +1326,17 @@ public sealed class MigrateDocumentVersionHandler(
             }
 
             // integ-recalc-self-heal (A1): the recalculation intent commits with the migration; a lost after-commit enqueue is
-            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate».
-            migrationIntent = recalcOutbox is not null && result is not null && formulaTables > 0
-                ? await recalcOutbox.AddAsync(Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow), innerCt)
-                    .ConfigureAwait(false)
-                : null;
+            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate». The same for the months with changed rows:
+            // the submit gate holds their documents by the intent until the jobs exist.
+            migrationIntent = result is null
+                ? null
+                : await Calculations.RecalcOutboxSteps
+                    .TryAddAsync(
+                        recalcOutbox,
+                        formulaTables > 0 ? Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow)
+                            : calculation is not null ? Calculations.RecalcIntents.ForDocumentPeriods(projectId, rowChanges) : null,
+                        innerCt)
+                    .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
