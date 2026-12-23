@@ -45,6 +45,8 @@ public sealed class ApproveSheetHandler(
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the approval transaction; `null` — the old
     // after-commit trigger call.
     IRecalcOutbox? recalcOutbox = null,
+    // fx-submitted-sheet-source-data: the decision belongs to the numbers the person saw; null only in factories of tests.
+    Audit.SheetChangesSinceSubmission? changes = null,
     // Q-17: owner month of a column, for the texts of a refusal; `null` - test factories.
     IMonthColumnRouter? monthRouter = null,
     IMetadataCache? metadata = null)
@@ -147,10 +149,15 @@ public sealed class ApproveSheetHandler(
     /// не порівнюється (необов'язкове поле контракту: старий клієнт, місяць річного аркуша без живого опитування).
     /// </param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="seenChanges">
+    /// The token of the list of changes since the submission the person had on the screen; anything written after it was read
+    /// refuses the approval. <c>null</c> — not compared (an older client; a rejection doesn't vouch for the numbers).
+    /// </param>
     /// <exception cref="ConcurrencyConflictException">Стан аркуша змінився після того, як погоджувач його побачив.</exception>
     public async Task HandleAsync(
         long documentId, int sheetDefId, int periodKey, bool approved, string? reason, long? sheetCopyId,
-        SourceImpactConfirmation? confirmedImpact, string? expectedStatusRevision, CancellationToken ct)
+        SourceImpactConfirmation? confirmedImpact, string? expectedStatusRevision, CancellationToken ct,
+        string? seenChanges = null)
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
@@ -206,6 +213,9 @@ public sealed class ApproveSheetHandler(
         // (1205) виконує його вдруге; стан, прочитаний до транзакції й уже
         // змінений першою спробою (`ApproveStep`), на повторі дав би
         // `wrongState` замість затвердження.
+        var changesScope = approved && seenChanges is not null && changes is not null
+            ? await changes.ScopeAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)
+            : null;
         var finalApproved = false;
         RecalcIntentRef? sourceIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
@@ -231,6 +241,12 @@ public sealed class ApproveSheetHandler(
                 // інша, і підпис під невиданими числами не ставиться. Порівняння — тут, після виняткового блокування
                 // аркуша, в тій самій транзакції, що й перехід; збереження з застарілим `RowVersion` і так падає 409.
                 EnsureSameRevision(state, expectedStatusRevision);
+
+                // Under the exclusive lock no write into the sheet is under way, so the comparison holds until the commit.
+                if (changesScope is not null)
+                {
+                    await changes!.EnsureSeenAsync(changesScope, state, seenChanges!, innerCt).ConfigureAwait(false);
+                }
 
                 // ⛔ R5-W1 / W1-05 (TOCTOU): роль кроку маршруту — ПІСЛЯ читання
                 // стану, у тій самій транзакції. Рішення до транзакції бачило

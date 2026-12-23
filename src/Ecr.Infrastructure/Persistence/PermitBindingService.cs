@@ -110,7 +110,7 @@ public sealed partial class PermitBindingService(
                      .Select(v => sheetOf[v.Binding.SheetTableDefId]).Distinct().Order())
         {
             if (await sheetGate.EnterEditAsync(documentId, sheet, periodKey, ct).ConfigureAwait(false) is { } status
-                && Application.Security.SourceMonthRule.Keeps(status))
+                && Application.Security.SourceMonthRule.KeepsRows(status))
             {
                 locked.Add(sheet);
             }
@@ -337,7 +337,7 @@ public sealed partial class PermitBindingService(
     /// <inheritdoc />
     public async Task<PermitRefreshResult> RefreshAsync(
         long documentId, PeriodKey periodKey, long tableInstanceId, PermitBindingView view, PermitBindingPlan plan, CancellationToken ct,
-        int? actorUserId = null, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null)
+        int? actorUserId = null, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null, bool keepRows = false)
     {
         var author = actorUserId ?? SystemUserId;
         ArgumentNullException.ThrowIfNull(view);
@@ -375,9 +375,21 @@ public sealed partial class PermitBindingService(
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        var added = await InsertRowsAsync(
-                documentId, periodKey, tableInstanceId, view, plan.Rows, existingKeys, warnings, changed, ct, author)
-            .ConfigureAwait(false);
+        var added = 0;
+        if (!keepRows)
+        {
+            added = await InsertRowsAsync(
+                    documentId, periodKey, tableInstanceId, view, plan.Rows, existingKeys, warnings, changed, ct, author)
+                .ConfigureAwait(false);
+        }
+        else if (plannedKeys.Except(existingKeys).Any())
+        {
+            // A submitted sheet keeps its set of rows; the refresh after its return adds them.
+            warnings.Add(Warning(
+                "binding.warning.sheetLocked",
+                $"The sheet is submitted for the month: no new rows of the permit were created for binding '{view.Binding.Code}'."));
+        }
+
         var updated = await UpdateExistingAsync(
                 documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author, protectedBy)
             .ConfigureAwait(false);

@@ -667,6 +667,7 @@ public sealed partial class MaterializeCollectedDataJob
             .ConfigureAwait(false);
 
         var instanceById = instances.ToDictionary(i => i.Id);
+        var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);
         var toWrite = new List<(BoundInstance Instance, IntegrationCellValue Cell)>();
         foreach (var row in rows)
         {
@@ -689,7 +690,7 @@ public sealed partial class MaterializeCollectedDataJob
                 continue;
             }
 
-            toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)));
+            toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true) { Source = source }));
         }
 
         // ✎ D-118 / D-603 (рішення власника 18.12): екземпляри — пакетами через ПАКЕТНИЙ РЕЖИМ того самого шляху запису

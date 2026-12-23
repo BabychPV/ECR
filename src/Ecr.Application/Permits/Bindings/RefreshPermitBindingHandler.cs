@@ -4,6 +4,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -51,7 +52,10 @@ public sealed class RefreshPermitBindingHandler(
     IEditAssignmentStore? assignments = null,
 
     // ✎ B75: блокування рядків — повторно під замком аркуша (`RowLockRecheck`). `null` — прямі конструктори тестів.
-    IRowLockStore? rowLocks = null)
+    IRowLockStore? rowLocks = null,
+
+    // fx-submitted-sheet-source-data: the refresh of a submitted sheet is a row in its history with the name of the person.
+    IWorkflowStore? workflow = null)
 {
     /// <summary>Оновлює таблицю документа з дозволу.</summary>
     /// <param name="documentId">Документ.</param>
@@ -134,7 +138,7 @@ public sealed class RefreshPermitBindingHandler(
         }
 
         var decisions = await access
-            .CanCreateRowsAsync(profile, instance.TableInstanceId, keys, ct)
+            .CanCreateRowsAsync(profile.ForSourceValues(), instance.TableInstanceId, keys, ct)
             .ConfigureAwait(false);
         var assignmentsPresent = false;
 
@@ -215,13 +219,8 @@ public sealed class RefreshPermitBindingHandler(
 
         var (status, protectedBy) = await EnterSheetsAsync(instance, table.SheetDefId, sheetCode ?? string.Empty, decisions, ct).ConfigureAwait(false);
 
-        // Поданий і затверджений аркуш не оновлюється (ті самі причини, що й у створення рядка).
-        if (status == DocumentStatus.Submitted)
-        {
-            throw AddRowDenied(EditDenyReason.DocumentSubmitted);
-        }
-
-        if (status == DocumentStatus.Approved)
+        // An approved sheet is not refreshed. A submitted one is: the values are the permit's, not the person's.
+        if (SourceMonthRule.Keeps(status))
         {
             throw AddRowDenied(EditDenyReason.DocumentApproved);
         }
@@ -241,12 +240,25 @@ public sealed class RefreshPermitBindingHandler(
         }
 
         var result = await service
-            .RefreshAsync(documentId, periodKey, instance.TableInstanceId, view, plan, ct, profile.UserId, protectedBy)
+            .RefreshAsync(
+                documentId, periodKey, instance.TableInstanceId, view, plan, ct, profile.UserId, protectedBy,
+                keepRows: SourceMonthRule.KeepsRows(status))
             .ConfigureAwait(false);
 
         if (result.Added > 0 || result.Updated > 0)
         {
             await documents.TouchAsync(instance.DocumentId, profile.UserId, clock.UtcNow, ct).ConfigureAwait(false);
+        }
+
+        if (status == DocumentStatus.Submitted && workflow is not null && result.ChangedCells.Count > 0)
+        {
+            await workflow
+                .AddEventAsync(
+                    ApprovalEvent.SourceRefreshed(
+                        instance.DocumentId, table.SheetDefId, instance.PeriodKey, instance.SheetCopyId,
+                        SourceRefreshWords.PermitCells, result.ChangedCells.Count, profile.UserId, clock.UtcNow),
+                    ct)
+                .ConfigureAwait(false);
         }
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
