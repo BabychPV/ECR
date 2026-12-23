@@ -4928,7 +4928,7 @@ public sealed partial class RecalculationJob(
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return DocumentSourceIssues.WithSheets(previous, current, [.. sheets.Where(s => !skipped.Contains(s))]);
+        return DocumentSourceIssues.WithSheets(previous, current, [.. sheets.Where(s => !skipped.Contains(s)).Select(s => (s, (long?)null))]);
     }
 
     /// <summary>✎ PR5: source states of the press (<see cref="SourceStatesAsync"/>), valid for one job cache and generation.</summary>

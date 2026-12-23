@@ -513,14 +513,14 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// <param name="previous">State of the previous current run; <c>null</c> or unknown stays as it is.</param>
     /// <param name="current">State the run has seen.</param>
     /// <param name="sheets">Sheets it calculated.</param>
-    internal static string? WithSheets(string? previous, string? current, IReadOnlyCollection<int> sheets)
+    internal static string? WithSheets(string? previous, string? current, IReadOnlyCollection<(int SheetDefId, long? CopyId)> sheets)
     {
         if (sheets.Count == 0 || Jobs.SeenSourceStates.Parse(previous) is not { } before || Jobs.SeenSourceStates.Parse(current) is not { } now)
         {
             return previous;
         }
 
-        var prefixes = sheets.Select(SheetPrefix).ToList();
+        var prefixes = sheets.Select(s => SheetPrefix(s.SheetDefId)).ToList();
         var states = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in before.Where(p => !prefixes.Exists(x => p.Key.StartsWith(x, StringComparison.Ordinal))))
         {

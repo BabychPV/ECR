@@ -39,13 +39,15 @@ public static class SourceCascadePendingCheck
     /// <param name="documentId">Consumer document.</param>
     /// <param name="periodKey">Period of the sheet.</param>
     /// <param name="sheetDefId">The sheet being submitted; <c>null</c> - the check of the whole document.</param>
+    /// <param name="sheetCopyId">The copy of the sheet; <c>null</c> - the original.</param>
     /// <param name="action">Name of the action for the log text.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<BusinessRuleException?> FindForSubmissionAsync(
-        ISourceCascadePendingGate? gate, long documentId, int periodKey, int? sheetDefId, string action, CancellationToken ct)
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, string action,
+        CancellationToken ct)
     {
         var pending = await FindAsync(gate, documentId, periodKey, action, ct).ConfigureAwait(false);
-        if (gate is null || pending is not null || !await gate.SourceDataChangedAsync(documentId, periodKey, sheetDefId, ct).ConfigureAwait(false))
+        if (gate is null || pending is not null || !await gate.SourceDataChangedAsync(documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false))
         {
             return pending;
         }

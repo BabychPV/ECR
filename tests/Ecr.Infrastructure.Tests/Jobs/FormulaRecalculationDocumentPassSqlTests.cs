@@ -406,6 +406,36 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         Assert.True(JobProgressMessageCodec.TryDecode(progress.Last, out var summary));
         Assert.Equal("jobs.dependentsNotQueued", summary.Key);
         Assert.NotEmpty(summary.Params!["document"]);
+        Assert.True(progress.Written > 0); // what it wrote, and where, stays readable for the open page
+        Assert.Contains(Period(3), progress.Periods);
+    }
+
+    /// <summary>
+    /// A cancelled job (a service that stops) tells the dependents once more, but does not wait for a database that does not answer.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_cancelled_job_does_not_wait_for_a_queue_that_does_not_answer()
+    {
+        var world = await ArrangeAsync(Chain);
+        await SetInputAsync(world, 3, 100m);
+        var hook = Substitute.For<IRecalculationCompletionHook>();
+        hook.OnCellsEditedAsync(Arg.Any<IReadOnlyDictionary<long, int[]>>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.Delay(Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>()));
+        var periods = Periods(world);
+        periods.FindPeriodStateAsync(world.Doc.DocumentId, Period(4), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<PeriodState?>(new OperationCanceledException("the job was cancelled")));
+
+        await using var db = world.Builder.CreateContext();
+        var error = await Record.ExceptionAsync(() => Job(db, world, Substitute.For<IBackgroundJobScheduler>(), periods, hook)
+            .ExecuteAsync(
+                new FormulaRecalculationRequest(world.Instance(3).InstanceId, Period(3), [Seed(world, 3)], world.Doc.DocumentId),
+                new CapturingJobProgress(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.IsAssignableFrom<OperationCanceledException>(error);
+        Assert.Equal("the job was cancelled", error.Message);
+        await hook.ReceivedWithAnyArgs(1).OnCellsEditedAsync(default!, default);
     }
 
     /// <summary>

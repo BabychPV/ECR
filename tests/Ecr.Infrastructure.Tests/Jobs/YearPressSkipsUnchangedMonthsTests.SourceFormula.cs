@@ -148,12 +148,55 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.True(await RefusedAsync(document));
     }
 
+    /// <summary>
+    /// The sheet is approved while a run calculates its month with the new source number: the run may not switch to its numbers. So it
+    /// must not count as calculated either - once the sheet is returned for edits, its submission asks for a recalculation.
+    /// </summary>
+    /// <remarks>MUTATION: <c>GuardSheetsAsync</c> lets an approved sheet pass - red (the state of the run becomes the current one).</remarks>
+    [Fact]
+    [Trait("Finding", Finding)]
+    public async Task A_sheet_approved_while_the_run_calculates_does_not_count_as_recalculated()
+    {
+        var (builder, document, source) = await SeenFormulaSourceAsync();
+        await WriteFormulaNumberAsync(source, 42m, SeenSource.AddMinutes(1));
+        var approvedDuringRun = false;
+        _runnerFactory = at => new AfterRunRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            async period =>
+            {
+                if (period == 202603)
+                {
+                    await ApproveMonthAsync(builder, document, 202603);
+                    approvedDuringRun = true;
+                }
+            });
+        await using (var host = NewHost())
+        {
+            var claim = await ClaimedPressAsync(host, document, screen: 202603, full: false);
+            if (await Record.ExceptionAsync(() => RunClaimedAsync(builder, host, claim, SeenSource.AddMinutes(5), [], null)) is { } refused)
+            {
+                await host.Queue.FailAsync(claim.Claim, refused.Message, null, CancellationToken.None);
+            }
+        }
+
+        Assert.True(approvedDuringRun);
+        await using (var db = Sql.CreateContext())
+        {
+            await db.ApprovalStates.Where(s => s.DocumentId == document.DocumentId).ExecuteDeleteAsync();
+        }
+
+        Assert.True(await RefusedAsync(document));
+        _runnerFactory = null;
+        await PressAsync(builder, document, screen: 202603, SeenSource.AddMinutes(10));
+        Assert.False(await RefusedAsync(document));
+    }
+
     private async Task<bool> RefusedAsync(TestDocument document)
     {
         await using var db = Sql.CreateContext();
         ISourceCascadePendingGate gate =
             new Ecr.Infrastructure.Jobs.SourceCascadePendingGate(db, gateCache: null, DependencyGraphTestKit.Provider(db));
-        return await gate.SourceDataChangedAsync(document.DocumentId, 202603, document.SheetDefId, CancellationToken.None);
+        return await gate.SourceDataChangedAsync(document.DocumentId, 202603, document.SheetDefId, sheetCopyId: null, CancellationToken.None);
     }
 
     /// <summary>Control: with "recalculate dependents" off an ENTERED source number still wakes the consumer at the next press.</summary>

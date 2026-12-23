@@ -331,7 +331,7 @@ public sealed class SubmitSheetHandler(
         // закріпило б числа до перерахунку. Один індексований запит черги; без живої задачі каскаду — нічого.
         // The same place refuses numbers calculated from source data that has changed since, when nothing is queued to fix them.
         if (await SourceCascadePendingCheck.FindForSubmissionAsync(
-                cascadeGate, documentId, periodKey, sheetDefId, "Подання", ct).ConfigureAwait(false)
+                cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, "Подання", ct).ConfigureAwait(false)
             is { } sourceRefusal)
         {
             throw sourceRefusal;

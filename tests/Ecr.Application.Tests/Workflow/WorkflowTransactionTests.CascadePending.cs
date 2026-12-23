@@ -140,7 +140,7 @@ public sealed partial class WorkflowTransactionTests
     {
         var world = await ArrangeAsync().ConfigureAwait(true);
         var gate = CascadeGate(pending: false);
-        gate.SourceDataChangedAsync(world.DocumentId, PeriodKeyValue, world.SheetDefId, Arg.Any<CancellationToken>()).Returns(true);
+        gate.SourceDataChangedAsync(world.DocumentId, PeriodKeyValue, world.SheetDefId, null, Arg.Any<CancellationToken>()).Returns(true);
 
         await using var db = CreateContext();
         var error = await Assert.ThrowsAsync<BusinessRuleException>(

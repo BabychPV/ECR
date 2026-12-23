@@ -176,7 +176,7 @@ public sealed class SourceCascadePendingGate(
         => await GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false) != CascadePendingReason.None;
 
     /// <inheritdoc />
-    public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, CancellationToken ct)
+    public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
         => graph is not null
            && (await new DocumentSourceIssues(db, graph).ListAsync(documentId, [periodKey], ct, drafts: true, sheetDefId: sheetDefId).ConfigureAwait(false)).Count > 0;
 
