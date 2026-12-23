@@ -47,50 +47,71 @@ public sealed partial class SourceApprovalChangeTrigger(
     {
         try
         {
-            var all = await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false);
-            if (all.Count == 0)
-            {
-                return;
-            }
-
-            // Аркуш шаблону-джерела — і проєкт документа (місяць лише в місячного).
-            var sheet = await (
-                    from s in db.SheetDefs.AsNoTracking()
-                    where s.Id == sheetDefId
-                    join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                    select new { v.TemplateId })
-                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-
-            // ✎ fx-calc-subject-approve-trigger (AC-2): затвердження/повернення документа-джерела — у штампі періодів
-            // розрахунків-суб'єктів за БУДЬ-ЯКОГО стану й біта перерахунку (не лише ApprovedOnly), тож прохід штампів ставиться
-            // одразу; які періоди застаріли, вирішує штамп (погоджені — лише позначка, повтор без змін — нічого).
-            if (sheet is not null && all.Any(l => l.SourceTemplateId == sheet.TemplateId))
-            {
-                await EnqueueSubjectSweepAsync(documentId, ct).ConfigureAwait(false);
-            }
-
-            var bindings = all.Where(l => l.State == DocumentSourceState.ApprovedOnly && l.RecalculateDependents).ToList();
-            var matching = bindings.Where(b => b.SourceTemplateId == sheet?.TemplateId).ToList();
-            if (sheet is null || matching.Count == 0)
-            {
-                return;
-            }
-
-            var (monthly, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
-
-            var verb = change == SourceApprovalChange.Approved ? "approved" : "reopened";
-            foreach (var binding in matching)
-            {
-                await EnqueueAsync(
-                        binding, periodKey / 100, monthly ? periodKey % 100 : null,
-                        string.Create(CultureInfo.InvariantCulture, $"{binding.Describe}: {periodKey} {verb}"),
-                        userId, ct, approvedOverride, projectId)
-                    .ConfigureAwait(false);
-            }
+            await ApplyApprovalChangeAsync(documentId, sheetDefId, periodKey, change, userId, approvedOverride, ct)
+                .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogEnqueueFailed(_logger, documentId, ex);
+        }
+    }
+
+    /// <summary>
+    /// The same as <see cref="OnSourceSheetApprovalChangedAsync(long, int, int, SourceApprovalChange, int?, ApprovedRecalculationOverride?, CancellationToken)"/>,
+    /// but a failure throws: the <c>SourceApproval</c> recalculation intent (integ-recalc-self-heal, A4) is then retried by the
+    /// outbox dispatcher instead of being lost.
+    /// </summary>
+    /// <param name="documentId">Source document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="change">Approved or reopened.</param>
+    /// <param name="userId">Who acted.</param>
+    /// <param name="approvedOverride">Admin override; <c>null</c> — none.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="approvedDropped">The override was asked for and no longer holds: the job tells the person.</param>
+    public async Task ApplyApprovalChangeAsync(
+        long documentId, int sheetDefId, int periodKey, SourceApprovalChange change, int? userId,
+        ApprovedRecalculationOverride? approvedOverride, CancellationToken ct, bool approvedDropped = false)
+    {
+        var all = await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false);
+        if (all.Count == 0)
+        {
+            return;
+        }
+
+        // Аркуш шаблону-джерела — і проєкт документа (місяць лише в місячного).
+        var sheet = await (
+                from s in db.SheetDefs.AsNoTracking()
+                where s.Id == sheetDefId
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                select new { v.TemplateId })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+        // ✎ fx-calc-subject-approve-trigger (AC-2): затвердження/повернення документа-джерела — у штампі періодів
+        // розрахунків-суб'єктів за БУДЬ-ЯКОГО стану й біта перерахунку (не лише ApprovedOnly), тож прохід штампів ставиться
+        // одразу; які періоди застаріли, вирішує штамп (погоджені — лише позначка, повтор без змін — нічого).
+        if (sheet is not null && all.Any(l => l.SourceTemplateId == sheet.TemplateId))
+        {
+            await EnqueueSubjectSweepAsync(documentId, ct).ConfigureAwait(false);
+        }
+
+        var bindings = all.Where(l => l.State == DocumentSourceState.ApprovedOnly && l.RecalculateDependents).ToList();
+        var matching = bindings.Where(b => b.SourceTemplateId == sheet?.TemplateId).ToList();
+        if (sheet is null || matching.Count == 0)
+        {
+            return;
+        }
+
+        var (monthly, projectId) = await DocumentFactsAsync(documentId, ct).ConfigureAwait(false);
+
+        var verb = change == SourceApprovalChange.Approved ? "approved" : "reopened";
+        foreach (var binding in matching)
+        {
+            await EnqueueAsync(
+                    binding, periodKey / 100, monthly ? periodKey % 100 : null,
+                    string.Create(CultureInfo.InvariantCulture, $"{binding.Describe}: {periodKey} {verb}"),
+                    userId, ct, approvedOverride, projectId, approvedDropped)
+                .ConfigureAwait(false);
         }
     }
 
@@ -232,10 +253,10 @@ public sealed partial class SourceApprovalChangeTrigger(
 
     private Task<string> EnqueueAsync(
         SourceLink binding, int year, int? month, string reason, int? userId, CancellationToken ct,
-        ApprovedRecalculationOverride? approvedOverride = null, int? sourceProjectId = null)
+        ApprovedRecalculationOverride? approvedOverride = null, int? sourceProjectId = null, bool approvedDropped = false)
         => jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
-            binding.Target(year, month, includeApproved: approvedOverride is not null, sourceProjectId),
-            binding.Request(reason, year, month, hop: 0, sourceProjectId, approvedOverride),
+            binding.Target(year, month, includeApproved: approvedOverride is not null, sourceProjectId, approvedDropped),
+            binding.Request(reason, year, month, hop: 0, sourceProjectId, approvedOverride, approvedDropped),
             ct,
             createdByUserId: userId);
 
