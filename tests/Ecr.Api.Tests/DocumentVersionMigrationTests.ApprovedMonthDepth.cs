@@ -176,7 +176,8 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// A column only the target has: its default value is a number in every empty cell. A bound column shows a result the month has
-    /// already. An empty new column, one bound to an output without results and the column of another month show nothing.
+    /// already. A shared one with a formula or a binding gets the number of the first month with the next calculation. An empty new
+    /// column, a column of a month bound to an output without results and the column of another month show nothing.
     /// </summary>
     [Theory]
     [InlineData("empty", null)]
@@ -184,6 +185,8 @@ public sealed partial class DocumentVersionMigrationTests
     [InlineData("bound", LockedMonthsChange)]
     [InlineData("boundWithoutResult", null)]
     [InlineData("boundInOctober", null)]
+    [InlineData("sharedFormula", LockedMonthsChange)]
+    [InlineData("sharedBound", LockedMonthsChange)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
     public async Task An_added_column_refuses_only_when_it_shows_a_number(string added, string? refusal)
@@ -218,9 +221,10 @@ public sealed partial class DocumentVersionMigrationTests
                     return;
                 }
 
-                var bound = added.StartsWith("bound", StringComparison.Ordinal);
-                var column = new ColumnDef(s.Table, EcrCode.Create("NSM"), Name("New"), 9, bound ? CellDataType.Calculated : CellDataType.Decimal);
-                if (bound)
+                var bound = added.Contains("ound", StringComparison.Ordinal);
+                var type = bound ? CellDataType.Calculated : added == "sharedFormula" ? CellDataType.Formula : CellDataType.Decimal;
+                var column = new ColumnDef(s.Table, EcrCode.Create("NSM"), Name("New"), 9, type);
+                if (bound && added != "sharedBound")
                 {
                     // A column of a month: a shared one is judged by the results of the table anyway.
                     column.SetMonth(true, added == "boundInOctober" ? 10 : 11);
@@ -233,6 +237,14 @@ public sealed partial class DocumentVersionMigrationTests
 
                 db.ColumnDefs.Add(column);
                 db.SaveChanges();
+                if (added == "sharedFormula")
+                {
+                    var definition = new FormulaDef(s.Table, FormulaScope.Column, "1", ExpressionDialect.Template);
+                    definition.AssignColumn(column.Id);
+                    db.FormulaDefs.Add(definition);
+                    db.SaveChanges();
+                }
+
                 if (bound)
                 {
                     db.CalculationBindings.Add(new CalculationBinding(s.Table, column.Id, methodology, "E_CO2", "{}"));
@@ -287,6 +299,34 @@ public sealed partial class DocumentVersionMigrationTests
                 if (target)
                 {
                     AddDependency(db, s.Table, s.Table, s.Month!.Value);
+                }
+            });
+
+    /// <summary>
+    /// A column hidden in both versions is seen by nobody: another value in it, or a row with only such a value, changes nothing. A
+    /// formula that reads it does.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_column_hidden_in_both_versions_refuses_only_through_its_readers(bool read, bool ownRow, bool refused)
+        => SharedMoveAsync(
+            [new(YearAnchor, "D1", 7m, Month: 1m), new(November, "D1", ownRow ? 7m : 55m, Month: 2m), .. ownRow ? [new SharedCell(November, "D2", 55m)] : Array.Empty<SharedCell>()],
+            [(November, true)],
+            (client, y, _) => refused
+                ? AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved")
+                : AssertAppliedAsync(client, y),
+            formulas: ("1", "1"), dynamicRows: true,
+            extend: (db, s, target) =>
+            {
+                db.ColumnDefs.Single(c => c.Id == s.Value).SetHidden(true);
+                db.SaveChanges();
+                if (target && read)
+                {
+                    AddDependency(db, s.Table, s.Table, s.Value);
                 }
             });
 

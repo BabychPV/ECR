@@ -158,8 +158,8 @@ public sealed class VersionMigrationFormulaChangesTests
     }
 
     /// <summary>
-    /// In a year template every month shows a non-month column, so a new or changed formula of one both versions have counts; the
-    /// column of a month and a column the target adds don't.
+    /// In a year template every month shows a non-month column, so a new or changed formula of one counts; the column of a month
+    /// doesn't.
     /// </summary>
     [Theory]
     [InlineData("[A] + 1", "[A] + 2", false, true)]
@@ -178,13 +178,13 @@ public sealed class VersionMigrationFormulaChangesTests
 
     [Fact]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
-    public void A_formula_of_a_column_the_target_adds_is_not_named()
+    public void A_formula_of_a_column_the_target_adds_is_named()
     {
         var plan = Plan(
             Version(1, [new Col("A", CellDataType.Decimal, null)]),
             Version(2, [new Col("A", CellDataType.Decimal, null), new Col("F", CellDataType.Formula, "[A] + 1")]));
 
-        Assert.Empty(plan.SharedFormulaColumnIds);
+        Assert.Single(plan.SharedFormulaColumnIds);
         Assert.NotEmpty(plan.FormulaChanges);
     }
 
