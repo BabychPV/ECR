@@ -117,7 +117,14 @@ test('returnedReasonYearStrip: in a monthly document as well', async ({ page }) 
   }
 });
 
-/** The parts of a month header that stand out of their cell or are cut by a box around them; the state of the month is never cut. */
+/**
+ * The parts of a month header that stand out of their cell or are cut by a box around them: the state of the month, and the end that
+ * tells a long name from its neighbours, are never cut.
+ *
+ * ⛔ The box of a text is as high as the FONT says, not as the line is: with a line of 1.1 it stands out of the line above and below by
+ * half of the difference (0.91 px with the fonts of Windows, less with those of the server). No glyph is cut by that, so the limit is
+ * counted from the font and not a constant.
+ */
 async function cutHeaders(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const found: string[] = [];
@@ -125,15 +132,21 @@ async function cutHeaders(page: Page): Promise<string[]> {
       const state = cell.querySelector<HTMLElement>('.ecr-header-month-status');
       if (state === null) continue;
       const who = (cell.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 50);
-      const range = document.createRange();
-      range.selectNodeContents(state);
-      const text = range.getBoundingClientRect();
-      if (text.width === 0) found.push(`${who}: the state is not drawn`);
-      for (let box = state.parentElement; box !== null; box = box === cell ? null : box.parentElement) {
-        if (box !== cell && getComputedStyle(box).overflow === 'visible') continue;
-        const edge = box.getBoundingClientRect();
-        if (text.top < edge.top - 0.75 || text.bottom > edge.bottom + 0.75 || text.left < edge.left - 0.75 || text.right > edge.right + 0.75) {
-          found.push(`${who}: the state is cut by ${box.className.slice(0, 40)}`);
+      const end = cell.querySelector<HTMLElement>('.ecr-header-end');
+      for (const [what, part] of [['state', state], ['end of the name', end]] as const) {
+        if (part === null) continue;
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        const text = range.getBoundingClientRect();
+        if (text.width === 0) found.push(`${who}: the ${what} is not drawn`);
+        const line = parseFloat(getComputedStyle(part).lineHeight);
+        const overhang = Math.max(0, (text.height - (Number.isFinite(line) ? line : text.height)) / 2) + 0.75;
+        for (let box: HTMLElement | null = part; box !== null; box = box === cell ? null : box.parentElement) {
+          if (box !== cell && getComputedStyle(box).overflow === 'visible') continue;
+          const edge = box.getBoundingClientRect();
+          if (text.top < edge.top - overhang || text.bottom > edge.bottom + overhang || text.left < edge.left - 0.75 || text.right > edge.right + 0.75) {
+            found.push(`${who}: the ${what} is cut by ${box.className.slice(0, 40)}`);
+          }
         }
       }
     }
@@ -141,6 +154,9 @@ async function cutHeaders(page: Page): Promise<string[]> {
     return found;
   });
 }
+
+/** What tells February from March in the long names below. */
+const LongEnds: Readonly<Record<string, readonly string[]>> = { en: ['month 2', 'month 3'], ru: ['месяц 2', 'месяц 3'], kz: ['ай 2', 'ай 3'] };
 
 test('monthHeaderFits: the state of a month is whole in the column header - en/ru/kz, 1366/1600, short and long names', async ({ page }) => {
   await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
@@ -163,6 +179,11 @@ test('monthHeaderFits: the state of a month is whole in the column header - en/r
         await expect(page.locator('revo-grid revogr-header .ecr-header-month-status').nth(2)).toBeVisible({ timeout: 60_000 });
         await page.waitForTimeout(500);
         cut.push(...(await cutHeaders(page)).map((problem) => `${language} ${String(width)} ${problem}`));
+        // February and March have long names that differ only at the end: it is on the screen, and the whole name is the hint.
+        const ends = page.locator('revo-grid revogr-header .ecr-header-end');
+        const shown = (await ends.allTextContents()).map((text) => text.trim());
+        expect(shown.slice(0, 2), `${language} ${String(width)}`).toEqual(LongEnds[language]);
+        expect(await ends.first().evaluate((end) => end.closest('[title]')?.getAttribute('title') ?? '')).toContain(LongEnds[language]?.[0] ?? '?');
         await page.screenshot({ path: `${Shots}/month-header-${language}-${String(width)}.png` });
       }
     }
