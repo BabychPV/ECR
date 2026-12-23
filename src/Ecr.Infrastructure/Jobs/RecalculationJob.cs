@@ -5611,6 +5611,9 @@ public sealed partial class RecalculationJob(
 /// </param>
 /// <param name="OverrideUserId">Хто ввімкнув перекриття (для журналу записів аркушів).</param>
 /// <param name="OverrideReason">Причина перекриття (обов'язкова; у журнал записів аркушів).</param>
+/// <param name="OverrideConfirmedAt">
+/// When the override was confirmed (<see cref="ApprovedRecalculationOverride.ConfirmedAt"/>): a month approved later stays as it is.
+/// </param>
 /// <param name="ChainAfter">
 /// ✎ PSS-04 (<c>D-561</c>): крок ланцюжка (перерахунок документа за кілька періодів у черзі в базі) — останній уже
 /// зроблений період; цей крок рахує ПЕРШИЙ період скоупу після нього. <c>null</c> — перший крок (чи не ланцюжок).
@@ -5715,6 +5718,7 @@ public sealed record RecalculationRequest(
     bool IncludeApproved = false,
     int? OverrideUserId = null,
     string? OverrideReason = null,
+    DateTime? OverrideConfirmedAt = null,
     int? ChainAfter = null,
     int[]? ChainDone = null,
     long? ChainElapsedMs = null,

@@ -58,6 +58,7 @@ public interface IRegistryImpactRecalculationJob : IBackgroundJob;
 /// integ-recalc-self-heal: approved dependents were asked for, but the confirmation no longer holds, so they are left as they are;
 /// the job tells the person (a target of its own: a merge would lose the message).
 /// </param>
+/// <param name="OverrideConfirmedAt">When the override was confirmed (<see cref="ApprovedRecalculationOverride.ConfirmedAt"/>).</param>
 /// <param name="SettingsChanged">integ-recalc-queue: not a number but the state of the source changed (<see cref="CascadeOrigins"/>; merging: either one).</param>
 public sealed record RegistryImpactRecalculationRequest(
     int RegistryDefId,
@@ -74,7 +75,8 @@ public sealed record RegistryImpactRecalculationRequest(
     int? SourceProjectId = null,
     bool PersonEdit = false,
     bool SettingsChanged = false,
-    bool ApprovedDropped = false)
+    bool ApprovedDropped = false,
+    DateTime? OverrideConfirmedAt = null)
 {
     /// <summary>✎ SGF-flaring AC-3: усі довідники постановки — <see cref="RegistryDefId"/> і <see cref="AlsoRegistryDefIds"/>, без дублів.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

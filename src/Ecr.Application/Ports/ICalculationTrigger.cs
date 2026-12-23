@@ -282,7 +282,12 @@ public sealed record SourceCascadeEnqueued(string? JobId, IReadOnlyList<int> Per
 /// Fingerprint of the impact the person confirmed (<see cref="SourceImpact.Hash"/>): a recalculation started later checks that the
 /// approved dependents are still exactly these; <c>null</c> - not known.
 /// </param>
-public sealed record ApprovedRecalculationOverride(int UserId, string Reason, string? ImpactHash = null);
+/// <param name="ConfirmedAt">
+/// When the person confirmed (UTC): a month approved later was not confirmed and is not rewritten; <c>null</c> - not known (jobs
+/// queued before this field existed).
+/// </param>
+public sealed record ApprovedRecalculationOverride(
+    int UserId, string Reason, string? ImpactHash = null, DateTime? ConfirmedAt = null);
 
 /// <summary>integ-recalc-queue: what caused a recalculation the system queues; the queue treats them differently.</summary>
 [Flags]
