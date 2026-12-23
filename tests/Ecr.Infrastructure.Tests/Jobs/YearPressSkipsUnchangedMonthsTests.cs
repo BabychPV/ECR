@@ -841,7 +841,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             lease: lease,
             queue: queue,
             dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db) : null,
-            completionHook: _completionHook)
+            completionHook: _completionHook,
+            logger: _logger)
         {
             OwnerReadersProbe = _ownerReaders,
             CrossReadVersionLimit = _versionLimit ?? 64,

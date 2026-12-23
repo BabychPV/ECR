@@ -7,6 +7,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -220,6 +221,46 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.All(hook.Told, t => Assert.Equal(1, t.Hop));
     }
 
+    /// <summary>
+    /// The shipped mode plans as before and says what leaving out would have done. April to June are in today's plan although nobody reads
+    /// the column March changed; when the run of April then does change a number, leaving it out would have been wrong, and that is an error in the log
+    /// that names the document, the month and the column.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task Watching_plans_as_before_and_reports_a_wrong_skip(bool aprilChanges)
+    {
+        var (builder, document) = await ArrangeAsync();
+        Assert.Equal(RecalculationJob.UnreadChanges.Watch, _laterMonths);
+        var (changed, read) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, changed, Baseline.AddMinutes(1));
+        _runnerFactory = at => new ChangingRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            period => aprilChanges && period == 202604 ? RecalculatedAsync(document, 202604, changed, at) : Task.CompletedTask);
+        var log = new RecordingLogger();
+        _logger = log;
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+
+        var errors = log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Text).ToList();
+        var right = log.Entries.Count(e => e.Text.Contains("would be left out, rightly", StringComparison.Ordinal));
+        if (aprilChanges)
+        {
+            var error = Assert.Single(errors);
+            Assert.Contains($"document {document.DocumentId}, month 202604", error, StringComparison.Ordinal);
+            Assert.Contains(changed.ToString(System.Globalization.CultureInfo.InvariantCulture), error, StringComparison.Ordinal);
+            Assert.Equal(2, right);
+        }
+        else
+        {
+            Assert.Empty(errors);
+            Assert.Equal(3, right);
+        }
+    }
+
     /// <summary>One cascade over <paramref name="periods"/> until its job is done; the months that got a new run, in order.</summary>
     private async Task<List<int>> CascadeAsync(TestDocumentBuilder builder, TestDocument document, DateTime at, params int[] periods)
     {
@@ -274,6 +315,23 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         await db.SaveChangesAsync();
         db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, kind, document.TableDefId, null, column, null, offset, 0));
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>The job's log, when a test reads it.</summary>
+    private ILogger<RecalculationJob>? _logger;
+
+    private sealed class RecordingLogger : ILogger<RecalculationJob>
+    {
+        public List<(LogLevel Level, string Text)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
     }
 
     /// <summary>What the documents that read this one are queued from.</summary>
