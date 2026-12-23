@@ -273,6 +273,11 @@ public interface IMethodologyStore
     public Task<IReadOnlyList<LiveTable>> FindLiveTablesByCodeAsync(
         string tableCode, string? templateCode, CancellationToken ct);
 
+    /// <summary><see cref="FindLiveTablesByCodeAsync"/> for several codes and any template, with the same number of commands as for one.</summary>
+    /// <param name="tableCodes">Table codes.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<LiveTable>> FindLiveTablesByCodesAsync(IReadOnlyCollection<string> tableCodes, CancellationToken ct);
+
     /// <summary>
     /// ✎ fx-script-check-external-streams: суб'єкти зовнішнього розрахунку (<c>calc.CalcSubject</c>) з цим кодом — з
     /// методологією, ознакою потоку й правилами методології. Скрипт методології, яку суб'єкт рахує, пише

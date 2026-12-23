@@ -5741,6 +5741,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/methodologies/script-migration/switch` | `Calculation.Publish` | 7 |
 | `POST` | `/api/v1/methodologies/script-migration/finalize` | `Calculation.Publish` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/bindings` | `Calculation.View` | 7 |
+| `GET` | `/api/v1/methodologies/{id}/bindings/summary` | `Calculation.View` | 7 |
+| `GET` | `/api/v1/methodologies/{id}/bindings/page` | `Calculation.View` | 7 |
 | `PUT` | `/api/v1/methodologies/{id}/bindings/{columnDefId}/{outputCode}` | `Calculation.EditRule` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/publications` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results` | `Calculation.View` | 7 |
@@ -8593,3 +8595,18 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `DeploymentWindowsNotInCodeTests`). Зміна часу задач і вікон викладки — нове глобальне право `System.ManageJobSchedules`
   (безпечне; з вбудованих ролей — лише `SystemAdministrator` шаблоном `%`); `System.RunJob` вікон більше не змінює. Порт
   `IJobWindowStore` + `GetDeploymentWindowsAsync`/`WriteDeploymentWindowsAsync`, `IJobWindowSettings` + `ConfiguredDeploymentWindows`.
+
+## ✎ 2026-12-23 Прив'язки методології коротко (ms-bindings-summary)
+
+- `GET /api/v1/methodologies/{id}/bindings/summary` → `BindingSummaryDto`: по кожній версії шаблону — скільки таблиць,
+  виходів і колонок підключено автоматично, і окремо винятки та проблеми (`BindingState`), однакові в кількох таблицях —
+  одним рядком. Поточні версії (опубліковані останніми) — першими. Повного переліку у відповіді немає; кодів у рядку не
+  більше 20, лічильники повні.
+- `GET /api/v1/methodologies/{id}/bindings/page?search=&state=&templateVersionId=&limit=&cursor=` — перелік сторінками для екрана
+  (`PagedResult<BindingRowDto>`, 1..500, типово 100). `GET …/bindings` не змінився: весь перелік масивом, його читають
+  скрипти `tools/land` і `tools/hse400`. Невідомий `state` чи зіпсований `cursor` → `422`
+  `err.ECR-REQ-0422.bindingListInvalid`.
+- «Автоматична» вирішує `ScriptOutputColumns` — те саме правило, за яким публікація методології додає прив'язки
+  (`ScriptMaterializer`): таблицю названо в `rows from`, колонка обчислювана, її код — код виходу або `<вихід>_M<мм>`.
+  Порівнюється скрипт, чинний сьогодні; немає чинного — найновіша чернетка.
+- Кількість команд SQL не залежить від кількості прив'язок. Прив'язки, розрахунок і схема БД не змінилися.

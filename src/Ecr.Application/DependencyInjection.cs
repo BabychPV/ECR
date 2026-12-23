@@ -570,6 +570,8 @@ public static class DependencyInjection
         services.AddScoped<Calculations.SetMethodologyTraceStepsHandler>();
         services.AddScoped<Calculations.RenameMethodologyHandler>();
         services.AddScoped<Calculations.ListCalculationBindingsHandler>();
+        services.AddScoped<Calculations.GetBindingSummaryHandler>();
+        services.AddScoped<Calculations.GetBindingPageHandler>();
         services.AddScoped<Calculations.SaveCalculationBindingHandler>();
         services.AddScoped<Calculations.DeleteMethodologyVersionHandler>();
         services.AddScoped<Templates.DiscardTemplateVersionHandler>();

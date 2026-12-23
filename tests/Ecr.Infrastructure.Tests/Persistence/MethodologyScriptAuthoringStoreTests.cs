@@ -299,6 +299,11 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         var month = Assert.Single(one.Columns, c => c.IsMonthColumn && c.MonthNumber == 2);
         Assert.Equal(doc.MonthColumnDefIds[1], month.Id);
 
+        // Several codes at once give the same table; an unknown code gives nothing.
+        var several = Assert.Single(await store.FindLiveTablesByCodesAsync([tableCode, "NO_SUCH_TABLE"], default));
+        Assert.Equal((one.TableDefId, one.TemplateVersionId), (several.TableDefId, several.TemplateVersionId));
+        Assert.Equal(one.Columns, several.Columns);
+
         Assert.Single(await store.FindLiveTablesByCodeAsync(tableCode, templateCode, default));
         Assert.Empty(await store.FindLiveTablesByCodeAsync(tableCode, "NO_SUCH_TEMPLATE", default));
         Assert.Empty(await store.FindLiveTablesByCodeAsync("NO_SUCH_TABLE_" + tableCode, null, default));
