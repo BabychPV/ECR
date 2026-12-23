@@ -86,7 +86,12 @@ public static class SourceCascadePendingCheck
             return null;
         }
 
-        _ = mayRecalculate;
+        if (reason == CascadePendingReason.PublishedMethodology
+            && await gate.GetPublishHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } hold)
+        {
+            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, ct).ConfigureAwait(false);
+        }
+
         var own = reason == CascadePendingReason.OwnRecalculation;
         var message = own
             ? string.Create(
@@ -103,5 +108,46 @@ public static class SourceCascadePendingCheck
                 ["messageKey"] = own ? OwnRecalculationMessageKey : MessageKey,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
             });
+    }
+
+    private static async Task<BusinessRuleException> PublishRefusalAsync(
+        PublishHold hold, long documentId, int periodKey, string action, Func<CancellationToken, Task<bool>>? mayRecalculate,
+        CancellationToken ct)
+    {
+        var key = hold switch
+        {
+            { FailedAttempts: 0 } => PublishWaitingMessageKey,
+            { PeriodKeys.Count: 0 } => PublishNotPreparedMessageKey,
+            { SourceDocument: not null } => PublishSourceFailingMessageKey,
+            _ => mayRecalculate is not null && await mayRecalculate(ct).ConfigureAwait(false)
+                ? PublishFailingMessageKey
+                : PublishFailingNoRightMessageKey,
+        };
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = key,
+            ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            ["methodology"] = hold.Methodology,
+        };
+        if (hold.FailedAttempts > 0)
+        {
+            details["attempts"] = hold.FailedAttempts.ToString(CultureInfo.InvariantCulture);
+            details["minutes"] = hold.RetryInMinutes.ToString(CultureInfo.InvariantCulture);
+            details["nextAttemptAt"] = hold.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+            details["intentId"] = hold.IntentId.ToString(CultureInfo.InvariantCulture);
+            details["months"] = string.Join(
+                ", ", hold.PeriodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
+            if (hold.SourceDocument is { } source)
+            {
+                details["sourceDocument"] = source;
+            }
+        }
+
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{action}: period {periodKey} of document {documentId} waits for the recalculation after the publish of '{hold.Methodology}' (intent {hold.IntentId}, failed attempts: {hold.FailedAttempts})."),
+            details);
     }
 }

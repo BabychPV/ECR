@@ -116,7 +116,7 @@ public static partial class MethodologyPublishRecalculation
         return [.. InRange(methodology, version, candidates)
             .GroupBy(t => (t.DocumentId, t.PeriodKey.Year))
             .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
-            .Select(g => new PublishRecalculationPart(g.Key.DocumentId, g.Key.Year, [.. g.Select(t => t.PeriodKey.Value).Order()]))];
+            .Select(g => new PublishRecalculationPart(g.Key.DocumentId, g.Key.Year, [.. g.Select(t => t.PeriodKey.Value).Order()], methodology.Id))];
     }
 
     /// <summary>Queues the recalculation of the version's range — one job per document and year; never throws.</summary>
