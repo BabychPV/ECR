@@ -458,9 +458,9 @@ internal sealed partial class DocumentSourceIssues
                                                                 WHERE i.DocumentId = @doc AND i.SheetCopyId IS NULL
                                                                   AND i.TableDefId IN (SELECT CAST(t.[value] AS int) FROM OPENJSON(@tables) AS t))) AS rs
                     UNION ALL
-                    SELECT s.P, N'I',
+                    SELECT s.P, N'I', CONCAT(N'',
                     """ + "\n" + InstancePart + """
-                    , CAST(0 AS bigint) FROM s
+                    ), CAST(0 AS bigint) FROM s
                     UNION ALL
                     SELECT res.PeriodKey, N'F',
                            CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|', res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value])),
