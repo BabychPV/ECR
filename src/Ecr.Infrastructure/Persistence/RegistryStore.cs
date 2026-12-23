@@ -12,20 +12,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IRegistryStore"/> над <see cref="EcrDbContext"/>.</summary>
 public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 {
-    /// <summary>
-    /// Стеля вибірки записів одного довідника.
-    /// </summary>
-    /// <remarks>
-    /// ⚠ Межа є навіть там, де «стільки не буває»: без неї помилка в даних
-    /// (довідник, у який синхронізація влила мільйон рядків) виглядала б як
-    /// повільність, а не як помилка. Найбільший реальний довідник — `Permit`,
-    /// тисячі записів.
-    /// </remarks>
-    private const int MaxEntries = 50_000;
-
-    /// <summary>Стеля вибірки зв'язків каскаду.</summary>
-    private const int MaxLinks = 200_000;
-
     /// <summary>Скільки кодів чи ідентифікаторів іде в один пакетний запит.</summary>
     private const int LookupChunkSize = 1000;
 
@@ -171,7 +157,6 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                        .Include(d => d.Fields)
                        .Where(d => wanted.Contains(d.Code))
                        .OrderBy(d => d.Code)
-                       .Take(MaxEntries)
                        .ToListAsync(ct)
                        .ConfigureAwait(false);
     }
@@ -183,7 +168,6 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                    .Include(d => d.Fields)
                    .Where(d => d.IsActive)
                    .OrderBy(d => d.Code)
-                   .Take(MaxEntries)
                    .ToListAsync(ct)
                    .ConfigureAwait(false);
 
@@ -240,11 +224,11 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
     /// <inheritdoc />
     public async Task<IReadOnlySet<int>> ListDefinitionIdsWithDraftAsync(CancellationToken ct)
-        => (await db.RegistryDefinitionDrafts
+        => (await db.RegistryDefs
             .AsNoTracking()
-            .Select(d => d.RegistryDefId)
+            .Where(d => db.RegistryDefinitionDrafts.Any(draft => draft.RegistryDefId == d.Id))
+            .Select(d => d.Id)
             .OrderBy(id => id)
-            .Take(MaxEntries)
             .ToListAsync(ct)
             .ConfigureAwait(false)).ToHashSet();
 
@@ -277,6 +261,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
     /// <c>RegistryResolver</c>. Продублювати умову в SQL означало б мати два
     /// визначення «чинний», які розійдуться на межах вікна першої ж правки.
     /// </remarks>
+    // ⛔ No limit: an entry left out is a value a calculation, a list of choices or a permit does not find.
     public async Task<IReadOnlyList<RegistryEntry>> ListEntriesAsync(
         int registryDefId, CancellationToken ct)
         => await db.RegistryEntries
@@ -284,7 +269,6 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                    .Where(e => e.RegistryDefId == registryDefId)
                    .OrderBy(e => e.Ordinal)
                    .ThenBy(e => e.Code)
-                   .Take(MaxEntries)
                    .ToListAsync(ct)
                    .ConfigureAwait(false);
 
@@ -358,7 +342,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
             orderby link.Id
             select link;
 
-        return await query.Take(MaxLinks).ToListAsync(ct).ConfigureAwait(false);
+        return await query.ToListAsync(ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -760,7 +744,6 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                       && !child.IsDeleted
                 orderby child.Id
                 select new { Child = child, Parent = value.ValueRefEntryId!.Value, field.OnParentDelete })
-            .Take(MaxEntries)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -913,7 +896,13 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // Формула методики адресується парою (версія, код формули): Id рядка — «версія:код», як у
         // FindFieldChainConsumersAsync, тому власний підрахунок, а не `AddAsync` з цілим Id.
         var pairs = uses
-            .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource)
+            // The substance list has its own usage kind above (UsageKinds.MethodologySubstance): its record is shown only when the
+            // registry comes from the entries the version's constants are narrowed to.
+            .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource
+                          && (use.FormulaCode != MethodologyImplicitRegistryUses.Substances
+                              || !db.MethodologySubstances.Any(s => s.MethodologyVersionId == use.SourceId
+                                                                    && db.RegistryEntries.Any(e => e.Id == s.SubstanceEntryId
+                                                                                                   && e.RegistryDefId == registryDefId))))
             .Select(use => new { use.SourceId, use.FormulaCode })
             .Distinct();
         var methodologyFormulas =
@@ -938,9 +927,19 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 .Take(take - items.Count)
                 .ToListAsync(ct).ConfigureAwait(false);
             items.AddRange(page.Select(f => new UsageItemDto(
-                UsageKinds.MethodologyFormula,
+                f.FormulaCode switch
+                {
+                    MethodologyImplicitRegistryUses.RowFilter => UsageKinds.MethodologyRowFilter,
+                    MethodologyImplicitRegistryUses.Substances => UsageKinds.MethodologyConstant,
+                    _ => UsageKinds.MethodologyFormula,
+                },
                 f.VersionId.ToString(CultureInfo.InvariantCulture) + ":" + f.FormulaCode,
-                f.MethodologyCode + " v" + f.Version + (f.FormulaCode is null ? string.Empty : "." + f.FormulaCode),
+
+                // An implicit use has no formula code: the kind says how the version uses the registry.
+                f.MethodologyCode + " v" + f.Version
+                    + (f.FormulaCode is null or MethodologyImplicitRegistryUses.RowFilter or MethodologyImplicitRegistryUses.Substances
+                        ? string.Empty
+                        : "." + f.FormulaCode),
                 "/admin/methodologies/" + f.MethodologyId.ToString(CultureInfo.InvariantCulture) + "/versions",
                 string.IsNullOrWhiteSpace(f.NameL10n.Get("uk")) ? null : f.NameL10n.Get("uk"))));
         }
@@ -1164,7 +1163,6 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         => await db.RegistryValues
                    .Where(v => v.RegistryEntryId == registryEntryId)
                    .OrderBy(v => v.Id)
-                   .Take(MaxEntries)
                    .ToListAsync(ct)
                    .ConfigureAwait(false);
 
@@ -1224,7 +1222,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 targetUnit == null ? null : targetUnit.Code,
                 map.IsActive);
 
-        return await query.Take(MaxEntries).ToListAsync(ct).ConfigureAwait(false);
+        return await query.ToListAsync(ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

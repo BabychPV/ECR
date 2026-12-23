@@ -6,6 +6,7 @@ import { validationCheckedAt } from '@/features/documents/inspector/validationCh
 import type { SavedCell } from '@/features/documents/issues/savedEdits';
 import { monthsOfSaved, ownerMonthOf } from '@/features/documents/issues/validateMonths';
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
+import { useAnchorPending } from '@/features/documents/useAnchorPending';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
@@ -48,7 +49,7 @@ import { useNarrowScreen } from '@/shared/narrowScreen';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { headSlotRef } from '@/features/documents/header/headSlots';
+import { HeaderRowPending, headSlotRef } from '@/features/documents/header/headSlots';
 import { currentProjectPeriodKey, useProjectCurrentPeriodDefault } from '@/features/documents/useProjectCurrentPeriodDefault';
 import {
   isYearLayout,
@@ -434,12 +435,17 @@ function DocumentPageBody(): JSX.Element {
    * запит і ключ як були.
    */
   const yearDocument = isYearLayout(summary.data?.templateLayout);
+  // perf-doc-open-requests: the panels read once the layout is known (else the check result was read twice: month, then year) and once the
+  // period is the final one (a year document opened by a link to a month goes to its anchor).
+  const anchorPending = useAnchorPending(summary.data, periodKey);
+  const panelsReady = (summary.data !== undefined || summary.isError) && !anchorPending;
   const lastValidation = useQuery({
     queryKey: yearDocument ? ['validation', documentId, periodKey, 'year'] : ['validation', documentId, periodKey],
     queryFn: () =>
       apiFetch<ValidationResultResponse>(
         `/api/v1/documents/${documentId}/validation?periodKey=${periodKey}${yearDocument ? '&year=true' : ''}`,
       ),
+    enabled: panelsReady,
     retry: false,
   });
 
@@ -873,7 +879,7 @@ function DocumentPageBody(): JSX.Element {
     seenPeriod.current = periodKey;
     scrollAtSwitch.current = { periodKey, y: peekScrollBeforePeriodSwitch(documentId) ?? window.scrollY };
   }
-  const periodSettled = summary.data !== undefined && tables.data !== undefined;
+  const periodSettled = summary.data !== undefined && tables.data !== undefined && !anchorPending;
   // ✎ PERIODNAV: поки новий період вантажиться, `AsyncBoundary` заміняє ВЕСЬ документ скелетом, нижчим за вікно, - і
   // `scrollHeight` падає, а браузер притискає прокрутку до 0. Скелет тримає висоту останнього намальованого документа.
   const documentBox = useRef<HTMLDivElement>(null);
@@ -903,7 +909,9 @@ function DocumentPageBody(): JSX.Element {
   const periodReopen = useDocumentPeriodReopen({
     documentId,
     periodKey,
-    periodState: yearLayout
+    periodState: anchorPending
+      ? undefined
+      : yearLayout
       ? yearAggregatePeriodState(calendar.data?.periods, periodKey)
       : calendar.data?.periods?.find((period) => period.periodKey === periodKey)?.state,
     timeZoneId: calendar.data?.timeZoneId,
@@ -967,6 +975,7 @@ function DocumentPageBody(): JSX.Element {
     periodKey,
     active?.sheetCopyId ?? null,
     can(session.data, 'Calculation.View'),
+    panelsReady,
   );
   // ✎ W15z M4 (P-1122-4): документ «рік» — проблеми ВСІХ місяців року (F5-R, StepError, помилки формул), панель на
   // кожен місяць із проблемами; запит лише на якорі (до переходу на якір — нічого). Копія на місяць — одна панель, як було.
@@ -1187,7 +1196,7 @@ function DocumentPageBody(): JSX.Element {
      */
     <div ref={documentBox} style={periodSettled ? undefined : { minHeight: settledHeight.current }} data-document-box="">
     <AsyncBoundary<DocumentSummary>
-      isPending={summary.isPending || tables.isPending}
+      isPending={summary.isPending || tables.isPending || anchorPending}
       // AN-39/L8-11: збій ФОНОВОГО перезапиту (є `data`) не підміняє сторінку на помилку -
       // це розмонтувало б сітки, редактор, Undo і панель конфлікту; він іде банером нижче.
       error={
@@ -1456,7 +1465,7 @@ function DocumentPageBody(): JSX.Element {
           документа — ліворуч, «N on this sheet · M in document · Discussion · History» — праворуч, в ОДНОМУ рядку, без
           окремого порожнього рядка; розгорнута шапка займає рядок цілком; на вузькому екрані — перенос (`docHeadRow.css`). */}
       <div className="ecr-doc-headrow" data-doc-headrow="">
-      <Suspense fallback={null}>
+      <Suspense fallback={<HeaderRowPending />}>
         <DocumentHeaderPanel
           documentId={documentId}
           periodKey={periodKey}

@@ -14,9 +14,11 @@ import type {
 } from '@/api/types';
 import { denyText } from '@/features/grid/permissions';
 import { useOpenerFocusReturn } from '@/features/projects/useOpenerFocusReturn';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { followRecalculation } from '@/features/grid/useCellPatch';
 import { followImportJob } from './followImportJob';
+import { SplitCellsAlert, hideSplitLeft, showSplitLeft, splitKey } from './SplitCells';
 import { withSheetBusyRetry } from './applyBusyRetry';
 import { calculationResults } from '@/features/methodologies/api';
 import { RecalculateHintId, calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
@@ -24,6 +26,7 @@ import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/u
 import { useDurationIndicator } from '@/shared/ui/useDurationIndicator';
 import { DurationProgress } from '@/shared/ui/DurationProgress';
 import { t } from '@/shared/i18n';
+import { ComparedValue } from '@/shared/ui/ComparedValue';
 import { useSettledAction } from '@/features/grid/settleEdits';
 import { localized } from '@/shared/i18n/localized';
 
@@ -91,10 +94,13 @@ export function ImportPanel({
   // unmarked ones. They belong to ONE review: a new review starts from zero.
   const [overwrite, setOverwrite] = useState<ReadonlySet<string>>(() => new Set());
   const [skipRest, setSkipRest] = useState(false);
+  // fx-import-split-month: divided cells the person agreed to clear together with their parts.
+  const [clearSplits, setClearSplits] = useState<ReadonlySet<string>>(() => new Set());
   const setPreview = (next: ImportPreview | null): void => {
     setPreviewState(next);
     setOverwrite(new Set());
     setSkipRest(false);
+    setClearSplits(new Set());
   };
 
   // ⛔ T3-05: after Esc in the review dialog focus fell on `BODY`. The dialog opens after the file has been CHOSEN
@@ -139,6 +145,10 @@ export function ImportPanel({
         }),
       ),
     onSuccess: async (result) => {
+      // Taken before the preview closes: the message after the import repeats what the workbook did NOT write.
+      const notWritten = leftSplits;
+      hideSplitLeft();
+
       // ⛔ F-01: above the threshold (`LargeImportThreshold`, 2000 cells) the server
       // responds `202` with a `jobId` — the import is NOT APPLIED YET. «Imported»
       // here would be untrue: the slices would be re-read before the write, and the person
@@ -152,7 +162,9 @@ export function ImportPanel({
         // otherwise the grid would show data from BEFORE the import, and edits to the imported
         // rows would get `409` on the person's own change. Tracking lives outside the
         // component: the panel may unmount before the job finishes.
-        void followImportJob(queryClient, result.jobId, documentId, periodKey);
+        void followImportJob(queryClient, result.jobId, documentId, periodKey).then((outcome) => {
+          if (outcome === 'succeeded' && notWritten.length > 0) showSplitLeft(notWritten, { documentId, periodKey });
+        });
         return;
       }
 
@@ -164,7 +176,7 @@ export function ImportPanel({
       // mounted slice of the application. The remaining slices are marked stale
       // without any request — they are re-read when they are shown.
       await invalidateSlices(queryClient, { documentId, periodKey });
-      await queryClient.invalidateQueries({ queryKey: ['document', documentId, periodKey] });
+      await refreshAfterDataChange(queryClient, documentId, { kind: 'period', periodKey });
 
       // ⛔ W-1 (audit 2026-11): the workbook queued a formula job — computed columns are re-read when it
       // COMPLETES (the same follower outside the component as after a cell edit, N-1; the panel may already
@@ -175,7 +187,8 @@ export function ImportPanel({
       }
 
       setPreview(null);
-      showDone(t('import.applied'));
+      if (notWritten.length > 0) showSplitLeft(notWritten, { documentId, periodKey });
+      else showDone(t('import.applied'));
 
       // ⚠ P3: recalculation after Apply — formulas only (`recalculationJobId`).
       // The import itself does not recalculate methodology numbers: the changed input leaves them
@@ -251,14 +264,35 @@ export function ImportPanel({
         : { tableCode: row.tableCode, rowKey: row.rowKey },
     );
 
+  const splitCells = preview?.splitCells ?? [];
+  const leftSplits = splitCells.filter((cell) => !clearSplits.has(splitKey(cell)));
+  const clearedCells: ImportOverwriteRow[] = splitCells
+    .filter((cell) => clearSplits.has(splitKey(cell)))
+    .map((cell) => ({
+      tableCode: cell.tableCode ?? '',
+      rowKey: cell.rowKey,
+      tableInstanceId: cell.tableInstanceId ?? null,
+      columnCode: cell.columnCode,
+    }));
+  const marks = [...overwriteRows, ...clearedCells];
+
   const periodColumns = periodRejectedColumns(rejected);
   const blocked = (preview?.conflicts.length ?? 0) > 0 || rejected.length > 0;
   const undecided = unresolved > 0 && !skipRest;
-  const nothingToApply = (preview?.changes.length ?? 0) === 0 && overwriteRows.length === 0;
+  const nothingToApply = (preview?.changes.length ?? 0) === 0 && marks.length === 0;
   const rounded = preview?.changes.filter(isRounded) ?? [];
 
   const toggleOverwrite = (key: string, checked: boolean): void => {
     setOverwrite((current) => {
+      const next = new Set(current);
+      if (checked) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+
+  const toggleSplit = (key: string, checked: boolean): void => {
+    setClearSplits((current) => {
       const next = new Set(current);
       if (checked) next.add(key);
       else next.delete(key);
@@ -352,17 +386,32 @@ export function ImportPanel({
                 <Stack gap="xs">
                   {(preview.warnings ?? []).map((key) => (
                     <Text key={key} size="sm">
-                      {/* The key is a literal (guard EndpointCoverageTests): the server sends only
-                          ImportMessageKeys.OutdatedWorkbook; an unknown key — a generic heading. */}
-                      {key === 'import.outdatedWorkbook' ? t('import.outdatedWorkbook') : t('import.warningsTitle')}
+                      {/* The keys are literals (guard EndpointCoverageTests): the server sends only these two
+                          (ImportMessageKeys); an unknown key — a generic heading. */}
+                      {key === 'import.outdatedWorkbook'
+                        ? t('import.outdatedWorkbook')
+                        : key === 'import.otherPeriodsNotCompared'
+                          ? t('import.otherPeriodsNotCompared')
+                          : t('import.warningsTitle')}
                     </Text>
                   ))}
                 </Stack>
               </Alert>
             )}
 
-            {preview.changes.length === 0 && !blocked && conflictRows.length === 0 && (
+            {preview.changes.length === 0 && !blocked && conflictRows.length === 0 && splitCells.length === 0 && (
               <Text size="sm">{t('import.noChanges')}</Text>
+            )}
+
+            {splitCells.length > 0 && (
+              <SplitCellsAlert
+                cells={splitCells}
+                marked={clearSplits}
+                onMark={toggleSplit}
+                show={show}
+                onOpen={nothingToApply ? () => setPreview(null) : null}
+                scope={{ documentId, periodKey }}
+              />
             )}
 
             {conflictRows.length > 0 && (
@@ -390,8 +439,8 @@ export function ImportPanel({
                             <Table.Tr key={cell.columnCode}>
                               <Table.Td>{cell.columnCode}</Table.Td>
                               <Table.Td>{show(cell.excelCell)}</Table.Td>
-                              <Table.Td>{show(cell.theirs)}</Table.Td>
-                              <Table.Td>{show(cell.mine)}</Table.Td>
+                              <Table.Td><ComparedValue text={show(cell.theirs)} against={show(cell.mine)} /></Table.Td>
+                              <Table.Td><ComparedValue text={show(cell.mine)} against={show(cell.theirs)} /></Table.Td>
                             </Table.Tr>
                           ))}
                         </Table.Tbody>
@@ -467,8 +516,8 @@ export function ImportPanel({
                           <Table.Td>{tableOf(change)}</Table.Td>
                           <Table.Td>{change.rowKey}</Table.Td>
                           <Table.Td>{change.columnCode}</Table.Td>
-                          <Table.Td>{show(change.roundedFrom)}</Table.Td>
-                          <Table.Td>{show(change.newValue)}</Table.Td>
+                          <Table.Td><ComparedValue text={show(change.roundedFrom)} /></Table.Td>
+                          <Table.Td><ComparedValue text={show(change.newValue)} /></Table.Td>
                         </Table.Tr>
                       ))}
                     </Table.Tbody>
@@ -494,9 +543,9 @@ export function ImportPanel({
                       <Table.Td>{tableOf(change)}</Table.Td>
                       <Table.Td>{change.rowKey}</Table.Td>
                       <Table.Td>{change.columnCode}</Table.Td>
-                      <Table.Td>{show(change.oldValue)}</Table.Td>
+                      <Table.Td><ComparedValue text={show(change.oldValue)} against={show(change.newValue)} /></Table.Td>
                       <Table.Td>
-                        {show(change.newValue)}
+                        <ComparedValue text={show(change.newValue)} against={show(change.oldValue)} />
                         {isRounded(change) && (
                           // ⚠ The mark carries the number from the file as text, not only as
                           // a hint: a hint is read neither by a screen reader nor by
@@ -577,8 +626,8 @@ export function ImportPanel({
                 onClick={() =>
                   settled.run(() =>
                     apply.mutateAsync(
-                      overwriteRows.length > 0
-                        ? { previewToken: preview.previewToken, overwriteRows }
+                      marks.length > 0
+                        ? { previewToken: preview.previewToken, overwriteRows: marks }
                         : { previewToken: preview.previewToken },
                     ),
                   )

@@ -547,7 +547,8 @@ public static class DependencyInjection
         services.AddScoped<IJobQueue, Jobs.DbJobQueue>();
         services.AddScoped<Jobs.JobLeaseContext>();
         services.AddScoped<IJobLeaseContext>(sp => sp.GetRequiredService<Jobs.JobLeaseContext>());
-        if (Jobs.DbBackgroundJobScheduler.ReadMode(configuration) == Jobs.JobQueueMode.Database)
+        // Registration-time readers: an invalid value is reported by startup validation into the ECR log (MED-2).
+        if (Jobs.DbBackgroundJobScheduler.ReadModeForRegistration(configuration) == Jobs.JobQueueMode.Database)
         {
             services.AddScoped<IBackgroundJobScheduler, Jobs.DbBackgroundJobScheduler>();
 
@@ -555,7 +556,7 @@ public static class DependencyInjection
             services.AddScoped<IJobQueuePosition, Jobs.DbJobQueuePosition>();
             services.AddSingleton(new Jobs.JobWorkerOptions
             {
-                Lanes = Jobs.JobLaneMap.ApiLanes(Jobs.JobLaneMap.ReadExecutor(configuration)),
+                Lanes = Jobs.JobLaneMap.ApiLanes(Jobs.JobLaneMap.ReadExecutorForRegistration(configuration)),
 
                 // ✎ PERF-04 (D-564d): спільні місця воркера Api (Jobs:Api:MaxConcurrency, типово 4) — налаштовувані.
                 MaxConcurrency = Jobs.JobWorkerOptions.ReadApiMaxConcurrency(configuration),
@@ -817,6 +818,7 @@ public static class DependencyInjection
         services.AddScoped<IStyleCatalog, StyleCatalog>();
         services.AddScoped<IConditionalFormatStore, ConditionalFormatStore>();
         services.AddSingleton<IReportViewStatus, Reporting.ReportViewStatus>();
+        services.AddSingleton<OverrideMarkRepairStatus>();
         services.AddScoped<IReportViewGenerator, Reporting.ReportViewGenerator>();
 
         // ✎ P-4b (D-479): вʼюхи SSRS після публікації — фоновою задачею злиття на шаблон (лейн Default, процес Api:
@@ -849,16 +851,16 @@ public static class DependencyInjection
         // RT: expressions
         // RT-22; HSE400: склад газу LAND_HSE400_COMPOSITION за прапором читається з документа, а не з довідника.
         services.AddScoped<RegistrySnapshotLoader>();
-        services.AddSingleton<Hse400CompositionCache>(); // PERF-11
+        services.AddSingleton<SourceDocumentCompositionCache>(); // PERF-11
         services.AddScoped<IYearEditWindowFacts, YearEditWindowFacts>(); // b14 D-579: вікно року — правка й перерахунок
         services.AddScoped<IRegistrySnapshotLoader>(sp => sp.GetRequiredService<RegistrySnapshotLoader>()); // P4: без шару підміни складу HSE400
 
         // ✎ hse400-direct-ref P1: DOCVALUE — документ HSE400 ПРОЄКТУ документа прогону (той самий кеш PERF-11, область з проєктом).
-        services.AddScoped<ISourceDocumentValues>(sp => new Hse400DocumentReader(
+        services.AddScoped<ISourceDocumentValues>(sp => new SourceDocumentReader(
             sp.GetRequiredService<EcrDbContext>(),
             sp.GetRequiredService<ICalculationResultStore>(),
-            sp.GetRequiredService<Hse400CompositionCache>(),
-            sp.GetService<Microsoft.Extensions.Logging.ILogger<Hse400CompositionReader>>()));
+            sp.GetRequiredService<SourceDocumentCompositionCache>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<SourceDocumentCompositionReader>>()));
 
         // PERMITS: types — типи дозволів над реєстрами (PM-03)
         services.AddScoped<IPermitTypeStore, PermitTypeStore>();

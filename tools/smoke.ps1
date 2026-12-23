@@ -393,6 +393,10 @@ if ($busy) { Fail "порт $Port зайнятий (чужий процес): с
 # NTLM заборонено (PT-4, `Auth:Negotiate:AllowNtlm`): вхід давав би 401. Дозвіл діє лише на цей тимчасовий процес.
 if ($WindowsAdmin) { $env:ECR_Auth__Negotiate__AllowNtlm = 'true' }
 
+# fx-recalc-queue-mode-fail-closed: outside Development (no launch profile = Production) Jobs:Queue:Mode must be set,
+# the shipped appsettings.json has no default. A one-off stand keeps the in-process Quartz queue unless the caller set one.
+if (-not $env:ECR_Jobs__Queue__Mode) { $env:ECR_Jobs__Queue__Mode = 'Quartz' }
+
 Step 'старт застосунку'
 $startArgs = @{
     PassThru               = $true

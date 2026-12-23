@@ -69,7 +69,7 @@ public sealed partial class DocumentPermitHistoryTests
                         {
                             rowKey = s.RowKey,
                             baseVersion = row.GetProperty("rowVersion").GetString(),
-                            cells = new[] { new { columnCode = s.SepColumnCode, value = (object)"12" } },
+                            cells = new[] { new { columnCode = s.SepColumnCode, value = (object)"12", expected = SeenCell.Of(row, s.SepColumnCode) } },
                         },
                     },
                 }).ConfigureAwait(true);
@@ -123,6 +123,8 @@ public sealed partial class DocumentPermitHistoryTests
                             columnCode = s.SepColumnCode,
                             baseVersion = row.GetProperty("rowVersion").GetString(),
                             parts = new decimal?[] { 5.5m, 7.25m },
+                            expectedParts = new decimal?[] { null, null },
+                            expected = SeenCell.Of(row, s.SepColumnCode),
                         },
                     },
                 }).ConfigureAwait(true);

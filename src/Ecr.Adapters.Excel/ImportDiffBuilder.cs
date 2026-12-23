@@ -68,6 +68,7 @@ public sealed class ImportDiffBuilder
     /// C-12: codes of records the profile CANNOT choose (target → code → <c>Id</c>). Recognised only as an
     /// UNCHANGED current cell value; `null` - none.
     /// </param>
+    /// <param name="otherPeriod">Columns kept now in the rows of another period; <c>null</c> - none.</param>
     /// <remarks>
     /// ⛔ Q-168 (phase 2 audit, performance). The method NO LONGER goes to the database
     /// itself - the caller reads <paramref name="rowIds"/>, <paramref name="versions"/> and
@@ -90,7 +91,8 @@ public sealed class ImportDiffBuilder
         CultureInfo? culture = null,
         IReadOnlyDictionary<long, string>? unusableLookups = null,
         IReadOnlyDictionary<int, IReadOnlyDictionary<string, string>>? ambiguousLookups = null,
-        IReadOnlyDictionary<int, IReadOnlyDictionary<string, long>>? hiddenLookups = null)
+        IReadOnlyDictionary<int, IReadOnlyDictionary<string, long>>? hiddenLookups = null,
+        IReadOnlySet<int>? otherPeriod = null)
     {
         ArgumentNullException.ThrowIfNull(worksheet);
 
@@ -362,7 +364,11 @@ public sealed class ImportDiffBuilder
                 // no change, no conflict, no refusal: the other value stays.
                 // ⚠ Without a fingerprint (workbook before AN-118) `Unchanged` gives `false`, and the
                 // cell goes on the former path - a row conflict.
-                if (changedSinceExport && EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell))
+                //
+                // The version misses a cell kept in the row of another period. There the difference itself is the sign:
+                // the workbook holds what the export put, the database holds something else.
+                if ((changedSinceExport || (row.Version is not null && otherPeriod?.Contains(column.ColumnDefId) == true))
+                    && EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell))
                 {
                     continue;
                 }
@@ -589,7 +595,10 @@ public sealed class ImportDiffBuilder
                 // ⛔ AN-118: and only cells that the person CHANGED in the workbook relative to
                 // export - unchanged ones were filtered out above (`EnteredCellFingerprint`),
                 // so a row overwrite writes only their edits.
-                if (changedSinceExport)
+                //
+                // The same for one cell: the row is as it was, but the cell is kept in another period's row and holds
+                // another value now.
+                if (changedSinceExport || StoredValueFingerprint.Changed(row, block.Columns, column, existing))
                 {
                     // ⛔ R1-05: a conflicting cell also counts toward the ceiling - it goes into both `Rejected` and `Overwritable`, and
                     // the `continue` below bypassed the `MaxChanges` check: a 3000 x 15 table after integration (which raises row
@@ -1080,6 +1089,10 @@ public sealed class ImportDiffBuilder
 /// (closed / submitted / approved): they reject the whole batch on apply. Unchanged ones do not get here.
 /// <c>null</c> - there are none (or a plan from before this change).
 /// </param>
+/// <param name="Splits">
+/// fx-import-split-month: changes of cells whose value is divided between permits, taken out of <paramref name="Changes"/> and
+/// <paramref name="Overwritable"/>. Written only for a cell the person marked. <c>null</c> - there are none.
+/// </param>
 public sealed record TableDiff(
     long TableInstanceId,
     int PeriodKey,
@@ -1088,7 +1101,37 @@ public sealed record TableDiff(
     IReadOnlyDictionary<string, string> RowVersions,
     IReadOnlyList<ImportChange>? Overwritable = null,
     IReadOnlyList<DeniedCellRef>? HiddenDenied = null,
-    IReadOnlyList<PeriodDeniedRef>? PeriodDenied = null);
+    IReadOnlyList<PeriodDeniedRef>? PeriodDenied = null,
+    IReadOnlyList<SplitChange>? Splits = null);
+
+/// <summary>A change over a value divided between permits.</summary>
+/// <param name="Change">The change as it would be without the split.</param>
+/// <param name="Parts">The parts the preview showed: the apply refuses (409) when they are different by then.</param>
+/// <param name="ChangedSinceExport">The row was changed after the export: a marked cell goes to the journal as an overwrite.</param>
+/// <param name="TableDefId">Table.</param>
+/// <param name="SheetCopyId">Sheet copy; <c>null</c> - a sheet without copies.</param>
+/// <param name="PartsHidden">The person may not see the permits of the table: only the cell is named, nothing can be marked.</param>
+/// <param name="ExcelCell">Address of the cell in the workbook.</param>
+public sealed record SplitChange(
+    ImportChange Change, IReadOnlyList<ImportSplitPart> Parts, bool ChangedSinceExport, int TableDefId, long? SheetCopyId,
+    bool PartsHidden = false, string? ExcelCell = null)
+{
+    /// <summary>Only an empty workbook cell can replace a split: one number does not say which permit it belongs to.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanReplace => Change.IsEmptied && !PartsHidden;
+
+    /// <summary>The part values by their numbers, as the write path compares them.</summary>
+    public IReadOnlyList<decimal?> PartValues()
+    {
+        var values = new decimal?[Parts.Count == 0 ? 0 : Parts.Max(p => p.PartNo)];
+        foreach (var part in Parts)
+        {
+            values[part.PartNo - 1] = part.Value;
+        }
+
+        return values;
+    }
+}
 
 /// <summary>A changed cell rejected by the period state of its monthly column (P53): row, column, reason (<c>EditDenyReason</c>).</summary>
 /// <param name="RowKey">Row.</param>
@@ -1118,6 +1161,12 @@ public static class ImportMessageKeys
     /// tell from their edits, so they may bring back newer values of others.
     /// </summary>
     public const string OutdatedWorkbook = "import.outdatedWorkbook";
+
+    /// <summary>
+    /// Preview warning: the workbook was exported before the map began to note the values kept in the rows of other periods,
+    /// and changes such cells. Whether somebody else has changed them since the export cannot be told.
+    /// </summary>
+    public const string OtherPeriodsNotCompared = "import.otherPeriodsNotCompared";
 
     /// <summary>The system calculates the cell, and the user changed its value.</summary>
     public const string Calculated = "err.ECR-CELL-4221.importCalculated";

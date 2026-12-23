@@ -7,14 +7,13 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>
 /// Реалізація <see cref="IScriptRuntimeStore"/> над <see cref="EcrDbContext"/> (MS, план §13.1, §13.9).
 /// </summary>
+/// <remarks>
+/// ⛔ No read here has a limit (fx-silent-limits-recalc): the answer decides which months and tables are recalculated, and what
+/// is cut from it silently keeps the old number. Every read is by key or of a small table, only ids and codes; a long list of ids
+/// goes in portions (<see cref="IdPortions"/>).
+/// </remarks>
 public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
 {
-    /// <summary>Стеля вибірки: методологій і таблиць у такому читанні — десятки.</summary>
-    private const int Max = 10_000;
-
-    /// <summary>Глибина замикання: ланцюг «читач → джерело» довшим за це — помилка даних, а не граф.</summary>
-    private const int MaxDepth = 64;
-
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, string>> GetTemplateCodesAsync(
         IReadOnlyCollection<int> templateVersionIds, CancellationToken ct)
@@ -32,7 +31,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
                 where ids.Contains(v.Id)
                 orderby v.Id
                 select new { v.Id, t.Code })
-            .Take(Max)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -50,17 +48,19 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
         }
 
         var ids = methodologyIds.Distinct().ToList();
-        return await (
-                from r in db.MethodologyReadTables.AsNoTracking()
-                join v in db.MethodologyVersions.AsNoTracking() on r.MethodologyVersionId equals v.Id
-                where ids.Contains(v.MethodologyId)
-                      && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
-                select r.TableCode)
-            .Distinct()
-            .OrderBy(c => c)
-            .Take(Max)
-            .ToListAsync(ct)
+        var codes = await IdPortions.ReadAsync(
+                ids,
+                portion => (
+                        from r in db.MethodologyReadTables.AsNoTracking()
+                        join v in db.MethodologyVersions.AsNoTracking() on r.MethodologyVersionId equals v.Id
+                        where portion.Contains(v.MethodologyId)
+                              && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
+                        select r.TableCode)
+                    .Distinct(),
+                ct)
             .ConfigureAwait(false);
+
+        return [.. codes.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
     }
 
     /// <inheritdoc />
@@ -73,7 +73,18 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
             return [];
         }
 
-        var codes = tableCodes.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var codes = tableCodes.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+        // PR5 AC-7: once per press when a job cache is open.
+        return await CalculationJobCache.SharedReadAsync(
+                "table-readers:" + string.Join('\u001f', codes).ToUpperInvariant(),
+                () => ReadReadersOfTablesAsync(codes, ct),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<ReadTableReader>> ReadReadersOfTablesAsync(List<string> codes, CancellationToken ct)
+    {
         var rows = await (
                 from r in db.MethodologyReadTables.AsNoTracking()
                 join v in db.MethodologyVersions.AsNoTracking() on r.MethodologyVersionId equals v.Id
@@ -83,7 +94,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
             .Distinct()
             .OrderBy(r => r.TableCode)
             .ThenBy(r => r.MethodologyId)
-            .Take(Max)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -91,16 +101,18 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<MethodologyEdge>> GetDependencyEdgesAsync(CancellationToken ct)
-        => await db.MethodologyDependencies
-            .AsNoTracking()
-            .Where(d => d.FromMethodologyId != d.ToMethodologyId)
-            .OrderBy(d => d.FromMethodologyId)
-            .ThenBy(d => d.ToMethodologyId)
-            .Select(d => new MethodologyEdge(d.FromMethodologyId, d.ToMethodologyId))
-            .Take(Max)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+    public Task<IReadOnlyList<MethodologyEdge>> GetDependencyEdgesAsync(CancellationToken ct)
+        => CalculationJobCache.SharedReadAsync(
+            "dependency-edges",
+            async () => (IReadOnlyList<MethodologyEdge>)await db.MethodologyDependencies
+                .AsNoTracking()
+                .Where(d => d.FromMethodologyId != d.ToMethodologyId)
+                .OrderBy(d => d.FromMethodologyId)
+                .ThenBy(d => d.ToMethodologyId)
+                .Select(d => new MethodologyEdge(d.FromMethodologyId, d.ToMethodologyId))
+                .ToListAsync(ct)
+                .ConfigureAwait(false),
+            ct);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<int>> GetSourceClosureAsync(
@@ -123,49 +135,51 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
         }
 
         var ids = methodologyIds.Distinct().ToList();
-        return await db.CalculationBindings
-            .AsNoTracking()
-            .Where(b => b.IsActive && ids.Contains(b.MethodologyId))
-            .Select(b => b.TableDefId)
-            .Distinct()
-            .OrderBy(id => id)
-            .Take(Max)
-            .ToListAsync(ct)
+        var tables = await IdPortions.ReadAsync(
+                ids,
+                portion => db.CalculationBindings
+                    .AsNoTracking()
+                    .Where(b => b.IsActive && portion.Contains(b.MethodologyId))
+                    .Select(b => b.TableDefId)
+                    .Distinct(),
+                ct)
             .ConfigureAwait(false);
+
+        return [.. tables.Distinct().Order()];
     }
 
+    /// <summary>The methodologies reached over the "reads the results of" edges, in one direction, with the given ones.</summary>
+    /// <remarks>
+    /// ⛔ The edges are read once and walked here. Asking the server step by step cost a command for every link of a chain, and
+    /// a step of 10,000 methodologies sent them all back as one list and did not end in 30 seconds.
+    /// </remarks>
     private async Task<IReadOnlyList<int>> ClosureAsync(
         IReadOnlyCollection<int> methodologyIds, bool towardsSources, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(methodologyIds);
 
         var seen = new SortedSet<int>(methodologyIds);
-        var frontier = seen.ToList();
-
-        for (var depth = 0; frontier.Count > 0 && depth < MaxDepth; depth++)
+        if (seen.Count == 0)
         {
-            var current = frontier;
-            var next = towardsSources
-                ? await db.MethodologyDependencies
-                    .AsNoTracking()
-                    .Where(d => current.Contains(d.FromMethodologyId))
-                    .Select(d => d.ToMethodologyId)
-                    .Distinct()
-                    .OrderBy(id => id)
-                    .Take(Max)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false)
-                : await db.MethodologyDependencies
-                    .AsNoTracking()
-                    .Where(d => current.Contains(d.ToMethodologyId))
-                    .Select(d => d.FromMethodologyId)
-                    .Distinct()
-                    .OrderBy(id => id)
-                    .Take(Max)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false);
+            return [];
+        }
 
-            frontier = [.. next.Where(seen.Add)];
+        var edges = await GetDependencyEdgesAsync(ct).ConfigureAwait(false);
+        var next = towardsSources
+            ? edges.ToLookup(e => e.FromMethodologyId, e => e.ToMethodologyId)
+            : edges.ToLookup(e => e.ToMethodologyId, e => e.FromMethodologyId);
+
+        // Ends by itself: only a methodology not seen yet goes on, so a loop in the data does not repeat.
+        var pending = new Queue<int>(seen);
+        while (pending.TryDequeue(out var id))
+        {
+            foreach (var reached in next[id])
+            {
+                if (seen.Add(reached))
+                {
+                    pending.Enqueue(reached);
+                }
+            }
         }
 
         return [.. seen];

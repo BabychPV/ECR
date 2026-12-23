@@ -178,6 +178,8 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListAsync",
                 "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListPeriodsAsync",
                 "Ecr.Application.Calculations.Subjects.CalcSubjectService::ResultsAsync",
+                // sync-months-outside-project: rejected rows of a month, same subject outside doc.Project as ResultsAsync.
+                "Ecr.Application.Calculations.Subjects.CalcSubjectService::RejectionsAsync",
                 // ✎ integ-flert-ui: вивантаження «Flaring» (rpt.v_FlaringResults) — той самий суб'єкт поза doc.Project.
                 "Ecr.Application.Calculations.Subjects.ExportCalcSubjectResultsHandler::HandleAsync",
                 // ✎ integ-calc-pi-1: конфігурація потоку PI, стан синку і ланцюг — потік один на багато проєктів

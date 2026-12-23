@@ -133,6 +133,25 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     }
   });
 
+  it('місяці поза проєктами названо, а без них рядка немає', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    await screen.findByTestId('extcalc-chain');
+    expect(screen.queryByTestId('extcalc-outside-months')).toBeNull();
+    cleanup();
+    vi.unstubAllGlobals();
+
+    serve({
+      pipeline: {
+        ...Healthy,
+        steps: Healthy.steps.map((s) => (s.step === 'outsideProjects' ? { ...s, count: 3, label: '209612,209801' } : s)),
+      },
+    });
+    show('/admin/external-calculations?panel=subject-7');
+    expect((await screen.findByTestId('extcalc-outside-months')).textContent).toBe('Months outside projects: December 2096, January 2098');
+  });
+
   it('крок без рядків: zero з причиною, наступний — idle', async () => {
     serve({ pipeline: Empty });
     await loadCatalog('en', 'private');

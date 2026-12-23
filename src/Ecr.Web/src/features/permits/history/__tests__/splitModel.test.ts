@@ -8,10 +8,10 @@ import {
   isoOfDotted,
   permitGapOf,
   permitGridMarksOf,
-  splitRefusalOf,
   splitUnitLabel,
   totalOfParts,
 } from '../splitModel';
+import { splitRefusalOf } from '../splitRefusal';
 import { historyOf, seaWaterRow } from './historyFixture';
 
 /**

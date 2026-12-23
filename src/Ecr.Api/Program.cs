@@ -202,7 +202,7 @@ builder.Services.AddHostedService<Ecr.Api.Startup.HealthFactsWarmupService>();
 // ✎ AC-9: і перше відкриття документа (проблеми й стан розрахунку); Startup:WarmDocumentOpen=false вимикає.
 Ecr.Infrastructure.Jobs.EditPathWarmupService.Register(
     builder.Services, builder.Configuration,
-    warmQuartz: Ecr.Infrastructure.Jobs.DbBackgroundJobScheduler.ReadMode(builder.Configuration)
+    warmQuartz: Ecr.Infrastructure.Jobs.DbBackgroundJobScheduler.ReadModeForRegistration(builder.Configuration)
                 == Ecr.Infrastructure.Jobs.JobQueueMode.Quartz,
     servesEdits: true);
 // D-430 (LP-45): прогрів і фоновий рефреш карти застарілості гарячих періодів; Documents:StaleMapWarm:Enabled=false вимикає.
@@ -296,6 +296,7 @@ builder.Services.AddHealthChecks()
     .AddCheck<Ecr.Api.Health.RecalculationWorkerHealthCheck>("worker", tags: ["ready"])
     // Вʼюхи rpt.v_* для SSRS: збій генерації (>250 колонок, зіткнення імен) — жовтий, публікацію не відкочує.
     .AddCheck<Ecr.Api.Health.ReportViewsHealthCheck>("reportviews", tags: ["ready"])
+    .AddCheck<Ecr.Api.Health.ManualMarksHealthCheck>("manualmarks", tags: ["ready"])
     // Вʼюхи звітних наборів rpt.ds_*: опублікована редакція без своєї вʼюхи — жовтий (звіт читає попередню або нічого).
     .AddCheck<Ecr.Api.Health.ReportDatasetsHealthCheck>("reportdatasets", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.TimeZoneDatabaseHealthCheck>("tzdata", tags: ["ready"])

@@ -270,14 +270,6 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
             HttpStatusCode.Conflict, "ECR-CALC-0409", "err.ECR-CALC-0409.calcSubjectReopenOutsideWindow");
         Assert.Equal(1L, await ScalarAsync(PeriodStatus(stream.Id, key)));
 
-        // Місяць без власника (ключ поза датами проєкту).
-        var orphan = key == 209912 ? 209911 : 209912;
-        await ApprovedPeriodAsync(stream.Id, orphan);
-        await AssertErrorAsync(
-            await client.PostAsJsonAsync(Reopen(stream.Id, orphan), new { reason = "x" }),
-            HttpStatusCode.Conflict, "ECR-CALC-0409", "err.ECR-CALC-0409.calcSubjectReopenNoOwner");
-        Assert.Equal(1L, await ScalarAsync(PeriodStatus(stream.Id, orphan)));
-
         // Той самий проєкт у вікні, але архівний.
         var current = await MoveProjectAsync(s.ProjectId, monthsBack: 0);
         await ApprovedPeriodAsync(stream.Id, current);
@@ -296,7 +288,73 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
         Assert.Equal(0L, await ScalarAsync(PeriodStatus(stream.Id, current)));
     }
 
+    /// <summary>AC-2: a month read by no project (no links, or outside the dates of the only project) has no window to protect.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stream-clone-viewcolumns-422")]
+    public async Task Reopen_of_a_month_read_by_no_project_succeeds()
+    {
+        var s = await ArrangeAsync([ReopenPermission, "Calculation.View"], GrantLevel.Read);
+        var key = await MoveProjectAsync(s.ProjectId, monthsBack: 0);
+        var unbound = await StreamAsync(s.Tag, "Z", methodology: true);
+        await ApprovedPeriodAsync(unbound.Id, key);
+
+        // One project, month outside its dates.
+        var bound = await StreamAsync(s.Tag, "O", methodology: true, s.ProjectId);
+        var orphan = key == 209912 ? 209911 : 209912;
+        await ApprovedPeriodAsync(bound.Id, orphan);
+
+        using var app = new EcrApiFactory(sql);
+        var client = await SignInAsync(app, s.UserName);
+
+        foreach (var (subjectId, periodKey) in new[] { (unbound.Id, key), (bound.Id, orphan) })
+        {
+            var reopened = await JsonAsync(app, await client.PostAsJsonAsync(Reopen(subjectId, periodKey), new { reason = "No project" }));
+            Assert.Equal("Open", reopened.GetProperty("status").GetString());
+            Assert.Equal(0L, await ScalarAsync(PeriodStatus(subjectId, periodKey)));
+            Assert.Equal(1L, await ScalarAsync(
+                $"SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'CalcSubjectPeriod' AND EntityId = {subjectId} AND Operation = N'Reopen' AND ChangeReason = N'No project'"));
+        }
+    }
+
+    /// <summary>AC-2: a month read by two projects is returned when each is active and in its window; else the refusal names it.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stream-clone-viewcolumns-422")]
+    public async Task Reopen_of_a_month_read_by_two_projects_checks_every_reader()
+    {
+        var s = await ArrangeAsync([ReopenPermission, "Calculation.View"], GrantLevel.Read);
+        var other = await OtherProjectAsync(s, GrantLevel.Read);
+        var key = await MoveProjectAsync(s.ProjectId, monthsBack: 0);
+        Assert.Equal(key, await MoveProjectAsync(other, monthsBack: 0));
+        var stream = await StreamAsync(s.Tag, "D", methodology: true, s.ProjectId, other);
+        await ApprovedPeriodAsync(stream.Id, key);
+        var otherCode = await ProjectCodeAsync(other);
+
+        using var app = new EcrApiFactory(sql);
+        var client = await SignInAsync(app, s.UserName);
+
+        await ExecuteAsync($"UPDATE doc.Project SET Status = {(byte)ProjectStatus.Archived} WHERE Id = {other}");
+        var refused = await client.PostAsJsonAsync(Reopen(stream.Id, key), new { reason = "x" });
+        var refusal = await refused.Content.ReadAsStringAsync();
+        Assert.True(refused.StatusCode == HttpStatusCode.Conflict, refusal);
+        Assert.Equal("err.ECR-CALC-0409.calcSubjectReopenOwnerArchived", JsonDocument.Parse(refusal).RootElement.GetProperty("messageKey").GetString());
+        Assert.Contains(otherCode, refusal, StringComparison.Ordinal);
+        Assert.Equal(1L, await ScalarAsync(PeriodStatus(stream.Id, key)));
+
+        await ExecuteAsync($"UPDATE doc.Project SET Status = {(byte)ProjectStatus.Active} WHERE Id = {other}");
+        var reopened = await JsonAsync(app, await client.PostAsJsonAsync(Reopen(stream.Id, key), new { reason = "Two readers" }));
+        Assert.Equal("Open", reopened.GetProperty("status").GetString());
+        Assert.Equal(0L, await ScalarAsync(PeriodStatus(stream.Id, key)));
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
+
+    private async Task<string> ProjectCodeAsync(int projectId)
+    {
+        await using var db = Context();
+        return await db.Projects.Where(p => p.Id == projectId).Select(p => p.Code).SingleAsync();
+    }
 
     private static Uri Url(string tail) => new($"/api/v1/projects/{tail}", UriKind.Relative);
 

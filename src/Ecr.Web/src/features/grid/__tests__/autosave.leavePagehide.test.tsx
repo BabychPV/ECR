@@ -27,8 +27,14 @@ function wrapper({ children }: { children: ReactNode }): JSX.Element {
 
 type FetchCall = [string, RequestInit | undefined];
 
+/**
+ * ⚠ Not by `keepalive`: the ordinary autosave `PATCH` carries it too (fx-e2e-grid-unload-leave). The beacon goes past
+ * `apiFetch`, so its headers are a plain object, not `Headers` with a correlation id.
+ */
 function beacons(fetchMock: { mock: { calls: unknown[][] } }): FetchCall[] {
-  return (fetchMock.mock.calls as FetchCall[]).filter((call) => call[1]?.keepalive === true);
+  return (fetchMock.mock.calls as FetchCall[]).filter(
+    (call) => call[1]?.keepalive === true && !(call[1].headers instanceof Headers),
+  );
 }
 
 function beaconCells(fetchMock: { mock: { calls: unknown[][] } }): string[] {

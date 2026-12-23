@@ -247,9 +247,10 @@ public sealed partial class DocumentPermitHistoryTests
 
         public void Remove(PermitSegment segment) => inner.Remove(segment);
 
-        public Task<IReadOnlyList<CellPermitPart>> CellPartsAsync(
-            int periodKey, long documentId, int tableDefId, long? sheetCopyId, string rowKey, int columnDefId, CancellationToken ct)
-            => inner.CellPartsAsync(periodKey, documentId, tableDefId, sheetCopyId, rowKey, columnDefId, ct);
+        public Task<IReadOnlyList<CellPermitPart>> LockCellPartsAsync(
+            long documentId, int tableDefId, long? sheetCopyId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<string> rowKeys,
+            IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
+            => inner.LockCellPartsAsync(documentId, tableDefId, sheetCopyId, periodKeys, rowKeys, columnDefIds, ct);
 
         public void AddPart(CellPermitPart part) => inner.AddPart(part);
 

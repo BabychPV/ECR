@@ -98,15 +98,6 @@ public sealed partial class RecurringScheduleService(
     /// </summary>
     public const string TenMinuteCron = "0 2/10 * * * ?";
 
-    /// <summary>
-    /// Стеля розкладів збору.
-    /// </summary>
-    /// <remarks>
-    /// Тисяча активних розкладів — це вже не конфігурація, а наслідок помилки
-    /// імпорту; поставити їх усі в планувальник означало б покласти джерело.
-    /// </remarks>
-    public const int MaxCollectionSchedules = 1_000;
-
     /// <summary>Як часто прибирати покинуту роботу (U4, U11).</summary>
     /// <remarks>
     /// ⚠ Удесятеро частіше за межу застарілості
@@ -492,9 +483,9 @@ public sealed partial class RecurringScheduleService(
         // решту.
         // ⚠ З відстеженням: постановка лишає на розкладі стан (`LastError`),
         // і зберігається він одним `SaveChanges` після циклу — лише змінені рядки.
+        // ⛔ No limit: a schedule left out was shown as switched on and never ran.
         var schedules = await EnabledCollectionSchedules(db)
             .OrderBy(s => s.Id)
-            .Take(MaxCollectionSchedules)
             .ToListAsync()
             .ConfigureAwait(false);
 
@@ -720,12 +711,6 @@ public sealed partial class RecurringScheduleService(
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(applier);
 
-        // ⚠ Рівно стеля — майже напевно обрізано: `.Take()` мовчить про решту.
-        if (schedules.Count >= MaxCollectionSchedules)
-        {
-            LogCollectionSchedulesTruncated(logger, MaxCollectionSchedules);
-        }
-
         var applied = 0;
 
         foreach (var schedule in schedules)
@@ -821,12 +806,6 @@ public sealed partial class RecurringScheduleService(
             + "Розклад не вимкнено й не видалено: це рішення людини.")]
     private static partial void LogCollectionLocalEntitySkipped(
         ILogger logger, int collectionScheduleId, int sourceEntityId);
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "Старт: увімкнених розкладів збору не менше за стелю {Max} — перелік обрізано, "
-            + "решта розкладів НЕ поставлена.")]
-    private static partial void LogCollectionSchedulesTruncated(ILogger logger, int max);
 
     [LoggerMessage(
         Level = LogLevel.Information,

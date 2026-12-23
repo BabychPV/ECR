@@ -151,7 +151,9 @@ async function ownLostEdits(): Promise<{ userId: number; edits: LostEdits } | nu
 
     // ⛔ Слід із нульовим відновлюваним вмістом не показується: банер
     // «Відновити 0 змін» обіцяє дію, якої не буде.
-    return edits === null || restorableCount(edits) === 0
+    // ⛔ An unconfirmed trace (the page left before the answer) is not shown either: the edits may already be on the
+    // server, and only the document can compare them (`RestoreEditsBanner`).
+    return edits === null || edits.unconfirmed === true || restorableCount(edits) === 0
       ? null
       : { userId: me.userId, edits };
   } catch {
@@ -200,6 +202,7 @@ export function LoginPage(): JSX.Element {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [lost, setLost] = useState<{ userId: number; edits: LostEdits } | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   // PSS-29: ручний повтор завантаження каталогу після «сервер зайнятий».
   const [catalogReloading, setCatalogReloading] = useState(false);
 
@@ -365,16 +368,34 @@ export function LoginPage(): JSX.Element {
             <Button onClick={() => navigate(safeReturnPath(lost.edits.from), { replace: true })}>
               {t('login.restoreEdits.continue')}
             </Button>
+            {/* ✎ fx-lost-edits-login-discard: nothing is erased by one click: first how many edits and of which document, and that they
+                cannot be brought back. */}
+            {!discarding && (
+              <Button variant="default" onClick={() => setDiscarding(true)}>
+                {t('login.restoreEdits.discard')}
+              </Button>
+            )}
+            {discarding && (
+              <Stack gap="xs" role="alertdialog" aria-labelledby="login-discard-question" data-testid="login-discard-confirm">
+                <Text id="login-discard-question" size="sm">
+                  {t('login.restoreEdits.confirm', { count, documentId: lost.edits.documentId })}
+                </Text>
+                <Button autoFocus variant="default" onClick={() => setDiscarding(false)}>
+                  {t('login.restoreEdits.keep')}
+                </Button>
             <Button
-              variant="default"
+              color="statusError"
+              variant="outline"
               onClick={() => {
-                clearLostEdits(lost.userId);
+                clearLostEdits(lost.userId, lost.edits.documentId);
                 setLost(null);
                 navigate(safeReturnPath(searchParams.get('from')), { replace: true });
               }}
             >
-              {t('login.restoreEdits.discard')}
+              {t('login.restoreEdits.confirmDiscard', { count })}
             </Button>
+              </Stack>
+            )}
           </Stack>
         </Card>
       </Center>

@@ -1,0 +1,29 @@
+/*
+ * A value a person compares with another one ("yours 22, theirs 11"): it wraps, and never stops at the edge of the box in
+ * a way that reads as another value.
+ */
+.ecr-compared-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A number, a date, a code: whole on one line. The longest number of the storage has 36 characters. */
+.ecr-compared-value[data-short] {
+  display: inline-block;
+  max-width: calc(100% - 0.5em); /* room for the comma that stays with it */
+  min-width: min-content;
+  overflow-wrap: break-word;
+}
+
+/* The short value is a box, and a line may break after a box: here it may not. The values themselves still wrap inside. */
+.ecr-compared-glue {
+  white-space: nowrap;
+}
+
+.ecr-compared-value-long {
+  display: inline;
+  cursor: pointer;
+  text-align: start;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}

@@ -65,6 +65,17 @@ public static class DependentMonthsRule
     public static bool Blocks(DocumentStatus status) => status == DocumentStatus.Approved;
 
     /// <summary>
+    /// Approved months as text for a person, by the sheet they are approved on: <c>GAS: 01.2026, 03.2026; FUEL: 03.2026</c>. The same
+    /// month may be open on the sheet the person looks at, so a month is never named without its sheet.
+    /// </summary>
+    /// <param name="months">Sheet code and period key, in any order.</param>
+    public static string Describe(IEnumerable<(string Sheet, int Period)> months)
+        => string.Join("; ", months
+            .GroupBy(m => m.Sheet, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"{g.Key}: {Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(m => m.Period))}"));
+
+    /// <summary>
     /// Рішення з урахуванням правила: дозвіл на стовпець із залежними розрахунками стає відмовою
     /// <see cref="EditDenyReason.DependentMonthsLocked"/>, якщо є місяці, що блокують. Відмову не чіпає.
     /// </summary>
@@ -162,13 +173,19 @@ public static class DependentMonthsRule
     /// <param name="annualPeriods">Ключі періодів календаря року, блокування яких уже взято.</param>
     /// <param name="lockedStatuses">Стани аркушів, прочитані під блокуваннями.</param>
     /// <param name="deniedCount">Скільки комірок відхилено (для <c>deniedCount</c>).</param>
+    /// <param name="sheetDefId">Sheet of the edit, for <paramref name="approvedBeforeRow"/>.</param>
+    /// <param name="approvedBeforeRow">Approvals older than the row (<see cref="EditDecision.ApprovedBeforeRow"/>).</param>
     /// <exception cref="AccessDeniedException"><c>ECR-ACCS-0403</c>, <c>reason = DependentMonthsLocked</c>, <c>months</c>.</exception>
     public static void ThrowIfLocked(
-        IEnumerable<int> annualPeriods, IReadOnlyDictionary<int, DocumentStatus> lockedStatuses, int deniedCount)
+        IEnumerable<int> annualPeriods, IReadOnlyDictionary<int, DocumentStatus> lockedStatuses, int deniedCount,
+        int sheetDefId = 0, IReadOnlySet<(int SheetDefId, int Period)>? approvedBeforeRow = null)
     {
+        ArgumentNullException.ThrowIfNull(annualPeriods);
         ArgumentNullException.ThrowIfNull(lockedStatuses);
 
-        var blocking = BlockingMonths(annualPeriods, period => lockedStatuses[period]);
+        var blocking = BlockingMonths(
+            annualPeriods.Where(period => approvedBeforeRow?.Contains((sheetDefId, period)) != true),
+            period => lockedStatuses[period]);
         if (blocking.Count == 0)
         {
             return;

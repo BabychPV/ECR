@@ -77,7 +77,7 @@ public static class TemplatePackageFieldMap
 
         [typeof(TableDef)] = Make(
             ["Code", "NameL10n", "Ordinal", "LayoutKind", "RowMode", "MaxDynamicRows", "HeaderStyleId", "StorageMode",
-             "RowExclusionJson"],
+             "RowExclusionJson", "ZeroInputMonthGivesZeroResults"],
             new()
             {
                 ["Id"] = DbId,
@@ -103,7 +103,7 @@ public static class TemplatePackageFieldMap
 
         [typeof(RowDef)] = Make(
             ["RowKeyValue", "Ordinal", "LabelL10n", "RowKind", "ParentRowDefId", "IsReadOnly", "StyleId",
-             "CellDefaultsJson", "ExportName", "ExportAliasesJson", "CalculationRole"],
+             "CellDefaultsJson", "ExportName", "ExportAliasesJson", "CalculationRole", "CalculationTarget"],
             new()
             {
                 ["Id"] = DbId,

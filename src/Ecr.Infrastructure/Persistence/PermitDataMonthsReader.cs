@@ -104,7 +104,6 @@ public sealed class PermitDataMonthsReader(EcrDbContext db) : IPermitDataMonthsR
             .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null)
             .OrderBy(c => c.Id)
             .Select(c => new MonthColumn(c.Id, c.TableDefId, c.MonthNumber!.Value))
-            .Take(MaxPairs)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var monthOf = monthColumns.ToDictionary(c => c.Id, c => (int)c.Month);

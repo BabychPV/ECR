@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
   addHeaderPermit,
@@ -43,7 +45,7 @@ export async function refreshAfterPermitChange(
   periodKey: number,
 ): Promise<void> {
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.document.ofDocument(documentId) }),
+    refreshAfterDataChange(queryClient, documentId, { kind: 'document' }),
     // ⛔ W-5 (audit 2026-11): targeted (`CL-02`/`C1-01`) — the visible slices of the document for the period are
     // refetched; hidden mounted grids («one table» mode) and the rest only become stale (read again when shown/mounted).
     // `slices.all()` refetched every mounted grid (on Land up to 5.8 MB each).
@@ -112,6 +114,16 @@ export function useSaveCellSplits(documentId: number) {
   return useMutation({
     meta: { handled: true },
     mutationFn: (body: SaveCellSplitsRequest) => saveCellSplits(documentId, body),
+    // Refused because somebody saved the month in between: the dialog shows both sets, so it needs the stored one. Awaited:
+    // the refusal reaches the dialog together with the fresh values.
+    onError: async (error, body) => {
+      if (!(error instanceof EcrApiError) || error.conflicts.length === 0) return;
+      const tables = [...new Set(body.items.map((item) => item.tableInstanceId))];
+      await Promise.all([
+        ...tables.map((id) => queryClient.refetchQueries({ queryKey: queryKeys.slices.one(id, body.periodKey) })),
+        queryClient.refetchQueries({ queryKey: permitHistoryKey(documentId, body.periodKey) }),
+      ]);
+    },
     onSuccess: (history, body) => {
       queryClient.setQueryData(permitHistoryKey(documentId, body.periodKey), history);
 

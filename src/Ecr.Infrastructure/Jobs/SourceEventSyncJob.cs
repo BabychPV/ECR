@@ -5,12 +5,14 @@ using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration.SourceEvents;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -61,7 +63,10 @@ public sealed partial class SourceEventSyncJob(
     Application.Permits.Groups.ILookupTargetResolver? groups = null,
 
     // D-464: стеля сторінок і нарізка читання подій; `null` — типові (прямі тести).
-    SourceEventSyncOptions? options = null) : ISourceEventSyncJob
+    SourceEventSyncOptions? options = null,
+
+    // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
+    IMonthColumnRouter? monthRouter = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -1402,7 +1407,7 @@ public sealed partial class SourceEventSyncJob(
                         continue;
                     }
 
-                    if (await RecheckRemovalAsync(connection, tx, map, periodSheet, item, innerCt).ConfigureAwait(false) is { } refusal)
+                    if (await RecheckRemovalAsync(connection, tx, map, periodSheet, item, monthRouter?.AllVersions == true, innerCt).ConfigureAwait(false) is { } refusal)
                     {
                         refused.Add(refusal);
                         skipped++;
@@ -1565,6 +1570,7 @@ public sealed partial class SourceEventSyncJob(
         SourceEventMap map,
         int? sheetDefId,
         PendingRemoval item,
+        bool allMonthTablesAreYear,
         CancellationToken ct)
     {
         var state = item.State;
@@ -1585,10 +1591,45 @@ public sealed partial class SourceEventSyncJob(
              WHERE d.Id = @document AND p.PeriodKey = @period
                AND p.State NOT IN (@open, @grace);
 
-            SELECT TOP (1) Status FROM wf.ApprovalState
-             WHERE @sheet IS NOT NULL AND DocumentId = @document AND SheetDefId = @sheet AND PeriodKey = @period
-               AND SheetCopyId IS NULL -- RS: події джерел пишуть лише в оригінал; стан копії його не замикає
-               AND Status IN (@submitted, @approved);
+            -- fx-integration-approved-month: the row of a YEAR sheet holds shared values of all months, so an approved month of
+            -- the sheet, or of a sheet whose formula reads a value of the row, keeps the row too. An approval older than the row
+            -- doesn't: the row wasn't a part of it. HOLDLOCK: an approval of these months waits for this transaction.
+            DECLARE @yearTable int = (
+                SELECT t.Id
+                  FROM doc.TableInstance AS i
+                  JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                 WHERE i.PeriodKey = @period AND i.Id = @instance AND v.WorkflowMode <> @noWorkflow
+                   AND (v.Layout = @yearLayout OR (@allMonthTables = 1 AND t.LayoutKind = @monthsInColumns)));
+
+            SELECT TOP (1) x.Status FROM (
+                SELECT Status, 0 AS Rank FROM wf.ApprovalState
+                 WHERE @sheet IS NOT NULL AND DocumentId = @document AND SheetDefId = @sheet AND PeriodKey = @period
+                   AND SheetCopyId IS NULL -- RS: події джерел пишуть лише в оригінал; стан копії його не замикає
+                   AND Status IN ({SourceMonthRule.KeepingStatesSql})
+                UNION ALL
+                SELECT a.Status, 1 FROM wf.ApprovalState AS a WITH (HOLDLOCK)
+                 WHERE @yearTable IS NOT NULL AND a.DocumentId = @document AND a.Status = @approved
+                   AND a.PeriodKey BETWEEN @yearFirst AND @yearLast
+                   AND ((a.SheetDefId = @sheet AND a.SheetCopyId IS NULL)
+                        OR (a.SheetDefId <> @sheet AND EXISTS (
+                            SELECT 1
+                              FROM cfg.FormulaDependency AS d
+                              JOIN cfg.FormulaDef AS f ON f.Id = d.FormulaDefId AND f.IsDeleted = 0
+                              JOIN cfg.TableDef AS rt ON rt.Id = f.TableDefId AND rt.SheetDefId = a.SheetDefId
+                              JOIN doc.TableRow AS r ON r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.RowKey = @rowKey
+                              JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                                                     AND (d.ColumnDefId IS NULL OR d.ColumnDefId = c.ColumnDefId)
+                             WHERE d.TableDefId = @yearTable AND d.DependsOnKind IN (0, 3, 5))))
+                   AND NOT EXISTS (
+                        SELECT 1
+                          FROM aud.RowChange AS rc
+                          JOIN doc.TableRow AS r ON r.PeriodKey = rc.PeriodKey AND r.Id = rc.TableRowId
+                         WHERE rc.DocumentId = @document AND rc.PeriodKey = @period AND rc.Action = @added
+                           AND rc.ChangedAt > a.ApprovedAt
+                           AND r.TableInstanceId = @instance AND r.RowKey = @rowKey)) AS x
+             ORDER BY x.Rank;
 
             -- ⛔ R5-Q1-01: c.DocumentId = @document — провідна колонка IX_CellChange_Cell; без неї скан УСЬОГО
             -- журналу аудиту під HOLDLOCK на doc.Period/doc.TableRow вище (екземпляри мапи — лише її документа).
@@ -1613,9 +1654,15 @@ public sealed partial class SourceEventSyncJob(
         command.Parameters.AddWithValue("@rowKey", state.RowKey!);
         command.Parameters.AddWithValue("@document", map.DocumentId);
         command.Parameters.Add("@sheet", System.Data.SqlDbType.Int).Value = (object?)sheetDefId ?? DBNull.Value;
+        command.Parameters.Add("@allMonthTables", System.Data.SqlDbType.Bit).Value = allMonthTablesAreYear;
+        command.Parameters.Add("@monthsInColumns", System.Data.SqlDbType.TinyInt).Value = (byte)TableLayoutKind.MonthsInColumns;
+        command.Parameters.Add("@yearLayout", System.Data.SqlDbType.TinyInt).Value = (byte)TemplateLayout.YearWithMonthColumns;
+        command.Parameters.Add("@noWorkflow", System.Data.SqlDbType.TinyInt).Value = (byte)WorkflowMode.None;
+        command.Parameters.Add("@yearFirst", System.Data.SqlDbType.Int).Value = (periodKey / 100 * 100) + 1;
+        command.Parameters.Add("@yearLast", System.Data.SqlDbType.Int).Value = (periodKey / 100 * 100) + 12;
+        command.Parameters.Add("@added", System.Data.SqlDbType.TinyInt).Value = (byte)RowChangeAction.Added;
         command.Parameters.Add("@open", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Open;
         command.Parameters.Add("@grace", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Grace;
-        command.Parameters.Add("@submitted", System.Data.SqlDbType.TinyInt).Value = (byte)DocumentStatus.Submitted;
         command.Parameters.Add("@approved", System.Data.SqlDbType.TinyInt).Value = (byte)DocumentStatus.Approved;
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -1776,6 +1823,15 @@ public sealed partial class SourceEventSyncJob(
              WHERE c.PeriodKey = @period
                AND c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r
                                      WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.RowKey = @rowKey);
+            -- fx-stale-on-row-delete: the removed row is an input change of the stale predicate (StaleInputChanges) and of
+            -- the submit gate - journal it in aud.RowChange in this transaction (Deleted, Integration), as DeleteRowHandler does.
+            INSERT INTO aud.RowChange
+                (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
+                 ChangedByUserId, Origin, CorrelationId)
+            SELECT @now, @document, r.PeriodKey, r.TableInstanceId, ti.TableDefId, r.Id, r.RowKey, @deleted, @user, @origin, @run
+              FROM doc.TableRow AS r
+              JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+             WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.RowKey = @rowKey;
             DELETE FROM doc.TableRow
              WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey;
             DELETE FROM ext.SourceEventLink WHERE Id = @link;
@@ -1787,6 +1843,7 @@ public sealed partial class SourceEventSyncJob(
              WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey AND IsCurrent = 1;
             -- ✎ PSS-15 (огляд H1): рядок із комірками видалено без aud.CellChange/aud.RowChange (журнал — aud.StructureChange
             -- з TemplateVersionId = 0, поза входами нічного перерахунку) — дотик документа і є вхід (D-562).
+            -- (fx-stale-on-row-delete: the row itself is journalled in aud.RowChange above; the touch stays for D-562.)
             UPDATE doc.Document SET ModifiedAt = @now, ModifiedByUserId = @user WHERE Id = @document;
             """;
         delete.Parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Scale = 3, Value = now });
@@ -1796,6 +1853,9 @@ public sealed partial class SourceEventSyncJob(
         delete.Parameters.AddWithValue("@instance", instance);
         delete.Parameters.AddWithValue("@rowKey", rowKey);
         delete.Parameters.AddWithValue("@link", item.Link.Id);
+        delete.Parameters.Add("@deleted", System.Data.SqlDbType.TinyInt).Value = (byte)RowChangeAction.Deleted;
+        delete.Parameters.Add("@origin", System.Data.SqlDbType.NVarChar, 32).Value = CellChangeOrigins.Integration;
+        delete.Parameters.Add("@run", System.Data.SqlDbType.NVarChar, 64).Value = _runId;
         await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -1978,6 +2038,12 @@ public sealed partial class SourceEventSyncJob(
                     ? CoverageDetails.EventWriteFailed(ev.EventId, failure)
                     : CoverageDetails.EventWritePartial(ev.EventId, item.RowKey)));
         }
+
+        events.AddRange(outcome.ApprovedMonth.Select(skip => new CoverageEvent(
+            map.SourceEntityId,
+            periodKey,
+            CollectionCoverage.SkippedWriteConflict,
+            CoverageDetails.ApprovedMonth(skip))));
 
         if (!outcome.RowExists)
         {
@@ -2242,6 +2308,14 @@ public sealed partial class SourceEventSyncJob(
             }
         }
 
+        foreach (var approved in result.SkippedApprovedMonth ?? [])
+        {
+            if (Split(approved.Cell) is { } parts && outcomes.TryGetValue(parts.RowKey, out var o))
+            {
+                o.ApprovedMonth.Add(approved);
+            }
+        }
+
         foreach (var awaiting in result.AwaitingConfirmation ?? [])
         {
             if (Split(awaiting) is { } parts && outcomes.TryGetValue(parts.RowKey, out var o))
@@ -2398,6 +2472,9 @@ public sealed partial class SourceEventSyncJob(
         public bool WriteConflict { get; set; }
 
         public bool Awaiting { get; set; }
+
+        /// <summary>Shared columns of a year sheet left as they were because a month of the year is approved.</summary>
+        public List<ApprovedMonthSkip> ApprovedMonth { get; } = [];
 
         public string? Failure { get; set; }
 

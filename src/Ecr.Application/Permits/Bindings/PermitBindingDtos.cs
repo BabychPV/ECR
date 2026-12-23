@@ -73,7 +73,8 @@ public sealed record PermitPreviewRowDto(
 /// <summary>Попередження перегляду.</summary>
 /// <param name="Code">Стабільний код.</param>
 /// <param name="Text">Пояснення.</param>
-public sealed record PermitPreviewWarningDto(string Code, string Text);
+/// <param name="Args">Values of the catalogue text of the case (how many cells, which months); <c>null</c> — it has none.</param>
+public sealed record PermitPreviewWarningDto(string Code, string Text, IReadOnlyDictionary<string, string>? Args = null);
 
 /// <summary>
 /// Перегляд аркуша очима користувача: що створить прив'язка для обраного дозволу (Permits, PM-09).

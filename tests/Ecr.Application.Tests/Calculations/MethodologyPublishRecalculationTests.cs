@@ -39,7 +39,7 @@ public sealed class MethodologyPublishRecalculationTests
         Assert.Equal([202604, 202605, 202606, 202607, 202608], trigger.Periods(101));
 
         // Review MED (1000 docs): ONE job per document and year, not one per period.
-        Assert.Equal(1, queued);
+        Assert.Equal(new PublishRecalculationOutcome(5, 1, 0, Failed: false), queued);
         Assert.Single(trigger.Jobs);
 
         // The store is asked for the range only: [2026-04-01, 2026-09-01).
@@ -87,7 +87,8 @@ public sealed class MethodologyPublishRecalculationTests
         var queued = await MethodologyPublishRecalculation.EnqueueAsync(
             new FakeBindings([], fail: true), new FakeTrigger(), null, methodology, versions[0], CancellationToken.None);
 
-        Assert.Equal(0, queued);
+        // fx-publish-failed-run-counts AC-2: the failure is returned to the publisher, not only logged.
+        Assert.Equal(new PublishRecalculationOutcome(0, 0, 0, Failed: true), queued);
     }
 
     /// <summary>Review MED (year layout, Land): a mid-year EffectiveFrom recalculates exactly the months in range, one job.</summary>
@@ -106,7 +107,7 @@ public sealed class MethodologyPublishRecalculationTests
         var job = Assert.Single(trigger.Jobs);
         Assert.Equal((96L, 2026), (job.DocumentId, job.Year));
         Assert.Equal([202607, 202608, 202609, 202610, 202611, 202612], job.Periods);
-        Assert.Equal(1, queued);
+        Assert.Equal(new PublishRecalculationOutcome(6, 1, 0, Failed: false), queued);
     }
 
     /// <summary>Review MED: 1000 documents ⇒ 1000 jobs (document × year), not 12 000; one failing document does not stop the rest.</summary>
@@ -121,7 +122,8 @@ public sealed class MethodologyPublishRecalculationTests
         var queued = await MethodologyPublishRecalculation.EnqueueAsync(
             new FakeBindings(candidates), trigger, null, methodology, versions[0], CancellationToken.None);
 
-        Assert.Equal(999, queued);
+        // fx-publish-failed-run-counts AC-2: the failing document's 12 periods are counted as not queued.
+        Assert.Equal(new PublishRecalculationOutcome(999 * 12, 999, 12, Failed: false), queued);
         Assert.Equal(999, trigger.Jobs.Count);
         Assert.All(trigger.Jobs, j => Assert.Equal(12, j.Periods.Length));
     }
@@ -139,6 +141,31 @@ public sealed class MethodologyPublishRecalculationTests
             new FakeBindings(Months(321, 2026)), trigger, null, library, versions[1], CancellationToken.None);
 
         Assert.Equal([202610, 202611, 202612], trigger.Periods(321));
+    }
+
+    /// <summary>
+    /// fx-publish-failed-run-counts AC-D / AC-P: every candidate period (the store returns exactly the periods with results)
+    /// is queued — 12 periods of one document are one job, like 1 period; periods the trigger refuses (closed, approved) are
+    /// not counted as queued and are not failures.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task Кожен_період_з_результатами_поставлено_одна_задача_на_рік()
+    {
+        var (methodology, versions) = Methodology("FX_RUNS", new DateOnly(2026, 1, 1));
+        var one = new FakeTrigger();
+        var twelve = new FakeTrigger { Refused = [202612] };
+
+        var single = await MethodologyPublishRecalculation.EnqueueAsync(
+            new FakeBindings([.. Months(77, 2026).Take(1)]), one, null, methodology, versions[0], CancellationToken.None);
+        var year = await MethodologyPublishRecalculation.EnqueueAsync(
+            new FakeBindings(Months(78, 2026)), twelve, null, methodology, versions[0], CancellationToken.None);
+
+        Assert.Equal(new PublishRecalculationOutcome(1, 1, 0, Failed: false), single);
+        Assert.Equal(new PublishRecalculationOutcome(11, 1, 0, Failed: false), year);
+        Assert.Single(one.Jobs);
+        Assert.Single(twelve.Jobs);
+        Assert.Equal([.. Enumerable.Range(1, 12).Select(m => 202600 + m)], twelve.Periods(78));
     }
 
     private static (Methodology Methodology, List<MethodologyVersion> Versions) Methodology(string code, params DateOnly[] froms)
@@ -181,6 +208,7 @@ public sealed class MethodologyPublishRecalculationTests
         public Task<Domain.Entities.Configuration.CalculationBinding?> FindAsync(int columnDefId, int methodologyId, string outputCode, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Domain.Entities.Configuration.CalculationBinding>> ListAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
         public Task<BoundColumnRef?> FindColumnAsync(int columnDefId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> ListColumnCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<int>> ListLiveTableDefIdsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, string>> ListLookupRegistryCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
@@ -201,6 +229,9 @@ public sealed class MethodologyPublishRecalculationTests
 
         public List<(long DocumentId, int Year, int[] Periods)> Jobs { get; } = [];
 
+        /// <summary>Periods the trigger does not queue (closed period, approved sheet).</summary>
+        public int[] Refused { get; init; } = [];
+
         public int[] Periods(long documentId)
             => [.. _requested.Where(t => t.DocumentId == documentId).Select(t => t.PeriodKey.Value).Order()];
 
@@ -208,8 +239,10 @@ public sealed class MethodologyPublishRecalculationTests
             => throw new InvalidOperationException("per-period enqueue is not used: one job per document and year");
 
         public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
-            long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+            long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
         {
+            // A chain that already runs has read the old version: without this mark it could close the cascade.
+            Assert.Equal(CascadeOrigins.SettingsChanged, origins);
             Assert.Equal(1, sourceHop);
             if (documentId == FailingDocument)
             {
@@ -219,7 +252,7 @@ public sealed class MethodologyPublishRecalculationTests
             var periods = periodKeys.Order().ToArray();
             Jobs.Add((documentId, year, periods));
             _requested.AddRange(periods.Select(p => new CalculationTarget(documentId, new PeriodKey(p))));
-            return Task.FromResult(new SourceCascadeEnqueued($"job-{documentId}-{year}", periods));
+            return Task.FromResult(new SourceCascadeEnqueued($"job-{documentId}-{year}", [.. periods.Except(Refused)]));
         }
     }
 }

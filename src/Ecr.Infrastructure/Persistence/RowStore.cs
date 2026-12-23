@@ -333,8 +333,8 @@ public sealed class RowStore(
         // Гарячий запит порожній для ВСІХ переданих екземплярів — типовий
         // слід заархівованого періоду (F-13). Батч тут не найгарячіший шлях
         // (перегляд/експорт заархівованого документа, не PATCH), а його
-        // розмір обмежений кількістю таблиць одного документа (~90,
-        // `RowStore.MaxTableInstances`), тому цикл по екземплярах прийнятний
+        // розмір обмежений кількістю таблиць одного документа (~90),
+        // тому цикл по екземплярах прийнятний
         // — і не дублює SQL, уже написаний у ReadArchivedRowIdsAsync.
         var result = new Dictionary<long, IReadOnlyDictionary<string, long>>();
         foreach (var tableInstanceId in tableInstanceIds)
@@ -828,7 +828,6 @@ public sealed class RowStore(
                       db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
                       x.ProjectId,
                       x.CreatedByUserId))
-            .Take(MaxTableInstances)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -878,7 +877,7 @@ public sealed class RowStore(
 
         foreach (var key in keys)
         {
-            var own = hot.Where(r => r.PeriodKey == key).Take(MaxTableInstances).ToList();
+            var own = hot.Where(r => r.PeriodKey == key).ToList();
             result[key] = own.Count > 0 || archive is null
                 ? own
                 : await GetTableInstancesAsync(documentId, new PeriodKey(key), ct).ConfigureAwait(false);
@@ -975,6 +974,85 @@ public sealed class RowStore(
                     g => g.Key,
                     IReadOnlyDictionary<string, long> (g) =>
                         g.ToDictionary(r => r.RowKeyValue, r => r.Id, StringComparer.Ordinal));
+        }
+
+        return result;
+    }
+
+    /// <summary>The statement of <see cref="GetRowIdsOfKeysAsync"/> (the parameter <c>@wanted</c> is the JSON array of triples).</summary>
+    internal const string WantedRowsSql = """
+        SELECT r.PeriodKey, r.TableInstanceId, r.RowKey, r.Id
+          FROM OPENJSON(@wanted) WITH (p int '$.p', i bigint '$.i', k nvarchar(100) '$.k') AS w
+          JOIN doc.TableRow AS r WITH (FORCESEEK, INDEX(UQ_TableRow_Key))
+            ON r.PeriodKey = w.p AND r.TableInstanceId = w.i AND r.RowKey = w.k
+         WHERE r.IsDeleted = 0
+        """;
+
+    /// <summary>One hot row found by <see cref="GetRowIdsOfKeysAsync"/>.</summary>
+    private sealed record WantedRowHit(int PeriodKey, long TableInstanceId, string RowKey, long Id);
+
+    /// <summary>
+    /// The live rows of the wanted (period, instance, row key) triples: the triples travel as ONE JSON parameter and are joined to
+    /// <c>doc.TableRow</c> on its unique key (<c>PeriodKey, TableInstanceId, RowKey</c>), so the cost follows the wanted keys, not the
+    /// rows of the document.
+    /// </summary>
+    /// <remarks>
+    /// The archive fallback keeps the meaning of <see cref="GetRowIdsOfPeriodsAsync"/>: it is taken only for a period in which NONE of
+    /// the document instances has a hot live row. "No hot row with the wanted key" is never read as "no hot rows in the period".
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>> GetRowIdsOfKeysAsync(
+        IReadOnlyDictionary<int, IReadOnlyList<long>> tableInstanceIdsByPeriod,
+        IReadOnlyCollection<RowKeyWant> wanted,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>();
+        foreach (var period in tableInstanceIdsByPeriod.Keys)
+        {
+            result[period] = new Dictionary<long, IReadOnlyDictionary<string, long>>();
+        }
+
+        var live = tableInstanceIdsByPeriod.Where(p => p.Value.Count > 0).ToDictionary(p => p.Key, p => p.Value);
+        // A key longer than the column cannot exist; it is not sent, so the JSON column width cannot truncate it into a false match.
+        var asked = wanted.Where(w => live.ContainsKey(w.PeriodKey) && w.RowKey.Length <= 100).Distinct().ToList();
+        if (asked.Count == 0)
+        {
+            return result;
+        }
+
+        var json = System.Text.Json.JsonSerializer.Serialize(asked.Select(w => new { p = w.PeriodKey, i = w.TableInstanceId, k = w.RowKey }));
+        var hits = await db.Database
+            .SqlQueryRaw<WantedRowHit>(WantedRowsSql, new Microsoft.Data.SqlClient.SqlParameter("@wanted", json))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var wantedOf = asked.GroupBy(w => w.PeriodKey)
+            .ToDictionary(g => g.Key, g => g.Select(w => (w.TableInstanceId, w.RowKey)).ToHashSet());
+        foreach (var (period, ids) in live)
+        {
+            if (!wantedOf.TryGetValue(period, out var keys))
+            {
+                continue;
+            }
+
+            // SQL matches keys with the column collation, so two spellings of one key return the same row twice: keep one hit per row.
+            var own = hits.Where(h => h.PeriodKey == period).DistinctBy(h => (h.TableInstanceId, h.Id)).ToList();
+            IEnumerable<WantedRowHit> found = own;
+            if (own.Count == 0 && archive is not null && await archive.MayHaveArchivedAsync(new PeriodKey(period), ct).ConfigureAwait(false)
+                && !await RowsBatchQuery(db, ids, new PeriodKey(period)).AnyAsync(ct).ConfigureAwait(false))
+            {
+                // No hot live row of any instance of the period: the period may be archived - the same archive read as the full path.
+                var archived = await GetRowIdsBatchAsync(ids, new PeriodKey(period), ct).ConfigureAwait(false);
+                found = archived.SelectMany(
+                        a => a.Value.Select(r => new WantedRowHit(period, a.Key, r.Key, r.Value)))
+                    .Where(h => keys.Contains((h.TableInstanceId, h.RowKey)))
+                    .DistinctBy(h => (h.TableInstanceId, h.Id));
+            }
+
+            result[period] = found
+                .GroupBy(h => h.TableInstanceId)
+                .ToDictionary(
+                    g => g.Key,
+                    IReadOnlyDictionary<string, long> (g) => g.ToDictionary(h => h.RowKey, h => h.Id, StringComparer.Ordinal));
         }
 
         return result;
@@ -1863,13 +1941,6 @@ public sealed class RowStore(
             .Join(TableInstancesQuery(db, documentId, periodKey),
                   r => r.TableInstanceId, t => t.Id, (r, _) => r.Id);
     }
-
-    /// <summary>Стеля кількості екземплярів таблиць в одному документі.</summary>
-    /// <remarks>
-    /// Аркушів у шаблоні 24, таблиць на аркуші — одиниці. Тисяча — межа з
-    /// величезним запасом; вона тут не для економії, а щоб запит мав межу.
-    /// </remarks>
-    private const int MaxTableInstances = 1000;
 
     /// <summary>
     /// Скільки осиротілих рядків показувати.

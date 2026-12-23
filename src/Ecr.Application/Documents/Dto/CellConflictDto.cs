@@ -45,6 +45,9 @@ namespace Ecr.Application.Documents.Dto;
 /// Момент останньої зміни в UTC; <c>null</c> — невідомо.
 /// </param>
 /// <param name="CurrentVersion">Чинна версія рядка.</param>
+/// <param name="TheirParts">
+/// The stored values divided between permits (A, B, …; <c>null</c> - not entered), when they are what differs; otherwise <c>null</c>.
+/// </param>
 public sealed record CellConflictDto(
     string RowKey,
     string ColumnCode,
@@ -53,4 +56,5 @@ public sealed record CellConflictDto(
     string? TheirUser,
     string? TheirOrigin,
     DateTime? TheirChangedAt,
-    string CurrentVersion);
+    string CurrentVersion,
+    IReadOnlyList<decimal?>? TheirParts = null);

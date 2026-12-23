@@ -2,8 +2,10 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Text;
+using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 using Microsoft.Data.SqlClient;
@@ -238,7 +240,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 .ConfigureAwait(false);
         }
 
-        return await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false);
+        return FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false));
     }
 
     /// <inheritdoc />
@@ -254,7 +256,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey), byInstance: false, ct)
             .ConfigureAwait(false);
 
-        return await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false);
+        return FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), periodKey: periodKey.Value);
     }
 
     /// <inheritdoc />
@@ -277,7 +279,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             .ConfigureAwait(false);
 
         // Архів (гаряча вибірка порожня чи частина року) — той самий вибір джерела, що й для всього зрізу, лише цих рядків.
-        var cells = await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false);
+        var cells = FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), rowIds, periodKey.Value);
         return [.. cells.Where(c => rowIds.Contains(c.Address.TableRowId))];
     }
 
@@ -303,7 +305,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 db.TableInstances.AsNoTracking().Where(t => tableInstanceIds.Contains(t.Id)), byInstance: true, ct)
             .ConfigureAwait(false);
 
-        return await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false);
+        return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false));
     }
 
     /// <inheritdoc />
@@ -320,7 +322,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey), byInstance: true, ct)
             .ConfigureAwait(false);
 
-        return await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false);
+        return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
     }
 
     /// <summary>
@@ -349,34 +351,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         IQueryable<Domain.Entities.Documents.TableInstance> instances, bool byInstance, CancellationToken ct)
         => SliceRowsAsync(SliceQuery(instances), byInstance, ct);
 
-    private async Task<SliceRead> SliceRowsAsync(IQueryable<SliceRow> query, bool byInstance, CancellationToken ct)
-    {
-        var command = SliceCommand(query, out var parameterValues);
-        var connection = db.GetService<IRelationalConnection>();
-        var logger = db.GetService<IRelationalCommandDiagnosticsLogger>();
-
-        // ⚠ Стратегія повторів — та сама, що в запиту EF: виконання (не читання рядків) обгорнуте нею.
-        var reader = await db.Database.CreateExecutionStrategy().ExecuteAsync(
-                (command, parameterValues, connection, logger, db),
-                static (_, s, token) => s.command.ExecuteReaderAsync(
-                    new RelationalCommandParameterObject(
-                        s.connection, s.parameterValues, null, s.db, s.logger, CommandSource.LinqQuery),
-                    token),
-                null,
-                ct)
-            .ConfigureAwait(false);
-
-        await using (reader.ConfigureAwait(false))
-        {
-            return await ReadSliceRowsAsync(reader, byInstance, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// Команда зрізу: текст і параметри — з самого запиту EF (той самий SQL, що дав би <c>ToListAsync</c>).
-    /// </summary>
-    private IRelationalCommand SliceCommand(
-        IQueryable<SliceRow> query, out IReadOnlyDictionary<string, object?> parameterValues)
+    private Task<SliceRead> SliceRowsAsync(IQueryable<SliceRow> query, bool byInstance, CancellationToken ct)
     {
         string text;
         DbParameter[] parameters;
@@ -390,8 +365,51 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             probe.Parameters.Clear();
         }
 
+        return ReadSliceCommandAsync(db, text, parameters, CommandSource.LinqQuery, byInstance, ct);
+    }
+
+    /// <summary>
+    /// Runs one cell query through the EF pipeline and maps its rows as they come: the hot slice and the archived one
+    /// (<see cref="ArchiveAwareCellReader"/>) share the mapping, so their contents cannot drift apart.
+    /// </summary>
+    /// <param name="db">Context whose connection, interceptors and retry strategy are used.</param>
+    /// <param name="text">Query with the columns of <see cref="SliceColumns"/>, in that order.</param>
+    /// <param name="parameters">Parameters of the query, not attached to another command.</param>
+    /// <param name="source">Where the command comes from, for the EF log.</param>
+    /// <param name="byInstance">Group the cells by table instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<SliceRead> ReadSliceCommandAsync(
+        EcrDbContext db, string text, IReadOnlyList<DbParameter> parameters, CommandSource source, bool byInstance,
+        CancellationToken ct)
+    {
+        var command = SliceCommand(db, text, parameters, out var parameterValues);
+        var connection = db.GetService<IRelationalConnection>();
+        var logger = db.GetService<IRelationalCommandDiagnosticsLogger>();
+
+        // ⚠ Стратегія повторів — та сама, що в запиту EF: виконання (не читання рядків) обгорнуте нею.
+        var reader = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                (command, parameterValues, connection, logger, db, source),
+                static (_, s, token) => s.command.ExecuteReaderAsync(
+                    new RelationalCommandParameterObject(
+                        s.connection, s.parameterValues, null, s.db, s.logger, s.source),
+                    token),
+                null,
+                ct)
+            .ConfigureAwait(false);
+
+        await using (reader.ConfigureAwait(false))
+        {
+            return await ReadSliceRowsAsync(reader, byInstance, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The slice command: the text and the parameters as given.</summary>
+    private static IRelationalCommand SliceCommand(
+        EcrDbContext db, string text, IReadOnlyList<DbParameter> parameters,
+        out IReadOnlyDictionary<string, object?> parameterValues)
+    {
         var builder = db.GetService<IRelationalCommandBuilderFactory>().Create().Append(text);
-        var values = new Dictionary<string, object?>(parameters.Length, StringComparer.Ordinal);
+        var values = new Dictionary<string, object?>(parameters.Count, StringComparer.Ordinal);
         foreach (var parameter in parameters)
         {
             builder.AddRawParameter(parameter.ParameterName, parameter);
@@ -648,7 +666,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     }
 
     /// <summary>Результат <c>SliceRowsAsync</c>: комірки (або групи за екземпляром) і періоди.</summary>
-    private sealed class SliceRead(bool byInstance)
+    internal sealed class SliceRead(bool byInstance)
     {
         /// <summary>Комірки одного зрізу в порядку читача; у пакетному читанні порожній.</summary>
         public List<CellRecord> Cells { get; } = [];
@@ -699,7 +717,59 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         public bool IsEmpty { get; init; }
     }
 
+    /// <summary>The statement of <see cref="ReadCellsAsync"/>.</summary>
+    /// <remarks>
+    /// <para>
+    /// perf-cells-by-address-scan: three IN lists (periods, rows, columns) left the access to the server, and with 20 x 30 x 140 values it
+    /// scanned the whole of <c>doc.CellValue</c> (973 ms CPU for 50 cells). Here the asked rows come first and
+    /// <c>INNER LOOP JOIN</c> goes to the cells of each one by (<c>PeriodKey</c>, <c>TableRowId</c>), the leading key columns: the cost
+    /// follows the rows asked for, not the documents of the database. The hint names no index: without this index the statement gets slower, it does not fail.
+    /// </para>
+    /// <para>
+    /// The seek is per row, not per address: a row is on one or two pages, and a wide request (recalculation, a sheet) asks for many
+    /// columns of the same row. The columns are filtered by the hash join, the exact addresses in memory.
+    /// </para>
+    /// <para>
+    /// <c>CAST</c>: the entry id is <c>int</c> in the table and <c>long</c> in the code; the model's conversion does not apply to a SQL text.
+    /// </para>
+    /// </remarks>
+    internal const string CellsOfRowsSql = """
+        SELECT c.PeriodKey AS PeriodKeyValue, c.TableRowId, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+               CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+          FROM OPENJSON(@columns) WITH (c int '$') AS k
+         INNER HASH JOIN (OPENJSON(@rows) WITH (p int '$[0]', r bigint '$[1]') AS w
+                          INNER LOOP JOIN [doc].[CellValue] AS c ON c.PeriodKey = w.p AND c.TableRowId = w.r)
+            ON c.ColumnDefId = k.c
+        """;
+
+    /// <summary>One cell of <see cref="CellsOfRowsSql"/>.</summary>
+    private sealed class CellOfRow
+    {
+        public int PeriodKeyValue { get; init; }
+
+        public long TableRowId { get; init; }
+
+        public int ColumnDefId { get; init; }
+
+        public string? ValueString { get; init; }
+
+        public decimal? ValueNumeric { get; init; }
+
+        public DateTime? ValueDate { get; init; }
+
+        public bool? ValueBool { get; init; }
+
+        public long? ValueRegistryEntryId { get; init; }
+
+        public int? ValueUnitId { get; init; }
+
+        public bool IsCalculated { get; init; }
+
+        public bool IsEmpty { get; init; }
+    }
+
     /// <inheritdoc />
+    /// <remarks>One command for all addresses, also of several periods; the partition key is in the join of every row.</remarks>
     public async Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
     {
@@ -711,113 +781,21 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             return result;
         }
 
-        // Групування за періодом — не мікрооптимізація: кожна група це рівно
-        // одна партиція, тож запит на групу читає один діапазон замість усіх.
-        foreach (var group in addresses.GroupBy(a => a.PeriodKey.Value))
-        {
-            var periodKey = group.Key;
-            var rowIds = group.Select(a => a.TableRowId).Distinct().ToArray();
-            var columnIds = group.Select(a => a.ColumnDefId).Distinct().ToArray();
-
-            var cells = await db.CellValues
-                .AsNoTracking()
-                .Where(c => c.PeriodKeyValue == periodKey
-                            && rowIds.Contains(c.TableRowId)
-                            && columnIds.Contains(c.ColumnDefId))
-                .Select(c => new
-                {
-                    c.TableRowId,
-                    c.ColumnDefId,
-                    c.ValueString,
-                    c.ValueNumeric,
-                    c.ValueDate,
-                    c.ValueBool,
-                    c.ValueRegistryEntryId,
-                    c.ValueUnitId,
-                    c.IsCalculated,
-                    c.IsEmpty,
-                })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-
-            // Декартів добуток rowIds × columnIds ширший за запитані адреси,
-            // тому зайве відсіюється тут, а не в базі: звузити запит до точних
-            // пар означало б або OR на кожну адресу, або тимчасову таблицю.
-            var wanted = group.ToHashSet();
-
-            foreach (var cell in cells)
-            {
-                var address = new CellAddress(new PeriodKey(periodKey), cell.TableRowId, cell.ColumnDefId);
-                if (!wanted.Contains(address))
-                {
-                    continue;
-                }
-
-                result[address] = new CellValueData
-                {
-                    ValueString = cell.ValueString,
-                    ValueNumeric = cell.ValueNumeric,
-                    ValueDate = cell.ValueDate,
-                    ValueBool = cell.ValueBool,
-                    ValueRegistryEntryId = cell.ValueRegistryEntryId,
-                    ValueUnitId = cell.ValueUnitId,
-                    IsCalculated = cell.IsCalculated,
-                    IsEmpty = cell.IsEmpty,
-                };
-            }
-        }
-
-        // Адреси, яких немає в базі, у словник не потрапляють: «немає комірки»
-        // і «комірка явно порожня» — різні стани (R-B4), і склеювати їх тут
-        // означало б втратити різницю назавжди.
-        return result;
-    }
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// ⚡ b31 issues-sql: одна адреса-група — як <see cref="ReadCellsAsync"/>; кілька періодів — ОДИН запит із ключами партицій
-    /// у предикаті (<c>PeriodKey IN</c>) замість запиту на період. Зайве (декартів добуток періодів × рядків × колонок) відсіюється
-    /// за набором запитаних адрес, як і там; результат той самий.
-    /// </remarks>
-    public async Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsOfPeriodsAsync(
-        IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(addresses);
-
-        var periods = addresses.Select(a => a.PeriodKey.Value).Distinct().ToArray();
-        if (periods.Length <= 1)
-        {
-            return await ReadCellsAsync(addresses, ct).ConfigureAwait(false);
-        }
-
-        var rowIds = addresses.Select(a => a.TableRowId).Distinct().ToArray();
-        var columnIds = addresses.Select(a => a.ColumnDefId).Distinct().ToArray();
-        var cells = await db.CellValues
-            .AsNoTracking()
-            .Where(c => periods.Contains(c.PeriodKeyValue)
-                        && rowIds.Contains(c.TableRowId)
-                        && columnIds.Contains(c.ColumnDefId))
-            .Select(c => new
-            {
-                c.PeriodKeyValue,
-                c.TableRowId,
-                c.ColumnDefId,
-                c.ValueString,
-                c.ValueNumeric,
-                c.ValueDate,
-                c.ValueBool,
-                c.ValueRegistryEntryId,
-                c.ValueUnitId,
-                c.IsCalculated,
-                c.IsEmpty,
-            })
+        var wanted = addresses.ToHashSet();
+        var rows = System.Text.Json.JsonSerializer.Serialize(
+            wanted.Select(a => (Period: a.PeriodKey.Value, a.TableRowId)).Distinct().Select(r => new[] { r.Period, r.TableRowId }));
+        var columns = System.Text.Json.JsonSerializer.Serialize(wanted.Select(a => a.ColumnDefId).Distinct());
+        var cells = await db.Database
+            .SqlQueryRaw<CellOfRow>(
+                CellsOfRowsSql,
+                new SqlParameter("@rows", SqlDbType.NVarChar, -1) { Value = rows },
+                new SqlParameter("@columns", SqlDbType.NVarChar, -1) { Value = columns })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var wanted = addresses.ToHashSet();
-        var result = new Dictionary<CellAddress, CellValueData>();
         foreach (var cell in cells)
         {
+            // The rows and the columns are read as a product, so a cell that was not asked for is dropped here.
             var address = new CellAddress(new PeriodKey(cell.PeriodKeyValue), cell.TableRowId, cell.ColumnDefId);
             if (!wanted.Contains(address))
             {
@@ -837,8 +815,15 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             };
         }
 
+        // An address without a stored cell is not in the dictionary: "no cell" and "an empty cell" are different states (R-B4).
         return result;
     }
+
+    /// <inheritdoc />
+    /// <remarks>The same read: <see cref="ReadCellsAsync"/> takes addresses of several periods in one command.</remarks>
+    public Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsOfPeriodsAsync(
+        IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
+        => ReadCellsAsync(addresses, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -1184,20 +1169,34 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     }
 
     /// <summary>
-    /// Період батчу — ключ партиції; <c>null</c>, якщо батч не несе жодної
-    /// адреси.
+    /// Період батчу — ключ партиції; <c>null</c>, якщо батч не несе ні
+    /// адреси, ні явного <see cref="CellChangeSet.PeriodKey"/>.
     /// </summary>
     /// <remarks>
     /// Усі комірки одного <c>TableInstance</c> лежать в одній партиції, і без
     /// <c>PeriodKey</c> у <c>WHERE</c> запит по <c>doc.TableRow</c> сканував би
     /// всі 25.
+    ///
+    /// The cells decide; the explicit period is for a set without cells (row versions only). The two never differ: a set is
+    /// one table instance, and an instance lives in one period. A set that says otherwise is refused before anything is
+    /// written, because its claim would look for the rows in the wrong partition.
     /// </remarks>
     private static int? PeriodKeyOf(CellChangeSet changes)
-        => changes.Upserts.Count > 0
+    {
+        int? ofCells = changes.Upserts.Count > 0
             ? changes.Upserts[0].Address.PeriodKey.Value
             : changes.Deletes.Count > 0
                 ? changes.Deletes[0].PeriodKey.Value
                 : null;
+        if (ofCells is { } cells && changes.PeriodKey is { } named && named.Value != cells)
+        {
+            throw new ArgumentException(
+                $"The change set of table instance {changes.TableInstanceId} names period {named.Value}, its cells are in {cells}.",
+                nameof(changes));
+        }
+
+        return ofCells ?? changes.PeriodKey?.Value;
+    }
 
     private static async Task DeleteAsync(
         SqlConnection connection, SqlTransaction tx, IReadOnlyList<CellAddress> deletes, CancellationToken ct)
@@ -1529,6 +1528,8 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         var owner = new Dictionary<long, long>();
         var groups = new Dictionary<int, List<long>>();
         var unfiltered = new List<long>();
+        var expected = new Dictionary<CellAddress, ExpectedCell>();
+        var stale = new Dictionary<CellAddress, CellValueData?>();
 
         foreach (var set in sets)
         {
@@ -1539,6 +1540,15 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             {
                 target = [];
                 groups[periodKey.Value] = target;
+            }
+
+            if (set.ExpectedCells is { Count: > 0 } cells)
+            {
+                var written = set.Upserts.ToDictionary(u => u.Address, u => u.Value);
+                foreach (var (address, value) in cells)
+                {
+                    expected[address] = new ExpectedCell(value, written.GetValueOrDefault(address), set.AlreadyHeld);
+                }
             }
 
             foreach (var id in set.TouchedRowIds)
@@ -1553,13 +1563,46 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             }
         }
 
+        var expectedByRow = expected.ToLookup(e => (e.Key.PeriodKey.Value, e.Key.TableRowId));
         foreach (var (periodKey, pending) in LockOrder.Periods(groups, unfiltered))
         {
             if (pending.Count > 0)
             {
-                await TouchGroupAsync(connection, tx, periodKey, pending, owner, newVersions, ct).ConfigureAwait(false);
+                await TouchGroupAsync(connection, tx, periodKey, pending, owner, newVersions, expectedByRow, stale, ct)
+                    .ConfigureAwait(false);
             }
         }
+
+        if (stale.Count > 0)
+        {
+            throw StaleCells(sets, stale);
+        }
+    }
+
+    /// <summary>A cell checked under the lock of its row.</summary>
+    /// <param name="Value">The value the caller read.</param>
+    /// <param name="Written">The value being written; <c>null</c> - the cell is being cleared.</param>
+    /// <param name="AlreadyHeld">Where to note that the cell holds the written value already.</param>
+    private sealed record ExpectedCell(CellValueData? Value, CellValueData? Written, ISet<CellAddress>? AlreadyHeld);
+
+    /// <summary>Somebody has changed a cell since the user saw it; the first set in the order of the input is named.</summary>
+    private static ConcurrencyConflictException StaleCells(
+        List<CellChangeSet> sets, Dictionary<CellAddress, CellValueData?> stale)
+    {
+        var culprit = sets.First(s => s.ExpectedCells is { } cells && cells.Keys.Any(stale.ContainsKey));
+        var rows = stale.Keys.Select(a => (a.PeriodKey.Value, a.TableRowId)).Distinct().Count()
+            .ToString(CultureInfo.InvariantCulture);
+
+        return new ConcurrencyConflictException(
+            ErrorCodes.CellConflict,
+            $"Cells changed since they were read: {stale.Count}, rows: {rows}.",
+            new Dictionary<string, object?>
+            {
+                [CellChangeSet.StaleCellsDetail] = stale,
+                ["messageKey"] = "err.ECR-CELL-0409.batchStale",
+                ["rowCount"] = rows,
+                ["tableInstanceId"] = culprit.TableInstanceId.ToString(CultureInfo.InvariantCulture),
+            });
     }
 
     /// <summary>«Дотик» рядків однієї групи періоду — по чанку на запит.</summary>
@@ -1570,6 +1613,8 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         List<long> pending,
         Dictionary<long, long> owner,
         Dictionary<long, Dictionary<long, string>> newVersions,
+        ILookup<(int PeriodKey, long TableRowId), KeyValuePair<CellAddress, ExpectedCell>> expected,
+        Dictionary<CellAddress, CellValueData?> stale,
         CancellationToken ct)
     {
         // ⛔ AN-139: рядки — за зростанням Id (як і в захопленні); порядок входу тут був довільним.
@@ -1611,13 +1656,87 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 SELECT Id, RowVersion FROM @touched;
                 """;
 
+            // The expected cells of these rows are read in the same command, AFTER the UPDATE: it holds the rows until the
+            // commit, and everyone who writes an entered cell locks its row first. So this read (a statement of its own,
+            // with a fresh snapshot) sees the last committed value, and nobody can change it before ours is written.
+            // A read before the lock would let two writers both find the old value.
+            // It starts from the rows just touched, not from lists of rows and columns (see CellsOfRowsSql).
+            var wanted = periodKey is { } period ? chunk.SelectMany(id => expected[(period, id)]).ToList() : [];
+            if (wanted.Count > 0)
+            {
+                var columnIds = wanted.Select(e => e.Key.ColumnDefId).Distinct().Order().ToArray();
+                var columns = string.Join(',', columnIds.Select((_, i) => $"@c{i.ToString(CultureInfo.InvariantCulture)}"));
+                for (var i = 0; i < columnIds.Length; i++)
+                {
+                    AddInt32(command, $"@c{i.ToString(CultureInfo.InvariantCulture)}", columnIds[i]);
+                }
+
+                command.CommandText += $"""
+
+                    SELECT c.TableRowId, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+                           CAST(c.ValueRegistryEntryId AS bigint), c.ValueUnitId, c.IsCalculated, c.IsEmpty
+                      FROM @touched AS t
+                     INNER LOOP JOIN doc.CellValue AS c ON c.PeriodKey = @pk AND c.TableRowId = t.Id
+                     WHERE c.ColumnDefId IN ({columns});
+                    """;
+            }
+
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 var id = reader.GetInt64(0);
                 newVersions[owner[id]][id] = Convert.ToBase64String(reader.GetFieldValue<byte[]>(1));
             }
+
+            if (wanted.Count == 0)
+            {
+                continue;
+            }
+
+            await reader.NextResultAsync(ct).ConfigureAwait(false);
+            var stored = await ReadStoredAsync(reader, new PeriodKey(periodKey!.Value), ct).ConfigureAwait(false);
+            foreach (var (address, cell) in wanted)
+            {
+                var now = stored.GetValueOrDefault(address);
+                if (now is { IsCalculated: true } || SeenCellValue.Same(cell.Value, now))
+                {
+                    continue;
+                }
+
+                // Changed, but to the very value being written (a repeat while the first save is still committing).
+                if (SeenCellValue.Same(cell.Written, now))
+                {
+                    cell.AlreadyHeld?.Add(address);
+                }
+                else
+                {
+                    stale[address] = now;
+                }
+            }
         }
+    }
+
+    /// <summary>Cell values of the second result of the touch command.</summary>
+    private static async Task<Dictionary<CellAddress, CellValueData>> ReadStoredAsync(
+        SqlDataReader reader, PeriodKey periodKey, CancellationToken ct)
+    {
+        var stored = new Dictionary<CellAddress, CellValueData>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            stored[new CellAddress(periodKey, reader.GetInt64(0), reader.GetInt32(1))] = new CellValueData
+            {
+                ValueString = reader.IsDBNull(2) ? null : reader.GetString(2),
+                ValueNumeric = reader.IsDBNull(3) ? null : reader.GetDecimal(3),
+                ValueDate = reader.IsDBNull(4) ? null : reader.GetDateTime(4),
+                ValueBool = reader.IsDBNull(5) ? null : reader.GetBoolean(5),
+                ValueRegistryEntryId = reader.IsDBNull(6) ? null : reader.GetInt64(6),
+                ValueUnitId = reader.IsDBNull(7) ? null : reader.GetInt32(7),
+                IsCalculated = reader.GetBoolean(8),
+                IsEmpty = reader.GetBoolean(9),
+            };
+        }
+
+        return stored;
     }
 
     /// <summary><c>int</c> зі сталою сигнатурою.</summary>

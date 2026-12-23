@@ -139,7 +139,7 @@ public sealed class SaveCellSplitsHandler(
                         [.. group.GroupBy(p => p.RowKey, StringComparer.Ordinal).Select(r => new PatchRow(
                             r.Key,
                             r.First().BaseVersion,
-                            [.. r.Select(p => new PatchCell(p.Column.Code, p.Total))]))]);
+                            [.. r.Select(p => new PatchCell(p.Column.Code, p.Total, Expected: p.Expected))]))]);
                     await patchCells.HandleAsync(patch, innerCt, first.Instance).ConfigureAwait(false);
                 }
             }
@@ -158,12 +158,30 @@ public sealed class SaveCellSplitsHandler(
                 PermitHistoryRules.EnsureUnchanged(plan.SegmentIds, locked);
             }
 
-            foreach (var plan in plans)
+            // The parts replace each other as a whole, so they are compared with the ones the dialog showed. A partial save
+            // writes no total: neither the row version nor `Expected` would notice somebody else's parts. Every cell is
+            // compared before the first one is written, so that one answer names them all.
+            var byCell = new Dictionary<(int TableId, long? CopyId, int PartKey, string RowKey, int ColumnId), IReadOnlyList<CellPermitPart>>();
+            foreach (var table in plans.GroupBy(p => (p.Table.Id, p.Instance.SheetCopyId)).OrderBy(g => g.Key.Id).ThenBy(g => g.Key.SheetCopyId ?? 0))
+            {
+                var found = await store.LockCellPartsAsync(
+                        documentId, table.Key.Id, table.Key.SheetCopyId, [.. table.Select(p => p.Unit.PartKey).Distinct()],
+                        [.. table.Select(p => p.RowKey).Distinct(StringComparer.Ordinal)], [.. table.Select(p => p.Column.Id).Distinct()], innerCt)
+                    .ConfigureAwait(false);
+                foreach (var cell in found.GroupBy(p => (p.PeriodKeyValue, p.RowKey, p.ColumnDefId)))
+                {
+                    byCell[(table.Key.Id, table.Key.SheetCopyId, cell.Key.PeriodKeyValue, cell.Key.RowKey, cell.Key.ColumnDefId)] = [.. cell];
+                }
+            }
+
+            var storedParts = plans
+                .Select(p => byCell.GetValueOrDefault((p.Table.Id, p.Instance.SheetCopyId, p.Unit.PartKey, p.RowKey, p.Column.Id)) ?? [])
+                .ToList();
+            EnsurePartsAsSeen(plans, storedParts);
+
+            foreach (var (plan, stored) in plans.Zip(storedParts))
             {
                 var monthKey = plan.Unit.PartKey;
-                var stored = await store.CellPartsAsync(
-                        monthKey, documentId, plan.Table.Id, plan.Instance.SheetCopyId, plan.RowKey, plan.Column.Id, innerCt)
-                    .ConfigureAwait(false);
                 foreach (var old in stored)
                 {
                     store.RemovePart(old);
@@ -350,9 +368,53 @@ public sealed class SaveCellSplitsHandler(
         {
             Decision = decision,
             SegmentTarget = segmentTarget,
+            Expected = item.Expected,
+            ExpectedParts = item.ExpectedParts,
         };
     }
 
+    /// <summary>
+    /// 409 when somebody stored other parts than the ones the user saw; it names every such cell. The rule is the one of a
+    /// cell of another month (<c>PatchCellsHandler.EnsureOwnersHoldSeenValuesAsync</c>): parts that are stored already are
+    /// no conflict, and a request that does not say what it showed is refused, or a page left open would go on overwriting.
+    /// </summary>
+    private static void EnsurePartsAsSeen(List<Plan> plans, List<IReadOnlyList<CellPermitPart>> storedParts)
+    {
+        var differing = plans.Zip(storedParts).Where(x => !CellPartsSeen.Same(x.First.Parts, x.Second)).ToList();
+        var unseen = differing.Count(x => x.First.ExpectedParts is null);
+        if (unseen > 0)
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.CellConflict,
+                $"Month parts without the values the user saw: {unseen}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CELL-0409.reloadPage",
+                    ["count"] = unseen.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var changed = differing.Where(x => !CellPartsSeen.Same(x.First.ExpectedParts!, x.Second)).ToList();
+        if (changed.Count > 0)
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.CellConflict,
+                $"Month parts changed since the user saw them: {changed.Count}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CELL-0409.batchStale",
+                    ["rowCount"] = changed.Select(x => (x.First.Instance.TableInstanceId, x.First.RowKey)).Distinct().Count()
+                        .ToString(CultureInfo.InvariantCulture),
+                    // Two sets of parts are not one value: the conflict names the cell and its parts.
+                    ["conflicts"] = changed
+                        .Select(x => new CellConflictDto(
+                            x.First.RowKey, x.First.Column.Code, null, null, null, null, null, x.First.BaseVersion, CellPartsSeen.Values(x.Second)))
+                        .ToList(),
+                });
+        }
+    }
+
+    /// <summary>A part that is not stored equals a part without a value: the dialog shows both as an empty field.</summary>
     private static BusinessRuleException PartsInvalid(string why)
         => new(
             ErrorCodes.RequestInvalid,
@@ -374,5 +436,11 @@ public sealed class SaveCellSplitsHandler(
         /// за історією шапки.
         /// </summary>
         public RowSegmentTarget? SegmentTarget { get; init; }
+
+        /// <summary>The month value the user saw; it goes on with the total.</summary>
+        public ExpectedCellValue? Expected { get; init; }
+
+        /// <summary>The parts the user saw; <c>null</c> — the client did not say.</summary>
+        public IReadOnlyList<decimal?>? ExpectedParts { get; init; }
     }
 }

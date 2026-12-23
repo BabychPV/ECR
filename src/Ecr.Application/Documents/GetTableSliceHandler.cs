@@ -577,6 +577,14 @@ public sealed class GetTableSliceHandler(
             .Where(r => !r.IsDeleted)
             .ToDictionary(r => r.RowKeyValue, StringComparer.Ordinal);
 
+        // fx-table-filter-nested-groups: parent of a template row (`RowDef.ParentRowDefId`) as the parent's row key, so the
+        // client nests groups (Group -> Group -> Item). From the metadata snapshot already in memory: no extra query.
+        var rowKeyByDefId = new Dictionary<int, string>(rowDefs.Count);
+        foreach (var def in rowDefs.Values)
+        {
+            rowKeyByDefId.TryAdd(def.Id, def.RowKeyValue);
+        }
+
         // ✎ B175: дефолти рядка — тим самим сирим текстом, що `ColumnDto.DefaultValue` (Lookup — код запису), і лише
         // на колонки, які прийшли в зріз (прихована/заборонена колонка не віддає й свого дефолту).
         var visibleColumnCodes = columns.Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
@@ -599,7 +607,8 @@ public sealed class GetTableSliceHandler(
                 Cells: RowCells(cellsByRow.GetValueOrDefault(r.RowId), cellKeyByColumn),
                 IsOrphaned: orphans.TryGetValue(r.RowId, out var orph) && orph,
                 Style: StyleOf(styleById, r.Def?.StyleId),
-                Defaults: RowDefaults(r.Def, visibleColumnCodes)))
+                Defaults: RowDefaults(r.Def, visibleColumnCodes),
+                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null))
             .ToList();
 
         // 5. Компактні мапи: grid має одразу знати, що сіре і чому (заборони),
@@ -640,7 +649,7 @@ public sealed class GetTableSliceHandler(
             styleDecisions, keyById, columns.ToDictionary(c => c.Id, c => c.Code));
 
         var (formulaOverride, sourceCells) = await FormulaOverrideAsync(
-                table, instance.TemplateVersionId, tableInstanceId, instance.PeriodKey, keyById, columns, profile,
+                table, instance, tableInstanceId, keyById, columns, profile,
                 anyPeriodScope.ProjectId, ct)
             .ConfigureAwait(false);
 
@@ -744,15 +753,16 @@ public sealed class GetTableSliceHandler(
     private async Task<(FormulaOverrideSliceDto? Override, IReadOnlyDictionary<string, CellSourceSliceDto>? Sources)>
         FormulaOverrideAsync(
         Domain.Entities.Configuration.TableDef table,
-        int templateVersionId,
+        TableInstanceRef instance,
         long tableInstanceId,
-        int periodKey,
         Dictionary<long, string> keyById,
         List<ColumnDto> columns,
         AccessProfile profile,
         int projectId,
         CancellationToken ct)
     {
+        var templateVersionId = instance.TemplateVersionId;
+        var periodKey = instance.PeriodKey;
         var policy = FormulaOverride.FormulaOverridePolicy.For(table);
         var bindings = cellSources is null
             ? null
@@ -799,13 +809,26 @@ public sealed class GetTableSliceHandler(
         var manual = new Dictionary<string, FormulaManualCellDto>(StringComparer.Ordinal);
         if (formulaOverrides is not null)
         {
-            var marks = await formulaOverrides
-                .ReadInstanceAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(periodKey), ct)
-                .ConfigureAwait(false);
+            // A cell kept in another month has its mark there: read by the key of the row, in one command as before.
+            var period = new Domain.ValueObjects.PeriodKey(periodKey);
+            var owners = instance.SheetCopyId is null
+                ? await FormulaOverride.ComputedColumnOwners.ForAsync(
+                        monthRouter, instance.DocumentId, table, period, ct)
+                    .ConfigureAwait(false)
+                : null;
+            var shownRows = owners is { Count: > 0 } ? keyById.Values.ToHashSet(StringComparer.Ordinal) : [];
+            IEnumerable<(string? RowKey, FormulaOverrideMark Mark)> marks = owners is { Count: > 0 }
+                ? (await formulaOverrides
+                        .ReadRoutedInstanceAsync(tableInstanceId, instance.DocumentId, table.Id, period, owners, ct)
+                        .ConfigureAwait(false))
+                    .Where(m => shownRows.Contains(m.RowKey))
+                    .Select(m => ((string?)m.RowKey, m.Mark))
+                : (await formulaOverrides.ReadInstanceAsync(tableInstanceId, period, ct).ConfigureAwait(false))
+                    .Select(m => (keyById.GetValueOrDefault(m.TableRowId), m));
 
-            foreach (var mark in marks)
+            foreach (var (rowKey, mark) in marks)
             {
-                if (keyById.TryGetValue(mark.TableRowId, out var rowKey)
+                if (rowKey is not null
                     && visibleCodeById.TryGetValue(mark.ColumnDefId, out var code))
                 {
                     var cell = new FormulaManualCellDto(mark.Reason, mark.SetByDisplayName, mark.SetAt);

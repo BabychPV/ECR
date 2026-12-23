@@ -1,10 +1,12 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { Alert, Button, Group, List, Text } from '@mantine/core';
 import type { CellConflictDto } from '@/api/types';
 import { isHumanOrigin } from '@/features/audit/api';
+import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
-import { cellText } from './cellValue';
-import { rowKeyText } from './rowKeyText';
+import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
+import { conflictValues, type ConflictColumn } from './conflictValue';
+import { isOpaqueRowKey } from './rowKeyText';
 import { conflictTimeLabel } from './useCellPatch';
 import { hasCurrentVersion, type OpenConflict } from './conflictModel';
 
@@ -20,6 +22,9 @@ interface ConflictPanelProps {
 
   /** Column header; an unknown column - its code. */
   readonly columnHeader: (columnCode: string) => string;
+
+  /** Column of a value, for showing it as the cell does; unset or unknown - the value as it is stored. */
+  readonly columnOf?: ((columnCode: string) => ConflictColumn | undefined) | undefined;
 
   /** Whether a save is in progress - the buttons wait for its end. */
   readonly busy: boolean;
@@ -51,6 +56,7 @@ export function ConflictPanel({
   rowLabel,
   columnHeader,
   rowOrdinal,
+  columnOf,
   busy,
   onKeepMine,
   onDiscardMine,
@@ -61,7 +67,11 @@ export function ConflictPanel({
   const rowText = (rowKey: string): string => {
     const label = rowLabel(rowKey);
 
-    return label === rowKey ? rowKeyText(rowKey, rowOrdinal?.(rowKey) ?? null) : label;
+    if (label !== rowKey) return label;
+    const ordinal = rowOrdinal?.(rowKey) ?? null;
+
+    // The sentences say «Row {row}» themselves: here only the number, or it reads «Row Row 1».
+    return isOpaqueRowKey(rowKey) ? (ordinal === null ? '—' : String(ordinal)) : rowKey;
   };
 
   return (
@@ -73,19 +83,7 @@ export function ConflictPanel({
           <List.Item key={`${item.rowKey}:${item.columnCode}`} data-conflict-cell={`${item.rowKey}:${item.columnCode}`}>
             {!hasCurrentVersion(item)
               ? t('grid.conflictRowGone', { row: rowText(item.rowKey) })
-              : t('grid.conflictItem', {
-                  row: rowText(item.rowKey),
-                  column: columnHeader(item.columnCode),
-                  // ⚠ `cellText`, not `String(...)`: both values arrive
-                  // as the storage's decimal string, and "12.4000000000" next to "12.4"
-                  // would read as yet another discrepancy.
-                  yours: valueText(item.yourValue),
-                  value: valueText(item.theirValue),
-                  // ⚠ `null` means "unknown", and it is written as a word: an empty
-                  // place would read as "nobody".
-                  user: conflictAuthor(item),
-                  time: conflictTimeLabel(item.theirChangedAt) ?? t('grid.conflictUnknownTime'),
-                })}
+              : itemText(item, rowText(item.rowKey), columnHeader(item.columnCode), columnOf?.(item.columnCode))}
           </List.Item>
         ))}
       </List>
@@ -121,6 +119,27 @@ export function conflictAuthor(conflict: CellConflictDto): string {
   return conflict.theirUser ?? t('grid.conflictUnknownUser');
 }
 
-function valueText(value: unknown): string {
-  return value === null || value === undefined ? t('grid.conflictNoValue') : cellText(value);
+function itemText(item: CellConflictDto, row: string, column: string, source: ConflictColumn | undefined): ReactNode {
+  if (item.theirParts != null) {
+    const parts = item.theirParts.map((part) => (part == null ? '—' : (formatDecimal(part) ?? String(part)))).join(' + ');
+
+    return t('grid.conflictParts', { row, column, parts });
+  }
+
+  const [yours, theirs] = conflictValues(item.yourValue, item.theirValue, source);
+
+  return sentenceWithValues(
+    ([yoursMark, theirsMark]) =>
+      t('grid.conflictItem', {
+        row,
+        column,
+        yours: yoursMark,
+        value: theirsMark,
+        // ⚠ `null` means "unknown", and it is written as a word: an empty
+        // place would read as "nobody".
+        user: conflictAuthor(item),
+        time: conflictTimeLabel(item.theirChangedAt) ?? t('grid.conflictUnknownTime'),
+      }),
+    [<ComparedValue key="yours" text={yours} against={theirs} />, <ComparedValue key="theirs" text={theirs} against={yours} />],
+  );
 }

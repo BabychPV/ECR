@@ -111,10 +111,10 @@ export function diagnostics({ ready, db, facts, checkedAt }: DiagnosticsInput): 
 
     const calculations = (facts as Partial<SystemFacts>).calculations;
     if (calculations !== undefined) {
-      // ✎ B80 N6: the HSE400 → Land link gate (N1) — into the support copy, in the server language.
-      if (calculations.hse400SourceState != null) {
+      // One line per source template — into the support copy, in the server language.
+      for (const { templateCode, state: gate, approvedMonths, warning } of calculations.sourceDocuments ?? []) {
         lines.push(
-          `Hse400SourceState: ${calculations.hse400SourceState} · approved months: ${calculations.hse400ApprovedMonths == null ? 'n/a' : String(calculations.hse400ApprovedMonths)}${calculations.hse400SourceWarning ? ' · WARNING: unapproved source' : ''}`,
+          `SourceDocument ${templateCode}: ${gate} · approved months: ${approvedMonths == null ? 'n/a' : String(approvedMonths)}${warning ? ' · WARNING: unapproved source' : ''}`,
         );
       }
     }
@@ -409,10 +409,9 @@ export function HealthPage(): JSX.Element {
           </AsyncBoundary>
         )}
 
-        {/* ✎ B80 N6: the current year's HSE400 document exists, but the Land source is not «clean»: the gate is still `any` (Land reads
-            unapproved too) or `approvedOnly`, but the month with data is not approved (Land of this month has no composition).
-            The text depends on the gate state; without a server flag there is no banner. */}
-        {hse400SourceBanner((facts.data as Partial<SystemFacts> | undefined)?.calculations)}
+        {/* A source document of the current year exists, but the gate is still `any`, or it is `approvedOnly` and a month with data is
+            not approved. One banner per source; the text depends on the gate. */}
+        {sourceDocuments(facts.data).filter((source) => source.warning).map(sourceDocumentBanner)}
 
         {/* ✎ access-gaps AC-19: handovers with a disabled issuer do not work — the count and rebinding to owners. */}
         <OrphanedAssignmentsBanner />
@@ -561,48 +560,50 @@ function factItems(facts: SystemFacts): { label: string; value: ReactNode }[] {
     },
     // `null` — the log file is not written; `KeyValue` does not draw a pair without a value.
     { label: t('health.facts.logDirectory'), value: facts.logDirectory },
-    // ✎ B80 N6: the HSE400 → Land link gate and approved months; no link — no row (`D15-06`).
-    { label: t('health.facts.hse400Source'), value: hse400Source(facts) },
+    // One row per source template that is read; nothing is read — no rows (`D15-06`).
+    ...sourceDocuments(facts).map((source) => ({
+      label: t('health.facts.hse400Source', { template: source.templateCode }),
+      value: sourceDocumentValue(source),
+    })),
   ];
 }
 
-type CalculationFacts = SystemFacts['calculations'];
+type SourceDocumentFacts = SystemFacts['calculations']['sourceDocuments'][number];
+
+/** Source facts; an old server process without the field — none. */
+function sourceDocuments(facts: SystemFacts | undefined): readonly SourceDocumentFacts[] {
+  const calculations = (facts as Partial<SystemFacts> | undefined)?.calculations as Partial<SystemFacts['calculations']> | undefined;
+
+  return calculations?.sourceDocuments ?? [];
+}
 
 /**
- * ✎ B80 N6: «Approved months only · approved 11 of 12». `null` — no link or an old process without the field.
- * An unknown gate state is shown with the server label (like `hse400CompositionSource`), not an invented translation.
+ * «Approved months only · approved 11 of 12». An unknown gate state is shown with the server label, not an invented translation.
  */
-function hse400Source(facts: SystemFacts): string | null {
-  const calculations = (facts as Partial<SystemFacts>).calculations;
-  const state = calculations?.hse400SourceState;
-
-  if (calculations === undefined || state == null) return null;
-
+function sourceDocumentValue({ state, approvedMonths }: SourceDocumentFacts): string {
   const label =
     state === 'approvedOnly'
       ? t('health.facts.hse400Source.approvedOnly')
       : state === 'any'
         ? t('health.facts.hse400Source.any')
         : state;
-  const months = calculations.hse400ApprovedMonths;
 
-  return months == null ? label : `${label} · ${t('health.facts.hse400Source.approvedMonths', { count: months })}`;
+  return approvedMonths == null ? label : `${label} · ${t('health.facts.hse400Source.approvedMonths', { count: approvedMonths })}`;
 }
 
-/** ✎ B80 N6: banner «HSE400 source for Land is not approved»; text depends on the gate state (`any` / `approvedOnly`). */
-function hse400SourceBanner(calculations: CalculationFacts | undefined): JSX.Element | null {
-  if (calculations?.hse400SourceWarning !== true) return null;
-
+/** The warning banner of one source; the text depends on the gate state (`any` / `approvedOnly`). */
+function sourceDocumentBanner({ templateCode, state }: SourceDocumentFacts): JSX.Element {
   return (
     <Banner
+      key={templateCode}
       tone="warning"
-      testId="health-hse400-source-warning"
-      title={t('health.hse400SourceWarning.title')}
+      testId="health-source-document-warning"
+      title={t('health.hse400SourceWarning.title', { template: templateCode })}
       text={
         <Text size="sm">
-          {calculations.hse400SourceState === 'approvedOnly'
-            ? t('health.hse400SourceWarning.textApprovedOnly')
-            : t('health.hse400SourceWarning.textAny')}
+          {state === 'approvedOnly'
+            ? t('health.hse400SourceWarning.textApprovedOnly', { template: templateCode })
+            : t('health.hse400SourceWarning.textAny', { template: templateCode })}
         </Text>
       }
     />

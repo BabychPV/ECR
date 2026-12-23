@@ -1,4 +1,6 @@
 import { expect, test, type APIRequestContext, type APIResponse, type BrowserContext, type Page } from '@playwright/test';
+import { overSeen, type SeenRow } from './seenCell';
+import { replaceNumber } from './workbook';
 
 /**
  * Feature (j), human 08.11 (ACCEPTANCE-1108-post15 j1–j7): a permit changes mid-month — the row keeps its permit history
@@ -46,7 +48,7 @@ interface World {
 }
 
 async function patchCells(request: APIRequestContext, world: World, rowKey: string, cells: { columnCode: string; value: unknown }[]): Promise<APIResponse> {
-  const slice = await ok<{ rows: { rowKey: string; rowVersion: string }[] }>(
+  const slice = await ok<{ rows: SeenRow[] }>(
     await request.get(`/api/v1/documents/${String(world.documentId)}/tables/${String(world.instanceId)}`),
     'зріз',
   );
@@ -54,7 +56,7 @@ async function patchCells(request: APIRequestContext, world: World, rowKey: stri
   return request.patch(`/api/v1/documents/${String(world.documentId)}/cells`, {
     data: {
       tableInstanceId: world.instanceId, periodKey: world.periodKey, origin: 'UserEdit',
-      rows: [{ rowKey, baseVersion: row?.rowVersion, cells: cells.map((cell) => ({ ...cell, isEmpty: false })) }],
+      rows: [{ rowKey, baseVersion: row?.rowVersion, cells: cells.map((cell) => overSeen(row, { ...cell, isEmpty: false })) }],
     },
   });
 }
@@ -341,5 +343,63 @@ test.describe('Permit split:', () => {
     await page.getByRole('button', { name: 'Undo last' }).click();
     await expect(permitCell).not.toContainText('from', { timeout: 30_000 });
     await shot(page, 'j6');
+  });
+
+  // fx-import-split-month: a workbook must not replace the parts without a word.
+  test('import: one number over the split month is left out, said before and after, the rest is written', async () => {
+    const page = await context.newPage();
+    await ok(await patchCells(page.request, world, world.rows[2]!, [{ columnCode: world.monthCode, value: '777.5' }]), 'R3');
+    const started = await ok<{ jobId: string }>(
+      await page.request.post(`/api/v1/documents/${String(world.documentId)}/export`, {
+        data: { includeFormulas: true, includeStyles: true, language: 'en', periodKey: world.periodKey },
+      }),
+      'export',
+    );
+    let resultUrl = '';
+    await expect
+      .poll(async () => {
+        const job = await ok<{ state?: string; resultUrl?: string }>(
+          await page.request.get(`/api/v1/jobs/${encodeURIComponent(started.jobId)}`),
+          'export job',
+        );
+        resultUrl = job.resultUrl ?? '';
+        return job.state;
+      }, { timeout: 120_000 })
+      .toBe('Succeeded');
+    const exported = await (await page.request.get(resultUrl)).body();
+    const book = replaceNumber(replaceNumber(exported, '12', '40'), '777.5', '888.5');
+
+    await openDocument(page, world);
+    const picker = page.locator('input[type="file"][accept=".xlsx"]');
+    await expect(picker).toBeAttached({ timeout: 30_000 });
+    await picker.setInputFiles({
+      name: 'book.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: book,
+    });
+
+    const dialog = page.getByRole('dialog');
+    const block = dialog.getByTestId('import-split-cells');
+    await expect(block).toContainText('1 cell(s) divided between permits will not be written', { timeout: 60_000 });
+    await expect(block).toContainText(/5\.5/);
+    await expect(block).toContainText(/6\.5/);
+    await shot(page, 'import-preview');
+    await dialog.getByRole('button', { name: 'Apply' }).click();
+
+    await expect(page.getByText('Imported, but 1 cell(s) were not written')).toBeVisible({ timeout: 60_000 });
+    await shot(page, 'import-left');
+    const slice = await ok<{ rows: { rowKey: string; cells: Record<string, unknown> }[] }>(
+      await page.request.get(`/api/v1/documents/${String(world.documentId)}/tables/${String(world.instanceId)}`),
+      'slice',
+    );
+    const valueOf = (rowKey: string): number => Number(slice.rows.find((row) => row.rowKey === rowKey)?.cells[world.monthCode]);
+    expect(valueOf(world.rows[0]!), 'the split month').toBe(12);
+    expect(valueOf(world.rows[2]!), 'the ordinary cell').toBe(888.5);
+
+    // The way on: the message opens the split window with the parts as they were.
+    await page.getByTestId('import-split-left').getByRole('button').click();
+    const parts = page.getByRole('dialog').getByRole('textbox');
+    await expect(parts.nth(0)).toHaveValue(/5\.5/, { timeout: 30_000 });
+    await expect(parts.nth(1)).toHaveValue(/6\.5/);
   });
 });

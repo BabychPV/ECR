@@ -112,7 +112,8 @@ public interface IGasCompositionStore
 
     /// <summary>
     /// Замкнені періоди: актуальний прогін методології, що читає хоч один із довідників складу (<c>cfg.RegistryUse</c>), у
-    /// закритому періоді або на затвердженому аркуші.
+    /// закритому періоді або на затвердженому аркуші. Only uses named in a formula or a script: a component in a substance list or a
+    /// row activity filter reads no composition value, so it locks nothing.
     /// </summary>
     /// <param name="ids">Довідники.</param>
     /// <param name="ct">Скасування.</param>
@@ -127,7 +128,7 @@ public interface IGasCompositionStore
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<GasLockedPeriod>> ListLockedPeriodsAsync(IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
 
-    /// <summary>Роки з відкритими/пільговими залежними документами для кожного довідника складу.</summary>
+    /// <summary>Роки з відкритими/пільговими залежними документами для кожного довідника складу (only named uses, as above).</summary>
     /// <param name="ids">Довідники.</param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListDependentYearsAsync(GasRegistryIds ids, CancellationToken ct);

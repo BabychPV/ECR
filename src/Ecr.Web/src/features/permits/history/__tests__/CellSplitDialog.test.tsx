@@ -3,7 +3,8 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { EcrApiError } from '@/api/client';
 import { renderWithQuery } from '@/test/render';
 import { CellSplitDialog } from '../CellSplitDialog';
-import { permitGridMarksOf } from '../splitModel';
+import type { JSX } from 'react';
+import { permitGridMarksOf, type SplitCellMark } from '../splitModel';
 import { historyOf, seaWaterRow } from './historyFixture';
 
 /**
@@ -39,6 +40,7 @@ function open(onClose = vi.fn()): { onClose: typeof onClose; dialog: HTMLElement
       rowLabel="Sea Water Intake"
       unit="thousand m³"
       baseVersion="AAAB"
+      seen="12.4000000000"
       onClose={onClose}
     />,
   );
@@ -90,7 +92,71 @@ describe('CellSplitDialog (j2)', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saveCellSplits).toHaveBeenCalledWith(3, {
       periodKey: 202602,
-      items: [{ tableInstanceId: 41, rowKey: 'R1', columnCode: 'Feb', baseVersion: 'AAAB', parts: ['5.8', '6.6'] }],
+      items: [{ tableInstanceId: 41, rowKey: 'R1', columnCode: 'Feb', baseVersion: 'AAAB', parts: ['5.8', '6.6'], expected: { value: '12.4' }, expectedParts: [null, null] }],
+    });
+  });
+
+  describe('somebody saves the month while the dialog is open', () => {
+    const cell = (parts: (string | null)[], total: string): SplitCellMark => {
+      const mark = permitGridMarksOf(historyOf(seaWaterRow()), 701, null).cells.get('R1:Feb')!;
+
+      return { ...mark, cell: { columnCode: 'Feb', total, parts, isSplit: parts.every((part) => part !== null) } };
+    };
+    const ui = (mark: SplitCellMark, seen: string, onClose = vi.fn()): JSX.Element => (
+      <CellSplitDialog target={target} mark={mark} historyPending={false} rowLabel="Sea Water Intake" unit={null} baseVersion="V" seen={seen} onClose={onClose} />
+    );
+    const save = (dialog: HTMLElement): HTMLButtonElement =>
+      within(dialog).getByRole('button', { name: 'permits.split.save' });
+
+    function typedThenChanged(): HTMLElement {
+      const { rerender } = renderWithQuery(ui(cell([null, null], '12.4'), '12.4'));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.change(parts(dialog)[0]!, { target: { value: '4' } });
+      fireEvent.change(parts(dialog)[1]!, { target: { value: '8' } });
+      rerender(ui(cell(['5.0000', '7.0000'], '12.0000'), '12.0000'));
+
+      return dialog;
+    }
+
+    it('shows both sets, keeps what was typed and saves nothing until one is chosen', () => {
+      const dialog = typedThenChanged();
+
+      expect(dialog.querySelector('[data-split-conflict-saved]')?.textContent).toContain('"value":"5 + 7"');
+      expect(dialog.querySelector('[data-split-conflict-mine]')?.textContent).toContain('"value":"4 + 8"');
+      expect(parts(dialog).map((input) => input.value)).toEqual(['4', '8']);
+      expect(save(dialog).disabled).toBe(true);
+      fireEvent.submit(dialog.querySelector('form')!);
+      expect(saveCellSplits).not.toHaveBeenCalled();
+    });
+
+    it('«Keep mine» saves the typed parts over the ones just shown', async () => {
+      saveCellSplits.mockResolvedValue(historyOf());
+      const dialog = typedThenChanged();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'permits.split.conflictKeepMine' }));
+      fireEvent.click(save(dialog));
+
+      await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+      expect(saveCellSplits.mock.calls[0]?.[1]).toMatchObject({
+        items: [{ parts: ['4', '8'], expected: { value: '12.0000' }, expectedParts: ['5', '7'] }],
+      });
+    });
+
+    it('«Take the saved values» puts them into the fields', () => {
+      const dialog = typedThenChanged();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'permits.split.conflictTakeSaved' }));
+
+      expect(parts(dialog).map((input) => input.value)).toEqual(['5', '7']);
+      expect(dialog.querySelector('[data-split-conflict]')).toBeNull();
+      expect(save(dialog).disabled).toBe(false);
+    });
+
+    it('the same values written differently are no conflict', () => {
+      const { rerender } = renderWithQuery(ui(cell(['5', null], '12.4'), '12.4'));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.change(parts(dialog)[1]!, { target: { value: '7' } });
+      rerender(ui(cell(['5.0000', null], '12.4000'), '12.4000'));
+
+      expect(dialog.querySelector('[data-split-conflict]')).toBeNull();
     });
   });
 

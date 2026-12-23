@@ -111,9 +111,15 @@ public static class EnteredCellFingerprint
     {
         ArgumentNullException.ThrowIfNull(cell);
 
+        return Of(CalculatedCellFingerprint.Canonical(cell));
+    }
+
+    /// <summary>The same fingerprint of a ready canonical text.</summary>
+    internal static string Of(string canonical)
+    {
         var hash = 2166136261u;
 
-        foreach (var symbol in CalculatedCellFingerprint.Canonical(cell))
+        foreach (var symbol in canonical)
         {
             hash ^= symbol;
             hash *= 16777619u;

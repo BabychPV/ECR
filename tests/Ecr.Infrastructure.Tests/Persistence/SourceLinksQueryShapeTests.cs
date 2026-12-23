@@ -34,6 +34,38 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, @"\[ColumnDef\]"));
     }
 
+    /// <summary>
+    /// The source list (expression check, editor, publish) reads the table list and the readable ids as two plain queries: only
+    /// one command reads the columns, as a filter - not as a value computed for every table of every single-document template.
+    /// </summary>
+    /// <remarks>Mutation: <c>Readable = readable.Contains(d.Id)</c> in the projection of the table list - red (CASE).</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "integ-source-doc-reader-generic")]
+    public async Task Source_list_reads_the_month_columns_once_as_a_filter()
+    {
+        var ct = CancellationToken.None;
+        var source = await new TestDocumentBuilder(sql.ConnectionString)
+            .BuildAsync(layoutKind: TableLayoutKind.PerPeriodInstance, monthColumns: 2, ct: ct);
+        var recorder = new Jobs.CommandRecorder();
+        await using var db = sql.CreateContext(recorder);
+        await db.Templates.Where(t => t.Id == source.TemplateId)
+            .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true), ct);
+        await db.TemplateVersions.Where(v => v.Id == source.TemplateVersionId)
+            .ExecuteUpdateAsync(x => x
+                .SetProperty(v => v.Status, TemplateVersionStatus.Published)
+                .SetProperty(v => v.PublishedAt, DateTime.UtcNow)
+                .SetProperty(v => v.PublishedByUserId, 1), ct);
+
+        await new SourceDocumentReader(db, NSubstitute.Substitute.For<Ecr.Application.Ports.ICalculationResultStore>())
+            .ListSourceTemplatesAsync(ct);
+
+        var text = Assert.Single(recorder.Matching("[ColumnDef]")).Text;
+        Assert.DoesNotContain("CASE", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("EXISTS", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, @"\[ColumnDef\]"));
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "no-hardcode-templates")]

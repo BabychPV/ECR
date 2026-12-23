@@ -49,6 +49,13 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(refusal);
         var project = refusal.Details is { } details && details.TryGetValue("projectCode", out var code) ? code as string : null;
+        if (CalcSubjectWindowGuard.IsOutsideProjectsRefusal(refusal))
+        {
+            return string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"skipped: the month is in no linked project (period {request.PeriodKey}); no run was started");
+        }
+
         var reason = CalcSubjectWindowGuard.IsRunArchivedRefusal(refusal) ? "project archived" : "project window closed";
         return string.Create(
             System.Globalization.CultureInfo.InvariantCulture,

@@ -84,8 +84,62 @@ public sealed partial class CalcSubjectService(
         var stamps = periods.Count == 0
             ? new Dictionary<int, string>()
             : await store.CompositionStampsAsync(subjectId, [.. periods.Select(p => p.PeriodKey)], ct).ConfigureAwait(false);
-        return [.. periods.Select(p => Dto(p, stamps.GetValueOrDefault(p.PeriodKey)))];
+
+        // ✎ sync-months-outside-project (AC-D): the last attempt of each month. A month whose runs all failed has no
+        // period row — it is listed too («no result» with the reason), and a month whose last run failed says that its shown
+        // numbers come from an earlier run.
+        var attempts = (await store.LastAttemptsAsync(subjectId, ct).ConfigureAwait(false)).ToDictionary(a => a.PeriodKey);
+        var known = periods.Select(p => p.PeriodKey).ToHashSet();
+        var neverCalculated = attempts.Values.Where(a => !known.Contains(a.PeriodKey))
+            .Select(a => new CalcSubjectPeriodInfo(a.PeriodKey, CalcSubjectPeriodStatus.Open, null, 0, 0, null, null, null, null));
+        return [.. periods.Concat(neverCalculated)
+            .OrderByDescending(p => p.PeriodKey)
+            .Select(p => (Period: p, Attempt: attempts.GetValueOrDefault(p.PeriodKey)))
+            .Select(x => Dto(x.Period, stamps.GetValueOrDefault(x.Period.PeriodKey)) with
+            {
+                LastAttempt = Attempt(x.Attempt),
+                OutsideProjects = x.Attempt?.OutsideProjects ?? false,
+                OutdatedReason = x.Attempt?.OutdatedReason,
+            })];
     }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of the period with the reason of each
+    /// (up to <see cref="MaxRejectedRows"/>); no finished run — an empty list.
+    /// </summary>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<CalcSubjectRejectionsDto> RejectionsAsync(int subjectId, int periodKey, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, ViewPermission, ct).ConfigureAwait(false);
+        _ = RunCalcSubjectHandler.Bounds(periodKey);
+        _ = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
+        var found = await store.LastAttemptRejectionsAsync(subjectId, periodKey, MaxRejectedRows, ct).ConfigureAwait(false);
+        return found is null
+            ? new CalcSubjectRejectionsDto(null, false, 0, [])
+            : new CalcSubjectRejectionsDto(
+                found.RunId,
+                found.Failed,
+                found.Total,
+                [.. found.Rows.Select(r => new CalcSubjectRejectionDto(r.RowNumber, r.RowKey, r.Rule, r.MissingSourceCode, r.MissingSourceName)
+                {
+                    RuleCode = r.NoMethodologyRule ? "noMethodologyRule" : null,
+                })]);
+    }
+
+    /// <summary>✎ sync-months-outside-project: how many rejected rows one response lists (no more are stored).</summary>
+    /// <remarks>
+    /// Why it is enough: measured 22.12.2026, the largest run rejected 290 rows and the largest month has 689 source rows with a
+    /// result. Above it the list says how many there are and how to see the rest: fix the causes shown and recalculate.
+    /// </remarks>
+    public const int MaxRejectedRows = ICalcSubjectStore.MaxIssues;
+
+    private static CalcSubjectAttemptDto? Attempt(CalcSubjectAttemptInfo? attempt)
+        => attempt is null ? null : new CalcSubjectAttemptDto(attempt.RunId, attempt.Failed, attempt.FinishedAt, attempt.RowsRejected)
+        {
+            Cause = attempt.Cause,
+        };
 
     /// <summary>Результати актуального прогону за період (до <see cref="MaxResultRows"/>).</summary>
     /// <param name="subjectId">Суб'єкт.</param>
@@ -174,6 +228,10 @@ public sealed partial class CalcSubjectService(
                         ["code"] = subject.Code,
                         ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
                     });
+            case CalcSubjectApproveOutcome.LastRunFailed:
+                throw OutdatedRefusal(subject, periodKey, ApproveLastRunFailedKey, "its last run failed, the numbers come from an earlier one");
+            case CalcSubjectApproveOutcome.OutsideProjects:
+                throw OutdatedRefusal(subject, periodKey, ApproveOutsideProjectsKey, "it belongs to no linked project and its source changed");
             case CalcSubjectApproveOutcome.AlreadyApproved:
                 throw RunCalcSubjectHandler.Approved(subject, periodKey);
             case CalcSubjectApproveOutcome.NotCalculated:
@@ -193,6 +251,23 @@ public sealed partial class CalcSubjectService(
         var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         return Dto(period, stamp);
     }
+
+    /// <summary>✎ sync-months-outside-project: key — the last run failed: the earlier numbers are not approved.</summary>
+    public const string ApproveLastRunFailedKey = "err.ECR-CALC-0409.calcSubjectApproveLastRunFailed";
+
+    /// <summary>✎ sync-months-outside-project: key — the month is in no linked project and its source changed.</summary>
+    public const string ApproveOutsideProjectsKey = "err.ECR-CALC-0409.calcSubjectApproveOutsideProjects";
+
+    private static BusinessRuleException OutdatedRefusal(CalcSubjectInfo subject, int periodKey, string key, string why)
+        => new(
+            ErrorCodes.MethodologyConflict,
+            $"Period {periodKey} of calculation {subject.Code} is out of date and can not be approved: {why}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = key,
+                ["code"] = subject.Code,
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            });
 
     private async Task EnsureHasProjectAsync(CalcSubjectInfo subject, int periodKey, CancellationToken ct)
     {
@@ -313,6 +388,60 @@ public sealed record CalcSubjectPeriodDto(
     /// погоджений лишається як є (екран: «склад змінено після погодження»).
     /// </summary>
     public bool CompositionChanged { get; init; }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project (AC-D): the last finished run of the month; <c>null</c> — none. <c>Failed</c> with
+    /// <see cref="LastRunId"/> set — the shown numbers come from an EARLIER run; without it — the month has no result.
+    /// </summary>
+    public CalcSubjectAttemptDto? LastAttempt { get; init; }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: the month lies in no project linked to the stream. It is not recalculated; the owner decides
+    /// about its earlier numbers.
+    /// </summary>
+    public bool OutsideProjects { get; init; }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: why the numbers are out of date — <c>OutsideProjects</c> (the source changed and the month is in
+    /// no linked project) or <c>LastRunFailed</c>; <c>null</c> — they are not. While it is set, approval is refused.
+    /// </summary>
+    public string? OutdatedReason { get; init; }
+}
+
+/// <summary>✎ sync-months-outside-project (AC-D): the last finished run of a month.</summary>
+/// <param name="RunId">Run.</param>
+/// <param name="Failed">The run failed: nothing of it is current.</param>
+/// <param name="FinishedAt">When it finished (UTC).</param>
+/// <param name="RowsRejected">All rejected rows of the run (the first 1000 with a reason each: <c>GET …/rejections</c>).</param>
+public sealed record CalcSubjectAttemptDto(long RunId, bool Failed, DateTime FinishedAt, int RowsRejected)
+{
+    /// <summary>
+    /// Known cause of the failure: <c>sourceProjectMissing</c> or <c>sourceProjectArchived</c>; <c>null</c> — not failed or not
+    /// known (also runs stored before the code).
+    /// </summary>
+    public string? Cause { get; init; }
+}
+
+/// <summary>✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of a month.</summary>
+/// <param name="RunId">Run; <c>null</c> — the month has no finished run.</param>
+/// <param name="Failed">The run failed.</param>
+/// <param name="Total">All rejected rows of the run, also those that are not listed.</param>
+/// <param name="Items">The first rows by row number (1000 at most: no more are stored).</param>
+public sealed record CalcSubjectRejectionsDto(long? RunId, bool Failed, int Total, IReadOnlyList<CalcSubjectRejectionDto> Items);
+
+/// <summary>✎ sync-months-outside-project (AC-2): one rejected row.</summary>
+/// <param name="RowNumber">Row number in the source, from 1; 0 — unknown.</param>
+/// <param name="RowKey">Source row key.</param>
+/// <param name="Rule">The script reason (<c>reject when</c> condition).</param>
+/// <param name="MissingSourceCode">
+/// Source document template whose value of the month the row did not get; <c>null</c> — the row was rejected by its own data.
+/// </param>
+/// <param name="MissingSourceName">Its name in the catalog languages; <c>null</c> — unknown (the code is shown).</param>
+public sealed record CalcSubjectRejectionDto(
+    int RowNumber, string RowKey, string? Rule, string? MissingSourceCode, Ecr.Domain.ValueObjects.LocalizedText? MissingSourceName)
+{
+    /// <summary><c>noMethodologyRule</c> — no methodology rule of the stream matched the row; <c>null</c> — a script rule (<c>Rule</c>).</summary>
+    public string? RuleCode { get; init; }
 }
 
 /// <summary>Результати актуального прогону.</summary>

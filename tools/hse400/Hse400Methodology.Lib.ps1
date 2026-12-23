@@ -96,7 +96,9 @@ function New-Hse400TableBody {
     <# PUT /api/v1/template-versions/{vid}/sheets/{sheet}/tables/{code} (SaveTableDefRequest). #>
     param([Parameter(Mandatory)]$Table, [Parameter(Mandatory)][int]$Ordinal)
     return @{ nameL10n = @{ en = [string]$Table.en; ru = [string]$Table.ru }; ordinal = $Ordinal
-        layoutKind = 'MonthsInColumns'; rowMode = 'Fixed'; maxDynamicRows = $null }
+        layoutKind = 'MonthsInColumns'; rowMode = 'Fixed'; maxDynamicRows = $null
+        # integ-source-doc-reader-generic: gas composition - an all-zero input month gives zero results (table data).
+        zeroInputMonthGivesZeroResults = $true }
 }
 
 function New-Hse400MonthColumnBody {
@@ -124,6 +126,11 @@ function New-Hse400RowBody {
     # no-hardcode PR11: роль у розрахунку місячних колонок - дані моделі (calculationRole), за замовчуванням Calc -> Calculated.
     if ($null -ne $Row.PSObject.Properties['calculationRole']) { $body.calculationRole = [string]$Row.calculationRole }
     elseif ([string]$Row.kind -eq 'Calc') { $body.calculationRole = 'Calculated' }
+    # integ-source-doc-reader-generic: short formula target - model data (calculationTarget), by default the key after its prefix.
+    if ($null -ne $Row.PSObject.Properties['calculationTarget']) { $body.calculationTarget = [string]$Row.calculationTarget }
+    elseif ([string]$Row.kind -eq 'Calc' -and ([string]$Row.key).IndexOf('_') -gt 0) {
+        $body.calculationTarget = ([string]$Row.key).Substring(([string]$Row.key).IndexOf('_') + 1)
+    }
     # no-hardcode-templates: "назва для розрахунків" і запасні імена рядка - дані моделі (exportName/exportAliases), не код читача.
     if ($null -ne $Row.PSObject.Properties['exportName']) { $body.exportName = [string]$Row.exportName }
     if ($null -ne $Row.PSObject.Properties['exportAliases']) {
@@ -268,14 +275,20 @@ function Get-Hse400GoldenCellWrites {
 }
 
 function New-Hse400CellsPatchBody {
-    <# PATCH /api/v1/documents/{id}/cells: рядки одного екземпляра таблиці; baseVersion наявного рядка - його rowVersion. #>
-    param([Parameter(Mandatory)][int]$PeriodKey, [Parameter(Mandatory)][long]$TableInstanceId, [Parameter(Mandatory)]$Rows, [hashtable]$RowVersions = @{})
+    <#
+    PATCH /api/v1/documents/{id}/cells: рядки одного екземпляра таблиці; baseVersion наявного рядка - його rowVersion,
+    `expected` комірки - значення з прочитаного зрізу (GET documents/{id}/tables/{instanceId}). Потрібен EcrApi.ps1.
+    #>
+    param([Parameter(Mandatory)][int]$PeriodKey, [Parameter(Mandatory)][long]$TableInstanceId, [Parameter(Mandatory)]$Rows, $Slice = $null)
     $prepared = @()
+    $versions = @{}
+    if ($null -ne $Slice) { foreach ($r in @($Slice.rows)) { if ($null -ne $r) { $versions[[string]$r.rowKey] = [string]$r.rowVersion } } }
     foreach ($r in @($Rows)) {
         $bv = $null
-        if ($RowVersions.ContainsKey([string]$r.rowKey)) { $bv = $RowVersions[[string]$r.rowKey] }
+        if ($versions.ContainsKey([string]$r.rowKey)) { $bv = $versions[[string]$r.rowKey] }
         $prepared += , @{ rowKey = [string]$r.rowKey; baseVersion = $bv; cells = @($r.cells) }
     }
+    Add-EcrExpectedValue -Rows $prepared -Slice $Slice
     return @{ origin = 'UserEdit'; periodKey = $PeriodKey; tableInstanceId = $TableInstanceId; rows = $prepared }
 }
 

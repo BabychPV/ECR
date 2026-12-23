@@ -46,6 +46,12 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
     /// <summary>E: one source event stored twice under different row keys.</summary>
     public const string DuplicateSourceRowRule = "CALC_DUPLICATE_SOURCE_ROW";
 
+    /// <summary>F: numbers of a subject month are older than its last failed (not refused) run.</summary>
+    public const string SubjectFailedAfterCurrentRule = "CALC_SUBJECT_FAILED_AFTER_CURRENT";
+
+    /// <summary>G: a write into an approved month made after the approval, whatever made it.</summary>
+    public const string ApprovedMonthChangedRule = "APPROVED_MONTH_CHANGED";
+
     /// <summary>Input changes younger than this are still being recalculated (the queue delays and coalesces recalculation).</summary>
     public static readonly TimeSpan InputGrace = TimeSpan.FromMinutes(30);
 
@@ -61,6 +67,8 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
         PeriodMixedRunsRule,
         OrphanCurrentResultRule,
         DuplicateSourceRowRule,
+        SubjectFailedAfterCurrentRule,
+        ApprovedMonthChangedRule,
     ];
 
     private static readonly Lazy<IReadOnlyDictionary<string, string>> Sections = new(LoadSections);
@@ -72,7 +80,8 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
         DuplicateCurrentResultRule or PeriodMixedRunsRule or OrphanCurrentResultRule => CalculationConsistencyChecks.ResultEntity,
         CurrentRunNotSucceededRule => CalculationConsistencyChecks.RunEntity,
         UnmarkedInputChangeRule => "aud.RowChange",
-        DuplicateSourceRowRule => "calc.CalcSubject",
+        DuplicateSourceRowRule or SubjectFailedAfterCurrentRule => "calc.CalcSubject",
+        ApprovedMonthChangedRule => StaleApprovedDependentCheck.EntityType,
         _ => throw new ArgumentOutOfRangeException(nameof(ruleCode), ruleCode, "Unknown integrity rule."),
     };
 
@@ -126,16 +135,22 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
 
     private static CalcFinding ToFinding(string rule, IntegrityRow row)
     {
-        var severity = rule is UnmarkedInputChangeRule or DuplicateSourceRowRule ? (byte)2 : (byte)3;
-        var text = rule == DuplicateSourceRowRule
-            ? ConsistencyCheckJob.FindingText(rule, ("subjectId", row.EntityId), ("count", row.Cnt), ("detail", row.Info ?? "-"))
-            : ConsistencyCheckJob.FindingText(
+        var severity = rule is UnmarkedInputChangeRule or DuplicateSourceRowRule or SubjectFailedAfterCurrentRule ? (byte)2 : (byte)3;
+        var text = rule switch
+        {
+            DuplicateSourceRowRule =>
+                ConsistencyCheckJob.FindingText(rule, ("subjectId", row.EntityId), ("count", row.Cnt), ("detail", row.Info ?? "-")),
+            SubjectFailedAfterCurrentRule => ConsistencyCheckJob.FindingText(
+                rule, ("subjectId", row.EntityId), ("period", (object?)row.PeriodKey ?? "-"), ("runId", (object?)row.RunId ?? "-"),
+                ("detail", row.Info ?? "-")),
+            _ => ConsistencyCheckJob.FindingText(
                 rule,
                 ("documentId", (object?)row.DocumentId ?? "-"),
                 ("period", (object?)row.PeriodKey ?? "-"),
                 ("runId", (object?)row.RunId ?? "-"),
                 ("count", row.Cnt),
-                ("detail", row.Info ?? "-"));
+                ("detail", row.Info ?? "-")),
+        };
         return new CalcFinding(rule, severity, EntityTypeOf(rule), row.EntityId, text, row.PeriodKey);
     }
 

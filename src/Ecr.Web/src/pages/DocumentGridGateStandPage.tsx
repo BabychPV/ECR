@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import type { PatchCellStylesRequest } from '@/api/types';
 import { DocumentGrid } from '@/features/grid/DocumentGrid';
 import { compactSlice as compactOf } from '@/features/grid/sliceFetch';
+import { requestCellNavigation, useCellNavigation } from '@/features/grid/cellNavigation';
 
 /**
  * Стенд швидкого вводу у СПРАВЖНЬОМУ `DocumentGrid` (T5-01) для
@@ -34,6 +35,8 @@ interface StandPatchRow {
 
 interface StandWindow {
   __standPatches?: StandPatchRow[];
+  /** integ-table-filter-sort: navigation to a stand row (as from Issues), `e2e/tableQueryFilterSort.spec.ts`. */
+  __standNavigate?: (rowKey: string) => void;
   __standFetchInstalled?: boolean;
 }
 
@@ -65,6 +68,45 @@ const OtherPeriodKey = 202_610;
 const wide = (): boolean => new URLSearchParams(window.location.search).get('size') === '500x60';
 const WideExtraColumns = 58;
 const WideRowCount = 500;
+
+/**
+ * fx-table-filter-freeze-counts: `?big=6430x60` — a long table for the filter (rows × columns), all values made up: K1-K3 are list
+ * columns (K1 2 values, K2 12, K3 40), the rest numbers. `&groups=1` — every 50th row opens a group with a balance row at its end.
+ */
+const bigSize = (): { readonly rows: number; readonly columns: number } | null => {
+  const found = /^(\d{1,5})x(\d{1,3})$/.exec(new URLSearchParams(window.location.search).get('big') ?? '');
+
+  return found === null ? null : { rows: Number(found[1]), columns: Number(found[2]) };
+};
+const BigLists: readonly (readonly [string, (index: number) => number])[] = [
+  ['K1', (i) => (i % 40 === 0 ? 2 : 1)],
+  ['K2', (i) => 1 + ((i * 7) % 12)],
+  ['K3', (i) => 1 + ((i * 13) % 40)],
+];
+
+function bigSlice(size: { readonly rows: number; readonly columns: number }): Record<string, unknown> {
+  const groups = new URLSearchParams(window.location.search).get('groups') === '1';
+  const numbers = Math.max(size.columns - BigLists.length - 2, 0);
+
+  return {
+    cellConfirmations: {}, cellPermissions: {}, cellStyles: {}, periodKey: StandPeriodKey, tableInstanceId: StandTableInstanceId,
+    columns: [
+      column('CODE', 0, 'String', true),
+      column('QTY', 1, 'Decimal', false),
+      ...BigLists.map(([code], i) => column(code, i + 2, 'Lookup', false)),
+      ...Array.from({ length: numbers }, (_, i) => column(`D${String(i + 1)}`, i + 5, 'Decimal', false)),
+    ],
+    rows: Array.from({ length: size.rows }, (_, index) => {
+      const rowKey = `R${String(index + 1)}`;
+      const rowKind = groups && index % 50 === 0 ? 'Group' : groups && index % 50 === 49 ? 'Balance' : 'Item';
+      const cells: Record<string, unknown> = { CODE: rowKey, QTY: String(index % 97) };
+      if (rowKind === 'Item') for (const [code, valueOf] of BigLists) cells[code] = String(valueOf(index));
+      for (let i = 0; i < numbers; i += 1) cells[`D${String(i + 1)}`] = String(index + i / 100);
+
+      return { cells: { ...cells, ...stored.get(rowKey) }, isOrphaned: false, label: null, ordinal: index, rowKey, rowVersion: `v${String(index)}`, rowKind };
+    }),
+  };
+}
 
 function finishedJobStatus(): Record<string, unknown> {
   switch (calcMode()) {
@@ -131,6 +173,8 @@ function headerStyle(): Record<string, unknown> | undefined {
 }
 
 function slice(): Record<string, unknown> {
+  const big = bigSize();
+  if (big !== null) return bigSlice(big);
   calcJobDone(); // зріз після завершення задачі — уже з її результатом, хоч би який таймер спрацював першим
   return {
     headerStyle: headerStyle(),
@@ -294,9 +338,11 @@ function installStandServer(): void {
 
 export function DocumentGridGateStandPage(): JSX.Element {
   installStandServer();
+  const navigateTo = useCellNavigation();
+  standWindow.__standNavigate = (rowKey) => requestCellNavigation({ tableDefId: StandTableInstanceId, rowKey, columnCode: 'QTY' });
 
   return (
-    <div data-stand="document-grid-gate" style={{ width: 480 }}>
+    <div data-stand="document-grid-gate" style={{ width: bigSize() === null ? 480 : '100%' }}>
       <DocumentGrid
         documentId={StandDocumentId}
         tableInstanceId={StandTableInstanceId}
@@ -307,6 +353,7 @@ export function DocumentGridGateStandPage(): JSX.Element {
         readOnly={new URLSearchParams(window.location.search).get('readonly') === '1'}
         allowsDynamicRows={false}
         maxDynamicRows={null}
+        navigateTo={navigateTo}
       />
     </div>
   );

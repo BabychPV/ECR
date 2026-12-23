@@ -106,6 +106,10 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.CALC_ORPHAN_CURRENT_RESULT', params);
     case 'consistency.finding.CALC_DUPLICATE_SOURCE_ROW':
       return t('consistency.finding.CALC_DUPLICATE_SOURCE_ROW', params);
+    case 'consistency.finding.CALC_SUBJECT_FAILED_AFTER_CURRENT':
+      return t('consistency.finding.CALC_SUBJECT_FAILED_AFTER_CURRENT', params);
+    case 'consistency.finding.APPROVED_MONTH_CHANGED':
+      return t('consistency.finding.APPROVED_MONTH_CHANGED', params);
     default:
       return null;
   }
