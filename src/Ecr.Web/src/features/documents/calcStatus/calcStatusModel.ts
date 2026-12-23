@@ -1,4 +1,5 @@
 import type { components } from '@/api/schema';
+import type { DrawnTable } from '@/features/grid/drawnTables';
 
 /**
  * ✎ DOCUX L4 (plan `docs/build/UX-REVIEW-document-screen.md` §3.2): document calculation state — ONE chip in the status row
@@ -75,27 +76,101 @@ function originOf(kind: string, own: boolean, by: string | null): JobOrigin {
   return { kind: known, own, by };
 }
 
+const yearOf = (key: number): number => Math.floor(key / 100);
+
 /**
  * integ-recalc-atomic-visibility (human decision 21.12): a recalculation publishes each month in ONE switch, so while a
- * run still has the shown month ahead, the screen shows that month's previous calculated state. "Ahead" from the contract's
- * fields (no plan list in it): the job's current month is the shown month, or - a run of several steps - a later month of the
- * same year (a skipped unchanged month also keeps its previous state, so the note is true for it as well). A year-layout
- * document shows the whole year: any running month of that year.
+ * run still has a month ahead, the screen shows that month's previous calculated state. The months of the page (a year-layout document
+ * shows the whole year) that a run calculates now or has ahead, from the contract's fields (no plan list in it): the job's current month and -
+ * a run with more than one step left - the later months of the same year (a skipped unchanged month also keeps its previous state, so the note
+ * is true for it as well).
  *
  * A job that waits in the queue has not begun and changes nothing yet, except a year run between two of its months (`stepDone > 0`):
  * over its step budget it goes back to the queue, and the words in the chip must not come and go with that.
  */
-export function showsPreviousState(server: DocumentCalcStatus | undefined, periodKey: number): boolean {
-  if (server === undefined) return false;
-  const yearOf = (key: number): number => Math.floor(key / 100);
-  return server.activeJobs.some((job) => {
+function monthsAhead(server: DocumentCalcStatus, periodKey: number): number[] {
+  const ahead = new Set<number>();
+  for (const job of server.activeJobs) {
     const current = job.currentPeriodKey;
-    const begun = job.state === 'Running' || (job.stepDone ?? 0) > 0;
-    if (!begun || current === null) return false;
-    if (server.year !== null) return yearOf(current) === server.year;
-    if (current === periodKey) return true;
-    return (job.stepTotal ?? 1) > 1 && yearOf(current) === yearOf(periodKey) && current < periodKey;
-  });
+    if (!hasBegun(job) || current === null) continue;
+    const last = (job.stepTotal ?? 1) - (job.stepDone ?? 0) > 1 ? yearOf(current) * 100 + 12 : current;
+    if (server.year === null) {
+      if (current <= periodKey && periodKey <= last) ahead.add(periodKey);
+    } else if (yearOf(current) === server.year) {
+      for (let month = current; month <= last; month += 1) ahead.add(month);
+    }
+  }
+  return [...ahead].sort((a, b) => a - b);
+}
+
+function hasBegun(job: CalcActiveJob): boolean {
+  return job.state === 'Running' || (job.stepDone ?? 0) > 0;
+}
+
+/** Whether a run still has a month of the page ahead (`monthsAhead`). */
+export function showsPreviousState(server: DocumentCalcStatus | undefined, periodKey: number): boolean {
+  return server !== undefined && monthsAhead(server, periodKey).length > 0;
+}
+
+/**
+ * The months of the page that a run has begun or has ahead, seen while the page is open. `passedAt` - the moment by which the run had surely
+ * left the month (the answer of `calc-status` where it was no longer ahead: calculated, skipped, failed or cancelled); `null` - not yet.
+ * At most the months of one year; a page of another document or month starts anew.
+ */
+export interface PreviousMonths {
+  readonly documentId: number;
+  readonly periodKey: number;
+  readonly months: readonly { readonly periodKey: number; readonly passedAt: number | null }[];
+}
+
+export const NoPreviousMonths: PreviousMonths = { documentId: 0, periodKey: 0, months: [] };
+
+/** The state after an answer of `calc-status` received at `receivedAt`; the same object if nothing changed. */
+export function previousMonthsAfter(
+  state: PreviousMonths,
+  documentId: number,
+  periodKey: number,
+  server: DocumentCalcStatus | undefined,
+  receivedAt: number,
+): PreviousMonths {
+  const known = state.documentId === documentId && state.periodKey === periodKey ? state.months : [];
+  if (server === undefined) return known === state.months ? state : { documentId, periodKey, months: [] };
+  const ahead = monthsAhead(server, periodKey);
+  // A begun job that does not say its month: not known whether it has left one.
+  const unclear = server.activeJobs.some((job) => hasBegun(job) && job.currentPeriodKey === null);
+  const months = [
+    ...known.filter((month) => !ahead.includes(month.periodKey)).map((month) => (month.passedAt === null && !unclear ? { ...month, passedAt: receivedAt } : month)),
+    ...ahead.map((key) => known.find((month) => month.periodKey === key && month.passedAt === null) ?? { periodKey: key, passedAt: null }),
+  ].sort((a, b) => a.periodKey - b.periodKey);
+  const same = known === state.months && months.length === known.length && months.every((month, index) => month === known[index]);
+
+  return same ? state : { documentId, periodKey, months };
+}
+
+/** What the page shows of the previous results; `null` - nothing. */
+export interface PreviousShown {
+  readonly months: readonly number[];
+  /** A run still has one of them ahead. */
+  readonly ahead: boolean;
+  /** Why the rows of a month that is ready are not on the screen (`DrawnTable.problem`). */
+  readonly problem: DrawnTable['problem'];
+}
+
+/**
+ * A month a run has left is still old while any visible table shows rows whose read began before that moment. Derived, not remembered: another
+ * sheet may bring old rows from the cache, and a later read takes the words away whoever asked for it.
+ */
+export function previousShown(state: PreviousMonths, tables: readonly DrawnTable[]): PreviousShown | null {
+  const own = tables.filter((table) => table.documentId === state.documentId && table.periodKey === state.periodKey);
+  const old = state.months.filter((month) => month.passedAt === null || own.some((table) => table.readAt < (month.passedAt ?? 0)));
+  if (old.length === 0) return null;
+  const waiting = own.filter((table) => old.some((month) => month.passedAt !== null && table.readAt < month.passedAt));
+
+  return {
+    months: old.map((month) => month.periodKey),
+    ahead: old.some((month) => month.passedAt === null),
+    problem: waiting.find((table) => table.problem === 'notRead')?.problem ?? waiting.find((table) => table.problem !== null)?.problem ?? null,
+  };
 }
 
 /** Which task to show: the one being calculated is more important than the queue; own — over foreign. */

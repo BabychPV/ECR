@@ -129,7 +129,7 @@ test('recalcPreviousState: the chip says «previous results shown» until the ta
         await measure('after the switch');
       }
 
-      const reread = page.waitForResponse(/\/tables\/\d+(\/|\?|$)/, { timeout: 30_000 });
+      const reread = page.waitForResponse(/\/tables\/\d+\/compact/, { timeout: 30_000 });
       answer = status([]);
       await expect(running, 'the run has ended').toHaveCount(0, { timeout: 15_000 });
       expect((await reread).ok(), 'the page reads the table again by itself').toBe(true);

@@ -8,7 +8,8 @@ import { DocumentGrid } from '@/features/grid/DocumentGrid';
 import { resetPending } from '@/features/grid/pendingStore';
 import { refreshSlices } from '@/features/grid/sliceCache';
 import { resetSliceReadMarks } from '@/features/grid/sliceReadMarks';
-import { applyPatchLocally } from '@/features/grid/useCellPatch';
+import { compactSlice } from '@/features/grid/sliceFetch';
+import { applyPatchLocally, followRecalculation } from '@/features/grid/useCellPatch';
 import { testTheme } from '@/test/render';
 import { useDocumentIssues } from '../../issues/useDocumentIssues';
 import { CalcStatusChip } from '../CalcStatusChip';
@@ -56,6 +57,8 @@ interface Server {
   slices: number;
   /** The next slice reads fail. */
   fail: boolean;
+  /** What the long request of an edit's job brings. */
+  settle: unknown;
   /** The next slice reads wait for this. */
   gate: Promise<void> | null;
 }
@@ -75,10 +78,11 @@ function Page({ periodKey, year }: { readonly periodKey: number; readonly year: 
 }
 
 async function open(first: DocumentCalcStatus, periodKey = March) {
-  const server: Server = { status: first, slices: 0, fail: false, gate: null };
+  const server: Server = { status: first, slices: 0, fail: false, settle: null, gate: null };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('/calc-status')) return json(server.status);
+    if (url.includes('/settle')) return json(server.settle);
     if (!url.includes('/tables/1')) return json([]);
     server.slices += 1;
     const total = server.slices;
@@ -242,6 +246,24 @@ describe('previous results shown: until the rows on the screen are read again', 
     page.server.fail = false;
     fireEvent.click(screen.getAllByRole('button', { name: '⟦common.retry⟧' })[0] as HTMLElement);
     await waitFor(() => expect(words()).toBe(false));
+  });
+
+  it('the end of the run comes with the answer to an own edit and its rows: the words go without a read', async () => {
+    const page = await open(dto([at(March)]));
+    await waitFor(() => expect(words()).toBe(true));
+    page.client.setQueryData(['document-tables', 1, March], [{ tableInstanceId: 1, sheetDefId: 1 }]);
+    page.server.status = dto([]);
+    page.server.settle = {
+      job: { jobId: 'edit-1', state: 'Succeeded', percent: 100, writtenCount: 1, writtenPeriods: [March] },
+      calcStatus: dto([]),
+      slices: [compactSlice(slice(8, March))],
+    };
+    await pause();
+
+    act(() => followRecalculation(page.client, 'edit-1', 1, March, { settle: true }));
+    await waitFor(() => expect(page.client.getQueryData<TableSliceDto>(['table-slice', 1, March])?.rows[0]?.cells['C1']).toBe(8));
+    await waitFor(() => expect(words()).toBe(false));
+    expect(page.reads()).toBe(0);
   });
 
   it('a failed or cancelled run does not leave the words for ever', async () => {

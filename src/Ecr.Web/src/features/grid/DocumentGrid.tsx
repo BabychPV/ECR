@@ -184,6 +184,8 @@ function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element
 }
 import { markSliceHidden, takeMissedInvalidation } from './sliceCache';
 import { useHeldWhileEditing } from './heldWhileEditing';
+import { useReportDrawnTable } from './drawnTables';
+import { noteSliceRead } from './sliceReadTime';
 import { installGridKeyNav, pageRowsOf, type GridExtent } from './gridKeyNav';
 import { UndoStack, type CellEdit } from './undo';
 import {
@@ -604,19 +606,20 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // ✎ perf-open (all1217): pages — only from `PagedFromRows` rows; a smaller table — the rest in ONE request (server CPU
     // time per open does not grow).
     queryFn: async () => {
+      const startedAt = Date.now();
       const cached = statusClient.getQueryData<TableSliceDto>(['table-slice', tableInstanceId, periodKey]);
       if (allowsDynamicRows && !hidden && !headIsWhole && cached === undefined) {
         // The first screen was not read — the whole slice, as without it (its failure, if it is the same, will be shown by the slice).
         const first = await fetchTableSliceHead(documentId, tableInstanceId).catch(() => undefined);
-        if (first !== undefined && first.totalRows <= first.slice.rows.length) return first.slice;
+        if (first !== undefined && first.totalRows <= first.slice.rows.length) return noteSliceRead(first.slice, startedAt);
         if (first !== undefined) {
           statusClient.setQueryData(headKey, first);
-          return fetchTableSliceRest(documentId, tableInstanceId, first);
+          return noteSliceRead(await fetchTableSliceRest(documentId, tableInstanceId, first), startedAt);
         }
       }
 
-      if (cached !== undefined && cached.rows.length >= PagedFromRows) return fetchTableSlicePaged(documentId, tableInstanceId);
-      return fetchTableSlice(documentId, tableInstanceId);
+      const paged = cached !== undefined && cached.rows.length >= PagedFromRows;
+      return noteSliceRead(await (paged ? fetchTableSlicePaged(documentId, tableInstanceId) : fetchTableSlice(documentId, tableInstanceId)), startedAt);
     },
   });
 
@@ -3396,6 +3399,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⛔ integ-fx-grid-freshness AC-3 (tester A-03: "100" saved as "10"): new slice rows do not reach RevoGrid in the middle of typing.
   const gridContainerOf = useCallback(() => gridContainer.current, []);
   const sourceRows = useHeldWhileEditing(rows, gridContainerOf);
+  // The calculation chip keeps «previous results shown» until these rows are the new ones.
+  useReportDrawnTable({
+    documentId, tableInstanceId, periodKey, hidden, slice: slice.data, drawn: sourceRows === rows, failed: slice.error !== null && !slice.isFetching,
+  });
 
   /*
    * ⛔ `FR-5.6`: navigation from a validation remark to a cell. Waits for the SLICE, not

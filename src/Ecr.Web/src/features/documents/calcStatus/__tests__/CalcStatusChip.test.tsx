@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
 import { CalcStatusChip } from '../CalcStatusChip';
-import { calcStatusOf, showsPreviousState, type CalcActiveJob, type CardStaleness, type DocumentCalcStatus, type LocalRecalc } from '../calcStatusModel';
+import { calcStatusOf, NoPreviousMonths, previousMonthsAfter, previousShown, showsPreviousState, type CalcActiveJob, type CardStaleness, type DocumentCalcStatus, type LocalRecalc } from '../calcStatusModel';
 import { useNotices, useRegisterNoticeLine } from '../../notices/noticeStore';
 import { CalcStatusPollMs } from '../useDocumentCalcStatus';
 
@@ -286,6 +286,43 @@ describe('showsPreviousState', () => {
     expect(showsPreviousState(dto({ periodKey: 202605, activeJobs: [between] }), 202605)).toBe(true);
     expect(showsPreviousState(dto({ periodKey: 202601, activeJobs: [between] }), 202601)).toBe(false);
     expect(showsPreviousState(dto({ activeJobs: [job({ state: 'Queued', stepDone: null, currentPeriodKey: 202601 })] }), 202601)).toBe(false);
+  });
+});
+
+describe('previousMonthsAfter, previousShown', () => {
+  const after = (state: typeof NoPreviousMonths, jobs: CalcActiveJob[], receivedAt: number, year: number | null = 2026) =>
+    previousMonthsAfter(state, 96, 202601, dto({ year, activeJobs: jobs }), receivedAt);
+  const table = (readAt: number, documentId = 96) => ({ documentId, periodKey: 202601, readAt, problem: null });
+
+  it('a month is passed when the run is no longer on it or before it; the same answer changes nothing', () => {
+    const first = after(NoPreviousMonths, [job({ currentPeriodKey: 202611, stepDone: 10, stepTotal: 12 })], 100);
+    expect(first.months).toEqual([{ periodKey: 202611, passedAt: null }, { periodKey: 202612, passedAt: null }]);
+    expect(after(first, [job({ currentPeriodKey: 202611, stepDone: 10, stepTotal: 12 })], 200)).toBe(first);
+    const last = after(first, [job({ currentPeriodKey: 202612, stepDone: 11, stepTotal: 12 })], 300);
+    expect(last.months).toEqual([{ periodKey: 202611, passedAt: 300 }, { periodKey: 202612, passedAt: null }]);
+    const ended = after(last, [], 400);
+    expect(after(ended, [], 500)).toBe(ended);
+    expect(ended.months.map((month) => month.passedAt)).toEqual([300, 400]);
+
+    // The next run begins the month again.
+    expect(after(ended, [job({ currentPeriodKey: 202611, stepDone: 10, stepTotal: 12 })], 600).months.map((month) => month.passedAt)).toEqual([null, null]);
+  });
+
+  it('a begun job that names no month passes none; no answer changes nothing; another page starts anew', () => {
+    const first = after(NoPreviousMonths, [job({ currentPeriodKey: 202612 })], 100);
+    expect(after(first, [job({ currentPeriodKey: null })], 200)).toBe(first);
+    expect(previousMonthsAfter(first, 96, 202601, undefined, 0)).toBe(first);
+    expect(previousMonthsAfter(first, 97, 202601, undefined, 0).months).toEqual([]);
+    expect(previousMonthsAfter(first, 97, 202601, dto(), 300).months).toEqual([]);
+  });
+
+  it('old while any visible table of the page was read before the month was passed: another sheet from the cache too', () => {
+    const ended = after(after(NoPreviousMonths, [job({ currentPeriodKey: 202612 })], 100), [], 400);
+    expect(previousShown(ended, [table(399)])).toEqual({ months: [202612], ahead: false, problem: null });
+    expect(previousShown(ended, [table(400)])).toBeNull();
+    expect(previousShown(ended, [table(400), table(50)])?.months).toEqual([202612]);
+    expect(previousShown(ended, [table(50, 97)])).toBeNull();
+    expect(previousShown(ended, [])).toBeNull();
   });
 });
 

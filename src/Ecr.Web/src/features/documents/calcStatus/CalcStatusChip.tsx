@@ -1,20 +1,24 @@
-import { useId, type JSX } from 'react';
+import { useId, useState, type JSX } from 'react';
 import { Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { formatDateTime, formatTime } from '@/shared/format/datetime';
 import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { DisabledReason } from '@/features/common/DisabledReason';
+import { useDrawnTables } from '@/features/grid/drawnTables';
 import {
   calcStatusOf,
-  showsPreviousState,
+  NoPreviousMonths,
+  previousMonthsAfter,
+  previousShown,
   type CalcStatusView,
   type CardStaleness,
   type JobOrigin,
   type LocalRecalc,
   type LockedReason,
+  type PreviousShown,
 } from './calcStatusModel';
-import { useDocumentCalcStatus } from './useDocumentCalcStatus';
+import { useCalcStatusAnswer } from './useDocumentCalcStatus';
 
 export { CalcStatusPollMs } from './useDocumentCalcStatus';
 
@@ -83,6 +87,17 @@ function originText(origin: JobOrigin | null): string | null {
   return null;
 }
 
+/** Why the previous results are on the screen and what happens next; a year document also names the months. */
+function previousText(shown: PreviousShown, year: boolean, active: boolean): string[] {
+  return [
+    ...(year ? [t('calcStatus.previousMonths', { months: shown.months.map(short).join(', ') })] : []),
+    ...(shown.ahead ? [t('calcStatus.previousStateShown')] : []),
+    ...(shown.problem === 'held' ? [t('grid.recalculatedHeld')] : []),
+    ...(shown.problem === 'notRead' ? [t('grid.recalculatedNotRead')] : []),
+    ...(shown.ahead || shown.problem !== null ? [] : [active ? t('calcStatus.previousUntilRead') : t('calcStatus.previousReading')]),
+  ];
+}
+
 /**
  * «Previous results shown» must be readable without a click, and the status row is one line of a fixed height: with no room the words
  * before it («Recalculating · Mar (3 of 9)») end with «…» (whole in the popover), and the chip is never narrower than its last words.
@@ -111,20 +126,25 @@ export function CalcStatusChip({
   label: heading,
   quiet = false,
 }: CalcStatusChipProps): JSX.Element | null {
-  const server = useDocumentCalcStatus(documentId, periodKey, local.queued || local.running);
+  const { data: server, receivedAt } = useCalcStatusAnswer(documentId, periodKey, local.queued || local.running);
+  // Derived state: the months a run has begun are remembered until the tables on the screen are read again, also after the run has ended.
+  const [seenMonths, setSeenMonths] = useState(NoPreviousMonths);
+  const previousMonths = previousMonthsAfter(seenMonths, documentId, periodKey, server, receivedAt);
+  if (previousMonths !== seenMonths) setSeenMonths(previousMonths);
+  const shown = previousShown(previousMonths, useDrawnTables());
   // The explanation is the chip description (`aria-describedby`), not part of the name: «Recalculate» remains the name of the action button only.
   const detailId = useId();
   const view = calcStatusOf(server, card, local);
   const { status } = view;
-  const previousState = showsPreviousState(server, periodKey);
+  const previousState = shown !== null;
 
   const notes = recalculatedAfterInputClosed
     ? [...notesOf(view), t('calcStatus.recalculatedAfterInputClosed')]
     : notesOf(view);
-  if (status.kind === 'unknown' && notes.length === 0) return null;
-  if (status.kind === 'upToDate' && issuesPending && notes.length === 0) return null;
+  if (status.kind === 'unknown' && notes.length === 0 && !previousState) return null;
+  if (status.kind === 'upToDate' && issuesPending && !previousState && notes.length === 0) return null;
   // ✎ doc-head-a2 (mockup A″): «✓ Calculated 10:42» — the ordinary state, not visible in the header; the chip — only when something is wrong.
-  if (quiet && status.kind === 'upToDate' && !issues && notes.length === 0) return null;
+  if (quiet && status.kind === 'upToDate' && !issues && !previousState && notes.length === 0) return null;
 
   // ✎ DOCUX: up to date, but with calculation problems — a warning, not a neutral «✓».
   const withIssues = status.kind === 'upToDate' && issues;
@@ -140,15 +160,16 @@ export function CalcStatusChip({
   const origin = status.kind === 'queued' || status.kind === 'running' || status.kind === 'failed' ? originText(status.origin) : null;
   // Only the chip says it, not a row above the grid: nothing that comes and goes may move the grid. The words take the place of the
   // starter, so the chip stays short in the one-line status row; the starter is in the popover.
-  const tail = suffix(previousState ? t('calcStatus.previousResults') : origin);
+  const words = previousState ? t('calcStatus.previousResults') : origin;
+  const tail = status.kind === 'unknown' ? (words ?? '') : suffix(words);
   const label = (() => {
     switch (status.kind) {
       case 'upToDate': {
         const time = status.at === null ? '' : formatTime(status.at);
-        return withIssues ? `⚠ ${t('calcStatus.upToDateIssues', { time })}` : `✓ ${t('calcStatus.upToDate', { time })}`;
+        return `${withIssues ? `⚠ ${t('calcStatus.upToDateIssues', { time })}` : `✓ ${t('calcStatus.upToDate', { time })}`}${tail}`;
       }
       case 'stale':
-        return `● ${t('calcStatus.stale')}`;
+        return `● ${t('calcStatus.stale')}${tail}`;
       case 'queued':
         return `◷ ${status.position === null ? t('calcStatus.queuedNoPosition') : t('calcStatus.queued', { position: status.position })}${tail}`;
       case 'running':
@@ -162,9 +183,9 @@ export function CalcStatusChip({
               })
         }${tail}`;
       case 'failed':
-        return `✕ ${t('calcStatus.failed')}${suffix(origin)}`;
+        return `✕ ${t('calcStatus.failed')}${tail}`;
       case 'unknown':
-        return null;
+        return previousState ? tail : null;
     }
   })();
   const hint = (() => {
@@ -185,7 +206,7 @@ export function CalcStatusChip({
         return null;
     }
   })();
-  const details = [hint, ...(previousState ? [t('calcStatus.previousStateShown'), origin] : [])].filter((part) => part !== null);
+  const details = [hint, ...(shown === null ? [] : [...previousText(shown, server?.year != null, view.active), origin])].filter((part) => part !== null);
   const detail = details.length === 0 ? null : details.join(' · ');
   const action = status.kind === 'stale' ? t('workflow.recalculate') : status.kind === 'failed' ? t('calcStatus.retry') : null;
 
