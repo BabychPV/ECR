@@ -194,6 +194,37 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     expect(result.current.outdated).toBe(false);
   });
 
+  it('the time of the rows in view is the time of their own read: a table read again has not made its old page new', async () => {
+    const wait = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 15); });
+    let held: Promise<void> = Promise.resolve();
+    let release: () => void = () => undefined;
+    server({ hold: () => held });
+    const { result, c } = mount();
+    expect(result.current.readAt).toBeNull();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    act(() => result.current.onViewport(550, 560));
+    await waitFor(() => expect(result.current.data?.rows[555]?.cells.amount).toBe('555'));
+
+    await wait();
+    const recalculated = Date.now();
+    held = new Promise<void>((resolve) => { release = resolve; });
+    await act(() => c.invalidateQueries({ queryKey: queryKeys.slices.one(At.tableInstanceId, At.periodKey) }));
+    await waitFor(() => expect(result.current.outdated).toBe(true));
+    expect(result.current.readAt).toBeGreaterThan(0);
+    expect(result.current.readAt).toBeLessThan(recalculated);
+
+    // An own edit on the old page is not a new read of it.
+    act(() => {
+      updatePagesWithRows(c, At, new Set(['r555']), (slice) => ({ ...slice }));
+    });
+    expect(result.current.readAt).toBeGreaterThan(0);
+    expect(result.current.readAt).toBeLessThan(recalculated);
+
+    release();
+    await waitFor(() => expect(result.current.outdated).toBe(false));
+    expect(result.current.readAt).toBeGreaterThanOrEqual(recalculated);
+  });
+
   it('scrolling a settled view does not go through its rows', async () => {
     server();
     const c = client();
