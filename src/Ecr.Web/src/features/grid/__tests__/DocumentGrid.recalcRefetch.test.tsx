@@ -17,6 +17,9 @@ vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => <div data-testid="revogrid-stub" />,
 }));
 
+// Кінець однієї задачі сторінка опрацьовує один раз — кожному випадку, де це важить, свій номер.
+const job = vi.hoisted(() => ({ id: 'IFormulaRecalculationJob#42' }));
+
 vi.mock('@/features/grid/useCellPatch', async () => {
   const actual = await vi.importActual<typeof import('@/features/grid/useCellPatch')>('@/features/grid/useCellPatch');
   return {
@@ -27,7 +30,7 @@ vi.mock('@/features/grid/useCellPatch', async () => {
       isPending: false,
       conflicts: [],
       status: 'saved',
-      recalculationJobId: 'IFormulaRecalculationJob#42',
+      recalculationJobId: job.id,
     }),
   };
 });
@@ -61,7 +64,7 @@ function json(body: unknown): Response {
   });
 }
 
-function stubFetch(jobState: string): { slices: () => number; jobs: () => number } {
+function stubFetch(jobState: string, failReread = false): { slices: () => number; jobs: () => number } {
   let slices = 0;
   let jobs = 0;
   vi.stubGlobal(
@@ -74,6 +77,7 @@ function stubFetch(jobState: string): { slices: () => number; jobs: () => number
       }
       if (!url.includes('/tables/')) return json([]);
       slices += 1;
+      if (failReread && slices > 1) return new Response(JSON.stringify({ status: 500, title: 'boom' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
       return json(sliceFixture(slices));
     }),
   );
@@ -109,6 +113,17 @@ describe('DocumentGrid: зріз після перерахунку (D-1, CL-01)'
     // Give time for an extra refetch, if there is one.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(calls.slices()).toBe(2);
+  });
+
+  // Огляд #1502, L1: перечитати не вдалося — «Recalculated» над старими числами було б неправдою.
+  it('перечитування впало — замість «Recalculated» сказано, що нових чисел не прочитано', async () => {
+    job.id = 'IFormulaRecalculationJob#43';
+    stubFetch('Succeeded', true);
+    show();
+
+    await waitFor(() => expect(document.querySelector('[data-recalc-status="notRead"]')?.textContent).toBe('⟦grid.recalculatedNotRead⟧'));
+    expect(document.querySelector('[data-recalc-status="succeeded"]')).toBeNull();
+    expect(screen.getAllByRole('button', { name: '⟦common.retry⟧' }).length).toBeGreaterThan(0);
   });
 
   it('задача ще йде — зріз не перезапитується (опитування задачі було)', async () => {

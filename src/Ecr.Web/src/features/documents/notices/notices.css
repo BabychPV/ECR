@@ -15,7 +15,8 @@
  */
 .ecr-notice-line[data-floating='true'] {
   position: fixed;
-  inset-inline: var(--mantine-spacing-md);
+  /* Not over the menu: its last items stay in reach. */
+  inset-inline: calc(var(--app-shell-navbar-offset, 0px) + var(--mantine-spacing-md)) var(--mantine-spacing-md);
   bottom: var(--mantine-spacing-md);
   max-width: 960px;
   margin-inline: auto;
@@ -25,6 +26,17 @@
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-md);
   box-shadow: var(--mantine-shadow-md);
+}
+
+/*
+ * ✎ fx-message-bar-covers-inspector: what ends at the bottom of the window ends above the bar (`--ecr-notice-bar`, `NoticeLine.tsx`): the inspector and
+ * the discussion become shorter (their own CSS), the page and the full-screen table get room at their end - the table itself does not move.
+ */
+#main-content::after,
+.ecr-doc-work--full::after {
+  content: '';
+  display: block;
+  height: var(--ecr-notice-bar, 0px);
 }
 
 .ecr-notice-line > .ecr-notice-top {
