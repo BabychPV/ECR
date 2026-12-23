@@ -212,14 +212,6 @@ public sealed partial class DocumentPermitHistoryTests
     public async Task An_approved_month_keeps_its_permits_and_values_when_the_dates_of_a_permit_change()
     {
         var s = await ArrangeWithMarchAsync().ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
-        using (var added = await AddRowAsync(client, s, s.MidJanId, "2026-01-15").ConfigureAwait(true))
-        {
-            Assert.True(added.IsSuccessStatusCode, $"{await added.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
-        }
-
-        await ApproveAsync(s, March).ConfigureAwait(true);
         string registry;
         long marchTable;
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
@@ -233,19 +225,26 @@ public sealed partial class DocumentPermitHistoryTests
                 .Select(t => t.Id).SingleAsync().ConfigureAwait(true);
         }
 
-        using var editor = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
-        var permits = await RowsOfAsync(editor, s, March).ConfigureAwait(true);
-        var (cells, marked) = await TableOfAsync(editor, s, marchTable).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        using (var added = await AddRowAsync(client, s, s.MidJanId, "2026-01-15").ConfigureAwait(true))
+        {
+            Assert.True(added.IsSuccessStatusCode, $"{await added.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        }
+
+        await ApproveAsync(s, March).ConfigureAwait(true);
+        var permits = await RowsOfAsync(client, s, March).ConfigureAwait(true);
+        var (cells, marked) = await TableOfAsync(client, s, marchTable).ConfigureAwait(true);
         Assert.Contains("KZ-MIDJAN", permits, StringComparison.Ordinal);
         Assert.False(marked);
 
-        using var changed = await editor.PostAsJsonAsync(
+        using var changed = await client.PostAsJsonAsync(
             new Uri($"/api/v1/registries/{registry}/entries/{s.MidJanId}/validity", UriKind.Relative),
             new { from = "2026-01-15", to = "2026-02-01" }).ConfigureAwait(true);
 
         Assert.True(changed.IsSuccessStatusCode, $"{await changed.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
-        Assert.Equal(permits, await RowsOfAsync(editor, s, March).ConfigureAwait(true));
-        Assert.Equal((cells, true), await TableOfAsync(editor, s, marchTable).ConfigureAwait(true));
+        Assert.Equal(permits, await RowsOfAsync(client, s, March).ConfigureAwait(true));
+        Assert.Equal((cells, true), await TableOfAsync(client, s, marchTable).ConfigureAwait(true));
     }
 
     /// <summary>The cells of the month's table and whether a row has the mark.</summary>
