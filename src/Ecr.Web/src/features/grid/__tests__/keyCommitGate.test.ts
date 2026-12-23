@@ -529,6 +529,34 @@ describe('installKeyCommitGate: швидкий ввід не склеює зна
     grid.dispose();
   });
 
+  /**
+   * The page is blocked for 300 ms while the grid's step (70 ms after the key) is still to come. Afterwards our poll is due first and sees the
+   * 250 ms deadline gone; the step runs right after it. Only the clock jumps here, the timers keep their order - as in a browser.
+   */
+  it.each([
+    ['an arrow', ['ArrowDown', '2', '0', 'Enter'], ['', '', '20', '']],
+    ['Enter', ['Enter', '7', 'Enter', '2', '0', 'Enter'], ['', '7', '20', '']],
+  ] as const)('a page blocked beyond the deadline before the step of %s: the digits wait for the step', (_name, keys, expected) => {
+    const grid = mountGrid(4, 1, true, false, { revoEvents: true });
+    const step = keys.lastIndexOf(keys.includes('ArrowDown') ? 'ArrowDown' : 'Enter', keys.length - 2);
+    for (const key of keys.slice(0, step)) {
+      grid.press(key);
+      vi.advanceTimersByTime(20);
+    }
+    grid.press(keys[step] as string);
+    grid.press(keys[step + 1] as string);
+    vi.advanceTimersByTime(FocusMoveMs - 5);
+    vi.setSystemTime(Date.now() + 300);
+    vi.advanceTimersByTime(20);
+    for (const key of keys.slice(step + 2)) {
+      grid.press(key);
+      vi.advanceTimersByTime(20);
+    }
+    vi.advanceTimersByTime(2_000);
+    expect(grid.values).toEqual(expected);
+    grid.dispose();
+  });
+
   it('контроль моделі A1-03: БЕЗ черги стрілка й одразу цифра пишуть у стару комірку', () => {
     const grid = mountGrid(5, 1, false);
 
