@@ -138,7 +138,7 @@ public sealed class ExcelExporterWidthsAndRowLabelsTests
         {
             new(new CellAddress(period, 1001, NameColumnId), TableId, new CellValueData { ValueString = valueText ?? LongName }),
             new(new CellAddress(period, 1001, QtyColumnId), TableId, new CellValueData { ValueNumeric = qtyValue ?? 12345.678m }),
-            new(new CellAddress(period, 1002, QtyColumnId), TableId, new CellValueData { ValueNumeric = -98765.4m }),
+            new(new CellAddress(period, 1002, QtyColumnId), TableId, new CellValueData { ValueNumeric = qtyValue ?? -98765.4m }),
         };
 
         var rows = Substitute.For<IRowStore>();
