@@ -53,7 +53,26 @@ public sealed class ApprovedContentMigrationTests(SqlServerFixture sql)
             () => db.Database.ExecuteSqlRawAsync("UPDATE wf.ApprovalState SET Status = 0 WHERE DocumentId = 1;"));
         Assert.Contains("CK_ApprState_Content", old.Message, StringComparison.Ordinal);
 
+        // Rows added after the approval and hidden in its month: 501 and 502 for the first approval, 503 for the second.
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE doc.TableRow NOCHECK CONSTRAINT ALL;
+            ALTER TABLE doc.CellValue NOCHECK CONSTRAINT ALL;
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            VALUES (202601, 501, 90, N'R1', 1, 1, 0, '2026-02-01'), (202601, 502, 90, N'R2', 2, 1, 0, '2026-02-01'),
+                   (202601, 503, 91, N'R1', 1, 1, 0, '2026-02-01'), (202601, 504, 90, N'R4', 4, 1, 0, '2026-02-01');
+            INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId)
+            SELECT a.Id, v.R FROM (VALUES (1, 501), (1, 502), (2, 503)) v(D, R) JOIN wf.ApprovalState a ON a.DocumentId = v.D;
+            """);
+
         await migrator.MigrateAsync(all[index - 1]);
+
+        // The old build sees the hidden rows again; a row a person deleted stays deleted.
+        Assert.Equal(3, await CountAsync(cs, "doc.TableRow WHERE Id IN (501, 502, 503) AND IsDeleted = 0"));
+        Assert.Equal(1, await CountAsync(cs, "doc.TableRow WHERE Id = 504 AND IsDeleted = 1"));
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            VALUES (202601, 502, 7, 6, 5, 0, 0), (202601, 501, 7, 6, 5, 1, 0);
+            """);
         Assert.Equal(0, await CountAsync(cs, "sys.columns WHERE name = N'ApprovedBindingSetId' AND object_id = OBJECT_ID(N'wf.ApprovalState')"));
 
         // The second sheet was reopened and approved again meanwhile: what it holds is not known.
@@ -66,6 +85,12 @@ public sealed class ApprovedContentMigrationTests(SqlServerFixture sql)
             """));
         Assert.Equal(1, await CountAsync(cs, "wf.ApprovalState WHERE DocumentId = 2 AND ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL"));
         Assert.Equal(2, await CountAsync(cs, "cfg.ApprovedBindingSet"));
+
+        // Hidden again: only for the approval that is still the same, and never a row somebody has entered a value in.
+        Assert.Equal(1, await CountAsync(cs, "wf.ApprovedHiddenRow"));
+        Assert.Equal(1, await CountAsync(cs, "wf.ApprovedHiddenRow h JOIN wf.ApprovalState a ON a.Id = h.ApprovalStateId WHERE a.DocumentId = 1 AND h.TableRowId = 501"));
+        Assert.Equal(2, await CountAsync(cs, "doc.TableRow WHERE Id IN (501, 504) AND IsDeleted = 1"));
+        Assert.Equal(2, await CountAsync(cs, "doc.TableRow WHERE Id IN (502, 503) AND IsDeleted = 0"));
         Assert.Equal(0, await CountAsync(cs, "sys.tables WHERE name LIKE N'KeptApproved%'"));
     }
 

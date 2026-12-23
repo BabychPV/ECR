@@ -826,6 +826,8 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         // integ-recalc-coalesce: позначка «змінено під час перерахунку» — ключ DocumentId; Move відмовляє при живих задачах, тож
         // позначка лишається лише від упалого процесу, і прибиральник доробляє перерахунок документа вже в цільовому проєкті.
         ["doc.DocumentHeaderValue"] = "Follows", ["doc.DocumentIndexValue"] = "Follows", ["doc.TableDiscussionRead"] = "Follows",
+        // R4: hidden rows of an approved month hang on the approval and the row, both keep their ids; empty until part 3 writes them.
+        ["wf.ApprovedHiddenRow"] = "Follows",
         ["wf.ValidationResult"] = "Follows", ["ext.SourceEventMap"] = "Follows", ["ext.SourceEventFieldMap"] = "Follows", ["ext.SourceEventValueMap"] = "Follows",
         ["doc.SheetPeriodWaiver"] = "Follows", ["itg.JobProgress"] = "Follows", ["itg.JobRunHistory"] = "Follows", ["itg.DocumentRecalcMark"] = "Follows", ["aud.CellChange"] = "Follows", ["aud.RowChange"] = "Follows",
 

@@ -182,6 +182,24 @@ public sealed class ApprovalStateConfiguration : IEntityTypeConfiguration<Approv
     }
 }
 
+/// <summary>Configuration of <see cref="ApprovedHiddenRow"/>.</summary>
+/// <remarks>No cascade: whoever deletes an approval and forgets its hidden rows fails loudly instead of leaving them hidden.</remarks>
+public sealed class ApprovedHiddenRowConfiguration : IEntityTypeConfiguration<ApprovedHiddenRow>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<ApprovedHiddenRow> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("ApprovedHiddenRow", "wf");
+        builder.HasKey(x => new { x.ApprovalStateId, x.TableRowId });
+        builder.HasOne<ApprovalState>()
+               .WithMany()
+               .HasForeignKey(x => x.ApprovalStateId)
+               .HasConstraintName("FK_ApprHiddenRow_State");
+    }
+}
+
 /// <summary>Конфігурація <see cref="Permission"/>.</summary>
 /// <remarks>
 /// Ключ — сам код права, без сурогата: каталог фіксований і приходить із seed,

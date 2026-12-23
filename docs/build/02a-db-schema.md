@@ -2689,6 +2689,16 @@ CREATE TABLE wf.ApprovalState
 );
 GO
 
+-- R4: rows hidden in an approved month (added to the year after the approval); written by the script for old approvals only
+CREATE TABLE wf.ApprovedHiddenRow
+(
+    ApprovalStateId bigint NOT NULL,
+    TableRowId      bigint NOT NULL,   -- doc.TableRow, no foreign key: the archive moves rows away
+    CONSTRAINT PK_ApprovedHiddenRow PRIMARY KEY (ApprovalStateId, TableRowId),
+    CONSTRAINT FK_ApprHiddenRow_State FOREIGN KEY (ApprovalStateId) REFERENCES wf.ApprovalState (Id)
+);
+GO
+
 -- Журнал переходів стану (BE-11): лише вставка, тим самим комітом, що й зміна
 -- wf.ApprovalState. ⚠ Починається ПОРОЖНІМ — переходи до міграції
 -- BE11ApprovalEvent не відновлювалися.
