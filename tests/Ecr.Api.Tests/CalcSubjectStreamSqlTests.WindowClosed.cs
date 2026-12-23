@@ -90,6 +90,107 @@ public sealed partial class CalcSubjectStreamSqlTests
         Assert.Equal([month], await DirtyAsync(f));
     }
 
+    /// <summary>
+    /// The refused job puts its month on the list while the sync is still queuing: the sync takes off only the entry it has queued.
+    /// Syncs during the closed window keep the month, the person sees it, and the first sync afterwards queues it exactly once.
+    /// </summary>
+    /// <param name="archived">The project is archived meanwhile, then returned.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Month_refused_while_the_sync_queues_it_stays_listed_until_the_window_is_open(bool archived)
+    {
+        const int month = 202603;
+        var f = await ArrangeAsync();
+        await EnforceWindowAsync(f, offsetDays: 60);
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 10m)];
+        await SyncAsync(f);
+        await RunAsync(f, month);
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.Null((await CalcSubjectMonthProbe.MonthAsync(db, f.SubjectId, month, Now)).GetProperty("OutdatedReason").GetString());
+        }
+
+        var refusing = Substitute.For<IBackgroundJobScheduler>();
+        refusing.EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(default!, default!, default, default).ReturnsForAnyArgs(async _ =>
+        {
+            await EnforceWindowAsync(f, offsetDays: 0);
+            await Assert.ThrowsAsync<BusinessRuleException>(() => RunAsync(f, month));
+            await Assert.ThrowsAsync<BusinessRuleException>(() => RunAsync(f, month));
+            return "job";
+        });
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 25m, Utc(2026, 3, 20))];
+        Assert.Contains(month, (await SyncAsync(f, refusing)).EnqueuedPeriods);
+        Assert.Equal("202603", await ListAsync());
+        await Assert.ThrowsAsync<BusinessRuleException>(() => RunAsync(f, month));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => RunAsync(f, month));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => RunAsync(f, month));
+        Assert.Equal("202603,202603", await ListAsync());
+        Assert.Equal([month], await DirtyAsync(f));
+        await CalcSubjectMonthProbe.AssertReasonAsync(sql.ConnectionString, f.Builder.CreateContext, f.SubjectId, month, "ChangeNotCalculated", Now);
+
+        if (archived)
+        {
+            await StatusAsync(ProjectStatus.Archived);
+            Assert.Empty((await SyncAsync(f)).EnqueuedPeriods);
+            await StatusAsync(ProjectStatus.Active);
+        }
+
+        Assert.Empty((await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Equal("202603", await ListAsync());
+
+        await EnforceWindowAsync(f, offsetDays: 60);
+        Assert.Equal([month], (await SyncAsync(f)).EnqueuedPeriods);
+        Assert.False(await SweptAsync(f, month));
+        Assert.Empty((await SyncAsync(f)).EnqueuedPeriods);
+        await RunAsync(f, month);
+        await CalcSubjectMonthProbe.AssertReasonAsync(sql.ConnectionString, f.Builder.CreateContext, f.SubjectId, month, null, Now);
+
+        async Task<string?> ListAsync()
+        {
+            await using var db = f.Builder.CreateContext();
+            return (await db.CalcSubjectSyncStates.AsNoTracking().SingleAsync(s => s.CalcSubjectId == f.SubjectId)).DirtyPeriods;
+        }
+
+        async Task StatusAsync(ProjectStatus status)
+        {
+            await using var db = f.Builder.CreateContext();
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = {(byte)status} WHERE Id = {f.ProjectA}");
+        }
+    }
+
+    /// <summary>An approved month that is still on the list leaves it, also in a closed window: its numbers stay as approved.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Approved_month_in_a_closed_window_leaves_the_list()
+    {
+        const int month = 202603;
+        var f = await ArrangeAsync();
+        await EnforceWindowAsync(f, offsetDays: 60);
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 10m)];
+        await SyncAsync(f);
+        await RunAsync(f, month);
+        await using (var db = f.Builder.CreateContext())
+        {
+            await CalcSubjectMonthProbe.Service(db, Now).ApproveAsync(f.SubjectId, month, default);
+        }
+
+        await using (var provider = Provider(f.View))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ICalcSubjectSyncStore>().MarkDirtyAsync(f.SubjectId, month, default);
+        }
+
+        await EnforceWindowAsync(f, offsetDays: 0);
+        Assert.Empty((await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Empty(await DirtyAsync(f));
+    }
+
     /// <summary>One active project of 2026 under the new stream rules, with its own window offset.</summary>
     private static async Task EnforceWindowAsync(Fixture f, int offsetDays)
     {
