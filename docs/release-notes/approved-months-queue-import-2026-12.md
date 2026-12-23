@@ -1,6 +1,6 @@
-# Release note: approved months, recalculation, Excel import, calculation streams (12.2026)
+# Release note: approved months, recalculation, Excel import, calculation streams, issues in the document list (12.2026)
 
-No migration and no new database rights. The examples below use invented data.
+No migration and no new database rights. Going back to the previous build needs one step before it starts, see section 6. The examples below use invented data.
 
 ## 1. An approved month stays as it was approved
 
@@ -103,3 +103,31 @@ numbers should filter on it. `rpt.v_CalcSubjectIssue` also has two new kinds of 
 
 **For the administrator.** The nightly check has a second new rule, "Calculated numbers are older than the last failed run". Fix the cause and
 recalculate the period.
+
+## 6. Issues in the document list
+
+**What changed.** The column "Issues" now shows a number for a year document too, the sum of its months. Before, it showed "—".
+
+- **Warnings count as issues**, also in the month view and in the counter "With issues". Before, only errors did, so the numbers can grow
+  although nothing in the documents has changed. The hint shows both: "Errors: 3, warnings: 45".
+- **"48+"** means that there can be more: notes about the source document are not in this number. Open the document to see them.
+- **"—"** says why: the document has not been checked yet, or a part of it is not open to you.
+
+**For the administrator: going back to the previous build.** A check saved by the new build carries its counts in front of the findings
+(`wf.ValidationResult.MessagesJson` starts with `[{"IssueCounts":`). The previous build doesn't know them and would take them for two findings
+without a rule. So, if you go back: stop the services, take the first two elements of the array off in these rows, and only then start the
+previous build:
+
+```sql
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+UPDATE v
+   SET MessagesJson = N'[' + ISNULL((SELECT STRING_AGG(CAST(j.value AS nvarchar(max)), N',') WITHIN GROUP (ORDER BY CAST(j.[key] AS int))
+                                       FROM OPENJSON(v.MessagesJson) AS j WHERE CAST(j.[key] AS int) >= 2), N'') + N']'
+  FROM wf.ValidationResult AS v
+ WHERE LEFT(v.MessagesJson, 16) = N'[{"IssueCounts":';
+COMMIT;
+```
+
+The findings, their numbers and the times of the checks stay. Checks without the counts are not touched, so the script can run twice. The new
+build reads both forms.
