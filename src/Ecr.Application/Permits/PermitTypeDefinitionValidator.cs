@@ -143,7 +143,7 @@ public static class PermitTypeDefinitionValidator
             "*", content.Tables.Select(t => (t.Code, t.SystemRole)),
             new HashSet<string>(StringComparer.Ordinal) { AirLimits.AirLimitsSchema.SourcesRole, AirLimits.AirLimitsSchema.SubstancesRole });
 
-        // Стовпець таблиці дозволу - поле довідника, тож може мати й роль поля довідника (її дало оновлення або пакет).
+        // A column of a permit table is a registry field, so it may also have the role of a registry field (from an upgrade or a package).
         var known = AirLimits.AirLimitsSchema.ColumnRoles.Values.Concat(Registries.RegistryFieldRoles.Allowed.Keys).ToHashSet(StringComparer.Ordinal);
         foreach (var table in content.Tables)
         {
@@ -155,7 +155,7 @@ public static class PermitTypeDefinitionValidator
                     && !types.Any(t => string.Equals(t.ToString(), column.DataType, StringComparison.Ordinal)))
                 {
                     throw Invalid(
-                        $"Роль «{role}» не лягає на тип {column.DataType} стовпця «{column.Code}».", "err.ECR-PRM-0422.roleType",
+                        $"Role {role} does not fit data type {column.DataType} of column {column.Code}.", "err.ECR-PRM-0422.roleType",
                         ("tableCode", table.Code), ("item", column.Code), ("role", role), ("allowed", string.Join(", ", types)));
                 }
             }
