@@ -294,6 +294,103 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
 
     // ───────────────────────────── допоміжне ─────────────────────────────
 
+    // ── fx-missed-month-looks-current: an approved month whose formula reads a value of the month before it (an opening stock) ──
+
+    /// <summary>
+    /// November takes over the value of October, as the opening stock of a balance does, and November is approved. A person changes October
+    /// in the product: either that is refused, or November is out of date. Its own number must not change.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task An_approved_month_that_takes_over_a_value_never_looks_current_after_it_changed()
+    {
+        const int Next = View + 1;
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Next)).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes["M10"]}]", ExpressionDialect.Template);
+            formula.AssignColumn(s.ColumnIds["M11"]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds["M10"],
+                filterJson: null, periodOffset: null, sortOrder: 0));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+
+            // A year sheet: every month keeps its own column, computed ones too.
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {s.Doc.TemplateVersionId}")
+                .ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 5m))).ConfigureAwait(true);
+        await RecalculateAsync(app, s).ConfigureAwait(true);
+        Assert.Equal([(Next, 5m)], await StoredAsync(s, "M11").ConfigureAwait(true));
+        await CurrentRunAsync(s, Next).ConfigureAwait(true);
+        Assert.False(await OutOfDateAsync(s, Next).ConfigureAwait(true));
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+
+        using var edit = await PatchAsync(client, s, ("M10", 7m)).ConfigureAwait(true);
+        if (edit.StatusCode == HttpStatusCode.Forbidden)
+        {
+            Assert.Equal([(View, 5m)], await StoredAsync(s, "M10").ConfigureAwait(true));
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        await RecalculateAsync(app, s).ConfigureAwait(true);
+        Assert.Equal([(View, 7m)], await StoredAsync(s, "M10").ConfigureAwait(true));
+        Assert.Equal([(Next, 5m)], await StoredAsync(s, "M11").ConfigureAwait(true));
+        Assert.True(
+            await OutOfDateAsync(s, Next).ConfigureAwait(true),
+            "October was changed to 7 without a refusal, approved November still takes over 5 and looks current");
+    }
+
+    /// <summary>Waits until the worker of the host has done what the edit queued, in every month.</summary>
+    private static async Task RecalculateAsync(EcrApiFactory app, Scenario s)
+    {
+        foreach (var month in Enumerable.Range(1, 12))
+        {
+            await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, (Year * 100) + month).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<bool> OutOfDateAsync(Scenario s, int period)
+    {
+        await using var db = s.Builder.CreateContext();
+        return (await new Ecr.Infrastructure.Persistence.DocumentCalcStatusStore(db).StaleMonthsAsync(
+            s.Doc.DocumentId, s.Doc.ProjectId, period, year: null, CancellationToken.None).ConfigureAwait(false)).Count > 0;
+    }
+
+    /// <summary>A current run of the month with one result, started now: a month is out of date only if it was calculated.</summary>
+    private static async Task CurrentRunAsync(Scenario s, int period)
+    {
+        await using var db = s.Builder.CreateContext();
+        var now = DateTime.UtcNow;
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var methodology = new Ecr.Domain.Entities.Calculations.Methodology(
+            EcrCode.Create("OS" + tag), new LocalizedText(new Dictionary<string, string> { ["en"] = "Methodology" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var version = new Ecr.Domain.Entities.Calculations.MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, now);
+        db.MethodologyVersions.Add(version);
+        var run = new Ecr.Domain.Entities.Calculations.CalculationRun(s.Doc.ProjectId, period, null, now, s.Doc.DocumentId);
+        run.Complete("Succeeded", now, null, null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
+        await new Ecr.Infrastructure.Persistence.CalculationResultStore(db, new TestClock(now)).WriteResultsAsync(
+            run.Id,
+            [new CalculationOutput(s.Doc.DocumentId, "R1", [new CalculationOutputValue(version.Id, null, "OUT", 1m, unit)], [])],
+            CancellationToken.None).ConfigureAwait(false);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
     // ── fx-shared-value-edit-in-approved-month: one approved month of the sheet blocks ANY shared value ──
 
     /// <summary>
