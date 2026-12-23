@@ -9,6 +9,8 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Integration;
@@ -169,6 +171,51 @@ public sealed partial class IntegrationCellBatchTests
         {
             await RevokeAsync(arranged.RoleId);
         }
+    }
+
+    /// <summary>
+    /// The nightly check: what an approved month still blocks waits; what nothing blocks is asked for again as after a return, and
+    /// stays until its source has written it; what has no mapping any more goes.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Nightly_check_asks_again_for_what_nothing_blocks_and_removes_what_has_no_mapping()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+
+            // The mapping 7002 does not exist: the values of the collection go. A permit is not a mapping of a source.
+            _ = await WriteFromSourceAsync(stand);
+            await ExecuteAsync(
+                "INSERT INTO ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason, "
+                + "BlockersJson, SourceEntityId, MapId, Since, LastSeenAt) "
+                + "SELECT PeriodKey, TableInstanceId, RowKey, ColumnDefId, 4, DocumentId, TableDefId, N'7', Reason, BlockersJson, NULL, 1, Since, LastSeenAt "
+                + $"FROM ext.WaitingCellValue WHERE DocumentId = {stand.Chain.DocumentId} AND PeriodKey = {OwnerPeriod}");
+
+            var scheduler = Substitute.For<IMaterializationScheduler>();
+            await SweepAsync(scheduler);
+            Assert.Equal([$"{OwnerPeriod} 7 ApprovedMonth"], (await WaitingAsync(stand)).Select(Describe));
+            await scheduler.DidNotReceive().EnqueueAfterSheetReturnAsync(
+                stand.Chain.DocumentId, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+
+            await ReturnAsync(stand);
+            await SweepAsync(scheduler);
+            Assert.Equal([$"{OwnerPeriod} 7 ApprovedMonth"], (await WaitingAsync(stand)).Select(Describe));
+            await scheduler.Received(1).EnqueueAfterSheetReturnAsync(
+                stand.Chain.DocumentId, stand.Chain.SheetDefId, OwnerPeriod, Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    private async Task SweepAsync(IMaterializationScheduler scheduler)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        _ = await new WaitingValueSweep(db, scheduler, new SystemClock(), NullLogger<WaitingValueSweep>.Instance).RunAsync(CancellationToken.None);
     }
 
     /// <summary>With nothing waiting, the record of waiting values costs no command.</summary>

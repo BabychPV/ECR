@@ -441,6 +441,7 @@ public static class DependencyInjection
         services.AddScoped<IUiStringCatalog, Localization.UiStringCatalogStore>();
         services.AddScoped<Application.Ports.INotificationOutbox, Integration.NotificationOutboxStore>();
         services.AddScoped<IWaitingValueStore, WaitingValueStore>();
+        services.AddScoped<Jobs.WaitingValueSweep>();
         services.AddScoped<Application.Documents.Waiting.WaitingValueRecorder>();
         services.AddScoped<Application.Ports.ICellPatcher, Integration.IntegrationCellPatcher>();
         services.AddScoped<Application.Ports.ICoverageJournal, Integration.CoverageJournal>();

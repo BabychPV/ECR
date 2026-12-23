@@ -25,7 +25,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// нічний прохід скасовував би те, що зробив денний.
 /// </para>
 /// </remarks>
-public sealed partial class OrphanScanJob(IOrphanScanner scanner, ILogger<OrphanScanJob> logger) : IOrphanScanJob
+public sealed partial class OrphanScanJob(
+    IOrphanScanner scanner, ILogger<OrphanScanJob> logger, WaitingValueSweep? waitingValues = null) : IOrphanScanJob
 {
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "orphan-scan";
@@ -75,6 +76,12 @@ public sealed partial class OrphanScanJob(IOrphanScanner scanner, ILogger<Orphan
         if (summary.CycleCompleted)
         {
             LogCycle(logger, summary.CyclesCompleted, summary.LastCycleCompletedAt);
+        }
+
+        // The same night, after the scan: values of sources that wait for the return of an approved month.
+        if (waitingValues is not null)
+        {
+            _ = await waitingValues.RunAsync(ct).ConfigureAwait(false);
         }
     }
 

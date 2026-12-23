@@ -2586,9 +2586,6 @@ CREATE TABLE ext.LegacyColumnMapping
 GO
 ```
 
----
-
-<a id="wf"></a>
 ### `ext.WaitingCellValue` — значення джерела, що чекають повернення погодженого місяця
 
 Міграція `WV01WaitingCellValue`. Один рядок на комірку й вид джерела; зникає, коли значення записано або воно вже не чекає.
@@ -2619,6 +2616,9 @@ CREATE INDEX IX_WaitingCellValue_Document ON ext.WaitingCellValue (DocumentId, P
 CREATE INDEX IX_WaitingCellValue_Source ON ext.WaitingCellValue (SourceEntityId, MapId);
 ```
 
+---
+
+<a id="wf"></a>
 ## 10. `wf` — робочий процес
 
 ```sql

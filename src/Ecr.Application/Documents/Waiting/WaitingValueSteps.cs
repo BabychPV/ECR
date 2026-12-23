@@ -81,9 +81,20 @@ public static class WaitingSweep
         WaitingCellValue value, bool exists, IReadOnlyCollection<WaitingBlocker> stillBlocking, DateTime utcNow)
     {
         ArgumentNullException.ThrowIfNull(value);
+        return Of(value.LastSeenAt, exists, stillBlocking, utcNow);
+    }
+
+    /// <summary>The same for values that share their blockers.</summary>
+    /// <param name="lastSeenAt">The oldest <see cref="WaitingCellValue.LastSeenAt"/> of them.</param>
+    /// <param name="exists">As above.</param>
+    /// <param name="stillBlocking">As above.</param>
+    /// <param name="utcNow">Now.</param>
+    public static WaitingSweepAction Of(
+        DateTime lastSeenAt, bool exists, IReadOnlyCollection<WaitingBlocker> stillBlocking, DateTime utcNow)
+    {
         ArgumentNullException.ThrowIfNull(stillBlocking);
         return !exists ? WaitingSweepAction.Delete
-            : stillBlocking.Count == 0 || utcNow - value.LastSeenAt > UnseenFor ? WaitingSweepAction.Queue
+            : stillBlocking.Count == 0 || utcNow - lastSeenAt > UnseenFor ? WaitingSweepAction.Queue
             : WaitingSweepAction.Keep;
     }
 }
