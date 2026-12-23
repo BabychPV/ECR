@@ -61,7 +61,7 @@ describe.each(Sheets)('month from the address, sheet $sheet', ({ sheet, waiting,
     const other = sheet + 100;
     const { choose, rerender } = ((spy = vi.fn()) => ({
       choose: spy,
-      ...renderHook(({ on }) => useActionMonth(Doc, on, actionsOf(waiting, approved), null, { month: month(11), choose: spy }), { initialProps: { on: sheet } }),
+      ...renderHook(({ on }) => useActionMonth(Doc, on, actionsOf(waiting, approved), null, { month: month(11), choose: spy }), { initialProps: { on: Number(sheet) } }),
     }))();
     act(() => chooseMarkedMonth(Doc, sheet, waiting[0]!, 'Submitted'));
     rerender({ on: other });
