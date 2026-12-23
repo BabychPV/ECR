@@ -360,6 +360,7 @@ public sealed class ReopenDocumentHandler(
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-ACCS-0403.reopenDenied",
+                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["reason"] = decision.Reason.ToString(),
                     // PM-PASS-A-P3 п.7a: ключ каталогу, як у Approve/Submit - `detail` локалізується, а не сире ім'я enum.
                     // ✎ UI-тест 20.11: гранти — власний текст дії («немає права повернути лист у роботу»), а не «редагувати комірку».

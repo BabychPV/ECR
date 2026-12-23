@@ -125,6 +125,11 @@ public sealed partial class DocumentPermitHistoryTests
         var sheet = await db.TableInstances.Where(t => t.Id == s.TableInstanceId)
             .Join(db.TableDefs, t => t.TableDefId, d => d.Id, (_, d) => d.SheetDefId)
             .Join(db.SheetDefs, id => id, h => h.Id, (_, h) => h).AsNoTracking().SingleAsync().ConfigureAwait(false);
-        Assert.Equal($"{sheet.NameL10n.Get("en")}: {month}", problem.GetProperty("sheets").GetString());
+        Assert.Equal($"{sheet.Code}: {month}", problem.GetProperty("sheets").GetString());
+
+        // fx-names-in-refusals: the codes stay for scripts, the sentence has the names.
+        var named = $"{sheet.NameL10n.Get("en")}: {month}";
+        Assert.Equal(named, problem.GetProperty("sheetNames").GetString());
+        Assert.Contains(named, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 }

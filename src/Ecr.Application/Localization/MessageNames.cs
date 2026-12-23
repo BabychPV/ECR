@@ -23,6 +23,12 @@ public static class MessageNames
     /// <summary>Name of the column, beside <c>columnDefId</c> or <c>columnCode</c>.</summary>
     public const string ColumnName = "columnName";
 
+    /// <summary>List of sheets by name, beside <c>sheets</c> (the same list by code).</summary>
+    public const string SheetNames = "sheetNames";
+
+    /// <summary>Months of sheets by name, beside <c>months</c> (the same months with the codes of the sheets).</summary>
+    public const string SheetMonths = "sheetMonths";
+
     /// <summary>Which name stands in the sentence instead of which code or number.</summary>
     public static readonly IReadOnlyDictionary<string, string> NameOf = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -32,6 +38,8 @@ public static class MessageNames
         ["tableCode"] = TableName,
         ["columnDefId"] = ColumnName,
         ["columnCode"] = ColumnName,
+        ["sheets"] = SheetNames,
+        ["months"] = SheetMonths,
     };
 
     /// <summary>Between the parameter and the language of a stored name; no parameter has this character.</summary>

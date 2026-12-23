@@ -306,6 +306,7 @@ public sealed class SubmitSheetHandler(
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-ACCS-0403.submitDenied",
+                        ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["reason"] = decision.Reason.ToString(),
                         // ✎ D-285: «рівень замалий» для ПОДАННЯ має власний текст — він
                         // називає право Document.Submit; загальний `deny.InsufficientGrantLevel`

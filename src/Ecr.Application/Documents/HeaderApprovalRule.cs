@@ -186,15 +186,16 @@ public static class HeaderApprovalRule
     public static AccessDeniedException Refusal(
         IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names, string messageKey = MessageKey)
     {
-        var sheets = DependentMonthsRule.Describe(months, names);
+        var sheets = DependentMonthsRule.Describe(months);
         return new AccessDeniedException(
             "ECR-ACCS-0403",
-            $"Not changed while months are approved: {DependentMonthsRule.Describe(months)}.",
+            $"Not changed while months are approved: {sheets}.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = messageKey,
                 ["reason"] = nameof(EditDenyReason.DocumentApproved),
                 ["sheets"] = sheets,
+                ["sheetNames"] = DependentMonthsRule.Describe(months, names),
             });
     }
 }

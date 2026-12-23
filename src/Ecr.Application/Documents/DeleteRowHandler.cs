@@ -354,7 +354,8 @@ public sealed class DeleteRowHandler(
                     : new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
-                        ["months"] = DependentMonthsRule.Describe(visible, sheetNames),
+                        ["months"] = DependentMonthsRule.Describe(visible),
+                        ["sheetMonths"] = DependentMonthsRule.Describe(visible, sheetNames),
                     });
         }
     }

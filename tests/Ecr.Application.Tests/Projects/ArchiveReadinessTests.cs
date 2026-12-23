@@ -244,7 +244,8 @@ public sealed class ArchiveReadinessTests
 
         Assert.Equal("err.ECR-PRD-0409.archiveSubmittedNotApproved", error.Details!["messageKey"]);
         Assert.Equal("1", error.Details["count"]);
-        var sheets = Assert.IsType<LocalizedText>(error.Details["sheets"]);
+        Assert.Equal("DOC-7 / F1 (202603)", error.Details["sheets"]);
+        var sheets = Assert.IsType<LocalizedText>(error.Details["sheetNames"]);
         Assert.Equal("DOC-7 / Pumps (202603)", sheets.Get("en"));
         Assert.Equal("DOC-7 / Насосы (202603)", sheets.Get("ru"));
         Assert.Equal(ProjectStatus.Active, project.Status);
@@ -474,7 +475,8 @@ public sealed class ArchiveReadinessTests
             var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
                 () => Waivers().CreateAsync(project.Id, request, CancellationToken.None));
             Assert.Equal("err.ECR-PRD-0409.waiverSubmittedOrApproved", error.Details!["messageKey"]);
-            Assert.Equal("Pumps (202601)", Assert.IsType<LocalizedText>(error.Details["sheets"]).Get("en"));
+            Assert.Equal("F1 (202601)", error.Details["sheets"]);
+            Assert.Equal("Pumps (202601)", Assert.IsType<LocalizedText>(error.Details["sheetNames"]).Get("en"));
             _store.DidNotReceive().Add(Arg.Any<SheetPeriodWaiver>());
             await _audit.DidNotReceive().WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>());
             return;
@@ -502,7 +504,7 @@ public sealed class ArchiveReadinessTests
         var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
             () => Waivers().CreateAsync(project.Id, new CreateSheetWaiverRequest(1, null, null, "Closed"), CancellationToken.None));
 
-        Assert.Equal("Pumps (202602)", Assert.IsType<LocalizedText>(error.Details!["sheets"]).Get("en"));
+        Assert.Equal("F1 (202602)", error.Details!["sheets"]);
     }
 
     [Fact]

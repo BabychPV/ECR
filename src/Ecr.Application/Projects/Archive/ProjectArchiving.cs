@@ -298,8 +298,10 @@ public static class ProjectArchiving
                 ["messageKey"] = "err.ECR-PRD-0409.archiveSubmittedNotApproved",
                 ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
                 ["count"] = sheets.Count.ToString(CultureInfo.InvariantCulture),
-                ["sheets"] = MessageNames.Compose(
-                    listed.Select(s => s.SheetName), language => string.Join(", ", listed.Select(s => Describe(s, language))) + rest),
+                ["sheets"] = string.Join(", ", listed.Select(s => Describe(s, s.SheetCode))) + rest,
+                ["sheetNames"] = MessageNames.Compose(
+                    listed.Select(s => s.SheetName),
+                    language => string.Join(", ", listed.Select(s => Describe(s, MessageNames.Text(s.SheetName, language, s.SheetCode)))) + rest),
                 ["items"] = sheets.Take(MaxListedSheets)
                     .Select(s => new { documentId = s.DocumentId, document = s.DocumentName, sheet = s.SheetCode, periodKey = s.PeriodKey })
                     .ToList(),
@@ -323,8 +325,8 @@ public static class ProjectArchiving
     }
 
     /// <summary>«Документ / аркуш (РРРРММ)» — рядок переліку у відмові.</summary>
-    private static string Describe(SheetPeriodStatus sheet, string language)
+    private static string Describe(SheetPeriodStatus sheet, string called)
         => string.Create(
             CultureInfo.InvariantCulture,
-            $"{sheet.DocumentName} / {MessageNames.Text(sheet.SheetName, language, sheet.SheetCode)}{(sheet.CopyOrdinal > 1 ? $" #{sheet.CopyOrdinal}" : string.Empty)} ({sheet.PeriodKey})");
+            $"{sheet.DocumentName} / {called}{(sheet.CopyOrdinal > 1 ? $" #{sheet.CopyOrdinal}" : string.Empty)} ({sheet.PeriodKey})");
 }

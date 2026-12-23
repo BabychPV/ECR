@@ -314,6 +314,7 @@ public sealed class ArchiveReadinessHandlers(
                 .ToList();
             if (refused.Count > 0)
             {
+                var listed = refused.Take(ProjectArchiving.MaxListedSheets).ToList();
                 throw new ConcurrencyConflictException(
                     "ECR-PRD-0409",
                     $"Поданий чи погоджений аркуш не знімається з очікування ({refused.Count}).",
@@ -321,11 +322,13 @@ public sealed class ArchiveReadinessHandlers(
                     {
                         ["messageKey"] = "err.ECR-PRD-0409.waiverSubmittedOrApproved",
                         ["count"] = refused.Count.ToString(CultureInfo.InvariantCulture),
-                        ["sheets"] = MessageNames.Compose(
-                            refused.Take(ProjectArchiving.MaxListedSheets).Select(s => s.SheetName),
+                        ["sheets"] = string.Join(
+                            ", ", listed.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.SheetCode} ({s.PeriodKey})"))),
+                        ["sheetNames"] = MessageNames.Compose(
+                            listed.Select(s => s.SheetName),
                             language => string.Join(
                                 ", ",
-                                refused.Take(ProjectArchiving.MaxListedSheets).Select(s => string.Create(
+                                listed.Select(s => string.Create(
                                     CultureInfo.InvariantCulture, $"{MessageNames.Text(s.SheetName, language, s.SheetCode)} ({s.PeriodKey})")))),
                     });
             }

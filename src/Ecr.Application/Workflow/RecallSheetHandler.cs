@@ -108,6 +108,7 @@ public sealed class RecallSheetHandler(
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-ACCS-0403.recallDenied",
+                        ["sheetDefId"] = sheetDefId.ToString(CultureInfo.InvariantCulture),
                     },
                     documents, documentId, sheetDefId, sheetCopyId, ct).ConfigureAwait(false));
         }

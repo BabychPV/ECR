@@ -383,6 +383,7 @@ public sealed class ApproveSheetHandler(
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-ACCS-0403.approveDenied",
+                        ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["reason"] = decision.Reason.ToString(),
                         // ✎ UI-тест 20.11: «немає гранту» для ЗАТВЕРДЖЕННЯ має власний текст — загальний `deny.NoGrant`
                         // говорить «немає права редагувати цю комірку» (як і в клієнті, `sheetDenial.ts`, D4).

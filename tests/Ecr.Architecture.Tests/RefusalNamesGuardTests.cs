@@ -99,6 +99,12 @@ public sealed partial class RefusalNamesGuardTests
             throw C(new() { ["messageKey"] = "err.X.silent", ["columnCode"] = c });
             throw D(new() { ["messageKey"] = key, ["sheetDefId"] = $"{id}" });
             return new() { ["columnCode"] = c };
+            throw E(await RefusedSheet.NameAsync(
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = key, ["sheetDefId"] = id,
+                },
+                documents, id));
             """;
 
         Assert.Equal(["columnCode", "sheetDefId"], Check(sample, texts));
@@ -109,10 +115,11 @@ public sealed partial class RefusalNamesGuardTests
         var found = new List<string>();
         foreach (Match code in Code().Matches(text))
         {
-            var block = Block(text, code.Index);
+            var (block, before) = Block(text, code.Index);
             var parameter = code.Groups[1].Value;
             if (!block.Contains("\"messageKey\"", StringComparison.Ordinal)
-                || block.Contains($"\"{MessageNames.NameOf[parameter]}\"", StringComparison.Ordinal))
+                || block.Contains($"\"{MessageNames.NameOf[parameter]}\"", StringComparison.Ordinal)
+                || Named().IsMatch(before))
             {
                 continue;
             }
@@ -127,8 +134,8 @@ public sealed partial class RefusalNamesGuardTests
         return found;
     }
 
-    /// <summary>What stands between the nearest braces around the position.</summary>
-    private static string Block(string text, int position)
+    /// <summary>What stands between the nearest braces around the position, and what stands before them.</summary>
+    private static (string Block, string Before) Block(string text, int position)
     {
         var start = position;
         for (var depth = 0; start >= 0; start--)
@@ -156,7 +163,9 @@ public sealed partial class RefusalNamesGuardTests
             }
         }
 
-        return text[Math.Max(start, 0)..end];
+        start = Math.Max(start, 0);
+
+        return (text[start..end], text[..start]);
     }
 
     private static Dictionary<string, string> EnglishTexts() => Texts.Value;
@@ -170,6 +179,10 @@ public sealed partial class RefusalNamesGuardTests
 
     [GeneratedRegex("""\["messageKey"\]\s*=\s*"([^"]+)" """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex LiteralKey();
+
+    /// <summary>The dictionary goes to the helper that adds the name of the sheet.</summary>
+    [GeneratedRegex("""RefusedSheet\.NameAsync\(\s*new Dictionary<string, object\?>\s*$""")]
+    private static partial Regex Named();
 
     /// <summary>A row of the English catalogue; a changed text has another text after it, not a number.</summary>
     [GeneratedRegex("""\(N'(err\.[^']+)',\s*N'en',\s*N'((?:[^']|'')*)',\s*\d\)""")]

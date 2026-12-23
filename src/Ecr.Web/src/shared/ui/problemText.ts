@@ -157,6 +157,8 @@ const NameOf: Readonly<Record<string, string>> = {
   tableCode: 'tableName',
   columnDefId: 'columnName',
   columnCode: 'columnName',
+  sheets: 'sheetNames',
+  months: 'sheetMonths',
 };
 
 /**

@@ -895,8 +895,11 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
             // The same refusal as for a month of the row's own sheet. March is open here, so the sheet to return it on is named.
             Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonths", body, StringComparison.Ordinal);
             // fx-names-in-refusals: by its name, as the person knows it.
-            Assert.Contains($"\"months\":\"Reader sheet: 03.{Year}\"", body, StringComparison.Ordinal);
-            Assert.DoesNotContain(readerCode, body, StringComparison.Ordinal);
+            Assert.Contains($"\"months\":\"{readerCode}: 03.{Year}\"", body, StringComparison.Ordinal);
+            Assert.Contains($"\"sheetMonths\":\"Reader sheet: 03.{Year}\"", body, StringComparison.Ordinal);
+            var detail = JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString();
+            Assert.Contains("Reader sheet", detail, StringComparison.Ordinal);
+            Assert.DoesNotContain(readerCode, detail, StringComparison.Ordinal);
         }
     }
 
