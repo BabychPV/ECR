@@ -135,6 +135,9 @@ public static partial class EcrConfigurationValidation
         ("Jobs:Recalculation:YieldToSystemAfterMs", 0), // how long a system job waits before a running chain stops for it; shorter - more stops in a batch; 0 - never
         ("Jobs:Recalculation:YieldToStartedAfterMs", 0), // the same for a system chain between its steps; as short as YieldToSystemAfterMs, chains stop each other every month; 0 - never
 
+        // Unwritten formula cells one step may hold in memory: zero would refuse every recalculation.
+        (Ecr.Application.Recalculation.FormulaWriteDeferral.MaxCellsKey, 1),
+
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),
         (Infrastructure.Jobs.JobWorkerOptions.InteractiveReservedConcurrencyKey, 1),

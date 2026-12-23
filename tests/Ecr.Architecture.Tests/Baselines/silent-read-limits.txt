@@ -106,6 +106,7 @@ screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(50)|1|registri
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(500)|1|publication history of a methodology, newest first
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50 * runs.Count)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registries named as changed after a run; the flag itself does not depend on the number
+screen|src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs|TOP(20)|1|marks named in the log; the health page shows their number and stops at 20 without saying so. All marks are moved
 screen|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|Take(1000)|1|archived registries
 screen|src/Ecr.Infrastructure/Persistence/StyleCatalog.cs|Take(MaxStyles)|1|cell styles of a template version
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
@@ -153,6 +154,7 @@ told|src/Ecr.Application/Workflow/SubmitSheetHandler.cs|Take(MaxRequiredInputMes
 told|src/Ecr.Infrastructure/Integration/PiAfNaeReader.cs|loop<MaxDepth|1|the listing is marked as incomplete
 told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowFindingsPerDocumentPeriod)|1|findings named one by one; the rest is one finding with a number
 told|src/Ecr.Infrastructure/Jobs/DatasetRangeCheckJob.cs|Take(MaxRowsPerDataset)|1|rows of a data set in the journal; marked as cut
+told|src/Ecr.Infrastructure/Jobs/ExcelImportJob.cs|Take(JobProgressMessageCodec.MaxEncodedLength)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|Take(FlertCompositionSyncJob.MaxListedIssues)|1|examples in a message with the number
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
@@ -203,8 +205,10 @@ bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs|Take
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditAssignment.MaxPerDocument)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditorSet.MaxPerOwner)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/JobWindowStore.cs|Take(MaxSettings)|2|settings of the job catalogue
+bounded|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|rows named in a refusal; one is enough to refuse
+bounded|src/Ecr.Infrastructure/Persistence/StaleInputChanges.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsYear.cs|Take(MaxPeriodsInYear)|1|period keys of one year: at most 99

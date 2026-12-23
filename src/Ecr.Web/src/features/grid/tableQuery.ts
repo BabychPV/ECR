@@ -2,6 +2,7 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
 import { effectiveDefault } from './rowDefaults';
+import { finish, StepRows, type Steps } from './slicedWork';
 
 /**
  * Table row filtering and sorting (integ-table-filter-sort, phase 1).
@@ -241,48 +242,6 @@ function isHead(row: Pick<RowDto, 'rowKind'>): boolean {
  */
 export function applyQuery(slice: TableSliceDto, query: TableQuery, context: QueryContext = {}): QueryResult {
   return finish(applyQuerySteps(slice, query, context));
-}
-
-/** How many rows are worked through between two pauses: about a millisecond of work. */
-const StepRows = 500;
-
-/** Work that can pause between rows: run to its end at once (`finish`) or in slices of the main thread (`runSliced`). */
-export type Steps<T> = Generator<undefined, T, undefined>;
-
-export function finish<T>(steps: Steps<T>): T {
-  for (;;) {
-    const step = steps.next();
-    if (step.done === true) return step.value;
-  }
-}
-
-/** Main-thread time of one slice, ms: input and drawing get their turn after it. */
-const SliceMs = 12;
-
-/**
- * Runs the steps in slices with the page alive between them; `done` gets the result. Returns the cancel function: after it `done`
- * is never called. ⛔ Not a worker: copying the slice to one costs more than the work itself (6,430 × 60: about 10 ms).
- */
-export function runSliced<T>(steps: Steps<T>, done: (value: T) => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const slice = (): void => {
-    const until = performance.now() + SliceMs;
-    do {
-      const step = steps.next();
-      if (step.done === true) {
-        timer = null;
-        done(step.value);
-        return;
-      }
-    } while (performance.now() < until);
-    timer = setTimeout(slice, 0);
-  };
-  timer = setTimeout(slice, 0);
-
-  return () => {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-  };
 }
 
 /** Stable merge sort that pauses: a native sort of 30,000 names cannot be interrupted. */
@@ -557,10 +516,11 @@ export interface FacetValue {
 /**
  * Values of a column for its `in` condition. The number is how many rows would be shown if ONLY this value were chosen here, with all
  * OTHER conditions of the query in force (the column's own conditions are left out). Values that would show nothing stay in the list,
- * last and with 0. Up to 200 most frequent; blank under key `''`.
+ * last and with 0. ⛔ ALL values: the list on the screen is shortened by the filter editor, which says so and searches over all of them.
+ * Blank under key `''`.
  */
-export function facetValues(slice: TableSliceDto, column: ColumnDto, query: TableQuery, context: QueryContext = {}, limit = 200): FacetValue[] {
-  return finish(facetValuesSteps(slice, column, query, context, limit));
+export function facetValues(slice: TableSliceDto, column: ColumnDto, query: TableQuery, context: QueryContext = {}): FacetValue[] {
+  return finish(facetValuesSteps(slice, column, query, context));
 }
 
 export function* facetValuesSteps(
@@ -568,7 +528,6 @@ export function* facetValuesSteps(
   column: ColumnDto,
   query: TableQuery,
   context: QueryContext = {},
-  limit = 200,
 ): Steps<FacetValue[]> {
   const others = query.filters.filter((filter) => filter.col !== column.code);
   const kinds = others.length === 0 ? new Map<string, { column: ColumnDto; kind: FilterKind }>() : kindsOf(slice, context);
@@ -590,12 +549,12 @@ export function* facetValuesSteps(
     counts.set(value, (counts.get(value) ?? 0) + (shown ? 1 : 0));
   }
 
-  return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, limit);
+  return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count);
 }
 
 /** Column values with counts over the whole table (no other condition). */
-export function distinctValues(slice: TableSliceDto, column: ColumnDto, context: QueryContext = {}, limit = 200): FacetValue[] {
-  return facetValues(slice, column, { filters: [], sort: [] }, context, limit);
+export function distinctValues(slice: TableSliceDto, column: ColumnDto, context: QueryContext = {}): FacetValue[] {
+  return facetValues(slice, column, { filters: [], sort: [] }, context);
 }
 
 // The row mark is here, in the lazy engine, not in `tableQueryBasics.ts`: a row can only be stale once a filter has been

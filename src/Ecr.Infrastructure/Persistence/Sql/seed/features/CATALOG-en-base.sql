@@ -1854,7 +1854,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.formulaBarValue',            N'en', N'Value: {value}', 1),
     (N'grid.formulaBarNoValue',          N'en', N'(empty)', 1),
     (N'grid.totalsRowLabel',             N'en', N'Total', 1),
-    (N'grid.totalsCellHint',             N'en', N'Sum of {count} filled cells in this column', 1),
+    (N'grid.totalsCellHint',             N'en', N'Sum of {count} filled cells of the ordinary rows in this column. Balance, group and note rows are not added.', 1),
     (N'health.noChecks',                 N'en', N'No health checks are registered', 1),
     (N'health.noChecksHint',             N'en', N'The server returned an empty report. That is a server configuration problem, not an empty system.', 1),
     (N'health.noDbDetails',              N'en', N'The database check returned no details', 1),

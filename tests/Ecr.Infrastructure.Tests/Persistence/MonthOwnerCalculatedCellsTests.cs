@@ -161,7 +161,7 @@ public sealed class MonthOwnerCalculatedCellsTests(SqlServerFixture sql) : IDisp
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    /// <summary>Records the reads of calculated owner cells: only they return the period of the owner and filter by the kind of column.</summary>
+    /// <summary>Records the reads of calculated owner cells: only they return the period of the owner and take the columns as <c>@owners</c>.</summary>
     private sealed class Recorder : DbCommandInterceptor
     {
         public List<string> Texts { get; } = [];
@@ -172,7 +172,7 @@ public sealed class MonthOwnerCalculatedCellsTests(SqlServerFixture sql) : IDisp
         {
             ArgumentNullException.ThrowIfNull(command);
             if (command.CommandText.Contains("[OwnerPeriodKey]", StringComparison.Ordinal)
-                && command.CommandText.Contains("DataType", StringComparison.Ordinal))
+                && command.CommandText.Contains("OPENJSON(@owners)", StringComparison.Ordinal))
             {
                 Texts.Add(command.CommandText);
             }

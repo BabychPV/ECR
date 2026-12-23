@@ -164,3 +164,56 @@ describe('settle приносить те, що перечитувалось по
     expect(fetched).toEqual(expect.arrayContaining([JSON.stringify(['table-slice', 11, Period])]));
   });
 });
+
+/**
+ * fx-year-page-stale-after-job: a year document keeps all months in slices of the page's own month (its anchor), and a job names the
+ * months it wrote. A written November is this page: the fresh answer was thrown away, the old number stayed under «Recalculated»,
+ * and the end of the methodology run was told that everything had been read.
+ */
+describe('a year document: any written month of its year is the open page', () => {
+  const Anchor = 202601;
+  const inAnchor = (id: number, value: string): TableSliceDto => ({ ...slice(id, value), periodKey: Anchor });
+  function yearPage(layout: string | null): { qc: QueryClient; fetched: string[] } {
+    const { qc } = page();
+    const fetched: string[] = [];
+    qc.setQueryData(['document', Doc, Anchor], { id: Doc, templateLayout: layout });
+    qc.setQueryData(['document-tables', Doc, Anchor], [{ tableInstanceId: 21, sheetDefId: 1 }, { tableInstanceId: 22, sheetDefId: 1, sheetCopyId: 5 }]);
+    for (const id of [21, 22]) {
+      const key = ['table-slice', id, Anchor];
+      qc.setQueryData(key, inAnchor(id, '1'));
+      const observer = new QueryObserver(qc, { queryKey: key, queryFn: () => { fetched.push(JSON.stringify(key)); return Promise.resolve(inAnchor(id, 'read')); }, staleTime: Infinity });
+      unsubscribers.push(observer.subscribe(() => undefined));
+    }
+
+    return { qc, fetched };
+  }
+  const value = (qc: QueryClient, id: number): unknown => qc.getQueryData<TableSliceDto>(['table-slice', id, Anchor])?.rows[0]?.cells['F1'];
+  const settled = (qc: QueryClient, ids: readonly number[]): SettleFresh =>
+    freshOfSettle({ job: { jobId: 'x', state: 'Succeeded', percent: 100 }, calcStatus: {}, slices: ids.map((id) => compactSlice(inAnchor(id, '8'))) } as never, settleQueryOf(qc, Doc, Anchor), Anchor);
+
+  it.each([[[202611]], [[202602]], [[202612]], [[202602, 202611, 202612]]])('wrote %j: the answer of settle is shown, on the original and on the sheet copy, without a request', async (written) => {
+    const { qc, fetched } = yearPage('YearWithMonthColumns');
+    settleRecalculation(qc, jobId(), Doc, Anchor, 2, written, true, settled(qc, [21, 22]));
+    await flush();
+    expect([value(qc, 21), value(qc, 22)]).toEqual(['8', '8']);
+    expect(fetched).toEqual([]);
+  });
+
+  it('without an answer that covers the visible tables they are read once each, however many months were written', async () => {
+    const { qc, fetched } = yearPage('YearWithMonthColumns');
+    settleRecalculation(qc, jobId(), Doc, Anchor, 2, [202602, 202603, 202611], true, null);
+    await flush();
+    expect(fetched.sort()).toEqual([JSON.stringify(['table-slice', 21, Anchor]), JSON.stringify(['table-slice', 22, Anchor])]);
+    expect(value(qc, 21)).toBe('read');
+  });
+
+  it('another year is not this page; a monthly document does not re-read its month for another one', async () => {
+    const other = yearPage('YearWithMonthColumns');
+    settleRecalculation(other.qc, jobId(), Doc, Anchor, 2, [202511], true, null);
+    const monthly = yearPage('PerMonthCopies');
+    settleRecalculation(monthly.qc, jobId(), Doc, Anchor, 2, [202611], true, null);
+    await flush();
+    expect(other.fetched).toEqual([]);
+    expect(monthly.fetched).toEqual([]);
+  });
+});
