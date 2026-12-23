@@ -64,14 +64,15 @@ public sealed class DocumentCalcStatusStore(EcrDbContext db) : IDocumentCalcStat
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(m => m.JobId, m => m.PeriodKey);
         var live = db.JobProgresses.AsNoTracking().Where(p => p.State == Queued || p.State == Running);
-        var own = Facts(live.Where(p => p.DocumentId == documentId && p.JobCode == code));
-        var rows = await own.ToListAsync(ct).ConfigureAwait(false);
+        var jobs = live.Where(p => p.DocumentId == documentId && p.JobCode == code);
         if (named.Count > 0)
         {
+            // One read of both, so that MaxActive is the ceiling of the whole answer; each side keeps its own index.
             var ids = named.Select(g => g.Key).ToList();
-            rows = [.. (await Facts(live.Where(p => ids.Contains(p.JobId))).ToListAsync(ct).ConfigureAwait(false))
-                .Concat(rows).OrderBy(r => r.CreatedAt).Take(MaxActive)];
+            jobs = jobs.Concat(live.Where(p => ids.Contains(p.JobId)));
         }
+
+        var rows = await Facts(jobs).ToListAsync(ct).ConfigureAwait(false);
 
         return
         [
