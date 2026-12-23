@@ -421,6 +421,14 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
         var versionId = await MethodologyVersionAsync();
         await using var db = sql.CreateContext();
         var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+
+        // The rows named F_ are calculated rows of their template: there the old query and the new one agree.
+        if (rowKey.StartsWith("F_", StringComparison.Ordinal)
+            && await db.TableInstances.Where(i => i.Id == instanceId).Select(i => (int?)i.TableDefId).FirstOrDefaultAsync() is { } tableDefId)
+        {
+            await CalculatedRow.EnsureAsync(db, tableDefId, rowKey);
+        }
+
         await db.Database.ExecuteSqlAsync(
             $"""
              INSERT calc.CalculationResult

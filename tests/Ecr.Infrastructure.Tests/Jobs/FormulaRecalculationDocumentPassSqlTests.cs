@@ -352,8 +352,8 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
     }
 
     /// <summary>
-    /// April is being submitted, so the pass is postponed after March is committed - twice. The dependents hear about March from the
-    /// first pass on: a third attempt may never come.
+    /// April is being submitted, so the pass is postponed after March is committed. The dependents hear about March at once: the next
+    /// attempt may never come.
     /// </summary>
     [Fact]
     [Trait("Finding", "fx-source-state-misses-computed-cell")]
@@ -374,15 +374,13 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
                 "ECR-DOC-4091", "busy",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-4091.sheetBeingSubmitted" })));
 
-        for (var pass = 0; pass < 2; pass++)
+        await using (var db = world.Builder.CreateContext())
         {
-            await using var db = world.Builder.CreateContext();
             await Assert.ThrowsAsync<JobDeferredException>(() => Job(db, world, Substitute.For<IBackgroundJobScheduler>(), periods, hook)
                 .ExecuteAsync(request, new CapturingJobProgress(), CancellationToken.None));
         }
 
-        Assert.NotEmpty(told);
-        Assert.All(told, months => Assert.Equal([Period(3)], months)); // never April: it was not written
+        Assert.Equal([Period(3)], Assert.Single(told)); // not April: it was not written
     }
 
     /// <summary>

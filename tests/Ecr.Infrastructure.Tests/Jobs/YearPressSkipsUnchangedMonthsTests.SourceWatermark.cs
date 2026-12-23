@@ -256,6 +256,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     private async Task SourceRunAsync(TestDocument source, decimal value, DateTime at)
     {
         await using var db = Sql.CreateContext();
+        await CalculatedRow.EnsureAsync(db, source.TableDefId, "F_1");
         await db.Database.ExecuteSqlAsync($"""
             UPDATE calc.CalculationRun SET Status = N'Superseded'
              WHERE DocumentId = {source.DocumentId} AND PeriodKey = 202603 AND Status = N'Current';

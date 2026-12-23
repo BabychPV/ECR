@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceIssuesAnyTests.Draft.cs
+using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -85,7 +86,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
         await using var db = sql.CreateContext();
         Ecr.Application.Ports.ISourceCascadePendingGate gate =
             new Ecr.Infrastructure.Jobs.SourceCascadePendingGate(db, gateCache: null, DependencyGraphTestKit.Provider(db));
-        return await gate.SourceDataChangedAsync(w.World.Land.DocumentId, March, CancellationToken.None);
+        return await gate.SourceDataChangedAsync(w.World.Land.DocumentId, March, sheetDefId: null, CancellationToken.None);
     }
 
     private async Task<IReadOnlyList<Ecr.Application.Ports.SourceIssueRow>> OutdatedAsync(AnyWorld w)

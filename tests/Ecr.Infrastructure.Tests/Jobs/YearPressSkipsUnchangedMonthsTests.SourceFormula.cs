@@ -129,6 +129,48 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal([202601, 202603], run.Steps);
     }
 
+    /// <summary>
+    /// The person recalculates only the sheet, as the refusal says: submission of that sheet is free again. Such a run leaves the state
+    /// of the month as it was.
+    /// </summary>
+    /// <param name="otherSheetApproved">
+    /// <c>true</c> - instead the whole document is recalculated in a month with an approved sheet, which no run may change.
+    /// </param>
+    [Theory]
+    [Trait("Finding", Finding)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_recalculated_sheet_can_be_submitted_after_a_change_of_the_source(bool otherSheetApproved)
+    {
+        var (builder, document, source) = await SeenFormulaSourceAsync();
+        if (otherSheetApproved)
+        {
+            var at = SeenSource.AddMinutes(-30);
+            await Persistence.SourceIssueWorld.AddStateAsync(Sql, document.DocumentId, source.SheetDefId, 202603, at, at);
+            await Persistence.SourceIssueWorld.AddStateAsync(Sql, document.DocumentId, document.SheetDefId, 202603, at);
+        }
+
+        Assert.False(await RefusedAsync(document));
+        await WriteFormulaNumberAsync(source, 42m, SeenSource.AddMinutes(1));
+        Assert.True(await RefusedAsync(document));
+
+        await PressAsync(
+            builder, document, screen: 202603, SeenSource.AddMinutes(5), sheet: otherSheetApproved ? null : document.SheetDefId);
+        Assert.False(await RefusedAsync(document));
+
+        // The next change of the source counts again.
+        await WriteFormulaNumberAsync(source, 43m, SeenSource.AddMinutes(6));
+        Assert.True(await RefusedAsync(document));
+    }
+
+    private async Task<bool> RefusedAsync(TestDocument document)
+    {
+        await using var db = Sql.CreateContext();
+        ISourceCascadePendingGate gate =
+            new Ecr.Infrastructure.Jobs.SourceCascadePendingGate(db, gateCache: null, DependencyGraphTestKit.Provider(db));
+        return await gate.SourceDataChangedAsync(document.DocumentId, 202603, document.SheetDefId, CancellationToken.None);
+    }
+
     /// <summary>Control: with "recalculate dependents" off an ENTERED source number still wakes the consumer at the next press.</summary>
     [Fact]
     [Trait("Finding", Finding)]

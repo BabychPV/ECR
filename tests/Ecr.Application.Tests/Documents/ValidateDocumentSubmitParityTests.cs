@@ -151,7 +151,7 @@ public sealed class ValidateDocumentSubmitParityTests
     {
         _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
             .Returns(queued ? CascadePendingReason.SourceCascade : CascadePendingReason.None);
-        _cascadeGate.SourceDataChangedAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(true);
+        _cascadeGate.SourceDataChangedAsync(DocumentId, Period, null, Arg.Any<CancellationToken>()).Returns(true);
 
         var message = Assert.Single(await RunAsync());
 

@@ -390,6 +390,8 @@ public sealed class DocumentSourceStateTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
             versionId = version.Id;
         }
+        await CalculatedRow.EnsureAsync(
+            db, await db.TableInstances.Where(i => i.Id == w.InstanceId).Select(i => i.TableDefId).FirstAsync(), "F_CH4");
         var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO calc.CalculationResult
