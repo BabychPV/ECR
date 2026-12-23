@@ -23,7 +23,8 @@ public sealed class CalculationTriggerApprovedOverrideTests
 {
     private const long DocumentId = 4601;
     private static readonly PeriodKey Period = new(202601);
-    private static readonly ApprovedRecalculationOverride Override = new(9, "Акт 12");
+    private static readonly ApprovedRecalculationOverride Override =
+        new(9, "Акт 12", ConfirmedAt: new DateTime(2026, 1, 3, 9, 0, 0, DateTimeKind.Utc));
 
     private readonly IBackgroundJobScheduler _jobs = Substitute.For<IBackgroundJobScheduler>();
     private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
@@ -81,7 +82,7 @@ public sealed class CalculationTriggerApprovedOverrideTests
 
         var json = System.Text.Json.JsonSerializer.Serialize(_payload, RelaxedJson);
         Assert.Equal(
-            $$"""{"documentId":{{DocumentId}},"periodKey":{{Period.Value}},"triggeredByUserId":null,"sheetDefId":null,"recalculateSubmitted":true,"sourceHop":2,"includeApproved":true,"overrideUserId":9,"overrideReason":"Акт 12"}""",
+            $$"""{"documentId":{{DocumentId}},"periodKey":{{Period.Value}},"triggeredByUserId":null,"sheetDefId":null,"recalculateSubmitted":true,"sourceHop":2,"includeApproved":true,"overrideUserId":9,"overrideReason":"Акт 12","overrideConfirmedAt":"2026-01-03T09:00:00Z"}""",
             json);
     }
 

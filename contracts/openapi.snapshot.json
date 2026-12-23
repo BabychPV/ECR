@@ -2599,7 +2599,7 @@
         "description": "✎ sync-months-outside-project (AC-D): the last finished run of a month.",
         "properties": {
           "cause": {
-            "description": "Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not\nknown (also runs stored before the code).",
+            "description": "Known cause of the failure: `sourceProjectMissing`, `sourceProjectArchived` or `windowClosed`; `null` — not failed or not\nknown (also runs stored before the code).",
             "type": [
               "null",
               "string"

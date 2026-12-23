@@ -554,6 +554,18 @@ public static class DependencyInjection
         // ✎ integ-recalc-coalesce (AC-3): позначки перерахунку, що лишились без прогону (процес зник), — знову в чергу.
         services.AddHostedService<Jobs.DocumentRecalcMarkSweeper>();
 
+        // integ-recalc-self-heal (E1): recalculation intents written in the change's transaction; the dispatcher loop enqueues
+        // them after the commit in both queue modes and retries a failed enqueue (Api only, like the mark sweeper).
+        services.AddScoped<Jobs.RecalcOutbox>();
+        services.AddScoped<IRecalcOutbox>(sp => sp.GetRequiredService<Jobs.RecalcOutbox>());
+        services.AddHostedService<Jobs.RecalcOutboxService>();
+        services.AddScoped<IRecalcIntentHandler, Jobs.MigrationRecalcIntentHandler>(); // A1
+        services.AddScoped<IRecalcIntentHandler, Jobs.OpenedPeriodIntentHandler>(); // A2
+        services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.MethodologyPublishedIntentHandler>()); // A3
+        services.AddScoped<IRecalcIntentHandler, Jobs.MethodologyDocumentIntentHandler>(); // A3: one document and year
+        services.AddScoped<IRecalcIntentHandler, Jobs.SourceApprovalIntentHandler>(); // A4
+        services.AddScoped<IRecalcIntentHandler, Jobs.DocumentPeriodsIntentHandler>(); // A1: rows changed without formulas; unlocked months
+
         // MI-02 (F1c): черга в базі. Порти реєструються завжди (fencing читає оренду
         // й у режимі Quartz — там вона null); виконавець і адаптер — лише за
         // `Jobs:Queue:Mode = Database`. Дефолт — Quartz до зеленого F1d.
@@ -634,12 +646,15 @@ public static class DependencyInjection
         services.AddScoped<IRevalidateDocumentJob, Jobs.RevalidateDocumentJob>(); // P-1204-ISSUES-ONE-SOURCE (огляд MED-4b): одна перевірка на (документ, місяць)
         services.AddSingleton<Jobs.SourceBindingGateCache>(); // B179 L2 perf: ворота хука джерела без бази (TTL + явне скидання)
         services.AddSingleton<ISourceBindingGateInvalidation>(sp => sp.GetRequiredService<Jobs.SourceBindingGateCache>());
-        services.AddScoped<ISourceApprovalChangeTrigger, Jobs.SourceApprovalChangeTrigger>(); // B80 N2a → B179 L2: Approve/Reopen/видалення джерела за ApprovedOnly
+        services.AddScoped<Jobs.SourceApprovalChangeTrigger>(); // B80 N2a → B179 L2: Approve/Reopen/видалення джерела за ApprovedOnly
+        services.AddScoped<ISourceApprovalChangeTrigger>(sp => sp.GetRequiredService<Jobs.SourceApprovalChangeTrigger>());
         services.AddScoped<ISourceMonthApprovalGate>(sp => DocumentSourceMonthGate.Create(sp)); // B80 N2b: Submit/Approve споживача — лише з затвердженим місяцем джерела
         services.AddScoped<ISourceIssueReader>(sp => DocumentSourceMonthGate.Create(sp)); // B80 N4: проблеми джерела в панелі проблем розрахунку
         services.AddScoped<ISourceCascadePendingGate>(sp => new Jobs.SourceCascadePendingGate(
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<Jobs.SourceBindingGateCache>(),
-            sp.GetRequiredService<IDependencyGraphProvider>(), sp.GetRequiredService<IPeriodStore>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
+            sp.GetRequiredService<IDependencyGraphProvider>(), sp.GetRequiredService<IPeriodStore>(), sp.GetRequiredService<IClock>(),
+            sp.GetService<Application.Common.ICurrentUser>(), sp.GetRequiredService<Jobs.PublishPlanProblems>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
+        services.AddSingleton<Jobs.PublishPlanProblems>();
         // ✎ Прогноз каскаду — окремий екземпляр задачі (кеш читачів не ділиться з прогоном у тій самій області).
         services.AddScoped<Jobs.ISourceCascadePlanner>(sp => ActivatorUtilities.CreateInstance<Jobs.RecalculationJob>(sp));
         services.AddScoped<ISourceImpactAssessor, SourceImpactAssessor>(); // B80 N5 (D-554): вплив Approve/Reopen джерела на залежні + підтвердження
@@ -662,7 +677,8 @@ public static class DependencyInjection
         services.AddScoped<IMaterializationScheduler, Jobs.MaterializationScheduler>();
 
         // ✎ D-575: перерахунок документів періоду, що вийшов зі Scheduled — `PeriodStateJob` і зміна політики зсувів.
-        services.AddScoped<IOpenedPeriodRecalculation, Jobs.OpenedPeriodRecalculation>();
+        services.AddScoped<Jobs.OpenedPeriodRecalculation>();
+        services.AddScoped<IOpenedPeriodRecalculation>(sp => sp.GetRequiredService<Jobs.OpenedPeriodRecalculation>());
         services.AddScoped<Jobs.ArchiveJob>();
         services.AddScoped<Jobs.ConsistencyCheckJob>();
         services.AddScoped<Jobs.PartitionCheckJob>();

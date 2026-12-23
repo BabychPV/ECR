@@ -152,7 +152,9 @@ public sealed partial class RegistryImpactRecalculationJob(
                 var jobId = await trigger
                     .RequestDependentsAsync(
                         documentId, new PeriodKey(periodKey), hop,
-                        new ApprovedRecalculationOverride(request.OverrideUserId ?? 0, request.OverrideReason ?? string.Empty), ct)
+                        new ApprovedRecalculationOverride(
+                            request.OverrideUserId ?? 0, request.OverrideReason ?? string.Empty, ConfirmedAt: request.OverrideConfirmedAt),
+                        ct)
                     .ConfigureAwait(false);
                 if (jobId is not null)
                 {
@@ -172,7 +174,7 @@ public sealed partial class RegistryImpactRecalculationJob(
         await progress
             .ReportKeyAsync(
                 100,
-                "jobs.registryImpactDone",
+                request.ApprovedDropped ? "jobs.registryImpactDoneWithoutApproved" : "jobs.registryImpactDone",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["queued"] = queued.ToString(CultureInfo.InvariantCulture),
