@@ -13,6 +13,7 @@ using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -27,7 +28,7 @@ namespace Ecr.Api.Tests;
 /// «Січень–листопад» бачить і січень, і листопад; «лише січень» — тільки січень: межі кожного місяця — СВОЇ (D-214).
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class YearLayoutYearModesApiTests(SqlServerFixture sql)
+public sealed partial class YearLayoutYearModesApiTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const string Password = "Year-Modes-L6-2026!";
     private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
