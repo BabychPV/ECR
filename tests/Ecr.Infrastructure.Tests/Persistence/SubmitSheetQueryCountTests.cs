@@ -96,12 +96,18 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
     private const int MaxCommandsRequiredInputs = MaxCommandsBound + 7;
 
     /// <summary>
-    /// The one command before the transaction, when no edit waits yet: the version of the source settings
-    /// (<c>SourceLinks.LoadCachedAsync</c>). Every submission needs it to know whether the source data changed since the calculation.
-    /// One aggregate over <c>cfg.Template</c>: it grows neither with the tables nor with the documents. Exactly this one: a second
-    /// command must turn the test red. The ceilings above exist because of the exclusive lock and hold inside the transaction.
+    /// The commands before the transaction, when no edit waits yet. Every submission asks whether the source data changed since the
+    /// calculation (<c>DocumentSourceIssues.ListAsync</c>): the version of the source settings, one aggregate over <c>cfg.Template</c>;
+    /// if the database has a source at all, also the approval states of this document's month and the source state its run
+    /// recorded. No recorded state, as here - the question ends. They grow neither with the tables nor with the documents.
+    /// Exactly these: one more must turn the test red. The ceilings above exist because of the exclusive lock and hold inside the transaction.
     /// </summary>
-    private const string CommandBeforeLocks = "SourceStateChangedAt";
+    private static readonly string[] CommandsBeforeLocks =
+    [
+        "SourceStateChangedAt",
+        "SELECT [a].[Id], [a].[PeriodKey], [a].[Status], [a].[ApprovedAt]",
+        "SELECT [d].[Id] AS [Consumer]",
+    ];
 
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
 
@@ -123,6 +129,15 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         // ✎ Огляд M1: з обов'язковими входами — прив'язана КОЖНА таблиця (план на аркуш, а не на таблицю).
         var small = await ArrangeAsync(tableCount: 3, bindLastTable, requiredInputs);
         var large = await ArrangeAsync(tableCount: 12, bindLastTable, requiredInputs);
+
+        // A source in the database, as a database in use has one. Without it the question ends at the first command, so the number
+        // depended on whether an earlier test had left a source behind.
+        var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(monthColumns: 1);
+        await using (var db = CreateContext())
+        {
+            await db.Templates.Where(t => t.Id == source.TemplateId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true));
+        }
 
         // The first submission pays for the EF model and the plan cache. It comes after ALL documents are arranged: the settings of the
         // sources are remembered for one set of templates (SourceLinks.LoadCachedAsync, read before the transaction and its locks),
@@ -151,8 +166,8 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
             largeLocked <= ceiling,
             $"Submission: {largeLocked} commands inside the transaction, ceiling {ceiling}.\n{largeDetail}");
         Assert.True(
-            largeCount - largeLocked == 1 && CountOf(largeDetail, CommandBeforeLocks) == 1,
-            $"Submission: {largeCount - largeLocked} commands before the transaction, expected one, the version of the source settings.\n{largeDetail}");
+            largeCount - largeLocked == CommandsBeforeLocks.Length && Array.TrueForAll(CommandsBeforeLocks, c => CountOf(largeDetail, c) == 1),
+            $"Submission: {largeCount - largeLocked} commands before the transaction, expected these: {string.Join("; ", CommandsBeforeLocks)}.\n{largeDetail}");
     }
 
     [Fact]
