@@ -4954,8 +4954,8 @@ public interface IValidationResultStore
 на поданому/затвердженому аркуші — окрема відмова `lockedOverridesLost` → `409 ECR-DOC-0409`
 (`migrateLockedOverrides`), звіт `lockedOverridesLost` (кількість позначок) і `lockedOverrideItems` (код аркуша,
 період, статус; ≤ 200), без значень; після повернення аркуша в роботу перенос знімає позначку, як для решти D-461.
-Формульні
-колонки перенесених аркушів не перераховуються до повернення аркуша в роботу. Ціль не опублікована,
+Числа
+затверджених аркушів не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються після переносу. Ціль не опублікована,
 з іншого шаблону чи та сама — `422 ECR-TMPL-0422`. Подія — `aud.SecurityEvent`
 (`DocumentVersionMigrated`). Сигнатури — у `src/Ecr.Application/Ports/IDocumentVersionMigrationStore.cs`.
 
