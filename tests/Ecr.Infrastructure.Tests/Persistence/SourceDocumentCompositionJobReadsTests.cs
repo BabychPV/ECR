@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/Hse400CompositionJobReadsTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentCompositionJobReadsTests.cs
 using System.Data.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "perf-recalc-source-scan")]
-public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
+public sealed class SourceDocumentCompositionJobReadsTests(SqlServerFixture sql)
 {
     private const int Year = 2096;
     private const int Months = 3;
@@ -53,7 +53,7 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
             var counter = new ReadCounter();
             using (CalculationJobCache.Begin(Consumer))
             {
-                var cache = new Hse400CompositionCache();
+                var cache = new SourceDocumentCompositionCache();
                 for (var i = 0; i < methodologies; i++)
                 {
                     AssertSame(expected, await ReadAsync(s, cache, counter));
@@ -72,7 +72,7 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
         foreach (var documents in new[] { 1, 10 })
         {
             var counter = new ReadCounter();
-            var cache = new Hse400CompositionCache();
+            var cache = new SourceDocumentCompositionCache();
             for (var document = 0; document < documents; document++)
             {
                 using (CalculationJobCache.Begin(Consumer + document))
@@ -93,7 +93,7 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync(monthly: false);
         var counter = new ReadCounter();
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         using (CalculationJobCache.Begin(Consumer))
         {
             var reads = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => ReadAsync(s, cache, counter))));
@@ -110,7 +110,7 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
         var s = await ArrangeAsync(monthly: false);
         await SourceRunAsync(s, 5m);
         var counter = new ReadCounter();
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         using var older = CalculationJobCache.Begin(Consumer);
         await ReadAsync(s, cache, counter);
 
@@ -140,7 +140,7 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync(monthly: false);
         await SourceRunAsync(s, 5m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         using (CalculationJobCache.Begin(Consumer))
         {
             var before = await ReadAsync(s, cache);
@@ -199,7 +199,7 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
         var s = await ArrangeAsync(monthly: false);
         var older = s.Source.DocumentId;
         var chosen = await NewDocumentAsync(s, Year, 700m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         using (CalculationJobCache.Begin(job switch { "source" => chosen, "older" => older, _ => null }))
         {
             Assert.Equal([Year], (await ReadAsync(s, cache)).Years);
@@ -223,7 +223,7 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync(monthly: false);
         await ExecAsync($"UPDATE doc.Project SET ExcludeFromSources = 1 WHERE Id = {s.Source.ProjectId}");
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         using (CalculationJobCache.Begin(consumerJob ? Consumer : null))
         {
             Assert.Empty((await ReadAsync(s, cache)).Years);
@@ -237,7 +237,7 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
     public async Task Approval_and_reopening_are_seen_in_the_middle_of_a_job()
     {
         var s = await ArrangeAsync(monthly: false);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         using (CalculationJobCache.Begin(Consumer))
         {
             Assert.Empty((await ReadAsync(s, cache, approvedOnly: true)).Rows);
@@ -259,17 +259,17 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
     [Fact]
     public void The_cache_keeps_a_bounded_number_of_states_per_scope()
     {
-        var cache = new Hse400CompositionCache();
-        static Hse400Composition Value(int n) => new([], [n], []);
+        var cache = new SourceDocumentCompositionCache();
+        static SourceDocumentComposition Value(int n) => new([], [n], []);
         cache.Set("a", "used", Value(0));
-        for (var n = 1; n <= Hse400CompositionCache.MaxStatesPerScope * 3; n++)
+        for (var n = 1; n <= SourceDocumentCompositionCache.MaxStatesPerScope * 3; n++)
         {
             cache.Set("a", $"s{n}", Value(n));
             Assert.True(cache.TryGet("a", "used", out _));
         }
 
-        var kept = Enumerable.Range(1, Hse400CompositionCache.MaxStatesPerScope * 3).Count(n => cache.TryGet("a", $"s{n}", out _));
-        Assert.Equal(Hse400CompositionCache.MaxStatesPerScope - 1, kept);
+        var kept = Enumerable.Range(1, SourceDocumentCompositionCache.MaxStatesPerScope * 3).Count(n => cache.TryGet("a", $"s{n}", out _));
+        Assert.Equal(SourceDocumentCompositionCache.MaxStatesPerScope - 1, kept);
         Assert.False(cache.TryGet("b", "used", out _));
         cache.Set("a", "used", Value(9));
         Assert.True(cache.TryGet("a", "used", out var replaced));
@@ -418,17 +418,17 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
         return results;
     }
 
-    private async Task<Hse400Composition> ReadAsync(
-        Scene s, Hse400CompositionCache? cache, ReadCounter? counter = null, bool approvedOnly = false)
+    private async Task<SourceDocumentComposition> ReadAsync(
+        Scene s, SourceDocumentCompositionCache? cache, ReadCounter? counter = null, bool approvedOnly = false)
     {
         await using var db = counter is null ? sql.CreateContext() : sql.CreateContext(counter);
-        return await new Hse400CompositionReader(db, StoredResults(s), s.TemplateCode, cache)
+        return await new SourceDocumentCompositionReader(db, StoredResults(s), s.TemplateCode, cache)
             .ReadCompositionAsync(approvedOnly, CancellationToken.None, s.Source.ProjectId);
     }
 
-    private static void AssertSame(Hse400Composition expected, Hse400Composition actual) => Assert.Equal(Text(expected), Text(actual));
+    private static void AssertSame(SourceDocumentComposition expected, SourceDocumentComposition actual) => Assert.Equal(Text(expected), Text(actual));
 
-    private static string Text(Hse400Composition c)
+    private static string Text(SourceDocumentComposition c)
         => string.Join('\n', c.Rows.Select(r => r.ToString())) + "|" + string.Join(',', c.Years.Order()) + "|" + string.Join(',', c.EmptyMonths);
 
     private async Task ExecAsync(string text)

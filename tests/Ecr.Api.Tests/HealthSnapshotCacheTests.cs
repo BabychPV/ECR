@@ -11,7 +11,7 @@ public sealed class HealthSnapshotCacheTests
     private static readonly DateTime Now = new(2026, 10, 11, 12, 0, 0, DateTimeKind.Utc);
 
     private static SystemHealthSnapshot Snap(int running)
-        => new(new HealthJobCounts(running, 0, 0), new HealthSourceCounts(0, 0, 0), null, null, null);
+        => new(new HealthJobCounts(running, 0, 0), new HealthSourceCounts(0, 0, 0), null, null, null, []);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

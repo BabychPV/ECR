@@ -97,7 +97,7 @@ describe('buildDocumentIssues', () => {
     expect(issues.checked).toBe(false);
     expect(issues.items).toHaveLength(1);
     const [item] = issues.items;
-    expect(item).toMatchObject({ kind: 'calc', sheetKey: 'B', count: 56, targetLabel: 'openHse400', severity: 'error' });
+    expect(item).toMatchObject({ kind: 'calc', sheetKey: 'B', count: 56, targetLabel: 'openSource', severity: 'error' });
     expect(item?.problem).toContain('inspector.issues.calc.hse400.problem');
     expect(item?.why).not.toBeNull();
     expect(item?.target).toEqual({ type: 'sourceDocument', periodKey: Period, templateCode: 'SRC_COMPOSITION' });

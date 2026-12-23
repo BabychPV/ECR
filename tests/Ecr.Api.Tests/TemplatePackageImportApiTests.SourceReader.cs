@@ -33,8 +33,12 @@ public sealed partial class TemplatePackageImportApiTests
         await PublishAsync(seeded.VersionId).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, All).ConfigureAwait(true);
-        var package = WithoutReaderFields(await ExportAsync(client, seeded.VersionId).ConfigureAwait(true));
+        var package = await ExportAsync(client, seeded.VersionId).ConfigureAwait(true);
+        Assert.Empty(await FormerRuleWarningsAsync(client, package).ConfigureAwait(true));
+        package = WithoutReaderFields(package);
 
+        // The plan says which tables get the former rules (a hand-written package may not want them).
+        Assert.Equal(SourceTable, Assert.Single(await FormerRuleWarningsAsync(client, package).ConfigureAwait(true)));
         var created = await ApplyAsync(client, package).ConfigureAwait(true);
 
         var before = await SourceTableAsync(seeded.VersionId).ConfigureAwait(true);
@@ -131,6 +135,19 @@ public sealed partial class TemplatePackageImportApiTests
         var row = table.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("rowKey").GetString() == CalculatedKey);
         Assert.True(row.TryGetProperty("calculationTarget", out var target));
         Assert.Equal("Total", target.GetString());
+    }
+
+    /// <summary>Tables named by the plan warning about the former rules.</summary>
+    private static async Task<List<string?>> FormerRuleWarningsAsync(HttpClient client, JsonNode package)
+    {
+        var plan = await JsonAsync(await PostAsync(client, package, dryRun: true).ConfigureAwait(false), HttpStatusCode.OK)
+            .ConfigureAwait(false);
+        return
+        [
+            .. plan.GetProperty("warnings").EnumerateArray()
+                .Where(w => w.GetProperty("messageKey").GetString() == "templatePackage.msg.formerReaderRules")
+                .Select(w => w.GetProperty("params").GetProperty("tables").GetString()),
+        ];
     }
 
     private static Dictionary<string, string> Targets(TableDef table)

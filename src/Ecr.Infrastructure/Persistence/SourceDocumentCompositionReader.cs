@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Persistence;
 ///
 /// ✎ PERF-11 (аудит 21.11): склад документів (читання комірок усіх періодів + результати актуальних прогонів) не
 /// перечитується кожним прогоном doc×місяць Land. <c>cache</c> (один на процес; <c>null</c> — без кешу) тримає
-/// останній підрахований склад під ВІДБИТКОМ УСЬОГО, від чого він залежить (<see cref="Hse400CompositionCache"/>): обрані
+/// останній підрахований склад під ВІДБИТКОМ УСЬОГО, від чого він залежить (<see cref="SourceDocumentCompositionCache"/>): обрані
 /// екземпляри, версії їхніх рядків (<c>doc.TableRow.RowVersion</c> піднімає кожен запис комірки), опис рядків і колонок,
 /// актуальні прогони документів (звідси розрахункові <c>F_&lt;X&gt;</c>) і затверджені місяці. Відбиток рахується на КОЖНОМУ
 /// виклику дешевими запитами (без читання комірок), тож правка джерела дає інший відбиток і склад читається наново —
@@ -35,21 +35,21 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="templateCode">Код шаблону-джерела.</param>
 /// <param name="cache">Кеш складу (один на процес); <c>null</c> — без кешу.</param>
 /// <param name="logger">Журнал.</param>
-public sealed class Hse400CompositionReader(
+public sealed class SourceDocumentCompositionReader(
     EcrDbContext db,
     ICalculationResultStore results,
     string templateCode,
-    Hse400CompositionCache? cache = null,
-    ILogger<Hse400CompositionReader>? logger = null)
+    SourceDocumentCompositionCache? cache = null,
+    ILogger<SourceDocumentCompositionReader>? logger = null)
 {
     /// <summary>Склад із документів HSE400 (через кеш, якщо він заданий).</summary>
     /// <param name="approvedOnly">Стан-ворота зв'язки: лише затверджені місяці.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="projectId">
     /// ✎ hse400-direct-ref P1 (P-1130-HSE400-PROJ, AC-10): лише документи ЦЬОГО проєкту — фільтр ДО вибору документа року
-    /// (<see cref="Hse400DocumentReader"/>); <c>null</c> — усі проєкти (знімок довідника до P4).
+    /// (<see cref="SourceDocumentReader"/>); <c>null</c> — усі проєкти (знімок довідника до P4).
     /// </param>
-    internal async Task<(IReadOnlyList<Hse400CompositionRow> Rows, IReadOnlyCollection<int> Years)> ReadDocumentsAsync(
+    internal async Task<(IReadOnlyList<SourceDocumentCompositionRow> Rows, IReadOnlyCollection<int> Years)> ReadDocumentsAsync(
         bool approvedOnly, CancellationToken ct, int? projectId = null)
     {
         var composition = await ReadCompositionAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
@@ -64,7 +64,7 @@ public sealed class Hse400CompositionReader(
     /// perf-issues-year-panel-1s: only the source documents of these years, both ends included (the Issues panel); <c>null</c> - all years
     /// (a recalculation). Part of the cache scope: different ranges do not push each other out.
     /// </param>
-    internal async Task<Hse400Composition> ReadCompositionAsync(
+    internal async Task<SourceDocumentComposition> ReadCompositionAsync(
         bool approvedOnly, CancellationToken ct, int? projectId = null, (int From, int To)? yearRange = null)
     {
         var scope = CacheScope(projectId) + (yearRange is { } range ? $"|y{range.From}-{range.To}" : string.Empty);
@@ -76,7 +76,7 @@ public sealed class Hse400CompositionReader(
         // perf-issues-year-panel-1s: from the source template down by seeks (TemplateVersion, SheetDef, TableDef, ColumnDef). As an EF query
         // over SourceLinks.ReadableTableIds it scanned the tables and month columns of every template. The rule is the same one
         // (a table with a month column); a test compares the two.
-        var allTables = await PerJobAsync($"hse400-composition:tables:{templateCode}", () => db.Database.SqlQuery<SourceTable>($"""
+        var allTables = await PerJobAsync($"source-composition:tables:{templateCode}", () => db.Database.SqlQuery<SourceTable>($"""
                 SELECT t.Id AS TemplateId, d.Id, d.Code, v.Layout, d.ZeroInputMonthGivesZeroResults
                   FROM cfg.Template AS t
                  INNER LOOP JOIN cfg.TemplateVersion AS v WITH (FORCESEEK) ON v.TemplateId = t.Id
@@ -109,7 +109,12 @@ public sealed class Hse400CompositionReader(
 
         if (streamByTable.Count == 0)
         {
-            return new Hse400Composition([], [], []);
+            if (logger is not null)
+            {
+                LogNoReadableTable(logger, templateCode, null);
+            }
+
+            return new SourceDocumentComposition([], [], []);
         }
 
         var tableIds = streamByTable.Keys.ToList();
@@ -177,7 +182,7 @@ public sealed class Hse400CompositionReader(
         {
             var readNow = false;
             instances = await job.GetOrAddAsync(
-                $"{scope}|hse400-composition:instances:g{job.ForeignGeneration}",
+                $"{scope}|source-composition:instances:g{job.ForeignGeneration}",
                 () =>
                 {
                     readNow = true;
@@ -193,7 +198,7 @@ public sealed class Hse400CompositionReader(
 
         if (instances.Count == 0)
         {
-            return new Hse400Composition([], [], []);
+            return new SourceDocumentComposition([], [], []);
         }
 
         var documentByYear = instances
@@ -205,7 +210,7 @@ public sealed class Hse400CompositionReader(
         var chosenTableIds = chosen.Select(i => i.TableDefId).Distinct().ToList();
 
         var tablesKey = string.Join(',', chosenTableIds.Order());
-        var monthColumns = await PerJobAsync($"hse400-composition:months:{tablesKey}", () => db.ColumnDefs.AsNoTracking()
+        var monthColumns = await PerJobAsync($"source-composition:months:{tablesKey}", () => db.ColumnDefs.AsNoTracking()
             .Where(c => chosenTableIds.Contains(c.TableDefId) && c.IsMonthColumn && !c.IsDeleted && c.MonthNumber != null)
             .Select(c => new { c.Id, c.TableDefId, c.Code, Month = c.MonthNumber!.Value })
             .ToListAsync(ct), ct).ConfigureAwait(false);
@@ -218,7 +223,7 @@ public sealed class Hse400CompositionReader(
                     .ToDictionary(x => x.Key, x => (int)x.First().Month, StringComparer.OrdinalIgnoreCase));
         var monthColumnIds = monthByColumn.Keys.ToList();
 
-        var rowDefs = await PerJobAsync($"hse400-composition:rows:{tablesKey}", () => db.RowDefs.AsNoTracking()
+        var rowDefs = await PerJobAsync($"source-composition:rows:{tablesKey}", () => db.RowDefs.AsNoTracking()
             .Where(r => chosenTableIds.Contains(r.TableDefId) && !r.IsDeleted)
             .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal, r.ExportName, r.ExportAliasesJson, r.CalculationRole })
             .ToListAsync(ct), ct).ConfigureAwait(false);
@@ -256,7 +261,7 @@ public sealed class Hse400CompositionReader(
         // їх немає (вхід + розрахункові F_ з прогонів), тож кеш працює; поява формули вимикає його без ручних дій.
         // Комірковий агрегат замість застороги не взято: на Land він коштує стільки ж, скільки саме читання (0,84 с CPU).
         var cacheable = cache is not null
-            && !await PerJobAsync($"hse400-composition:unstamped-writers:{tablesKey}", async () =>
+            && !await PerJobAsync($"source-composition:unstamped-writers:{tablesKey}", async () =>
                 await db.FormulaDefs.AsNoTracking()
                     .AnyAsync(f => chosenTableIds.Contains(f.TableDefId) && !f.IsDeleted, ct).ConfigureAwait(false)
                 || await db.PermitSheetBindings.AsNoTracking()
@@ -301,14 +306,14 @@ public sealed class Hse400CompositionReader(
             // the consumer records the source state at start (SourceStateJson), so the next press will recalculate it.
             var (stamp, currentRuns) = job is not null && foreign
                 ? await job.GetOrAddAsync(
-                        $"{scope}|hse400-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
+                        $"{scope}|source-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
                     .ConfigureAwait(false)
                 : await StampAsync().ConfigureAwait(false);
             var rowCount = stamp.Cnt;
             var rowStamp = stamp.MaxVersion;
             var rowSum = stamp.SumVersion ?? 0m;
 
-            fingerprint = Hse400CompositionCache.Fingerprint(
+            fingerprint = SourceDocumentCompositionCache.Fingerprint(
                 approvedOnly,
                 chosen.Select(i => (i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue)),
                 rowCount,
@@ -323,13 +328,13 @@ public sealed class Hse400CompositionReader(
             // The same fingerprint means the same composition: the job keeps it (no re-read when other jobs push it out of the process
             // cache), and parallel branches of the job wait for one read.
             return job is not null && foreign
-                ? await job.GetOrAddAsync($"{scope}|hse400-composition:value:{fingerprint}", CachedAsync, ct).ConfigureAwait(false)
+                ? await job.GetOrAddAsync($"{scope}|source-composition:value:{fingerprint}", CachedAsync, ct).ConfigureAwait(false)
                 : await CachedAsync().ConfigureAwait(false);
         }
 
         return await ComposeAsync().ConfigureAwait(false);
 
-        async Task<Hse400Composition> CachedAsync()
+        async Task<SourceDocumentComposition> CachedAsync()
         {
             if (cache!.TryGet(scope, fingerprint!, out var hit))
             {
@@ -341,7 +346,7 @@ public sealed class Hse400CompositionReader(
             return composition;
         }
 
-        async Task<Hse400Composition> ComposeAsync()
+        async Task<SourceDocumentComposition> ComposeAsync()
         {
             var tableRows = await db.TableRows.AsNoTracking()
                 .Where(r => periodKeys.Contains(r.PeriodKeyValue) && instanceIds.Contains(r.TableInstanceId) && !r.IsDeleted)
@@ -370,7 +375,7 @@ public sealed class Hse400CompositionReader(
             }
 
             var instanceById = chosen.ToDictionary(i => i.Id);
-            var found = new List<(int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId)>();
+            var found = new List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)>();
 
             bool Passes(long documentId, int tableDefId, int year, int month)
                 => approved is null || approved.Contains((documentId, tableDefId, year, month));
@@ -400,7 +405,7 @@ public sealed class Hse400CompositionReader(
 
                 var inputMonth = (year, instance.TableDefId, monthByColumn[cell.ColumnDefId]);
                 inputMonths[inputMonth] = (!inputMonths.TryGetValue(inputMonth, out var allZero) || allZero) && cell.Value == 0m;
-                found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, row.RowKeyValue), new Hse400DocumentCell(
+                found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, row.RowKeyValue), new SourceDocumentCell(
                     year, monthByColumn[cell.ColumnDefId], streamByTable[instance.TableDefId], row.RowKeyValue, cell.Value),
                     instance.Id));
             }
@@ -428,7 +433,7 @@ public sealed class Hse400CompositionReader(
                         continue;
                     }
 
-                    found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, rowKey), new Hse400DocumentCell(
+                    found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, rowKey), new SourceDocumentCell(
                         year, month, streamByTable[instance.TableDefId], rowKey, result.Value, IsCalculated: true), instance.Id));
                 }
             }
@@ -457,7 +462,7 @@ public sealed class Hse400CompositionReader(
                     if (!calculatedFound.Contains((year, tableDefId, month, rowKey.ToUpperInvariant())))
                     {
                         found.Add((year, tableDefId, OrdinalOf(tableDefId, rowKey),
-                            new Hse400DocumentCell(year, month, streamByTable[tableDefId], rowKey, 0m, IsCalculated: true), 0L));
+                            new SourceDocumentCell(year, month, streamByTable[tableDefId], rowKey, 0m, IsCalculated: true), 0L));
                     }
                 }
             }
@@ -476,9 +481,9 @@ public sealed class Hse400CompositionReader(
             var kept = found.Select(InputKeyOf).ToHashSet();
             var conflicted = entered
                 .Where(f => !f.Cell.IsCalculated && !kept.Contains(InputKeyOf(f)))
-                .Select(f => new Hse400EmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
+                .Select(f => new SourceDocumentEmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
                 .ToHashSet();
-            var emptyMonths = Hse400EmptyMonths.Find(found.Where(f => zeroMonthTables.Contains(f.TableDefId)).Select(f => f.Cell))
+            var emptyMonths = SourceDocumentEmptyMonths.Find(found.Where(f => zeroMonthTables.Contains(f.TableDefId)).Select(f => f.Cell))
                 .Where(m => !conflicted.Contains(m)).ToList();
 
             // ✎ no-hardcode-templates PR2: імена показників — з ДАНИХ рядків шаблону (RowDef.ExportName/ExportAliases), однаково
@@ -490,7 +495,7 @@ public sealed class Hse400CompositionReader(
                     g => (IReadOnlyList<SourceExportRow>)g.OrderBy(r => r.Ordinal)
                         .Select(r => SourceExportNames.Row(r.RowKeyValue, r.ExportName, r.ExportAliasesJson))
                         .ToList());
-            var rows = new List<Hse400CompositionRow>();
+            var rows = new List<SourceDocumentCompositionRow>();
             foreach (var group in found
                          .GroupBy(f => (f.Year, f.TableDefId, f.Cell.Month))
                          .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.TableDefId).ThenBy(g => g.Key.Month))
@@ -508,11 +513,11 @@ public sealed class Hse400CompositionReader(
 
                 var stream = streamByTable[group.Key.TableDefId];
                 rows.AddRange(SourceExportNames.Resolve(exportTable, values)
-                    .Select(x => new Hse400CompositionRow(group.Key.Year, group.Key.Month, stream, x.Key, x.Value)));
+                    .Select(x => new SourceDocumentCompositionRow(group.Key.Year, group.Key.Month, stream, x.Key, x.Value)));
             }
 
             IReadOnlyCollection<int> years = [.. documentByYear.Keys];
-            return new Hse400Composition(rows, years, emptyMonths);
+            return new SourceDocumentComposition(rows, years, emptyMonths);
         }
     }
 
@@ -521,7 +526,7 @@ public sealed class Hse400CompositionReader(
 
     /// <summary>Показник місяця таблиці — ключ, за яким <see cref="OwnerFirst"/> обирає одне значення.</summary>
     private static (int Year, int TableDefId, string RowKey, int Month) InputKeyOf(
-        (int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId) found)
+        (int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId) found)
         => (found.Year, found.TableDefId, found.Cell.RowKey.ToUpperInvariant(), found.Cell.Month);
 
     /// <summary>
@@ -533,8 +538,8 @@ public sealed class Hse400CompositionReader(
     /// (таблиця, період) → екземпляр для таблиць, де правило діє (місячний проєкт, версія <c>YearWithMonthColumns</c>);
     /// таблиці поза ним — як до P1 (перше значення).
     /// </param>
-    internal List<(int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId)> OwnerFirst(
-        List<(int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId)> found,
+    internal List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)> OwnerFirst(
+        List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)> found,
         IReadOnlyDictionary<(int TableDefId, int PeriodKeyValue), long> owners)
     {
         if (owners.Count == 0)
@@ -614,4 +619,10 @@ public sealed class Hse400CompositionReader(
         var who = projectId is { } project ? $"p{project}" : "all";
         return $"{connection.DataSource}|{connection.Database}|{templateCode}|{who}";
     }
+
+    private static readonly Action<ILogger, string, Exception?> LogNoReadableTable =
+        LoggerMessage.Define<string>(
+            LogLevel.Warning,
+            new EventId(4002, "SourceWithoutMonthTables"),
+            "Source template {TemplateCode} has no table with month columns: nothing can be read from its documents.");
 }

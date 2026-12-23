@@ -238,7 +238,7 @@ public sealed class CalculationJobCacheTests
     }
 
     /// <summary>
-    /// ✎ debts-1216 (огляд #1284 LOW, Hse400CompositionReader.PerJobAsync): спільне завантаження почала гілка A своїм токеном;
+    /// ✎ debts-1216 (огляд #1284 LOW, SourceDocumentCompositionReader.PerJobAsync): спільне завантаження почала гілка A своїм токеном;
     /// A скасовано — гілка B (свій токен живий) не падає слідом, а дочитує значення своїм завантажувачем.
     /// </summary>
     [Fact]

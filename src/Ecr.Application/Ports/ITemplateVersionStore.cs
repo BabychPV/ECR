@@ -414,6 +414,11 @@ public interface ITemplateVersionStore
     /// <returns>Рядок на кожну живу колонку кожної такої версії.</returns>
     public Task<IReadOnlyList<PublishedColumnType>> ListPublishedColumnTypesAsync(int templateId, CancellationToken ct);
 
+    /// <summary>The current published version of the template (the latest one); <c>null</c> - none.</summary>
+    /// <param name="templateId">Template.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<int?> FindPublishedVersionIdAsync(int templateId, CancellationToken ct);
+
     /// <summary>
     /// ✎ LAND-YEAR L0a: псевдоніми місячних входів методологій (<c>cfg.MonthInputAlias</c>) таблиць версії — вхід
     /// перевірки публікації <c>PublishChecks.CheckMonthInputAliases</c>. Таблиця версії — через <c>TableDef → SheetDef</c>

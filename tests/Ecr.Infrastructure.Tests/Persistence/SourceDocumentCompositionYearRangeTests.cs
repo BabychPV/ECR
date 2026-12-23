@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/Hse400CompositionYearRangeTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentCompositionYearRangeTests.cs
 using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -26,7 +26,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "perf-issues-year-panel-1s")]
-public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
+public sealed class SourceDocumentCompositionYearRangeTests(SqlServerFixture sql)
 {
     private const int Year = 2095;
     private const int Months = 3;
@@ -103,7 +103,7 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
     public async Task Ranges_keep_their_own_cached_state_and_see_an_edit()
     {
         var s = await ArrangeAsync(monthly: false, templateNamed: true);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         (int, int)?[] ranges = [null, (Year, Year), (Year + 1, Year + 1), (Year, Year + 1)];
         for (var turn = 0; turn < 3; turn++)
         {
@@ -167,7 +167,7 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
         await database.InitializeAsync();
         try
         {
-            var world = new Hse400CompositionYearRangeTests(database);
+            var world = new SourceDocumentCompositionYearRangeTests(database);
             var s = await world.ArrangeAsync(monthly: true, templateNamed: true);
             var other = await new TestDocumentBuilder(database.ConnectionString).BuildAsync(
                 Period(Year, 1), columnCount: 1, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
@@ -335,15 +335,15 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
              EXEC sys.sp_executesql @sql, N'@from int', @from;
              """);
 
-    private async Task<Hse400Composition> ReadAsync(Scene s, (int From, int To)? years, Hse400CompositionCache? cache = null)
+    private async Task<SourceDocumentComposition> ReadAsync(Scene s, (int From, int To)? years, SourceDocumentCompositionCache? cache = null)
     {
         await using var db = sql.CreateContext();
         return await ReadAsync(db, s, years, cache);
     }
 
-    private static Task<Hse400Composition> ReadAsync(
-        EcrDbContext db, Scene s, (int From, int To)? years, Hse400CompositionCache? cache)
-        => new Hse400CompositionReader(db, EmptyResults(), s.TemplateCode, cache)
+    private static Task<SourceDocumentComposition> ReadAsync(
+        EcrDbContext db, Scene s, (int From, int To)? years, SourceDocumentCompositionCache? cache)
+        => new SourceDocumentCompositionReader(db, EmptyResults(), s.TemplateCode, cache)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.Shape.ProjectId, years);
 
     /// <summary>A statement of the warm read, its logical reads and the tables its plan scans.</summary>
@@ -359,7 +359,7 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
         // (measured with 1, 10 and 10 documents of 11 times the size).
         await ExecAsync("ALTER INDEX ALL ON doc.TableInstance REBUILD");
         await ExecAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         Assert.NotEmpty((await ReadAsync(s, (Year, Year), cache)).Rows);
         var recorder = new Recorder();
         await using (var db = sql.CreateContext(recorder))
