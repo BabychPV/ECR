@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -23,12 +24,19 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// The limit is the same thought for every table: it is read a fixed number of times, never once per document, per change or per run. The
 /// cost of the rest of the statement is taken away: it is measured before the first change of the binding.
 /// </para>
+/// <para>
+/// ⛔ The tables alone don't show everything: the server can read the changes once, keep them in a work table and read that again for every
+/// document. So the rows that all operators of the plan pass on are limited too: they may grow with the changes and with the documents, never
+/// with their product.
+/// </para>
 /// </remarks>
 public sealed partial class DocumentStaleResultsStoreTests
 {
     private const string PlansTag = "BindingPlans";
 
     private const int PlansSmallMonth = 203209;
+
+    private const string AllOperators = "all operators";
 
     private static readonly string[] MarkTables = ["[StructureChange]", "[TableInstance]", "[CalculationRun]"];
 
@@ -114,11 +122,116 @@ public sealed partial class DocumentStaleResultsStoreTests
                     }
                 }
 
+                // Every change passes through a fixed number of operators, every document and every old run too.
+                var passed = cost[AllOperators].Rows - before[key][AllOperators].Rows;
+                var passLimit = (40L * changes) + (100L * documents) + (10L * oldRuns * documents);
+                if (passed > passLimit)
+                {
+                    red.Add($"{state}, {key}, {AllOperators}: {passed} rows (limit {passLimit})");
+                }
+
                 Assert.True(cost["[StructureChange]"].Rows > 0, $"{state}, {key}: the plan does not read the changes");
             }
         }
 
         Assert.True(red.Count == 0, string.Join(Environment.NewLine, red));
+    }
+
+    /// <summary>
+    /// The moment of the mark, sheet by sheet: the list and the map name the first change after the run, the panels the last one; a change that
+    /// is not older than the approval is hidden by it. The hours of the changes: the binding 1, 3, 5, 5 and 7, the row filter 4.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Marks_are_compared_with_the_run_and_the_approval_of_each_sheet()
+    {
+        (string Case, int Run, DocumentStatus? Sheet, int? Approved, int? Reopened, int? First, int? Last)[] cases =
+        [
+            ("run before all changes", 0, null, null, null, 1, 7),
+            ("run at the moment of a change", 3, null, null, null, 4, 7),
+            ("run at the moment of two changes", 5, null, null, null, 7, 7),
+            ("run at the moment of the last change", 7, null, null, null, null, null),
+            ("run after all changes", 8, null, null, null, null, null),
+            ("submitted", 0, DocumentStatus.Submitted, null, null, 1, 7),
+            ("approved at the moment of a change", 0, DocumentStatus.Approved, 5, null, 1, 4),
+            ("approved after all changes", 0, DocumentStatus.Approved, 8, null, 1, 7),
+            ("approved at the moment of the first change", 0, DocumentStatus.Approved, 1, null, null, null),
+            ("no change between the run and the approval", 3, DocumentStatus.Approved, 4, null, null, null),
+            ("approved, the moment is not known", 0, DocumentStatus.Approved, null, null, null, null),
+            ("run over an approved sheet", 8, DocumentStatus.Approved, 6, null, null, null),
+            ("run over an approved sheet that returned to work", 8, DocumentStatus.Draft, 6, 9, 7, 7),
+        ];
+
+        var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
+        await using var _ = db;
+        try
+        {
+            var version = await BoundVersionAsync(db, chain, OutputWithResults);
+            foreach (var hour in new[] { 1, 3, 5, 5, 7 })
+            {
+                await BindingRecordAsync(db, chain, version.BindingId, CalculationBindingChange.UpdatePublished, Now.AddHours(hour));
+            }
+
+            await FilterRecordAsync(db, chain, version.MethodologyId, Now.AddHours(4));
+
+            var ids = new Dictionary<string, long>();
+            foreach (var one in cases)
+            {
+                var id = await db.Database.SqlQuery<long>($$"""
+                    DECLARE @id bigint;
+                    INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedByUserId, CreatedAt, ModifiedByUserId, ModifiedAt)
+                    VALUES ({{chain.ProjectId}}, {{$"BM-{chain.ProjectId}-{ids.Count}"}}, 1, {{Now}}, 1, {{Now}});
+                    SET @id = SCOPE_IDENTITY();
+                    INSERT INTO doc.TableInstance (Id, DocumentId, TableDefId, PeriodKey, CreatedAt, ModifiedAt)
+                    VALUES (-@id, @id, {{chain.TableDefId}}, {{YearMonth}}, {{Now}}, {{Now}});
+                    INSERT INTO calc.CalculationRun (ProjectId, DocumentId, PeriodKey, StartedAt, FinishedAt, Status, ModulesProfileJson)
+                    VALUES ({{chain.ProjectId}}, @id, {{YearMonth}}, {{Now.AddHours(one.Run)}}, {{Now.AddHours(one.Run)}}, N'Current', N'{"inputsScope":"doc"}');
+                    SELECT @id AS Value;
+                    """).ToListAsync();
+                ids.Add(one.Case, Assert.Single(id));
+                if (one.Sheet is { } status)
+                {
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ReopenedAt, ReopenReason)
+                        VALUES ({ids[one.Case]}, {chain.SheetDefId}, {YearMonth}, {(int)status}, {At(one.Approved)}, {At(one.Reopened)},
+                                {(one.Reopened is null ? null : "back to work")});
+                        """);
+                }
+            }
+
+            var list = await StaleResultsQuery.Documents(db, YearMonth).ToListAsync();
+            var map = await StaleResultsByIdsQuery.PeriodDocuments(db, YearMonth).ToListAsync();
+            var methodologies = new MethodologyStore(db);
+            var wrong = new List<string>();
+            foreach (var one in cases)
+            {
+                var id = ids[one.Case];
+                Compare("list", At(one.First), list.SingleOrDefault(r => r.DocumentId == id)?.Since);
+                Compare("map", At(one.First), map.SingleOrDefault(r => r.DocumentId == id)?.Since);
+                Compare("panels", At(one.Last), (await methodologies.GetCalculationFreshnessAsync(id, YearMonth, null, CancellationToken.None)).InputsChangedAt);
+                Compare(
+                    "panels of several months", At(one.Last),
+                    (await methodologies.GetCalculationFreshnessManyAsync(id, [YearMonth], null, CancellationToken.None))[YearMonth].InputsChangedAt);
+
+                void Compare(string reader, DateTime? expected, DateTime? actual)
+                {
+                    if (expected != actual)
+                    {
+                        wrong.Add($"{one.Case}, {reader}: expected {expected:HH:mm}, got {actual:HH:mm}");
+                    }
+                }
+            }
+
+            Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
+        }
+        finally
+        {
+            await ReleaseMonthRunsAsync(db, chain);
+        }
+
+        static DateTime? At(int? hour) => hour is { } h ? Now.AddHours(h) : null;
     }
 
     /// <summary>
@@ -217,12 +330,14 @@ public sealed partial class DocumentStaleResultsStoreTests
         return costs;
     }
 
-    /// <summary>Rows and pages that the operators of the plan read from each table of the marks.</summary>
+    /// <summary>
+    /// Rows and pages that the operators of the plan read from each table of the marks, and the rows that all its operators pass on.
+    /// </summary>
     private static Dictionary<string, (long Rows, long Reads)> TableCosts(string plan)
     {
         XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var operators = XDocument.Parse(plan).Descendants(ns + "RelOp").ToList();
-        return MarkTables.ToDictionary(table => table, table =>
+        var costs = MarkTables.ToDictionary(table => table, table =>
         {
             var threads = operators
                 .Where(op => op.Elements().Any(e => e.Elements(ns + "Object").Any(o => (string?)o.Attribute("Table") == table)))
@@ -232,6 +347,9 @@ public sealed partial class DocumentStaleResultsStoreTests
                 threads.Sum(t => Number((string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows"))),
                 threads.Sum(t => Number((string?)t.Attribute("ActualLogicalReads"))));
         });
+        costs.Add(AllOperators, (
+            operators.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").Sum(t => Number((string?)t.Attribute("ActualRows"))), 0));
+        return costs;
 
         static long Number(string? value) => long.Parse(value ?? "0", CultureInfo.InvariantCulture);
     }
