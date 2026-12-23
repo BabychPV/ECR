@@ -29,7 +29,8 @@ const kinds: readonly Kind[] = [
   { name: 'in a page that is not on the screen (one frame a second)', query: '', rows: 6, settle: 500, hidden: true },
 ];
 
-const cell = (page: Page, row: number) => page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="1"][data-rgrow="${String(row)}"]`).first();
+/** QTY by its place in the whole table: the first columns of a wide one are pinned and counted in a section of their own. */
+const cell = (page: Page, row: number) => page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[aria-colindex="2"][data-rgrow="${String(row)}"]`).first();
 const field = (page: Page) => page.locator('.edit-input-wrapper input');
 const sentFor = (page: Page, rowKey: string): Promise<string> =>
   page.evaluate(
