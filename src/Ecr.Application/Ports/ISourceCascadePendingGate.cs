@@ -81,9 +81,10 @@ public sealed record WaitingRecalculation(int WaitingMinutes, int HeldMinutes);
 /// <param name="RetryInMinutes">The same from now, rounded up, at least 1.</param>
 /// <param name="PeriodKeys">Months still to be recalculated; empty - the publish is not divided into documents yet.</param>
 /// <param name="SourceDocument">The source document it waits for («project / key»); <c>null</c> - the document itself.</param>
+/// <param name="SourceDocumentId">Its id: whether the reader may open it, and so see its name, is for the caller to decide.</param>
 public sealed record PublishHold(
     long IntentId, string Methodology, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes,
-    IReadOnlyList<int> PeriodKeys, string? SourceDocument);
+    IReadOnlyList<int> PeriodKeys, string? SourceDocument, long? SourceDocumentId = null);
 
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>
 public enum CascadePendingReason

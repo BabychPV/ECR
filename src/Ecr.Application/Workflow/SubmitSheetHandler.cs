@@ -342,7 +342,8 @@ public sealed class SubmitSheetHandler(
         // The same place refuses numbers calculated from source data that has changed since, when nothing is queued to fix them.
         if (await SourceCascadePendingCheck.FindForSubmissionAsync(
                 cascadeGate, documentId, periodKey, outdated, "Подання", ct,
-                token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token))
+                token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
+                async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed)
                 .ConfigureAwait(false)
             is { } sourceRefusal)
         {

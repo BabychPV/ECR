@@ -105,7 +105,7 @@ describe('AC-0: ворота документа — свій вид, ціль і
   });
 
   it('a publish that keeps failing does not pass by itself: it is an item with the text of the server', () => {
-    for (const key of ['publishFailing', 'publishFailingNoRight', 'publishSourceFailing', 'publishNotPrepared']) {
+    for (const key of ['publishFailing', 'publishFailingNoRight', 'publishSourceFailing', 'publishSourceFailingHidden', 'publishNotPrepared']) {
       const messageKey = `err.ECR-SUB-4221.${key}`;
       const { items, calcState } = buildDocumentIssues(sources({ messages: [gate(messageKey)] }));
 

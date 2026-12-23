@@ -46,6 +46,9 @@ public static class SourceCascadePendingCheck
     /// <summary>The same for a source document: that one has to be recalculated.</summary>
     public const string PublishSourceFailingMessageKey = "err.ECR-SUB-4221.publishSourceFailing";
 
+    /// <summary>The same for a reader who may not open the source document: it is not named, as in Issues.</summary>
+    public const string PublishSourceFailingHiddenMessageKey = "err.ECR-SUB-4221.publishSourceFailingHidden";
+
     /// <summary>The publish could not even be divided into documents: a recalculation by hand does not help.</summary>
     public const string PublishNotPreparedMessageKey = "err.ECR-SUB-4221.publishNotPrepared";
 
@@ -53,7 +56,7 @@ public static class SourceCascadePendingCheck
     public static IReadOnlyList<string> PublishMessageKeys { get; } =
     [
         PublishWaitingMessageKey, PublishFailingMessageKey, PublishFailingNoRightMessageKey, PublishSourceFailingMessageKey,
-        PublishNotPreparedMessageKey,
+        PublishSourceFailingHiddenMessageKey, PublishNotPreparedMessageKey,
     ];
 
     /// <summary>
@@ -89,11 +92,12 @@ public static class SourceCascadePendingCheck
     /// <param name="action">Name of the action for the log text.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document; asked only when a publish keeps failing.</param>
+    /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     public static async Task<BusinessRuleException?> FindForSubmissionAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, bool outdated, string action, CancellationToken ct,
-        Func<CancellationToken, Task<bool>>? mayRecalculate = null)
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
-        var pending = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate).ConfigureAwait(false);
+        var pending = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource).ConfigureAwait(false);
         if (pending is not null || !outdated)
         {
             return pending;
@@ -120,11 +124,12 @@ public static class SourceCascadePendingCheck
     /// <param name="mayRecalculate">
     /// Whether the reader may recalculate the whole document; asked only when a publish keeps failing. <c>null</c> - no.
     /// </param>
+    /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     public static async Task EnsureNotPendingAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
-        Func<CancellationToken, Task<bool>>? mayRecalculate = null)
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
-        var refusal = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate).ConfigureAwait(false);
+        var refusal = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource).ConfigureAwait(false);
         if (refusal is not null)
         {
             throw refusal;
@@ -137,7 +142,7 @@ public static class SourceCascadePendingCheck
     /// </summary>
     public static async Task<BusinessRuleException?> FindAsync(
         ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
-        Func<CancellationToken, Task<bool>>? mayRecalculate = null)
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
         if (gate is null)
         {
@@ -169,7 +174,7 @@ public static class SourceCascadePendingCheck
         if (reason == CascadePendingReason.PublishedMethodology
             && await gate.GetPublishHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } hold)
         {
-            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, ct).ConfigureAwait(false);
+            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, maySeeSource, ct).ConfigureAwait(false);
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
@@ -226,13 +231,16 @@ public static class SourceCascadePendingCheck
 
     private static async Task<BusinessRuleException> PublishRefusalAsync(
         PublishHold hold, long documentId, int periodKey, string action, Func<CancellationToken, Task<bool>>? mayRecalculate,
-        CancellationToken ct)
+        Func<long, CancellationToken, Task<bool>>? maySeeSource, CancellationToken ct)
     {
+        // The rule of the Issues panel (GetCalculationIssuesHandler): a source document is named only to a reader who may open it.
+        var named = hold is { FailedAttempts: > 0, SourceDocumentId: { } sourceId } && maySeeSource is not null
+                    && await maySeeSource(sourceId, ct).ConfigureAwait(false);
         var key = hold switch
         {
             { FailedAttempts: 0 } => PublishWaitingMessageKey,
             { PeriodKeys.Count: 0 } => PublishNotPreparedMessageKey,
-            { SourceDocument: not null } => PublishSourceFailingMessageKey,
+            { SourceDocument: not null } => named ? PublishSourceFailingMessageKey : PublishSourceFailingHiddenMessageKey,
             _ => mayRecalculate is not null && await mayRecalculate(ct).ConfigureAwait(false)
                 ? PublishFailingMessageKey
                 : PublishFailingNoRightMessageKey,
@@ -251,7 +259,7 @@ public static class SourceCascadePendingCheck
             details["intentId"] = hold.IntentId.ToString(CultureInfo.InvariantCulture);
             details["months"] = string.Join(
                 ", ", hold.PeriodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
-            if (hold.SourceDocument is { } source)
+            if (named && hold.SourceDocument is { } source)
             {
                 details["sourceDocument"] = source;
             }

@@ -351,6 +351,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.PublishFailingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
         Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
     };
 
@@ -366,7 +367,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// The transient gates that end by themselves in seconds or minutes (a recalculation or a source cascade is running): left out
     /// of the stored validation counts, because nothing recounts those when the job ends. The other <see cref="TransientGateKeys"/>
     /// (source month not approved, no source document) last until a person acts, often for weeks, so they are counted: otherwise the
-    /// document list shows 0 errors while Issues shows one and submit refuses.
+    /// document list shows 0 errors while Issues shows one and submit refuses. A publish whose recalculation cannot be started is counted
+    /// too: that may last for hours.
     /// </summary>
     public static readonly IReadOnlySet<string> ShortLivedGateKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -375,10 +377,6 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.NotQueuedMessageKey,
         Workflow.SourceCascadePendingCheck.OverdueMessageKey,
         Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
-        Workflow.SourceCascadePendingCheck.PublishFailingMessageKey,
-        Workflow.SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
-        Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
-        Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
     };
 
     /// <summary>Whether the message is a short-lived gate (<see cref="ShortLivedGateKeys"/>).</summary>
@@ -399,9 +397,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
+    /// <param name="maySeeSource">Whether the reader may open the source document of that text (its id); <c>null</c> - no.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
-        CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null)
+        CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null,
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {
@@ -417,7 +417,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
         var outdated = await Workflow.SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId: null, sheetCopyId: null, ct).ConfigureAwait(false);
-        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate).ConfigureAwait(false)
+        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate, maySeeSource).ConfigureAwait(false)
             is { } cascade)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));

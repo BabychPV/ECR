@@ -56,7 +56,8 @@ public sealed partial class SourceCascadePendingGate
             next,
             Math.Max(1, (int)Math.Ceiling((next - now).TotalMinutes)),
             held.PeriodKeys,
-            source);
+            source,
+            held.SourceDocumentId);
     }
 
     /// <summary>The waiting part of a document and year that holds the asked month; of several the one that failed most.</summary>
