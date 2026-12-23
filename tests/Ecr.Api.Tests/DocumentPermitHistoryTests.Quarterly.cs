@@ -67,7 +67,7 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.DoesNotContain(await FindingsAsync(client, s).ConfigureAwait(true), f => f.Rule == "PERMIT-SPLIT");
 
         // Очищення комірки забирає частини (ключ — PeriodKey).
-        var cleared = await PatchCellAsync(client, s, null).ConfigureAwait(true);
+        var cleared = await ClearSeenAsync(client, s, [5m, 7m]).ConfigureAwait(true);
         Assert.True(cleared.StatusCode == HttpStatusCode.OK, $"{cleared.StatusCode}: {await cleared.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
         Assert.Empty(await PartsAsync(s).ConfigureAwait(true));
     }

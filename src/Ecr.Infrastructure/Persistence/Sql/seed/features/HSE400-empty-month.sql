@@ -3,12 +3,12 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'document.calcIssues.source.emptyMonth.title', N'ru', N'Нет состава газа и теплоты сгорания за {months}: в HSE400 введены только нули — результаты этих месяцев недостоверны'),
-    (N'document.calcIssues.source.emptyMonth.title', N'kz', N'{months} үшін газ құрамы мен жану жылуы жоқ: HSE400-де тек нөлдер енгізілген — бұл айлардың нәтижелері сенімсіз'),
+    (N'document.calcIssues.source.emptyMonth.title', N'ru', N'Нет исходных данных за {months}: в документе-источнике введены только нули — результаты этих месяцев недостоверны'),
+    (N'document.calcIssues.source.emptyMonth.title', N'kz', N'{months} үшін бастапқы деректер жоқ: бастапқы құжатта тек нөлдер енгізілген — бұл айлардың нәтижелері сенімсіз'),
     (N'inspector.issues.calc.sourceEmptyMonth.problem', N'ru', N'Нет состава газа и теплоты сгорания за {months}'),
     (N'inspector.issues.calc.sourceEmptyMonth.problem', N'kz', N'{months} үшін газ құрамы мен жану жылуы жоқ'),
-    (N'inspector.issues.calc.sourceEmptyMonth.why', N'ru', N'В HSE400 за этот месяц введены только нули, поэтому выбросы от газа равны нулю или неверны. Попросите владельца HSE400 ввести состав газа.'),
-    (N'inspector.issues.calc.sourceEmptyMonth.why', N'kz', N'HSE400-де бұл ай үшін тек нөлдер енгізілген, сондықтан газдан шығатын шығарындылар нөлге тең немесе қате. HSE400 иесінен газ құрамын енгізуді сұраңыз.')
+    (N'inspector.issues.calc.sourceEmptyMonth.why', N'ru', N'В документе-источнике за этот месяц введены только нули, поэтому результаты по нему равны нулю или неверны. Попросите владельца документа-источника ввести данные.'),
+    (N'inspector.issues.calc.sourceEmptyMonth.why', N'kz', N'Бастапқы құжатта бұл ай үшін тек нөлдер енгізілген, сондықтан оған негізделген нәтижелер нөлге тең немесе қате. Бастапқы құжаттың иесінен деректерді енгізуді сұраңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -18,9 +18,9 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'document.calcIssues.source.emptyMonth.title', N'en', N'No gas composition or lower heating value for {months}: HSE400 has only zeros — the results of these months are not reliable', 1),
+    (N'document.calcIssues.source.emptyMonth.title', N'en', N'No source data for {months}: the source document has only zeros — the results of these months are not reliable', 1),
     (N'inspector.issues.calc.sourceEmptyMonth.problem', N'en', N'No gas composition or lower heating value for {months}', 1),
-    (N'inspector.issues.calc.sourceEmptyMonth.why', N'en', N'HSE400 has only zeros for this month, so gas emissions are zero or wrong. Ask the HSE400 owner to enter the gas composition.', 1)
+    (N'inspector.issues.calc.sourceEmptyMonth.why', N'en', N'The source document has only zeros for this month, so the results that use it are zero or wrong. Ask the owner of the source document to enter the data.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

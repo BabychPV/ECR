@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { EcrApiError } from '@/api/client';
+import { queryKeys } from '@/api/queryKeys';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
@@ -112,6 +114,16 @@ export function useSaveCellSplits(documentId: number) {
   return useMutation({
     meta: { handled: true },
     mutationFn: (body: SaveCellSplitsRequest) => saveCellSplits(documentId, body),
+    // Refused because somebody saved the month in between: the dialog shows both sets, so it needs the stored one. Awaited:
+    // the refusal reaches the dialog together with the fresh values.
+    onError: async (error, body) => {
+      if (!(error instanceof EcrApiError) || error.conflicts.length === 0) return;
+      const tables = [...new Set(body.items.map((item) => item.tableInstanceId))];
+      await Promise.all([
+        ...tables.map((id) => queryClient.refetchQueries({ queryKey: queryKeys.slices.one(id, body.periodKey) })),
+        queryClient.refetchQueries({ queryKey: permitHistoryKey(documentId, body.periodKey) }),
+      ]);
+    },
     onSuccess: (history, body) => {
       queryClient.setQueryData(permitHistoryKey(documentId, body.periodKey), history);
 
