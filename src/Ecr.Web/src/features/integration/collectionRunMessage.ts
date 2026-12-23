@@ -171,6 +171,11 @@ function render(key: string, rawParams: Record<string, string>): string | null {
     // Documents the values could not be written into: the first of them, how many, the code.
     case 'coverageEvents.documentsNotWritten':
       return t('coverageEvents.documentsNotWritten', params);
+    // A submitted or approved month shows the cell: the value waits until that month is returned to work.
+    case 'coverageEvents.doubleMapping':
+      return t('coverageEvents.doubleMapping', params);
+    case 'coverageEvents.approvedMonth':
+      return t('coverageEvents.approvedMonth', params);
     case 'coverageEvents.eventWriteFailed':
       return t('coverageEvents.eventWriteFailed', params);
     case 'coverageEvents.eventWritePartial':

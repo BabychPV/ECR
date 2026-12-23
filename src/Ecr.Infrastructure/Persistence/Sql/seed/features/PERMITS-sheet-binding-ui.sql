@@ -254,6 +254,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.sheetBinding.warning.rowDeleted', N'kz', N'Рұқсат жолы құжатта жойылған, оның кілті бос емес, сондықтан жол қалпына келтірілмеді.'),
     (N'permits.sheetBinding.warning.cellNotFromPermit', N'ru', N'Часть ячеек не обновлена: их последнее изменение сделано не из разрешения.'),
     (N'permits.sheetBinding.warning.cellNotFromPermit', N'kz', N'Кейбір ұяшықтар жаңартылмады: олардың соңғы өзгерісі рұқсаттан жасалмаған.'),
+    (N'permits.sheetBinding.warning.approvedMonths', N'ru', N'Часть ячеек не обновлена: их показывают утверждённые месяцы. Чтобы обновить их, верните эти месяцы на редактирование.'),
+    (N'permits.sheetBinding.warning.approvedMonths', N'kz', N'Кейбір ұяшықтар жаңартылмады: оларды бекітілген айлар көрсетеді. Жаңарту үшін сол айларды өңдеуге қайтарыңыз.'),
     (N'permits.sheetBinding.warning.periodUnknown', N'ru', N'Границы периода неизвестны, поэтому строки из разрешения не созданы.'),
     (N'permits.sheetBinding.warning.periodUnknown', N'kz', N'Кезең шекаралары белгісіз, сондықтан рұқсаттан жолдар жасалмады.'),
     -- CL-30: `binding.warning.periodClosed` (PermitBindingService) - свій текст замість сирого українського.
@@ -393,6 +395,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.sheetBinding.warning.valueSkipped', N'en', N'A column value was not written: its data type is not supported.', 1),
     (N'permits.sheetBinding.warning.rowDeleted', N'en', N'A permit row was deleted in the document and its key is taken, so the row was not restored.', 1),
     (N'permits.sheetBinding.warning.cellNotFromPermit', N'en', N'Some cells were not updated: their last change was not made from the permit.', 1),
+    (N'permits.sheetBinding.warning.approvedMonths', N'en', N'Some cells were not updated: approved months show them. To update them, return those months for editing.', 1),
     (N'permits.sheetBinding.warning.periodUnknown', N'en', N'The period boundaries are unknown, so no rows were created from the permit.', 1),
     (N'permits.sheetBinding.warning.periodClosed', N'en', N'The period is closed, so no rows were created from the permit.', 1)
        ) AS v ([Key], Lang, Val, Scope)

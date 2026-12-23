@@ -134,6 +134,43 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<RoutedOverrideMark>> ReadRoutedInstanceAsync(
+        long tableInstanceId, long documentId, int tableDefId, PeriodKey periodKey,
+        IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ownerPeriods);
+
+        // Twelve months at most, by the partition key on every table; a table has few manual values, so the ones of a month
+        // that does not own their column are left out here and not in the query.
+        var opened = periodKey.Value;
+        var periods = ownerPeriods.Values.Append(opened).Distinct().ToList();
+        var rows = await (
+                from i in db.TableInstances.AsNoTracking()
+                where periods.Contains(i.PeriodKeyValue) && i.DocumentId == documentId && i.TableDefId == tableDefId
+                      && (i.Id == tableInstanceId || (i.PeriodKeyValue != opened && i.SheetCopyId == null))
+                join o in db.CellFormulaOverrides.AsNoTracking()
+                    on new { i.PeriodKeyValue, TableInstanceId = i.Id } equals new { o.PeriodKeyValue, o.TableInstanceId }
+                join r in db.TableRows.AsNoTracking()
+                    on new { o.PeriodKeyValue, o.TableRowId } equals new { r.PeriodKeyValue, TableRowId = r.Id }
+                where !r.IsDeleted
+                join u in db.Users.AsNoTracking() on o.SetByUserId equals u.Id into users
+                from u in users.DefaultIfEmpty()
+                select new
+                {
+                    o.PeriodKeyValue, r.RowKeyValue, o.TableRowId, o.ColumnDefId, o.Reason, o.SetByUserId,
+                    Name = u == null ? null : u.DisplayName, o.SetAt, o.SourceKind, o.BindingId,
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. rows
+            .Where(r => r.PeriodKeyValue == ownerPeriods.GetValueOrDefault(r.ColumnDefId, opened))
+            .Select(r => new RoutedOverrideMark(r.RowKeyValue, new FormulaOverrideMark(
+                r.TableRowId, r.ColumnDefId, r.Reason, r.SetByUserId, r.Name,
+                DateTime.SpecifyKind(r.SetAt, DateTimeKind.Utc), r.SourceKind, r.BindingId)))];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<CellAddress, CellFormulaOverride>> ReadAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
     {

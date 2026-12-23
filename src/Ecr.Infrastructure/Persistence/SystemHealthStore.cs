@@ -126,7 +126,7 @@ public sealed partial class SystemHealthStore(
 
         var freeGb = await ProbeAsync<long?>(_probes.FreeSpaceGb, ct).ConfigureAwait(false);
         var backup = await ProbeAsync<DateTime?>(_probes.LastBackupUtc, ct).ConfigureAwait(false);
-        var hse400Source = await Hse400SourceAsync(utcNow.Year, ct).ConfigureAwait(false);
+        var sourceDocuments = await SourceDocumentsAsync(utcNow.Year, ct).ConfigureAwait(false);
 
         return new SystemHealthSnapshot(
             new HealthJobCounts(jobs?.Running ?? 0, jobs?.Queued ?? 0, jobs?.Failed ?? 0),
@@ -134,20 +134,20 @@ public sealed partial class SystemHealthStore(
             freeGb is { } gb ? Math.Max(0, gb) : null,
             backup is { } b ? DateTime.SpecifyKind(b, DateTimeKind.Utc) : null,
             Latest(lastJobError, lastRunError, lastScheduleError),
-            hse400Source);
+            sourceDocuments);
     }
 
     /// <summary>
     /// B80 (N1, RW.5): зв'язка шаблон-джерело → споживачі за рік <paramref name="year"/>: стан-ворота, скільки місяців обраного
     /// документа затверджено і чи є місяць із введеними даними без затвердження. Той самий вибір документа і ті самі
-    /// ворота, що в <see cref="Hse400CompositionReader"/>.
+    /// ворота, що в <see cref="SourceDocumentCompositionReader"/>.
     /// </summary>
     /// <remarks>
     /// ✎ no-hardcode PR4: джерело — не шаблон із кодом у налаштуваннях, а кожен шаблон, який читає хоч одне ребро <c>DOCVALUE</c>
-    /// (<c>cfg.FormulaDependency</c> виду 6). Кілька джерел — найгірше з них: «лише затверджене», якщо так хоч в одного;
-    /// найменше затверджених місяців серед тих, що мають документ року; попередження — якщо воно є хоч в одного.
+    /// (<c>cfg.FormulaDependency</c> виду 6). Every source has its own item: one source with a problem must not hide the
+    /// state of the others.
     /// </remarks>
-    internal async Task<HealthHse400SourceFacts?> Hse400SourceAsync(int year, CancellationToken ct)
+    internal async Task<IReadOnlyList<HealthSourceDocumentFacts>> SourceDocumentsAsync(int year, CancellationToken ct)
     {
         // ✎ P4: документ ніхто не читає напряму (немає ребра DOCVALUE) — фактів джерела немає.
         var consumed = await db.FormulaDependencies.AsNoTracking()
@@ -158,26 +158,20 @@ public sealed partial class SystemHealthStore(
         var links = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => consumed.Contains(l.SourceTemplateId)
                         && (OnlySourceTemplates is null || OnlySourceTemplates.Contains(l.SourceTemplateId)))
+            .OrderBy(l => l.TemplateCode, StringComparer.Ordinal)
             .ToList();
-        if (links.Count == 0)
-        {
-            return null;
-        }
 
-        var facts = new List<HealthHse400SourceFacts>();
+        var facts = new List<HealthSourceDocumentFacts>();
         foreach (var link in links)
         {
             facts.Add(await SourceFactsAsync(link, year, ct).ConfigureAwait(false));
         }
 
-        return new HealthHse400SourceFacts(
-            facts.Exists(f => f.ApprovedOnly),
-            facts.Where(f => f.ApprovedMonths is not null).Select(f => f.ApprovedMonths).Min(),
-            facts.Exists(f => f.UnapprovedMonthWithData));
+        return facts;
     }
 
-    /// <summary>Факти одного шаблону-джерела за рік (див. <see cref="Hse400SourceAsync"/>).</summary>
-    private async Task<HealthHse400SourceFacts> SourceFactsAsync(SourceLink link, int year, CancellationToken ct)
+    /// <summary>Факти одного шаблону-джерела за рік (див. <see cref="SourceDocumentsAsync"/>).</summary>
+    private async Task<HealthSourceDocumentFacts> SourceFactsAsync(SourceLink link, int year, CancellationToken ct)
     {
         var approvedOnly = link.State == DocumentSourceState.ApprovedOnly;
         var tableIds = await SourceLinks.TableIdsAsync(db, link.SourceTemplateId, ct).ConfigureAwait(false);
@@ -197,7 +191,7 @@ public sealed partial class SystemHealthStore(
                 .MaxAsync(ct).ConfigureAwait(false);
         if (documentId is not { } chosen)
         {
-            return new HealthHse400SourceFacts(approvedOnly, null, false);
+            return new HealthSourceDocumentFacts(link.TemplateCode, approvedOnly, null, false);
         }
 
         var approved = (await DocumentSourceGate.ApprovedMonthsAsync(db, [chosen], tableIds, ct).ConfigureAwait(false))
@@ -220,7 +214,8 @@ public sealed partial class SystemHealthStore(
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return new HealthHse400SourceFacts(
+        return new HealthSourceDocumentFacts(
+            link.TemplateCode,
             approvedOnly,
             approved.Count,
             monthsWithData.Exists(m => !approved.Contains(m)));

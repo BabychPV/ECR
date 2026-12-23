@@ -49,6 +49,8 @@ export function UsageKindLabel({ kind }: { kind: string }): JSX.Element {
       return <>{t('usageKind.calculationBinding')}</>;
     case 'methodologyRule':
       return <>{t('usageKind.methodologyRule')}</>;
+    case 'methodologyRowFilter':
+      return <>{t('usageKind.methodologyRowFilter')}</>;
     case 'methodologyRequiredInput':
       return <>{t('usageKind.methodologyRequiredInput')}</>;
     case 'rowWindowMap':

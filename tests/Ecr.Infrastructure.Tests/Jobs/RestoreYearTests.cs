@@ -632,6 +632,58 @@ public sealed class RestoreYearTests(SqlServerFixture sql)
             $"SELECT CAST(IsOrphaned AS int) FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {rowId}")
             .ConfigureAwait(false) == 1;
 
+    /// <summary>
+    /// A year archived by a version before: the mark of a manual value lies at the month it was typed in, the value in the month
+    /// of its column. The return moves the mark, or the recalculation after it would overwrite the value.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-manual-mark-owner-month")]
+    public async Task A_returned_year_has_its_manual_marks_in_the_month_of_the_value()
+    {
+        const int opened = 202703;
+        const int owner = 202704;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: opened, layoutKind: Ecr.Domain.Enums.TableLayoutKind.MonthsInColumns);
+        var april = await builder.AddPeriodInstanceAsync(doc, new Ecr.Domain.ValueObjects.PeriodKey(owner));
+        var column = doc.ColumnDefIds[1];
+        await ExecuteAsync($"""
+            UPDATE doc.Project SET Status = 3, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};
+            UPDATE cfg.TemplateVersion SET Layout = 1 WHERE Id = {doc.TemplateVersionId};
+            UPDATE cfg.ColumnDef SET DataType = 6, IsMonthColumn = 1, MonthNumber = 4 WHERE Id = {column};
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            VALUES ({owner}, {april.RowIds[0]}, {column}, {doc.TableDefId}, 50, 0, 0);
+            INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId)
+            VALUES ({opened}, {doc.RowIds[0]}, {column}, {doc.TableInstanceId}, N'measured', '2027-03-05', 1);
+            """);
+        try
+        {
+            await ArchiveAsync(doc.ProjectId, opened, owner);
+            Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM doc.CellFormulaOverride WHERE ColumnDefId = {column}"));
+
+            await using (var db = builder.CreateContext())
+            {
+                var capabilities = NSubstitute.Substitute.For<Ecr.Application.Ports.ISqlCapabilities>();
+                NSubstitute.SubstituteExtensions.Returns(capabilities.ArchiveBatchSize, 500_000);
+                var run = await new Ecr.Infrastructure.Jobs.ArchiveRestoreExecutor(db, capabilities)
+                    .ExecuteAsync(doc.ProjectId, opened, owner, CancellationToken.None);
+                Assert.Equal("Completed", run?.Status);
+            }
+
+            Assert.Equal(
+                $"{owner}|{april.RowIds[0]}|{april.TableInstanceId}|measured",
+                await ScalarAsync<string>(
+                    $"SELECT STRING_AGG(CONCAT(PeriodKey, '|', TableRowId, '|', TableInstanceId, '|', Reason), ';') "
+                    + $"FROM doc.CellFormulaOverride WHERE ColumnDefId = {column}"));
+        }
+        finally
+        {
+            // The version registry of other tests must not see a year layout.
+            await ExecuteAsync($"UPDATE cfg.TemplateVersion SET Layout = 0 WHERE Id = {doc.TemplateVersionId}");
+        }
+    }
+
     private async Task<TestDocument> DocumentAsync(int periodKey)
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString)

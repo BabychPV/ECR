@@ -8,6 +8,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -316,6 +317,65 @@ public sealed partial class DocumentVersionMigrationTests
         var anchorRow = y.Row1ByPeriod[YearAnchor];
         Assert.Equal(7m, (await db.CellValues.AsNoTracking()
             .SingleAsync(c => c.PeriodKeyValue == YearAnchor && c.TableRowId == anchorRow && c.ColumnDefId == y.TargetC2).ConfigureAwait(true)).ValueNumeric);
+    }
+
+    /// <summary>
+    /// The document moved to another template version: a row added after the approval still may be filled in, though the row
+    /// journal keeps the table of the old version. Control: a row without a journal entry stays protected.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Row_added_after_an_approval_stays_so_when_the_document_moves_to_another_version()
+    {
+        var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
+        try
+        {
+            var approvedAt = new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc);
+            await using (var db = y.Builder.CreateContext())
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
+                                               ChangedByUserId, Origin)
+                    VALUES ({approvedAt.AddDays(1)}, {y.Doc.DocumentId}, {YearAnchor}, {y.Doc.TableInstanceId}, {y.Doc.TableDefId},
+                            {y.Doc.RowIds[0]}, {y.Row1Key}, {(byte)RowChangeAction.Added}, {y.UserId}, N'UserEdit')
+                    """).ConfigureAwait(true);
+            }
+
+            using var app = CreateYearApp();
+            using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
+            using var applied = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(true);
+            Assert.True(applied.IsSuccessStatusCode, $"{await applied.Content.ReadAsStringAsync().ConfigureAwait(true)} {app.ErrorsText}");
+
+            string row2Key;
+            await using (var db = y.Builder.CreateContext())
+            {
+                await db.Periods.Where(p => p.ProjectId == y.Doc.ProjectId)
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.State, PeriodState.Open)).ConfigureAwait(true);
+                var sheetId = await db.TableDefs.Where(t => t.Id == y.TargetTableDefId).Select(t => t.SheetDefId).SingleAsync().ConfigureAwait(true);
+                var state = new ApprovalState(y.Doc.DocumentId, sheetId, 209902);
+                state.Submit(y.UserId, approvedAt);
+                state.Approve(y.UserId, approvedAt);
+                db.ApprovalStates.Add(state);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var row2 = y.Doc.RowIds[1];
+                row2Key = await db.TableRows.Where(r => r.Id == row2).Select(r => r.RowKeyValue).SingleAsync().ConfigureAwait(true);
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(2.5)).ConfigureAwait(true);   // the cache of migration markers
+            using var response = await client.GetAsync(new Uri(
+                $"/api/v1/documents/{y.Doc.DocumentId}/tables/{y.Doc.TableInstanceId}", UriKind.Relative)).ConfigureAwait(true);
+            var text = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.True(response.IsSuccessStatusCode, $"{text}\n{app.ErrorsText}");
+            var reasons = JsonDocument.Parse(text).RootElement.GetProperty("cellPermissions");
+            string? ReasonOf(string rowKey) => reasons.TryGetProperty($"{rowKey}:{y.C2Code}", out var reason) ? reason.GetString() : null;
+
+            Assert.Equal((null, "DependentMonthsLocked"), (ReasonOf(y.Row1Key), ReasonOf(row2Key)));
+        }
+        finally
+        {
+            await CleanupYearAsync(y).ConfigureAwait(true);
+        }
     }
 
     private EcrApiFactory CreateYearApp()

@@ -65,10 +65,12 @@ public static class DependentReaderLocks
     /// <param name="periods">Місяці року.</param>
     /// <param name="statuses">Стани аркушів-читачів (оригінал і копії), прочитані під замками: (аркуш, копія, період).</param>
     /// <param name="deniedCount">Скільки комірок відхиляє відмова.</param>
+    /// <param name="approvedBeforeRow">Approvals older than the row (<see cref="EditDecision.ApprovedBeforeRow"/>).</param>
     /// <exception cref="Errors.AccessDeniedException"><c>DependentMonthsLocked</c> з <c>sheets</c>.</exception>
     public static void ThrowIfLocked(
         IEnumerable<DependentReaderSheet> readers, IEnumerable<int> periods,
-        IReadOnlyDictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus> statuses, int deniedCount)
+        IReadOnlyDictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus> statuses, int deniedCount,
+        IReadOnlySet<(int SheetDefId, int Period)>? approvedBeforeRow = null)
     {
         ArgumentNullException.ThrowIfNull(readers);
         ArgumentNullException.ThrowIfNull(periods);
@@ -83,6 +85,7 @@ public static class DependentReaderLocks
                 [.. statuses
                     .Where(s => s.Key.SheetDefId == r.SheetDefId
                                 && months.Contains(s.Key.Period)
+                                && approvedBeforeRow?.Contains((s.Key.SheetDefId, s.Key.Period)) != true
                                 && DependentMonthsRule.Blocks(s.Value))
                     .Select(s => s.Key.Period)
                     .Distinct()

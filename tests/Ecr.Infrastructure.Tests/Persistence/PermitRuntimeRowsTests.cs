@@ -104,6 +104,7 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
 
         // Те саме, що бачить журнал: попередження про відсутній дозвіл, а не виняток.
         await using var direct = scene.NewContext();
+        await using var transaction = await direct.Database.BeginTransactionAsync(); // as on the opening of a sheet
         var result = await NewService(direct).MaterializeAsync(scene.DocumentId, January, [scene.Sheet.Doc.TableDefId], default);
         Assert.Equal(0, result.Rows);
         Assert.Contains(result.Warnings, w => w.Case == "noPermit");
@@ -123,7 +124,9 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         await NewStore(db, permits: false).EnsureTableInstancesAsync(scene.DocumentId, January, default);
 
         await using var direct = scene.NewContext();
+        await using var transaction = await direct.Database.BeginTransactionAsync(); // as on the opening of a sheet
         var result = await NewService(direct).MaterializeAsync(scene.DocumentId, January, [scene.Sheet.Doc.TableDefId], default);
+        await transaction.CommitAsync();
 
         Assert.Equal(2, result.Rows);
         Assert.Contains(result.Warnings, w => w.Case == "rowsClamped");
@@ -210,7 +213,8 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         var service = new PermitBindingService(
             check, new BulkCellLoader(sql.ConnectionString, 1000), store, Substitute.For<IPermitTypeStore>(), resolver,
             Substitute.For<IRegistrySnapshotLoader>(), Substitute.For<IDocumentHeaderStore>(), Substitute.For<IRegistryStore>(),
-            Substitute.For<IPeriodStore>(), Substitute.For<ICellStore>(), Substitute.For<IAuditWriter>(), new TestClock(Now));
+            Substitute.For<IPeriodStore>(), Substitute.For<ICellStore>(), Substitute.For<IAuditWriter>(),
+            Substitute.For<IRowChangeAudit>(), Substitute.For<ISheetEditGate>(), new TestClock(Now));
 
         var result = await service.MaterializeAsync(chain.DocumentId, chain.PeriodKey, [chain.TableDefId], default);
 
@@ -315,6 +319,122 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         Assert.All(replacement.RowEntryIds, id => Assert.Contains($"P{id}", keys));
     }
 
+    /// <summary>
+    /// fx-permit-rows-approved-month: a table that appears in a month after the sheet was submitted or approved (a move to
+    /// another template version) is created without the rows of the permit: the month stays what was approved.
+    /// </summary>
+    /// <param name="status">State of the sheet for the month; <c>Draft</c> — returned, the rows are created.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    [InlineData(DocumentStatus.Submitted)]
+    [InlineData(DocumentStatus.Approved)]
+    [InlineData(DocumentStatus.Draft)]
+    public async Task Permit_adds_no_rows_to_a_submitted_or_approved_month(DocumentStatus status)
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        if (status != DocumentStatus.Draft)
+        {
+            await using var approve = scene.NewContext();
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(scene.DocumentId, scene.Sheet.Doc.SheetDefId, January.Value);
+            state.Submit(userId: 1, Now);
+            if (status == DocumentStatus.Approved)
+            {
+                state.Approve(userId: 1, Now);
+            }
+
+            approve.ApprovalStates.Add(state);
+            await approve.SaveChangesAsync();
+        }
+
+        await using var db = scene.NewContext();
+        await NewStore(db, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
+
+        Assert.Equal(status == DocumentStatus.Draft ? 3 : 0, (await scene.RowsAsync()).Count);
+    }
+
+    /// <summary>
+    /// fx-permit-rows-approved-month: the rows a submitted month did not get are created when the sheet is returned, whatever the
+    /// kind of the queue; the formulas are asked for; a second return and rows a person removed create nothing.
+    /// </summary>
+    /// <remarks>Mutation: drop the call in <c>SheetMaterializationTrigger.AfterCommitAsync</c>, or the check of rows of the key P.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_return_creates_the_rows_of_the_permit_that_a_submitted_month_did_not_get(bool enlists)
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        var sheet = scene.Sheet.Doc.SheetDefId;
+        await using (var submit = scene.NewContext())
+        {
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(scene.DocumentId, sheet, January.Value);
+            state.Submit(userId: 1, Now);
+            submit.ApprovalStates.Add(state);
+            await submit.SaveChangesAsync();
+            await NewStore(submit, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
+        }
+
+        Assert.Empty(await scene.RowsAsync());
+
+        await using var db = scene.NewContext();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnlistsInCallerTransaction.Returns(enlists);
+        var scheduler = new Ecr.Infrastructure.Jobs.MaterializationScheduler(db, jobs, permits: NewService(db));
+
+        // Still submitted: nothing is created.
+        await SheetMaterializationTrigger.AfterCommitAsync(scheduler, scene.DocumentId, sheet, January.Value, default);
+        Assert.Empty(await scene.RowsAsync());
+
+        await db.ApprovalStates.Where(a => a.DocumentId == scene.DocumentId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, DocumentStatus.Draft));
+        await SheetMaterializationTrigger.AfterCommitAsync(scheduler, scene.DocumentId, sheet, January.Value, default);
+        Assert.Equal(scene.Permit.RowEntryIds.Select(id => $"P{id}"), (await scene.RowsAsync()).Select(r => r.RowKey));
+        await jobs.Received(1).EnqueueCoalescedAsync<IFormulaRecalculationJob>(
+            Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
+
+        var instanceId = await scene.InstanceIdAsync();
+        await db.TableRows.Where(r => r.TableInstanceId == instanceId).ExecuteUpdateAsync(s => s.SetProperty(r => r.IsDeleted, true));
+        await SheetMaterializationTrigger.AfterCommitAsync(scheduler, scene.DocumentId, sheet, January.Value, default);
+        await using var after = scene.NewContext();
+        Assert.Equal(3, await after.TableRows.CountAsync(r => r.TableInstanceId == instanceId && r.IsDeleted));
+        Assert.Equal(3, await after.TableRows.CountAsync(r => r.TableInstanceId == instanceId));
+    }
+
+    /// <summary>
+    /// fx-permit-row-journal: a row that a permit adds is in the row journal, like a row added by a person or a collection:
+    /// once when the sheet is opened, and once for each row a refresh adds.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Row_added_by_a_permit_is_in_the_row_journal()
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        await using (var db = scene.NewContext())
+        {
+            await NewStore(db, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
+        }
+
+        var opened = scene.Permit.RowEntryIds.Select(id => $"P{id}").Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(opened, await scene.PermitRowsInJournalAsync());
+
+        var replacement = await scene.H.SeedPermitAsync(
+            Type, $"N4{_tag}", "Site A", new DateOnly(2026, 1, 15), null, true, ("NEW1", 1m, null), ("NEW2", 2m, "x"));
+        await RefreshAsync(scene);
+
+        // A second refresh adds nothing, so it journals nothing.
+        await RefreshAsync(scene);
+
+        Assert.Equal(
+            opened.Concat(replacement.RowEntryIds.Select(id => $"P{id}")).Order(StringComparer.Ordinal),
+            await scene.PermitRowsInJournalAsync());
+    }
+
     private async Task SetPermitLimitAsync(Scene scene, long rowEntryId, decimal limit)
     {
         var type = (await scene.H.Types.Permits.FindByCodeAsync(Type, default))!;
@@ -351,7 +471,8 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         return new PermitBindingService(
             db, new BulkCellLoader(sql.ConnectionString, 1000), new PermitBindingStore(db), new PermitTypeStore(db),
             new PermitResolver(registries), new RegistrySnapshotLoader(db), new DocumentHeaderStore(db), registries,
-            new PeriodStore(db), new NormalizedCellStore(db), new AuditWriter(db), new TestClock(Now));
+            new PeriodStore(db), new NormalizedCellStore(db), new AuditWriter(db), new RowChangeAudit(db), new SheetEditGate(db),
+            new TestClock(Now));
     }
 
     /// <summary>Шаблон з прив'язкою, дозвіл з трьома рядками й документ без екземплярів таблиць.</summary>
@@ -475,6 +596,20 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
             return await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS Value FROM aud.CellChange WHERE DocumentId = {DocumentId} AND Origin = N'Permit'
                 """).SingleAsync();
+        }
+
+        /// <summary>Keys of the rows journalled as added by a permit; the journal entry must point at the row itself.</summary>
+        public async Task<List<string>> PermitRowsInJournalAsync()
+        {
+            await using var db = NewContext();
+            var keys = await db.Database.SqlQuery<string>($"""
+                SELECT rc.RowKey AS Value
+                FROM aud.RowChange rc
+                JOIN doc.TableRow r ON r.PeriodKey = rc.PeriodKey AND r.Id = rc.TableRowId
+                                   AND r.TableInstanceId = rc.TableInstanceId AND r.RowKey = rc.RowKey
+                WHERE rc.DocumentId = {DocumentId} AND rc.Origin = N'Permit' AND rc.Action = 1
+                """).ToListAsync();
+            return [.. keys.Order(StringComparer.Ordinal)];
         }
 
         public async Task ExecuteAsync(string text)

@@ -98,7 +98,7 @@ describe('CalculationIssuesPanel (B78)', () => {
     // Технічні деталі — згорнуті; формула лише там.
     expect(screen.getByTestId('document-calc-issues-details-toggle').getAttribute('aria-expanded')).toBe('false');
     expect(Array.from(panel.querySelectorAll('[data-testid="document-calc-issue"]')).some((c) => c.textContent?.includes('REGFIELD'))).toBe(false);
-    expect(screen.getByTestId('document-calc-issue-open-hse400')).toBeDefined();
+    expect(screen.getByTestId('document-calc-issue-open-source-document')).toBeDefined();
   });
 
   // ✎ docvalue-missing-message (1): у вузькій колонці інспектора (≈320 px) текст причини колапсував до одного символа в рядку
@@ -159,18 +159,18 @@ describe('CalculationIssuesPanel (B78)', () => {
     expect(onOpenCell).toHaveBeenCalledWith(101, 'LTD-A02', 'Density');
     expect(screen.getByTestId('document-calc-issues-details-toggle').getAttribute('aria-expanded')).toBe('true');
     // Без обробника «Відкрити HSE400» кнопки немає.
-    expect(screen.queryByTestId('document-calc-issue-open-hse400')).toBeNull();
+    expect(screen.queryByTestId('document-calc-issue-open-source-document')).toBeNull();
   });
 
   it('«Відкрити HSE400»: документа немає — панель каже про це', async () => {
     const open = vi.fn(() => Promise.resolve(false));
     show(rowsOf({ formulaErrors: [hse400(1, 'Density', 'Gas density', 'Diesel')] }), open);
 
-    await userEvent.click(screen.getByTestId('document-calc-issue-open-hse400'));
+    await userEvent.click(screen.getByTestId('document-calc-issue-open-source-document'));
 
     expect(open).toHaveBeenCalledTimes(1);
     await waitFor(() => {
-      expect(screen.getByTestId('document-calc-issue-hse400-missing').textContent).toContain('year=2026');
+      expect(screen.getByTestId('document-calc-issue-source-document-missing').textContent).toContain('year=2026');
     });
   });
 
@@ -178,14 +178,14 @@ describe('CalculationIssuesPanel (B78)', () => {
     const open = vi.fn(() => Promise.reject(new Error('503')));
     show(rowsOf({ formulaErrors: [hse400(1, 'Density', 'Gas density', 'Diesel')] }), open);
 
-    await userEvent.click(screen.getByTestId('document-calc-issue-open-hse400'));
+    await userEvent.click(screen.getByTestId('document-calc-issue-open-source-document'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('document-calc-issue-hse400-failed').textContent).toContain(
+      expect(screen.getByTestId('document-calc-issue-source-document-failed').textContent).toContain(
         'document.calcIssues.hse400OpenFailed',
       );
     });
-    expect(screen.queryByTestId('document-calc-issue-hse400-missing')).toBeNull();
+    expect(screen.queryByTestId('document-calc-issue-source-document-missing')).toBeNull();
   });
 
   it('✎ F13 P3-3: сервер обрізав перелік (formulaErrorTotal більший за покриті записами комірки) — бейдж «N+»', () => {
@@ -231,7 +231,7 @@ describe('CalculationIssuesPanel (B78)', () => {
     const cause = screen.getByTestId('document-calc-issue');
     expect(cause.getAttribute('data-kind')).toBe('unmatched');
     expect(cause.getAttribute('data-count')).toBe('2');
-    expect(screen.queryByTestId('document-calc-issue-open-hse400')).toBeNull();
+    expect(screen.queryByTestId('document-calc-issue-open-source-document')).toBeNull();
 
     await userEvent.click(screen.getByTestId('document-calc-issue-show'));
     expect(onOpenCell).toHaveBeenCalledWith(101, 'row-1-2', null);

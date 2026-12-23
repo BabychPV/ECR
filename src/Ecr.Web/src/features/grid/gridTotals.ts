@@ -215,10 +215,58 @@ function baseTotalsOf(slice: TableSliceDto): Map<string, ColumnTotal | null> {
 
   if (known?.locale === locale) return known.totals;
 
-  const fresh = { locale, totals: new Map<string, ColumnTotal | null>() };
-  baseTotals.set(slice, fresh);
+  const last = lastTotals.get(slice.columns);
+  const totals = last?.locale === locale ? carriedTotals(last.slice, last.totals, slice) : new Map<string, ColumnTotal | null>();
+  baseTotals.set(slice, { locale, totals });
+  lastTotals.set(slice.columns, { locale, slice, totals });
 
-  return fresh.totals;
+  return totals;
+}
+
+/** The latest slice of a table and its totals (key - the column array: it survives an edit and a re-read of the same table). */
+const lastTotals = new WeakMap<
+  TableSliceDto['columns'],
+  { readonly locale: string; readonly slice: TableSliceDto; readonly totals: Map<string, ColumnTotal | null> }
+>();
+
+/** More changed rows than this - a new sum is as cheap as corrections. */
+const MaxCarriedRows = 200;
+
+/**
+ * Totals of the previous slice corrected by the rows that changed. ⛔ An edit gives a new slice, and all columns were summed again:
+ * 0.25 s for 6,430 × 60 after every edit (fx-table-filter-freeze-counts). Untouched rows are the same objects, and the sum is an
+ * integer at a scale, so «minus the old value, plus the new one» is exact - the same string as a sum from scratch.
+ */
+function carriedTotals(
+  before: TableSliceDto,
+  known: ReadonlyMap<string, ColumnTotal | null>,
+  after: TableSliceDto,
+): Map<string, ColumnTotal | null> {
+  const totals = new Map<string, ColumnTotal | null>();
+  if (before.rows.length !== after.rows.length) return totals;
+  const changed: number[] = [];
+  for (let i = 0; i < after.rows.length; i++) {
+    if (before.rows[i] === after.rows[i]) continue;
+    if (changed.push(i) > MaxCarriedRows) return totals;
+  }
+
+  for (const column of after.columns) {
+    const old = known.get(column.code);
+    if (old === undefined) continue;
+    let sum = old?.sum ?? '0';
+    let count = old?.count ?? 0;
+    for (const i of changed) {
+      const minus = addendOf(valueAt(before, i, column, NoOverlay));
+      const plus = addendOf(valueAt(after, i, column, NoOverlay));
+      if (minus === plus) continue;
+      const scale = Math.max(...[sum, minus ?? '', plus ?? ''].map((text) => (text.includes('.') ? text.length - text.indexOf('.') - 1 : 0)));
+      sum = unscale(scaledOf(sum, scale) - (minus === null ? 0n : scaledOf(minus, scale)) + (plus === null ? 0n : scaledOf(plus, scale)), scale);
+      count += (plus === null ? 0 : 1) - (minus === null ? 0 : 1);
+    }
+    totals.set(column.code, count === 0 ? null : { sum, count });
+  }
+
+  return totals;
 }
 
 /**
