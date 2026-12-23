@@ -34,6 +34,11 @@ export interface PendingEdit {
    */
   before?: unknown;
   /**
+   * The values divided between permits that the person saw in the cell (A, B, …), where the table shows them. Clearing the cell
+   * removes them, so they go to the server as `expectedParts`; unset - none were on screen, and the server names the stored ones.
+   */
+  beforeParts?: readonly (string | null)[];
+  /**
    * `G1-06`: text column value - compare VERBATIM (`0012` ≠ `12`).
    * Client-only, not sent to the server; if absent - rule by value.
    */
@@ -79,6 +84,7 @@ export function buildRequest(
       isEmpty: edit.isEmpty,
       ...(overrideReason === undefined ? {} : { overrideReason }),
       ...(edit.before === undefined ? {} : { expected: { value: edit.before } }),
+      ...(value === null || value === undefined ? { expectedParts: [...(edit.beforeParts ?? [])] } : {}),
     });
 
     rows.set(edit.rowKey, row);
