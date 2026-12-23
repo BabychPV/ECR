@@ -3,7 +3,9 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { loadCatalog } from '@/shared/i18n';
+import type { BindingRowDto } from '@/api/types';
 import { testTheme } from '@/test/render';
+import { ListUrl, pageOf, row, summary, SummaryUrl, templateVersion } from './bindingFixtures';
 
 /**
  * F-03 and F-28 (fourth UX round): column selection searches ON THE SERVER by the entered
@@ -17,6 +19,7 @@ import { testTheme } from '@/test/render';
 
 const Strings: Record<string, string> = {
   'methodologies.bindings': 'Bindings',
+  'methodologies.bindShowAll': 'Show all: {count}',
   'methodologies.addBinding': 'Add binding',
   'methodologies.columnDefId': 'Column',
   'methodologies.columnDefIdHint': 'The column that receives the output.',
@@ -47,7 +50,7 @@ const Emission = {
   templateVersionId: 1,
 };
 
-function mockApi(bindings: unknown[] = []): { searches: string[] } {
+function mockApi(rows: BindingRowDto[] = []): { searches: string[] } {
   const searches: string[] = [];
 
   vi.stubGlobal(
@@ -62,8 +65,12 @@ function mockApi(bindings: unknown[] = []): { searches: string[] } {
         return json({ languageCode: 'en', revision: 1, strings: Strings });
       }
 
-      if (url.endsWith('/api/v1/methodologies/1/bindings') && method === 'GET') {
-        return json(bindings);
+      if (url.endsWith(SummaryUrl)) {
+        return json(summary(rows.length, rows.length === 0 ? [] : [templateVersion(4)]));
+      }
+
+      if (url.includes(ListUrl) && method === 'GET') {
+        return json(pageOf(rows, url));
       }
 
       if (url.includes('/api/v1/column-defs/search') && method === 'GET') {
@@ -145,20 +152,11 @@ describe('ColumnDefPicker: серверний пошук колонки (F-03, F
 describe('ColumnDefPicker: правка збереженого рядка (L9-40)', () => {
   it('поле колонки показує код колонки й таблиці, хоч пошук її не повернув', async () => {
     mockApi([
-      {
-        id: 5,
-        methodologyId: 1,
-        columnDefId: 6017,
-        columnCode: 'EMISSION',
-        tableDefId: 193,
-        tableCode: 'TBL',
-        outputCode: 'OUT',
-        matchJson: '{}',
-        isActive: true,
-      },
+      row(5, 'Automatic', { columnDefId: 6017, columnCode: 'EMISSION', tableDefId: 193, tableCode: 'TBL', outputCode: 'OUT' }),
     ]);
     await show();
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all: 1' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
 
     const input = await screen.findByLabelText<HTMLInputElement>('Column');

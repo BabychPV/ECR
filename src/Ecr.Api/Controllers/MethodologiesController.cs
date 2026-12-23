@@ -43,6 +43,7 @@ public sealed class MethodologiesController(
     SetMethodologyTraceStepsHandler setTraceSteps,
     RenameMethodologyHandler rename,
     ListCalculationBindingsHandler listBindings,
+    GetBindingSummaryHandler bindingSummary,
     SaveCalculationBindingHandler saveBinding,
     ListMethodologySubstancesHandler listSubstances,
     SaveMethodologySubstancesHandler saveSubstances,
@@ -505,19 +506,38 @@ public sealed class MethodologiesController(
         return Ok(await setTraceSteps.HandleAsync(id, request.Enabled, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Прив'язки методології до колонок. Право <c>Calculation.View</c>.</summary>
+    /// <summary>Bindings in short: the automatic part in numbers, exceptions and problems as lines. Permission <c>Calculation.View</c>.</summary>
+    /// <param name="id">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("{id:int}/bindings/summary")]
+    [ProducesResponseType<BindingSummaryDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<BindingSummaryDto>> BindingSummary(int id, CancellationToken ct)
+        => Ok(await bindingSummary.HandleAsync(id, ct).ConfigureAwait(false));
+
+    /// <summary>Прив'язки методології до колонок, сторінками. Право <c>Calculation.View</c>.</summary>
     /// <param name="id">Методологія.</param>
+    /// <param name="search">Part of a table, column, output or condition.</param>
+    /// <param name="state">Kind, as in the summary; an unknown one is a 422.</param>
+    /// <param name="templateVersionId">Only this template version.</param>
+    /// <param name="limit">Page size 1..500; 100 by default.</param>
+    /// <param name="cursor">Cursor of the previous page.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Прив'язка живе на МЕТОДОЛОГІЇ, а не на версії: вона переживає всі її
     /// версії одразу і клонуванням не копіюється. Тому маршрут без <c>vid</c>.
     /// </remarks>
     [HttpGet("{id:int}/bindings")]
-    [ProducesResponseType<IReadOnlyList<CalculationBindingDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<PagedResult<BindingRowDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<CalculationBindingDto>>> Bindings(
-        int id, CancellationToken ct)
-        => Ok(await listBindings.HandleAsync(id, ct).ConfigureAwait(false));
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<PagedResult<BindingRowDto>>> Bindings(
+        int id, [FromQuery] string? search, [FromQuery] string? state, [FromQuery] int? templateVersionId,
+        [FromQuery] int limit, [FromQuery] string? cursor, CancellationToken ct)
+        => Ok(await listBindings
+            .HandleAsync(
+                id, new BindingListFilter(search, state, templateVersionId), new CursorRequest(limit == 0 ? 100 : limit, cursor), ct)
+            .ConfigureAwait(false));
 
     /// <summary>
     /// Прив'язує вихід методології до колонки документа. Право <c>Calculation.EditRule</c>.

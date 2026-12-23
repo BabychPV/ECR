@@ -1,17 +1,48 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { BindingRowDto, BindingSummaryDto } from '@/api/types';
 import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 import { MethodologyBindingsPanel } from '../MethodologyContentPanels';
+import { issue, pageOf, row, summary, SummaryUrl, templateVersion } from './bindingFixtures';
 
 /**
- * perf-methodology-bindings-list: a methodology collects thousands of bindings (every template version keeps its own copies).
- * The panel says how many there are and draws them in portions; the order is the one of the server.
+ * ms-bindings-summary: what the program connected by itself is one line; a list are only exceptions and problems, each with the
+ * next step. The full list is read when somebody opens it, in pages, and searched by the server.
  */
 const Strings: Record<string, string> = {
   'methodologies.bindings': 'Bindings',
+  'methodologies.addBinding': 'Add binding',
+  'methodologies.noBindings': 'No bindings',
+  'methodologies.editFormula': 'Edit',
+  'methodologies.outputCode': 'Output',
+  'methodologies.bindAutomatic': 'Connected automatically: {size}',
+  'methodologies.bindNothingAutomatic': 'Nothing automatic',
+  'methodologies.bindCompared': 'Compared with {version}',
+  'methodologies.bindAllFine': 'All fine',
+  'methodologies.bindNoCurrent': 'No current version',
+  'methodologies.bindMore': 'and {count} more',
+  'methodologies.bindShow': 'Show',
+  'methodologies.bindShowOf': 'Show: {what}, {version}',
+  'methodologies.bindShowAll': 'Show all: {count}',
+  'methodologies.bindHideAll': 'Hide',
+  'methodologies.bindOnly': 'Only: {what}, {version}',
+  'methodologies.bindWiden': 'The rest too',
+  'methodologies.bindOtherVersions': 'Other versions: {count}',
+  'methodologies.bindOtherAttention': '{columns} not automatic',
+  'methodologies.bindKind.columnDeleted': 'Column deleted',
+  'methodologies.bindKind.outputWithoutColumn': 'No column',
+  'methodologies.bindNext.outputWithoutColumn': 'Add a column',
+  'methodologies.bindKind.switchedOff': 'Switched off',
+  'methodologies.bindNext.switchedOff': 'Switch it on',
+  'methodologies.bindCount.tables.one': '{count} table',
+  'methodologies.bindCount.tables.other': '{count} tables',
+  'methodologies.bindCount.outputs.one': '{count} output',
+  'methodologies.bindCount.outputs.other': '{count} outputs',
+  'methodologies.bindCount.columns.one': '{count} column',
+  'methodologies.bindCount.columns.other': '{count} columns',
   'common.shownOf': 'Showing {shown} of {total}',
   'list.allShown': 'All {shown} shown',
   'documents.more': 'Load more',
@@ -21,27 +52,22 @@ const Strings: Record<string, string> = {
   'methodologies.bindingSearchClear': 'Clear the search',
 };
 
-const binding = (n: number): Record<string, unknown> => ({
-  id: n,
-  tableDefId: 1,
-  columnDefId: n,
-  methodologyId: 1,
-  outputCode: `OUT_${String(n)}`,
-  matchJson: '{}',
-  isActive: true,
-  tableCode: 'T_MAIN',
-  tableNameL10n: null,
-  columnCode: `C_${String(n)}`,
-});
+const Automatic = { tables: 9, outputs: 6, pairs: 54, columns: 648 };
 
-async function show(count: number): Promise<void> {
+async function show(answer: BindingSummaryDto, rows: readonly BindingRowDto[] = [], editable = false): Promise<string[]> {
+  const lists: string[] = [];
+  vi.stubGlobal('IntersectionObserver', undefined);
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      const body = url.includes('/ui-strings/')
-        ? { languageCode: 'en', revision: 1, strings: Strings }
-        : Array.from({ length: count }, (_, i) => binding(i + 1));
+      let body: unknown;
+      if (url.includes('/ui-strings/')) body = { languageCode: 'en', revision: 1, strings: Strings };
+      else if (url.endsWith(SummaryUrl)) body = answer;
+      else {
+        lists.push(url);
+        body = pageOf(rows, url);
+      }
 
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }),
@@ -52,84 +78,147 @@ async function show(count: number): Promise<void> {
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MethodologyBindingsPanel methodologyId={1} editable={false} />
+        <MethodologyBindingsPanel methodologyId={1} editable={editable} />
       </QueryClientProvider>
     </MantineProvider>,
   );
-  await screen.findByText('OUT_1');
+
+  return lists;
 }
 
 const outputs = (): string[] =>
-  [...document.querySelectorAll('tbody tr')].map((row) => row.children[2]?.textContent ?? '');
+  [...screen.getByTestId('binding-list').querySelectorAll('tbody tr')].map((line) => line.children[3]?.textContent ?? '');
+
+const many = (count: number): BindingRowDto[] => Array.from({ length: count }, (_, i) => row(i + 1));
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('MethodologyBindingsPanel: a long list', () => {
-  it('draws the first portion, says how many there are, and adds the next one in the same order', async () => {
-    // No automatic loading: the button is the way of the keyboard.
-    vi.stubGlobal('IntersectionObserver', undefined);
-    await show(250);
+describe('MethodologyBindingsPanel: the summary', () => {
+  it('says in one line what is automatic and does not ask for the list', async () => {
+    const lists = await show(summary(648, [templateVersion(4, { automatic: Automatic })]));
 
-    expect(outputs()).toHaveLength(100);
-    expect(screen.getByText('Showing 100 of 250')).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    expect(outputs()).toHaveLength(200);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    expect(outputs()).toEqual(Array.from({ length: 250 }, (_, i) => `OUT_${String(i + 1)}`));
-    expect(screen.getByText('All 250 shown')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(await screen.findByText('Connected automatically: 9 tables × 6 outputs')).toBeTruthy();
+    expect(screen.getByText('Plant 1.4, 648 columns. Compared with V7')).toBeTruthy();
+    expect(screen.getByText('All fine')).toBeTruthy();
+    expect(screen.queryByTestId('binding-list')).toBeNull();
+    expect(lists).toEqual([]);
   }, 30_000);
 
-  it('finds a binding that stands at the very end, by any column of the row', async () => {
-    vi.stubGlobal('IntersectionObserver', undefined);
-    await show(250);
-    const search = screen.getByRole('searchbox', { name: 'Find' });
+  // «9 × 6» would be untrue when one table lacks an output.
+  it('does not multiply when not every table has every output', async () => {
+    await show(summary(53, [templateVersion(4, { automatic: { ...Automatic, pairs: 53 } })]));
 
-    fireEvent.change(search, { target: { value: ' out_250 ' } });
+    expect(await screen.findByText('Connected automatically: 9 tables, 6 outputs')).toBeTruthy();
+  }, 30_000);
+
+  it('names each exception with its next step and opens exactly its rows', async () => {
+    const rows = [...many(3), row(4, 'SwitchedOff')];
+    const lists = await show(
+      summary(4, [
+        templateVersion(4, {
+          issues: [
+            issue('OutputWithoutColumn', ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'], ['OUT_SUM'], 0),
+            issue('SwitchedOff', ['T_MAIN'], ['OUT_4'], 1),
+          ],
+        }),
+      ]),
+      rows,
+      true,
+    );
+
+    const missing = (await screen.findByText('No column')).closest('tr') as HTMLElement;
+    expect(within(missing).getByText('Add a column')).toBeTruthy();
+    expect(within(missing).getByText('T1, T2, T3, T4 and 2 more')).toBeTruthy();
+    // There is no binding, so there is nothing to show.
+    expect(within(missing).queryByRole('button')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show: Switched off, Plant 1.4' }));
+    await waitFor(() => expect(outputs()).toEqual(['OUT_4']));
+    expect(screen.getByText('Only: Switched off, Plant 1.4')).toBeTruthy();
+    expect(lists[0]).toContain('state=SwitchedOff');
+    expect(lists[0]).toContain('templateVersionId=4');
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'The rest too' }));
+    await waitFor(() => expect(outputs()).toHaveLength(4));
+  }, 30_000);
+
+  it('keeps earlier template versions closed and says how much of them is not automatic', async () => {
+    await show(
+      summary(702, [
+        templateVersion(4, { automatic: Automatic }),
+        templateVersion(3, { isCurrent: false, status: 'Deprecated', issues: [issue('ColumnDeleted', ['T1'], ['OUT_A'], 54)] }),
+      ]),
+    );
+
+    const toggle = await screen.findByRole('button', { name: 'Other versions: 1' });
+    expect(screen.getByText('54 columns not automatic')).toBeTruthy();
+    expect(screen.queryByText('Plant 1.3')).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.getByText('Plant 1.3')).toBeTruthy();
+    expect(screen.getByText('Column deleted: 1 table × 1 output')).toBeTruthy();
+  }, 30_000);
+
+  it('a methodology without bindings says so', async () => {
+    await show(summary(0, []));
+
+    expect(await screen.findByText('No bindings')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+  }, 30_000);
+});
+
+describe('MethodologyBindingsPanel: the full list', () => {
+  const all = (count: number): BindingSummaryDto => summary(count, [templateVersion(4, { automatic: Automatic })]);
+
+  it('comes in pages in the order of the server', async () => {
+    const lists = await show(all(250), many(250));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all: 250' }));
+
+    await waitFor(() => expect(outputs()).toHaveLength(100));
+    expect(screen.getByText('Showing 100 of 250')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(outputs()).toHaveLength(200));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(outputs()).toEqual(many(250).map((item) => item.binding.outputCode)));
+
+    expect(screen.getByText('All 250 shown')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(lists).toHaveLength(3);
+    // Without the right to edit there is no button.
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  }, 30_000);
+
+  // One request per pause, not per letter; a forgotten search must not look like the full list.
+  it('is searched by the server, says how many match and clears the search', async () => {
+    const lists = await show(all(250), many(250));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all: 250' }));
+    await waitFor(() => expect(outputs()).toHaveLength(100));
+    const search = screen.getByRole('searchbox', { name: 'Find' });
+    expect(document.activeElement).toBe(search);
+
+    for (const text of ['o', 'ou', 'out', 'out_', 'out_2', 'out_25', 'out_250']) {
+      fireEvent.change(search, { target: { value: text } });
+    }
     await waitFor(() => expect(outputs()).toEqual(['OUT_250']));
-    fireEvent.change(search, { target: { value: 'c_24' } });
-    await waitFor(() => expect(outputs()).toHaveLength(11));
+    expect(lists).toHaveLength(2);
+    expect(document.querySelector('[data-infinite-status]')?.textContent).toBe('1 of 250 match');
 
     fireEvent.change(search, { target: { value: 'nothing like it' } });
     expect(await screen.findByText('None of 250 contains nothing like it')).toBeTruthy();
-    expect(outputs()).toEqual([]);
 
-    fireEvent.change(search, { target: { value: '' } });
-    await waitFor(() => expect(outputs()).toHaveLength(100));
-  }, 30_000);
-
-  // A forgotten search must not look like the full list.
-  it('a found list says how many of all bindings match and clears the search', async () => {
-    vi.stubGlobal('IntersectionObserver', undefined);
-    await show(250);
-    const search = screen.getByRole('searchbox', { name: 'Find' });
-    const footer = (): string => document.querySelector('[data-infinite-status]')?.textContent ?? '';
-
-    fireEvent.change(search, { target: { value: 'c_24' } });
-    await waitFor(() => expect(footer()).toBe('11 of 250 match'));
-
-    // More matches than one portion: both numbers.
-    fireEvent.change(search, { target: { value: 'out_' } });
-    await waitFor(() => expect(footer()).toBe('Showing 100 of 250. 250 of 250 match'));
-
-    fireEvent.change(search, { target: { value: 'nothing like it' } });
-    await screen.findByText('None of 250 contains nothing like it');
     fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
     await waitFor(() => expect(outputs()).toHaveLength(100));
-    expect(footer()).toBe('Showing 100 of 250');
     expect(document.activeElement).toBe(search);
-    expect(screen.queryByRole('button', { name: 'Clear the search' })).toBeNull();
   }, 30_000);
 
-  it('draws a short list at once', async () => {
-    vi.stubGlobal('IntersectionObserver', undefined);
-    await show(3);
+  it('a binding to a deleted column cannot be edited', async () => {
+    await show(all(2), [row(1), row(2, 'ColumnDeleted')], true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all: 2' }));
 
-    expect(outputs()).toEqual(['OUT_1', 'OUT_2', 'OUT_3']);
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    await waitFor(() => expect(outputs()).toEqual(['OUT_1', 'OUT_2']));
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
   }, 30_000);
 });
