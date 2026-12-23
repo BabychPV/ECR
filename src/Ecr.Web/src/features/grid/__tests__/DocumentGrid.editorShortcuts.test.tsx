@@ -7,6 +7,8 @@ import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave, useDocumentPending } from '../autosave';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * AN-28 / L8-03: Ctrl+Z, Ctrl+Y and Ctrl+V in an OPEN cell editor

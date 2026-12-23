@@ -18,7 +18,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import type { DocumentSummary } from '@/api/types';
-import { useReturnFocusOnUnmount } from '@/shared/a11y/focus';
+import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';

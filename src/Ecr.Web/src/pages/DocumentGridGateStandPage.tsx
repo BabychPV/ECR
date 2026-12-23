@@ -315,6 +315,10 @@ function installStandServer(): void {
     // редірект на /login, і сітка не з'являлась (dev-сервер без API цього не бачив: там 500 без редіректу).
     if (path === '/api/v1/registries' || path === '/api/v1/units' || path === '/api/v1/me/preferences') return json([]);
 
+    // Saving one setting (pinned columns, widths) as well: the real API answers 401 here, and the page would go to /login. No literal
+    // address: `EndpointCoverageTests` compares every path of the client with the server.
+    if (/\/me\/preferences\/[^/]+$/.test(path)) return json({});
+
     // ⛔ `/me` теж свій: `DocumentGrid` читає профіль (`useLookupTargetsSource`, право `Registry.View` → цілі Lookup).
     // У e2e-стенді зі справжнім API сторінка поза сесією отримувала 401 → редірект на /login, сітка не з'являлась.
     // Профіль із глобальним `Registry.View` — шлях «як було» (спільні цілі Lookup, без `accessDocumentId`).

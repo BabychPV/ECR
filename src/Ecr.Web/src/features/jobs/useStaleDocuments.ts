@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { DocumentSummary, PeriodCalendarDto } from '@/api/types';
-import { listDocuments } from '@/features/documents/api';
+import { listDocuments } from '@/features/documents/documentListApi';
 import { openPeriodKeys } from '@/features/documents/newDocumentPeriod';
 import { projectsQuery } from '@/features/projects/allProjects';
 

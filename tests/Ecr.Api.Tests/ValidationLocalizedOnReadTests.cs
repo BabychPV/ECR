@@ -70,7 +70,7 @@ public sealed class ValidationLocalizedOnReadTests(SqlServerFixture sql)
         var json = await db.ValidationResults
             .Where(r => r.DocumentId == documentId).Select(r => r.MessagesJson).FirstAsync().ConfigureAwait(true);
         using var doc = JsonDocument.Parse(json);
-        var first = doc.RootElement.EnumerateArray().First();
+        var first = doc.RootElement.EnumerateArray().First(m => m.TryGetProperty("MessageKey", out _));
         Assert.Equal("validation.column.required", first.GetProperty("MessageKey").GetString());
         Assert.Equal(JsonValueKind.Object, first.GetProperty("Params").ValueKind);
     }

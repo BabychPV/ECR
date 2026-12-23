@@ -6,7 +6,7 @@ import { DocumentHeaderPanel } from '@/features/documents/DocumentHeaderPanel';
 import { showDone } from '@/shared/ui/notify';
 import { flushUnsaved, hasUnsavedChanges, unsavedCount } from '@/shared/ui/unsavedSources';
 import { testTheme } from '@/test/render';
-import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
+import { LookupEntriesStaleTimeMs } from '@/features/registries/lookupEntriesStaleTime';
 
 /**
  * Панель шапки документа: `GET/PATCH /api/v1/documents/{id}/header`.
