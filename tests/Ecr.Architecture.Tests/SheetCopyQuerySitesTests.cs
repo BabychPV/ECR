@@ -74,6 +74,8 @@ public sealed partial class SheetCopyQuerySitesTests
 
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
+        ["src/Ecr.Infrastructure/Jobs/RecalcIntentHandlers.cs"] =
+            "integ-recalc-self-heal: the approval state of the source sheet itself (SheetCopyId == null); a copy is no source",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.SharedValues.cs"] = "OriginalOnly",

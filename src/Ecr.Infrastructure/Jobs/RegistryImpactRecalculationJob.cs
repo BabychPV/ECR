@@ -173,7 +173,7 @@ public sealed partial class RegistryImpactRecalculationJob(
         await progress
             .ReportKeyAsync(
                 100,
-                "jobs.registryImpactDone",
+                request.ApprovedDropped ? "jobs.registryImpactDoneWithoutApproved" : "jobs.registryImpactDone",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["queued"] = queued.ToString(CultureInfo.InvariantCulture),

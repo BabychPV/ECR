@@ -29,9 +29,12 @@ public sealed class ContractIntegrityTests
     ///
     /// ✎ P-1126-SRCCRED: <c>IConnectionPoolReset</c> — по реалізації на кожен драйвер (SqlClient і ODBC), резолвиться
     /// колекцією: після заміни пароля джерела скидаються пули ВСІХ драйверів процесу (R-20).
+    ///
+    /// integ-recalc-self-heal: <c>IRecalcIntentHandler</c> — one handler per recalculation intent kind (A1–A4), resolved as
+    /// a collection by the outbox dispatcher.
     /// </remarks>
     private static readonly string[] Plural =
-        ["IExternalDataSource", "ICalculationModule", "IBackgroundJob", "IConnectionPoolReset"];
+        ["IExternalDataSource", "ICalculationModule", "IBackgroundJob", "IConnectionPoolReset", "IRecalcIntentHandler"];
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]

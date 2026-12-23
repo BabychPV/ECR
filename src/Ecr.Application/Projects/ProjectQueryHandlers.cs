@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -310,7 +311,9 @@ public sealed class UpdatePeriodPolicyHandler(
     IOpenedPeriodRecalculation? openedRecalculation = null,
     // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    // integ-recalc-self-heal (A2): the opened-period recalculation as intents in the policy change's transaction.
+    IRecalcOutbox? recalcOutbox = null)
 {
     /// <summary>Право керування проєктами.</summary>
     public const string Permission = "Project.Manage";
@@ -354,6 +357,7 @@ public sealed class UpdatePeriodPolicyHandler(
         PeriodPolicyDto? result = null;
         var toMaterialize = new Dictionary<int, IReadOnlyList<int>>();
         var toRecalculate = new Dictionary<int, IReadOnlyList<int>>();
+        var openedIntents = new Dictionary<int, RecalcIntentRef>();
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -468,6 +472,18 @@ public sealed class UpdatePeriodPolicyHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
+            // integ-recalc-self-heal (A2): one intent per project, committed with the policy change.
+            openedIntents.Clear();
+            foreach (var (projectId, keys) in toRecalculate)
+            {
+                if (await recalcOutbox
+                        .TryAddAsync(openedRecalculation is null ? null : Calculations.RecalcIntents.ForOpenedPeriods(projectId, keys), innerCt)
+                        .ConfigureAwait(false) is { } intent)
+                {
+                    openedIntents[projectId] = intent;
+                }
+            }
+
             result = after;
         }, ct).ConfigureAwait(false);
 
@@ -485,7 +501,12 @@ public sealed class UpdatePeriodPolicyHandler(
         {
             foreach (var (projectId, keys) in toRecalculate)
             {
-                await openedRecalculation.RequestAsync(projectId, keys, ct).ConfigureAwait(false);
+                await recalcOutbox
+                    .AfterCommitAsync(
+                        openedIntents.TryGetValue(projectId, out var intent) ? intent : null,
+                        () => openedRecalculation.RequestAsync(projectId, keys, ct),
+                        ct)
+                    .ConfigureAwait(false);
             }
         }
 

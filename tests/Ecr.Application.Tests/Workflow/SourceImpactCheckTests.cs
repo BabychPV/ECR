@@ -104,7 +104,7 @@ public sealed class SourceImpactCheckTests
         var result = await Check(
             assessor, new SourceImpactConfirmation("h1", "  Акт 12  ", RecalculateApproved: true), mayRecalculateApproved: true, audit);
 
-        Assert.Equal(new ApprovedRecalculationOverride(UserId, "Акт 12"), result);
+        Assert.Equal(new ApprovedRecalculationOverride(UserId, "Акт 12", "h1"), result);
         await audit.Received(1).WriteSecurityEventAsync(
             Arg.Is<SecurityEventRecord>(r => r.EventType == SourceImpactCheck.ConfirmedEventType
                                               && r.DetailsJson!.Contains("\"recalculateApproved\":true", StringComparison.Ordinal)),

@@ -61,8 +61,10 @@ public sealed record SourceLink(
     /// <param name="month">Місяць; <c>null</c> — увесь рік.</param>
     /// <param name="includeApproved">Перекриття адміністратора «й затверджені».</param>
     /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі проєкти.</param>
-    public string Target(int year, int? month, bool includeApproved = false, int? sourceProjectId = null)
-        => RegistryImpactRecalculationTarget.ForDirectSourceChange(SourceTemplateId, year, month, sourceProjectId, includeApproved);
+    /// <param name="approvedDropped">The override was asked for and no longer holds.</param>
+    public string Target(int year, int? month, bool includeApproved = false, int? sourceProjectId = null, bool approvedDropped = false)
+        => RegistryImpactRecalculationTarget.ForDirectSourceChange(
+            SourceTemplateId, year, month, sourceProjectId, includeApproved, approvedDropped);
 
     /// <summary>Завдання задачі впливу джерела.</summary>
     /// <param name="reason">Причина (журнал задач).</param>
@@ -71,8 +73,10 @@ public sealed record SourceLink(
     /// <param name="hop">Ланка ланцюжка джерел.</param>
     /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі проєкти.</param>
     /// <param name="approvedOverride">Перекриття адміністратора «й затверджені».</param>
+    /// <param name="approvedDropped">The override was asked for and no longer holds.</param>
     public RegistryImpactRecalculationRequest Request(
-        string reason, int year, int? month, int hop = 0, int? sourceProjectId = null, ApprovedRecalculationOverride? approvedOverride = null)
+        string reason, int year, int? month, int hop = 0, int? sourceProjectId = null, ApprovedRecalculationOverride? approvedOverride = null,
+        bool approvedDropped = false)
         => new(
             0,
             [],
@@ -84,7 +88,8 @@ public sealed record SourceLink(
             OverrideUserId: approvedOverride?.UserId,
             OverrideReason: approvedOverride?.Reason,
             SourceTemplateId: SourceTemplateId,
-            SourceProjectId: sourceProjectId);
+            SourceProjectId: sourceProjectId,
+            ApprovedDropped: approvedDropped);
 }
 
 /// <summary>✎ hse400-direct-ref: читання джерел (<see cref="SourceLink"/>) — одне місце.</summary>

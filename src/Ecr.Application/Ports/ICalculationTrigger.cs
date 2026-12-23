@@ -288,7 +288,11 @@ public sealed record SourceCascadeEnqueued(string? JobId, IReadOnlyList<int> Per
 /// </summary>
 /// <param name="UserId">Who enabled the override.</param>
 /// <param name="Reason">Reason (not empty).</param>
-public sealed record ApprovedRecalculationOverride(int UserId, string Reason);
+/// <param name="ImpactHash">
+/// Fingerprint of the impact the person confirmed (<see cref="SourceImpact.Hash"/>): a recalculation started later checks that the
+/// approved dependents are still exactly these; <c>null</c> - not known.
+/// </param>
+public sealed record ApprovedRecalculationOverride(int UserId, string Reason, string? ImpactHash = null);
 
 /// <summary>integ-recalc-queue: what caused a recalculation the system queues; the queue treats them differently.</summary>
 [Flags]
