@@ -713,6 +713,7 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
                  })
         {
             var field = new RegistryFieldDef(header.Id, EcrCode.Create(code), Name(code), dataType, ++ordinal);
+            field.AssignSystemRole(code switch { "Permit_Number" => "permit.number", "Issue_Date" => "permit.issueDate", _ => null });
             db.RegistryFieldDefs.Add(field);
             await db.SaveChangesAsync();
             fields[code] = field.Id;

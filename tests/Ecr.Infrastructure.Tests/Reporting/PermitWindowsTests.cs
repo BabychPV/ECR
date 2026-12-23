@@ -138,6 +138,13 @@ public sealed class PermitWindowsTests(SqlServerFixture sql)
                  })
         {
             var field = new RegistryFieldDef(header.Id, EcrCode.Create(code), Name(code), dataType, ++ordinal);
+            field.AssignSystemRole(code switch
+            {
+                "Permit_Number" => "permit.number",
+                "Issue_Date" => "permit.issueDate",
+                "Actual_End_Date" => "permit.actualEnd",
+                _ => null,
+            });
             db.RegistryFieldDefs.Add(field);
             await db.SaveChangesAsync();
             fields[code] = field.Id;
