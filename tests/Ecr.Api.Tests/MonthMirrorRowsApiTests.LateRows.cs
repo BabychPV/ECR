@@ -1,0 +1,148 @@
+// tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.LateRows.cs
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>R4: a row added after a month was approved does not get into that month until the month is reopened.</summary>
+/// <remarks>MUTATION: in <c>MirroredRowCreation.BatchesAsync</c> do not leave the approved months out - the first test is red.</remarks>
+public sealed partial class MonthMirrorRowsApiTests
+{
+    private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    [InlineData(true)]
+    [InlineData(false)] // approved before the row mark was stored: as before
+    public async Task Added_row_gets_into_an_approved_month_only_after_it_is_reopened(bool markIsKnown)
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        await ApproveAsync(s, 11, markIsKnown).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+
+        await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "LATE")).ConfigureAwait(true);
+
+        int[] expected = markIsKnown ? [202601, Oct] : [202601, Oct, 202611];
+        Assert.Equal(expected, (await LiveRowsAsync(s, "LATE").ConfigureAwait(true)).Select(r => r.Period));
+
+        // Opening the approved month adds nothing either.
+        Assert.Equal(!markIsKnown, (await KeysOnScreenAsync(client, s, 202611).ConfigureAwait(true)).Contains("LATE"));
+        Assert.Equal(expected, (await LiveRowsAsync(s, "LATE").ConfigureAwait(true)).Select(r => r.Period));
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.ApprovalStates.Where(a => a.DocumentId == s.Doc.DocumentId).ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+
+        Assert.Contains("LATE", await KeysOnScreenAsync(client, s, 202611).ConfigureAwait(true));
+        Assert.Equal([202601, Oct, 202611], (await LiveRowsAsync(s, "LATE").ConfigureAwait(true)).Select(r => r.Period));
+    }
+
+    /// <summary>The user adds the row while looking at the approved month: answered as before, never with an error.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Row_added_from_the_view_of_an_approved_month_is_added_to_the_year(bool withValues)
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        await ApproveAsync(s, 11, markIsKnown: true).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+
+        await (withValues
+            ? ExpectAsync(app, HttpStatusCode.OK, PatchNewRowAsync(client, s, 202611, "HERE", ("PLAIN", 4m)))
+            : ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, 202611, "HERE"))).ConfigureAwait(true);
+
+        Assert.Superset(new HashSet<int> { 202601, Oct }, (await LiveRowsAsync(s, "HERE").ConfigureAwait(true)).Select(r => r.Period).ToHashSet());
+    }
+
+    /// <summary>The number of commands does not depend on how many months the table was opened in or approved in.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    public async Task Adding_a_row_takes_the_same_number_of_commands_for_more_months()
+    {
+        var few = await MeasureAddingAsync([1, 10], [2]).ConfigureAwait(true);
+        var many = await MeasureAddingAsync([1, 2, 3, 4, 5, 6, 10, 11], [2, 3, 4]).ConfigureAwait(true);
+
+        output.WriteLine($"2 months, 1 approved = {few.Total}; 8 months, 3 approved = {many.Total}\n{few.Format()}");
+        Assert.True(few.Total == many.Total, $"{few.Total} and {many.Total}\n--- few:\n{few.Format()}\n--- many:\n{many.Format()}");
+    }
+
+    private async Task<CommandTallySnapshot> MeasureAddingAsync(int[] months, int[] approved)
+    {
+        var s = await ArrangeAsync(instanceMonths: months).ConfigureAwait(false);
+        foreach (var month in approved)
+        {
+            await ApproveAsync(s, month, markIsKnown: true).ConfigureAwait(false);
+        }
+
+        var (app, client) = await BootAsync(s, flag: true, measured: true).ConfigureAwait(false);
+        using var _ = app;
+        using var __ = client;
+        await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "WARMUP")).ConfigureAwait(false);
+
+        using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
+        counter.Tally.Reset();
+        var flag = new StrongBox<bool>(true);
+        Measuring.Value = flag;
+        try
+        {
+            await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "COUNTED")).ConfigureAwait(false);
+        }
+        finally
+        {
+            flag.Value = false;
+            Measuring.Value = null;
+        }
+
+        counter.AssertObserved();
+        Assert.Equal(
+            months.Except(approved).Select(m => 202600 + m), (await LiveRowsAsync(s, "COUNTED").ConfigureAwait(false)).Select(r => r.Period));
+        return counter.Tally.Snapshot();
+    }
+
+    private static async Task ApproveAsync(Scenario s, int month, bool markIsKnown)
+    {
+        await using var db = s.Builder.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
+        var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, 202600 + month);
+        state.Submit(userId: 1, Now);
+        state.Approve(1, Now);
+        if (markIsKnown)
+        {
+            var content = await new ApprovedContentStore(db).CaptureAsync(s.Doc.SheetDefId, CancellationToken.None).ConfigureAwait(false);
+            state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+        }
+
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await transaction.CommitAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<List<string>> KeysOnScreenAsync(HttpClient client, Scenario s, int period)
+    {
+        using var response = await client.GetAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Others[period].TableInstanceId}?periodKey={period}", UriKind.Relative)).ConfigureAwait(false);
+        var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}\n{text}");
+        return [.. JsonDocument.Parse(text).RootElement.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("rowKey").GetString()!)];
+    }
+}

@@ -14,6 +14,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -23,7 +24,7 @@ namespace Ecr.Api.Tests;
 /// змінною оточення лише на час старту хоста.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
+public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const string Password = "Month-Mirror-Q17!";
     private const int Oct = 202610;
@@ -616,12 +617,13 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
         public string RowKeyOf(int period) => RowKey;
     }
 
-    private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(Scenario s, bool flag)
+    private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(Scenario s, bool flag, bool measured = false)
     {
         Environment.SetEnvironmentVariable(FlagVariable, flag ? "true" : "false");
         try
         {
             var app = new EcrApiFactory(sql);
+            app.Server.PreserveExecutionContext = measured;
             var client = app.CreateClient();
             var login = await client.PostAsJsonAsync(
                 new Uri("/api/v1/login/local", UriKind.Relative),
