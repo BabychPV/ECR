@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { Badge, Button, Group, NumberInput, Stack, Table, Text, Title } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { formatDateTime, formatNumber } from '@/shared/format';
-import { useFocusAfterBusy } from '@/shared/a11y/focus';
+import { useFocusAfterBusy } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';

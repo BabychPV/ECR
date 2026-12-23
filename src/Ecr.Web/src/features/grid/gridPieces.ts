@@ -1,0 +1,9 @@
+import { lazyPiece } from './lazyPiece';
+
+// Grid chunk budget: laying out a paste and scrolling to a cell are needed only for these actions; loaded when the grid mounts.
+export type PastePiece = typeof import('./pastePlan');
+export const pastePiece = lazyPiece<PastePiece>(() => import('./pastePlan'), 'grid.pasteNotLoaded');
+export const revealPiece = lazyPiece<typeof import('./cellReveal')>(() => import('./cellReveal'), 'grid.goToCellNotLoaded');
+
+export const revealGridCell = async (...cell: Parameters<typeof import('./cellReveal').revealGridCell>): Promise<boolean> =>
+  (await (revealPiece.now() ?? revealPiece.get()))?.revealGridCell(...cell) ?? false;

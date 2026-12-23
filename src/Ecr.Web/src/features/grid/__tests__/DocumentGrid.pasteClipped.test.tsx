@@ -7,6 +7,8 @@ import { showWarning } from '@/shared/ui/notify';
 import { cancelAutosave } from '../autosave';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * F6-03: an Excel paste larger than the table is clipped, but the person is told

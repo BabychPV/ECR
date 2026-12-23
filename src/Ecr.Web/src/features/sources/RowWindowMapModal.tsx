@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { useReturnFocusOnUnmount } from '@/shared/a11y/focus';
+import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { Button, Divider, Group, List, Loader, Modal, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DocumentSummary, SourceEntityStatus } from '@/api/types';

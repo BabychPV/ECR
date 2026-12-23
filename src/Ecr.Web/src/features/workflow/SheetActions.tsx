@@ -38,14 +38,8 @@ import {
 } from './sourceImpact';
 import { Hint } from '@/shared/ui/Hint';
 import { notificationCloseButtonProps, showApiError, showDone, showWarning } from '@/shared/ui/notify';
-import {
-  submissionTargetKey,
-  useApproverEditAvailability,
-  useRecallAvailability,
-  useSubmissionTarget,
-  type RecallSheetRequest,
-  type SubmissionTarget,
-} from './api';
+import { submissionTargetKey, type SubmissionTarget } from './api';
+import { useApproverEditAvailability, useRecallAvailability, useSubmissionTarget, type RecallSheetRequest } from './sheetActionsApi';
 import { jobRefetchInterval, outcomeOf } from './jobFollow';
 import { queueText } from '@/features/jobs/queueEta';
 import { useSettledAction } from '@/features/grid/settleEdits';

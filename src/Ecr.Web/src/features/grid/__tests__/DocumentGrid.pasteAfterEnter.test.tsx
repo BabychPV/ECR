@@ -7,6 +7,8 @@ import { cancelAutosave } from '../autosave';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 import { planPaste } from '../clipboard';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 // Paste counter: "one paste = one clipboard parse" (no double one from gate + bodyPaste).
 vi.mock('@/features/grid/clipboard', async (importOriginal) => {

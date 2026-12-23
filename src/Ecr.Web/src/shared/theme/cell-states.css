@@ -803,6 +803,56 @@
   white-space: nowrap;
 }
 
+/*
+ * ✎ fx-month-header-cut: the period state of a month column («submitted», «approved») has a line of its own under the name and is always
+ * whole; the NAME gives way (two lines, one when there is a unit line too; the full name is in the hint).
+ * ⛔ Name and state were one text of at most two lines: a longer name pushed the state out of sight altogether.
+ */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> .ecr-header-month-status) {
+  display: flex;
+  flex-direction: column;
+  max-height: none;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric .ecr-header-two-line > .ecr-header-name:has(> .ecr-header-month-status) {
+  align-items: flex-end;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status) > :first-child:not(:has(> .ecr-header-required)),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status) > :first-child > :first-child {
+  display: -webkit-box;
+  max-width: 100%;
+  max-height: 2.2em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) > :first-child:not(:has(> .ecr-header-required)),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) > :first-child > :first-child {
+  max-height: 1.1em;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name > .ecr-header-month-status {
+  flex: none;
+  max-width: 100%;
+  margin-inline-start: 0;
+  overflow: hidden;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The lines stand in the middle of the header, not at its top edge. */
+:root revo-grid[theme] revogr-header .rgHeaderCell > .header-content:has(> .ecr-header-two-line),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line {
+  height: 100%;
+}
+
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name .ecr-header-required {
   margin-inline-start: 0.25em;
 }

@@ -43,6 +43,10 @@ public sealed class DocumentSourceMonthGate(
     : ISourceMonthApprovalGate, ISourceIssueReader
 {
     /// <inheritdoc />
+    public async Task<IReadOnlySet<int>> ConsumerTemplateIdsAsync(CancellationToken ct)
+        => (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Select(d => d.ConsumerTemplateId).ToHashSet();
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<SourceEmptyMonthRow>> ListEmptyMonthsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
         => emptyMonths is null ? [] : await emptyMonths.ListAsync(documentId, periodKeys, ct).ConfigureAwait(false);

@@ -18,7 +18,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class SourceFormulaTables
 {
-    /// <summary>Tables kept; far above the source tables of an installation. Above it the oldest answers are asked again.</summary>
+    /// <summary>Tables kept; far above the source tables of an installation. Above it all answers are asked again.</summary>
     private const int MaxKnown = 4096;
 
     private static readonly BoundedCache<(string Database, int TableDefId), bool> Known = new(MaxKnown);

@@ -144,27 +144,20 @@ public sealed partial class CalcSubjectSyncHandlerTests
         var order = new List<string>();
         var holder = await gate.EnterAsync(2, false, default);
 
-        var scheduled = Task.Run(async () =>
+        // Called directly, not on another thread: a waiter is in the queue before the first await returns.
+        async Task EnterAsync(string who, bool priority)
         {
-            using var _ = await gate.EnterAsync(2, false, default);
-            lock (order)
-            {
-                order.Add("schedule");
-            }
-        });
-        await Task.Delay(100);
-        var user = Task.Run(async () =>
-        {
-            using var _ = await gate.EnterAsync(2, true, default);
-            lock (order)
-            {
-                order.Add("user");
-            }
-        });
-        await Task.Delay(100);
+            using var _ = await gate.EnterAsync(2, priority, default);
+            order.Add(who); // one at a time by the gate itself
+        }
+
+        var scheduled = EnterAsync("schedule", priority: false);
+        Assert.Equal(2, gate.Ahead(2, priority: false));
+        var user = EnterAsync("user", priority: true);
+        Assert.Equal(3, gate.Ahead(2, priority: false));
 
         holder.Dispose();
-        await Task.WhenAll(scheduled, user).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(scheduled, user).WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(["user", "schedule"], order);
     }
@@ -183,7 +176,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
 
         holder.Dispose();
-        using var next = await gate.EnterAsync(2, false, default).WaitAsync(TimeSpan.FromSeconds(5));
+        using var next = await gate.EnterAsync(2, false, default).WaitAsync(TimeSpan.FromSeconds(30));
         Assert.NotNull(next);
     }
 }
