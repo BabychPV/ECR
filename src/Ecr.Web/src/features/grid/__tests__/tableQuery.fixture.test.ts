@@ -88,8 +88,10 @@ describe('table query golden fixture (R10: one semantics, two engines)', () => {
 
     if (item.distinct !== undefined) {
       const column = slice.columns.find((x) => x.code === item.distinct!.col)!;
-      expect(distinctValues(slice, column, {}, item.distinct.limit)).toEqual(item.distinct.expect);
-      expect(distinctValues(slice, column, {}, Number.MAX_SAFE_INTEGER)).toHaveLength(item.distinct.totalDistinct);
+      // The server sends the first `limit` values; the local engine gives all of them in the same order, the filter editor shows the first ones.
+      const values = distinctValues(slice, column);
+      expect(values.slice(0, item.distinct.limit)).toEqual(item.distinct.expect);
+      expect(values).toHaveLength(item.distinct.totalDistinct);
     }
   });
 });
