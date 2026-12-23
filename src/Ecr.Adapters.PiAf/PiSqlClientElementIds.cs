@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Odbc;
 using System.Globalization;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 
 namespace Ecr.Adapters.PiAf;
@@ -175,7 +176,7 @@ public sealed partial class PiSqlClientDataSource : IElementIdPrimingSource
                 ct).ConfigureAwait(false);
 
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
             {
                 var id = Convert.ToString(reader["ElementId"], CultureInfo.InvariantCulture);
                 if (!string.IsNullOrEmpty(id) && chunk.FirstOrDefault(c => string.Equals(c, id, StringComparison.OrdinalIgnoreCase)) is { } key)
