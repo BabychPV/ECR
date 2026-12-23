@@ -31,17 +31,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "b14-document-move-T1")]
-public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime : IAsyncLifetime
+public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
 {
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    /// <summary>
-    /// The move needs an administrator and the tests make user 1 one. In this database user 1 is <c>svc-integration</c>, and other
-    /// tests prove that it writes WITHOUT any role: what is given here is taken back.
-    /// </summary>
-    public Task DisposeAsync()
-        => ExecAsync("DELETE ra FROM sec.RoleAssignment ra JOIN sec.Role r ON r.Id = ra.RoleId WHERE ra.UserId = 1 AND r.Code = N'SystemAdministrator';");
-
     /// <summary>Бокові бази pre-image цього тесту — прибираються в <see cref="DisposeAsync"/>.</summary>
     private readonly HashSet<string> _preImages = [];
 
@@ -51,6 +42,10 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime 
     /// <inheritdoc />
     public async Task DisposeAsync()
     {
+        // The move needs an administrator and the tests make user 1 one. In this database user 1 is svc-integration, and other tests
+        // prove that it writes WITHOUT any role: what is given here is taken back.
+        await ExecAsync("DELETE ra FROM sec.RoleAssignment ra JOIN sec.Role r ON r.Id = ra.RoleId WHERE ra.UserId = 1 AND r.Code = N'SystemAdministrator';");
+
         foreach (var db in _preImages)
         {
             await ExecAsync($"IF DB_ID(N'{db}') IS NOT NULL BEGIN ALTER DATABASE [{db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{db}]; END", master: true);
