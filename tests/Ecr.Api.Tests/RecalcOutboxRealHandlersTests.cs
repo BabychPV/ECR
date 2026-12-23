@@ -225,8 +225,9 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
                     $"{nameof(IRecalculationJob)}~{MigrationRecalculation.TargetOf(doc.ProjectId)}");
 
             case "A1 rows":
-                return new(doc, RecalcIntents.ForDocumentPeriods(doc.ProjectId, [new(doc.DocumentId, doc.PeriodKey)])!, typeof(IRecalculationJob),
-                    $"{nameof(IRecalculationJob)}~{CalculationTrigger.AutoTargetOf(doc.DocumentId, doc.PeriodKey)}");
+                return new(doc, RecalcIntents.ForDocumentPeriods(doc.ProjectId, [new(doc.DocumentId, doc.PeriodKey)])!,
+                    typeof(IProjectMonthsRecalculationJob),
+                    $"{nameof(IProjectMonthsRecalculationJob)}~{ProjectMonthsRecalculationTarget.PrefixOf(doc.ProjectId)}");
 
             case "A2":
                 return new(doc, RecalcIntents.ForOpenedPeriods(doc.ProjectId, [PeriodKeyValue]), typeof(IRecalculationJob),

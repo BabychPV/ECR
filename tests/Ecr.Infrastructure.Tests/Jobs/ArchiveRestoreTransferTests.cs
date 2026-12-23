@@ -736,7 +736,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             });
         var trigger = new CalculationTrigger(
             jobs, new PeriodStore(db, clock), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
-        return new UnlockedMonthRecalculation(db, trigger, jobs, clock);
+        return new UnlockedMonthRecalculation(db, trigger, jobs, Substitute.For<IRecalcOutbox>(), clock);
     }
 
     /// <summary>Заархівований річний проєкт з однією клітинкою й рядком; закриті періоди.</summary>

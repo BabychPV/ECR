@@ -2621,16 +2621,16 @@ public static class PeriodOpenedRecalculationTrigger
 
 #### `IUnlockedMonthRecalculation`
 
-fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it journals the rows added since, marks every migrated sheet of a month that has a result (one `aud.RowChange` entry without a row: `TableRowId = 0`, empty `RowKey`), whatever the migration changed, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it queues after the commit (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
+fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it journals the rows added since, marks every migrated sheet of a month that has a result (one `aud.RowChange` entry without a row: `TableRowId = 0`, empty `RowKey`), whatever the migration changed, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. For another queue it stores the months as an intent (`IRecalcOutbox`, `DocumentPeriods`) in the same transaction; `EnqueueAsync` dispatches it first after the commit, and a failure is retried by the outbox. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it is about to queue (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
 
 ```csharp
 public interface IUnlockedMonthRecalculation
 {
-    public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+    public Task<RecalcIntentRef?> MarkAsync(UnlockedMonths scope, CancellationToken ct);
 
     public Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct);
 
-    public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+    public Task EnqueueAsync(RecalcIntentRef? stored, CancellationToken ct);
 }
 
 public sealed record UnlockedMonths(

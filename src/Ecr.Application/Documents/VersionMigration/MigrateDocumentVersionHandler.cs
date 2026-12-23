@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -1304,7 +1305,7 @@ public sealed class MigrateDocumentVersionHandler(
                 ? [.. (await store.ListRowChangesAsync(projectId, start.StartedAt, innerCt).ConfigureAwait(false)).Union(start.RemovedRowMonths)]
                 : [];
 
-            // The jobs are queued after the commit and may fail for good: until then the months below must not look up to date. The
+            // The jobs run after the commit and may fail for good: until then the months below must not look up to date. The
             // project job (a formula changed) recalculates every month, otherwise only the months with changed rows are queued.
             if (unlocked is not null && (formulaTables > 0 || rowChanges.Count > 0))
             {
@@ -1312,11 +1313,17 @@ public sealed class MigrateDocumentVersionHandler(
             }
 
             // integ-recalc-self-heal (A1): the recalculation intent commits with the migration; a lost after-commit enqueue is
-            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate».
-            migrationIntent = recalcOutbox is not null && result is not null && formulaTables > 0
-                ? await recalcOutbox.AddAsync(Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow), innerCt)
-                    .ConfigureAwait(false)
-                : null;
+            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate». Rows changed without a formula change
+            // (fx-migration-rowchange-audit): only their documents. The job of the whole project covers the rows too: never both.
+            migrationIntent = await recalcOutbox
+                .TryAddAsync(
+                    result is null
+                        ? null
+                        : formulaTables > 0
+                            ? Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow)
+                            : calculation is null ? null : Calculations.RecalcIntents.ForDocumentPeriods(projectId, rowChanges),
+                    innerCt)
+                .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
@@ -1347,8 +1354,7 @@ public sealed class MigrateDocumentVersionHandler(
         }
         else if (result is not null && rowChanges.Count > 0 && calculation is not null)
         {
-            // fx-migration-rowchange-audit: rows changed without a formula change - the numbers of these documents may differ,
-            // so they are queued. The project job above covers the rows too: never both.
+            // Only without an outbox (a directly built handler): otherwise the intent above holds these months.
             await MigrationRecalculation
                 .EnqueueRowChangesAsync(jobs, calculation, log, projectId, rowChanges, CancellationToken.None)
                 .ConfigureAwait(false);

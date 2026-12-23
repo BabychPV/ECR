@@ -221,7 +221,7 @@ public sealed class ReopenDocumentHandler(
         var reopenedFromApproved = false;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         ApprovedRecalculationOverride? approvedOverride = null;
-        IReadOnlyList<CalculationTarget> toRecalculate = [];
+        RecalcIntentRef? unlockedIntent = null;
         RecalcIntentRef? sourceIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -291,8 +291,8 @@ public sealed class ReopenDocumentHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
-            toRecalculate = unlocked is null || approvedAt is null
-                ? []
+            unlockedIntent = unlocked is null || approvedAt is null
+                ? null
                 : await unlocked
                     .MarkAsync(new UnlockedMonths(projectId, documentId, [periodKey], new ReturnedSheet(sheetDefId, approvedAt.Value)), innerCt).ConfigureAwait(false);
 
@@ -319,7 +319,7 @@ public sealed class ReopenDocumentHandler(
         // First after the commit: a failure of a later step must not lose the recalculation.
         if (unlocked is not null)
         {
-            await unlocked.EnqueueAsync(toRecalculate, CancellationToken.None).ConfigureAwait(false);
+            await unlocked.EnqueueAsync(unlockedIntent, CancellationToken.None).ConfigureAwait(false);
         }
 
         if (sheetCopyId is null)

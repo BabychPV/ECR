@@ -72,6 +72,26 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
+    /// A month opened after a migration, and the queue (not in the database) fails right after the commit: queued again by itself.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    [Trait("AC", "AC-1")]
+    public async Task Recalculation_of_an_opened_month_failing_after_commit_is_enqueued_again_within_the_bound()
+    {
+        var s = await ArrangeFormulaOnlyMigrationAsync().ConfigureAwait(true);
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
+        using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        await OpenAsync(client, s, sheet: true).ConfigureAwait(true);
+
+        await FailFirstEnqueue.AssertHealedAsync(plan, outbox: true).ConfigureAwait(true);
+    }
+
+    /// <summary>
     /// There is no job yet, only the stored intent (the queue failed): submit and approve are refused as for a job. Dispatched, or
     /// older than the limit, it holds nothing.
     /// </summary>
