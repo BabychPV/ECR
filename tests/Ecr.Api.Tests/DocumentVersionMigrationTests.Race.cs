@@ -259,7 +259,22 @@ public sealed partial class DocumentVersionMigrationTests
 
         public Task MoveDataAsync(
             int projectId, int targetVersionId, VersionMigrationPlan plan, VersionMigrationStepReporter? onStep, CancellationToken ct)
-            => whileMoving?.Invoke() ?? Task.CompletedTask;
+            => whileMoving is null ? Task.CompletedTask : MoveAndChangeAsync(projectId, targetVersionId, plan, onStep, ct);
+
+        /// <summary>With an action the move is the real one: the marker is set, the data is moved, then the action runs.</summary>
+        private async Task MoveAndChangeAsync(
+            int projectId, int targetVersionId, VersionMigrationPlan plan, VersionMigrationStepReporter? onStep, CancellationToken ct)
+        {
+            await inner.MoveDataAsync(projectId, targetVersionId, plan, onStep, ct).ConfigureAwait(false);
+            await whileMoving!().ConfigureAwait(false);
+        }
+
+        public Task BeginMigrationAsync(
+            int projectId, int targetVersionId, VersionMigrationPlan plan, int? startedByUserId, CancellationToken ct)
+            => whileMoving is null ? Task.CompletedTask : inner.BeginMigrationAsync(projectId, targetVersionId, plan, startedByUserId, ct);
+
+        public Task<int?> ReadMigrationMarkerAsync(int projectId, CancellationToken ct)
+            => whileMoving is null ? Task.FromResult<int?>(null) : inner.ReadMigrationMarkerAsync(projectId, ct);
 
         public async Task ApplyAsync(int projectId, int targetVersionId, VersionMigrationPlan plan, CancellationToken ct)
         {

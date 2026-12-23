@@ -129,6 +129,8 @@ public sealed partial class DocumentVersionMigrationTests
     {
         var s = await ArrangeAsync(Target.OnlyLabels, submitted: true, approved: true).ConfigureAwait(true);
         await BindBothVersionsAsync(s, BindingDifference.ExtraSwitchedOff, yearLayout: false).ConfigureAwait(true);
+        var valuesBefore = await ValuesByColumnCodeAsync(s).ConfigureAwait(true);
+        Assert.NotEmpty(valuesBefore);
         async Task SwitchExtraAsync(bool active)
         {
             await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -159,12 +161,31 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(refused.StatusCode == HttpStatusCode.Conflict, body);
         Assert.Equal("err.ECR-DOC-0409.migrateBindingsChanged", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
         Assert.Contains($"{s.Doc.SheetCode}.", body, StringComparison.Ordinal);
+        Assert.Contains("→", JsonDocument.Parse(body).RootElement.GetProperty("columns").GetString(), StringComparison.Ordinal);
+
+        // The data is moved, the version is not switched: the marker must stay, or nobody would know that the move is not finished.
         Assert.True(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(true));
+        Assert.StartsWith($"v{s.Doc.TemplateVersionId}|", await SnapshotAsync(s).ConfigureAwait(true), StringComparison.Ordinal);
 
         await SwitchExtraAsync(active: false).ConfigureAwait(true);
         using var finished = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
         Assert.True(finished.StatusCode == HttpStatusCode.OK, await finished.Content.ReadAsStringAsync().ConfigureAwait(true));
         Assert.False(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(true));
+
+        // Every value is there once, under a column of the new version.
+        Assert.StartsWith($"v{s.TargetVersionId}|", await SnapshotAsync(s).ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Equal(valuesBefore, await ValuesByColumnCodeAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>"row / column code / value" of every cell of the document; the code is the same in both versions, the identifier is not.</summary>
+    private async Task<List<string>> ValuesByColumnCodeAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var cells = await db.CellValues.AsNoTracking()
+            .Where(c => c.PeriodKeyValue == s.Doc.PeriodKey.Value && s.Doc.RowIds.Contains(c.TableRowId))
+            .Join(db.ColumnDefs.AsNoTracking(), c => c.ColumnDefId, d => d.Id, (c, d) => new { c.TableRowId, d.Code, c.ValueString, c.ValueNumeric })
+            .ToListAsync().ConfigureAwait(false);
+        return [.. cells.Select(c => $"{c.TableRowId}/{c.Code}/{c.ValueString}/{c.ValueNumeric}").Order(StringComparer.Ordinal)];
     }
 
     private async Task AssertMoveRefusedForLockedSheetAsync(HttpClient client, Scenario s)
