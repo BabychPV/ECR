@@ -102,14 +102,9 @@ internal static class DocumentIssueCounts
                             MAX(a.ReopenedAt) AS reopenedAt
                      FROM OPENJSON(g.b) WITH (s int '$.sheetDefId', c bigint '$.copyId', periods nvarchar(max) '$.periods' AS JSON) b
                      CROSS APPLY OPENJSON(b.periods) q
-                     LEFT JOIN wf.ApprovalState a
-                            ON a.DocumentId = g.d AND a.SheetDefId = b.s AND a.PeriodKey = CAST(q.value AS int)
-                               AND (a.SheetCopyId = b.c OR (a.SheetCopyId IS NULL AND b.c IS NULL))
-                               AND NOT EXISTS (SELECT 1 FROM cfg.TemplateVersion nv
-                                               JOIN doc.Document nd ON nd.Id = g.d
-                                               WHERE nv.WorkflowMode = 1
-                                                 AND nv.Id = CASE WHEN nd.TemplateId IS NULL THEN doc.fn_VersionOf(nd.ProjectId, a.PeriodKey)
-                                                                  ELSE doc.fn_TemplateVersionOf(nd.ProjectId, nd.TemplateId, a.PeriodKey) END)) held
+                     -- TOP (1) of a key: a seek for each month, not a hash table for each text.
+                     OUTER APPLY (SELECT TOP (1) t.Status, t.PeriodKey, t.ReopenedAt FROM @states t
+                                  WHERE t.d = g.d AND t.s = b.s AND t.PeriodKey = CAST(q.value AS int) AND t.copy = ISNULL(b.c, 0)) a) held
         """;
 
     /// <summary>How many of the values of <c>g</c> are issues of the months asked for.</summary>
@@ -288,6 +283,33 @@ internal static class DocumentIssueCounts
         -- than the ones that hold it back, so the year is read. Many values have the same blockers as the same text: it is parsed once.
         DECLARE @now datetime2(3) = SYSUTCDATETIME(), @yearFrom int = @issueFrom / 100 * 100, @yearTo int = @issueTo / 100 * 100 + 99;
         DECLARE @waiting TABLE (d bigint NOT NULL, n int NOT NULL);
+        -- The states of these documents are read once, not for every text of blockers. Without the months whose version of the template has no
+        -- approval (WorkflowMode 1): a state left there holds nothing back. The version of a month is a function: asked once per document and
+        -- month, and only of templates that have such a version.
+        DECLARE @states TABLE (
+            d bigint NOT NULL, s int NOT NULL, PeriodKey int NOT NULL, copy bigint NOT NULL, Status tinyint NOT NULL, ReopenedAt datetime2(3) NULL,
+            PRIMARY KEY (d, s, PeriodKey, copy));
+        INSERT INTO @states (d, s, PeriodKey, copy, Status, ReopenedAt)
+        SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, ISNULL(a.SheetCopyId, 0), a.Status, a.ReopenedAt
+        FROM @docs x
+        JOIN wf.ApprovalState a ON a.DocumentId = x.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo
+        WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = x.d AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo);
+        DECLARE @noApproval TABLE (d bigint NOT NULL, p int NOT NULL, PRIMARY KEY (d, p));
+        INSERT INTO @noApproval (d, p)
+        SELECT m.d, m.PeriodKey
+        FROM (SELECT DISTINCT t.d, t.PeriodKey, nd.ProjectId, nd.TemplateId
+              FROM @states t
+              JOIN doc.Document nd ON nd.Id = t.d
+              WHERE EXISTS (SELECT 1 FROM cfg.TemplateVersion nt
+                            WHERE nt.WorkflowMode = 1
+                              AND nt.TemplateId = ISNULL(nd.TemplateId, (SELECT pv.TemplateId FROM doc.Project np
+                                                                         JOIN cfg.TemplateVersion pv ON pv.Id = np.TemplateVersionId
+                                                                         WHERE np.Id = nd.ProjectId)))) m
+        JOIN cfg.TemplateVersion nv
+          ON nv.WorkflowMode = 1
+             AND nv.Id = CASE WHEN m.TemplateId IS NULL THEN doc.fn_VersionOf(m.ProjectId, m.PeriodKey)
+                              ELSE doc.fn_TemplateVersionOf(m.ProjectId, m.TemplateId, m.PeriodKey) END;
+        DELETE t FROM @states t JOIN @noApproval na ON na.d = t.d AND na.p = t.PeriodKey;
         IF @issueExact = 1
             INSERT INTO @waiting (d, n)
             SELECT g.d, SUM({WaitingCounted})
