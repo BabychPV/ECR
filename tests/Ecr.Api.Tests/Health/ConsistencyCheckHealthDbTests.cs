@@ -25,6 +25,10 @@ public sealed class ConsistencyCheckHealthDbTests(SqlServerFixture sql)
     [InlineData("Degraded", 47, null, false)]
     [InlineData("Succeeded", 49, null, true)]
     [InlineData("Succeeded", 49, "72", false)]
+    // Outside 1..720 hours the nearest allowed value holds: the page answers, and the card still warns.
+    [InlineData("Succeeded", 721, "2000000000", true)]
+    [InlineData("Succeeded", 719, "2000000000", false)]
+    [InlineData("Succeeded", 2, "-5", true)]
     // A failed run or one still going is not a finished check.
     [InlineData("Failed", 1, null, true)]
     [InlineData("Running", 1, null, true)]
@@ -47,15 +51,28 @@ public sealed class ConsistencyCheckHealthDbTests(SqlServerFixture sql)
         }
 
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Calculations:SupersededPurge:NotDeletingAfterHours"] = threshold })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Jobs:ConsistencyCheck:OverdueAfterHours"] = threshold,
+                // The limit of the cleanup card is another one: raising it does not silence this card.
+                ["Calculations:SupersededPurge:NotDeletingAfterHours"] = "700",
+                ["Calculations:SupersededPurge:NightWindow"] = "23:10-04:20",
+            })
             .Build();
         var card = await new ConsistencyCheckHealthCheck(
                 db, new TestClock(Now), Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>(), configuration)
+            {
+                Zone = TimeZoneInfo.CreateCustomTimeZone("test+3", TimeSpan.FromHours(3), "test+3", "test+3"),
+            }
             .CheckHealthAsync(
                 new HealthCheckContext { Registration = new HealthCheckRegistration("consistency", Substitute.For<IHealthCheck>(), null, null) },
                 CancellationToken.None);
 
         Assert.Equal(overdue ? HealthStatus.Degraded : HealthStatus.Healthy, card.Status);
         Assert.Equal(overdue, card.Data.ContainsKey("since"));
+        if (overdue && status == "Succeeded")
+        {
+            var since = Now.AddHours(-hoursAgo);
+            Assert.Contains($"{since:yyyy-MM-dd HH:mm} UTC ({since.AddHours(3):yyyy-MM-dd HH:mm} server time)", card.Description, StringComparison.Ordinal);
+            Assert.Contains("between 23:10 and 04:20 server time", card.Description, StringComparison.Ordinal);
+        }
     }
 }
