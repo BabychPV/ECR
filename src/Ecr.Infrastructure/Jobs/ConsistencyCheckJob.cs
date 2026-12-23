@@ -1130,7 +1130,7 @@ public sealed class ConsistencyCheckJob(
         DataIntegrityInvariantChecks.DuplicateSourceRowRule,
         DataIntegrityInvariantChecks.SubjectFailedAfterCurrentRule,
         DataIntegrityInvariantChecks.ApprovedMonthChangedRule,
-        DataIntegrityInvariantChecks.PermitFieldRoleMissingRule,
+        DataIntegrityInvariantChecks.FieldRoleMissingRule,
     ];
 
     /// <summary>Масив <c>checks</c> деталей прогону: правило, знахідок, повнота, пропуск, час (мс).</summary>

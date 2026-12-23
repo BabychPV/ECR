@@ -130,7 +130,7 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
                 """);
         }
 
-        Assert.Equal("consistency.finding.PERMIT_FIELD_ROLE_MISSING", await FindingKeyAsync(PermitFieldRoles.Location));
+        Assert.Equal("consistency.finding.FIELD_ROLE_MISSING", await FindingKeyAsync(PermitFieldRoles.Location));
 
         await using var refused = await h.NextRequestAsync();
         var error = await Assert.ThrowsAsync<BusinessRuleException>(() => refused.CreatePermit.HandleAsync(
@@ -159,7 +159,7 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
         await using var db = sql.CreateContext();
         var outcomes = await new DataIntegrityInvariantChecks(db, DateTime.UtcNow).RunAllAsync(1000, default);
         var finding = outcomes.SelectMany(o => o.Findings).SingleOrDefault(f =>
-            f.RuleCode == DataIntegrityInvariantChecks.PermitFieldRoleMissingRule && f.Message.Contains($"\"{TypeCode}\"", StringComparison.Ordinal));
+            f.RuleCode == DataIntegrityInvariantChecks.FieldRoleMissingRule && f.Message.Contains($"\"PRM_{TypeCode}\"", StringComparison.Ordinal));
         return finding is null ? null : finding.Message.Contains($"\"{role}\"", StringComparison.Ordinal) ? "consistency.finding." + finding.RuleCode : finding.Message;
     }
 

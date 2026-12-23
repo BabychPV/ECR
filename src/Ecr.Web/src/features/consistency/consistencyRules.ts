@@ -30,7 +30,7 @@ export const ConsistencyRuleCodes = [
   'CALC_DUPLICATE_SOURCE_ROW',
   'CALC_SUBJECT_FAILED_AFTER_CURRENT',
   'APPROVED_MONTH_CHANGED',
-  'PERMIT_FIELD_ROLE_MISSING',
+  'FIELD_ROLE_MISSING',
 ] as const;
 
 /** A rule code known to the client. */
@@ -87,8 +87,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.CALC_SUBJECT_FAILED_AFTER_CURRENT');
     case 'APPROVED_MONTH_CHANGED': // hardcode-ok: server rule code
       return t('consistency.rule.APPROVED_MONTH_CHANGED');
-    case 'PERMIT_FIELD_ROLE_MISSING': // hardcode-ok: server rule code
-      return t('consistency.rule.PERMIT_FIELD_ROLE_MISSING');
+    case 'FIELD_ROLE_MISSING': // hardcode-ok: server rule code
+      return t('consistency.rule.FIELD_ROLE_MISSING');
     default:
       return code;
   }
