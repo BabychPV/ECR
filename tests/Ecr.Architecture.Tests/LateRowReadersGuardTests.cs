@@ -125,6 +125,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = (Use.Shown, 4, "Fill counters of the month."),
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] = (Use.Whole, 2, "Is a version used by any row."),
         ["src/Ecr.Infrastructure/Persistence/WhereUsedStore.cs"] = (Use.Whole, 1, "Is a column used by any row."),
+        ["src/Ecr.Infrastructure/Persistence/WorkflowStore.cs"] = (Use.Writer, 2, "A month returned to work gets the rows back that were hidden in it."),
         ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = (Use.Shown, 5, "Which approvals protect a row; the other places decide about rows that were read already."),
         ["src/Ecr.Infrastructure/Security/FormulaOverrideFacts.cs"] = (Use.Known, 2, "Manual marks by row id; a row that is not shown shows none."),
     };

@@ -286,6 +286,12 @@ public sealed class ReopenDocumentHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
+            // R4: the rows added to the year after the approval belong to the month again.
+            if (fromStatus == DocumentStatus.Approved)
+            {
+                await workflow.ShowHiddenRowsAsync(state, innerCt).ConfigureAwait(false);
+            }
+
             // RS (Q5): збір пише лише в оригінал — для копії наздоганяти нічого.
             if (sheetCopyId is null)
             {
