@@ -19,6 +19,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <item><c>adminClosedPeriods</c> (AC-45, P-1201-LIMITS) — ОБ'ЄДНАННЯ: правка адміністратора в закритому періоді не губиться.</item>
 /// <item><c>overrideConfirmedAt</c> - approved months confirmed again while the job waits: the later moment holds, with its author and
 /// reason. The job of a source change carries the same fields and is merged here too.</item>
+/// <item><c>personEdit</c>, <c>settingsChanged</c> - either one is enough, a missing flag means no: the job then carries the change of a
+/// person, or no other run may stand for it.</item>
 /// </list>
 /// </remarks>
 public static class QuartzRecalculationMerge
@@ -30,6 +32,7 @@ public static class QuartzRecalculationMerge
     private const string IncludeApproved = "includeApproved";
     private const string ConfirmedAt = "overrideConfirmedAt";
     private static readonly string[] Override = [ConfirmedAt, "overrideUserId", "overrideReason"];
+    private static readonly string[] EitherOne = ["personEdit", "settingsChanged"];
 
     /// <summary>Злиття (тіло задачі, що чекає; тіло нової постановки) → нове тіло.</summary>
     /// <param name="baseJson">Тіло задачі, що чекає.</param>
@@ -86,6 +89,14 @@ public static class QuartzRecalculationMerge
         if (BoolOf(target[SkipIfFresh]) && !BoolOf(add[SkipIfFresh]))
         {
             target[SkipIfFresh] = false;
+        }
+
+        foreach (var flag in EitherOne)
+        {
+            if (BoolOf(add[flag]) && !BoolOf(target[flag]))
+            {
+                target[flag] = true;
+            }
         }
 
         if (BoolOf(target[IncludeApproved]) && MomentOf(add[ConfirmedAt]) is { } later && !(MomentOf(target[ConfirmedAt]) >= later))
