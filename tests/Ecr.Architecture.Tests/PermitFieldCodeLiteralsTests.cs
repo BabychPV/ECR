@@ -8,8 +8,7 @@ namespace Ecr.Architecture.Tests;
 /// code is allowed only where the system CREATES the header of a new type (<c>PermitHeaderFields</c>).
 /// </summary>
 /// <remarks>
-/// Applied migrations are history and are not scanned. The report script is scanned by nobody yet: its views move to roles in a
-/// change of their own. Mutation proof: write <c>"Permit_Number"</c> into any other file - red, with the file and the line.
+/// Migrations are not scanned: they fill the roles in once. Mutation proof: write <c>"Permit_Number"</c> into any other file - red, with the file and the line.
 /// </remarks>
 public sealed class PermitFieldCodeLiteralsTests
 {
@@ -42,6 +41,32 @@ public sealed class PermitFieldCodeLiteralsTests
         var found = Find(SourceTree.Production().Where(f => !f.Path.EndsWith("/Nae/NaeTreeSchema.cs", StringComparison.Ordinal)),
             ["SUBSTANCE_CODE", "NaeCode", "Facility"]);
         Assert.True(found.Count == 0, "Find the field by its role (RegistryFieldRoles, DocumentHeaderRoles), not by its code:\n" + string.Join('\n', found));
+    }
+
+    /// <summary>The code of the permit type the system creates is a creation default like the codes of its fields.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Code_of_the_emission_permit_type_is_written_only_in_its_schema()
+    {
+        var found = Find(
+            SourceTree.Production().Where(f => !f.Path.EndsWith("/AirLimits/AirLimitsSchema.cs", StringComparison.Ordinal)), ["AIR", "AIR_SOURCES"]);
+        Assert.True(found.Count == 0, "Find the type by the role of its tables (AirLimitsData.TypesAsync):\n" + string.Join('\n', found));
+    }
+
+    /// <summary>The report scripts compare a field, a table or a type of permits with a role, never with a code.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Report_scripts_hold_no_codes_of_permit_and_registry_fields()
+    {
+        string[] codes = [.. Codes, "PERMIT", "NAE", "REGION", "SITE_LABEL", "TONS_PER_YEAR", "NaeCode", "SUBSTANCE_CODE", "AIR"];
+        var sql = Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Persistence", "Sql");
+        var found = Directory.EnumerateFiles(sql, "*rpt*.sql")
+            .SelectMany(file => File.ReadLines(file).Select((text, index) => (file, text, number: index + 1)))
+            .Where(l => !l.text.TrimStart().StartsWith("--", StringComparison.Ordinal)
+                        && codes.Any(c => l.text.Contains($".Code = N'{c}'", StringComparison.Ordinal)))
+            .Select(l => $"{Path.GetFileName(l.file)}:{l.number}")
+            .ToList();
+        Assert.True(found.Count == 0, "Compare SystemRole, not Code:\n" + string.Join('\n', found));
     }
 
     private static List<string> Find(IEnumerable<SourceFile> files, IReadOnlyList<string>? codes = null)
