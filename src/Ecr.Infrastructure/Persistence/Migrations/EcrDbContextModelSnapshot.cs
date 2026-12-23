@@ -847,6 +847,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int?>("ProjectId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("ReadNumbersChangedAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("ReadNumbersChangedSheets")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime?>("RegistryAsOfUtc")
                         .HasColumnType("datetime2(3)");
 
@@ -873,6 +879,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "CalcSubjectId", "PeriodKey" }, "IX_CalculationRun_CalcSubject")
                         .HasFilter("[CalcSubjectId] IS NOT NULL");
+
+                    b.HasIndex(new[] { "PeriodKey", "DocumentId" }, "IX_CalculationRun_ReadNumbersChanged")
+                        .HasFilter("[ReadNumbersChangedAtUtc] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "PeriodKey", "DocumentId" }, "IX_CalculationRun_ReadNumbersChanged"), new[] { "ProjectId", "Status", "ReadNumbersChangedAtUtc" });
 
                     b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt");
 
