@@ -21,12 +21,15 @@ public sealed class ReportDatasetMonthFamilyCoverageTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 
-    /// <summary>The value is still there: no warning that the column is gone.</summary>
+    /// <summary>
+    /// The value is still there: no warning that the column is gone. The view gives a column with the usual code under the name in the
+    /// code, also when the template links it to another name.
+    /// </summary>
     [Theory]
     [Trait("Requirement", "months-by-data")]
     [InlineData("Volume_M01", null)]
-    [InlineData("JanVolume", "Volume")]
-    [InlineData("Volume_M05", "Volume")]
+    [InlineData("Volume_M01", "Volume")]
+    [InlineData("Volume_M01", "Density")]
     public async Task Month_columns_of_the_value_are_not_reported_as_a_missing_column(string january, string? link)
         => Assert.DoesNotContain("rds.coverage.columnGone", await EvaluateAsync(january, month: 1, link));
 
