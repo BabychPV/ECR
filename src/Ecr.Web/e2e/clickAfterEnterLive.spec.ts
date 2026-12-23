@@ -215,14 +215,15 @@ test.describe('clickAfterEnter: what is typed after a click goes into the clicke
     expect(wrong, wrong.join(' | ')).toEqual([]);
   });
 
-  test('two digits and at once a click on a column header: the whole value or a word, never a part of it', async ({ page }) => {
+  for (const place of ['a column header', 'a button above the table'] as const) test(`two digits and at once a click on ${place}: the whole value or a word, never a part of it`, async ({ page }) => {
     const wrong: string[] = [];
     for (let i = 0; i < 6; i += 1) {
       await open(page, '?big=200x20');
       await (await cell(page, 'QTY', 1)).click();
       await page.waitForTimeout(400);
-      const box = await page.locator('revo-grid .rgHeaderCell[aria-colindex]', { hasText: /^D2\b/ }).first().boundingBox();
-      if (box === null) throw new Error('the header is not on the screen');
+      const aim = place === 'a column header' ? page.locator('revo-grid .rgHeaderCell[aria-colindex]', { hasText: /^D2\b/ }) : page.locator('[data-tq-add]');
+      const box = await aim.first().boundingBox();
+      if (box === null) throw new Error(`${place} is not on the screen`);
       await page.keyboard.press('7');
       await page.keyboard.press('5');
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
