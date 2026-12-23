@@ -1,0 +1,224 @@
+using System.Globalization;
+using System.Xml.Linq;
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// fx-binding-change-marks-months: the part of the staleness queries that reads the marks takes the month as a parameter, so its cost must
+/// not depend on the month the server made the plan for.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Each statement runs with a plan for its own values, with a plan for unknown values and with a plan for a month of one document
+/// (<c>OPTIMIZE FOR</c>: what the server does when the small month comes first). Nothing on the server is changed; only the statistics are
+/// refreshed.
+/// </para>
+/// <para>
+/// The limit is the same thought for every table: it is read a fixed number of times, never once per document, per change or per run. The
+/// cost of the rest of the statement is taken away: it is measured before the first change of the binding.
+/// </para>
+/// </remarks>
+public sealed partial class DocumentStaleResultsStoreTests
+{
+    private const string PlansTag = "BindingPlans";
+
+    private const int PlansSmallMonth = 203209;
+
+    private static readonly string[] MarkTables = ["[StructureChange]", "[TableInstance]", "[CalculationRun]"];
+
+    [Theory]
+    [InlineData(203109, 15, 200, 4)]
+    [InlineData(203309, 80, 1_500, 10)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Marks_are_read_a_fixed_number_of_times_whatever_month_the_plan_was_made_for(
+        int period, int documents, int changes, int oldRuns)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await using var db = builder.CreateContext();
+        var small = await builder.BuildAsync(periodKey: PlansSmallMonth, ct: CancellationToken.None);
+        await CalculatedMonthAsync(db, small, PlansSmallMonth, documents: 1, oldRuns: 0);
+        var chain = await builder.BuildAsync(periodKey: period, ct: CancellationToken.None);
+        await CalculatedMonthAsync(db, chain, period, documents, oldRuns);
+        var version = await BoundVersionAsync(db, chain, OutputWithResults);
+        await RefreshMarkStatisticsAsync(db);
+
+        var statements = await PlanStatementsAsync(chain, period);
+        var before = await CostsAsync(statements);
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            WITH n AS (SELECT TOP ({changes}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b)
+            INSERT INTO aud.StructureChange
+                (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, ChangedByUserId)
+            SELECT DATEADD(second, n.n % 3600, {Now}), {chain.TemplateVersionId}, {CalculationBindingChange.BindingEntityType}, {version.BindingId},
+                   1, {CalculationBindingChange.UpdatePublished}, {Me}
+              FROM n;
+            """);
+
+        // What one reading of each table is: the instances of the year, the other two tables whole (other tests share the database).
+        var once = new Dictionary<string, long>
+        {
+            ["[StructureChange]"] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM aud.StructureChange"),
+            ["[TableInstance]"] = await db.Database
+                .SqlQuery<long>($"SELECT COUNT_BIG(*) AS Value FROM doc.TableInstance WHERE PeriodKey / 100 = {period / 100}").SingleAsync(),
+            ["[CalculationRun]"] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM calc.CalculationRun"),
+        };
+
+        var red = new List<string>();
+        foreach (var (state, scope, startedAt, stale) in new[]
+                 {
+                     ("calculated after the changes", "doc", Now.AddHours(6), false),
+                     ("last run of another sheet", "sheet:-1", Now.AddHours(6), oldRuns == 0),
+                     ("calculated before the changes", "doc", Now.AddHours(-1), true),
+                 })
+        {
+            var profile = $$"""{"inputsScope":"{{scope}}"}""";
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE calc.CalculationRun SET ModulesProfileJson = {profile}, StartedAt = {startedAt}, FinishedAt = {startedAt}
+                 WHERE ProjectId = {chain.ProjectId} AND Status = N'Current';
+                """);
+            await RefreshMarkStatisticsAsync(db);
+
+            var ids = await db.Documents.AsNoTracking().Where(d => d.ProjectId == chain.ProjectId).Select(d => d.Id).ToListAsync();
+            Assert.Equal(documents, ids.Count);
+            foreach (var found in new[]
+                     {
+                         await StaleResultsQuery.Documents(db, period).Select(r => r.DocumentId).ToListAsync(),
+                         await StaleResultsByIdsQuery.PeriodDocuments(db, period).Select(r => r.DocumentId).ToListAsync(),
+                     })
+            {
+                Assert.Equal(stale ? documents : 0, found.Count(ids.Contains));
+            }
+
+            foreach (var (key, cost) in await CostsAsync(statements))
+            {
+                foreach (var table in MarkTables)
+                {
+                    var rows = cost[table].Rows - before[key][table].Rows;
+                    var reads = cost[table].Reads - before[key][table].Reads;
+
+                    // At most six readings, plus some seeks per document (twelve months of its table instances, its runs); a row that is
+                    // looked up by its key costs up to four pages.
+                    var rowLimit = (6 * once[table]) + (12L * documents);
+                    var readLimit = (4 * rowLimit) + (40L * documents) + 500;
+                    if (rows > rowLimit || reads > readLimit)
+                    {
+                        red.Add($"{state}, {key}, {table}: {rows} rows (limit {rowLimit}), {reads} pages (limit {readLimit})");
+                    }
+                }
+
+                Assert.True(cost["[StructureChange]"].Rows > 0, $"{state}, {key}: the plan does not read the changes");
+            }
+        }
+
+        Assert.True(red.Count == 0, string.Join(Environment.NewLine, red));
+    }
+
+    /// <summary>
+    /// Documents of one project with a table instance, a current run and <paramref name="oldRuns"/> superseded runs each: the first of them
+    /// calculated the whole document after the changes, the others only another sheet.
+    /// </summary>
+    private static async Task CalculatedMonthAsync(EcrDbContext db, TestDocument chain, int period, int documents, int oldRuns)
+        => await db.Database.ExecuteSqlInterpolatedAsync($$"""
+            WITH n AS (SELECT TOP ({{documents - 1}}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects)
+            INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedByUserId, CreatedAt, ModifiedByUserId, ModifiedAt)
+            SELECT {{chain.ProjectId}}, CONCAT(N'BP-', {{chain.ProjectId}}, N'-', n.n), 1, {{Now}}, 1, {{Now}} FROM n;
+
+            INSERT INTO doc.TableInstance (Id, DocumentId, TableDefId, PeriodKey, CreatedAt, ModifiedAt)
+            SELECT -d.Id, d.Id, {{chain.TableDefId}}, {{period}}, {{Now}}, {{Now}}
+              FROM doc.Document AS d
+             WHERE d.ProjectId = {{chain.ProjectId}}
+               AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS t
+                                WHERE t.DocumentId = d.Id AND t.TableDefId = {{chain.TableDefId}} AND t.PeriodKey = {{period}});
+
+            WITH n AS (SELECT TOP ({{oldRuns}}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects)
+            INSERT INTO calc.CalculationRun (ProjectId, DocumentId, PeriodKey, StartedAt, FinishedAt, Status, ModulesProfileJson)
+            SELECT {{chain.ProjectId}}, d.Id, {{period}}, {{Now.AddHours(2)}}, {{Now.AddHours(2)}}, N'Superseded',
+                   CASE WHEN n.n = 1 THEN N'{"inputsScope":"doc"}' ELSE N'{"inputsScope":"sheet:-1"}' END
+              FROM doc.Document AS d CROSS JOIN n
+             WHERE d.ProjectId = {{chain.ProjectId}};
+
+            INSERT INTO calc.CalculationRun (ProjectId, DocumentId, PeriodKey, StartedAt, FinishedAt, Status, ModulesProfileJson)
+            SELECT {{chain.ProjectId}}, d.Id, {{period}}, {{Now.AddHours(6)}}, {{Now.AddHours(6)}}, N'Current', N'{"inputsScope":"doc"}'
+              FROM doc.Document AS d
+             WHERE d.ProjectId = {{chain.ProjectId}};
+            """);
+
+    private static Task<int> RefreshMarkStatisticsAsync(EcrDbContext db)
+        => db.Database.ExecuteSqlRawAsync("""
+            UPDATE STATISTICS aud.StructureChange;
+            UPDATE STATISTICS doc.TableInstance;
+            UPDATE STATISTICS calc.CalculationRun;
+            UPDATE STATISTICS doc.Document;
+            """);
+
+    private static Task<long> CountAsync(EcrDbContext db, string statement) => db.Database.SqlQueryRaw<long>(statement).SingleAsync();
+
+    /// <summary>The statements of the list, the map and the card, each with three kinds of plans.</summary>
+    private async Task<Dictionary<string, CapturedCommand>> PlanStatementsAsync(TestDocument chain, int period)
+    {
+        var captured = new Dictionary<string, CapturedCommand>();
+        async Task CaptureAsync(string reader, string tag, Func<EcrDbContext, Task> read)
+        {
+            var capture = new CommandCapture(tag);
+            await using var context = new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(capture).Options);
+            await read(context);
+            var command = Assert.Single(capture.Commands);
+            var month = "@" + Assert.Single(command.Parameters, p => p.Value is int value && value == period).ParameterName.TrimStart('@');
+            foreach (var hint in new[]
+                     {
+                         "RECOMPILE", "OPTIMIZE FOR UNKNOWN",
+                         string.Create(CultureInfo.InvariantCulture, $"OPTIMIZE FOR ({month} = {PlansSmallMonth})"),
+                     })
+            {
+                captured.Add($"{reader}, {hint}", command with { Text = command.Text + $"\nOPTION ({hint})" });
+            }
+        }
+
+        await CaptureAsync("list", PlansTag, c => StaleResultsQuery.Documents(c, period).TagWith(PlansTag).ToListAsync());
+        await CaptureAsync("map", PlansTag, c => StaleResultsByIdsQuery.PeriodDocuments(c, period).TagWith(PlansTag).ToListAsync());
+        await CaptureAsync(
+            "card", StaleResultsMapCache.DirectTag,
+            c => new DocumentStore(c).FindAsync(chain.DocumentId, new PeriodKeyFilter(period), CancellationToken.None));
+        return captured;
+    }
+
+    private async Task<Dictionary<string, Dictionary<string, (long Rows, long Reads)>>> CostsAsync(
+        Dictionary<string, CapturedCommand> statements)
+    {
+        var costs = new Dictionary<string, Dictionary<string, (long Rows, long Reads)>>();
+        foreach (var (key, command) in statements)
+        {
+            costs.Add(key, TableCosts(await ActualPlanAsync(command)));
+        }
+
+        return costs;
+    }
+
+    /// <summary>Rows and pages that the operators of the plan read from each table of the marks.</summary>
+    private static Dictionary<string, (long Rows, long Reads)> TableCosts(string plan)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var operators = XDocument.Parse(plan).Descendants(ns + "RelOp").ToList();
+        return MarkTables.ToDictionary(table => table, table =>
+        {
+            var threads = operators
+                .Where(op => op.Elements().Any(e => e.Elements(ns + "Object").Any(o => (string?)o.Attribute("Table") == table)))
+                .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
+                .ToList();
+            return (
+                threads.Sum(t => Number((string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows"))),
+                threads.Sum(t => Number((string?)t.Attribute("ActualLogicalReads"))));
+        });
+
+        static long Number(string? value) => long.Parse(value ?? "0", CultureInfo.InvariantCulture);
+    }
+}
