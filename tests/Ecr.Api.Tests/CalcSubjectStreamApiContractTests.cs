@@ -81,7 +81,7 @@ public sealed class CalcSubjectStreamApiContractTests(SqlServerFixture sql)
         var list = await client.GetFromJsonAsync<JsonElement>(new Uri("/api/v1/calc-subjects", UriKind.Relative));
         var item = Assert.Single(list.GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetInt32() == id);
         Assert.Equal($"CTA_{s.Tag}", item.GetProperty("code").GetString());
-        Assert.True(item.GetProperty("isActive").GetBoolean());
+        Assert.False(item.GetProperty("isActive").GetBoolean()); // Config() creates the stream inactive
 
         // GET …/sync-state — ще не синхронізований: «Never», діапазон із проєкту (один інтервал), рядків немає.
         var state = await client.GetFromJsonAsync<JsonElement>(Api($"{id}/sync-state"));

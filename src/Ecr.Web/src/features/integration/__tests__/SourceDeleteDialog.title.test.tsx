@@ -10,7 +10,7 @@ function show(name: string | undefined): void {
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <SourceDeleteDialog kind="DataSource" id={7} name={name} opened onClose={() => {}} />
+        <SourceDeleteDialog kind="DataSource" id={7} {...(name === undefined ? {} : { name })} opened onClose={() => {}} />
       </QueryClientProvider>
     </MantineProvider>,
   );

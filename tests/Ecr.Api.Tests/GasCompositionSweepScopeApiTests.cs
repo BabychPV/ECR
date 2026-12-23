@@ -100,7 +100,14 @@ public sealed class GasCompositionSweepScopeApiTests(SqlServerFixture sql)
         var payloads = await db.Database
             .SqlQuery<string>($"SELECT TOP 5 Payload AS [Value] FROM itg.JobProgress WHERE JobCode LIKE N'%ICalcSubjectCompositionJob' AND Payload LIKE {pattern} ORDER BY StartedAt DESC")
             .ToListAsync();
-        Assert.True(payloads.Count > 0, $"прохід суб'єктів із межами {from}..{to} не поставлено (payload = {pattern})");
+        if (payloads.Count == 0)
+        {
+            var seen = await db.Database
+                .SqlQuery<string>($"SELECT TOP 5 CONCAT(JobCode, N' | ', State, N' | ', Payload) AS [Value] FROM itg.JobProgress WHERE JobCode LIKE N'%CalcSubjectCompositionJob%' ORDER BY StartedAt DESC")
+                .ToListAsync();
+            Assert.Fail($"прохід суб'єктів із межами {from}..{to} не поставлено (payload = {pattern}); у черзі: {string.Join(" ;; ", seen)}");
+        }
+
         var parsed = JsonSerializer.Deserialize<SweepScopePayload>(payloads[0], PayloadJson);
         return parsed ?? throw new InvalidOperationException("payload проходу порожній");
     }
