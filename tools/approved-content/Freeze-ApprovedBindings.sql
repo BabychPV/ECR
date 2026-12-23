@@ -21,6 +21,8 @@
   usp_RestoreYear uses it; noApproval: the version works without approval); 4 = totals and the token.
   The list has document and template names: do not publish it. ASCII only.
 */
+-- A refusal ends the script even where -b was forgotten: without this sqlcmd goes on with the next batch.
+:on error exit
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 SET ANSI_NULLS ON;
