@@ -163,6 +163,8 @@ public sealed class GetCalculationIssuesHandler(
             return null;
         }
 
+        // Nothing is written here: the source tables, the chosen document and the tokens of its state are read once for all the parts below.
+        using var once = ReadBatchMemo.Begin();
         IReadOnlyList<SourceIssueRow> rows =
         [
             .. await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false),
@@ -174,17 +176,15 @@ public sealed class GetCalculationIssuesHandler(
             return null;
         }
 
-        var visible = new Dictionary<long, bool>();
-        foreach (var sourceId in rows.Select(r => r.SourceDocumentId).Concat(empty.Select(r => r.SourceDocumentId)).Distinct())
-        {
-            visible[sourceId] = (await access.CanReadDocumentAsync(profile, sourceId, ct).ConfigureAwait(false)).IsAllowed;
-        }
+        var visible = await SourceDocumentNames.OfAsync(
+                access, profile, [.. rows.Select(r => r.SourceDocumentId).Concat(empty.Select(r => r.SourceDocumentId)).Distinct()], ct)
+            .ConfigureAwait(false);
 
         return
         [
             .. rows.Select(r =>
             {
-                var named = visible[r.SourceDocumentId];
+                var named = visible.Contains(r.SourceDocumentId);
                 return new SourceIssueDto(
                     r.Kind,
                     r.MonthNumber,
@@ -198,7 +198,7 @@ public sealed class GetCalculationIssuesHandler(
             }),
             .. empty.Select(r =>
             {
-                var named = visible[r.SourceDocumentId];
+                var named = visible.Contains(r.SourceDocumentId);
                 return new SourceIssueDto(
                     r.Kind,
                     r.MonthNumber,

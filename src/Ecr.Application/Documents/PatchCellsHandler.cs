@@ -902,8 +902,7 @@ public sealed partial class PatchCellsHandler(
 
             // ⛔ F13-p158: перегляд — те саме читання, що й зріз (GetTableSliceHandler): прихована колонка чи колонка
             // поза межами читання автора не повертається, інакше відповідь PATCH стала б оракулом її значення.
-            var scope = (await access.ReadScopeAsync(context.Profile, context.Instance.DocumentId, ct)
-                .ConfigureAwait(false)).InPeriod(new PeriodKey(context.Instance.PeriodKey));
+            var scope = await ReadableColumnsAsync(context, ct).ConfigureAwait(false);
             return [.. computed.Where(cell => context.ColumnDefs.TryGetValue(cell.ColumnCode, out var column)
                 && !column.IsDeleted && !column.IsHidden && scope.CanReadColumn(column.Id))];
         }
@@ -2772,12 +2771,10 @@ public sealed partial class PatchCellsHandler(
             return static _ => true;
         }
 
-        var anyPeriod = await access.ReadScopeAsync(context.Profile, context.Instance.DocumentId, ct).ConfigureAwait(false);
-        var period = new PeriodKey(context.Instance.PeriodKey);
-        DocumentReadScope? scope = null;
+        var scope = await ReadableColumnsAsync(context, ct).ConfigureAwait(false);
         var tableDefId = context.Instance.TableDefId;
 
-        return m => Own(m) || (scope ??= anyPeriod.InPeriod(period)).CanReadAt(tableDefId, m.ColumnCode);
+        return m => Own(m) || scope.CanReadAt(tableDefId, m.ColumnCode);
     }
 
     /// <summary>

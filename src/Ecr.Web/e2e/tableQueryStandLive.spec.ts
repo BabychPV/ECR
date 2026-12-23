@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { causedByActions, learnOwnRequests, recordRequests, waitForFirstLoad } from './backgroundRequests';
 import { SlicePath, sliceBody } from './sliceWire';
+import { firstDataCell } from './gridCells';
 
 /**
  * integ-table-filter-sort: РЕАЛЬНИЙ стенд (`tools/e2e-stand.ps1` / `e2e-stand.yml`, `-Grep tableQueryStandLive`).
@@ -41,7 +42,7 @@ for (const width of [1366, 1600]) {
     const url = `/documents/${DocumentId}?periodKey=${PeriodKey}`;
     const addIn = (tab: Page) => tab.locator('[data-grid-toolbar] [data-tq-add]').first();
     const ready = async (tab: Page): Promise<void> => {
-      await expect(tab.locator('revo-grid').first().locator('revogr-data .rgCell').first()).toBeVisible({ timeout: 60_000 });
+      await expect(firstDataCell(tab.locator('revo-grid').first())).toBeVisible({ timeout: 60_000 });
       await expect(addIn(tab)).toBeVisible();
     };
     const own = await learnOwnRequests(page, url, ready, (tab) => tab.locator('[data-grid-view-menu]').first().click());

@@ -469,6 +469,20 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Fuel, 5m))).ConfigureAwait(true);
+
+        // The edit queues jobs of its own in the worker of this host. They hold the lock of the document while they run, and a second
+        // recalculation is put off (JobDeferredException), so the test's own run waits for their end; what they wrote is taken away.
+        foreach (var month in Enumerable.Range(1, 12))
+        {
+            await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, (View / 100 * 100) + month).ConfigureAwait(true);
+        }
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            var computed = s.ColumnIds["M12"];
+            await db.CellValues.Where(c => c.ColumnDefId == computed).ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+
         await SetStatusAsync(s, month: 1, DocumentStatus.Approved).ConfigureAwait(true);
         Assert.Empty(await StoredAsync(s, "M12").ConfigureAwait(true));
 

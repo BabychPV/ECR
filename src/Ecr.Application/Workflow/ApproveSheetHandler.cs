@@ -45,10 +45,8 @@ public sealed class ApproveSheetHandler(
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the approval transaction; `null` — the old
     // after-commit trigger call.
     IRecalcOutbox? recalcOutbox = null,
-
     // fx-submitted-sheet-source-data: the decision belongs to the numbers the person saw; null only in factories of tests.
     Audit.SheetChangesSinceSubmission? changes = null,
-
     // Q-17: owner month of a column, for the texts of a refusal; `null` - test factories.
     IMonthColumnRouter? monthRouter = null,
     IMetadataCache? metadata = null)
@@ -431,7 +429,8 @@ public sealed class ApproveSheetHandler(
             // маршруту (підписувати дані без затвердженого джерела немає сенсу; проміжний підпис теж). Відхилення
             // (approved = false) не блокується. Під блокуванням аркуша, до зрізу й зміни стану; за Any — нічого.
             await SourceMonthApprovalCheck
-                .EnsureApprovedAsync(sourceMonthGate, documentId, periodKey, "Затвердження", ct)
+                .EnsureApprovedAsync(
+                    sourceMonthGate, documentId, periodKey, "Затвердження", ct, Documents.SourceDocumentNames.For(access, profile))
                 .ConfigureAwait(false);
 
             // ✎ F5: місяць ще чекає каскаду від зміни джерела — затверджений аркуш каскад не переписує, тож підпис закріпив
@@ -440,7 +439,7 @@ public sealed class ApproveSheetHandler(
                 .EnsureNotPendingAsync(
                     cascadeGate, documentId, periodKey, "Затвердження", ct,
                     token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                    async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed)
+                    Documents.SourceDocumentNames.For(access, profile))
                 .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).

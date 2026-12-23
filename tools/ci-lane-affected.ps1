@@ -28,6 +28,12 @@
     Виконати план (`dotnet test` по проєктах); код виходу ≠ 0, якщо впав хоч один.
 .PARAMETER Files
     Замість git diff — явний перелік змінених файлів (для локальної перевірки).
+.PARAMETER ClassFilter
+    ✎ 2026-12-23 (ci-lane-test-filter): ЯВНИЙ перелік тестових класів через `|` (вхід `filter` ручного запуску `ci.yml`,
+    передається змінною середовища `ECR_LANE_FILTER`, а не підстановкою в текст команди). Тоді diff не читається: плануються
+    і запускаються лише ці класи, у підсумку — кількість тестів на клас, перший рядок — «NOT an acceptance run».
+    Імʼя не знайдено в `tests/**` або жоден тест не запустився — червоне. Дозволені лише символи `[A-Za-z0-9_.|]`
+    (репозиторій публічний: вхід не доходить до оболонки). Без параметра нічого не змінюється.
 #>
 [CmdletBinding()]
 param(
@@ -36,12 +42,130 @@ param(
     [switch] $Run,
     [string[]] $Files,
     [int] $MaxFilesPerType = 25,
-    [int] $MaxImpactClasses = 40
+    [int] $MaxImpactClasses = 40,
+    [string] $ClassFilter = $env:ECR_LANE_FILTER
 )
+
+
+# ✎ 2026-12-23 (ci-lane-test-filter): розбір і перевірка переліку класів. Вхід приходить з поля вводу публічного
+# репозиторію, тому лише `[A-Za-z0-9_.|]`: жодних лапок, пробілів, `;`, `$`, зворотних лапок і нових рядків.
+function Assert-LaneFilter([string] $Text) {
+    if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
+    $t = $Text.Trim()
+    if ($t.Length -gt 600 -or $t -notmatch '^[A-Za-z0-9_.|]+$') {
+        throw "filter: дозволені лише символи A-Za-z0-9_.| і не більше 600 знаків."
+    }
+    $names = @($t -split '\|' | Where-Object { $_ })
+    if ($names.Count -eq 0 -or $names.Count -gt 40) { throw "filter: від 1 до 40 класів через |." }
+    foreach ($n in $names) {
+        if ($n -notmatch '^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$') { throw "filter: некоректне імʼя класу '$n'." }
+    }
+    return $names
+}
+
+# Фільтр `dotnet test` для одного класу: клас між крапками повного імені (`Ns.Клас.Метод`), а не підрядок чужого імені.
+function Get-LaneClassFilter([string] $Name) {
+    if ($Name.Contains('.')) { return "FullyQualifiedName~$Name." }
+    return "FullyQualifiedName~.$Name."
+}
+
+# Кількість тестів на клас із файлів .trx: ім'я класу -> @{ Total; Failed }.
+function Get-TrxClassCounts([string] $Dir) {
+    $result = @{}
+    foreach ($file in (Get-ChildItem -LiteralPath $Dir -Filter '*.trx' -File -ErrorAction SilentlyContinue)) {
+        $x = [xml] (Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8)
+        $classById = @{}
+        foreach ($u in @($x.TestRun.TestDefinitions.UnitTest)) {
+            if ($u -and $u.TestMethod) { $classById[[string] $u.id] = [string] $u.TestMethod.className }
+        }
+        foreach ($r in @($x.TestRun.Results.UnitTestResult)) {
+            if (-not $r) { continue }
+            $class = $classById[[string] $r.testId]
+            if (-not $class) { continue }
+            if (-not $result.ContainsKey($class)) { $result[$class] = @{ Total = 0; Failed = 0 } }
+            $result[$class].Total++
+            if ($r.outcome -eq 'Failed') { $result[$class].Failed++ }
+        }
+    }
+    return $result
+}
+
+# Скільки тестів дав запитаний клас (імʼя без простору імен збігається з кінцем className).
+function Get-RequestedClassTotal([hashtable] $Counts, [string] $Name) {
+    $total = 0; $failed = 0
+    foreach ($k in $Counts.Keys) {
+        if ($k -eq $Name -or $k.EndsWith(".$Name", [System.StringComparison]::Ordinal) -or $k.EndsWith("+$Name", [System.StringComparison]::Ordinal)) {
+            $total += $Counts[$k].Total; $failed += $Counts[$k].Failed
+        }
+    }
+    return [pscustomobject] @{ Total = $total; Failed = $failed }
+}
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Set-Location $root
+
+# ── ✎ 2026-12-23 (ci-lane-test-filter): ручний запуск з явним переліком класів. Diff не читається.
+$requested = @(Assert-LaneFilter $ClassFilter)
+if ($requested.Count -gt 0) {
+    Write-Host "lane-affected: NOT an acceptance run - filter: $($requested -join ', ')"
+    $summary = $env:GITHUB_STEP_SUMMARY
+    $lookup = [ordered] @{}
+    $missing = @()
+    foreach ($name in $requested) {
+        $short = ($name -split '\.')[-1]
+        $hits = @(& git grep -l -E -e "class\s+$short\b" -- 'tests/*.cs' 2>$null | Where-Object { $_ -and $_ -notmatch '/(obj|bin)/' })
+        $projects = @($hits | ForEach-Object { if (($_ -replace '\\', '/') -match '^tests/([^/]+\.Tests)/') { $Matches[1] } } | Sort-Object -Unique |
+            Where-Object { Test-Path -LiteralPath (Join-Path $root "tests/$_/$_.csproj") })
+        if ($projects.Count -eq 0) { $missing += $name; continue }
+        foreach ($p in $projects) {
+            if (-not $lookup.Contains($p)) { $lookup[$p] = [System.Collections.Generic.List[string]]::new() }
+            $lookup[$p].Add($name)
+        }
+        Write-Host ("lane-affected: {0} -> {1}" -f $name, ($projects -join ', '))
+    }
+    if ($missing.Count -gt 0) {
+        Write-Host "::error::lane-affected: клас не знайдено в tests/**: $($missing -join ', ') - нуль знайдених тестів = червоне."
+        if ($summary) { "NOT an acceptance run`n`nClass not found: $($missing -join ', ')" | Out-File -FilePath $summary -Append -Encoding utf8 }
+        exit 1
+    }
+    if ($Plan) {
+        if ($env:GITHUB_OUTPUT) { 'has_work=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8 }
+        return
+    }
+    if (-not $Run) { return }
+
+    $trxDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ecr-lane-filter-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $trxDir | Out-Null
+    $failedProjects = @()
+    foreach ($p in $lookup.Keys) {
+        $filter = (@($lookup[$p] | Sort-Object -Unique | ForEach-Object { Get-LaneClassFilter $_ })) -join '|'
+        Write-Host "::group::dotnet test $p (--filter $filter)"
+        & dotnet test (Join-Path $root "tests/$p/$p.csproj") -c Release --nologo --logger 'console;verbosity=normal' `
+            --logger "trx;LogFileName=$p.trx" --results-directory $trxDir --filter $filter
+        if ($LASTEXITCODE -ne 0) { $failedProjects += "$p (код $LASTEXITCODE)" }
+        Write-Host '::endgroup::'
+    }
+    $counts = Get-TrxClassCounts $trxDir
+    $lines = @('NOT an acceptance run', '', '| class | tests | failed |', '|---|---|---|')
+    $zero = @()
+    foreach ($name in $requested) {
+        $c = Get-RequestedClassTotal $counts (($name -split '\.')[-1])
+        $lines += "| $name | $($c.Total) | $($c.Failed) |"
+        if ($c.Total -eq 0) { $zero += $name }
+    }
+    $lines | ForEach-Object { Write-Host $_ }
+    if ($summary) { $lines | Out-File -FilePath $summary -Append -Encoding utf8 }
+    if ($zero.Count -gt 0) {
+        Write-Host "::error::lane-affected: жоден тест не запустився для: $($zero -join ', ') - нуль тестів = червоне."
+        exit 1
+    }
+    if ($failedProjects.Count -gt 0) {
+        Write-Host "::error::lane-affected: впали проєкти: $($failedProjects -join '; ')"
+        exit 1
+    }
+    exit 0
+}
 
 if ($Files) { $Files = @($Files | ForEach-Object { $_ -split ',' } | Where-Object { $_ }) }
 if (-not $Files) {
