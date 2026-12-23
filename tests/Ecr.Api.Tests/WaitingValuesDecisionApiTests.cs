@@ -302,7 +302,8 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
 
             Assert.Equal((1, "1", 1), await ReadAsync());
             await IncludeAsync(false);
-            Assert.Equal((0, "0", 0), await ReadAsync());
+            // Nothing else was ever found in this document: the list has no number for it.
+            Assert.Equal((0, "null", 0), await ReadAsync());
             await IncludeAsync(true);
             Assert.Equal((1, "1", 1), await ReadAsync());
         }
