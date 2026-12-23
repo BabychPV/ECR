@@ -83,7 +83,7 @@ test.describe('Конструктор довідника: записи, вкла
       await expect(page.getByRole('tab', { name: 'Mapping' })).toHaveCount(0);
 
       await page.getByRole('tab', { name: 'Relations' }).click();
-      await expect(page.getByText(/Relations are derived from fields/)).toBeVisible();
+      await expect(page.getByText(/A relation points from a record of this registry/)).toBeVisible();
       await page.getByRole('tab', { name: 'History' }).click();
       await expect(page.getByText(/Who changed the description of this registry/)).toBeVisible();
       await page.getByRole('tab', { name: 'Where used' }).click();
@@ -156,6 +156,21 @@ test.describe('Конструктор довідника: записи, вкла
       const targetName = `E2E relation target ${stamp}`;
       await createRegistry(page, target, targetName);
       await createRegistry(page, owner, ownerName);
+      // A registry without a key field can't be published.
+      const described = await page.request.put(`/api/v1/registries/${owner}/definition`, {
+        headers: { 'If-Match': '1' },
+        data: {
+          fields: [
+            {
+              id: null, code: 'OWN_CODE', nameL10n: { values: { en: 'Own code' } }, dataType: 'String', ordinal: 1, isRequired: true, isKey: true,
+              lookupRegistryDefId: null, unitId: null,
+            },
+          ],
+          rules: [],
+          reason: 'e2e fixture: key field',
+        },
+      });
+      expect(described.ok(), `definition of ${owner}: ${await described.text()}`).toBe(true);
       if (hierarchical) {
         const levels = await page.request.put(`/api/v1/registries/${owner}/hierarchy`, {
           data: {
@@ -182,7 +197,10 @@ test.describe('Конструктор довідника: записи, вкла
       await page.locator('[data-publish-definition]').click();
       const confirm = page.getByRole('dialog');
       await expect(confirm).toContainText(owner);
+      const answered = page.waitForResponse((response) => response.url().endsWith(`/registries/${owner}/definition/publish`));
       await confirm.getByRole('button', { name: 'Publish', exact: true }).click();
+      const published = await answered;
+      expect(published.ok(), `publish ${owner}: ${String(published.status())} ${await published.text()}`).toBe(true);
       await expect(confirm).toHaveCount(0, { timeout: 30_000 });
 
       // Published: no longer a form, but a row that says what it points at and where it comes from. Also after a reload.
