@@ -133,6 +133,18 @@ public static class WaitingBlockers
     public static IReadOnlyList<WaitingBlocker> Parse(string json)
         => JsonSerializer.Deserialize<List<WaitingBlocker>>(json, Options) ?? [];
 
+    /// <summary>
+    /// The stored text after a document has moved to another template version. A sheet that has no counterpart does not block any more; a
+    /// value left without blockers is then queued, not forgotten (<see cref="WaitingSweep"/>).
+    /// </summary>
+    /// <param name="json">Stored text.</param>
+    /// <param name="sheetOf">Sheet of the old version to that of the new one; the same id is a sheet that did not change.</param>
+    public static string Translate(string json, IReadOnlyDictionary<int, int> sheetOf)
+    {
+        ArgumentNullException.ThrowIfNull(sheetOf);
+        return Json(Parse(json).Where(b => sheetOf.ContainsKey(b.SheetDefId)).Select(b => b with { SheetDefId = sheetOf[b.SheetDefId] }));
+    }
+
     /// <summary>Those that still block, by the rules the writes themselves use.</summary>
     /// <param name="blockers">Stored blockers.</param>
     /// <param name="statusOf">Present state of a sheet in a month; <c>null</c> — it has none.</param>
