@@ -86,6 +86,41 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(few.Total == many.Total, $"{few.Total} and {many.Total}\n--- few:\n{few.Format()}\n--- many:\n{many.Format()}");
     }
 
+    /// <summary>
+    /// The approved month lacks its late rows at every opening. It must not take locks for them each time: one more command, for one
+    /// late row and for many.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    public async Task Opening_an_approved_month_costs_one_more_command_when_rows_were_added_later()
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        await ApproveAsync(s, 11, markIsKnown: true).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true, measured: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+
+        await KeysOnScreenAsync(client, s, 202611).ConfigureAwait(true);
+        var none = await MeasureAsync(() => KeysOnScreenAsync(client, s, 202611)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "LATE0")).ConfigureAwait(true);
+        await KeysOnScreenAsync(client, s, 202611).ConfigureAwait(true);
+        var one = await MeasureAsync(() => KeysOnScreenAsync(client, s, 202611)).ConfigureAwait(true);
+        for (var i = 1; i <= 6; i++)
+        {
+            await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, $"LATE{i}")).ConfigureAwait(true);
+        }
+
+        await KeysOnScreenAsync(client, s, 202611).ConfigureAwait(true);
+        var many = await MeasureAsync(() => KeysOnScreenAsync(client, s, 202611)).ConfigureAwait(true);
+
+        output.WriteLine($"no late row = {none.Total}, 1 = {one.Total}, 7 = {many.Total}");
+        Assert.True(
+            (none.Total + 1, none.Total + 1) == (one.Total, many.Total),
+            $"{none.Total}, {one.Total}, {many.Total}\n--- none:\n{none.Format()}\n--- one:\n{one.Format()}");
+    }
+
     private async Task<CommandTallySnapshot> MeasureAddingAsync(int[] months, int[] approved)
     {
         var s = await ArrangeAsync(instanceMonths: months).ConfigureAwait(false);
@@ -99,13 +134,21 @@ public sealed partial class MonthMirrorRowsApiTests
         using var __ = client;
         await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "WARMUP")).ConfigureAwait(false);
 
+        var seen = await MeasureAsync(() => ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "COUNTED"))).ConfigureAwait(false);
+        Assert.Equal(
+            months.Except(approved).Select(m => 202600 + m), (await LiveRowsAsync(s, "COUNTED").ConfigureAwait(false)).Select(r => r.Period));
+        return seen;
+    }
+
+    private static async Task<CommandTallySnapshot> MeasureAsync(Func<Task> action)
+    {
         using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
         counter.Tally.Reset();
         var flag = new StrongBox<bool>(true);
         Measuring.Value = flag;
         try
         {
-            await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "COUNTED")).ConfigureAwait(false);
+            await action().ConfigureAwait(false);
         }
         finally
         {
@@ -114,8 +157,6 @@ public sealed partial class MonthMirrorRowsApiTests
         }
 
         counter.AssertObserved();
-        Assert.Equal(
-            months.Except(approved).Select(m => 202600 + m), (await LiveRowsAsync(s, "COUNTED").ConfigureAwait(false)).Select(r => r.Period));
         return counter.Tally.Snapshot();
     }
 
