@@ -77,13 +77,21 @@ public sealed partial class DocumentVersionMigrationTests
             [new(YearAnchor, SharedRow, 7m), new(November, SharedRow, 55m)], [(November, true)],
             (client, y, _) => AssertAppliedAsync(client, y), approveCopy: true);
 
-    /// <summary>The value is on SHM, the approval on the sheet whose formula reads it (rule of B79).</summary>
+    /// <summary>
+    /// The value is on SHM, the approval on the sheet whose formula reads it (rule of B79): in the same month (kind 0), in the month
+    /// before (3), in a fixed month (5). A predicate of a read of another month reads the whole table, whatever column it names.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData((byte)0, null, true, false, true)]
+    [InlineData((byte)3, (short)-1, true, false, true)]
+    [InlineData((byte)5, (short)1, true, false, true)]
+    [InlineData((byte)3, (short)-1, false, true, true)]
+    [InlineData((byte)3, (short)-1, false, false, false)]
+    [InlineData((byte)0, null, false, false, false)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
-    public Task An_approved_month_of_a_sheet_that_reads_the_value_refuses_too(bool reads)
+    public Task An_approved_month_of_a_sheet_that_reads_the_value_refuses_too(
+        byte kind, short? periodOffset, bool sameColumn, bool predicate, bool reads)
         => SharedMoveAsync(
             [new(YearAnchor, SharedRow, 7m), new(November, SharedRow, 55m)], [],
             async (client, y, sheets) =>
@@ -93,14 +101,12 @@ public sealed partial class DocumentVersionMigrationTests
                     // The shared values of the main sheet itself would be compared too.
                     var ownShared = y.Doc.ColumnDefIds[1];
                     await db.CellValues.Where(c => c.ColumnDefId == ownShared).ExecuteDeleteAsync().ConfigureAwait(false);
-                    if (reads)
-                    {
-                        var formula = await db.FormulaDefs.Where(f => f.TableDefId == y.TargetTableDefId).Select(f => f.Id).FirstAsync()
-                            .ConfigureAwait(false);
-                        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
-                            formula, dependsOnKind: 0, sheets.Target.Table, SharedRow, sheets.Target.Value, filterJson: null, periodOffset: null, sortOrder: 1));
-                    }
-
+                    // Another column: the shared text column of the main sheet stands for "not this one".
+                    var formula = await db.FormulaDefs.Where(f => f.TableDefId == y.TargetTableDefId).Select(f => f.Id).FirstAsync()
+                        .ConfigureAwait(false);
+                    db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                        formula, kind, sheets.Target.Table, predicate ? null : SharedRow, sameColumn ? sheets.Target.Value : y.TargetC2,
+                        predicate ? "{}" : null, periodOffset, sortOrder: 1));
                     db.ApprovalStates.Add(StateOf(y, y.Doc.SheetDefId, November, approved: true));
                     await db.SaveChangesAsync().ConfigureAwait(false);
                 }
