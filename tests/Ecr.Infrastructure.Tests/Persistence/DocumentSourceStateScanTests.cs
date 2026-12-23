@@ -293,19 +293,6 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
             Assert.True(
                 ten.Token <= one.Token * 1.1 && ten.Fingerprint <= one.Fingerprint * 1.1,
                 $"Reads with 1 -> 10 other documents: token {one.Token} -> {ten.Token}, fingerprint {one.Fingerprint} -> {ten.Fingerprint}.");
-
-            // The token reads the rows of an instance as one range, not by a look-up per row: fewer pages than rows.
-            var rows = (await world.AssertSameAsync(sources)).Values.Sum(v => long.Parse(v[..v.IndexOf(':', StringComparison.Ordinal)], CultureInfo.InvariantCulture));
-            Assert.True(ten.Token < rows, $"Token: {ten.Token} pages for {rows} rows.");
-
-            // A row added after the other documents lies far from the others of its instance: still the same value, and the rows of the
-            // other documents in between are not read.
-            var instance = await world.ScalarAsync(
-                $"SELECT MIN(Id) FROM doc.TableInstance WHERE DocumentId = {document.DocumentId} AND PeriodKey = {Period(6)} AND TableDefId = {tables[0]}");
-            await world.RowsAsync(instance, Period(6), 1);
-            await world.AssertSameAsync(sources);
-            var late = await world.BothReadsAsync(sources);
-            Assert.True(late.Token <= ten.Token * 1.3, $"A late row: token {ten.Token} -> {late.Token}.");
         }
         finally
         {
@@ -417,13 +404,38 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
         }
     }
 
-    private async Task<long> ScalarAsync(string statement)
+    /// <summary>
+    /// The token reads the 2,000 rows of an instance as a range of the primary key, not by a look-up per row. One more row, added after
+    /// thousands of rows of another document, makes the range long: then the rows are read one by one, and never those of the others.
+    /// </summary>
+    /// <remarks>MUTATIONS: look-up per row (6,000 pages) - the first ceiling is red; always the range - the last ceiling is red.</remarks>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task The_token_reads_a_large_table_as_a_range_and_never_the_rows_of_others()
     {
-        await using var connection = new SqlConnection(sql.ConnectionString);
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = statement;
-        return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+        const int rows = 2_000;
+        var document = await BuildAsync(Period(1), rowCount: 0);
+        Source[] sources = [new(document.DocumentId, [document.TableDefId], [Period(1)])];
+        await FillAsync(document.TableInstanceId, rows, "S");
+        await AssertSameAsync(sources);
+        var range = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources);
+        Assert.True(range < rows / 4, $"{range} pages for {rows} rows in one piece.");
+
+        var other = await BuildAsync(Period(1), rowCount: 0);
+        await FillAsync(other.TableInstanceId, rows * 400, "O");
+        await FillAsync(document.TableInstanceId, 1, "LATE");
+        await AssertSameAsync(sources);
+        var scattered = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources);
+        Assert.True(scattered < rows * 4, $"{scattered} pages for {rows + 1} scattered rows.");
+
+        // In one statement, as the application creates the rows of a table: their ids lie together.
+        Task FillAsync(long instance, int count, string key) => ExecAsync(
+            $"""
+             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+             SELECT {Period(1)}, NEXT VALUE FOR doc.TableRowSeq, {instance}, CONCAT(N'{key}', n.v), n.v, SYSUTCDATETIME()
+               FROM (SELECT TOP ({count}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) AS v
+                       FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+             """);
     }
 
     private static int Period(int month) => (Year * 100) + month;
