@@ -121,7 +121,7 @@ internal static class StaleResultsQuery
                          WHERE {1} = 0
                         UNION ALL
                         {{StaleBindingChanges.Branch("doc.Document AS dd", "{0}")}}
-                         WHERE {1} = 0
+                           AND {1} = 0
                        ) AS t
                  GROUP BY t.DocumentId
                 """, periodKey, hasBy, by));

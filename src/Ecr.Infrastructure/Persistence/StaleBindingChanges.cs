@@ -31,7 +31,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⛔ The text starts from the changes: there are few, and without any nothing else is read, also in the reader whose hash join fixes the
 /// order of the joins of the whole statement. They are grouped by table and methodology before any document is read, and the moment since
 /// when the numbers hold is computed once for a sheet: joined one by one, 10,000 changes of one table and 200 documents took 55 seconds.
-/// The change itself is looked up only for a sheet that has one. The runs of the document and of its project are read separately (<c>UNION ALL</c>): with one
+/// The change itself is found for all sheets at once: the sheets and the changes go into one list ordered by time, and a window function hands
+/// every sheet the change next to it. Looked up sheet by sheet, the server kept the changes in a work table and read it again for each
+/// document: 10,000 changes and 200 documents were 2.4 million pages. The runs of the document and of its project are read separately (<c>UNION ALL</c>): with one
 /// condition "own or of the project" the whole month becomes documents × runs.
 /// </para>
 /// </remarks>
@@ -95,10 +97,6 @@ internal static class StaleBindingChanges
              ELSE COALESCE({FullCalculation.SinceOfSheet(run, sheetDefId)}, {run}.InputsAsOfUtc, {run}.StartedAt) END
         """;
 
-    /// <summary>Condition: the sheet is not approved, or was approved after the change (then the signature does not hide it).</summary>
-    private static string NotApprovedBefore(string sheet, string change)
-        => $"CASE WHEN {sheet}.Status = 2 AND COALESCE({sheet}.ApprovedAt, {change}) <= {change} THEN 0 ELSE 1 END = 1";
-
     /// <summary>Condition: the month has no values saved when the year was archived.</summary>
     /// <param name="period">Period as it is written in the statement.</param>
     public static string NoSnapshot(string period)
@@ -118,14 +116,27 @@ internal static class StaleBindingChanges
         """;
 
     /// <summary>
-    /// Lines "document, moment of the change" - a branch of the staleness queries: one change for a sheet and a methodology. Ends with a join,
-    /// a <c>WHERE</c> may follow.
+    /// Lines "document, moment of the change" - a branch of the staleness queries: one change for a sheet and a methodology. Ends with a
+    /// condition, an <c>AND</c> may follow.
     /// </summary>
+    /// <remarks>
+    /// A sheet stands in the list where its search begins: at the moment since when its numbers hold (the first change is next, the list runs
+    /// back in time) or at its approval, for a sheet that is not approved at the end of time (the last change is next, the list runs forward).
+    /// At the same moment the sheet comes before the change, so a change of that very moment is not taken.
+    /// </remarks>
     /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
-    /// <param name="pick"><c>MIN</c> - the first change that made the sheet out of date, <c>MAX</c> - the last one.</param>
-    public static string Branch(string documents, string period, string pick = "MIN") => $"""
-        SELECT x.DocumentId AS DocumentId, picked.ChangedAt AS At
+    /// <param name="last"><c>false</c> - the first change that made the sheet out of date, <c>true</c> - the last one.</param>
+    public static string Branch(string documents, string period, bool last = false) => $"""
+        SELECT w.DocumentId AS DocumentId, w.ChangedAt AS At
+          FROM (SELECT u.DocumentId AS DocumentId, u.SinceAt AS SinceAt, u.HiddenFrom AS HiddenFrom,
+                       {(last ? "MAX" : "MIN")}(u.ChangedAt) OVER (PARTITION BY u.TableDefId, u.MethodologyId, u.ByFilter
+                                               ORDER BY u.At {(last ? "ASC" : "DESC")}, u.IsChange ASC ROWS UNBOUNDED PRECEDING) AS ChangedAt
+                  FROM (
+        SELECT x.DocumentId AS DocumentId, ch.TableDefId AS TableDefId, ch.MethodologyId AS MethodologyId, ch.ByFilter AS ByFilter,
+               since.At AS SinceAt, hidden.At AS HiddenFrom,
+               {(last ? "COALESCE(hidden.At, CAST('99991231' AS datetime2(3)))" : "since.At")} AS At,
+               0 AS IsChange, CAST(NULL AS datetime2(3)) AS ChangedAt
           FROM (SELECT g.TableDefId AS TableDefId, g.MethodologyId AS MethodologyId, g.LastAt AS LastAt, g.ByFilter AS ByFilter,
                        td.SheetDefId AS SheetDefId, tv.WorkflowMode AS WorkflowMode
                   FROM (SELECT s.TableDefId, s.MethodologyId, s.ByFilter, MAX(s.ChangedAt) AS LastAt
@@ -157,11 +168,7 @@ internal static class StaleBindingChanges
           JOIN calc.CalculationRun AS r ON r.Id = x.RunId
          CROSS APPLY (SELECT {CalculatedAsOf("r", "st", "ch.SheetDefId")} AS At) AS since
           JOIN doc.Period AS pe ON pe.ProjectId = r.ProjectId AND pe.PeriodKey = {period} AND ch.LastAt > since.At
-         CROSS APPLY (SELECT {pick}(one.ChangedAt) AS ChangedAt
-                        FROM {Changes} AS one
-                       WHERE one.TableDefId = ch.TableDefId AND one.MethodologyId = ch.MethodologyId AND one.ByFilter = ch.ByFilter
-                         AND one.ChangedAt > since.At AND {NotApprovedBefore("st", "one.ChangedAt")}
-                      HAVING COUNT(*) > 0) AS picked
+         CROSS APPLY (SELECT CASE WHEN st.Status = 2 THEN COALESCE(st.ApprovedAt, CAST('19000101' AS datetime2(3))) END AS At) AS hidden
           JOIN calc.MethodologyVersion AS v
             ON v.MethodologyId = ch.MethodologyId AND v.Status IN (1, 2) AND v.EffectiveFrom <= pe.PeriodEnd
            AND (ch.ByFilter = 0
@@ -169,6 +176,11 @@ internal static class StaleBindingChanges
                     AND NOT EXISTS (SELECT 1 FROM calc.MethodologyVersion AS nv
                                      WHERE nv.MethodologyId = v.MethodologyId AND nv.Status IN (1, 2)
                                        AND nv.EffectiveFrom > v.EffectiveFrom AND nv.EffectiveFrom <= pe.PeriodEnd)))
+        UNION ALL
+        SELECT NULL, m.TableDefId, m.MethodologyId, m.ByFilter, NULL, NULL, m.ChangedAt, 1, m.ChangedAt
+          FROM {Changes} AS m
+         WHERE {NoSnapshot(period)}) AS u) AS w
+         WHERE w.DocumentId IS NOT NULL AND w.ChangedAt > w.SinceAt AND (w.HiddenFrom IS NULL OR w.ChangedAt < w.HiddenFrom)
         """;
 
     /// <summary>The newest such change of one document as one value: it is a column of a statement that runs anyway.</summary>
@@ -176,6 +188,6 @@ internal static class StaleBindingChanges
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Moment(string document, string period) => $"""
         (SELECT MAX(bc.At) FROM (
-        {Branch($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period, "MAX")}) AS bc)
+        {Branch($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period, last: true)}) AS bc)
         """;
 }
