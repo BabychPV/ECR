@@ -197,9 +197,12 @@ jobs:
           # ✎ 2026-11-30 (ci-core-timeout): `Ecr.Infrastructure.Tests.Jobs.*` і `…Reporting.*` винесено з
           # `core` (core йшов 31–39 хв і двічі скасовувався таймаутом раннера; Infrastructure.Tests — єдиний
           # «хвіст», ≈ 1560 с суми одним процесом). Склад — у `tools/verify-all.ps1`, сторож `CiCoreShardsTests`.
+          # fx-tests-live-collation: this part (the job queue, its locks and most of the raw SQL) runs on the collation of
+          # databases created without COLLATE; the others run on the reference one. Guard: VarcharParameterGuardTests.
           - part: core-jobs-1
             only: "-Only 'Складання','Тести Infrastructure (Jobs 1)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
+            collation: SQL_Latin1_General_CP1_CI_AS
           - part: core-jobs-2
             only: "-Only 'Складання','Тести Infrastructure (Jobs 2)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
@@ -391,6 +394,8 @@ jobs:
           # 4 ядра, а одна колекція xUnit ішла в один потік: сума тривалостей тестів дорівнювала стіні кроку. На решту
           # частин (не API) змінна не діє.
           ECR_API_PARALLEL: '3'
+          # Empty (every part without `collation`) - the reference collation of SqlServerFixture.
+          ECR_TEST_COLLATION: ${{ matrix.collation }}
         run: pwsh -File tools/verify-all.ps1 -SkipClient ${{ matrix.only }} ${{ matrix.build }} -SqlServer 'localhost,1433' -SqlLogin sa
 
       # Журнали шардів API (по процесу на шард): у консолі кроку лишається тільки підсумок зеленого шарда, а тривалості
