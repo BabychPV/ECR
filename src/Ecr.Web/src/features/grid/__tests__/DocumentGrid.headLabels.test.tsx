@@ -296,7 +296,7 @@ describe('the first rows of a table that is still loading', () => {
     expect(warned).not.toHaveBeenCalled();
   });
 
-  it('a copy that reaches rows or totals not read yet is refused with a word, never empty cells; what is here is copied', async () => {
+  it('a copy that reaches rows or totals not read yet never gives empty cells: it reads them first (`DocumentGrid.copyUnread.test.tsx`); what is here is copied at once', async () => {
     const table = open(Hers);
     await opened();
     const node = screen.getByTestId('revogrid-stub');
@@ -305,12 +305,12 @@ describe('the first rows of a table that is still loading', () => {
     select(PageRows - 2, PageRows + 1);
     expect(copy()).toBe(false);
     expect(setData).not.toHaveBeenCalled();
-    expect(warned).toHaveBeenLastCalledWith('⟦grid.copyLoading⟧');
+    await waitFor(() => expect(document.querySelector('[data-copy-loading]')?.textContent).toContain('grid.copyLoading'));
 
     node.dispatchEvent(new CustomEvent('focuscell', { bubbles: true, detail: { rowType: 'rowPinEnd', colType: 'rgCol', focus: { x: 2, y: 0 }, end: { x: 2, y: 0 } } }));
     copy();
     expect(setData).not.toHaveBeenCalled();
-    expect(warned).toHaveBeenLastCalledWith('⟦grid.copyTotalsLoading⟧');
+    await waitFor(() => expect(document.querySelector('[data-copy-loading]')?.textContent).toContain('grid.copyTotalsLoading'));
 
     select(0, 1);
     copy();
@@ -321,7 +321,6 @@ describe('the first rows of a table that is still loading', () => {
     select(PageRows - 2, PageRows + 1);
     copy();
     expect(setData).toHaveBeenLastCalledWith('text/plain', '5\n5\n5\n5\n');
-    expect(warned).toHaveBeenCalledTimes(2);
   });
 
   it('the buttons stand in their places and stay there when the rest arrives; the filter is offered at once, over the whole table', async () => {
