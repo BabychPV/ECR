@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-ROW-0409.sharedValueOfApprovedMonths', N'ru', N'Строку нельзя удалить: её общие значения показывают утверждённые месяцы ({months}). Сначала верните эти месяцы на редактирование.'),
-    (N'err.ECR-ROW-0409.sharedValueOfApprovedMonths', N'kz', N'Бұл жолды жоюға болмайды: оның ортақ мәндерін бекітілген айлар ({months}) көрсетеді. Алдымен сол айларды өңдеуге қайтарыңыз.'),
+    (N'err.ECR-ROW-0409.sharedValueOfApprovedMonths', N'ru', N'Строку нельзя удалить: её общие значения показывают утверждённые месяцы листов {months}. Сначала верните эти месяцы на редактирование на этих листах.'),
+    (N'err.ECR-ROW-0409.sharedValueOfApprovedMonths', N'kz', N'Бұл жолды жоюға болмайды: оның ортақ мәндерін мына парақтардың бекітілген айлары көрсетеді: {months}. Алдымен сол парақтарда сол айларды өңдеуге қайтарыңыз.'),
     (N'err.ECR-CALC-0422.recalcTooLarge', N'ru', N'В одном шаге пересчёта больше {max} вычисляемых ячеек, поэтому шаг не записан, его прежние числа остались. Попросите администратора увеличить настройку Recalculation:PendingFormulaMaxCells.'),
     (N'err.ECR-CALC-0422.recalcTooLarge', N'kz', N'Қайта есептеудің бір қадамында {max} мәннен көп есептелетін ұяшық бар, сондықтан қадам жазылмады, оның бұрынғы сандары қалды. Әкімшіден Recalculation:PendingFormulaMaxCells баптауын арттыруды сұраңыз.')
        ) AS v ([Key], Lang, Val)
@@ -14,7 +14,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-ROW-0409.sharedValueOfApprovedMonths', N'en', N'This row cannot be deleted: approved months ({months}) show its shared values. Return those months for editing first.', 1),
+    (N'err.ECR-ROW-0409.sharedValueOfApprovedMonths', N'en', N'This row cannot be deleted: its shared values are shown by approved months of the sheets {months}. Return those months for editing on those sheets first.', 1),
     (N'err.ECR-CALC-0422.recalcTooLarge', N'en', N'The recalculation has more than {max} calculated cells in one step, so the step was not written and its previous numbers stay. Ask the administrator to raise the setting Recalculation:PendingFormulaMaxCells.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Ecr.Application.Permits.Validity;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -275,11 +274,11 @@ public sealed class DeleteRowHandler(
             });
 
     /// <summary>
-    /// Shared columns that approved months show, each with those months: every column with the months of the row's own sheet, and a
+    /// Shared columns that approved months show, each with those sheets and months: every column with the months of the row's own sheet, and a
     /// column a formula of another sheet reads with the months of that sheet. An approval older than the row doesn't count.
     /// </summary>
-    private static Dictionary<int, SortedSet<int>> SharedColumnsOfApprovedMonths(
-        List<ColumnDef> columns, Dictionary<int, DocumentStatus> statuses, IReadOnlyList<int>? periodsOfYear, int sheetDefId,
+    private static Dictionary<int, HashSet<(string Sheet, int Period)>> SharedColumnsOfApprovedMonths(
+        List<ColumnDef> columns, Dictionary<int, DocumentStatus> statuses, IReadOnlyList<int>? periodsOfYear, int sheetDefId, string sheetCode,
         EditDecision rowDecision, Dictionary<int, IReadOnlyList<DependentReaderSheet>> readers,
         Dictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus> readerStatuses)
     {
@@ -289,14 +288,15 @@ public sealed class DeleteRowHandler(
         }
 
         bool Counts(int sheet, int period) => rowDecision.ApprovedBeforeRow?.Contains((sheet, period)) != true;
-        var own = periodsOfYear.Where(p => DependentMonthsRule.Blocks(statuses[p]) && Counts(sheetDefId, p)).ToList();
+        var own = periodsOfYear.Where(p => DependentMonthsRule.Blocks(statuses[p]) && Counts(sheetDefId, p))
+            .Select(p => (Sheet: sheetCode, Period: p)).ToList();
         var approved = readerStatuses
             .Where(s => DependentMonthsRule.Blocks(s.Value) && Counts(s.Key.SheetDefId, s.Key.Period))
             .ToLookup(s => s.Key.SheetDefId, s => s.Key.Period);
         return columns
             .Where(c => !c.IsMonthColumn)
-            .Select(c => (c.Id, Months: new SortedSet<int>(
-                own.Concat((readers.GetValueOrDefault(c.Id) ?? []).SelectMany(r => approved[r.SheetDefId])))))
+            .Select(c => (c.Id, Months: own.Concat((readers.GetValueOrDefault(c.Id) ?? [])
+                .SelectMany(r => approved[r.SheetDefId].Select(p => (Sheet: r.SheetCode, Period: p)))).ToHashSet()))
             .Where(c => c.Months.Count > 0)
             .ToDictionary(c => c.Id, c => c.Months);
     }
@@ -306,11 +306,11 @@ public sealed class DeleteRowHandler(
     /// approved month refuses to erase it with the row, as it refuses to edit it. The statuses are read under the sheet locks.
     /// </summary>
     /// <remarks>
-    /// ⚠ No read when no month is approved. The answer names the approved months that show a value of the row, never the column or the
-    /// sheet. One refusal for a month of the own sheet and of a sheet that reads the value.
+    /// ⚠ No read when no month is approved. The answer names the approved months that show a value of the row, each with its sheet (a
+    /// month approved on another sheet has nothing to return on this one), as the refusal of an edit does; never the column.
     /// </remarks>
     private async Task EnsureNoSharedValueOfApprovedMonthAsync(
-        Dictionary<int, SortedSet<int>> shared, List<TableInstanceRef> instances, RowKey key, CancellationToken ct)
+        Dictionary<int, HashSet<(string Sheet, int Period)>> shared, List<TableInstanceRef> instances, RowKey key, CancellationToken ct)
     {
         if (shared.Count == 0)
         {
@@ -345,7 +345,7 @@ public sealed class DeleteRowHandler(
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
-                    ["months"] = PermitMonthCoverage.DescribePeriods(months),
+                    ["months"] = DependentMonthsRule.Describe(months),
                 });
         }
     }
@@ -508,7 +508,7 @@ public sealed class DeleteRowHandler(
         }
 
         await EnsureNoSharedValueOfApprovedMonthAsync(
-                SharedColumnsOfApprovedMonths(columns, statuses, mirrorPeriods, table.SheetDefId, rowDecision, readers, readerStatuses),
+                SharedColumnsOfApprovedMonths(columns, statuses, mirrorPeriods, table.SheetDefId, sheetCode ?? string.Empty, rowDecision, readers, readerStatuses),
                 mirrorInstances, key, ct)
             .ConfigureAwait(false);
 

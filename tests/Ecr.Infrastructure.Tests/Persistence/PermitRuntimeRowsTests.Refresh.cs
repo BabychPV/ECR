@@ -253,8 +253,10 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.Equal(kept, warning is not null);
         if (warning is not null)
         {
-            // How many cells and which months: without them nobody knows which months to return for editing.
-            Assert.Equal(("1", "02.2026"), (warning.Args?["count"], warning.Args?["months"]));
+            // How many cells, which months and on which sheet: without them nobody knows what to return for editing.
+            await using var db = scene.NewContext();
+            var code = await db.SheetDefs.Where(s => s.Id == approvedSheet).Select(s => s.Code).SingleAsync();
+            Assert.Equal(("1", $"{code}: 02.2026"), (warning.Args?["count"], warning.Args?["months"]));
         }
     }
 

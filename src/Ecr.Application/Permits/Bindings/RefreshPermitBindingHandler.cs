@@ -213,7 +213,7 @@ public sealed class RefreshPermitBindingHandler(
             instance.TemplateVersionId,
             instance.DocumentId);
 
-        var (status, protectedBy) = await EnterSheetsAsync(instance, table.SheetDefId, decisions, ct).ConfigureAwait(false);
+        var (status, protectedBy) = await EnterSheetsAsync(instance, table.SheetDefId, sheetCode ?? string.Empty, decisions, ct).ConfigureAwait(false);
 
         // Поданий і затверджений аркуш не оновлюється (ті самі причини, що й у створення рядка).
         if (status == DocumentStatus.Submitted)
@@ -259,8 +259,8 @@ public sealed class RefreshPermitBindingHandler(
     /// that read the columns. Returns the state of the month and the approved months that protect a cell of an existing row
     /// (<c>null</c> — none): the same rule and the same lock order as an edit (<see cref="AnnualDecisionRecheck"/>).
     /// </summary>
-    private async Task<(DocumentStatus Status, Func<string, int, IReadOnlyList<int>>? ProtectedBy)> EnterSheetsAsync(
-        TableInstanceRef instance, int sheetDefId, IReadOnlyDictionary<string, NewRowAccess> decisions, CancellationToken ct)
+    private async Task<(DocumentStatus Status, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? ProtectedBy)> EnterSheetsAsync(
+        TableInstanceRef instance, int sheetDefId, string sheetCode, IReadOnlyDictionary<string, NewRowAccess> decisions, CancellationToken ct)
     {
         var shared = decisions.Values
             .SelectMany(d => d.Columns.Values)
@@ -301,7 +301,7 @@ public sealed class RefreshPermitBindingHandler(
                 ct)
             .ConfigureAwait(false);
 
-        IReadOnlyList<int> ProtectedBy(string rowKey, int columnDefId)
+        IReadOnlyList<(string Sheet, int Period)> ProtectedBy(string rowKey, int columnDefId)
         {
             if (!decisions.TryGetValue(rowKey, out var row)
                 || !row.Columns.TryGetValue(columnDefId, out var decision)
@@ -311,15 +311,16 @@ public sealed class RefreshPermitBindingHandler(
             }
 
             var older = decision.ApprovedBeforeRow;
-            var readerIds = (decision.DependentReaderSheets ?? []).Select(r => r.SheetDefId).ToHashSet();
+            var readerIds = (decision.DependentReaderSheets ?? []).DistinctBy(r => r.SheetDefId).ToDictionary(r => r.SheetDefId, r => r.SheetCode);
             return
             [
                 .. months.Where(p => DependentMonthsRule.Blocks(own[p]) && older?.Contains((sheetDefId, p)) != true)
+                    .Select(p => (sheetCode, p))
                     .Concat(statuses
-                        .Where(s => readerIds.Contains(s.Key.SheetDefId)
+                        .Where(s => readerIds.ContainsKey(s.Key.SheetDefId)
                                     && DependentMonthsRule.Blocks(s.Value)
                                     && older?.Contains((s.Key.SheetDefId, s.Key.Period)) != true)
-                        .Select(s => s.Key.Period))
+                        .Select(s => (readerIds[s.Key.SheetDefId], s.Key.Period)))
                     .Distinct(),
             ];
         }

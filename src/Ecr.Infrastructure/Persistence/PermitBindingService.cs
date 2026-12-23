@@ -2,7 +2,6 @@
 using System.Globalization;
 using Ecr.Application.Documents;
 using Ecr.Application.Permits.Bindings;
-using Ecr.Application.Permits.Validity;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Documents;
@@ -338,7 +337,7 @@ public sealed partial class PermitBindingService(
     /// <inheritdoc />
     public async Task<PermitRefreshResult> RefreshAsync(
         long documentId, PeriodKey periodKey, long tableInstanceId, PermitBindingView view, PermitBindingPlan plan, CancellationToken ct,
-        int? actorUserId = null, Func<string, int, IReadOnlyList<int>>? protectedBy = null)
+        int? actorUserId = null, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null)
     {
         var author = actorUserId ?? SystemUserId;
         ArgumentNullException.ThrowIfNull(view);
@@ -404,7 +403,7 @@ public sealed partial class PermitBindingService(
         List<(long RowId, int ColumnId)> changed,
         CancellationToken ct,
         int author = SystemUserId,
-        Func<string, int, IReadOnlyList<int>>? protectedBy = null)
+        Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null)
     {
         var live = existing.Where(r => !r.IsDeleted).ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
         var targets = plan.Rows.Where(p => live.ContainsKey(p.RowKey)).ToList();
@@ -446,7 +445,7 @@ public sealed partial class PermitBindingService(
         var touchedRows = new HashSet<long>();
         var notFromPermit = 0;
         var ofApprovedMonth = 0;
-        var approvedMonths = new HashSet<int>();
+        var approvedMonths = new HashSet<(string Sheet, int Period)>();
 
         foreach (var target in targets)
         {
@@ -525,7 +524,7 @@ public sealed partial class PermitBindingService(
 
         if (ofApprovedMonth > 0)
         {
-            var months = PermitMonthCoverage.DescribePeriods(approvedMonths);
+            var months = Application.Security.DependentMonthsRule.Describe(approvedMonths);
             warnings.Add(new PermitBindingIssue(
                 "binding.warning.approvedMonths",
                 new Dictionary<string, string>

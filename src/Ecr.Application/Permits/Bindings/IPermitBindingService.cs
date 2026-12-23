@@ -79,7 +79,7 @@ public interface IPermitBindingService
     /// і сама людина на наступному опитуванні бачила «оновив інший користувач». <c>null</c> — системний автор, як доти.
     /// </param>
     /// <param name="protectedBy">
-    /// fx-shared-value-edit-in-approved-month: the approved months that protect the value of (row key, column) of an
+    /// fx-shared-value-edit-in-approved-month: the approved months, with their sheets, that protect the value of (row key, column) of an
     /// EXISTING row; such a cell stays as it is, with the warning <c>approvedMonths</c>. Empty or <c>null</c> — not protected.
     /// </param>
     /// <remarks>
@@ -87,7 +87,7 @@ public interface IPermitBindingService
     /// </remarks>
     public Task<PermitRefreshResult> RefreshAsync(
         long documentId, PeriodKey periodKey, long tableInstanceId, PermitBindingView view, PermitBindingPlan plan, CancellationToken ct,
-        int? actorUserId = null, Func<string, int, IReadOnlyList<int>>? protectedBy = null);
+        int? actorUserId = null, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null);
 }
 
 /// <summary>Підсумок оновлення екземпляра з дозволу.</summary>
