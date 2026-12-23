@@ -92,7 +92,7 @@ test.describe('myTasksCollapse: My tasks sections collapse and approval months g
     await groupToggle.click();
     await expect(groupToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(group.locator(`[data-approval-document="${id}"]`)).toHaveCount(mine.length);
-    await expect(group.locator(`[data-approval-document="${id}"] a`).first()).toHaveAttribute('href', /periodKey=\d{6}&sheet=/);
+    await expect(group.locator(`[data-approval-document="${id}"] a`).first()).toHaveAttribute('href', /periodKey=\d{4}0?([1-9]|1[0-2])&focusMonth=\1&sheet=/);
   });
 
   test('jobs filter: the Only my jobs checkbox lines up with the search field and fits a phone screen', async ({ page }) => {

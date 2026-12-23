@@ -324,6 +324,14 @@ public sealed class MigrateDocumentVersionHandler(
     // тестах) - заява відхиляється (migrateRenameMapInvalid), без неї нічого не змінюється.
     IUnitCatalog? units = null,
 
+    // fx-migration-rowchange-audit: the recalculation of documents whose rows the migration removed, added or restored.
+    // `null` (direct constructor in tests) - nothing is queued for rows.
+    ICalculationTrigger? calculation = null,
+
+    // The mark "out of date" of the months the migration queues, in its own transaction. `null` (direct constructor in tests) -
+    // nothing is marked beyond the row journal.
+    IUnlockedMonthRecalculation? unlocked = null,
+
     // integ-recalc-self-heal (A1): the post-migration recalculation as an intent in T2 (both or neither); `null` (direct
     // constructor in tests) — the old after-commit enqueue.
     IRecalcOutbox? recalcOutbox = null)
@@ -1007,6 +1015,7 @@ public sealed class MigrateDocumentVersionHandler(
         DocumentVersionMigrationDto? result = null;
         var grantedUsers = new GrantedUsers([], Overflow: false);
         var formulaTables = 0;
+        IReadOnlyList<CalculationTarget> rowChanges = [];
         RecalcIntentRef? migrationIntent = null;
 
         // ⛔ Б1 (P1-1/P1-2): ДВІ транзакції з зафіксованим маркером «міграція в процесі» між ними.
@@ -1287,14 +1296,39 @@ public sealed class MigrateDocumentVersionHandler(
                     innerCt).ConfigureAwait(false);
             }
 
+            // Read before the completion removes the marker: it covers the ranges of an interrupted attempt too.
+            var migrationStart = await store.ReadMigrationStartAsync(projectId, innerCt).ConfigureAwait(false);
+            if (plan.NewRows.Count > 0 && calculation is not null)
+            {
+                plan = plan with { AddedRowMonths = await AddedRowMonthsAsync(projectId, plan, calculation, innerCt).ConfigureAwait(false) };
+            }
+
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
 
+            // An empty removed row is not journalled, but a formula may count it: its month is queued together with the journalled ones.
+            rowChanges = migrationStart is { } start
+                ? [.. (await store.ListRowChangesAsync(projectId, start.StartedAt, innerCt).ConfigureAwait(false)).Union(start.RemovedRowMonths)]
+                : [];
+
+            // The jobs are queued after the commit and may fail for good: until then the months below must not look up to date. The
+            // project job (a formula changed) recalculates every month, otherwise only the months with changed rows are queued.
+            if (unlocked is not null && (formulaTables > 0 || rowChanges.Count > 0))
+            {
+                await unlocked.MarkMigratedAsync(projectId, formulaTables > 0 ? null : rowChanges, innerCt).ConfigureAwait(false);
+            }
+
             // integ-recalc-self-heal (A1): the recalculation intent commits with the migration; a lost after-commit enqueue is
-            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate».
-            migrationIntent = recalcOutbox is not null && result is not null && formulaTables > 0
-                ? await recalcOutbox.AddAsync(Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow), innerCt)
-                    .ConfigureAwait(false)
-                : null;
+            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate». The same for the months with changed rows:
+            // the submit gate holds their documents by the intent until the jobs exist.
+            migrationIntent = result is null
+                ? null
+                : await Calculations.RecalcOutboxSteps
+                    .TryAddAsync(
+                        recalcOutbox,
+                        formulaTables > 0 ? Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow)
+                            : calculation is not null ? Calculations.RecalcIntents.ForDocumentPeriods(projectId, rowChanges) : null,
+                        innerCt)
+                    .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
@@ -1323,6 +1357,14 @@ public sealed class MigrateDocumentVersionHandler(
                 .EnqueueAsync(jobs, log, clock.UtcNow, projectId, formulaTables, CancellationToken.None)
                 .ConfigureAwait(false);
         }
+        else if (result is not null && rowChanges.Count > 0 && calculation is not null)
+        {
+            // fx-migration-rowchange-audit: rows changed without a formula change - the numbers of these documents may differ,
+            // so they are queued. The project job above covers the rows too: never both.
+            await MigrationRecalculation
+                .EnqueueRowChangesAsync(jobs, calculation, log, projectId, rowChanges, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
 
         // ⛔ V-5: нові аліаси колонок (cfg.ColumnRename) діють у стабільних вʼюхах лише після генерації; без неї
         // звіти SSRS на старому коді колонки для перенесеного проєкту порожні до перезапуску чи наступної публікації.
@@ -1337,6 +1379,20 @@ public sealed class MigrateDocumentVersionHandler(
         }
 
         return result!;
+    }
+
+    /// <summary>
+    /// The document months a recalculation may write now. An empty row the template adds changes no approved or closed number: it
+    /// was right for the version it was approved in, so there the row is not an input change (coordinator decision, #1449).
+    /// </summary>
+    private async Task<IReadOnlyList<CalculationTarget>> AddedRowMonthsAsync(
+        int projectId, VersionMigrationPlan plan, ICalculationTrigger trigger, CancellationToken ct)
+    {
+        var documents = await store.ListDocumentIdsAsync(projectId, ct).ConfigureAwait(false);
+        var months = await store.ListPeriodKeysAsync(projectId, ct).ConfigureAwait(false);
+        return await trigger.FilterRecalculableAsync(
+            [.. from d in documents from m in months where m >= plan.FromPeriodKey select new CalculationTarget(d, new Domain.ValueObjects.PeriodKey(m))],
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>

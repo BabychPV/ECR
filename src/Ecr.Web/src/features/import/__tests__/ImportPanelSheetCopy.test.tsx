@@ -102,4 +102,29 @@ describe('ImportPanel: аркуш-копія в рядках перегляду 
     const rejectedRow = rows.find((row) => row.textContent?.includes('A4'));
     expect(rejectedRow?.querySelector('td')?.textContent).toBe('Vessel 2 · Vessel data');
   });
+
+  // fx-small-findings AC-2: a person knows the column by the name over it, not by the code of the template author.
+  it('every list names the column as the table does; the code is the hint, and stands alone only where there is no name', async () => {
+    const name = { values: { en: 'Emissions · January · t' } };
+    const change = { rowKey: 'R1', columnCode: 'EM_01', tableCode: 'T1', tableNameL10n: vesselData, columnNameL10n: name };
+    const rejection = { ...change, reasonCode: 'ECR-CELL-0422', message: 'diagnostic', excelCell: 'A4' };
+    mockPreview({
+      previewToken: 'tok',
+      changes: [{ ...change, oldValue: 5, newValue: 1.5, roundedFrom: 1.49 }],
+      rejected: [
+        { ...rejection, messageKey: 'err.ECR-CELL-0422.importExpectsNumber' },
+        { ...rejection, messageKey: 'err.ECR-CELL-4221.importCalculated' },
+        { rowKey: '—', columnCode: 'T5', reasonCode: 'ECR-IMP-0422', message: 'diagnostic', messageKey: 'err.ECR-IMP-0422.instanceMissing', tableCode: 'T5' },
+      ],
+      conflicts: [],
+      overwritable: [],
+    });
+
+    const dialog = await openPreview();
+    const named = within(dialog).getAllByRole('cell', { name: 'Emissions · January · t' });
+    // The change, its rounding, the refusal and the skipped calculated cell.
+    expect(named.map((cell) => cell.getAttribute('title'))).toEqual(['EM_01', 'EM_01', 'EM_01', 'EM_01']);
+    expect(within(dialog).queryByRole('cell', { name: 'EM_01' })).toBeNull();
+    expect(within(dialog).getAllByRole('cell', { name: 'T5' })).toHaveLength(2);
+  });
 });

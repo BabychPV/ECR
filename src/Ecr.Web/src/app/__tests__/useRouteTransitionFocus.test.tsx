@@ -7,6 +7,7 @@ import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
 import { theme } from '@/shared/theme/theme';
 import { AppLayout } from '@/app/AppLayout';
 import { formatDocumentTitle } from '@/app/useRouteTransitionFocus';
+import { routes } from '@/app/routes';
 import { routeTransitionClassName, routeTransitionEnterClassName } from '@/app/motionTokens';
 
 /**
@@ -234,6 +235,60 @@ describe('useRouteTransitionFocus: заголовок вкладки докум�
     });
 
     expect(document.title).toBe('LAND-TEST · P1-V9-0001 · ECR');
+  });
+});
+
+describe('useRouteTransitionFocus: document.title документа — назва документа, не аркуша (fx-live-b72-meds AC-4)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('реальний document.title на /documents/:id містить «Назва · Ключ» і не містить назви аркуша', async () => {
+    stubFetch({ 'doc.label': 'Document' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document', 5, 202609], {
+      businessKey: 'P1-V9-0001',
+      nameL10n: { values: { en: 'LAND-TEST-ALL-METHODOLOGIES' } },
+    });
+    client.setQueryData(['document-tables', 5, 202609], [
+      {
+        allowsDynamicRows: false,
+        copyOrdinal: 1,
+        isCopyable: false,
+        maxDynamicRows: null,
+        sheetCode: 'A',
+        sheetDefId: 1,
+        sheetNameL10n: { values: { en: 'Stationary Equipment' } },
+        sheetOrdinal: 1,
+        tableCode: 'TA',
+        tableDefId: 1,
+        tableInstanceId: 101,
+        tableNameL10n: { values: { en: 'Table of Stationary Equipment' } },
+        tableOrdinal: 1,
+      },
+    ]);
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/',
+          element: <AppLayout />,
+          children: [{ path: 'documents/:id', element: <PlainPage />, handle: routes.documentDetail.handle }],
+        },
+      ],
+      { initialEntries: ['/documents/5?periodKey=202609'] },
+    );
+    render(
+      <MantineProvider theme={theme}>
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+    await screen.findByTestId('plain-page');
+
+    expect(document.title).toContain('LAND-TEST-ALL-METHODOLOGIES · P1-V9-0001');
+    expect(document.title).not.toContain('Stationary Equipment');
+    expect(document.title.endsWith(' · ECR')).toBe(true);
   });
 });
 

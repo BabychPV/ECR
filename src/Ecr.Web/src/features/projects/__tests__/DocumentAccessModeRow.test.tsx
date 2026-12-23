@@ -66,7 +66,7 @@ describe('DocumentAccessModeRow', () => {
     const dialog = await screen.findByRole('dialog');
     const confirm = Array.from(dialog.querySelectorAll('button')).find((b) => /accessMode\.turnOn/.test(b.textContent ?? ''));
     await user.click(confirm as HTMLButtonElement);
-    expect((await screen.findByRole('link', { name: 'LAND-96' })).getAttribute('href')).toBe('/documents/96?periodKey=202601');
+    expect((await screen.findByRole('link', { name: 'LAND-96' })).getAttribute('href')).toBe('/documents/96?periodKey=202601&focusMonth=1');
     expect(screen.getByRole('link', { name: 'HSE-98' }).getAttribute('href')).toBe('/documents/98?panel=edit-assignments');
   }, Slow);
 
