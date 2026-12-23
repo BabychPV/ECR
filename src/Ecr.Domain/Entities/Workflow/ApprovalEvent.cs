@@ -24,6 +24,31 @@ public enum ApprovalAction : byte
 
     /// <summary>Відкликання поданого автором, доки жоден крок не підписано (<c>BE-31</c>).</summary>
     Recall = 6,
+
+    /// <summary>
+    /// Values of a source came into the submitted sheet: it stays <c>Submitted</c>, the reason holds what came and how much of it.
+    /// ⛔ Not a decision: whoever looks for the last decision skips it (<see cref="ApprovalEvent.IsDecision"/>).
+    /// </summary>
+    SourceRefreshed = 7,
+}
+
+/// <summary>What a <see cref="ApprovalAction.SourceRefreshed"/> row counts; the client shows it as text in the language of the person.</summary>
+public static class SourceRefreshWords
+{
+    /// <summary>Cells changed by a collection or by the events of a source.</summary>
+    public const string Cells = "cells";
+
+    /// <summary>Results of methodologies changed by a recalculation.</summary>
+    public const string Results = "results";
+
+    /// <summary>New rows of the source that wait until the sheet is returned to work.</summary>
+    public const string RowsWaitToAdd = "rowsWaitToAdd";
+
+    /// <summary>Rows the source has no more; they go when the sheet is returned to work.</summary>
+    public const string RowsWaitToRemove = "rowsWaitToRemove";
+
+    /// <summary>Cells changed by a refresh from a permit.</summary>
+    public const string PermitCells = "permitCells";
 }
 
 /// <summary>
@@ -102,6 +127,25 @@ public sealed class ApprovalEvent : Entity<long>
     public DateTime At { get; private set; }
     public string? Reason { get; private set; }
     public int? StepOrdinal { get; private set; }
+
+    /// <summary>Whether the action is a decision about the sheet, not a note about its values.</summary>
+    /// <param name="action">Action.</param>
+    public static bool IsDecision(ApprovalAction action) => action != ApprovalAction.SourceRefreshed;
+
+    /// <summary>Values of a source came into a submitted sheet, which stays submitted.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; <c>null</c> — the original.</param>
+    /// <param name="what">What came: one of the words of <see cref="SourceRefreshWords"/>.</param>
+    /// <param name="count">How many cells or rows.</param>
+    /// <param name="byUserId">Who asked for it; <c>null</c> — the system.</param>
+    /// <param name="at">When, UTC.</param>
+    public static ApprovalEvent SourceRefreshed(
+        long documentId, int sheetDefId, int periodKey, long? sheetCopyId, string what, int count, int? byUserId, DateTime at)
+        => new(
+            documentId, sheetDefId, periodKey, DocumentStatus.Submitted, DocumentStatus.Submitted, ApprovalAction.SourceRefreshed,
+            byUserId, at, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{what}={count}"), stepOrdinal: null, sheetCopyId);
 
     /// <summary>Запис переходу зі стану <paramref name="fromStatus"/> у поточний стан аркуша.</summary>
     /// <param name="state">Стан ПІСЛЯ дії.</param>

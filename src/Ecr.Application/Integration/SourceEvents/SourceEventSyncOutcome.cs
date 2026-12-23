@@ -91,7 +91,7 @@ public static class SourceEventSyncOutcome
         return result;
     }
 
-    /// <summary>Параметр: скільки подій не записано через поданий/затверджений аркуш (D-464).</summary>
+    /// <summary>Параметр: скільки подій не записано через затверджений аркуш (D-464).</summary>
     public const string SheetLockedParam = "sheetLocked";
 
     /// <summary>

@@ -53,7 +53,7 @@ public static class CoverageDetails
     /// <summary>D-464: обрізання сторінками зі стелею й ключем, яким її підняти (замінює <see cref="EventsTruncatedKey"/>).</summary>
     public const string EventsTruncatedCapKey = "coverageEvents.eventsTruncatedCap";
 
-    /// <summary>D-464: аркуш поданий/затверджений — записи й видалення подій періоду пропущено (одна подія на період).</summary>
+    /// <summary>D-464: аркуш затверджений — записи й видалення подій періоду пропущено (одна подія на період).</summary>
     public const string EventSheetLockedKey = "coverageEvents.eventSheetLocked";
 
     /// <summary>D-464: подія ще триває, а її період закрито — рядка не буде (одна подія на період за прогін).</summary>
@@ -78,7 +78,7 @@ public static class CoverageDetails
             ("cap", Text((long)maxPages * pageSize)));
 
     /// <summary>
-    /// D-464: аркуш періоду поданий чи затверджений — <paramref name="writes"/> подій не записано і
+    /// D-464: аркуш періоду затверджений — <paramref name="writes"/> подій не записано і
     /// <paramref name="removals"/> зниклих не видалено; дійдуть після повернення аркуша.
     /// </summary>
     public static string EventSheetLocked(int writes, int removals, object status)
@@ -115,7 +115,7 @@ public static class CoverageDetails
             ("limit", Text(limit)),
             ("linked", Text(linked)));
 
-    /// <summary>Події немає в джерелі, але аркуш рядка поданий чи затверджений: рядок не видалено.</summary>
+    /// <summary>Події немає в джерелі, але аркуш рядка затверджений: рядок не видалено.</summary>
     public static string EventRemovalSheetSubmitted(object eventId, object rowKey, object status)
         => Encode(
             EventRemovalSheetSubmittedKey,
@@ -201,7 +201,7 @@ public static class CoverageDetails
         => Encode(CellRejectedKey, ("cell", Text(cell)), ("code", Text(code)));
 
     /// <summary>
-    /// A value that waits because a submitted or approved month shows the cell: which cell, which value, which month to return.
+    /// A value that waits because an approved month shows the cell: which cell, which value, which month to return.
     /// </summary>
     public static string ApprovedMonth(ApprovedMonthSkip skip)
     {

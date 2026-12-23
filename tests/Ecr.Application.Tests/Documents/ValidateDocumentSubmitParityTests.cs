@@ -62,6 +62,7 @@ public sealed class ValidateDocumentSubmitParityTests
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(_profile);
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(EditDecision.Allow());
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), 11, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());   // the source
         _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(DocumentReadScope.For(
                 new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(),
@@ -110,7 +111,8 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Contains(SourceMonthApprovalCheck.MessageKey, _saved.MessagesJson, StringComparison.Ordinal);
 
         // Та сама відмова, що кидає «Подати» (одна перевірка, не копія).
-        var refusal = await SourceMonthApprovalCheck.FindAsync(_sourceGate, DocumentId, Period, "Подання", CancellationToken.None);
+        var refusal = await SourceMonthApprovalCheck.FindAsync(
+            _sourceGate, DocumentId, Period, "Подання", CancellationToken.None, (_, _) => Task.FromResult(true));
         Assert.Equal(refusal!.Message, message.Message);
         Assert.Equal(refusal.ErrorCode, message.RuleCode);
     }
