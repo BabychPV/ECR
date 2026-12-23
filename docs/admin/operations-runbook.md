@@ -568,6 +568,7 @@ IF @@ROWCOUNT = 0
 | `Telemetry:OtlpEndpoint` | так, якщо `Telemetry:Enabled` = true | *порожньо* | Формат перевіряється на старті (див. текст відмови служби). |
 | `Telemetry:OtlpProtocol` | ні | `Grpc` | Одне з: значення переліку OtlpExportProtocol (зовнішня бібліотека). |
 | `Telemetry:ServiceName` | ні | `ecr-api` | Значення на старті не перевіряється. |
+| `Templates:MonthColumnCode` | ні | `{code}_M{month:00}` | Формат перевіряється на старті (див. текст відмови служби). |
 | `Transport:Https:CertificateThumbprint` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Transport:Https:Port` | ні | `0` | Ціле число, не менше 0. |
 <!-- /generated:config -->

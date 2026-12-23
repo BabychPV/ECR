@@ -164,6 +164,7 @@ public static class DependencyInjection
             1, Application.Integration.SourceCatalogPolicy.MaxTimeoutSeconds))));
         // no-hardcode-sources AC-1: імена колонок для підказок ролей майстра — з конфігурації, типово стандарт RTQP.
         services.AddSingleton(Application.Integration.SourceColumnHints.From(key => configuration[key]));
+        services.AddSingleton(Domain.Services.MonthColumnCodes.From(configuration[Domain.Services.MonthColumnCodes.Key]));
         // source-test-hang: дедлайн перевірки з'єднання поверх драйвера, 1–90 с (стеля — клієнт чекає 90 + 15 с).
         services.AddSingleton(new Application.Integration.SourceTestPolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, Application.Integration.SourceTestPolicy.TimeoutSecondsKey, Application.Integration.SourceTestPolicy.DefaultTimeoutSeconds),
@@ -375,7 +376,8 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<EcrDbContext>(),
             sp.GetRequiredService<CacheLifetimes>(),
-            sp.GetRequiredService<Caching.SingleFlight<TemplateVersionSnapshot>>()));
+            sp.GetRequiredService<Caching.SingleFlight<TemplateVersionSnapshot>>(),
+            sp.GetRequiredService<Domain.Services.MonthColumnCodes>()));
 
         // ✎ RPT-STABLE Part B: часова шкала версій проєкту — ЄДИНА відповідь «яка версія за період».
         services.AddScoped<IProjectVersionTimeline>(sp => new ProjectVersionTimelineService(

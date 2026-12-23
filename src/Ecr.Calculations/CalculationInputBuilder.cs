@@ -92,13 +92,19 @@ public sealed class CalculationInputBuilder(
         IReadOnlySet<string>? activityAliases = null;
         if (aliases.Count > 0)
         {
-            var editable = aliases
+            // ⛔ ms-bindings-month-metadata: a link may lead to a result column too. A result is not entered, so it says nothing about
+            // whether the row has data of the month.
+            var entered = aliases
+                .Where(a => !snapshot.ColumnsById.TryGetValue(a.ColumnDefId, out var column)
+                            || column.DataType != Domain.Enums.CellDataType.Calculated)
+                .ToList();
+            var editable = entered
                 .Where(a => snapshot.ColumnsById.TryGetValue(a.ColumnDefId, out var column) && !column.IsReadOnly)
                 .Select(a => a.Alias)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             activityAliases = editable.Count > 0
                 ? editable
-                : aliases.Select(a => a.Alias).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                : entered.Select(a => a.Alias).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
 
         var inputs = new List<CalculationInput>(rowKeys.Count);
