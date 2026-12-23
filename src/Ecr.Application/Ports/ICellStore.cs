@@ -195,6 +195,13 @@ public sealed record CellChangeSet(
     ISet<CellAddress>? AlreadyHeld = null)
 {
     /// <summary>
+    /// The set changes calculated numbers without touching their rows (<see cref="TouchedRowIds"/> is empty on purpose: the person who
+    /// edits the row must not get a conflict). The store then raises the version of the table INSTANCE in the same transaction, so
+    /// that documents reading this one can tell that a number changed.
+    /// </summary>
+    public bool TouchesInstance { get; init; }
+
+    /// <summary>
     /// Key in the conflict's <c>Details</c>: the cells that no longer hold the expected value, with the value they hold
     /// (<c>IReadOnlyDictionary&lt;CellAddress, CellValueData?&gt;</c>).
     /// </summary>
