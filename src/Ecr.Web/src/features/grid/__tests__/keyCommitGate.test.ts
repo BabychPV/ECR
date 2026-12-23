@@ -529,6 +529,34 @@ describe('installKeyCommitGate: швидкий ввід не склеює зна
     grid.dispose();
   });
 
+  /**
+   * The page is blocked for 300 ms while the grid's step (70 ms after the key) is still to come. Afterwards our poll is due first and sees the
+   * 250 ms deadline gone; the step runs right after it. Only the clock jumps here, the timers keep their order - as in a browser.
+   */
+  it.each([
+    ['an arrow', ['ArrowDown', '2', '0', 'Enter'], ['', '', '20', '']],
+    ['Enter', ['Enter', '7', 'Enter', '2', '0', 'Enter'], ['', '7', '20', '']],
+  ] as const)('a page blocked beyond the deadline before the step of %s: the digits wait for the step', (_name, keys, expected) => {
+    const grid = mountGrid(4, 1, true, false, { revoEvents: true });
+    const step = keys.lastIndexOf(keys.includes('ArrowDown') ? 'ArrowDown' : 'Enter', keys.length - 2);
+    for (const key of keys.slice(0, step)) {
+      grid.press(key);
+      vi.advanceTimersByTime(20);
+    }
+    grid.press(keys[step] as string);
+    grid.press(keys[step + 1] as string);
+    vi.advanceTimersByTime(FocusMoveMs - 5);
+    vi.setSystemTime(Date.now() + 300);
+    vi.advanceTimersByTime(20);
+    for (const key of keys.slice(step + 2)) {
+      grid.press(key);
+      vi.advanceTimersByTime(20);
+    }
+    vi.advanceTimersByTime(2_000);
+    expect(grid.values).toEqual(expected);
+    grid.dispose();
+  });
+
   it('контроль моделі A1-03: БЕЗ черги стрілка й одразу цифра пишуть у стару комірку', () => {
     const grid = mountGrid(5, 1, false);
 
@@ -835,5 +863,113 @@ describe('T5-03: Ctrl+V/Ctrl+C одразу після стрілки чекаю
 
     expect(deferWhileCommitting(grid.container, () => undefined)).toBe(false);
     grid.dispose();
+  });
+});
+
+/** fx-click-right-after-enter: the grid's late step is told from the focus of a click by `next`; the real grid - `clickAfterEnterLive.spec.ts`. */
+describe('a click while the grid is still stepping', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+
+  function stand(): { container: HTMLElement; lost: ReturnType<typeof vi.fn>; enter: () => void; click: () => void; focus: (next?: object) => boolean; dispose: () => void } {
+    const container = document.createElement('div');
+    container.innerHTML = '<div class="rgCell"></div><div class="edit-input-wrapper"><input></div>';
+    document.body.appendChild(container);
+    const lost = vi.fn();
+    const dispose = installKeyCommitGate(container, lost);
+    const cell = container.querySelector('.rgCell') as HTMLElement;
+    const send = (type: string, detail: object): boolean => cell.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, detail }));
+
+    return {
+      container, lost, dispose,
+      enter: () => {
+        const input = container.querySelector('input') as HTMLInputElement;
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        send('celledit', {});
+        input.parentElement?.remove();
+      },
+      click: () => {
+        cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        if (send('applyfocus', {})) send('focuscell', {});
+      },
+      // What the grid does when its step comes; `false` - refused.
+      focus: (next) => send('applyfocus', next === undefined ? {} : { next }),
+    };
+  }
+
+  it('the step after Enter is refused once; the click and the steps after it are not', () => {
+    const { enter, click, focus, dispose } = stand();
+    enter();
+    click();
+    click(); // a second click does not forget the step
+    expect(focus()).toBe(true);
+    expect(focus({ y: 1 })).toBe(false);
+    expect(focus({ y: 1 })).toBe(true);
+    dispose();
+  });
+
+  it('without a click the step goes on', () => {
+    const { enter, focus, dispose } = stand();
+    enter();
+    expect(focus({ y: 1 })).toBe(true);
+    dispose();
+  });
+
+  it('a step that never comes (another section took the focus) does not refuse a later one', () => {
+    const { enter, click, focus, dispose } = stand();
+    enter();
+    click();
+    vi.advanceTimersByTime(400);
+    expect(focus({ y: 1 })).toBe(true);
+    dispose();
+  });
+
+  it('a click while the editor is only opening: what waits goes into that editor, it is closed as by Enter, and its step is refused', () => {
+    const { container, click, focus, dispose } = stand();
+    const cell = container.querySelector('.rgCell') as HTMLElement;
+    const wrapper = container.querySelector('.edit-input-wrapper') as HTMLElement;
+    const input = wrapper.querySelector('input') as HTMLInputElement;
+    const seen: string[] = [];
+    wrapper.remove();
+    input.addEventListener('keydown', (event) => { seen.push(event.key); });
+    const type = (key: string): boolean => cell.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    type('7');
+    type('5');
+    click();
+    type('9'); // for the clicked cell
+    container.appendChild(wrapper);
+    input.focus();
+    expect(input.value).toBe('5'); // the 7 opens the editor in the real grid
+    expect(seen).toEqual(['5', 'Enter']);
+    expect(focus({ y: 1 })).toBe(false);
+    dispose();
+  });
+
+  it('a paste or copy waiting for the step is dropped by a click, with a word; one asked for after the click runs', () => {
+    const { container, lost, enter, click, focus, dispose } = stand();
+    const early = vi.fn();
+    const late = vi.fn();
+    enter();
+    expect(deferWhileCommitting(container, early)).toBe(true);
+    click();
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(deferWhileCommitting(container, late)).toBe(true);
+    focus({ y: 1 });
+    vi.advanceTimersByTime(400);
+    expect(early).not.toHaveBeenCalled();
+    expect(late).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
+  it('characters typed before the click are dropped with a word, an Enter alone without one', () => {
+    for (const [key, times] of [['5', 1], ['Delete', 1], ['Backspace', 1], ['Enter', 0]] as const) {
+      const { container, lost, enter, click, dispose } = stand();
+      enter();
+      container.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      click();
+      expect(lost, key).toHaveBeenCalledTimes(times);
+      dispose();
+      container.remove();
+    }
   });
 });
