@@ -54,7 +54,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         }
 
         await WriteSourceAsync(builder, source, 0.51m);
-        var composition = new Hse400CompositionCache();
+        var composition = new SourceDocumentCompositionCache();
         string? cascade = null;
         _runnerFactory = at => new CompositionRunner(
             builder, _methodologyVersionId, _unitId, at, templateCode, source.ProjectId, composition,
