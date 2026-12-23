@@ -39,6 +39,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "integ-pi-binding-next: not a query — table names from the store's list are only grouped into a refusal kind (projects/documents/…)",
         ["src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs"] = "прогрів: лише оригінальні екземпляри таблиць (SheetCopyId == null), відповіді відкидаються",
         // ── копієвідомі (RS 1–4) ──
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] =
+            "R4: a set belongs to a SHEET, whatever copy is approved; the count and the version migration take approvals of the original and of copies alike",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedContentMigrationSql.cs"] = "R4: copies of whole approvals by their id, the original and copies alike",
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] =
             "цілі (таблиця, копія) у кожному періоді; Q-17 (рік, дзеркала якоря) — лише оригінал",
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
