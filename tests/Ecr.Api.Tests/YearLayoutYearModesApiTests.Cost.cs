@@ -12,17 +12,20 @@ namespace Ecr.Api.Tests;
 public sealed partial class YearLayoutYearModesApiTests
 {
     /// <summary>The answer for a whole year: what a month with issues costs in SQL commands.</summary>
+    /// <param name="what">Issues without a rule, step errors, or stored results of "Check".</param>
+    /// <param name="tenMoreMonths">Measured ceiling for ten more months; the read limits of a month add nothing to it.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [InlineData("rule")]
-    [InlineData("step")]
-    [InlineData("check")]
-    public async Task Commands_of_a_year_answer_for_two_and_twelve_months(string what)
+    [InlineData("rule", 35)]
+    [InlineData("step", 0)]
+    [InlineData("check", 40)]
+    public async Task Commands_of_a_year_answer_for_two_and_twelve_months(string what, int tenMoreMonths)
     {
         var two = await YearCommandsAsync(what, 2).ConfigureAwait(true);
         var twelve = await YearCommandsAsync(what, 12).ConfigureAwait(true);
         output.WriteLine($"SQL commands of a year, {what}: 2 months {two}, 12 months {twelve}");
+        Assert.InRange(twelve - two, 0, tenMoreMonths);
     }
 
     private async Task<int> YearCommandsAsync(string what, int months)
