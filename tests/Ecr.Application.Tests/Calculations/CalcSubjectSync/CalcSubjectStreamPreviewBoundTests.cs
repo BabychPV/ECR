@@ -64,8 +64,8 @@ public sealed class CalcSubjectStreamPreviewBoundTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Понад_стелю_користувача_503_одразу_без_звернення_до_джерела()
     {
-        // Pending tasks, not blocked threads, and a clock that nobody moves: under load the real limit of 10 s refused the held
-        // reads, and the threads they blocked were missing in the pool.
+        // Pending tasks, not blocked threads, and a clock that nobody moves: under load a real limit of 10 s could refuse the
+        // held reads, and the threads they block would be missing in the pool.
         var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var view = new HangingView(() => source.Task);
         var gate = new SourceReadGate();
