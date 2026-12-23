@@ -209,6 +209,63 @@ public sealed partial class RecalculationJob(
     /// <summary>Ключ каталогу: задачу завершено без прогону, бо документ видалено (C-02a).</summary>
     public const string DocumentDeletedKey = "jobs.recalcDocumentDeleted";
 
+    /// <summary>
+    /// Review H1 (perf-owner-one-session): the owner cache of a press lives over all month steps, but the document lock is taken
+    /// per step and a cell edit takes none. <c>doc.Document.ModifiedAt</c> is read BEFORE the cache is first filled and again at
+    /// the start of every step; any difference drops the cache (the next read refills it from the database). Not "later than":
+    /// any other value. <see cref="IDocumentStore.TouchAsync"/> writes only when the stored value is older than 5 s, so a value
+    /// read less than <see cref="OwnerGuardBlindSeconds"/> after its own write cannot show an edit that follows within those
+    /// seconds: such a baseline is treated as changed at the next step.
+    /// </summary>
+    internal sealed class OwnerCacheGuard(long documentId, DateTime? baseline, bool blind)
+    {
+        public long DocumentId { get; } = documentId;
+
+        public DateTime? Baseline { get; set; } = baseline;
+
+        public bool Blind { get; set; } = blind;
+    }
+
+    /// <summary>Seconds after a touch during which a second touch is not written (DocumentStore.TouchWindowSeconds = 5, plus one).</summary>
+    internal const int OwnerGuardBlindSeconds = 6;
+
+    /// <summary>Times a step found the document changed and dropped the owner cache (tests).</summary>
+    internal int OwnerCacheDrops { get; private set; }
+
+    private OwnerCacheGuard? _ownerGuard;
+
+    private async Task<(DateTime? ModifiedAt, bool Blind)> ReadDocumentStampAsync(long documentId, CancellationToken ct)
+    {
+        var modified = await db.Documents.AsNoTracking().Where(d => d.Id == documentId)
+            .Select(d => (DateTime?)d.ModifiedAt).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var blind = modified is { } m && (clock.UtcNow - m).TotalSeconds < OwnerGuardBlindSeconds;
+        return (modified, blind);
+    }
+
+    private async Task BeginOwnerGuardAsync(long documentId, CancellationToken ct)
+    {
+        var (modified, blind) = await ReadDocumentStampAsync(documentId, ct).ConfigureAwait(false);
+        _ownerGuard = new OwnerCacheGuard(documentId, modified, blind);
+    }
+
+    private async Task CheckOwnerGuardAsync(CancellationToken ct)
+    {
+        if (_ownerGuard is not { } guard)
+        {
+            return;
+        }
+
+        var (modified, blind) = await ReadDocumentStampAsync(guard.DocumentId, ct).ConfigureAwait(false);
+        if (guard.Blind || modified != guard.Baseline)
+        {
+            formulas.ForgetOwnerCache();
+            OwnerCacheDrops++;
+        }
+
+        guard.Baseline = modified;
+        guard.Blind = blind;
+    }
+
     private Task<bool> DocumentExistsAsync(long documentId, CancellationToken ct)
         => db.Documents.AsNoTracking().AnyAsync(d => d.Id == documentId, ct);
 
@@ -266,6 +323,7 @@ public sealed partial class RecalculationJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
+        _ownerGuard = null;   // a guard belongs to one press (set below); a single step has none
         if (queue is not { SupportsContinuation: true } || lease?.Current is null)
         {
             await ExecuteInProcessChainAsync(payload, progress, ct).ConfigureAwait(false);
@@ -284,8 +342,10 @@ public sealed partial class RecalculationJob(
 
         // ✎ PR5 part 2 (AC-1): one owner-read session for the whole press — every month step's FormulasAsync nests under it,
         // so the owner year is read once, not once per step (as ExecuteInProcessChainAsync already does). Input cells are not
-        // written by a recalculation; a cell edit that lands meanwhile makes the next transition yield (TryContinueInPlaceAsync)
-        // — a new execution, a new session.
+        // written by a recalculation. A cell edit takes no document lock and can land between TryContinueInPlaceAsync and the
+        // next step: every step therefore compares doc.Document.ModifiedAt with the value read before the cache was filled and
+        // drops the cache when it differs (review H1; OwnerCacheGuard).
+        await BeginOwnerGuardAsync(first.DocumentId, ct).ConfigureAwait(false);
         using var ownerYear = formulas.BeginMultiPeriodOwnerSession();
         var started = Stopwatch.GetTimestamp();
         while (true)
@@ -420,6 +480,7 @@ public sealed partial class RecalculationJob(
 
         await EnsureNotArchivedAsync(first, ct).ConfigureAwait(false);
         await AwaitRegistryWritersAsync(ct).ConfigureAwait(false);
+        await BeginOwnerGuardAsync(first.DocumentId, ct).ConfigureAwait(false);
         using var ownerYear = formulas.BeginMultiPeriodOwnerSession();
         _inProcess = new InProcessChainScope(clock.UtcNow, supersededRuns);
         try
@@ -429,6 +490,7 @@ public sealed partial class RecalculationJob(
         finally
         {
             _inProcess = null;
+            _ownerGuard = null;
         }
     }
 
@@ -687,6 +749,7 @@ public sealed partial class RecalculationJob(
         }
 
         var stepStartedAt = clock.UtcNow;
+        await CheckOwnerGuardAsync(ct).ConfigureAwait(false);
         var startedAt = chainScope?.StartedAt ?? stepStartedAt;
         var periodRuns = new SortedDictionary<int, (Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)>();
         Domain.Entities.Calculations.CalculationRun? yearRun = null;

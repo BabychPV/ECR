@@ -1043,6 +1043,19 @@ public sealed class MonthRoutedCellStore(
         }
     }
 
+    /// <inheritdoc />
+    public void ForgetOwnerCache()
+    {
+        if (_ownerCache is { Count: > 0 } cache)
+        {
+            cache.Clear();
+            OwnerCacheResets++;
+        }
+    }
+
+    /// <summary>Times the open session's cache was dropped because the document changed under it (tests).</summary>
+    internal int OwnerCacheResets { get; private set; }
+
     private void EndOwnerReadSession(bool prefetchYear)
     {
         if (prefetchYear && _yearSessions > 0)

@@ -18,9 +18,10 @@ namespace Ecr.Application.Ports;
 /// already overwritten. Outside a session there is no cache and the store behaves as always.
 /// </para>
 /// <para>
-/// Input cells written OUTSIDE this store during the session (another request, a raw SQL path) are not seen by it. That is
-/// safe because a recalculation session runs under the document lock: edits of the document wait for the lock, so no input
-/// of the document changes while the session is open.
+/// Input cells written OUTSIDE this store during the session (another request, a raw SQL path) are not seen by it. A session
+/// under ONE document lock is safe: edits wait for the lock. A session that spans several lock holds (a press over months: the
+/// lock is taken per month, and a cell edit takes no lock) is NOT safe by itself: its owner calls <see cref="ForgetOwnerCache"/>
+/// whenever <c>doc.Document.ModifiedAt</c> differs from what it read before the cache was filled (RecalculationJob).
 /// </para>
 /// <para>
 /// PR3 review: a plain session (the formula pass after one edit) loads only the (owner period, table) pairs it needs. A
@@ -38,4 +39,13 @@ public interface IOwnerReadSession
     /// <param name="prefetchYear">Prefetch the document's owner year on the first miss (chain step, shared load).</param>
     /// <returns>Session end token.</returns>
     public IDisposable BeginOwnerReadSession(bool prefetchYear) => BeginOwnerReadSession();
+
+    /// <summary>
+    /// Drops what the open session has cached (the session stays open and refills on the next read). A session that outlives one
+    /// document lock (a press over several months: the lock is taken per month, and a cell edit does not take it) calls this
+    /// when the document was changed by someone else since the cache was filled. No session open: nothing to do.
+    /// </summary>
+    public void ForgetOwnerCache()
+    {
+    }
 }

@@ -219,6 +219,9 @@ public sealed class RecalculationService(
     public IDisposable? BeginMultiPeriodOwnerSession()
         => (cellStore as IOwnerReadSession)?.BeginOwnerReadSession(prefetchYear: true);
 
+    /// <summary>The document was changed by someone else while a multi-period owner session was open: refill from the database.</summary>
+    public void ForgetOwnerCache() => (cellStore as IOwnerReadSession)?.ForgetOwnerCache();
+
     /// <summary>
     /// Перераховує залежне піддерево і записує результати.
     /// </summary>

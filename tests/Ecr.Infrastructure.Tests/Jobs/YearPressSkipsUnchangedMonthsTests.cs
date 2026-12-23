@@ -977,14 +977,24 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
     private int _ownerSessionDepth;
 
+    /// <summary>Review H1: times the job dropped the open owner session's cache (the document changed under it).</summary>
+    private int _ownerForgets;
+
+    /// <summary>Review H1: called with the running number of every owner-read session start (a person's edit lands "now").</summary>
+    private Action<int>? _onOwnerSessionStart;
+
+    private int _ownerSessionStarts;
+
     /// <summary>A cell store that only counts owner-read sessions started from depth 0 (each starts with an empty owner cache).</summary>
     private ICellStore OwnerSessions
     {
         get
         {
             var store = Substitute.For<ICellStore, IOwnerReadSession>();
+            ((IOwnerReadSession)store).When(x => x.ForgetOwnerCache()).Do(_ => _ownerForgets++);
             ((IOwnerReadSession)store).BeginOwnerReadSession(Arg.Any<bool>()).Returns(_ =>
             {
+                _onOwnerSessionStart?.Invoke(++_ownerSessionStarts);
                 if (_ownerSessionDepth++ == 0)
                 {
                     _outerOwnerSessions++;
