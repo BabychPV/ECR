@@ -65,6 +65,7 @@ const history: DocumentPermitHistory = {
     seaWaterRow(),
   ],
   cellsNeedingSplit: 3,
+  hasHidden: false,
 };
 
 const tables = [
