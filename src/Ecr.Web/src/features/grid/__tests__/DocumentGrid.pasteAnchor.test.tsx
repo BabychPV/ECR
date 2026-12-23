@@ -6,6 +6,8 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * Audit 2026-09-16, §10.1: paste was always anchored to (0,0), and

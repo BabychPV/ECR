@@ -6,6 +6,8 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * `X2-03`: edits from paste and Undo/Redo did not carry the `text` mark (`G1-06`), which is set

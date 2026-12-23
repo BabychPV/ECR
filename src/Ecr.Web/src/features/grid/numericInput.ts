@@ -1,7 +1,7 @@
 import { notifications } from '@mantine/notifications';
 import { t } from '@/shared/i18n';
 import { notificationCloseButtonProps } from '@/shared/ui/notify';
-import { readNumber } from './clipboard';
+import { readNumber } from './numberReading';
 
 /**
  * ✎ fx-doc-workflow-ux AC-2 (tester A-07): input into a numeric cell is validated ON THE CLIENT before the PATCH.

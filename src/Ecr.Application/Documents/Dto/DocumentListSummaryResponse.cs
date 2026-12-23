@@ -9,8 +9,8 @@ namespace Ecr.Application.Documents.Dto;
 /// <param name="Approved">Усі аркуші затверджено.</param>
 /// <param name="Rejected">Хоч один аркуш відхилено.</param>
 /// <param name="WithIssues">
-/// Документи, у яких ОСТАННІЙ збережений підсумок перевірки має помилки.
-/// Неперевірений документ сюди не входить — і «без зауважень» він теж не є.
+/// Documents with at least one issue (error or warning) in the month or the year: the documents whose list row shows
+/// <c>errorCount + warningCount</c> above zero. A document that was never checked is not here, and it is not «without issues» either.
 /// </param>
 /// <param name="SheetsApproved">
 /// Скільки аркушів складу затверджено — у сумі по документах переліку й ЛИШЕ по аркушах, які

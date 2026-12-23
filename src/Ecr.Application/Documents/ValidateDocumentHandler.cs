@@ -352,6 +352,18 @@ public sealed class ValidateDocumentHandler(
         // gates (source month not approved, no source document) are counted like findings. All gates stay in `MessagesJson`.
         // Submit and approve never read these counts.
         var findings = messages.Where(m => !Issues.SheetMonthState.IsShortLivedGate(m)).ToList();
+        var sheetOfTable = new Dictionary<int, int>();
+        foreach (var versionId in instances.Select(i => i.TemplateVersionId).Distinct())
+        {
+            foreach (var sheet in (await metadata.GetAsync(versionId, ct).ConfigureAwait(false)).Sheets)
+            {
+                foreach (var table in sheet.Tables)
+                {
+                    sheetOfTable[table.Id] = sheet.Id;
+                }
+            }
+        }
+
         var summary = new ValidationSummary(
             documentId,
             periodKey.Value,
@@ -359,7 +371,11 @@ public sealed class ValidateDocumentHandler(
             findings.Count(m => m.Severity == ValidationSeverity.Error),
             findings.Count(m => m.Severity == ValidationSeverity.Warning),
             findings.Count(m => m.Severity == ValidationSeverity.Info),
-            JsonSerializer.Serialize(messages));
+            JsonSerializer.Serialize(messages))
+        {
+            // For the document list: it counts by sheet and does not read the findings.
+            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable),
+        };
 
         // The summary is stored for the document list row and the list summary (counts without transient gates).
         // Submit and approve do NOT read it: they validate fresh and check the cascade gate live

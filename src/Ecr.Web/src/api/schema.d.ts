@@ -46596,8 +46596,8 @@ export interface components {
             submitted: number;
             /**
              * Format: int32
-             * @description Документи, у яких ОСТАННІЙ збережений підсумок перевірки має помилки.
-             *     Неперевірений документ сюди не входить — і «без зауважень» він теж не є.
+             * @description Documents with at least one issue (error or warning) in the month or the year: the documents whose list row shows
+             *     `errorCount + warningCount` above zero. A document that was never checked is not here, and it is not «without issues» either.
              */
             withIssues: number;
         };
@@ -46961,10 +46961,11 @@ export interface components {
             documentAccessMode?: null | string;
             /**
              * Format: int32
-             * @description Помилки з ОСТАННЬОГО збереженого підсумку перевірки за період (`BE-09`).
-             *     ⛔ `null` — документ за цей період не перевіряли (або період не
-             *     задано); це НЕ нуль: «0 зауважень» під неперевіреним документом — та сама
-             *     неправда, що `A7-28`.
+             * @description Issues of the document that block submission, for the month or — when only a year is asked for — for all months of the year
+             *     together. With `warningCount` it is what the Issues panel shows as «Whole document»: findings of the latest saved
+             *     check of each month and the current calculation problems.
+             *     ⛔ `null` — nothing was checked in these months (or neither month nor year is given), or the reader does not see the whole
+             *     document. This is NOT zero (`A7-28`).
              */
             errorCount?: null | number;
             /**
@@ -46978,6 +46979,11 @@ export interface components {
              * @description Ідентифікатор.
              */
             id: number;
+            /**
+             * @description The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is
+             *     empty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.
+             */
+            issuesAtLeast?: null | boolean;
             /**
              * Format: date-time
              * @description Остання зміна (UTC); `null` — шлях читання її не несе.
@@ -47123,7 +47129,7 @@ export interface components {
             };
             /**
              * Format: int32
-             * @description Попередження звідти ж; `null` — за тим самим правилом.
+             * @description The other issues of the same months; `null` — by the same rule.
              */
             warningCount?: null | number;
             /**
