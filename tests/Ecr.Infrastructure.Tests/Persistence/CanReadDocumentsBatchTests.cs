@@ -178,6 +178,7 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
     {
         var name = $"rdb_{Guid.NewGuid():N}"[..20];
         var user = new User(name, name, AuthProvider.Local);
+        user.SetPassword("not-a-real-hash");   // CK_User_Provider
         db.Users.Add(user);
         await db.SaveChangesAsync();
         return user.Id;
