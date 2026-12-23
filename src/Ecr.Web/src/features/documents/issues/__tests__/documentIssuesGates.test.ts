@@ -118,6 +118,20 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(item?.why).not.toContain('inspector.issues.why.hidden');
   });
 
+  it('source month of a document the reader may not open: the server text, nothing to open, one item with the live cause', () => {
+    const [item, ...rest] = buildDocumentIssues(sources({ messages: [gate(GateKeys.sourceMonthHidden, { periodKey: Period })] })).items;
+
+    expect(gateOf(gate(GateKeys.sourceMonthHidden))).toBe('sourceMonthHidden');
+    expect(rest).toHaveLength(0);
+    expect(item).toMatchObject({
+      kind: 'source',
+      targetLabel: 'goTo',
+      target: null,
+      problem: 'Server text for err.ECR-SUB-4221.sourceMonthNotApprovedHidden',
+    });
+    expect(item?.why).toContain('inspector.issues.why.blocksSubmit');
+  });
+
   it('проєкт без документа-джерела — вид «source», ціль HSE400, своє «чому»', () => {
     const [item] = buildDocumentIssues(sources({ messages: [gate(GateKeys.sourceProject)] })).items;
 

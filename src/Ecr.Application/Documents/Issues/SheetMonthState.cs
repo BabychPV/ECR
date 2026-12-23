@@ -343,6 +343,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
         Workflow.SourceCascadePendingCheck.SourceDataChangedMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
+        Workflow.SourceMonthApprovalCheck.HiddenMessageKey,
         Workflow.SourceMonthApprovalCheck.ProjectMissingMessageKey,
     };
 
@@ -383,9 +384,10 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
-        CancellationToken ct)
+        CancellationToken ct, Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {
@@ -393,7 +395,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         }
 
         var gates = new List<ValidationMessage>();
-        if (await Workflow.SourceMonthApprovalCheck.FindAsync(sourceMonthGate, documentId, periodKey, "Подання", ct).ConfigureAwait(false)
+        if (await Workflow.SourceMonthApprovalCheck.FindAsync(sourceMonthGate, documentId, periodKey, "Подання", ct, maySeeSource).ConfigureAwait(false)
             is { } sourceMonth)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));

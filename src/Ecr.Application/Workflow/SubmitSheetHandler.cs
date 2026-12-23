@@ -334,7 +334,8 @@ public sealed class SubmitSheetHandler(
         // права (не розповідати про джерело тому, хто подавати не може), до перерахунку й валідації. За Any, без зв'язки,
         // без документа-джерела року — нічого (один запит зв'язки).
         await SourceMonthApprovalCheck
-            .EnsureApprovedAsync(sourceMonthGate, documentId, periodKey, "Подання", ct)
+            .EnsureApprovedAsync(
+                sourceMonthGate, documentId, periodKey, "Подання", ct, Documents.SourceDocumentNames.For(access, profile))
             .ConfigureAwait(false);
 
         // ✎ F5 (рішення людини «Заборонити, поки йде перерахунок»): місяць ще чекає каскаду від зміни джерела — подання

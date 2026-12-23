@@ -3,7 +3,9 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-SUB-4221.sourceMonthNotApproved', N'ru', N'Лист нельзя подать или утвердить: месяц {sourcePeriodKey} документа-источника ({sourceProjectCode}) ещё не утверждён. Сначала утвердите этот месяц документа-источника.'),
-    (N'err.ECR-SUB-4221.sourceMonthNotApproved', N'kz', N'Парақты тапсыруға немесе бекітуге болмайды: бастапқы құжаттың ({sourceProjectCode}) {sourcePeriodKey} айы әлі бекітілмеген. Алдымен бастапқы құжаттың осы айын бекітіңіз.')
+    (N'err.ECR-SUB-4221.sourceMonthNotApproved', N'kz', N'Парақты тапсыруға немесе бекітуге болмайды: бастапқы құжаттың ({sourceProjectCode}) {sourcePeriodKey} айы әлі бекітілмеген. Алдымен бастапқы құжаттың осы айын бекітіңіз.'),
+    (N'err.ECR-SUB-4221.sourceMonthNotApprovedHidden', N'ru', N'Лист нельзя подать или утвердить: месяц {sourcePeriodKey} документа-источника ещё не утверждён. У вас нет доступа к этому документу: попросите владельца проекта, чтобы этот месяц утвердили.'),
+    (N'err.ECR-SUB-4221.sourceMonthNotApprovedHidden', N'kz', N'Парақты тапсыруға немесе бекітуге болмайды: бастапқы құжаттың {sourcePeriodKey} айы әлі бекітілмеген. Сізде бұл құжатқа қолжетімділік жоқ: осы айды бекітуді жоба иесінен сұраңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -13,7 +15,8 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-SUB-4221.sourceMonthNotApproved', N'en', N'The sheet cannot be submitted or approved: month {sourcePeriodKey} of the source document ({sourceProjectCode}) is not approved yet. Approve that month of the source document first.', 1)
+    (N'err.ECR-SUB-4221.sourceMonthNotApproved', N'en', N'The sheet cannot be submitted or approved: month {sourcePeriodKey} of the source document ({sourceProjectCode}) is not approved yet. Approve that month of the source document first.', 1),
+    (N'err.ECR-SUB-4221.sourceMonthNotApprovedHidden', N'en', N'The sheet cannot be submitted or approved: month {sourcePeriodKey} of the source document is not approved yet. You have no access to that document: ask the project owner to have the month approved.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

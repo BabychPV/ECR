@@ -28,6 +28,7 @@ public sealed class ValidationFindingMessageKeyTests
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [InlineData(SourceMonthApprovalCheck.MessageKey)]
+    [InlineData(SourceMonthApprovalCheck.HiddenMessageKey)]
     [InlineData(SourceMonthApprovalCheck.ProjectMissingMessageKey)]
     [InlineData(SourceCascadePendingCheck.MessageKey)]
     [InlineData(SourceCascadePendingCheck.OwnRecalculationMessageKey)]

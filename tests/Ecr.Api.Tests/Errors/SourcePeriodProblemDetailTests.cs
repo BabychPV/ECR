@@ -60,7 +60,7 @@ public sealed class SourcePeriodProblemDetailTests
             .Returns(new UnapprovedSourceMonth(9, 202601, "HSE400", "HSE400_2026M"));
 
         var middleware = new ExceptionHandlingMiddleware(
-            _ => SourceMonthApprovalCheck.EnsureApprovedAsync(gate, 7, 202601, "Подання", CancellationToken.None),
+            _ => SourceMonthApprovalCheck.EnsureApprovedAsync(gate, 7, 202601, "Подання", CancellationToken.None, (_, _) => Task.FromResult(true)),
             NullLogger<ExceptionHandlingMiddleware>.Instance);
 
         await middleware.InvokeAsync(context);
