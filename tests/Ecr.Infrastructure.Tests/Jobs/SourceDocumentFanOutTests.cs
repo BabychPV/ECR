@@ -115,7 +115,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     /// fx-cascade-skips-closed-months: a dependent month closed for input is recalculated while the project window is open
     /// (submitted too), an approved one never, and after the end of the window none of them - in both queue modes.
     /// </summary>
-    /// <remarks>Mutation: a filter of period states in <c>ListRoutedConsumersAsync</c> - red.</remarks>
+    /// <remarks>Mutation: a filter of period states in <c>ListTemplateConsumersRoutedAsync</c> - red.</remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
