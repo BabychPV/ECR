@@ -6,6 +6,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -14,10 +15,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
-/// <summary>Implementation of <see cref="IUnlockedMonthRecalculation"/>: two set-based statements, no query per month or row.</summary>
+/// <summary>Implementation of <see cref="IUnlockedMonthRecalculation"/>: set-based commands, no query per month or row.</summary>
 public sealed partial class UnlockedMonthRecalculation(
     EcrDbContext db,
     ICalculationTrigger trigger,
+    IBackgroundJobScheduler jobs,
     IClock clock,
     ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
 {
@@ -27,35 +29,136 @@ public sealed partial class UnlockedMonthRecalculation(
     public async Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
 
-        // The last calculation of the month is the last full one (FullCalculation); see the port for the rest.
-        var periods = scope.PeriodKeys is null ? null : JsonSerializer.Serialize(scope.PeriodKeys);
-        var returnedSheet = scope.Returned?.SheetDefId;
-        var approvedAt = scope.Returned?.ApprovedAt;
-        var migrated = await db.Database
-            .SqlQuery<MonthRow>(FormattableStringFactory.Create($$"""
-                SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey,
-                       CONVERT(nvarchar(30), run.CalculatedAt, 126) AS CalculatedAt,
-                       CONVERT(nvarchar(30), run.LastRunAt, 126) AS LastRunAt
+        // The queue in the database commits the job together with the opening: submit and approve never see the open month without
+        // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
+        // after the commit: asking takes about half a second per document, and here the project is locked. The in-memory queue is
+        // asked after the commit (EnqueueAsync).
+        if (targets.Count > 0 && jobs.EnlistsInCallerTransaction)
+        {
+            var queued = scope.DocumentId is null
+                ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, scope.ProjectId, targets, ct).ConfigureAwait(false)
+                : await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+            LogQueued(_logger, targets.Count, queued);
+            return [];
+        }
+
+        return targets;
+    }
+
+    /// <inheritdoc />
+    public async Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct)
+        => await MarkCoreAsync(new UnlockedMonths(projectId), changed, addedRows: false, ct).ConfigureAwait(false);
+
+    /// <summary>The months of the scope whose template version changed after their last calculation, whatever their state is.</summary>
+    /// <remarks>
+    /// The last calculation of the month is the last full one (<see cref="FullCalculation"/>); see the port for the rest. A run without a
+    /// document covers every document of the month.
+    /// ⛔ Two statements, joined here and not by the server: for a project newer than the statistics the server expects one run and one
+    /// document, and then any join of the two reads the runs of the project again for each month of each document, for seconds, while the
+    /// project is locked. The hints hold the order "months, documents, their rows", so each run and each table of a month is read once.
+    /// <c>TOP (2147483647)</c> cuts nothing, it is a barrier for the optimizer: as a plain join with the same hint the server found no
+    /// plan for some projects (error 8622).
+    /// </remarks>
+    internal static async Task<List<MonthRow>> FindMigratedAsync(EcrDbContext db, UnlockedMonths scope, CancellationToken ct)
+    {
+        var runs = (await RunsAsync(db, scope, ct).ConfigureAwait(false)).ToLookup(r => (r.DocumentId, r.PeriodKey));
+        var found = new List<MonthRow>();
+        foreach (var month in await MigratedAsync(db, scope, ct).ConfigureAwait(false))
+        {
+            // Max of DateTime? skips the missing ones.
+            var covering = runs[(month.DocumentId, month.PeriodKey)].Concat(runs[(null, month.PeriodKey)]).ToList();
+            var calculatedAt = covering.Max(r => r.CalculatedAt);
+            if (calculatedAt is null || month.MigratedAt > calculatedAt || month.ReturnedSheetMigratedAt > scope.Returned?.ApprovedAt)
+            {
+                found.Add(new MonthRow(month.DocumentId, month.PeriodKey, calculatedAt, covering.Max(r => (DateTime?)r.StartedAt)));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The current runs of the months: of one document and of the whole project, or of all documents.</summary>
+    private static async Task<List<RunRow>> RunsAsync(EcrDbContext db, UnlockedMonths scope, CancellationToken ct)
+    {
+        static string Runs(string columns, string document) => $$"""
+            SELECT TOP (2147483647) c.DocumentId, c.StartedAt, {{FullCalculation.Since("c")}} AS CalculatedAt
+              FROM calc.CalculationRun AS c WITH (FORCESEEK(UX_CalculationRun_Current ({{columns}})))
+             WHERE c.ProjectId = {0} AND c.PeriodKey = p.PeriodKey AND c.Status = 'Current'{{document}}
+            """;
+
+        const string Document = "ProjectId, PeriodKey, DocumentId";
+        var ofMonth = scope.DocumentId is null
+            ? Runs("ProjectId, PeriodKey", "")
+            : $"{Runs(Document, " AND c.DocumentId = {2}")}\nUNION ALL\n{Runs(Document, " AND c.DocumentId IS NULL")}";
+        var runs = await db.Database
+            .SqlQuery<RunRow>(FormattableStringFactory.Create($$"""
+                SELECT r.DocumentId, p.PeriodKey, r.StartedAt, r.CalculatedAt
                   FROM doc.Period AS p
-                  JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
-                  OUTER APPLY (SELECT MAX(r.StartedAt) AS LastRunAt,
-                                      MAX({{FullCalculation.Since("r")}}) AS CalculatedAt
-                                 FROM calc.CalculationRun AS r
-                                WHERE r.Status = 'Current' AND r.ProjectId = d.ProjectId AND r.PeriodKey = p.PeriodKey
-                                  AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)) AS run
+                 CROSS APPLY ({{ofMonth}}) AS r
                  WHERE p.ProjectId = {0}
                    AND ({1} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({1}) AS k))
-                   AND ({2} IS NULL OR d.Id = {2})
-                   AND EXISTS (SELECT 1 FROM doc.TableInstance AS ti
-                                WHERE ti.PeriodKey = p.PeriodKey AND ti.DocumentId = d.Id
-                                  AND ti.ModifiedAt > ti.CreatedAt
-                                  AND (run.CalculatedAt IS NULL OR ti.ModifiedAt > run.CalculatedAt
-                                       OR (ti.ModifiedAt > {3} AND ti.TableDefId IN
-                                             (SELECT t.Id FROM cfg.TableDef AS t WHERE t.SheetDefId = {4}))))
-                """, scope.ProjectId, periods, scope.DocumentId, approvedAt, returnedSheet))
+                OPTION (RECOMPILE)
+                """, scope.ProjectId, Periods(scope), scope.DocumentId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        return runs.ConvertAll(r => r with
+        {
+            StartedAt = DateTime.SpecifyKind(r.StartedAt, DateTimeKind.Utc),
+            CalculatedAt = r.CalculatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
+        });
+    }
+
+    /// <summary>The months of the documents with a table that a migration changed.</summary>
+    private static async Task<List<MigratedRow>> MigratedAsync(EcrDbContext db, UnlockedMonths scope, CancellationToken ct)
+    {
+        var months = await db.Database
+            .SqlQuery<MigratedRow>($"""
+                SELECT ti.DocumentId, ti.PeriodKey, MAX(ti.ModifiedAt) AS MigratedAt,
+                       MAX(CASE WHEN t.SheetDefId = {scope.Returned?.SheetDefId} THEN ti.ModifiedAt END) AS ReturnedSheetMigratedAt
+                  FROM doc.Period AS p
+                  JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
+                 CROSS APPLY (SELECT TOP (2147483647) i.DocumentId, i.PeriodKey, i.TableDefId, i.ModifiedAt
+                                FROM doc.TableInstance AS i WITH (FORCESEEK(UQ_TableInstance (PeriodKey, DocumentId)))
+                               WHERE i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id AND i.ModifiedAt > i.CreatedAt) AS ti
+                  JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
+                 WHERE p.ProjectId = {scope.ProjectId}
+                   AND ({Periods(scope)} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({Periods(scope)}) AS k))
+                   AND ({scope.DocumentId} IS NULL OR d.Id = {scope.DocumentId})
+                 GROUP BY ti.DocumentId, ti.PeriodKey
+                OPTION (RECOMPILE)
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return months.ConvertAll(m => m with
+        {
+            MigratedAt = DateTime.SpecifyKind(m.MigratedAt, DateTimeKind.Utc),
+            ReturnedSheetMigratedAt = m.ReturnedSheetMigratedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
+        });
+    }
+
+    private static string? Periods(UnlockedMonths scope) => scope.PeriodKeys is null ? null : JsonSerializer.Serialize(scope.PeriodKeys);
+
+    /// <summary>Finds the months, keeps those that may be recalculated and marks them.</summary>
+    /// <param name="scope">Which months.</param>
+    /// <param name="only">Narrows the months of the scope; <c>null</c> - all of them.</param>
+    /// <param name="addedRows">Look for rows added since; the running migration has already journalled its own.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<IReadOnlyList<CalculationTarget>> MarkCoreAsync(
+        UnlockedMonths scope, IReadOnlyCollection<CalculationTarget>? only, bool addedRows, CancellationToken ct)
+    {
+        var returnedSheet = scope.Returned?.SheetDefId;
+        var approvedAt = scope.Returned?.ApprovedAt;
+        var approvedStatus = (byte)DocumentStatus.Approved;
+        var fixedRows = (byte)TableRowMode.Fixed;
+        var migrated = await FindMigratedAsync(db, scope, ct).ConfigureAwait(false);
+        if (only is not null)
+        {
+            var kept = only.Select(t => (t.DocumentId, t.PeriodKey.Value)).ToHashSet();
+            migrated.RemoveAll(m => !kept.Contains((m.DocumentId, m.PeriodKey)));
+        }
+
         if (migrated.Count == 0)
         {
             return [];
@@ -69,10 +172,33 @@ public sealed partial class UnlockedMonthRecalculation(
             return [];
         }
 
-        // Rows added by the migrations since the last calculation: template rows, never filled in, newer than the instance and that
-        // calculation (in a returned sheet - than its approval). A row already journalled after the last run of any scope is seen by
-        // the staleness predicate, which compares with that run. The entry has the time of the opening - from now on the row counts
-        // for this month - by the clock that also gives the start of a run.
+        // One entry without a row (Action 3, TableRowId 0) per document, table and month. The results are older than a formula, an empty
+        // row removed or a sheet that reads another one, and none of these leaves a row to journal:
+        // - each migrated sheet of a month with a result: its first table. Per sheet, because the submit gate asks only about the tables a
+        //   sheet reads;
+        // - each table that got rows since the last calculation (in a returned sheet - since its approval), also in a month that was never
+        //   calculated: other documents and sheets read it.
+        // The entry has the time of the opening - from now on the change counts for this month - by the clock that also gives the start of a
+        // run. An entry newer than the last run of any scope is not repeated.
+        // ⛔ The rows of a table are not read one by one: whether it got rows is decided by its newest template row. The ids come from one
+        // sequence, so the row with the greatest id was added last; it is new when it is newer than its instance and was never filled in
+        // (a filled one has its entry in the cell journal). It is found in IX_TableRow_Live alone, and one row is looked up. In a table where
+        // people add rows the keys are matched by a hash join: one read of the range, no look into the template for each typed row.
+        // A row that has only calculated cells is not filled in either, when they were written after the migration: a calculated cell has no
+        // entry of an input in the cell journal. Before it, it is an old row that the last run wrote to (a run moves ModifiedAt as well).
+        // A row brought back by a migration keeps its old id, but the migration journals it in every month. Such an entry - as any entry
+        // of an added row or a mark - is repeated for its table when only a run of one sheet came after it: the results of the others are
+        // still older.
+        // Rows keep entries of their own (Action 1) only where they are asked for by id: the rules of an approved year let a row be changed
+        // that was added after the approval (AccessDecisionService.RowsAfterApprovalAsync). They look in the first month of the year, for a
+        // sheet copy in its own month, and only when a month of the year is approved. There every added row without a value gets one,
+        // whether the newest row is filled in or not; only a table whose newest template row is not new has no added rows to look for.
+        // A calculated value counts here as a value: a run moves ModifiedAt of an old row too, and such a row must not look added.
+        // ⛔ The entry of a row has the time of the ROW (ModifiedAt, but not later than the last migration, which alone adds rows of the
+        // template: a value typed in and removed again moves the time of the row), not of the opening: with the time of the opening a row that was already
+        // there when a month was approved would look added after that approval, and could be changed. For the same reason a row that has an
+        // entry, of whatever time, never gets a second one: the rules take the latest. So for these months the journal is read from its
+        // start (Since), not from the last calculation. That the results are out of date is said by the entry of the table.
         var open = targets.Select(t => (t.DocumentId, t.PeriodKey.Value)).ToHashSet();
         var months = JsonSerializer.Serialize(migrated
             .Where(m => open.Contains((m.DocumentId, m.PeriodKey)))
@@ -81,38 +207,144 @@ public sealed partial class UnlockedMonthRecalculation(
         var journalled = await db.Database
             .ExecuteSqlAsync(
                 $"""
+                SET NOCOUNT ON;
+                DECLARE @months TABLE (d bigint NOT NULL, p int NOT NULL, c datetime2(3) NULL, l datetime2(3) NULL,
+                                       Since datetime2(3) NOT NULL, IsFirst bit NOT NULL, PRIMARY KEY (d, p));
+                INSERT @months (d, p, c, l, Since, IsFirst)
+                SELECT j.d, j.p, j.c, j.l,
+                       CASE WHEN {addedRows} = CAST(0 AS bit) THEN COALESCE(j.l, '00010101')
+                            WHEN j.l IS NULL OR j.c IS NULL THEN '00010101'
+                            WHEN {approvedAt} < j.c THEN {approvedAt}
+                            ELSE j.c END,
+                       CASE WHEN EXISTS (SELECT 1 FROM doc.Period AS e
+                                          WHERE e.ProjectId = {scope.ProjectId} AND e.PeriodKey / 100 = j.p / 100 AND e.PeriodKey < j.p)
+                            THEN 0 ELSE 1 END
+                  FROM OPENJSON({months}) WITH (d bigint, p int, c datetime2(3), l datetime2(3)) AS j;
+
+                DECLARE @approved TABLE (d bigint NOT NULL, y int NOT NULL, PRIMARY KEY (d, y));
+                INSERT @approved (d, y)
+                SELECT DISTINCT a.DocumentId, a.PeriodKey / 100
+                  FROM wf.ApprovalState AS a
+                 WHERE {addedRows} = CAST(1 AS bit)
+                   AND a.DocumentId IN (SELECT m.d FROM @months AS m) AND a.Status = {approvedStatus} AND a.ApprovedAt IS NOT NULL
+                OPTION (RECOMPILE);
+
+                UPDATE m SET Since = '00010101'
+                  FROM @months AS m
+                 WHERE EXISTS (SELECT 1 FROM @approved AS a WHERE a.d = m.d AND a.y = m.p / 100)
+                   AND (m.IsFirst = 1
+                        OR EXISTS (SELECT 1 FROM doc.DocumentSheet AS ds WHERE ds.DocumentId = m.d AND ds.CopyOfId IS NOT NULL))
+                OPTION (RECOMPILE);
+
+                DECLARE @journal TABLE (d bigint NOT NULL, p int NOT NULL, i bigint NOT NULL, r bigint NOT NULL, s int NOT NULL,
+                                        Action tinyint NOT NULL, At datetime2(3) NOT NULL, IsNew bit NOT NULL, INDEX IX_Journal CLUSTERED (d, p, i, r));
+                INSERT @journal (d, p, i, r, s, Action, At, IsNew)
+                SELECT m.d, m.p, k.TableInstanceId, k.TableRowId, t.SheetDefId, k.Action, k.ChangedAt,
+                       CASE WHEN m.l IS NULL OR k.ChangedAt > m.l THEN 1 ELSE 0 END
+                  FROM @months AS m
+                 CROSS APPLY (SELECT TOP (2147483647) j.TableInstanceId, j.TableDefId, j.TableRowId, j.Action, j.ChangedAt
+                                FROM aud.RowChange AS j WITH (FORCESEEK(IX_RowChange_Document (DocumentId, PeriodKey)))
+                               WHERE j.DocumentId = m.d AND j.PeriodKey = m.p AND j.ChangedAt > m.Since
+                                 AND j.Origin = {CellChangeOrigins.VersionMigration}) AS k
+                  JOIN cfg.TableDef AS t ON t.Id = k.TableDefId
+                OPTION (RECOMPILE);
+
+                DECLARE @tables TABLE (d bigint NOT NULL, p int NOT NULL, i bigint NOT NULL, t int NOT NULL, s int NOT NULL,
+                                       CreatedAt datetime2(3) NOT NULL, MigratedAt datetime2(3) NOT NULL, GotRows bit NOT NULL, IsOlder bit NOT NULL, KeepsRows bit NOT NULL,
+                                       PRIMARY KEY (d, p, i));
+                INSERT @tables (d, p, i, t, s, CreatedAt, MigratedAt, GotRows, IsOlder, KeepsRows)
+                SELECT m.d, m.p, ti.Id, ti.TableDefId, t.SheetDefId, ti.CreatedAt, ti.ModifiedAt,
+                       CASE WHEN added.IsEmpty = 1 THEN 1
+                            WHEN {addedRows} = CAST(1 AS bit)
+                                 AND EXISTS (SELECT 1 FROM @journal AS k
+                                              WHERE k.d = m.d AND k.p = m.p AND k.i = ti.Id AND k.IsNew = 0 AND k.Action <> 2
+                                                AND (m.c IS NULL OR k.At > m.c OR (k.At > {approvedAt} AND t.SheetDefId = {returnedSheet})))
+                                 AND NOT EXISTS (SELECT 1 FROM @journal AS k
+                                                  WHERE k.d = m.d AND k.p = m.p AND k.i = ti.Id AND k.IsNew = 1 AND k.Action <> 2)
+                            THEN 1 ELSE 0 END,
+                       CASE WHEN m.l IS NOT NULL
+                                 AND (m.c IS NULL OR ti.ModifiedAt > m.c OR (ti.ModifiedAt > {approvedAt} AND t.SheetDefId = {returnedSheet}))
+                            THEN 1 ELSE 0 END,
+                       CASE WHEN added.Id IS NOT NULL AND (m.IsFirst = 1 OR ti.SheetCopyId IS NOT NULL)
+                                 AND EXISTS (SELECT 1 FROM @approved AS a WHERE a.d = m.d AND a.y = m.p / 100)
+                            THEN 1 ELSE 0 END
+                  FROM @months AS m
+                 CROSS APPLY (SELECT TOP (2147483647) i.Id, i.TableDefId, i.CreatedAt, i.ModifiedAt, i.SheetCopyId
+                                FROM doc.TableInstance AS i WITH (FORCESEEK(UQ_TableInstance (PeriodKey, DocumentId)))
+                               WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND i.ModifiedAt > i.CreatedAt) AS ti
+                  JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
+                 OUTER APPLY (SELECT MAX(o.Id) AS Id
+                                FROM (SELECT f.Id
+                                        FROM (SELECT TOP (1) w.Id
+                                                FROM doc.TableRow AS w WITH (FORCESEEK(IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                               WHERE {addedRows} = CAST(1 AS bit) AND t.RowMode = {fixedRows}
+                                                 AND w.PeriodKey = m.p AND w.TableInstanceId = ti.Id AND w.IsDeleted = 0
+                                                 AND EXISTS (SELECT 1 FROM cfg.RowDef AS rd
+                                                              WHERE rd.TableDefId = ti.TableDefId AND rd.RowKey = w.RowKey)
+                                               ORDER BY w.Id DESC) AS f
+                                      UNION ALL
+                                      SELECT MAX(w.Id)
+                                        FROM cfg.RowDef AS rd
+                                       INNER HASH JOIN doc.TableRow AS w WITH (FORCESEEK(IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                          ON w.RowKey = rd.RowKey
+                                       WHERE {addedRows} = CAST(1 AS bit) AND t.RowMode <> {fixedRows} AND rd.TableDefId = ti.TableDefId
+                                         AND w.PeriodKey = m.p AND w.TableInstanceId = ti.Id AND w.IsDeleted = 0) AS o) AS newest
+                 OUTER APPLY (SELECT r.Id,
+                                     CASE WHEN r.RowDefId IS NOT NULL
+                                               AND NOT EXISTS (SELECT 1 FROM @journal AS k
+                                                                WHERE k.d = m.d AND k.p = m.p AND k.i = ti.Id AND k.IsNew = 1
+                                                                  AND (k.r = 0 OR k.Action = 1) AND k.At >= r.ModifiedAt)
+                                               AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS cv WITH (FORCESEEK)
+                                                                WHERE cv.PeriodKey = m.p AND cv.TableRowId = r.Id
+                                                                  AND (cv.IsCalculated = 0 OR r.ModifiedAt < ti.ModifiedAt))
+                                          THEN 1 ELSE 0 END AS IsEmpty
+                                FROM doc.TableRow AS r WITH (FORCESEEK(PK_TableRow (PeriodKey, Id)))
+                               WHERE r.PeriodKey = m.p AND r.Id = newest.Id AND r.ModifiedAt > ti.CreatedAt
+                                 AND (m.c IS NULL OR r.ModifiedAt > m.c
+                                      OR (r.ModifiedAt > {approvedAt} AND t.SheetDefId = {returnedSheet}))) AS added
+                OPTION (RECOMPILE);
+
+                DECLARE @rows TABLE (d bigint NOT NULL, p int NOT NULL, i bigint NOT NULL, r bigint NOT NULL, t int NOT NULL,
+                                     RowKey nvarchar(100) NOT NULL, AddedAt datetime2(3) NOT NULL, PRIMARY KEY (d, p, i, r));
+                INSERT @rows (d, p, i, r, t, RowKey, AddedAt)
+                SELECT x.d, x.p, x.i, r.Id, x.t, r.RowKey, CASE WHEN r.ModifiedAt > x.MigratedAt THEN x.MigratedAt ELSE r.ModifiedAt END
+                  FROM @tables AS x
+                  JOIN @months AS m ON m.d = x.d AND m.p = x.p
+                 CROSS APPLY (SELECT TOP (2147483647) w.Id, w.RowKey, w.ModifiedAt
+                                FROM doc.TableRow AS w WITH (FORCESEEK(IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                               WHERE w.PeriodKey = x.p AND w.TableInstanceId = x.i
+                                 AND w.RowDefId IS NOT NULL AND w.IsDeleted = 0 AND w.ModifiedAt > x.CreatedAt) AS r
+                 WHERE x.KeepsRows = 1
+                   AND (m.c IS NULL OR r.ModifiedAt > m.c OR (r.ModifiedAt > {approvedAt} AND x.s = {returnedSheet}))
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS cv WITH (FORCESEEK) WHERE cv.PeriodKey = x.p AND cv.TableRowId = r.Id)
+                   AND NOT EXISTS (SELECT 1 FROM @journal AS k WHERE k.d = x.d AND k.p = x.p AND k.i = x.i AND k.r = r.Id AND k.Action <> 2)
+                OPTION (RECOMPILE);
+                SET NOCOUNT OFF;
+
                 INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                       Action, ChangedByUserId, Origin, CorrelationId)
-                SELECT {now}, ti.DocumentId, r.PeriodKey, ti.Id, ti.TableDefId, r.Id, r.RowKey,
-                       1, 0, {CellChangeOrigins.VersionMigration}, NULL
-                  FROM OPENJSON({months}) WITH (d bigint, p int, c datetime2(3), l datetime2(3)) AS m
-                  JOIN doc.TableInstance AS ti ON ti.PeriodKey = m.p AND ti.DocumentId = m.d
-                  JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id
-                 WHERE ti.ModifiedAt > ti.CreatedAt
-                   AND r.RowDefId IS NOT NULL AND r.IsDeleted = 0
-                   AND r.ModifiedAt > ti.CreatedAt
-                   AND (m.c IS NULL OR r.ModifiedAt > m.c
-                        OR (r.ModifiedAt > {approvedAt}
-                            AND ti.TableDefId IN (SELECT t.Id FROM cfg.TableDef AS t WHERE t.SheetDefId = {returnedSheet})))
-                   AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS cv WHERE cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id)
-                   AND NOT EXISTS (SELECT 1 FROM aud.RowChange AS rc
-                                    WHERE rc.DocumentId = m.d AND rc.PeriodKey = m.p AND rc.TableRowId = r.Id
-                                      AND (m.l IS NULL OR rc.ChangedAt > m.l))
+                SELECT {now}, mark.d, mark.p, mark.i, mark.t, 0, N'', 3, 0, {CellChangeOrigins.VersionMigration}, NULL
+                  FROM (SELECT x.d, x.p, x.i, x.t, x.s, x.GotRows, x.IsOlder,
+                               ROW_NUMBER() OVER (PARTITION BY x.d, x.p, x.s ORDER BY x.IsOlder DESC, x.t, x.i) AS Rn
+                          FROM @tables AS x) AS mark
+                 WHERE mark.GotRows = 1
+                    OR EXISTS (SELECT 1 FROM @rows AS v WHERE v.d = mark.d AND v.p = mark.p AND v.i = mark.i)
+                    OR (mark.IsOlder = 1 AND mark.Rn = 1
+                        AND NOT EXISTS (SELECT 1 FROM @journal AS k WHERE k.d = mark.d AND k.p = mark.p AND k.r = 0 AND k.s = mark.s
+                                            AND k.IsNew = 1))
+                OPTION (RECOMPILE);
+
+                INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                      Action, ChangedByUserId, Origin, CorrelationId)
+                SELECT v.AddedAt, v.d, v.p, v.i, v.t, v.r, v.RowKey, 1, 0, {CellChangeOrigins.VersionMigration}, NULL
+                  FROM @rows AS v
+                OPTION (RECOMPILE);
                 """,
                 ct)
             .ConfigureAwait(false);
         if (journalled > 0)
         {
             StaleCountsEpoch.Find(db)?.MarkDirty(db, targets.Select(t => (t.PeriodKey.Value, t.DocumentId)));
-        }
-
-        // The queue in the database commits the job together with the opening: submit and approve never see the open month without
-        // it, and a failure to queue rolls the opening back. The in-memory queue is asked after the commit (EnqueueAsync).
-        if (trigger.EnlistsInCallerTransaction)
-        {
-            var queued = await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
-            LogQueued(_logger, targets.Count, queued);
-            return [];
         }
 
         return targets;
@@ -138,12 +370,20 @@ public sealed partial class UnlockedMonthRecalculation(
         }
     }
 
-    /// <summary>A migrated month; the moments are ISO 8601 text: they only travel back to the second statement.</summary>
-    private sealed record MonthRow(long DocumentId, int PeriodKey, string? CalculatedAt, string? LastRunAt);
+    /// <summary>A migrated month.</summary>
+    /// <param name="DocumentId">Document.</param>
+    /// <param name="PeriodKey">Month.</param>
+    /// <param name="CalculatedAt">Start of the last run that calculated the whole document.</param>
+    /// <param name="LastRunAt">Start of the last run of any scope.</param>
+    internal sealed record MonthRow(long DocumentId, int PeriodKey, DateTime? CalculatedAt, DateTime? LastRunAt);
+
+    private sealed record RunRow(long? DocumentId, int PeriodKey, DateTime StartedAt, DateTime? CalculatedAt);
+
+    private sealed record MigratedRow(long DocumentId, int PeriodKey, DateTime MigratedAt, DateTime? ReturnedSheetMigratedAt);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Months opened after a version migration: {Targets}; {Queued} recalculations enqueued.")]
     private static partial void LogQueued(ILogger logger, int targets, int queued);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Months opened after a version migration: {Targets}; the recalculation was not enqueued. Months with added rows stay marked out of date.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Months opened after a version migration: {Targets}; the recalculation was not enqueued. The months stay marked as out of date.")]
     private static partial void LogFailed(ILogger logger, Exception ex, int targets);
 }

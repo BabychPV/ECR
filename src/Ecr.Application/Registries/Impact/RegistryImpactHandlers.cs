@@ -6,7 +6,7 @@ using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Registries.Impact;
 
-/// <summary>Документ відкритого періоду, зачеплений правкою довідника.</summary>
+/// <summary>Документ із місяцем, який можна перерахувати, зачеплений правкою довідника.</summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="BusinessKey">Бізнес-ключ документа.</param>
 /// <param name="PeriodKey">Період результатів.</param>

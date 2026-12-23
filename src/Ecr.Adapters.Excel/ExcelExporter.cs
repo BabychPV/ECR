@@ -546,11 +546,22 @@ public sealed class ExcelExporter(
     };
 
     /// <summary>Approximate display length of a value, in characters.</summary>
-    private static int DisplayLength(CellValueData value)
+    private static int DisplayLength(CellValueData value, ColumnDef column)
     {
         if (value.ValueNumeric is { } number)
         {
-            return number.ToString(CultureInfo.InvariantCulture).Length + NumberFormatPadding;
+            var length = number.ToString(CultureInfo.InvariantCulture).Length;
+
+            // ✎ 2026-12-23: the column format pads zeros up to Scale ("0.00#############"; 12 at scale 6 shows "12.000000") and,
+            // unlike "General", a fixed format does not shorten itself: a column narrower than the text shows ######.
+            // The text is the number's own digits, or the integer part plus the padded places - whichever is longer.
+            if (string.IsNullOrWhiteSpace(column.DisplayFormat) && column.Scale is { } scale and >= 1 and <= StyleMapper.MaxPaddedScale)
+            {
+                var integerDigits = Math.Max(1, Math.Truncate(Math.Abs(number)).ToString(CultureInfo.InvariantCulture).Length);
+                length = Math.Max(length, integerDigits + 1 + scale);
+            }
+
+            return length + NumberFormatPadding;
         }
 
         if (value.ValueString is { } text)
@@ -952,7 +963,7 @@ public sealed class ExcelExporter(
                 cell.Value,
                 lookups);
 
-            Widen(contentLength, columnNumber, DisplayLength(cell.Value));
+            Widen(contentLength, columnNumber, DisplayLength(cell.Value, byColumnId[cell.Address.ColumnDefId]));
         }
     }
 

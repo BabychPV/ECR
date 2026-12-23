@@ -15,12 +15,23 @@ public sealed record VersionMigrationScope(
     int LockedSheets,
     IReadOnlyList<VersionMigrationLockedSheet>? LockedSheetRefs = null);
 
+/// <summary>What the marker of a migration in progress knows about its rows.</summary>
+/// <param name="StartedAt">When the migration started (UTC); an interrupted and resumed migration keeps its first start.</param>
+/// <param name="RemovedRowMonths">Document and period pairs a row was removed from, also a row without a result.</param>
+public sealed record VersionMigrationStart(DateTime StartedAt, IReadOnlyList<CalculationTarget> RemovedRowMonths);
+
 /// <summary>Подана або затверджена пара «аркуш × період» документа проєкту (LP-32).</summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="SheetDefId">Аркуш вихідної версії.</param>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
 public sealed record VersionMigrationLockedSheet(long DocumentId, int SheetDefId, int PeriodKey, string Status);
+
+/// <summary>An approved month of a sheet or of its copy.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="SheetCode">Code of the sheet.</param>
+/// <param name="PeriodKey">Month.</param>
+public sealed record ApprovedSheetMonth(long DocumentId, string SheetCode, int PeriodKey);
 
 /// <summary>Непорожнє значення шапки документа проєкту (мапа Lookup: вхід планувальника й аудиту).</summary>
 /// <param name="DocumentId">Документ.</param>
@@ -197,6 +208,16 @@ public interface IDocumentVersionMigrationStore
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<HeaderLookupValueRow>> ListHeaderLookupValuesAsync(
         int projectId, IReadOnlyCollection<int> headerFieldDefIds, int max, CancellationToken ct);
+
+    /// <summary>
+    /// Approved months of the documents, of all their months whatever the range of the move: the header belongs to every month. Without
+    /// the months of a version that has no approval. A store
+    /// without them (a test) has none.
+    /// </summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<ApprovedSheetMonth>> ListApprovedMonthsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<ApprovedSheetMonth>>([]);
 
     /// <summary>
     /// How many grants (of any kind: prohibition and permission) are on the listed sheets,
@@ -442,14 +463,18 @@ public interface IDocumentVersionMigrationStore
     /// <param name="ct">Токен скасування.</param>
     public Task<int?> ReadMigrationMarkerAsync(int projectId, CancellationToken ct) => Task.FromResult<int?>(null);
 
-    /// <summary>When the migration in progress started (UTC, the marker); <c>null</c> - no migration in progress.</summary>
+    /// <summary>
+    /// Start of the migration in progress and the months it removed rows from so far (the marker); <c>null</c> - no migration in
+    /// progress.
+    /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<DateTime?> ReadMigrationStartAsync(int projectId, CancellationToken ct) => Task.FromResult<DateTime?>(null);
+    public Task<VersionMigrationStart?> ReadMigrationStartAsync(int projectId, CancellationToken ct)
+        => Task.FromResult<VersionMigrationStart?>(null);
 
     /// <summary>
     /// Document and period pairs whose rows the migration changed (<c>aud.RowChange</c>, origin <c>VersionMigration</c>) since
-    /// <paramref name="since"/>.
+    /// <paramref name="since"/>. An empty removed row is not journalled: see <see cref="VersionMigrationStart.RemovedRowMonths"/>.
     /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="since">Start of the migration (UTC).</param>

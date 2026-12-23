@@ -419,6 +419,10 @@ public sealed partial class EndpointCoverageTests
         new("features/templates/templateImportModel.ts", "reason.messageKey", 1, null, [],
             "Текст причини несумісності звіту імпорту шаблону: reason.messageKey з сервера."),
 
+        new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/gridPieces.ts",
+            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded"],
+            "A part of the grid loaded for an action could not be loaded (lazyPiece)."),
+
         new("features/grid/permissions.ts", "Hints[reason]", 1, "features/grid/permissions.ts",
             [
                 "deny.NoGrant", "deny.PeriodNotOpenYet", "deny.PeriodClosed", "deny.OutOfAccessWindow",
@@ -436,6 +440,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.excelImport", "jobs.kind.materializeCollectedData",
                 "jobs.kind.collection", "jobs.kind.sourceEventSync", "jobs.kind.rowWindowFetch", "jobs.kind.revalidateDocument",
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
+                "jobs.kind.projectMonthsRecalculation",
                 "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
                 "jobs.kind.calcSubjectComposition",
                 "jobs.kind.calcSubjectSync",
@@ -1473,6 +1478,10 @@ public sealed partial class EndpointCoverageTests
         // на сервері, лишається для старого клієнта); інтерфейс кличе `…/settings/current-period` (налаштування проєкту,
         // `features/projects/CurrentPeriodSetting.tsx`). Прибрати разом із маршрутом.
         "PUT /api/v1/projects/{p}/current-period",
+
+        // ms-bindings-summary: the whole list is read by the deployment scripts (tools/land, tools/hse400), which compare every
+        // binding with the wanted one; the screen reads /bindings/summary and /bindings/page.
+        "GET /api/v1/methodologies/{p}/bindings",
 
         // S14: споживач — сам БРАУЗЕР. Адресу він бере із заголовка
         // `Content-Security-Policy-Report-Only` (`report-uri`/`report-to`) і шле

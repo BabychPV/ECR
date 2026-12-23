@@ -1,8 +1,11 @@
 // src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs
+using System.Data;
+using System.Text.Json;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -26,12 +29,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// truncation. Set by a test only.
     /// </summary>
     internal int OutputScalePairsCap { get; init; } = MaxBindings;
-
-    /// <summary>
-    /// ✎ D-571: ceiling of argument names (columns + month aliases) of the live binding tables: the Land template has 83 tables, yearly ones up to
-    /// ~600 columns, i.e. up to ~50 thousand names; a margin of two times.
-    /// </summary>
-    private const int MaxColumnNames = 100_000;
 
     /// <summary>
     /// ✎ DESIGN-calc-speedup P1: tag of the SQL command for lookup-column registries (single and batch) - tests and DMVs
@@ -93,6 +90,60 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Select(c => new { c.Id, c.Code })
             .ToDictionaryAsync(c => c.Id, c => c.Code, ct)
             .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BindingFact>> ListBindingFactsAsync(int methodologyId, CancellationToken ct)
+        => await (
+                from binding in db.CalculationBindings.AsNoTracking()
+                where binding.MethodologyId == methodologyId
+                join column in db.ColumnDefs.AsNoTracking() on binding.ColumnDefId equals column.Id
+                orderby binding.ColumnDefId, binding.OutputCode
+                select new BindingFact(
+                    binding.Id, column.TableDefId, column.Id, column.Code, column.DataType, column.IsMonthColumn, column.MonthNumber,
+                    column.IsDeleted, binding.OutputCode, binding.MatchJson, binding.IsActive))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BoundTable>> ListBoundTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => tableDefIds.Count == 0
+            ? []
+            : await (
+                    from table in db.TableDefs.AsNoTracking()
+                    where tableDefIds.Contains(table.Id)
+                    join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                    join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
+                    join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+                    orderby table.Id
+                    select new BoundTable(
+                        table.Id, table.Code, table.NameL10n, table.IsDeleted || sheet.IsDeleted,
+                        new BoundTemplateVersion(
+                            version.Id, template.Id, template.Code, template.NameL10n, version.Version, version.Status, version.PublishedAt)))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BoundTemplateVersion>> ListCurrentTemplateVersionsAsync(
+        IReadOnlyCollection<int> templateIds, CancellationToken ct)
+    {
+        if (templateIds.Count == 0)
+        {
+            return [];
+        }
+
+        var published = await (
+                from version in db.TemplateVersions.AsNoTracking()
+                where templateIds.Contains(version.TemplateId) && version.Status == TemplateVersionStatus.Published
+                join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+                select new BoundTemplateVersion(
+                    version.Id, template.Id, template.Code, template.NameL10n, version.Version, version.Status, version.PublishedAt))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. published
+            .GroupBy(v => v.TemplateId)
+            .Select(g => g.OrderByDescending(v => v.PublishedAt).ThenByDescending(v => v.Id).First())];
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, BoundTableName>> ListTableNamesAsync(
@@ -257,8 +308,8 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             return new Dictionary<int, IReadOnlyList<string>>();
         }
 
-        // ✎ D-571: the ceiling is on the names of LIVE binding tables; nine yearly Land tables of 590 columns each are already above 5 000, and
-        // a truncated list gave a false 0438 on real columns.
+        // ✎ D-571: no limit: nine yearly Land tables of 590 columns each are already above 5 000, and a truncated list gave a false 0438
+        // on real columns.
         var rows = await db.ColumnDefs
             .AsNoTracking()
             .Where(c => tableDefIds.Contains(c.TableDefId) && !c.IsDeleted)
@@ -266,7 +317,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ThenBy(c => c.Ordinal)
             .ThenBy(c => c.Id)
             .Select(c => new { c.TableDefId, c.Code })
-            .Take(MaxColumnNames)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -279,7 +329,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Distinct()
             .OrderBy(a => a.TableDefId)
             .ThenBy(a => a.Code)
-            .Take(MaxColumnNames)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -529,9 +578,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-    /// <summary>Ceiling of the library import chain walked by <see cref="ListBoundDocumentPeriodsAsync"/> (a cycle stops it too).</summary>
-    internal const int MaxImportHops = 10;
-
     /// <inheritdoc />
     /// <remarks>
     /// <para>
@@ -546,33 +592,46 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// nothing to refresh). One query.
     /// </para>
     /// </remarks>
-    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+    public Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
+        => ListBoundDocumentPeriodsAsync(methodologyId, endFrom, endBefore, documentIds: null, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+        int methodologyId, DateOnly endFrom, DateOnly? endBefore, IReadOnlyCollection<long>? documentIds, CancellationToken ct)
     {
         var methodologyIds = new HashSet<int> { methodologyId };
         var frontier = new List<int> { methodologyId };
-        for (var hop = 0; hop < MaxImportHops && frontier.Count > 0; hop++)
+        while (frontier.Count > 0)   // ends by itself: only methodologies not seen yet go on
         {
-            var current = frontier;
-            var importers = await (
-                    from import in db.MethodologyImports.AsNoTracking()
-                    where current.Contains(import.ImportedMethodologyId)
-                    join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
-                    select version.MethodologyId)
-                .Distinct()
-                .ToListAsync(ct)
+            var importers = await IdPortions.ReadAsync(
+                    frontier,
+                    portion => (
+                            from import in db.MethodologyImports.AsNoTracking()
+                            where portion.Contains(import.ImportedMethodologyId)
+                            join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
+                            select version.MethodologyId)
+                        .Distinct(),
+                    ct)
                 .ConfigureAwait(false);
             frontier = [.. importers.Where(methodologyIds.Add)];
         }
 
+        if (documentIds is not null)
+        {
+            return await ListBoundPeriodsOfAsync(methodologyIds, endFrom, endBefore, documentIds, ct).ConfigureAwait(false);
+        }
+
         var ids = methodologyIds.ToList();
+        var instances = db.TableInstances.AsNoTracking();
+
         var boundYears =
-            from instance in db.TableInstances.AsNoTracking()
+            from instance in instances
             where db.CalculationBindings.Any(b => b.IsActive && ids.Contains(b.MethodologyId) && b.TableDefId == instance.TableDefId)
             select new { instance.DocumentId, Year = instance.PeriodKeyValue / 100 };
 
         var rows = await (
-                from instance in db.TableInstances.AsNoTracking()
+                from instance in instances
                 where boundYears.Any(y => y.DocumentId == instance.DocumentId && y.Year == instance.PeriodKeyValue / 100)
                 join document in db.Documents.AsNoTracking() on instance.DocumentId equals document.Id
                 join period in db.Periods.AsNoTracking()
@@ -595,6 +654,52 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .OrderBy(r => r.DocumentId).ThenBy(r => r.PeriodKeyValue)
             .Select(r => new BoundDocumentPeriod(r.DocumentId, r.PeriodKeyValue, r.PeriodEnd))];
     }
+
+    // From the documents to the months of their project, and every other table by its key: the query of the full list begins with the
+    // instances and the runs of everybody, and the submit gate asks for one document while a publish is not divided yet.
+    // The seek hints leave only this order: with small tables the server began with the months and documents of everybody again.
+    // The status is a literal: the index of the current runs has it in its filter.
+    private const string BoundPeriodsOfDocumentsSql = """
+        /* ecr:bound-periods-of-documents */
+        SELECT d.Id AS DocumentId, p.PeriodKey, p.PeriodEnd
+          FROM OPENJSON(@documents) WITH (Id bigint '$') AS x
+          JOIN doc.Document AS d WITH (FORCESEEK(PK_Document(Id))) ON d.Id = x.Id
+          JOIN doc.Period AS p WITH (FORCESEEK(UQ_Period(ProjectId))) ON p.ProjectId = d.ProjectId
+         WHERE p.PeriodEnd >= @from AND (@before IS NULL OR p.PeriodEnd < @before)
+           AND EXISTS (SELECT 1 FROM doc.TableInstance AS i WITH (FORCESEEK(UQ_TableInstance(PeriodKey, DocumentId)))
+                        WHERE i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id)
+           AND (EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current(ProjectId, PeriodKey, DocumentId)))
+                         WHERE r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.[Status] = 'Current')
+             OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current(ProjectId, PeriodKey, DocumentId)))
+                         WHERE r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId IS NULL AND r.[Status] = 'Current'))
+           AND EXISTS (SELECT 1
+                         FROM doc.Period AS q
+                         JOIN doc.TableInstance AS t WITH (FORCESEEK(UQ_TableInstance(PeriodKey, DocumentId)))
+                           ON t.PeriodKey = q.PeriodKey AND t.DocumentId = d.Id
+                         JOIN cfg.ColumnDef AS c ON c.TableDefId = t.TableDefId
+                         JOIN cfg.CalculationBinding AS b WITH (FORCESEEK(UQ_CalculationBinding(ColumnDefId))) ON b.ColumnDefId = c.Id
+                        WHERE q.ProjectId = p.ProjectId AND q.PeriodKey / 100 = p.PeriodKey / 100 AND b.IsActive = 1
+                          AND b.MethodologyId IN (SELECT m.Id FROM OPENJSON(@methodologies) WITH (Id int '$') AS m))
+         ORDER BY d.Id, p.PeriodKey
+        """;
+
+    /// <summary>The bound periods of some documents whose results are shown now (a current run of the document or of its project).</summary>
+    private async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundPeriodsOfAsync(
+        IReadOnlyCollection<int> methodologyIds, DateOnly endFrom, DateOnly? endBefore, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        var rows = await db.Database
+            .SqlQueryRaw<BoundPeriodRow>(
+                BoundPeriodsOfDocumentsSql,
+                new SqlParameter("@documents", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(documentIds) },
+                new SqlParameter("@methodologies", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(methodologyIds) },
+                new SqlParameter("@from", SqlDbType.Date) { Value = endFrom },
+                new SqlParameter("@before", SqlDbType.Date) { Value = endBefore is { } before ? before : DBNull.Value })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. rows.Select(r => new BoundDocumentPeriod(r.DocumentId, r.PeriodKey, r.PeriodEnd))];
+    }
+
+    private sealed record BoundPeriodRow(long DocumentId, int PeriodKey, DateOnly PeriodEnd);
 
     /// <inheritdoc />
     public void Add(CalculationBinding binding) => db.CalculationBindings.Add(binding);

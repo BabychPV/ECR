@@ -38,7 +38,7 @@ public sealed partial class DocumentVersionMigrationTests
     {
         var sheet = way == "sheet";
         var s = await ArrangeLockedMonthAsync(sheet).ConfigureAwait(true);
-        _ = await AddFormulaSheetAsync(
+        var counted = await AddFormulaSheetAsync(
             s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"], included: !sheet).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var version = await ResultVersionAsync(db).ConfigureAwait(true);
@@ -51,10 +51,8 @@ public sealed partial class DocumentVersionMigrationTests
             var jobs = await OpenRecordingJobsAsync(s, sheet).ConfigureAwait(true);
 
             Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
-            Assert.Contains(
-                "/R2/1/VersionMigration/0",
-                Assert.Single(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)),
-                StringComparison.Ordinal);
+            Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.Equal(1, await TableMarksAsync(db, counted.InstanceId).ConfigureAwait(true));
             Assert.Single(jobs.Calls, c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey));
 
             await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(1)).ConfigureAwait(true);
@@ -145,7 +143,7 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Run_of_one_sheet_after_the_migration_does_not_make_the_opened_month_current(string scope)
     {
         var s = await ArrangeLockedMonthAsync(approved: false).ConfigureAwait(true);
-        _ = await AddFormulaSheetAsync(s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"]).ConfigureAwait(true);
+        var counted = await AddFormulaSheetAsync(s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"]).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var version = await ResultVersionAsync(db).ConfigureAwait(true);
         try
@@ -164,7 +162,8 @@ public sealed partial class DocumentVersionMigrationTests
 
             var outOfDate = scope != "doc";
             Assert.Equal(outOfDate, await ResultsStaleAsync(db, s).ConfigureAwait(true));
-            Assert.Equal(outOfDate ? 1 : 0, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
+            Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.Equal(outOfDate ? 1 : 0, await TableMarksAsync(db, counted.InstanceId).ConfigureAwait(true));
             Assert.Equal(
                 outOfDate ? 1 : 0,
                 jobs.Calls.Count(c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)));
@@ -177,7 +176,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// A document run skips an approved sheet, so the returned sheet is still at the old version and is queued. The run did count
-    /// the row added to another sheet: that row is not journalled a second time.
+    /// the row added to another sheet: that row is not journalled a second time, but the returned sheet is marked.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -199,6 +198,8 @@ public sealed partial class DocumentVersionMigrationTests
 
             Assert.Single(jobs.Calls, c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey));
             Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.True(await SheetStaleAsync(db, s).ConfigureAwait(true));
         }
         finally
         {
@@ -245,7 +246,7 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Project_returned_from_the_archive_is_queued_when_it_was_migrated_after_its_last_run(bool calculatedAfterMigration)
     {
         var s = await ArrangeLockedMonthAsync(approved: false).ConfigureAwait(true);
-        _ = await AddFormulaSheetAsync(s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"]).ConfigureAwait(true);
+        var counted = await AddFormulaSheetAsync(s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"]).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var version = await ResultVersionAsync(db).ConfigureAwait(true);
         try
@@ -267,7 +268,8 @@ public sealed partial class DocumentVersionMigrationTests
             var jobs = await UnarchiveRecordingJobsAsync(s).ConfigureAwait(true);
 
             Assert.Equal(!calculatedAfterMigration, await ResultsStaleAsync(db, s).ConfigureAwait(true));
-            Assert.Equal(calculatedAfterMigration ? 0 : 1, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
+            Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.Equal(calculatedAfterMigration ? 0 : 1, await TableMarksAsync(db, counted.InstanceId).ConfigureAwait(true));
             Assert.Equal(
                 calculatedAfterMigration ? 0 : 1,
                 jobs.Calls.Count(c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)));
@@ -277,6 +279,12 @@ public sealed partial class DocumentVersionMigrationTests
             await SupersedeRunsAsync(db, s).ConfigureAwait(true);
         }
     }
+
+    /// <summary>Entries without a row of one table: the results made from it are out of date.</summary>
+    private static Task<int> TableMarksAsync(EcrDbContext db, long tableInstanceId)
+        => db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS Value FROM aud.RowChange WHERE TableInstanceId = {tableInstanceId} AND TableRowId = 0 AND RowKey = N'' AND Action = 3
+            """).SingleAsync();
 
     /// <summary>Returns the project from the archive; the archive of its year is empty.</summary>
     private async Task<TailRecordingScheduler> UnarchiveRecordingJobsAsync(Scenario s)

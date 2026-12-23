@@ -6,7 +6,7 @@ import { DocumentHeaderPanel } from '@/features/documents/DocumentHeaderPanel';
 import { showDone } from '@/shared/ui/notify';
 import { flushUnsaved, hasUnsavedChanges, unsavedCount } from '@/shared/ui/unsavedSources';
 import { testTheme } from '@/test/render';
-import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
+import { LookupEntriesStaleTimeMs } from '@/features/registries/lookupEntriesStaleTime';
 
 /**
  * Панель шапки документа: `GET/PATCH /api/v1/documents/{id}/header`.
@@ -710,7 +710,7 @@ describe('DocumentHeaderPanel: Lookup-поле — picker за довідник�
     expect(await screen.findByRole('option', { name: 'Location 059' })).toBeTruthy();
   });
 
-  it('запис видалено з довідника — не падає, показує зрозумілий стан (id, не порожньо)', async () => {
+  it('запис видалено з довідника — не падає, показує словами, що назви немає (не номер, не порожньо)', async () => {
     show({
       fields: [
         field({
@@ -734,7 +734,7 @@ describe('DocumentHeaderPanel: Lookup-поле — picker за довідник�
     // самий фолбек, що `lookupCellDisplay` для READ-показу комірки сітки) —
     // або падіння рендера — цей рядок почервоніє.
     await waitFor(() => {
-      expect((select as HTMLInputElement).value).toBe('999');
+      expect((select as HTMLInputElement).value).toBe('⟦grid.nameUnknown⟧');
     });
 
     // Панель лишається робочою: рендер не впав, кнопка збереження є.

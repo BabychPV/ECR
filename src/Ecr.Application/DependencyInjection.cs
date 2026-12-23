@@ -328,6 +328,7 @@ public static class DependencyInjection
         services.AddScoped<Permits.History.AddHeaderPermitHandler>();
         services.AddScoped<Permits.History.UndoHeaderPermitHandler>();
         services.AddScoped<Permits.History.GetPermitHistoryHandler>();
+        services.AddScoped<Permits.History.ImportSplitCells>();
         services.AddScoped<Permits.History.SaveCellSplitsHandler>();
         services.AddScoped<Periods.GetPeriodCalendarHandler>();
         services.TryAddSingleton<Ports.IProjectWindowResolver>(Projects.ProjectWindowResolver.Instance); // project-window
@@ -515,6 +516,7 @@ public static class DependencyInjection
         services.AddScoped<Units.ListUnitsHandler>();
         services.AddScoped<Calculations.ListMethodologiesHandler>();
         services.AddScoped<Calculations.PublishMethodologyHandler>();
+        services.AddScoped<Calculations.MethodologyPublishedIntentHandler>();
         services.AddScoped<Calculations.IFormulaLinkRebuilder>(sp => sp.GetRequiredService<Calculations.PublishMethodologyHandler>());
 
         // PSS-23: ворота золотого набору для перемикання рушія — той самий scoped обробник публікації, явною реєстрацією.
@@ -570,6 +572,8 @@ public static class DependencyInjection
         services.AddScoped<Calculations.SetMethodologyTraceStepsHandler>();
         services.AddScoped<Calculations.RenameMethodologyHandler>();
         services.AddScoped<Calculations.ListCalculationBindingsHandler>();
+        services.AddScoped<Calculations.GetBindingSummaryHandler>();
+        services.AddScoped<Calculations.GetBindingPageHandler>();
         services.AddScoped<Calculations.SaveCalculationBindingHandler>();
         services.AddScoped<Calculations.DeleteMethodologyVersionHandler>();
         services.AddScoped<Templates.DiscardTemplateVersionHandler>();

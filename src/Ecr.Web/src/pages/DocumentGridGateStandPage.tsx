@@ -87,9 +87,11 @@ const BigLists: readonly (readonly [string, (index: number) => number])[] = [
 function bigSlice(size: { readonly rows: number; readonly columns: number }): Record<string, unknown> {
   const groups = new URLSearchParams(window.location.search).get('groups') === '1';
   const numbers = Math.max(size.columns - BigLists.length - 2, 0);
+  // `?confirm=1` - a change of QTY in the second row asks first (`e2e/clickAfterEnterLive.spec.ts`).
+  const confirm = new URLSearchParams(window.location.search).get('confirm') === '1';
 
   return {
-    cellConfirmations: {}, cellPermissions: {}, cellStyles: {}, periodKey: StandPeriodKey, tableInstanceId: StandTableInstanceId,
+    cellConfirmations: confirm ? { 'R2:QTY': 'Outside the permit window' } : {}, cellPermissions: {}, cellStyles: {}, periodKey: StandPeriodKey, tableInstanceId: StandTableInstanceId,
     columns: [
       column('CODE', 0, 'String', true),
       column('QTY', 1, 'Decimal', false),
@@ -105,6 +107,45 @@ function bigSlice(size: { readonly rows: number; readonly columns: number }): Re
 
       return { cells: { ...cells, ...stored.get(rowKey) }, isOrphaned: false, label: null, ordinal: index, rowKey, rowVersion: `v${String(index)}`, rowKind };
     }),
+  };
+}
+
+/**
+ * fx-head-preview-raw-codes: `?head=rows` (or `names`, rows with names) — a long table with added rows that arrives in two steps, as on the server:
+ * its first rows at once, the names of the registries after 0.7 s, the rest after 2.5 s. All values are made up.
+ */
+const headMode = (): string | null => new URLSearchParams(window.location.search).get('head');
+const HeadRows = 40;
+const HeadTotal = 400;
+const HeadNames: Readonly<Record<string, readonly (readonly [number, string])[]>> = {
+  REG7: [[7525, 'North field'], [7526, 'South field']],
+  REG8: [[7528, 'Offshore'], [7529, 'Onshore']],
+};
+const after = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function headSlice(rows: number): Record<string, unknown> {
+  const grouped = (one: Record<string, unknown>, more: Record<string, unknown>): Record<string, unknown> => ({ ...one, headerGroupId: 1, ...more });
+
+  return {
+    cellConfirmations: {}, cellPermissions: {}, cellStyles: {}, periodKey: StandPeriodKey, tableInstanceId: StandTableInstanceId,
+    headerGroups: [{ id: 1, code: 'WHERE', parentId: null, ordinal: 1, label: 'Where it stands' }],
+    columns: [
+      grouped(column('REGION', 0, 'Lookup', false), { header: 'Region', lookupRegistryDefId: 7, widthPx: 160 }),
+      grouped(column('PLACE', 1, 'Lookup', false), { header: 'On/Offshore', lookupRegistryDefId: 8 }),
+      { ...column('NAME', 2, 'String', false), header: 'Name of the equipment' },
+      { ...column('VOLUME', 3, 'Decimal', false, 't'), header: 'Volume', scale: 2 },
+      { ...column('SINCE', 4, 'Date', false), header: 'In use since' },
+      { ...column('ACTIVE', 5, 'Bool', false), header: 'Active' },
+      ...Array.from({ length: 12 }, (_, i) => ({ ...column(`M${String(i + 1)}`, i + 6, 'Decimal', false), header: `Month ${String(i + 1)}` })),
+    ],
+    rows: Array.from({ length: rows }, (_, i) => ({
+      rowKey: `r${String(i + 1).padStart(4, '0')}`, rowKind: headMode() === 'names' ? 'Item' : 'Dynamic', label: headMode() === 'names' ? `Pump ${String(i + 1)}` : null,
+      isOrphaned: false, ordinal: i, rowVersion: `v${String(i)}`,
+      cells: {
+        REGION: 7525 + (i % 2), PLACE: 7528 + (i % 2), NAME: `Pump ${String(i + 1)}`, VOLUME: `${String(i)}.5000000000`, SINCE: '2026-03-05T00:00:00', ACTIVE: i % 3 !== 0,
+        ...Object.fromEntries(Array.from({ length: 12 }, (_, m) => [`M${String(m + 1)}`, String(i + m)])),
+      },
+    })),
   };
 }
 
@@ -188,6 +229,10 @@ function slice(): Record<string, unknown> {
       // AU-13 N1: зі стилем шапки QTY має одиницю — рядок `.ecr-header-unit` на заливці перевіряє axe.
       column('QTY', 1, 'Decimal', false, headerStyle() === undefined ? null : 't'),
       ...(calcEnabled() ? [column('TOTAL', 2, 'Decimal', true)] : []),
+      // `?text=1` — a text column, a yes/no column and a last number column beside QTY (`e2e/pasteAfterKeyLive.spec.ts`).
+      ...(new URLSearchParams(window.location.search).get('text') === '1'
+        ? [column('NOTE', 2, 'String', false), column('ACTIVE', 3, 'Bool', false), column('LAST', 4, 'Decimal', false)]
+        : []),
       ...(wide() ? Array.from({ length: WideExtraColumns }, (_, i) => column(`D${String(i + 1)}`, i + 3, 'Decimal', false)) : []),
     ],
     rows: Array.from({ length: wide() ? WideRowCount : StandRowCount }, (_, index) => {
@@ -226,6 +271,21 @@ function installStandServer(): void {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const path = new URL(url, window.location.origin).pathname;
 
+    if (headMode() !== null) {
+      if (/\/tables\/\d+\/compact$/.test(path)) {
+        const first = new URL(url, window.location.origin).searchParams.has('rows');
+        await after(first ? 100 : 2_500);
+
+        return json({ ...compactOf(headSlice(first ? HeadRows : HeadTotal) as unknown as Parameters<typeof compactOf>[0]), ...(first ? { totalRows: HeadTotal } : {}) });
+      }
+      const registry = /\/registries\/(REG\d)\/entries$/.exec(path)?.[1];
+      if (registry !== undefined) {
+        await after(700);
+
+        return json((HeadNames[registry] ?? []).map(([id, display]) => ({ id, code: display, display, validFrom: null, validTo: null, parentEntryId: null })));
+      }
+      if (/\/registries$/.test(path)) return json([7, 8].map((id) => ({ id, code: `REG${String(id)}`, nameL10n: { values: { en: `Registry ${String(id)}` } }, isTemporal: false })));
+    }
     if (path === `/api/v1/documents/${StandDocumentId}/cells` && init?.method === 'PATCH') {
       const rows = (JSON.parse(String(init.body)) as { rows: StandPatchRow[] }).rows;
       standWindow.__standPatches?.push(...rows);
@@ -315,6 +375,10 @@ function installStandServer(): void {
     // редірект на /login, і сітка не з'являлась (dev-сервер без API цього не бачив: там 500 без редіректу).
     if (path === '/api/v1/registries' || path === '/api/v1/units' || path === '/api/v1/me/preferences') return json([]);
 
+    // Saving one setting (pinned columns, widths) as well: the real API answers 401 here, and the page would go to /login. No literal
+    // address: `EndpointCoverageTests` compares every path of the client with the server.
+    if (/\/me\/preferences\/[^/]+$/.test(path)) return json({});
+
     // ⛔ `/me` теж свій: `DocumentGrid` читає профіль (`useLookupTargetsSource`, право `Registry.View` → цілі Lookup).
     // У e2e-стенді зі справжнім API сторінка поза сесією отримувала 401 → редірект на /login, сітка не з'являлась.
     // Профіль із глобальним `Registry.View` — шлях «як було» (спільні цілі Lookup, без `accessDocumentId`).
@@ -342,7 +406,7 @@ export function DocumentGridGateStandPage(): JSX.Element {
   standWindow.__standNavigate = (rowKey) => requestCellNavigation({ tableDefId: StandTableInstanceId, rowKey, columnCode: 'QTY' });
 
   return (
-    <div data-stand="document-grid-gate" style={{ width: bigSize() === null ? 480 : '100%' }}>
+    <div data-stand="document-grid-gate" style={{ width: bigSize() === null && headMode() === null ? 480 : '100%' }}>
       <DocumentGrid
         documentId={StandDocumentId}
         tableInstanceId={StandTableInstanceId}
@@ -351,7 +415,7 @@ export function DocumentGridGateStandPage(): JSX.Element {
         periodEnd={null}
         // A2: `?readonly=1` - сітка лише для читання (закритий період), `e2e/gridF2Live.spec.ts`.
         readOnly={new URLSearchParams(window.location.search).get('readonly') === '1'}
-        allowsDynamicRows={false}
+        allowsDynamicRows={headMode() !== null}
         maxDynamicRows={null}
         navigateTo={navigateTo}
       />

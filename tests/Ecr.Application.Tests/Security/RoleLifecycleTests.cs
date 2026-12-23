@@ -210,9 +210,9 @@ public sealed class RoleLifecycleTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public async Task Дубль_коду_за_межею_обрізаного_списку_ролей_дає_409_а_не_500()
+    public async Task Дубль_коду_якого_немає_в_переліку_ролей_дає_409_а_не_500()
     {
-        // ⛔ ListRolesAsync обрізає Take(500): тут він порожній, а код зайнятий.
+        // ⛔ The list may be older than the code: here it is empty, and the code is taken.
         var store = Substitute.For<IUserStore>();
         store.ListRolesAsync(Arg.Any<CancellationToken>()).Returns(new List<RoleView>());
         store.FindRoleAsync(2, Arg.Any<CancellationToken>())

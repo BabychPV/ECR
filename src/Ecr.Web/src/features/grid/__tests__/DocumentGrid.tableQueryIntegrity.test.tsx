@@ -9,6 +9,8 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { applyQuery } from '@/features/grid/tableQuery';
 import { language } from '@/shared/i18n';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * integ-table-filter-sort · AC-D / AC-P / AC-1 through the real `DocumentGrid` (RevoGrid stubbed).
@@ -219,8 +221,8 @@ describe('DocumentGrid · table filter never changes stored data (AC-D)', () => 
     expect(patches[0]).toEqual([{ rowKey: Guid, columnCode: 'A', value: '7' }]);
     const panel = await screen.findByTestId('grid-conflict');
     // Document position 4 (r1, r2, r3, Guid), not the on-screen position 3.
-    expect(panel.textContent).toMatch(/grid\.rowLabelHeader\S*\s4\b/);
-    expect(panel.textContent).not.toMatch(/grid\.rowLabelHeader\S*\s3\b/);
+    expect(panel.textContent).toMatch(/row=4\b/); // the sentence itself says «Row»
+    expect(panel.textContent).not.toMatch(/row=3\b/);
   });
 });
 

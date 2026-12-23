@@ -318,6 +318,7 @@ public sealed partial class EditAutoRecalculation(
     private async Task<bool> AnyReaderAsync(
         long documentId, int year, HashSet<string> codes, HashSet<string> monthBases, CancellationToken ct)
     {
+        // ⛔ None of the reads has a limit: a version or a field that is cut makes the months that read it look unaffected.
         // Three narrow reads instead of one nested EXISTS (versions x bindings x table instances of ALL documents of the
         // year). Nothing is cached: a binding or a version saved just before the edit counts.
         // The seek on (PeriodKey, DocumentId) is forced: left to itself the server may read the whole year of every document
@@ -347,13 +348,13 @@ public sealed partial class EditAutoRecalculation(
             return false;
         }
 
-        var versions = await db.MethodologyVersions
-            .AsNoTracking()
-            .Where(v => v.Status == Domain.Enums.TemplateVersionStatus.Published && methodologyIds.Contains(v.MethodologyId))
-            .Select(v => new { v.Id, v.Engine })
-            .OrderBy(v => v.Id)
-            .Take(500)
-            .ToListAsync(ct)
+        var versions = await IdPortions.ReadAsync(
+                methodologyIds,
+                portion => db.MethodologyVersions
+                    .AsNoTracking()
+                    .Where(v => v.Status == Domain.Enums.TemplateVersionStatus.Published && portion.Contains(v.MethodologyId))
+                    .Select(v => new { v.Id, v.Engine }),
+                ct)
             .ConfigureAwait(false);
         if (versions.Count == 0)
         {
@@ -366,13 +367,13 @@ public sealed partial class EditAutoRecalculation(
         }
 
         var ids = versions.Where(v => v.Engine == Domain.Enums.MethodologyEngine.Script).Select(v => v.Id).ToList();
-        var fields = await db.MethodologyReadFields
-            .AsNoTracking()
-            .Where(f => ids.Contains(f.MethodologyVersionId))
-            .Select(f => new { f.MethodologyVersionId, f.FieldCode, f.OtherMonths })
-            .OrderBy(f => f.MethodologyVersionId)
-            .Take(20_000)
-            .ToListAsync(ct)
+        var fields = await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyReadFields
+                    .AsNoTracking()
+                    .Where(f => portion.Contains(f.MethodologyVersionId))
+                    .Select(f => new { f.MethodologyVersionId, f.FieldCode, f.OtherMonths }),
+                ct)
             .ConfigureAwait(false);
         var byVersion = fields.ToLookup(f => f.MethodologyVersionId);
 
@@ -459,8 +460,6 @@ public sealed class BoundTablesCache
     /// <summary>TTL знімка.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(60);
 
-    private const int MaxTables = 100_000;
-
     private sealed record Entry(IReadOnlySet<int> Tables, long LoadedAtTicks);
 
     private volatile Entry? _entry;
@@ -483,8 +482,6 @@ public sealed class BoundTablesCache
             .Where(b => b.IsActive)
             .Select(b => b.TableDefId)
             .Distinct()
-            .OrderBy(id => id)
-            .Take(MaxTables)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var set = tables.ToHashSet();

@@ -4,9 +4,9 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'registries.impact.open', N'ru', N'Затронутые документы'),
     (N'registries.impact.title', N'ru', N'Влияние справочника'),
-    (N'registries.impact.hint', N'ru', N'Документы открытых периодов, числа которых посчитаны методикой или формулой шаблона, читающей этот справочник. Закрытые периоды не пересчитываются и не показываются.'),
+    (N'registries.impact.hint', N'ru', N'Документы, числа которых посчитаны методикой или формулой шаблона, читающей этот справочник. Месяцы, закрытые для ввода, показываются, пока проект ещё можно пересчитать.'),
     (N'registries.impact.empty', N'ru', N'Нет затронутых документов'),
-    (N'registries.impact.emptyHint', N'ru', N'Результаты открытых периодов не зависят от этого справочника.'),
+    (N'registries.impact.emptyHint', N'ru', N'Нет результатов, которые зависят от этого справочника и которые можно пересчитать.'),
     (N'registries.impact.count', N'ru', N'Показано {shown} из {total}'),
     (N'registries.impact.truncated', N'ru', N'Список достиг предела сервера: затронутых документов больше, чем показано.'),
     (N'registries.impact.select', N'ru', N'Выбор'),
@@ -26,9 +26,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'calculation.staleRegistry', N'ru', N'Справочник "{name}" изменён после расчёта. Чтобы учесть новые значения, пересчитайте месяц (закрытый месяц сначала откройте повторно)'),
     (N'registries.impact.open', N'kz', N'Әсер еткен құжаттар'),
     (N'registries.impact.title', N'kz', N'Анықтамалықтың әсері'),
-    (N'registries.impact.hint', N'kz', N'Сандары осы анықтамалықты оқитын әдістемемен немесе үлгі формуласымен есептелген ашық кезеңдердің құжаттары. Жабық кезеңдер қайта есептелмейді және көрсетілмейді.'),
+    (N'registries.impact.hint', N'kz', N'Сандары осы анықтамалықты оқитын әдістемемен немесе үлгі формуласымен есептелген құжаттар. Енгізуге жабық айлар жобаны қайта есептеуге болатын кезде көрсетіледі.'),
     (N'registries.impact.empty', N'kz', N'Әсер еткен құжаттар жоқ'),
-    (N'registries.impact.emptyHint', N'kz', N'Ашық кезеңдердің нәтижелері бұл анықтамалыққа тәуелді емес.'),
+    (N'registries.impact.emptyHint', N'kz', N'Осы анықтамалыққа тәуелді, қайта есептеуге болатын нәтижелер жоқ.'),
     (N'registries.impact.count', N'kz', N'{total} ішінен {shown} көрсетілген'),
     (N'registries.impact.truncated', N'kz', N'Тізім сервер шегіне жетті: әсер еткен құжаттар көрсетілгеннен көп.'),
     (N'registries.impact.select', N'kz', N'Таңдау'),
@@ -57,9 +57,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'registries.impact.open', N'en', N'Affected documents', 1),
     (N'registries.impact.title', N'en', N'Registry impact', 1),
-    (N'registries.impact.hint', N'en', N'Documents in open periods whose numbers were calculated by a methodology or a template formula that reads this registry. Closed periods are never recalculated and are not listed.', 1),
+    (N'registries.impact.hint', N'en', N'Documents whose numbers were calculated by a methodology or a template formula that reads this registry. Months closed for input are listed while the project can still be recalculated.', 1),
     (N'registries.impact.empty', N'en', N'No affected documents', 1),
-    (N'registries.impact.emptyHint', N'en', N'No open-period results depend on this registry.', 1),
+    (N'registries.impact.emptyHint', N'en', N'No results that can be recalculated depend on this registry.', 1),
     (N'registries.impact.count', N'en', N'Shown {shown} of {total}', 1),
     (N'registries.impact.truncated', N'en', N'The list reached the server limit: more documents are affected than shown.', 1),
     (N'registries.impact.select', N'en', N'Select', 1),
@@ -81,3 +81,14 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- REG:rt25-client ── кінець секції ──
+
+-- fx-cascade-skips-closed-months: changed texts
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'registries.impact.emptyHint', N'en', N'No open-period results depend on this registry.', N'No results that can be recalculated depend on this registry.'),
+    (N'registries.impact.emptyHint', N'ru', N'Результаты открытых периодов не зависят от этого справочника.', N'Нет результатов, которые зависят от этого справочника и которые можно пересчитать.'),
+    (N'registries.impact.emptyHint', N'kz', N'Ашық кезеңдердің нәтижелері бұл анықтамалыққа тәуелді емес.', N'Осы анықтамалыққа тәуелді, қайта есептеуге болатын нәтижелер жоқ.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO

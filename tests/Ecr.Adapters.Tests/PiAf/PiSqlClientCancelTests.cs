@@ -35,6 +35,29 @@ public sealed class PiSqlClientCancelTests
         Assert.True(command.Reader.Disposed, "reader not closed after cancel");
     }
 
+    /// <summary>
+    /// A driver that ends the rows of a cancelled command without an error gives a part of the table: the read fails, or the sync would
+    /// take the missing events as deleted in the source.
+    /// </summary>
+    /// <remarks>Mutation: without the look at the token after the rows - a table of one row comes back.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-flaky-subject-sync-timeout")]
+    public async Task Rows_that_end_because_of_the_cancellation_are_not_the_table()
+    {
+        var command = new SlowCommand();
+        command.Reader.EndsQuietly = true;
+        using var cts = new CancellationTokenSource();
+        var read = Task.Run(() => PiSqlClientDataSource.ReadCancellableAsync(
+            command, () => Task.FromResult<DbDataReader>(command.Reader), 100, cts.Token));
+        Assert.True(command.Reader.Blocked.Wait(TimeSpan.FromSeconds(30)), "reader never reached the blocking row");
+
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal(1, command.Cancels);
+    }
+
     /// <summary>Команда-підробка: <see cref="Cancel"/> відпускає читання, що висить.</summary>
     private sealed class SlowCommand : DbCommand
     {
@@ -89,6 +112,9 @@ public sealed class PiSqlClientCancelTests
 
         public ManualResetEventSlim Release { get; } = new();
 
+        /// <summary>After the cancellation the driver says "no more rows" instead of an error.</summary>
+        public bool EndsQuietly { get; set; }
+
         public bool Disposed { get; private set; }
 
         public override int FieldCount => 1;
@@ -114,7 +140,7 @@ public sealed class PiSqlClientCancelTests
 
             Blocked.Set();
             Release.Wait();
-            throw new InvalidOperationException("Operation canceled (fake driver).");
+            return EndsQuietly ? false : throw new InvalidOperationException("Operation canceled (fake driver).");
         }
 
         public override string GetName(int ordinal) => "V";

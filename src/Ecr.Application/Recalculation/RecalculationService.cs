@@ -70,7 +70,10 @@ public sealed class RecalculationService(
 
     // ✎ hse400-direct-ref P1: значення документа-джерела ПРОЄКТУ документа прогону для DOCVALUE. Необов'язковий: без
     // нього DOCVALUE дає «немає даних» (null, причина «немає проєкту»); DI підставляє SourceDocumentReader.
-    ISourceDocumentValues? sourceDocuments = null) : ISubmitRecalculation
+    ISourceDocumentValues? sourceDocuments = null,
+
+    // Old manual marks that could not be moved at the start: nothing is recalculated over them. Optional in direct tests.
+    IManualMarkProtection? manualMarks = null) : ISubmitRecalculation
 {
     /// <summary>
     /// LP-40: джерела знімків довідників цього екземпляра сервісу (скоуп = один прогін задачі чи запит):
@@ -650,6 +653,11 @@ public sealed class RecalculationService(
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
         bool writeApproved = false, bool allowClosed = false)
     {
+        if (manualMarks is not null)
+        {
+            await manualMarks.EnsureAsync(ct).ConfigureAwait(false);
+        }
+
         var periodKey = new PeriodKey(instance.PeriodKey);
 
         // Q-17.4: власники введених комірок читаються один раз на ЦЮ задачу (≤ 13 партицій), а не на кожен період
@@ -1841,7 +1849,12 @@ public sealed class RecalculationService(
                         ChangedByUserId: SystemUserId,
 
                         // Сховище прапорця набору не читає (лише аудит нижче); «пізній», якщо пізній хоч один запис.
-                        item.Records.Any(r => isLateEdit(item.Target, r))))],
+                        item.Records.Any(r => isLateEdit(item.Target, r)))
+                    {
+                        // The rows keep their versions (above), so the documents that read this one learn about the new numbers
+                        // from the version of the instance. Only changed numbers get here.
+                        TouchesInstance = true,
+                    })],
             ct).ConfigureAwait(false);
 
         // ⛔ `DAT-02` п. 2: аудит пишеться рівно по `Records`, тобто по тому,

@@ -145,6 +145,93 @@ async function cutPieces(root: Locator): Promise<string[]> {
   });
 }
 
+/**
+ * fx-message-bar-covers-inspector: what stands under the message bar, after the person has scrolled to it: every value and button of the
+ * panel, the end of the table card and the last item of the menu. Also a line that starts with a comma, and «Row Row 1».
+ */
+async function covered(page: Page, panel: Locator): Promise<string[]> {
+  const found: string[] = [];
+  const bar = page.getByTestId('document-notice-line');
+  if ((await bar.getAttribute('data-floating')) !== 'true') return ['the message bar is not there: nothing is measured'];
+  const under = async (target: Locator, name: string): Promise<void> => {
+    await target.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    const a = await target.boundingBox();
+    const b = await bar.boundingBox();
+    if (a === null || b === null) return void found.push(`${name}: not on the screen`);
+    if (Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1) {
+      found.push(`${name}: under the message bar (bottom ${(a.y + a.height).toFixed(0)}, bar from ${b.y.toFixed(0)})`);
+    }
+    if (a.y + a.height > (page.viewportSize()?.height ?? 0) + 1) found.push(`${name}: cannot be scrolled into the window`);
+  };
+  await under(panel.locator('[data-conflict-cell]').last(), 'last value');
+  await under(panel.getByTestId('grid-conflict-keep'), '«Keep mine»');
+  await under(panel.getByTestId('grid-conflict-discard'), '«Discard mine»');
+  await under(page.getByTestId('grid-status-bar').first(), 'status line under the table');
+  await under(page.locator('nav').locator('button:visible, a:visible').last(), 'last item of the menu');
+  found.push(
+    ...(await panel.evaluate((element) => {
+      const problems: string[] = [];
+      for (const item of Array.from(element.querySelectorAll('[data-conflict-cell]'))) {
+        const text = (item as HTMLElement).innerText;
+        if (/^(Row Row|Строка Строка|Жол Жол)/.test(text)) problems.push(`the word is said twice: ${text.slice(0, 20)}`);
+        const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          const own = node.textContent ?? '';
+          const at = own.search(/\S/);
+          if (at < 0 || !/[,.;]/.test(own.charAt(at))) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const mark = range.getBoundingClientRect();
+          if (mark.left - item.getBoundingClientRect().left < 4) problems.push(`a line starts with «${own.charAt(at)}»`);
+        }
+      }
+
+      return problems;
+    })),
+  );
+
+  return found;
+}
+
+/** One message in the bar, then three: Issues and History end above it, whatever its height. */
+async function panelsAboveBar(page: Page): Promise<string[]> {
+  const found: string[] = [];
+  const bar = page.getByTestId('document-notice-line');
+  const heights: number[] = [];
+  await page.locator('[data-inspector-issues]').click();
+  const tabs = page.locator('aside[data-inspector] [role="tab"]');
+  for (const messages of [1, 3]) {
+    // Two more messages of the same kind: what is measured is the place the bar leaves, not where the messages come from.
+    if (messages === 3) {
+      await bar.locator('.ecr-notice-list').evaluate((list) => {
+        const own = list.firstElementChild;
+        if (own !== null) list.append(own.cloneNode(true), own.cloneNode(true));
+      });
+    }
+    for (const [index, tab] of (['issues', 'history'] as const).entries()) {
+      await tabs.nth(index).click();
+      const aside = page.locator(`aside[data-inspector="${tab}"]`);
+      await expect(aside).toBeVisible();
+      await page.waitForTimeout(300);
+      const a = await aside.boundingBox();
+      const b = await bar.boundingBox();
+      if (a === null || b === null) {
+        found.push(`${tab}, ${String(messages)} message(s): not on the screen`);
+        continue;
+      }
+      heights.push(b.height);
+      if (a.y + a.height > b.y + 1 && a.x < b.x + b.width && b.x < a.x + a.width) {
+        found.push(`${tab}, ${String(messages)} message(s): the panel ends at ${a.y + a.height}, the bar begins at ${b.y}`);
+      }
+      await page.screenshot({ path: `${Shots}/panel-${tab}-${String(messages)}-${String(page.viewportSize()?.width)}.png` });
+    }
+  }
+  if ((heights[2] ?? 0) <= (heights[0] ?? 0)) found.push(`three messages did not make the bar higher: ${heights.join(', ')}`);
+
+  return found;
+}
+
 test('conflictValues: every kind of value is readable whole in the conflict panel - en/ru/kz × 1366/1600', async ({ page: admin, browser }) => {
   await signIn(admin);
   const world = await arrange(admin.request);
@@ -179,6 +266,7 @@ test('conflictValues: every kind of value is readable whole in the conflict pane
         const name = `${language}-${String(width)}`;
         await page.screenshot({ path: `${Shots}/${name}.png` });
         cut.push(...(await cutPieces(panel)).map((piece) => `${name} ${piece}`));
+        cut.push(...(await covered(page, panel)).map((piece) => `${name} ${piece}`));
 
         // A list entry by its name, as in the cell.
         const item = (code: string): Locator => panel.locator(`[data-conflict-cell$=":${code}"]`);
@@ -195,9 +283,15 @@ test('conflictValues: every kind of value is readable whole in the conflict pane
           await page.keyboard.press('Enter');
           await expect(item('NOTE')).toContainText(TheirText);
           cut.push(...(await cutPieces(panel)).map((piece) => `${name} opened ${piece}`));
+          cut.push(...(await covered(page, panel)).map((piece) => `${name} opened ${piece}`));
           await page.screenshot({ path: `${Shots}/${name}-opened.png` });
         }
 
+        if (language === 'kz') {
+          cut.push(...(await panelsAboveBar(page)).map((piece) => `${name} ${piece}`));
+          await context.close();
+          continue;
+        }
         await page.getByTestId('grid-conflict-discard').click();
         await expect(panel).toBeHidden({ timeout: 15_000 });
         await context.close();

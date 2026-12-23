@@ -277,7 +277,10 @@ public sealed class ChangeProjectWindowHandler(
     IProjectWindowDefaults? windowDefaults = null,
     IProjectWindowResolver? windowResolver = null,
     // fx-reopen-after-version-migration: closed months a longer window makes recalculable again.
-    IUnlockedMonthRecalculation? unlocked = null)
+    IUnlockedMonthRecalculation? unlocked = null,
+
+    // integ-recalc-self-heal (A2): the opened-period recalculation as an intent in the change's transaction.
+    IRecalcOutbox? recalcOutbox = null)
 {
     /// <summary>Право.</summary>
     public const string Permission = "Project.Manage";
@@ -314,6 +317,7 @@ public sealed class ChangeProjectWindowHandler(
         IReadOnlyList<int> toMaterialize = [];
         IReadOnlyList<int> toRecalculate = [];
         IReadOnlyList<CalculationTarget> migrated = [];
+        RecalcIntentRef? openedIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             var now = clock.UtcNow;
@@ -384,6 +388,15 @@ public sealed class ChangeProjectWindowHandler(
                 ? []
                 : await unlocked.MarkAsync(new UnlockedMonths(projectId, PeriodKeys: locked), innerCt).ConfigureAwait(false);
 
+            // After the jobs of the opened months: every change takes the locks of the job queue first and those of the outbox last.
+            openedIntent = await recalcOutbox
+                .TryAddAsync(
+                    openedRecalculation is null || toRecalculate.Count == 0
+                        ? null
+                        : Calculations.RecalcIntents.ForOpenedPeriods(projectId, toRecalculate),
+                    innerCt)
+                .ConfigureAwait(false);
+
             result = new ProjectWindowChangeResult(
                 plan.Proposed,
                 [.. advanced.Select(a => new ProjectWindowPeriodChange(a.Period.PeriodKeyValue, a.Before, a.After))]);
@@ -403,7 +416,9 @@ public sealed class ChangeProjectWindowHandler(
 
         if (openedRecalculation is not null && toRecalculate.Count > 0)
         {
-            await openedRecalculation.RequestAsync(projectId, toRecalculate, ct).ConfigureAwait(false);
+            await recalcOutbox
+                .AfterCommitAsync(openedIntent, () => openedRecalculation.RequestAsync(projectId, toRecalculate, ct), ct)
+                .ConfigureAwait(false);
         }
 
         return result!;

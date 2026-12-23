@@ -1,6 +1,7 @@
 import type { UnitRef } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { createListCellEditor, type ListOption } from './listCellEditor';
+import { NameOnItsWay } from './LookupCellEditor';
 
 /**
  * Cell editor `CellDataType.Unit`: choosing a unit from the registry (`R-01`).
@@ -39,16 +40,15 @@ const optionsCache = new WeakMap<readonly UnitRef[], readonly ListOption[]>();
 /**
  * Display of the unit outside editing: its code (`kg`), not the identifier.
  *
- * ⚠ For a unit that is not in the list (the list has not arrived yet, the unit was deleted)
- * what lies in the cell is shown: the data exists, and it must not be hidden.
+ * ⛔ Never the identifier (fx-head-preview-raw-codes): while the list is on its way (`null`) - «…», a unit that is not in it (deleted) - in words.
  */
-export function unitCellDisplay(value: unknown, units: readonly UnitRef[]): string {
+export function unitCellDisplay(value: unknown, units: readonly UnitRef[] | null | undefined): string {
   if (value === null || value === undefined || value === '') return '';
 
   const id = Number(value);
   if (!Number.isFinite(id)) return String(value);
 
-  return codeIndexOf(units).get(id) ?? String(value);
+  return units === null || units === undefined ? NameOnItsWay : (codeIndexOf(units).get(id) ?? t('grid.nameUnknown'));
 }
 
 /**

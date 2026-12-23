@@ -16,7 +16,6 @@ import {
   headCoversSlice,
 } from './sliceFetch';
 import { tableStatusKey } from '@/features/documents/tableStatusKey';
-import { SliceHeadPreview } from './SliceHeadPreview';
 import { queryKeys } from '@/api/queryKeys';
 import type {
   CellConflictDto,
@@ -36,8 +35,8 @@ import { useCellStyles } from './useCellStyles';
 import { OptimisticMaxCells, areaChunks, areaOf, colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
 import { cellDisplayMemo, cellText, isNumericColumn, isTextColumnType, sameColumnValue } from './cellValue';
 import { columnIndexOf, entryIndexOf, rowIndexOf } from './rowIndex';
-import { planPaste, type PasteRejection } from './clipboard';
-import { parseClipboard, toClipboard } from './tsvClipboard';
+import type { PasteRejection } from './clipboard';
+import { toClipboard } from './tsvCopy';
 import {
   asShownStep,
   captureEdit,
@@ -60,14 +59,14 @@ import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unl
 import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
 import { createUnitCellEditor, unitCellDisplay, unitIdOfCode } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
-import { roundToScale, type RoundedCell } from './rounding';
+import type { RoundedCell } from './rounding';
+import { pastePiece, revealGridCell, revealPiece, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
   cellKey,
   cellsNeedingConfirmation,
   confirmationOf,
   decide,
-  guardOf,
   rowKeyOfCellKey,
   denyText,
 } from './permissions';
@@ -184,6 +183,8 @@ function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element
 }
 import { markSliceHidden, takeMissedInvalidation } from './sliceCache';
 import { useHeldWhileEditing } from './heldWhileEditing';
+import { useReportDrawnTable } from './drawnTables';
+import { noteSliceRead } from './sliceReadTime';
 import { installGridKeyNav, pageRowsOf, type GridExtent } from './gridKeyNav';
 import { UndoStack, type CellEdit } from './undo';
 import {
@@ -245,6 +246,7 @@ import { installF2Edit } from './f2Edit';
 import { installEnterKeyCompat } from './keyboardCompat';
 import {
   deferWhileCommitting,
+  installPasteQueue,
   installCopyDefer,
   installKeyCommitGate,
   isInCellEditor,
@@ -266,14 +268,13 @@ import {
   cellCoordinateOf,
   completeCellNavigation,
   requestCellNavigation,
-  revealGridCell,
   type CellNavigationRequest,
 } from './cellNavigation';
 import { GridFormulaBar } from './GridFormulaBar';
+import { useFirstRowsGuard } from './firstRowsGuard';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
-  columnTotals,
   isTotalableColumn,
   totalOfColumn,
   isTotalsRow,
@@ -281,6 +282,7 @@ import {
   type ColumnTotal,
   type GridTotalsRow,
 } from './gridTotals';
+import { useColumnTotals } from './useColumnTotals';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showWarning } from '@/shared/ui/notify';
@@ -292,6 +294,7 @@ import {
   rejectedCellReasons,
   type RejectedCellReason,
 } from './saveErrors';
+import { clearedRequired, isAmong, requiredKeptText, restoreLabel } from './requiredKept';
 import { useAddRow } from './useAddRow';
 import { DeleteRowControl } from './DeleteRowControl';
 import { useRowHeight } from '@/shared/theme/preferences';
@@ -327,7 +330,7 @@ function useSidePanelOpen(): boolean {
   return open;
 }
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
+import { LookupEntriesStaleTimeMs } from '@/features/registries/lookupEntriesStaleTime';
 import {
   documentLookupTargetsQuery,
   isPermitTarget,
@@ -604,25 +607,26 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // ✎ perf-open (all1217): pages — only from `PagedFromRows` rows; a smaller table — the rest in ONE request (server CPU
     // time per open does not grow).
     queryFn: async () => {
+      const startedAt = Date.now();
       const cached = statusClient.getQueryData<TableSliceDto>(['table-slice', tableInstanceId, periodKey]);
       if (allowsDynamicRows && !hidden && !headIsWhole && cached === undefined) {
         // The first screen was not read — the whole slice, as without it (its failure, if it is the same, will be shown by the slice).
         const first = await fetchTableSliceHead(documentId, tableInstanceId).catch(() => undefined);
-        if (first !== undefined && first.totalRows <= first.slice.rows.length) return first.slice;
+        if (first !== undefined && first.totalRows <= first.slice.rows.length) return noteSliceRead(first.slice, startedAt);
         if (first !== undefined) {
           statusClient.setQueryData(headKey, first);
-          return fetchTableSliceRest(documentId, tableInstanceId, first);
+          return noteSliceRead(await fetchTableSliceRest(documentId, tableInstanceId, first), startedAt);
         }
       }
 
-      if (cached !== undefined && cached.rows.length >= PagedFromRows) return fetchTableSlicePaged(documentId, tableInstanceId);
-      return fetchTableSlice(documentId, tableInstanceId);
+      const paged = cached !== undefined && cached.rows.length >= PagedFromRows;
+      return noteSliceRead(await (paged ? fetchTableSlicePaged(documentId, tableInstanceId) : fetchTableSlice(documentId, tableInstanceId)), startedAt);
     },
   });
 
   // ✎ perf-doc93: the first screen of a table with added rows (HSE401 — 6,430 rows, ~2.7 s for the whole slice) while the whole
   // slice is not there yet. Fixed tables are bounded by the template — one request is enough for them.
-  // ⛔ Display only (`SliceHeadPreview`): everything that computes, edits or searches waits for the whole slice.
+  // ⛔ Display only (`firstRows` below): everything that computes, edits or searches waits for the whole slice.
   // ✎ perf-open (all1217): the first screen is read by the slice's own `queryFn` (above); here — only its cache for display.
   const head = useQuery({
     queryKey: headKey,
@@ -657,6 +661,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   useEffect(() => {
     void loadTableQueryBar();
     void loadNeedsInputCounter();
+    pastePiece.preload();
+    revealPiece.preload();
   }, []);
   const queryView = useTableQueryView(baseView, tableQuery, queryContextRef, queryEngine);
   const view = queryView.view;
@@ -799,6 +805,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * dragging.
    */
   const selection = useRef<GridSelection | null>(null);
+  /** The columns selected in the pinned total row; `null` - the selection is in the table (`selection`). */
+  const totalsSelection = useRef<{ readonly from: number; readonly to: number } | null>(null);
 
   /**
    * Unsaved edits of THIS slice — a view over the document store
@@ -1272,6 +1280,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // ⚠ Selection also belongs to THIS slice: row index 50 in another table
     // points to other data, and a paste would start from a foreign anchor.
     selection.current = null;
+    totalsSelection.current = null;
 
     // ⚠ And focus — for the same reason (`UI-08`): the formula bar would show
     // the expression of the column with the same number, but from another table.
@@ -1305,6 +1314,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   const data = view;
+
+  /**
+   * ✎ perf-doc93, fx-head-preview-raw-codes: the first rows of a long table while the rest is being read. They are drawn by THIS grid - the same
+   * columns, names, groups, widths and pins - so nothing moves when the rest arrives. ⛔ A view only: `data` stays `undefined`, and with it
+   * everything that edits, pastes, sums, filters or counts; `drawn` is only what is painted.
+   */
+  const firstRows = data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length ? head.data : null;
+  const drawn = data ?? firstRows?.slice;
+  const refuseOnFirstRows = useCallback(() => showWarning(t('grid.firstRowsWait')), []);
 
   /**
    * Highlighted navigation target from a remark (`FR-5.6`).
@@ -1369,15 +1387,35 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // (of other cells) went through: "Saved" next to a red corner without a reason
   // would read as "everything saved". Row-level refusals (`ECR-CALC-0437`) do not
   // come here — they have their own, fuller banner (`requiredInputBlocked`).
+  // fx-clear-required-cell: cleared required cells get ONE message of their own (row, column, «the saved value is kept»), not the
+  // general count; the rest of the refusals keep their text next to it.
+  const keptRequired = useMemo(() => clearedRequired(slice.data, rejections), [slice.data, rejections]);
+  const otherReasons = useMemo(
+    () => saveErrorReasons.filter((reason) => !isAmong(keptRequired, reason)),
+    [saveErrorReasons, keptRequired],
+  );
+  const onlyKeptRequired = keptRequired.length > 0 && saveErrorReasons.length > 0 && otherReasons.length === 0;
   const saveErrorText = useMemo(() => {
-    if (saveError !== null) return saveError;
+    const kept = keptRequired.length === 0 ? [] : [requiredKeptText(slice.data, keptRequired)];
+    if (saveError !== null) return [...kept, ...(onlyKeptRequired ? [] : [saveError])].join(' ');
 
     const reasons = new Set(
-      [...rejections.values()].filter((r) => r.scope === 'cell').map((r) => r.message),
+      [...rejections.values()].filter((r) => r.scope === 'cell' && !isAmong(keptRequired, r.edit)).map((r) => r.message),
     );
 
-    return reasons.size === 0 ? null : [...reasons].join(' ');
-  }, [saveError, rejections]);
+    return kept.length + reasons.size === 0 ? null : [...kept, ...reasons].join(' ');
+  }, [saveError, rejections, keptRequired, onlyKeptRequired, slice.data]);
+  /** Drops the clearing of these cells: the saved value was never removed and shows again. */
+  const restoreRequired = useCallback(() => {
+    for (const cell of keptRequired) discardPendingEdit(tableInstanceId, periodKey, cell);
+    // A confirmed clearing also lives in the local basis, which would keep the cell empty on the screen.
+    const keys = new Set(keptRequired.map((cell) => cellKey(cell.rowKey, cell.columnCode)));
+    setOverrides((current) => new Map([...current].filter(([key]) => !keys.has(key))));
+    if (onlyKeptRequired) {
+      setSaveError(null);
+      setSaveErrorReasons([]);
+    }
+  }, [keptRequired, onlyKeptRequired, tableInstanceId, periodKey]);
 
   // ⛔ Directive registry-lookup, PR A4: `ColumnDto.lookupRegistryDefId` is the
   // registry ID, and the entries endpoint is addressed by CODE
@@ -1680,7 +1718,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * an identifier. The request is the same as on the other screens (`['units']`), so
    * the cache is shared, and only where a `Unit` column really exists.
    */
-  const hasUnitColumns = (data?.columns ?? []).some((column) => column.dataType === 'Unit');
+  const hasUnitColumns = (drawn?.columns ?? []).some((column) => column.dataType === 'Unit');
   const units = useQuery({
     queryKey: queryKeys.units.all(),
     queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
@@ -1731,11 +1769,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // by the next render, before the first scroll.
   // ✎ integ-table-filter-sort Q1: the totals row covers ALL table rows (document values), not only the shown ones.
   const totalsData = useDeferredValue(baseView);
-  const totals = useMemo(
-    () =>
-      totalsData === undefined ? new Map<string, ColumnTotal>() : columnTotals(totalsData, { pending, overrides }),
-    [totalsData, pending, overrides],
-  );
+  // ✎ fx-total-ordinary-rows: and the sum itself goes in slices, so a long table does not hold the page.
+  const totals = useColumnTotals(totalsData, { pending, overrides });
 
   // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
   // tooltip, and a new map (deferred computation, every edit) would rebuild
@@ -1746,10 +1781,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const onHeaderSort = useCallback(
     (event: { detail?: { prop?: unknown } }) => {
       const prop = event.detail?.prop;
+      if (fullSlice === undefined) refuseOnFirstRows();
       if (typeof prop !== 'string' || fullSlice?.columns.some((column) => column.code === prop) !== true) return;
       setTableQuery({ ...tableQuery, sort: nextSort(tableQuery.sort, prop, headerShift.current) });
     },
-    [fullSlice, tableQuery, setTableQuery],
+    [fullSlice, tableQuery, setTableQuery, refuseOnFirstRows],
   );
   const focusGrid = useCallback(() => {
     document.activeElement?.closest('[data-grid-toolbar], [data-tq-rows]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
@@ -1845,8 +1881,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // row, not the 30,000 cells of a 500×60 table on every keypress.
   const [rowsCache] = useState(() => createGridRowsCache());
   const rows = useMemo(
-    () => (data === undefined ? [] : rowsCache(data, shownOverrides)),
-    [data, shownOverrides],
+    () => (drawn === undefined ? [] : rowsCache(drawn, shownOverrides)),
+    [drawn, shownOverrides],
   );
 
   /*
@@ -1965,10 +2001,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
   const plainColumns = useMemo(
     () =>
-      data === undefined
+      drawn === undefined
         ? []
         : gridColumns(
-            data,
+            drawn,
             readOnly,
             flags,
             widths,
@@ -1992,7 +2028,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             groupCounts ?? NoGroupCounts,
           ),
     [
-      data,
+      drawn,
       readOnly,
       flags,
       widths,
@@ -2027,14 +2063,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // (dragging a border must not flip the freezing); the user's choice overrides the default.
   const frozenDefault = useMemo(
     () =>
-      data === undefined
+      drawn === undefined
         ? 0
         : defaultFrozenCount(
-            hasRowLabels(data),
-            frozenProbesOf(data.columns, data.headerGroups, (column) => columnWidth(undefined, column.widthPx)),
+            hasRowLabels(drawn),
+            frozenProbesOf(drawn.columns, drawn.headerGroups, (column) => columnWidth(undefined, column.widthPx)),
             RowLabelColumnWidth,
           ),
-    [data],
+    [drawn],
   );
   const frozenCount = resolveFrozenCount(frozenOverride, frozenDefault, columns.length);
   // ⛔ How many columns are frozen is read by the grid event listeners (set once in `gridContainerRef`):
@@ -2096,8 +2132,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   const gridColumnData = useMemo(
-    () => withHeaderGroups(frozenColumns, data?.headerGroups, data?.columns ?? []),
-    [frozenColumns, data?.headerGroups, data?.columns],
+    () => withHeaderGroups(frozenColumns, drawn?.headerGroups, drawn?.columns ?? []),
+    [frozenColumns, drawn?.headerGroups, drawn?.columns],
   );
 
   // Changing the freezing rebuilds the viewports: the old selection/focus (global indexes) would point to the wrong place.
@@ -2106,6 +2142,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     if (lastFrozenCount.current === frozenCount) return;
     lastFrozenCount.current = frozenCount;
     selection.current = null;
+    totalsSelection.current = null;
     publishFocus(tableInstanceId, periodKey, null);
     publishSelection(tableInstanceId, periodKey, null);
   }, [frozenCount, tableInstanceId, periodKey]);
@@ -2202,6 +2239,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       event.preventDefault();
 
+      // ⛔ fx-paste-right-after-enter: an arrow from the last row leads into the total row, and the paste overwrote that last row.
+      if (totalsSelection.current !== null) {
+        showWarning(t('grid.pasteOnTotals'));
+        return;
+      }
+
       // ⛔ Audit 2026-09-16 §10.1: a hard anchor stood here
       // `{ rowIndex: 0, columnIndex: 0 }`. The operator clicked row 50, column
       // "C3", pasted a block from Excel — and the values landed from row 1, column 1,
@@ -2219,164 +2262,100 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         columnIndex: dataColumnIndexOf(anchor.columnIndex, data),
       };
 
-      // ⛔ U1: an ambiguous number (`1,234` in en) is rejected only in numeric
-      // columns (`clipboard.ts`, `readNumber`); in a text one it is just text.
-      const numericCodes = new Set(
-        data.columns
-          .filter((column) => column.dataType === 'Decimal' || column.dataType === 'Int')
-          .map((column) => column.code),
-      );
-
-      const plan = planPaste(
-        parseClipboard(text),
-        data.rows.map((row) => row.rowKey),
-        data.columns.map((column) => column.code),
-        dataAnchor,
-        guardOf(data),
-        (code) => numericCodes.has(code),
-      );
-
-      if (plan.rejected.length > 0) {
-        setRejected(plan.rejected);
-        return;
-      }
-
-      const versions = new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
-      const byCode = new Map(data.columns.map((column) => [column.code, column]));
-
-      // ⛔ Rounding is done HERE, before sending (FR-9.16c, D-116). The server
-      // rounds nothing: an extra digit in manual input is the author's mistake, and
-      // in an Excel sheet it is the norm of the source. The mark is placed only on cells whose
-      // value really changed.
-      const roundedNow: RoundedCell[] = [];
-
-      const plannedEdits: PendingEdit[] = plan.targets.map((target) => {
-        const column = byCode.get(target.columnCode);
-        const value = coerce(pastedIdentifierOf(target.value, column), column?.dataType);
-
-        if (column !== undefined) {
-          // ⛔ The RAW buffer text goes here, not a `coerce`d number:
-          // `Number(text)` would already have lost the digits, of which `decimal(25,16)` has
-          // exactly sixteen (`rounding.ts`).
-          const fixed = roundToScale(target.value, column);
-
-          if (fixed !== null) {
-            // ✎ 2026-09-21: debt closed. Here stood `const applied =
-            // Number(fixed)` with the explanation "the server does not yet
-            // accept decimal as a string" — i.e. the whole string path of rounding ended
-            // with a return to `double` one step before the network, and the sixteenth
-            // digit vanished exactly on the main input path. After `e470777a`
-            // the server accepts `decimal` as a string, and `PatchCell.value` is `unknown`,
-            // so the string goes as is: what is shown to the operator in the
-            // "rounded" list and what is in the request body is one and the same
-            // text.
-            roundedNow.push({
-              rowKey: target.rowKey,
-              columnCode: target.columnCode,
-              original: target.value,
-              applied: fixed,
-            });
-
-            return {
-              rowKey: target.rowKey,
-              columnCode: target.columnCode,
-              value: fixed,
-              isEmpty: false,
-              baseVersion: versions.get(target.rowKey) ?? null,
-              // ⚠ `G1-05`, L8-20: what the person saw in the cache — this is how someone else's edit is recognised.
-              before: valueOf(data, target.rowKey, target.columnCode),
-              // ⛔ X2-03: as in `captureEdit` — compare a text column verbatim (`G1-06`).
-              ...(isTextColumnType(column.dataType) ? { text: true } : {}),
-            };
-          }
-        }
-
-        return {
-          rowKey: target.rowKey,
-          columnCode: target.columnCode,
-          value,
-          isEmpty: false,
-          baseVersion: versions.get(target.rowKey) ?? null,
-          before: valueOf(data, target.rowKey, target.columnCode),
-          // ⛔ X2-03: without the mark `0012` and `12` are the same number for the "sent" confirmation.
-          ...(isTextColumnType(column?.dataType) ? { text: true } : {}),
-        };
-      });
-
-      // ✎ D-461: formula cells. Deleting where a formula computes anyway, and a new value in a manual cell whose formula
-      // no longer allows a manual one — are not sent; new manual values — with one reason per paste.
-      const overrideSplit = splitOverrideEdits(data, plannedEdits);
-      const edits = overrideSplit.kept;
-      if (overrideSplit.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
-      if (edits.length === 0) return;
-
-      const needing = cellsNeedingConfirmation(data, edits);
-
-      const commit = (): void => {
-        // ⚠ The confirmation mark goes BEFORE `saveThroughStore`: it builds
-        // the request at once, and the `confirmed` flag is read exactly at that moment.
-        markConfirmed(tableInstanceId, periodKey, needing);
-
-        // ⚠ Marks from the previous paste are cleared: otherwise after ten pastes
-        // half the table would be marked, and the counter would stop meaning anything.
-        setRounded(roundedNow);
-        setRoundedNoticeOpen(roundedNow.length > 0);
-
-        // ⚠ The whole paste is ONE history step: otherwise one Ctrl+V would eat the whole
-        // depth, and Ctrl+Z would roll it back cell by cell.
-        history.current.push(withOverrideHistory(data, tableInstanceId, periodKey, {
-          label: t('grid.paste', { count: edits.length }),
-          // ⚠ `G1-05`: "was" is what the person SAW: unsaved on top of the cache.
-          // Otherwise Undo of a paste over an unsaved edit would restore
-          // the saved value, not what was on the screen.
-          edits: edits.map<CellEdit>((edit) => {
-            const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(edit));
-
-            return {
-              rowKey: edit.rowKey,
-              columnCode: edit.columnCode,
-              before: held === undefined ? valueOf(data, edit.rowKey, edit.columnCode) : held.isEmpty ? null : held.value,
-              after: edit.value,
-            };
-          }),
-        }));
-
-        touchHistory();
-        saveThroughStore(edits);
-
-        // ⛔ F6-03: what did not fit in the table is not pasted — and the person is told so.
-        if (plan.clipped.rows > 0 || plan.clipped.columns > 0) {
-          showWarning(t('grid.pasteClipped', { rows: plan.clipped.rows, columns: plan.clipped.columns }));
-        }
-      };
-
-      // ⛔ `FR-2.16`: paste into `AllowWithConfirmation` cells bypassed the dialog of a
-      // single edit (`onBeforeEdit` sees only input into a cell).
-      // One dialog for the whole batch; "Cancel" — the batch is not applied AT ALL.
-      const proceed = (): void => {
-        if (needing.length > 0) {
-          setBatchConfirm({ count: needing.length, apply: commit });
+      const apply = (piece: PastePiece): void => {
+        const planned = piece.planPastedCells(data, text, dataAnchor, pastedIdentifierOf);
+        if (planned.rejected.length > 0) {
+          setRejected(planned.rejected);
           return;
         }
 
-        commit();
+        // ✎ D-461: formula cells. Deleting where a formula computes anyway, and a new value in a manual cell whose formula
+        // no longer allows a manual one — are not sent; new manual values — with one reason per paste.
+        const overrideSplit = splitOverrideEdits(data, planned.edits);
+        const edits = overrideSplit.kept;
+        if (overrideSplit.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
+        if (edits.length === 0) return;
+
+        const needing = cellsNeedingConfirmation(data, edits);
+
+        const commit = (): void => {
+          // ⚠ The confirmation mark goes BEFORE `saveThroughStore`: it builds
+          // the request at once, and the `confirmed` flag is read exactly at that moment.
+          markConfirmed(tableInstanceId, periodKey, needing);
+
+          // ⚠ Marks from the previous paste are cleared: otherwise after ten pastes
+          // half the table would be marked, and the counter would stop meaning anything.
+          setRounded(planned.rounded);
+          setRoundedNoticeOpen(planned.rounded.length > 0);
+
+          // ⚠ The whole paste is ONE history step: otherwise one Ctrl+V would eat the whole
+          // depth, and Ctrl+Z would roll it back cell by cell.
+          history.current.push(withOverrideHistory(data, tableInstanceId, periodKey, {
+            label: t('grid.paste', { count: edits.length }),
+            // ⚠ `G1-05`: "was" is what the person SAW: unsaved on top of the cache.
+            // Otherwise Undo of a paste over an unsaved edit would restore
+            // the saved value, not what was on the screen.
+            edits: edits.map<CellEdit>((edit) => {
+              const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(edit));
+
+              return {
+                rowKey: edit.rowKey,
+                columnCode: edit.columnCode,
+                before: held === undefined ? valueOf(data, edit.rowKey, edit.columnCode) : held.isEmpty ? null : held.value,
+                after: edit.value,
+              };
+            }),
+          }));
+
+          touchHistory();
+          saveThroughStore(edits);
+
+          // ⛔ F6-03: what did not fit in the table is not pasted — and the person is told so.
+          if (planned.clipped.rows > 0 || planned.clipped.columns > 0) {
+            showWarning(t('grid.pasteClipped', { rows: planned.clipped.rows, columns: planned.clipped.columns }));
+          }
+        };
+
+        // ⛔ `FR-2.16`: paste into `AllowWithConfirmation` cells bypassed the dialog of a
+        // single edit (`onBeforeEdit` sees only input into a cell).
+        // One dialog for the whole batch; "Cancel" — the batch is not applied AT ALL.
+        const proceed = (): void => {
+          if (needing.length > 0) {
+            setBatchConfirm({ count: needing.length, apply: commit });
+            return;
+          }
+
+          commit();
+        };
+
+        // ✎ D-461: the reason for a manual value first (one per paste); "Cancel" — the paste is not applied.
+        if (overrideSplit.reasonCells.length > 0) {
+          setOverrideRequest({
+            count: overrideSplit.reasonCells.length,
+            initialReason: '',
+            kind: overrideKindOf(data, overrideSplit.reasonCells),
+            apply: (reason) => {
+              markOverrideReason(tableInstanceId, periodKey, overrideSplit.reasonCells, reason);
+              proceed();
+            },
+          });
+          return;
+        }
+
+        proceed();
       };
 
-      // ✎ D-461: the reason for a manual value first (one per paste); "Cancel" — the paste is not applied.
-      if (overrideSplit.reasonCells.length > 0) {
-        setOverrideRequest({
-          count: overrideSplit.reasonCells.length,
-          initialReason: '',
-          kind: overrideKindOf(data, overrideSplit.reasonCells),
-          apply: (reason) => {
-            markOverrideReason(tableInstanceId, periodKey, overrideSplit.reasonCells, reason);
-            proceed();
-          },
+      // Loaded when the grid mounted - the paste runs in this event. Not loaded yet - as soon as it is, into the cell chosen now.
+      const ready = pastePiece.now();
+      if (ready !== null) apply(ready);
+      else {
+        void pastePiece.get().then((piece) => {
+          if (piece === null) return;
+          // The table was closed meanwhile: nothing is pasted unseen (its confirmations could not be shown).
+          if (gridContainer.current === null) showWarning(t('grid.pasteNotLoaded'));
+          else apply(piece);
         });
-        return;
       }
-
-      proceed();
     },
     [data, readOnly, saveThroughStore, touchHistory, pastedIdentifierOf, tableInstanceId, periodKey],
   );
@@ -2679,6 +2658,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const onBeforeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
+      if (data === undefined) event.preventDefault();
       if (data === undefined || readOnly) return;
 
       const detail = event.detail as
@@ -2817,9 +2797,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const onBeforeRangeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
+      // Filling by dragging has no key: on the first rows it is refused here.
+      if (data === undefined) {
+        event.preventDefault();
+        refuseOnFirstRows();
+      }
       if (data === undefined || readOnly || !isRangeEdit(event.detail)) return;
 
       const detail = event.detail;
+      // Delete over several cells of the total row: they must not even look empty until the next drawing.
+      if (Object.values(detail.models).some(isTotalsRow)) {
+        event.preventDefault();
+        return;
+      }
       const { captured } = captureRange(data, detail, rowKeyOf);
 
       // ✎ D-461: formula cells in a range (drag, Delete on several cells).
@@ -2863,7 +2853,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       proceed();
     },
-    [data, readOnly, applyRangeEdit, tableInstanceId, periodKey],
+    [data, readOnly, applyRangeEdit, tableInstanceId, periodKey, refuseOnFirstRows],
   );
 
   const onConfirmBatch = useCallback(() => {
@@ -2894,6 +2884,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const copyText = useCallback((): string | null => {
     if (data === undefined) return null;
 
+    // The total row: its own numbers, not those of the cell selected in the table before.
+    const onTotals = totalsSelection.current;
+    const sums = pinnedTotals[0];
+    if (onTotals !== null && sums !== undefined) {
+      const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
+
+      return toClipboard([codes.slice(onTotals.from, onTotals.to + 1).map((code) => cellText(sums[code]))]);
+    }
+
     // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
     // `dataColumnIndexOf`): without the correction Ctrl+C on a table with row labels
     // copied a window shifted by one column, and beyond the selected
@@ -2920,7 +2919,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // `5.0000000000` instead of `5` into the buffer — into EVERY cell of the sheet the operator
     // then pastes into Excel. The number is the same, the sheet is unreadable.
     return toClipboard(rows.map((row) => columns.map((column) => cellText(row.cells[column.code]))));
-  }, [data]);
+  }, [data, pinnedTotals]);
 
   const onCopy = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -3028,6 +3027,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (isInCellEditor(event.target)) return;
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]') !== null) return;
 
+      // The total row: the reason of the cell selected before would be a wrong one.
+      if (totalsSelection.current !== null) return;
       const anchor = selection.current?.anchor;
       if (anchor === undefined) return;
 
@@ -3237,36 +3238,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   const gridListenersCleanup = useRef<(() => void)[]>([]);
   const gridContainer = useRef<HTMLDivElement | null>(null);
+  useFirstRowsGuard(firstRows !== null, gridContainer, refuseOnFirstRows);
 
-  // AN-39/L8-16: a paste 70-250 ms after Enter (macro, scanner) landed in the PREVIOUS cell -
-  // focus had not moved yet. Here it is deferred until the end of the commit window (`keyCommitGate`); the buffer
-  // text is read synchronously (`clipboardData` is unavailable afterwards).
-  const onPasteGated = useCallback(
-    (event: React.ClipboardEvent<HTMLDivElement>) => {
-      const container = gridContainer.current;
-      const text = event.clipboardData.getData('text/plain');
-
-      if (container !== null && text.length > 0 && !isInCellEditor(event.target)) {
-        const target = event.target;
-        const deferred = deferWhileCommitting(container, () =>
-          onPasteRef.current({
-            target,
-            clipboardData: { getData: () => text },
-            preventDefault: () => undefined,
-          } as unknown as React.ClipboardEvent<HTMLDivElement>),
-        );
-
-        if (deferred) {
-          event.preventDefault();
-          return;
-        }
-      }
-
-      onPaste(event);
-    },
-    [onPaste],
-  );
-  onPasteRef.current = onPasteGated;
+  onPasteRef.current = onPaste;
 
   // T4-08 (copy of L8-16 for Ctrl+C): Ctrl+C right after Enter copied the PREVIOUS selection -
   // focus and selection had not moved yet. In the commit window copying is deferred until its end
@@ -3309,7 +3283,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         installF2Edit(node),
         // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
         // keys after Enter/Tab are queued until the focus move finishes.
-        installKeyCommitGate(node),
+        installKeyCommitGate(node, () => showWarning(t('grid.typedBeforeClickLost'))),
+        // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
+        installPasteQueue(
+          node,
+          (text) =>
+            onPasteRef.current({ target: node, clipboardData: { getData: () => text }, preventDefault: () => undefined } as unknown as React.ClipboardEvent<HTMLDivElement>),
+          (why) => showWarning(t(why === 'nowhere' ? 'grid.pasteNowhere' : why === 'field' ? 'grid.pasteNotHere' : 'grid.pasteTableClosed')),
+        ),
         // ⛔ T5-02: Ctrl+C in the commit window, when `copy` flies to `<body>`.
         installCopyDefer(node, () => writeDeferredCopyRef.current()),
         // Group headers: the group label is centred over the visible part of the cell when scrolling.
@@ -3366,7 +3347,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           selection.current = next;
           // ✎ UI-23: the status row under the grid reads the selection from the store.
           publishSelection(tableInstanceId, periodKey, next.range);
-        }, () => pinnedStartRef.current),
+        }, () => pinnedStartRef.current, (columns) => {
+          totalsSelection.current = columns;
+          // ⛔ The buttons read the stores: with the cell of before in them «Restore formula», the colours or «Delete row» acted on a row that is
+          // no longer selected. Now they are off, with their reason.
+          if (columns === null) return;
+          publishSelection(tableInstanceId, periodKey, null);
+          publishFocus(tableInstanceId, periodKey, null);
+        }),
 
         // ⛔ `UI-08`: focus is published to the STORE, not to component state.
         // State here would cost a rebuild of the whole column description (`gridColumns`,
@@ -3382,6 +3370,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           go: (cell) => {
             const range = { fromRow: cell.rowIndex, toRow: cell.rowIndex, fromColumn: cell.columnIndex, toColumn: cell.columnIndex };
             selection.current = { anchor: cell, range };
+            totalsSelection.current = null;
             publishSelection(tableInstanceId, periodKey, range);
             void revealGridCell(node, { x: cell.columnIndex, y: cell.rowIndex }, pinnedStartRef.current, false).then((revealed) => {
               if (revealed) publishFocus(tableInstanceId, periodKey, cell);
@@ -3396,6 +3385,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⛔ integ-fx-grid-freshness AC-3 (tester A-03: "100" saved as "10"): new slice rows do not reach RevoGrid in the middle of typing.
   const gridContainerOf = useCallback(() => gridContainer.current, []);
   const sourceRows = useHeldWhileEditing(rows, gridContainerOf);
+  // The calculation chip keeps «previous results shown» until these rows are the new ones.
+  useReportDrawnTable({
+    documentId, tableInstanceId, periodKey, hidden, slice: slice.data, drawn: sourceRows === rows, failed: slice.error !== null && !slice.isFetching,
+  });
 
   /*
    * ⛔ `FR-5.6`: navigation from a validation remark to a cell. Waits for the SLICE, not
@@ -3520,7 +3513,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         data={data}
         splitRefusal={saveError !== null ? splitRefusal : null}
         splitTarget={tableDefId === undefined ? null : { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }}
-        reasons={saveError !== null ? saveErrorReasons : NoReasons}
+        reasons={saveError !== null ? otherReasons : NoReasons}
+        restore={keptRequired.length === 0 ? null : { label: restoreLabel(keptRequired.length), run: restoreRequired }}
       />
     </Suspense>
   ) : null;
@@ -3537,6 +3531,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               text={`${t('grid.saveError')}: ${saveErrorText ?? ''}`}
               testId="notice-save-error"
               actions={[
+                ...(keptRequired.length > 0 ? [{ label: restoreLabel(keptRequired.length), run: restoreRequired }] : []),
                 ...(pending.size > 0 ? [{ label: t('grid.retrySave', { count: pending.size }), run: () => void save([...pending.values()]) }] : []),
                 ...(pending.size > 0 ? [{ label: t('grid.discardUnsaved', { count: pending.size }), run: discardUnsaved }] : []),
                 { label: t('document.notices.details'), run: openStatus },
@@ -3640,11 +3635,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         },
   );
 
-  // ✎ perf-doc93: the slice is not there yet, the first screen is, and it is not the whole table: showing the first rows (read-only).
-  if (data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length) {
-    return <SliceHeadPreview slice={head.data.slice} totalRows={head.data.totalRows} />;
-  }
-
   return (
     /*
      * ⛔ Four states here too (`FR-14.21`). Before, the slice had two: "loading" and
@@ -3654,11 +3644,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
      * costs the most.
      */
     <AsyncBoundary<TableSliceDto>
-      isPending={slice.isPending}
+      isPending={slice.isPending && firstRows === null}
       // AN-39 / L8-11: a failure of a BACKGROUND slice re-request (data already present) does not replace the grid with
       // an error - that would unmount the editor, Undo and the conflict panel; it goes as a banner.
       error={data === undefined ? slice.error : null}
-      data={data}
+      data={drawn}
       isEmpty={sliceEmpty}
       emptyTitle={noColumns ? t('grid.emptyTable') : t('grid.emptyFixedTable')}
       emptyHint={noColumns ? t('grid.emptyTableHint') : t('grid.emptyFixedTableHint')}
@@ -3666,7 +3656,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       onRetry={() => void slice.refetch()}
     >
       {() => (
-    <Stack gap="xs" onPaste={onPasteGated} onCopy={onCopyGated} onKeyDown={onKeyDown}>
+    <Stack
+      gap="xs"
+      onPaste={onPaste}
+      onCopy={onCopyGated}
+      onKeyDown={onKeyDown}
+      {...(firstRows === null ? {} : { 'data-slice-head-preview': '', 'aria-busy': true })}
+    >
       {/*
        * ⛔ The first thing visible: the registry did not load. Before, there was
        * NOTHING here — the dropdown in the cell just became empty, and the operator
@@ -3682,7 +3678,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
        * colour, freezing; conditional buttons — at the end of the zone), row actions on the right; statuses — a separate status row under
        * the panel (constant height: the grid does not jump either).
        */}
-      <div ref={toolbarRef} className="ecr-grid-toolbar" data-grid-toolbar="">
+      {/* While only the first rows are there the buttons stand in their places, but none of them can act yet. */}
+      <div ref={toolbarRef} className="ecr-grid-toolbar" data-grid-toolbar="" inert={firstRows !== null}>
       <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
         <Fragment key={`edit-${String(historyRevision)}`}>
         {/* ✎ AC-5 (doc-flow-ui-polish): the button is disabled — a short explanation why (the sheet is read-only / nothing to undo). */}
@@ -3746,6 +3743,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         </Fragment>
         {/* ✎ 22.12 (owner 11.12: no empty bands in the document): «+ Filter» stands here, not in a row of its own. It is outside the
             keyed parts: they are rebuilt after every edit, which would close the open filter editor. */}
+        {baseView === undefined && firstRows !== null && (
+          <Button variant="default" className="ecr-tq-add" tabIndex={-1} aria-hidden="true">
+            <FilterButtonFace />
+          </Button>
+        )}
         {baseView !== undefined && (
           <Suspense
             fallback={
@@ -3808,12 +3810,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             <>
               {/* ✎ D3-A: deleting a user-added row (acts on the row of the focused cell); confirmation in
                   the component itself. The same visibility predicate as "Add row". */}
-              {allowsDynamicRows && !rowsReadOnly && data !== undefined && (
+              {allowsDynamicRows && !rowsReadOnly && drawn !== undefined && (
                 <DeleteRowControl
                   documentId={documentId}
                   tableInstanceId={tableInstanceId}
                   periodKey={periodKey}
-                  slice={data}
+                  slice={drawn}
                   documentRows={fullSlice?.rows}
                   onDeleted={() => void slice.refetch()}
                 />
@@ -3821,19 +3823,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
               {/* ✎ B139 (B75): "Lock rows…" (the `Document.RowLock` right) and the list of table locks. Does not depend
                   on the sheet state: locking is a mechanism separate from approval (templates "without submission"). */}
-              {lockTable !== null && data !== undefined && (
+              {lockTable !== null && drawn !== undefined && (
                 <RowLockControl
                   documentId={documentId}
                   periodKey={periodKey}
                   tableInstanceId={tableInstanceId}
                   table={lockTable}
-                  slice={data}
+                  slice={drawn}
                   locks={tableLocks}
                 />
               )}
             </>
           );
-          const hasRowActions = (allowsDynamicRows && !rowsReadOnly && data !== undefined) || (lockTable !== null && data !== undefined);
+          const hasRowActions = drawn !== undefined && ((allowsDynamicRows && !rowsReadOnly) || lockTable !== null);
           if (!narrowToolbar || !hasRowActions) return rowActions;
           return (
             <Popover position="bottom-end" shadow="md" withinPortal opened={moreOpened} onChange={setMoreOpened} closeOnClickOutside={false}>
@@ -3890,6 +3892,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         </VisuallyHidden>
       )}
       <div className="ecr-grid-hintrow">
+      {firstRows !== null && (
+        <Group gap="xs" wrap="nowrap" data-formula-bar="loading">
+          <Text size="xs" c="dimmed" role="status" title={t('grid.firstRows', { shown: firstRows.slice.rows.length, total: firstRows.totalRows })}>
+            {t('grid.firstRows', { shown: firstRows.slice.rows.length, total: firstRows.totalRows })}
+          </Text>
+        </Group>
+      )}
       {data !== undefined && (
         <GridFormulaBar
           tableInstanceId={tableInstanceId}
@@ -3991,11 +4000,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             {t('grid.recalculating')}
           </Text>
         )}
-        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded" title={t('grid.recalculated', { time: recalc.finishedAt })}>
-            {t('grid.recalculated', { time: recalc.finishedAt })}
-          </Text>
-        )}
+        {/* Never over an old number: not while it is being re-read, not when the re-read failed (the error with «Retry» stands above), not
+            while new rows wait for the cell editor to close (`sourceRows`). */}
+        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && (() => {
+          const state = slice.error !== null ? 'notRead' : sourceRows === rows ? 'succeeded' : 'held';
+          const text =
+            state === 'notRead' ? t('grid.recalculatedNotRead') : state === 'held' ? t('grid.recalculatedHeld') : t('grid.recalculated', { time: recalc.finishedAt });
+
+          return (
+            <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status={state} title={text}>
+              {text}
+            </Text>
+          );
+        })()}
         {recalc.outcome === 'failed' && (
           <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed" title={t('grid.recalcFailed')}>
             {t('grid.recalcFailed')}
@@ -4159,7 +4176,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           columns={gridColumnData}
           source={sourceRows}
           pinnedBottomSource={pinnedTotals}
-          readonly={readOnly}
+          readonly={readOnly || firstRows !== null}
           // ⛔ T4-03: a click on another cell/button closes the editor WITHOUT Enter -
           // without this the typed value silently vanished. Esc, as before, cancels
           // (`cancelChanges`); Enter/Tab commit, as before.
@@ -4175,6 +4192,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         />
       </div>
 
+      {/* The place of the status row below, so that what stands under the table does not move. */}
+      {firstRows !== null && (
+        <Text size="xs" aria-hidden="true">
+          {'\u00a0'}
+        </Text>
+      )}
       {/* ✎ UI-23: the status row under the grid — Count/Sum/Average of the selection. */}
       {data !== undefined && (
         <GridStatusBar
@@ -4406,8 +4429,7 @@ export function gridColumns(
         ? entriesOfLevel(lookupEntriesByRegistryId.get(column.lookupRegistryDefId) ?? [], column.lookupFilter)
         : null;
 
-    // ⚠ For the EDITOR "still in flight" and "empty" are different states (`X-13`); for
-    // display both give the raw identifier, so there is nothing to distinguish there.
+    // ⚠ For the EDITOR "still in flight" and "empty" are different states (`X-13`); for display both give the soft «…», never the identifier.
     const lookupEditorEntries =
       lookupEntries !== null &&
       column.lookupRegistryDefId !== null &&
@@ -4450,7 +4472,7 @@ export function gridColumns(
                 monthState === null
                   ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
                   : h('span', { class: 'ecr-header-name' }, [
-                      h('span', {}, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader)),
+                      h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader)),
                       h('span', { class: 'ecr-header-sr' }, ', '),
                       decisionKind === undefined || monthPeriod === null || monthDecision === undefined
                         ? h(
@@ -4578,7 +4600,7 @@ export function gridColumns(
       ...(column.dataType === 'Unit'
         ? {
             editor: createUnitCellEditor(units),
-            cellTemplate: (_h, props: { value?: unknown }) => unitCellDisplay(props.value, units ?? []),
+            cellTemplate: (_h, props: { value?: unknown }) => unitCellDisplay(props.value, units),
           }
         : {}),
 
@@ -4611,8 +4633,10 @@ export function gridColumns(
           // column. A sum under a column aligned differently from itself
           // reads as a foreign row.
           const totalsClass = numericClass === null ? cellStateClass('readOnly') : `${cellStateClass('readOnly')} ${numericClass}`;
+          // grid-total-mixed-units: the slice knows a unit only by column; without one the sum may add tonnes to cubic metres.
+          const unitHint = column.unitSymbol === null ? `${t('grid.totalsNoUnitHint')} ` : '';
           const totalsTitle =
-            total === undefined ? readOnlyHint : `${t('grid.totalsCellHint', { count: total.count })} ${readOnlyHint}`;
+            total === undefined ? readOnlyHint : `${t('grid.totalsCellHint', { count: total.count })} ${unitHint}${readOnlyHint}`;
 
           // ⚠ Conditional spreads — the same object shape as in the cell branch below (otherwise TS does not reduce the
           // union of return types to `CellProps` under `exactOptionalPropertyTypes`).

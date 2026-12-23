@@ -326,7 +326,15 @@ public sealed class MigrateDocumentVersionHandler(
 
     // fx-migration-rowchange-audit: the recalculation of documents whose rows the migration removed, added or restored.
     // `null` (direct constructor in tests) - nothing is queued for rows.
-    ICalculationTrigger? calculation = null)
+    ICalculationTrigger? calculation = null,
+
+    // The mark "out of date" of the months the migration queues, in its own transaction. `null` (direct constructor in tests) -
+    // nothing is marked beyond the row journal.
+    IUnlockedMonthRecalculation? unlocked = null,
+
+    // integ-recalc-self-heal (A1): the post-migration recalculation as an intent in T2 (both or neither); `null` (direct
+    // constructor in tests) — the old after-commit enqueue.
+    IRecalcOutbox? recalcOutbox = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1008,6 +1016,7 @@ public sealed class MigrateDocumentVersionHandler(
         var grantedUsers = new GrantedUsers([], Overflow: false);
         var formulaTables = 0;
         IReadOnlyList<CalculationTarget> rowChanges = [];
+        RecalcIntentRef? migrationIntent = null;
 
         // ⛔ Б1 (P1-1/P1-2): ДВІ транзакції з зафіксованим маркером «міграція в процесі» між ними.
         //  T1 — блок проєкту, структура документів, план, відмови; наприкінці ставить маркер і КОМІТИТЬСЯ: відтоді писарі
@@ -1070,6 +1079,12 @@ public sealed class MigrateDocumentVersionHandler(
                 documentId, projectId, current, target, mode, archived, dryRun: false, renames,
                 acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt).ConfigureAwait(false);
             var (dto, plan, foreignKeys) = (planned.Dto, planned.Plan, planned.ForeignKeys);
+            // The one refusal of every way that writes the header. An archived project says more about itself.
+            if (planned.HeaderMonths is { Count: > 0 } headerMonths && !dto.Refusals.Contains("projectArchived"))
+            {
+                throw HeaderApprovalRule.Refusal(headerMonths.Select(m => (m.SheetCode, m.PeriodKey)));
+            }
+
             ThrowIfRefused(
                 dto, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
                 planned.AssignmentConflicts);
@@ -1281,7 +1296,7 @@ public sealed class MigrateDocumentVersionHandler(
                     innerCt).ConfigureAwait(false);
             }
 
-            // The start is read before the completion removes the marker: it covers the ranges of an interrupted attempt too.
+            // Read before the completion removes the marker: it covers the ranges of an interrupted attempt too.
             var migrationStart = await store.ReadMigrationStartAsync(projectId, innerCt).ConfigureAwait(false);
             if (plan.NewRows.Count > 0 && calculation is not null)
             {
@@ -1289,9 +1304,25 @@ public sealed class MigrateDocumentVersionHandler(
             }
 
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
-            rowChanges = migrationStart is { } since
-                ? await store.ListRowChangesAsync(projectId, since, innerCt).ConfigureAwait(false)
+
+            // An empty removed row is not journalled, but a formula may count it: its month is queued together with the journalled ones.
+            rowChanges = migrationStart is { } start
+                ? [.. (await store.ListRowChangesAsync(projectId, start.StartedAt, innerCt).ConfigureAwait(false)).Union(start.RemovedRowMonths)]
                 : [];
+
+            // The jobs are queued after the commit and may fail for good: until then the months below must not look up to date. The
+            // project job (a formula changed) recalculates every month, otherwise only the months with changed rows are queued.
+            if (unlocked is not null && (formulaTables > 0 || rowChanges.Count > 0))
+            {
+                await unlocked.MarkMigratedAsync(projectId, formulaTables > 0 ? null : rowChanges, innerCt).ConfigureAwait(false);
+            }
+
+            // integ-recalc-self-heal (A1): the recalculation intent commits with the migration; a lost after-commit enqueue is
+            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate».
+            migrationIntent = recalcOutbox is not null && result is not null && formulaTables > 0
+                ? await recalcOutbox.AddAsync(Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow), innerCt)
+                    .ConfigureAwait(false)
+                : null;
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
@@ -1310,7 +1341,11 @@ public sealed class MigrateDocumentVersionHandler(
         // ⛔ LP-41: нова/змінена формула без перерахунку лишається порожньою до явної дії людини (інкрементний
         // шлях не бере формул поза зміненими комірками). Один coalesced перерахунок проєкту — лише коли план
         // щось додав чи змінив і лише ПІСЛЯ коміту; сухий прогін і перенос без змін формул нічого не ставлять.
-        if (result is not null && formulaTables > 0)
+        if (migrationIntent is { } intent)
+        {
+            await recalcOutbox!.DispatchNowAsync(intent, CancellationToken.None).ConfigureAwait(false);
+        }
+        else if (result is not null && formulaTables > 0)
         {
             await MigrationRecalculation
                 .EnqueueAsync(jobs, log, clock.UtcNow, projectId, formulaTables, CancellationToken.None)
@@ -1318,10 +1353,10 @@ public sealed class MigrateDocumentVersionHandler(
         }
         else if (result is not null && rowChanges.Count > 0 && calculation is not null)
         {
-            // fx-migration-rowchange-audit: rows changed without a formula change - the results of these documents are stale,
+            // fx-migration-rowchange-audit: rows changed without a formula change - the numbers of these documents may differ,
             // so they are queued. The project job above covers the rows too: never both.
             await MigrationRecalculation
-                .EnqueueRowChangesAsync(calculation, log, projectId, rowChanges, CancellationToken.None)
+                .EnqueueRowChangesAsync(jobs, calculation, log, projectId, rowChanges, CancellationToken.None)
                 .ConfigureAwait(false);
         }
 
@@ -1686,7 +1721,8 @@ public sealed class MigrateDocumentVersionHandler(
         ExtendedMappingRemap Extended,
         IReadOnlyList<HeaderLookupValueRow> LookupRows,
         int AssignmentConflicts = 0,
-        bool YearTransition = false);
+        bool YearTransition = false,
+        IReadOnlyList<ApprovedSheetMonth>? HeaderMonths = null);
 
     /// <summary>Підготовлені мапи Lookup: вхід планувальника, прочитані значення, цілі поза парою версій.</summary>
     private sealed record LookupPrepared(
@@ -1811,6 +1847,36 @@ public sealed class MigrateDocumentVersionHandler(
             {
                 refusals.Add("lookupLockedDocuments");
             }
+        }
+
+        // Owner, 23.12: with an approved month the entry stays, also with the consent above, which is left for submitted ones. The
+        // header belongs to every month, so months before the start of a move «from a month» count too.
+        IReadOnlyList<ApprovedSheetMonth> headerMonths = [];
+        if (lockedDocumentCount > 0)
+        {
+            var remapped = plan.LookupRemaps.Select(r => (r.HeaderFieldDefId, r.OldEntryId)).ToHashSet();
+            headerMonths = await store.ListApprovedMonthsAsync(
+                [.. lookup.Rows.Where(r => r.Locked && r.EntryId is { } e && remapped.Contains((r.HeaderFieldDefId, e)))
+                    .Select(r => r.DocumentId).Distinct()], ct).ConfigureAwait(false);
+        }
+
+        if (headerMonths.Count > 0)
+        {
+            refusals.Add(HeaderEntryApprovedRefusal);
+
+            // The person sees them in the list of affected sheets; a month that is there already is not listed twice.
+            var known = locked.Items.Where(i => i.Affected).Select(i => (i.DocumentId, i.SheetCode, i.PeriodKey)).ToHashSet();
+            var added = headerMonths.Where(m => !known.Contains((m.DocumentId, m.SheetCode, m.PeriodKey)))
+                .Select(m => new LockedSheetItem(m.DocumentId, m.SheetCode, m.PeriodKey, nameof(DocumentStatus.Approved), Affected: true)).ToList();
+            var replaced = added.Select(i => (i.DocumentId, i.SheetCode, i.PeriodKey)).ToHashSet();
+            List<LockedSheetItem> all = [.. added, .. locked.Items.Where(i => !replaced.Contains((i.DocumentId, i.SheetCode, i.PeriodKey)))];
+            locked = locked with
+            {
+                Affected = locked.Affected + added.Count,
+                Carried = Math.Max(0, locked.Carried - added.Count),
+                Items = [.. all.OrderByDescending(i => i.Affected).Take(MaxLockedItems)],
+                Truncated = locked.Truncated || all.Count > MaxLockedItems,
+            };
         }
 
         if (archived)
@@ -1984,8 +2050,11 @@ public sealed class MigrateDocumentVersionHandler(
 
         return new PlannedMigration(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
-            assignmentConflicts, yearTransition);
+            assignmentConflicts, yearTransition, headerMonths);
     }
+
+    /// <summary>Refusal: the move would replace an entry in the header of a document with approved months.</summary>
+    internal const string HeaderEntryApprovedRefusal = "headerEntryApproved";
 
     /// <summary>
     /// Готує вхід планувальника з мап запиту: читає значення шапки (один запит), перевіряє, що старі записи з

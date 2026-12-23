@@ -88,12 +88,15 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    /// <summary>The row journal of the document: period/instance/row/key/action/origin/user.</summary>
+    /// <summary>
+    /// The row journal of the document: period/instance/row/key/action/origin/user. Entries without a row (the mark of a whole sheet)
+    /// are left out: <c>ResultsStaleAsync</c> sees them.
+    /// </summary>
     private static Task<List<string>> RowJournalAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, long documentId)
         => db.Database.SqlQuery<string>($"""
             SELECT CONCAT(PeriodKey, N'/', TableInstanceId, N'/', TableRowId, N'/', RowKey, N'/', Action, N'/', Origin, N'/', ChangedByUserId) AS Value
               FROM aud.RowChange
-             WHERE DocumentId = {documentId}
+             WHERE DocumentId = {documentId} AND TableRowId <> 0
              ORDER BY Id
             """).ToListAsync();
 }

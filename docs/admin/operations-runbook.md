@@ -161,6 +161,7 @@ Api й воркер на **одному** хості — різні ролі й 
 | `Jobs:Excel:MaxConcurrency` | 2 | скільки задач експорту/імпорту Excel виконується одночасно (AN-116). `Database`: окремий лейн `excel` з власними місцями — не займає ні чотирьох спільних, ні резерву перерахунку формул; `Quartz`: задача понад межу відкладається на 5 с, не тримаючи потоку пулу. Мінімум 1 |
 | `Jobs:Quartz:ThreadCount` | 16 | потоків пулу Quartz (режим `Quartz`; вбудоване значення Quartz — 10). Мінімум 1 |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | 4 | скільки ДОКУМЕНТНИХ задач розкладу перерахунку проєкту (після переносу версії, нічний, адмін-команда) виконується одночасно (F1). Режим `Quartz`: понад межу задача відкладається триґером (потік пулу вільний), FIFO. Ручний «Перерахувати» документа й перерахунок після правки комірок межі не мають. У `Database` — лічильник у базі на весь пул; ✎ 2026-11-21 (L1b, `D-561`): виконавець із кількома місцями (воркер Api при `Jobs:Recalculation:Executor = InProcess`) останнє вільне місце дітям розкладу не віддає — дітей на процес не більше «місця − 1» (типово 3 із 4), тож ручний, авто й задачі інших лейнів беруться за одне опитування; на старті — рядок Information з фактичною кількістю, не попередження. Попередження старту — лише там, де такого резерву немає: Quartz (межа ≥ `Jobs:Quartz:ThreadCount`) і пул `EcrWorker` (межа ≥ `Jobs:Workers:Count`, у дочірнього процесу одне місце). Мінімум 1 |
+| `Recalculation:PendingFormulaMaxCells` | 1000000 | скільки обчислених, але ще не записаних комірок один крок перерахунку тримає в пам'яті. Захищає пам'ять служби; понад межу крок відмовляє (`err.ECR-CALC-0422.recalcTooLarge`), нічого з нього не записано, попередні числа лишаються. Чому стільки: 22.12.2026 найбільший документ мав 147 827 обчислених комірок за весь рік — запас понад 6 разів. Побачили цю відмову — підніміть значення й перезапустіть службу (і `EcrWorker`) |
 | `Jobs:Recalculation:MaxDeferralMinutes` | 30 | стеля сумарного очікування зайнятого ресурсу (лок документа перерахунку), хв від ПЕРШОГО відкладення задачі. Після неї задача — `Failed` із причиною «ресурс зайнятий» (`jobs.deferralExhausted`); перерахунок формул після правки й перерахунок документа з ціллю перепоставляються один раз злиттям (без витіснення виконуваного), друга стеля — вже без перепостановки (AN-13 D4). Діє в `EcrApi` і `EcrWorker`; воркер `appsettings.json` Api не читає — йому той самий ключ задається оточенням служби (`ECR_Jobs__Recalculation__MaxDeferralMinutes`). Мінімум 1 |
 | `Database:SheetLockTimeoutSeconds` | 30 | очікування блокування аркуша, с |
 | `Database:MaxPoolSize` | 200 | стеля пулу з'єднань SQL (`Max Pool Size`), якщо в рядку підключення її не задано; задане в рядку має перевагу (AN-106) |
@@ -463,6 +464,9 @@ IF @@ROWCOUNT = 0
 | `Jobs:Queue:Mode` | так, поза Development (`deploy-ecr.ps1` пише сам) | *порожньо* | Одне з: Quartz, Database. |
 | `Jobs:Queue:PollIntervalMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
+| `Jobs:RecalcOutbox:ApprovedOverrideHours` | ні | `24` | Ціле число, не менше 1. how long after the confirmation a delayed recalculation may still rewrite approved months |
+| `Jobs:RecalcOutbox:IntervalSeconds` | ні | `5` | Ціле число, не менше 1. how often recalculations that could not be queued are tried again; one short read when there are none |
+| `Jobs:RecalcOutbox:RetentionDays` | ні | `7` | Ціле число, не менше 1. how long the record of a queued recalculation is kept |
 | `Jobs:Recalculation:CellChangeSkewSeconds` | ні | `3600` | Ціле число, не менше 60. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |
@@ -499,6 +503,7 @@ IF @@ROWCOUNT = 0
 | `PiSqlClient:TimestampZone` | ні | — | Одне з: ClientLocal, Utc. |
 | `PiWebApi:AllowedHosts` | ні | `[]` | Значення на старті не перевіряється. |
 | `PiWebApi:AllowInsecureHttp` | ні | `false` | `true` або `false`. |
+| `Recalculation:PendingFormulaMaxCells` | ні | `1000000` | Ціле число, не менше 1. |
 | `Registries:ExportMaxRows` | ні | `50000` | Ціле число, не менше 1. |
 | `Registries:ImportMaxBytes` | ні | `1048576` | Ціле число, не менше 1. |
 | `ReportDatasets:MaxColumns` | ні | `1024` | Ціле число, не менше 1. |
@@ -580,6 +585,13 @@ IF @@ROWCOUNT = 0
 | `/health/live` | анонімно | нічого: процес відповідає |
 | `/health/ready` | анонімно | `db`, `jobs`, `sources`, `worker` (п. 10), `reportviews` (п. 12), `tzdata` (п. 13), `transport` (п. 11) — ✎ 2026-09-30, порядок як у `Program.cs`. Подробиці `db` приховано. ✎ 2026-12-02 (D-585): опис і `data` решти перевірок видно лише після входу або запитом **із самого сервера** (`localhost` чи власне ім'я сервера, без проксі); анонімний запит з мережі отримує назви перевірок, стани й загальну фразу |
 | `/health/db` | будь-який користувач після входу (право `System.ViewHealth` **не** потрібне) | редакція, RCSI, файлові групи, запас партицій `pf_ByPeriodKey`, обмеження режиму, кільце ключів Data Protection |
+
+`recalcoutbox` (`Degraded`): перерахунки, які збережено разом зі зміною, але хоч раз не вдалося поставити в чергу, або 15 хвилин ніхто не
+бере жодного (служба, що ставить їх, не працює: перезапустити). Числа таких документів старі, а після публікації методології їхні
+аркуші ще й не можна подати. Причина — в тексті картки (з правом `System.ViewHealth`) і в журналі служби за словами
+`Recalculation intent`; після її усунення система поставить їх сама. Документ після публікації звільняє і «Recalculate whole
+document» у ньому: коли перераховано всі місяці публікації, запис закривається з поміткою `Settled by run …`. Виправляти таблицю
+`itg.RecalcOutbox` запитами не треба.
 
 HTTP-код: `Healthy` і `Degraded` дають **200**, `Unhealthy` — **503**. Моніторинг
 має читати поле `status` у JSON, а не лише код відповіді.

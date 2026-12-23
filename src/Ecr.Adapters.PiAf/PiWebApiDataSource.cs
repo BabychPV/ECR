@@ -51,6 +51,9 @@ public sealed partial class PiWebApiDataSource(
     /// </remarks>
     public const int MaxAttempts = 3;
 
+    /// <summary>How long one attempt waits, seconds; not a setting. The timeout message names it (<c>SourceTimeoutTextTests</c>).</summary>
+    public const int RequestTimeoutSeconds = 30;
+
     /// <summary>Base delay between attempts; then it doubles.</summary>
     public static TimeSpan RetryDelay => TimeSpan.FromSeconds(2);
 

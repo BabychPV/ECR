@@ -33,7 +33,11 @@ public sealed class FormulaWriteDeferral : IDisposable
     /// <summary>Configuration key of the pending cell limit (DESIGN 2).</summary>
     public const string MaxCellsKey = "Recalculation:PendingFormulaMaxCells";
 
-    /// <summary>Default of <see cref="MaxCellsKey"/>: one million unwritten cells per step.</summary>
+    /// <summary>
+    /// Default of <see cref="MaxCellsKey"/>: one million unwritten cells per step. It guards the memory of the service, not a rule
+    /// of the data: measured 22.12.2026, the largest document has 147 827 calculated cells in a whole year, and a step holds at
+    /// most the months it computes at once, so the margin is more than six times.
+    /// </summary>
     public const int DefaultMaxCells = 1_000_000;
 
     /// <summary>Periods with formula passes still to be written, ascending.</summary>
@@ -145,9 +149,17 @@ public sealed class FormulaWriteDeferral : IDisposable
             _cells += pending.ByInstance.Values.Sum(cells => (long)cells.Count);
             if (_cells > _maxCells)
             {
-                throw new InvalidOperationException(
-                    $"The recalculation step holds more than {_maxCells.ToString(System.Globalization.CultureInfo.InvariantCulture)} "
-                    + $"unwritten formula cells ({MaxCellsKey}). Nothing was written; recalculate fewer months at once or raise the limit.");
+                // A rule of the product, not a crash: the text of the job names the setting, and a repeat (it would end the same)
+                // is not made (JobRetryPolicy).
+                var max = _maxCells.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                throw new Errors.BusinessRuleException(
+                    "ECR-CALC-0422",
+                    $"The recalculation has more than {max} calculated cells in one step, so the step was not written. Raise {MaxCellsKey}.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-CALC-0422.recalcTooLarge",
+                        ["max"] = max,
+                    });
             }
 
             if (!_byPeriod.TryGetValue(period, out var list))

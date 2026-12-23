@@ -76,17 +76,21 @@ public sealed partial class SheetCopyQuerySitesTests
 
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
+        ["src/Ecr.Infrastructure/Jobs/RecalcIntentHandlers.cs"] =
+            "integ-recalc-self-heal: the approval state of the source sheet itself (SheetCopyId == null); a copy is no source",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.SharedValues.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] =
             "огляд b11 №3: обраний документ-джерело зв'язки за рік — лише екземпляри оригіналу (SheetCopyId = NULL), як DocumentSourceStore",
+        ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.Publish.cs"] =
+            "integ-recalc-self-heal: only whether the document has a table bound to the methodology in the year; a publish recalculates the document with its copies, so an original and a copy hold it alike",
         ["src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs"] =
             "P-1123-18: лише факт ЗАТВЕРДЖЕНОГО стану в періоді — оригінал чи будь-яка копія однаково знімає період із прибирання",
         ["src/Ecr.Infrastructure/Jobs/OpenedPeriodRecalculation.cs"] =
             "D-575: лише DISTINCT DocumentId екземплярів відкритого періоду — перерахунок документа сам рахує оригінал і кожну копію",
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] =
-            "whole document month: every instance counts, original and copies; a row is journalled under its own instance, the job calculates all of them",
+            "whole document month: every instance counts, original and copies; a table and a row are journalled under their own instance, the job calculates all of them",
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] =
             "лише факт існування рядків за аркушем/таблицею версії — і копія, і оригінал однаково блокують відкидання",
         ["src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs"] = "OriginalOnly (адресати й відсутні екземпляри)",
@@ -112,7 +116,11 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceStore.cs"] =
             "B80: обраний документ-джерело року — екземпляри оригіналу (SheetCopyId == null), як у завантажувачі складу",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.cs"] =
-            "B80 N4: затвердження місяця споживача — стани оригіналів аркушів (ApprovalState.SheetCopyId == null); копії не враховуються",
+            "B80 N4: an approved consumer month - states of the originals (ApprovalState.SheetCopyId == null); a month not approved yet: each "
+            + "sheet is judged by its own state, the original and every copy (a copy is submitted by itself)",
+        ["src/Ecr.Infrastructure/Persistence/SourceFormulaTables.cs"] =
+            "which tables of a source have formulas: a table counts if the document has it at all, original or copy - a copy never exists "
+            + "without its original, and the statement that uses the answer reads originals only (DocumentSourceIssues.States.cs)",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
             + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "
@@ -121,6 +129,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80 N4: кандидати STALE_APPROVED_DEPENDENT — затверджені стани оригіналу аркуша (SheetCopyId == null), як у DocumentSourceIssues",
         ["src/Ecr.Infrastructure/Persistence/SourceImpactAssessor.cs"] =
             "B80 N5: наслідки зміни джерела (sourceImpact) — затверджені стани споживачів лише оригіналу аркуша (ApprovalState.SheetCopyId == null), як у DocumentSourceIssues",
+        ["src/Ecr.Infrastructure/Persistence/FullyApprovedMonths.cs"] =
+            "a month counts as approved only with the original AND every copy approved, each by its own state (SheetCopyId = Id of its row)",
         ["src/Ecr.Infrastructure/Persistence/RegistryImpactStore.cs"] =
             "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал",
         ["src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs"] =
@@ -190,6 +200,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "кампанія по документах (campaign-attention): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий аркуш у лічильниках; хто діє — стани без копій не відрізняються (подавач/відхилений будь-якого рядка)",
         ["src/Ecr.Infrastructure/Persistence/ArchiveReadinessStore.cs"] =
             "готовність року (project-window §10.1): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий рядок з номером",
+        ["src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs"] =
+            "Issues of the document list: findings of a check are about originals, so their sheet state is the original's "
+            + "(SheetCopyId IS NULL); a calculation problem takes the state of its own copy.",
         ["src/Ecr.Infrastructure/Persistence/DocumentListSummaryStore.cs"] =
             "смуга переліку: копія — окремий аркуш складу зі своїм станом",
 

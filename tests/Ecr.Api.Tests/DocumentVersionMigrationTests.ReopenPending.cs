@@ -6,6 +6,7 @@ using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.AspNetCore.TestHost;
@@ -116,7 +117,11 @@ public sealed partial class DocumentVersionMigrationTests
             await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
         }
 
-        var target = CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey);
+        // One document - its own job. A window may open many documents: in the transaction only the job of the project.
+        var target = !sheet && enlists
+            ? ProjectMonthsRecalculationTarget.Of(Assert.Single(ProjectMonthsRecalculationRequest.Of(
+                s.Doc.ProjectId, [new CalculationTarget(s.Doc.DocumentId, s.Doc.PeriodKey)])))
+            : CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey);
         var committed = new List<bool>();
         var jobs = new TailRecordingScheduler
         {
@@ -189,13 +194,14 @@ public sealed partial class DocumentVersionMigrationTests
             }
             : new EcrApiFactory(sql);
 
-    /// <summary>Whether another connection already sees the opening (a row the transaction still holds is skipped).</summary>
+    /// <summary>Whether another connection already sees the opening (a row the transaction still holds is skipped). The changed column
+    /// is read on purpose: an index without it holds no lock of the opening and would show the row.</summary>
     private bool OpeningCommitted(Scenario s, bool sheet)
     {
         using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         return (sheet
             ? db.Database.SqlQuery<int>(
-                $"SELECT COUNT(*) AS Value FROM wf.ApprovalState WITH (READCOMMITTEDLOCK, READPAST) WHERE DocumentId = {s.Doc.DocumentId}")
+                $"SELECT COUNT(*) AS Value FROM wf.ApprovalState WITH (READCOMMITTEDLOCK, READPAST) WHERE DocumentId = {s.Doc.DocumentId} AND [Status] = {(byte)DocumentStatus.Draft}")
             : db.Database.SqlQuery<int>(
                 $"SELECT COUNT(*) AS Value FROM doc.Project WITH (READCOMMITTEDLOCK, READPAST) WHERE Id = {s.Doc.ProjectId} AND WindowOffsetDays > 0"))
             .AsEnumerable().Single() == 1;

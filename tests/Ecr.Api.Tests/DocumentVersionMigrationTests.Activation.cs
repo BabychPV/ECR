@@ -91,6 +91,39 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
+    /// <summary>
+    /// The migration of the draft only removed an empty row: no row is journalled, but a formula may count the rows, so the activation
+    /// queues the month and marks it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-activate-after-version-migration")]
+    public async Task Draft_activated_after_a_migration_that_removed_an_empty_row_is_queued_and_marked()
+    {
+        var s = await ArrangeDraftAsync().ConfigureAwait(true);
+        _ = await AddFormulaSheetAsync(
+            s, "CNT", sourceRows: ["R1", "R2", "R3"], targetRows: ["R1", "R3"], emptyRow: "R2").ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        try
+        {
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+            var migration = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+            Assert.DoesNotContain(migration.Calls, c => c.TargetKey == AutoTarget(s));
+
+            var jobs = await ActivateRecordingJobsAsync(s).ConfigureAwait(true);
+
+            Assert.Single(jobs.Calls, c => c.TargetKey == AutoTarget(s));
+            Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>The queued job runs for real: the formula counts the added row right after the activation.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -155,7 +188,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     private static string AutoTarget(Scenario s) => CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey);
 
-    /// <summary>A draft project with the longest window: whatever the date of the run, the activation does not close its month.</summary>
+    /// <summary>A draft project with the longest window: whatever the date of the run, its month may be recalculated after the activation, closed or not.</summary>
     private async Task<Scenario> ArrangeDraftAsync()
     {
         var s = await ArrangeAsync(Target.OnlyLabels, extraPermission: "Project.Manage").ConfigureAwait(false);
@@ -179,7 +212,7 @@ public sealed partial class DocumentVersionMigrationTests
         return jobs;
     }
 
-    /// <summary>Activates the project; the month of the scenario must be open for recalculation afterwards.</summary>
+    /// <summary>Activates the project; the month of the scenario has started then. Closed is fine: the project window is open.</summary>
     private async Task ActivateAsync(HttpClient client, Scenario s)
     {
         using var response = await client.PostAsync(
@@ -191,6 +224,6 @@ public sealed partial class DocumentVersionMigrationTests
         var state = await db.Periods.AsNoTracking()
             .Where(p => p.ProjectId == s.Doc.ProjectId && p.PeriodKeyValue == s.Doc.PeriodKey.Value)
             .Select(p => p.State).SingleAsync().ConfigureAwait(false);
-        Assert.True(state is PeriodState.Open or PeriodState.Grace, $"the month is {state}");
+        Assert.NotEqual(PeriodState.Scheduled, state);
     }
 }

@@ -129,7 +129,11 @@ public sealed partial class CalcSubjectService(
     }
 
     /// <summary>✎ sync-months-outside-project: how many rejected rows one response lists (no more are stored).</summary>
-    public const int MaxRejectedRows = 1_000;
+    /// <remarks>
+    /// Why it is enough: measured 22.12.2026, the largest run rejected 290 rows and the largest month has 689 source rows with a
+    /// result. Above it the list says how many there are and how to see the rest: fix the causes shown and recalculate.
+    /// </remarks>
+    public const int MaxRejectedRows = ICalcSubjectStore.MaxIssues;
 
     private static CalcSubjectAttemptDto? Attempt(CalcSubjectAttemptInfo? attempt)
         => attempt is null ? null : new CalcSubjectAttemptDto(attempt.RunId, attempt.Failed, attempt.FinishedAt, attempt.RowsRejected)
@@ -412,7 +416,7 @@ public sealed record CalcSubjectPeriodDto(
 public sealed record CalcSubjectAttemptDto(long RunId, bool Failed, DateTime FinishedAt, int RowsRejected)
 {
     /// <summary>
-    /// Known cause of the failure: <c>sourceProjectMissing</c> or <c>sourceProjectArchived</c>; <c>null</c> — not failed or not
+    /// Known cause of the failure: <c>sourceProjectMissing</c>, <c>sourceProjectArchived</c> or <c>windowClosed</c>; <c>null</c> — not failed or not
     /// known (also runs stored before the code).
     /// </summary>
     public string? Cause { get; init; }

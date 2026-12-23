@@ -9,7 +9,6 @@ import {
   filterKindOf,
   isDataRow,
   operatorsFor,
-  runSliced,
   type FacetValue,
   type FilterKind,
   type FilterOp,
@@ -19,6 +18,7 @@ import {
 } from './tableQuery';
 import { FilterButtonFace } from './FilterButtonFace';
 import { SyncRows } from './useTableQueryView';
+import { runSliced } from './slicedWork';
 import './tableQueryBar.css';
 
 export interface TableQueryBarProps {
@@ -124,6 +124,27 @@ function useFacets(slice: TableSliceDto, column: ColumnDto | undefined, query: T
   return counted !== null && counted.of.every((input, i) => input === inputs[i]) ? counted.values : null;
 }
 
+/** More values than this are not drawn at once: the list says how many there are, and the search goes over all of them. */
+const ShownValues = 200;
+
+interface ValueList {
+  readonly shown: readonly (FacetValue & { readonly label: string })[];
+  /** How many values match the search (all of them without one). */
+  readonly total: number;
+}
+
+/** What the list of values shows: the chosen ones that would not be seen otherwise, then the most frequent matches. */
+function valueList(values: readonly FacetValue[], chosen: readonly string[], needle: string, labelOf: (value: string) => string): ValueList {
+  const text = needle.trim().toLocaleLowerCase();
+  const all = values.map((value) => ({ ...value, label: labelOf(value.value) }));
+  const matches = text === '' ? all : all.filter((value) => value.label.toLocaleLowerCase().includes(text));
+  const shown = matches.slice(0, ShownValues);
+  const seen = new Set(shown.map((value) => value.value));
+  const picked = new Set(chosen);
+
+  return { shown: [...all.filter((value) => picked.has(value.value) && !seen.has(value.value)), ...shown], total: matches.length };
+}
+
 function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: QueryContext): string {
   if (filter.op === 'empty' || filter.op === 'notEmpty') return '';
   if (filter.vs !== undefined) {
@@ -187,16 +208,35 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
     return () => document.removeEventListener('keydown', onKey, true);
   }, [busy, editing, onCancel]);
 
-  const found = useMemo(() => {
+  // A column with a condition is not offered again: its condition is changed on its mark (fx-filter-list-hides-filtered-columns). A sort hides nothing.
+  const { found, taken } = useMemo(() => {
     const needle = search.trim().toLowerCase();
+    const filtered = new Set(query.filters.map((filter) => filter.col));
+    const matches = columns.filter((column) => column.header.toLowerCase().includes(needle));
 
-    return columns.filter((column) => needle === '' || column.header.toLowerCase().includes(needle)).slice(0, 50);
-  }, [columns, search]);
+    return { found: matches.filter((column) => !filtered.has(column.code)).slice(0, 50), taken: matches.filter((column) => filtered.has(column.code)) };
+  }, [columns, search, query.filters]);
+  // Said only to a person who looks for such a column, or when no other column is left.
+  const takenText =
+    taken.length === 0 || (search.trim() === '' && found.length > 0)
+      ? null
+      : search.trim() === ''
+        ? t('grid.query.allFiltered')
+        : t('grid.query.alreadyFiltered', { columns: taken.slice(0, 3).map((column) => column.header).join(', ') + (taken.length > 3 ? ', …' : '') });
 
   const draftColumn = draft === null ? undefined : byCode.get(draft.col);
   const draftKind = draftColumn === undefined ? 'text' : kindOf(draftColumn, slice);
   const listed = draftColumn !== undefined && (draftKind === 'set' || draftKind === 'bool');
   const options = useFacets(slice, listed ? draftColumn : undefined, query, context);
+  const [valueSearch, setValueSearch] = useState('');
+  const chosen = draft?.vs;
+  const list = useMemo(
+    () =>
+      options === null || draftColumn === undefined || chosen === undefined
+        ? null
+        : valueList(options, chosen, valueSearch, (value) => (value === '' ? t('grid.query.emptyValue') : (context.labelOf?.(draftColumn, value) ?? value))),
+    [options, draftColumn, chosen, valueSearch, context],
+  );
 
   /** The chips row goes away with the last condition: focus stays on «+ Filter», not at the page start. */
   const change = (next: TableQuery): void => {
@@ -218,6 +258,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
   const startDraft = (column: ColumnDto, existing?: { filter: QueryFilter; index: number }): void => {
     const kind = kindOf(column, slice);
+    setValueSearch('');
     setDraft({
       index: existing?.index ?? -1,
       col: column.code,
@@ -369,8 +410,9 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 onChange={(event) => setSearch(event.currentTarget.value)}
                 data-tq-column-search=""
               />
+              {takenText !== null && <Text size="xs" role="status" data-tq-taken="">{takenText}</Text>}
               <div className="ecr-tq-columns" role="list">
-                {found.length === 0 && <Text size="xs" c="dimmed">{t('grid.query.noColumns')}</Text>}
+                {found.length === 0 && takenText === null && <Text size="xs" c="dimmed">{t('grid.query.noColumns')}</Text>}
                 {found.map((column) => (
                   <Button key={column.code} variant="subtle" fullWidth justify="flex-start" role="listitem" onClick={() => startDraft(column)} data-tq-column={column.code}>
                     {column.header}
@@ -395,14 +437,34 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 data-tq-operator=""
               />
               {needsValue && (draftKind === 'set' || draftKind === 'bool') && (
+                <>
+                {options !== null && options.length > ShownValues && (
+                  <TextInput
+                    label={t('grid.query.searchValue')}
+                    value={valueSearch}
+                    onChange={(event) => setValueSearch(event.currentTarget.value)}
+                    // Enter ends the search text; the condition is applied by «Apply».
+                    onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); } }}
+                    data-tq-value-search=""
+                  />
+                )}
+                {list !== null && options !== null && options.length > ShownValues && (
+                  <Text size="xs" c="dimmed" aria-live="polite" data-tq-values-shown="">
+                    {list.total === 0
+                      ? t('grid.query.noValues')
+                      : list.total > ShownValues
+                        ? t('grid.query.valuesShown', { shown: ShownValues, total: list.total })
+                        : t('grid.query.valuesFound', { total: list.total })}
+                  </Text>
+                )}
                 <Stack gap="xs" className="ecr-tq-columns">
-                  {options === null && <Text size="xs" c="dimmed" data-tq-counting="">{t('common.loading')}</Text>}
-                  {options?.map((option) => (
+                  {list === null && <Text size="xs" c="dimmed" data-tq-counting="">{t('common.loading')}</Text>}
+                  {list?.shown.map((option) => (
                     <Checkbox
                       key={option.value}
                       checked={draft.vs.includes(option.value)}
                       {...(option.count === 0 ? { className: 'ecr-tq-zero', 'data-tq-zero': '' } : {})}
-                      label={`${option.value === '' ? t('grid.query.emptyValue') : (context.labelOf?.(draftColumn, option.value) ?? option.value)} (${option.count})`}
+                      label={`${option.label} (${option.count})`}
                       onChange={(event) => {
                         const on = event.currentTarget.checked;
                         setDraft({ ...draft, vs: on ? [...draft.vs, option.value] : draft.vs.filter((value) => value !== option.value) });
@@ -410,6 +472,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                     />
                   ))}
                 </Stack>
+                </>
               )}
               {needsValue && draftKind !== 'set' && draftKind !== 'bool' && (
                 <TextInput

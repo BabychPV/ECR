@@ -48,8 +48,14 @@ public sealed class PublishMethodologyHandler(
     IMethodologySourceReadStore? sourceReads = null,
     // Template batch AC-3 (D-NEW 20.12): range recalculation after publish; absent (manual assembly, tests) — none.
     ICalculationTrigger? recalculation = null,
-    Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null,
+    // integ-recalc-self-heal (A3): the range recalculation as an intent in the publish transaction; `null` (manual assembly,
+    // tests) — the old after-commit enqueue.
+    IRecalcOutbox? recalcOutbox = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
+    /// <summary>The range-recalculation intent written by the publish transaction of this request (A3).</summary>
+    private RecalcIntentRef? _publishIntent;
+
     /// <summary>Ключ попередження: комбінації значень реальних рядків, яких не зачіпає жодне правило (ФВ-13.9).</summary>
     public const string CoverageGapsWarningKey = "publish.warning.ruleCoverageGaps";
 
@@ -221,6 +227,7 @@ public sealed class PublishMethodologyHandler(
                 // в цій транзакції (відмова відкочує і публікацію, і подію журналу, як для скрипта).
                 await Templates.DependencyCyclePublishCheck
                     .RefuseMethodologiesAsync(dependencyGraph, [methodology.Id], onCycle, token).ConfigureAwait(false);
+                await AddPublishIntentAsync(methodology, version, token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
@@ -1920,6 +1927,7 @@ public sealed class PublishMethodologyHandler(
                     token).ConfigureAwait(false);
 
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
+                await AddPublishIntentAsync(methodology, version, token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
@@ -1927,11 +1935,35 @@ public sealed class PublishMethodologyHandler(
     }
 
     /// <summary>Template batch AC-3: queues the recalculation of the published version's range (never throws).</summary>
+    /// <remarks>
+    /// integ-recalc-self-heal (A3): with the outbox — the fast path of the intent written by the publish transaction: it only plans the
+    /// work, the dispatcher queues it document by document after the response; a failure is shown AND stays pending, so it is retried.
+    /// </remarks>
     private async Task<PublishRecalculationOutcome?> QueueRangeRecalculationAsync(
         Methodology methodology, MethodologyVersion version, CancellationToken ct)
-        => recalculation is null
-            ? null
-            : await MethodologyPublishRecalculation.EnqueueAsync(bindings, recalculation, logger, methodology, version, ct);
+    {
+        if (recalculation is null)
+        {
+            return null;
+        }
+
+        // Consumed once: a later publish in the same scope never dispatches this request's intent.
+        var publishIntent = _publishIntent;
+        _publishIntent = null;
+        if (recalcOutbox is not null && publishIntent is { } intent)
+        {
+            var outcome = await recalcOutbox.DispatchNowAsync(intent, ct).ConfigureAwait(false);
+            return outcome?.Detail as PublishRecalculationOutcome ?? new PublishRecalculationOutcome(0, 0, 0, Failed: true);
+        }
+
+        return await MethodologyPublishRecalculation.EnqueueAsync(bindings, recalculation, logger, methodology, version, ct);
+    }
+
+    /// <summary>A3: the range-recalculation intent, the last statement of the publish transaction.</summary>
+    private async Task AddPublishIntentAsync(Methodology methodology, MethodologyVersion version, CancellationToken ct)
+        => _publishIntent = await recalcOutbox
+            .TryAddAsync(recalculation is null ? null : RecalcIntents.ForMethodologyPublish(methodology.Id, version.Id), ct)
+            .ConfigureAwait(false);
 
     private static MethodologyDescriptor Descriptor(Methodology methodology, MethodologyVersion version)
         => new(

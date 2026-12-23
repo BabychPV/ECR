@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
+import { summary, SummaryUrl } from './bindingFixtures';
 
 /**
  * A failure of the auxiliary reference made the `Select` list EMPTY — and stayed silent
@@ -102,6 +103,9 @@ function mockApi(fails: 'columns' | 'nothing'): void {
 
       // The panel's own list ALWAYS arrives: what is verified is the failure
       // of the auxiliary reference, not an empty panel.
+      if (url.endsWith(SummaryUrl)) {
+        return json(summary(0, []));
+      }
       if (url.includes('/api/v1/methodologies/1/')) {
         return json([]);
       }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { useReturnFocusOnUnmount } from '@/shared/a11y/focus';
+import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { Alert, Button, Group, Modal, Progress, Radio, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -37,6 +37,9 @@ export function refusalText(reason: string): string {
       return t('documents.migrateRefusalGuarded');
     case 'sheetsLocked':
       return t('documents.migrateRefusalSheetsLocked');
+    // The header belongs to every month: an approved one keeps its registry entry.
+    case 'headerEntryApproved':
+      return t('documents.migrateRefusalHeaderApproved');
     // ✎ V-7: manual values (D-461) on submitted/approved sheets that the target does not allow.
     case 'lockedOverridesLost':
       return t('documents.migrateRefusalLockedOverrides');

@@ -1,12 +1,16 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Calculations.Scripting;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -138,7 +142,14 @@ public sealed partial class MethodologyImplicitRegistryUseTests
 
         var impact = new RegistryImpactStore(db);
         Assert.Empty(await impact.ListImpactedAsync(registry.DefId, null, 100, CancellationToken.None));
-        Assert.Empty(await impact.ListImpactedForDocumentsAsync(registry.DefId, [month.DocumentId], CancellationToken.None));
+
+        // The job reads the month in any state; the trigger refuses an archived project.
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var trigger = new CalculationTrigger(
+            jobs, new PeriodStore(db, new TestClock(DateTime.UtcNow)), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
+        await new RegistryImpactRecalculationJob(impact, trigger).ExecuteAsync(
+            new RegistryImpactRecalculationRequest(registry.DefId, [month.DocumentId], "test"), Substitute.For<IJobProgress>(), CancellationToken.None);
+        Assert.DoesNotContain(jobs.ReceivedCalls(), c => c.GetMethodInfo().Name.StartsWith("Enqueue", StringComparison.Ordinal));
         Assert.Equal(before, await ResultAsync(month));
     }
 

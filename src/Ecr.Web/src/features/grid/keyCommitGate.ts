@@ -28,6 +28,7 @@
  * typing speed is not delayed - the window opens only after Enter/Tab.
  */
 
+import { acceptsOutsidePaste } from './bodyPaste';
 import { isContainerRendered } from './containerRendered';
 import { isEnterKeyEvent } from './keyboardCompat';
 
@@ -92,12 +93,44 @@ function isAltGrChar(event: KeyboardEvent): boolean {
 interface QueuedKey {
   readonly init: KeyboardEventInit;
   readonly target: EventTarget | null;
+  /** Not a key but a paste, in its place among the keys. */
+  readonly paste?: QueuedPaste;
+  /** Not a key but the mouse on a cell: carried out when the keys before it have done their work. */
+  readonly mouse?: QueuedMouse;
 }
 
-/** State of the commit hold of the grid container (for deferring paste, AN-39/L8-16). */
+interface QueuedMouse {
+  readonly type: string;
+  readonly init: MouseEventInit;
+  /** The place the person pressed: the element, and where it stands - its section, row and column. */
+  readonly target: Element;
+  readonly section: string;
+  readonly row: string | null;
+  readonly column: string | null;
+  /** The pointer inside the cell. */
+  readonly dx: number;
+  readonly dy: number;
+}
+
+interface QueuedPaste {
+  readonly text: string;
+  readonly run: (text: string) => void;
+  /** Nothing is pasted, and the person is told why. */
+  readonly refused: (why: PasteRefusal) => void;
+}
+
+/** `nowhere` - no next cell, the value just typed is still the selected one; `field` - the open editor takes no text; `closed` - the table is gone. */
+export type PasteRefusal = 'nowhere' | 'field' | 'closed';
+
+/** A key that would change a cell: a character, Delete, Backspace; or a paste. */
+const isTyped = ({ init: { key = '' }, paste }: QueuedKey): boolean => paste !== undefined || key.length === 1 || key === 'Delete' || key === 'Backspace';
+
+/** State of the commit hold of the grid container (for deferring copy, AN-39/L8-16, and for the pastes in the queue). */
 interface GateState {
   isCommitting(): boolean;
   afterSettled(run: () => void): void;
+  /** `false` - nothing is held, the paste goes its ordinary way. */
+  enqueue(paste: QueuedPaste): boolean;
 }
 
 const gates = new WeakMap<HTMLElement, GateState>();
@@ -162,8 +195,39 @@ export function installCopyDefer(container: HTMLElement, run: () => void): () =>
   return () => doc.removeEventListener('copy', onCopy, true);
 }
 
-/** Installs the key queue on the grid container; returns an unsubscribe function. */
-export function installKeyCommitGate(container: HTMLElement): () => void {
+/**
+ * fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it stands in THEIR queue. ⛔ Before that a paste within ~100 ms
+ * after Enter went into the cell just left (the editor was only opening, Enter itself was still waiting) or was lost without a word (it fell on the
+ * closing editor of the cell before and counted as a paste into its field).
+ *
+ * Caught on the document, before the wrapper and before RevoGrid: right after the editor has closed the focus is on `<body>`. Such a paste is taken
+ * by the rule of `bodyPaste.ts` only: with a window open or the focus on a button elsewhere it isn't for the grid.
+ */
+export function installPasteQueue(container: HTMLElement, run: (text: string) => void, refused: (why: PasteRefusal) => void): () => void {
+  const doc = container.ownerDocument;
+
+  const onPaste = (event: ClipboardEvent): void => {
+    const target = event.target;
+    const inside = target instanceof Node && container.contains(target);
+    if (!inside && !acceptsOutsidePaste(container, target)) return;
+    const text = event.clipboardData?.getData('text/plain') ?? '';
+    if (text.length === 0 || gates.get(container)?.enqueue({ text, run, refused }) !== true) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+
+  doc.addEventListener('paste', onPaste, true);
+
+  return () => doc.removeEventListener('paste', onPaste, true);
+}
+
+/**
+ * Installs the key queue on the grid container; returns an unsubscribe function.
+ *
+ * @param onTypedLost keys (or a paste) that came faster than the grid could step were dropped, because a click took the person elsewhere.
+ */
+export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => void = () => undefined): () => void {
   const doc = container.ownerDocument;
   let holding: 'commit' | 'open' | 'nav' | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -174,6 +238,8 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
   // (`setedit`) and whether its wrapper has already appeared in the DOM.
   let startedAt = 0;
   let saved = false;
+  /** The commit was made by Tab: only there does the grid leave the closing of the field to its step. */
+  let byTab = false;
   let focusSeen = false;
   let editRequested = false;
   let editorSeen = false;
@@ -183,6 +249,25 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
   // is "typed-in"). Not tied to the "open" window: the fallback timeout may release it
   // before the `<input>` gets focus.
   let typedOpenAt: number | null = null;
+  /**
+   * fx-click-right-after-enter: steps of the grid that a click has made pointless and that are still to come. ⛔ The grid waits ~70 ms after
+   * Enter (an arrow, Tab) and steps from the cell that has the focus THEN: after a click in between, from the clicked one. The click
+   * itself is right (the grid knows its row and column), so only the late step is refused.
+   */
+  let staleSteps = 0;
+  /** The deadline has passed once already (`overdue`). */
+  let deadlineSeen = false;
+  /** The field was told to close before the waiting click already: a field that stays open does not hold the click for ever. */
+  let closedForClick = false;
+  /** The next save of the grid is a part of what was typed, and the person has been told that it is lost. */
+  let discard = false;
+  /** The mouse is down on something outside the table: where (screenX + screenY, as the grid counts it). */
+  let pressedOutside: number | null = null;
+  /**
+   * The selection still stands on the value just typed: saved, and no step has come since. ⛔ In the last row or column none ever comes, and any
+   * further key (an arrow, Shift) opens a new window that ends without a step too: a paste then replaced what had just been typed.
+   */
+  let onTyped = false;
   // A1-03: commit by arrow - no focus transition, the window only waits for the editor to close.
   let inPlace = false;
   // A1-03: our own synthetic commit keys must not end up in the queue.
@@ -205,6 +290,12 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     afterSettled: (run) => {
       afterSettled.push(run);
     },
+    enqueue: (paste) => {
+      if (holding === null) return false;
+      queue.push({ init: {}, target: null, paste });
+
+      return true;
+    },
   });
 
   const overlay = (): Element | null => container.querySelector('revogr-overlay-selection');
@@ -226,6 +317,29 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     return overlay() ?? container;
   };
 
+  /** Text into the field of the open editor, as the browser would put it: at the cursor, in one line. `false` - this editor takes none. */
+  const insert = (field: HTMLInputElement, text: string): boolean => {
+    if (!TextLike.has(field.type)) return false;
+    // AN-39/L8-04: `setRangeText` for date/number/... throws InvalidStateError - the rest of the
+    // queue "hung" and was replayed into a different cell. Hence only text types and try.
+    try {
+      field.setRangeText(text, field.selectionStart ?? field.value.length, field.selectionEnd ?? field.value.length, 'end');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+
+      return true;
+    } catch {
+      return false; // a field without the selection API: nothing is entered, the queue goes on
+    }
+  };
+
+  const replayPaste = ({ text, run, refused }: QueuedPaste): void => {
+    const field = container.querySelector(`${EditWrapper} input`);
+    if (field instanceof HTMLInputElement) {
+      if (!insert(field, text.replace(/[\r\n]+$/, '').replace(/[\r\n]+/g, ' '))) refused('field');
+    } else if (onTyped) refused('nowhere');
+    else run(text);
+  };
+
   const replay = (queued: QueuedKey): void => {
     const target = resolveTarget(queued);
     const event = new KeyboardEvent('keydown', { ...queued.init, bubbles: true, cancelable: true });
@@ -237,17 +351,63 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
       !event.defaultPrevented &&
       target instanceof HTMLInputElement &&
       inEditor(target) &&
-      TextLike.has(target.type) &&
       isPrintable(event)
     ) {
-      // AN-39/L8-04: `setRangeText` for date/number/... throws InvalidStateError - the rest of the
-      // queue "hung" and was replayed into a different cell. Hence only text types and try.
-      try {
-        target.setRangeText(event.key, target.selectionStart ?? target.value.length, target.selectionEnd ?? target.value.length, 'end');
-        target.dispatchEvent(new Event('input', { bubbles: true }));
-      } catch {
-        // field without the selection API: we do not append the character, the queue continues
-      }
+      insert(target, event.key);
+    }
+  };
+
+  const mouseWaits = (): boolean => queue.some((one) => one.mouse !== undefined);
+
+  /** The section of the grid a cell stands in (pinned or not, the total row), as a selector. */
+  const sectionOf = (cell: Element | null): string => {
+    const section = cell?.closest('revogr-data');
+
+    return `revogr-data${['type', 'col-type'].map((name) => (section?.hasAttribute(name) === true ? `[${name}="${String(section.getAttribute(name))}"]` : '')).join('')}`;
+  };
+
+  const enqueueMouse = (event: MouseEvent): void => {
+    const target = event.target instanceof Element ? event.target : doc.documentElement;
+    // A release somewhere else is the business of that place as well.
+    if (container.contains(target)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    const cell = target.closest('.rgCell');
+    const box = (cell ?? target).getBoundingClientRect();
+    queue.push({
+      init: {},
+      target: null,
+      mouse: {
+        type: event.type,
+        init: { screenX: event.screenX, screenY: event.screenY, button: event.button, buttons: event.buttons, detail: event.detail, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey },
+        target: cell ?? target,
+        section: sectionOf(cell),
+        row: cell?.getAttribute('data-rgrow') ?? null,
+        column: cell?.getAttribute('data-rgcol') ?? null,
+        dx: event.clientX - box.left,
+        dy: event.clientY - box.top,
+      },
+    });
+  };
+
+  /** The click on the very cell the person pressed: the step before it may have scrolled the table, and the grid uses its elements again for other rows. */
+  const replayMouse = ({ type, init, target, section, row, column, dx, dy }: QueuedMouse): void => {
+    const same = target.isConnected && target.getAttribute('data-rgrow') === row && target.getAttribute('data-rgcol') === column;
+    // ⛔ From the container: the grid may have built the whole section anew, and the old one is no longer on the page.
+    const cell = same ? target : container.querySelector(`${section} .rgCell[data-rgrow="${String(row)}"][data-rgcol="${String(column)}"]`);
+    if (cell === null) {
+      // The cell has gone (scrolled away): what was typed after the click has no place.
+      if (queue.some(isTyped)) onTypedLost();
+      queue = [];
+      return;
+    }
+    const box = cell.getBoundingClientRect();
+    passing = true;
+    try {
+      cell.dispatchEvent(new MouseEvent(type, { ...init, bubbles: true, cancelable: true, composed: true, clientX: box.left + dx, clientY: box.top + dy }));
+    } finally {
+      passing = false;
     }
   };
 
@@ -255,15 +415,35 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     holding = null;
+    staleSteps = 0;
 
     // Replay may open the window again (Enter in the editor) - then the rest stays in the queue.
     while (queue.length > 0 && holding === null) {
       const next = queue.shift();
-      if (next !== undefined) replay(next);
+      if (next === undefined) continue;
+      if (next.mouse !== undefined) {
+        // ⛔ What was typed for the first cell belongs to it, whole: the field is closed as by Enter, and only then is the click carried out. Before,
+        // the grid closed the field at the click with what had reached it by then: 75 was saved as 7.
+        if (!closedForClick && !editorClosed()) {
+          closedForClick = true;
+          queue.unshift(next);
+          replay({ init: { key: 'Enter', code: 'Enter' }, target: null });
+          continue;
+        }
+        closedForClick = false;
+        // Still open after Enter: a list without that entry. The grid drops such a text at the click, and the person hears about it.
+        if (!editorClosed()) onTypedLost();
+        replayMouse(next.mouse);
+        continue;
+      }
+      if (next.paste !== undefined) {
+        replayPaste(next.paste);
+        continue;
+      }
+      replay(next);
     }
 
-    // The window is truly closed (the queue did not open a new one) - deferred pastes go into the already
-    // new cell.
+    // The window is truly closed (the queue did not open a new one) - a deferred copy takes the already new cell.
     if (holding === null && afterSettled.length > 0) {
       const due = afterSettled;
       afterSettled = [];
@@ -287,26 +467,61 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
    * the editor does not open or is already closed. Otherwise the window stays held,
    * up to the `MaxHoldMs` ceiling.
    */
+  /**
+   * The fallback deadline, and one round after it. ⛔ On a page that was blocked for longer our timer runs first and sees the time gone,
+   * while the grid's step (its timer was set earlier, but comes due later than our poll) still waits its turn: the keys were let go into
+   * the old cell (CPU x4: ArrowDown, 2, 0 gave «2» in R1 and «0» in R2, 1 of 30).
+   */
+  const overdue = (elapsed: number): boolean => {
+    if (elapsed < CommitSettleMs) return false;
+    if (deadlineSeen) return true;
+    deadlineSeen = true;
+
+    return false;
+  };
+
+  /** Closes the field of a value that is saved already: Escape rolls nothing back then. */
+  const closeSaved = (): void => {
+    passing = true;
+    try {
+      container.querySelector(`${EditWrapper} input`)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    } finally {
+      passing = false;
+    }
+  };
+
   const settled = (): boolean => {
     const elapsed = Date.now() - startedAt;
-    if (elapsed >= MaxHoldMs) return true;
+
+    // Until the stale step has come, no key: the grid closes any open editor when its step is refused. It may never come (another section
+    // of the grid took the focus).
+    if (staleSteps > 0) {
+      if (!overdue(elapsed)) return false;
+      staleSteps = 0;
+    }
+    if (elapsed >= MaxHoldMs) return overdue(elapsed);
 
     // ⛔ `focuscell` arrives earlier than DOM focus returns to the grid (live CPU ×4 log:
     // focuscell 52074, `<body>` still active, focusin 52097): a character on `<body>` in this gap
     // bypassed the queue - the editor opened not "typed-in" ("204" instead of "20" and "4").
-    if (holding === 'nav') return elapsed >= CommitSettleMs || (navPending <= 0 && container.contains(doc.activeElement));
+    if (holding === 'nav') return (navPending <= 0 && container.contains(doc.activeElement)) || overdue(elapsed);
 
     if (holding === 'commit') {
       if (inPlace) return editorClosed();
 
       // Enter did not save the cell (list without a variant, editor stayed open) - as before.
-      if (!saved) return (focusSeen && editorClosed()) || elapsed >= CommitSettleMs;
+      if (!saved) return (focusSeen && editorClosed()) || overdue(elapsed);
 
       // ⛔ T4-01: `focuscell` arrives EARLIER than RevoGrid removes the old
       // editor (log at 50 ms interval: focuscell 1543 → focusin DIV 1545).
       // An Enter replayed at that moment hit the still-live `<input>` of the previous
       // cell. So the window closes only when the editor is no longer in the DOM.
-      return editorClosed() && (focusSeen || elapsed >= CommitSettleMs);
+      if (editorClosed()) return focusSeen || overdue(elapsed);
+      // ⛔ Tab in the last column: the value is saved, no step comes, and the grid leaves the field open. What went into it then (a paste, a
+      // character) was thrown away when it closed at last.
+      if (byTab && !focusSeen && overdue(elapsed)) closeSaved();
+
+      return false;
     }
 
     if (!editorClosed()) editorSeen = true;
@@ -333,6 +548,7 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     focusSeen = false;
     editRequested = false;
     editorSeen = false;
+    deadlineSeen = false;
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(tick, PollMs);
   };
@@ -395,15 +611,18 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     // Exception - AltGr character (T4-07): it is printed, so it is queued.
     const altGr = isAltGrChar(event);
     if (!altGr && (event.ctrlKey || event.metaKey || event.altKey)) return;
+    // Shift+Insert is Ctrl+V by another name: held here, the browser never made a paste of it. Shift alone does nothing in the grid.
+    if (key === 'Insert' || key === 'Shift') return;
 
     /*
      * A1-03: another arrow in the navigation window when the queue is empty passes through immediately (RevoGrid
      * counts the new step from focus AFTER the pause, so steps are not lost) and extends the window: otherwise
      * a held arrow (auto-repeat) would lag behind the keyboard by seconds.
      */
-    if (holding === 'nav' && queue.length === 0 && NavKeys.has(key) && !inEditor(target)) {
+    if (holding === 'nav' && staleSteps === 0 && queue.length === 0 && NavKeys.has(key) && !inEditor(target)) {
       navPending += 1;
       startedAt = Date.now();
+      deadlineSeen = false;
 
       return;
     }
@@ -437,6 +656,7 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
       }
 
       if (key === 'Enter' || key === 'Tab') hold('commit');
+      byTab = key === 'Tab';
       if (key === 'F2') typedEditors.delete(event.target as EventTarget);
 
       return;
@@ -501,6 +721,7 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
 
   const onFocusCell = (): void => {
     activeGrid = container;
+    onTyped = false;
 
     if (holding === 'nav') {
       navPending -= 1;
@@ -520,15 +741,26 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
 
     focusSeen = true;
     if (timer !== null) clearTimeout(timer);
-    tick();
+    // ⛔ As above: a paste or copy reads the selection, and that is noted by a listener after this one.
+    if (afterSettled.length > 0 || queue.some((one) => one.paste !== undefined)) timer = setTimeout(tick, 0);
+    else tick();
   };
 
   // RevoGrid signals (the `revogr-edit`/`revogr-overlay-selection` events bubble up to the container).
   const onCellEdit = (): void => {
-    if (holding === 'commit') saved = true;
+    if (holding === 'commit') {
+      saved = true;
+      onTyped = true;
+    }
+  };
+
+  const onBeforeSave = (event: Event): void => {
+    if (discard) event.preventDefault();
+    discard = false;
   };
 
   const onSetEdit = (): void => {
+    discard = false;
     if (holding === 'open') editRequested = true;
   };
 
@@ -548,15 +780,91 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     if (holding === 'open') release();
   };
 
+  /** The grid's late step after a click: refused. A step carries `next` (its direction), the focus of a click does not. */
+  const onStep = (event: Event): void => {
+    if (staleSteps === 0) return;
+    if (event.type === 'applyfocus' && (event as CustomEvent<{ next?: unknown }>).detail.next === undefined) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    staleSteps -= 1;
+  };
+
+  /**
+   * A click on a cell while the grid is still stepping: the click goes on by itself, what belonged to the cell before it does not.
+   * `true` - something the person did was dropped.
+   */
+  const clickAhead = (): boolean => {
+    // ⛔ A paste or copy waiting for the step was meant for the cell below; after the click it would overwrite the clicked one.
+    const waited = afterSettled.length > 0;
+    afterSettled = [];
+    // Keys still waiting were meant for a cell the grid has not reached. An Enter alone is nothing to tell about.
+    const lost = waited || queue.some(isTyped);
+    queue = [];
+    deadlineSeen = false;
+    // The larger one: a second click must not forget the step the first one is still waiting for.
+    staleSteps = Math.max(staleSteps, holding === 'open' ? 0 : holding === 'nav' ? navPending : focusSeen || inPlace ? 0 : 1);
+
+    return lost;
+  };
+
   // A mouse click in the field - Excel's "edit mode": arrows move the cursor again.
   const onPointerDown = (event: Event): void => {
+    const onCell = event.target instanceof Element && !inEditor(event.target) && event.target.closest('.rgCell') !== null;
+    // Something was typed and its field is only just opening (or a click already waits for that): the click waits its turn.
+    if (onCell && !passing && holding !== null && (mouseWaits() || (holding === 'open' && (queue.length > 0 || typedOpenAt !== null)))) {
+      enqueueMouse(event as MouseEvent);
+      return;
+    }
+    if (!onCell && !inEditor(event.target)) fillField();
+    if (onCell && holding !== null && clickAhead()) onTypedLost();
+    if (onCell) onTyped = false;
     typedOpenAt = null;
     if (event.target !== null) typedEditors.delete(event.target);
+  };
+
+  /** The rest of a click that waits: its release, its second half. */
+  const onMouseRest = (event: Event): void => {
+    if (passing) return;
+    if (mouseWaits()) enqueueMouse(event as MouseEvent);
+    else if (pressedOutside !== null && event.type === 'mouseup') endOutside(event as MouseEvent);
+  };
+
+  /** A click on no cell (a header, a button, a tab, another document) does not wait: the field gets the rest of what was typed first, whatever closes it then. */
+  const fillField = (): void => {
+    if (!passing && holding === 'open' && queue.length > 0 && !editorClosed()) release();
+  };
+
+  /** Something outside the table is pressed; the edit goes on until the release (`endOutside`). */
+  const leaveTable = (event: MouseEvent): void => {
+    // ⛔ A click that still waits is older than this one: carried out later, it would take the selection and the next keys back.
+    const first = queue.findIndex((one) => one.mouse !== undefined);
+    if (first >= 0 && queue.splice(first).some(isTyped)) onTypedLost();
+    closedForClick = false;
+    pressedOutside = event.screenX + event.screenY;
+    fillField();
+  };
+
+  /** ⛔ The grid ends the edit at the RELEASE outside and saves what the field holds then: it must be the whole value. Runs before the grid. */
+  const endOutside = (event: MouseEvent): void => {
+    // Moved further than this it is a drag for the grid (`mouseupHandle`): the edit goes on, and so do the keys.
+    const dragged = Math.abs((pressedOutside ?? 0) - event.screenX - event.screenY) > 10;
+    pressedOutside = null;
+    if (dragged) return;
+    // A field not drawn yet never will be, and what was typed for it is gone.
+    if (holding === 'open' && editRequested && !editorSeen && editorClosed()) {
+      if (typedOpenAt !== null || queue.some(isTyped)) onTypedLost();
+      // ⛔ It may still flash up with the first character, and the grid saves what it closes: 75 became 7 (51336163607).
+      discard = true;
+      queue = [];
+      typedOpenAt = null;
+      editRequested = false;
+    } else fillField();
   };
 
   // Focus or click OUTSIDE the grid (not `<body>`) - the grid is no longer active.
   const onOutside = (event: Event): void => {
     const target = event.target;
+    if (event.type === 'mousedown' && !(target instanceof Node && container.contains(target))) leaveTable(event as MouseEvent);
     if (activeGrid !== container || target === doc.body || target === doc.documentElement) return;
     if (!(target instanceof Node && container.contains(target))) activeGrid = null;
   };
@@ -564,23 +872,35 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
   doc.addEventListener('keydown', onKeyDown, true);
   doc.addEventListener('focusin', onOutside, true);
   doc.addEventListener('mousedown', onOutside, true);
+  container.addEventListener('applyfocus', onStep, true);
+  container.addEventListener('beforenextvpfocus', onStep, true);
   container.addEventListener('focuscell', onFocusCell);
   container.addEventListener('focusin', onFocusIn);
   container.addEventListener('celledit', onCellEdit);
   container.addEventListener('setedit', onSetEdit);
+  container.addEventListener('beforecellsave', onBeforeSave, true);
   container.addEventListener('mousedown', onPointerDown, true);
+  doc.addEventListener('mouseup', onMouseRest, true);
+  container.addEventListener('dblclick', onMouseRest, true);
 
   return () => {
     doc.removeEventListener('keydown', onKeyDown, true);
     doc.removeEventListener('focusin', onOutside, true);
     doc.removeEventListener('mousedown', onOutside, true);
     if (activeGrid === container) activeGrid = null;
+    container.removeEventListener('applyfocus', onStep, true);
+    container.removeEventListener('beforenextvpfocus', onStep, true);
     container.removeEventListener('focuscell', onFocusCell);
     container.removeEventListener('focusin', onFocusIn);
     container.removeEventListener('celledit', onCellEdit);
     container.removeEventListener('setedit', onSetEdit);
+    container.removeEventListener('beforecellsave', onBeforeSave, true);
     container.removeEventListener('mousedown', onPointerDown, true);
+    doc.removeEventListener('mouseup', onMouseRest, true);
+    container.removeEventListener('dblclick', onMouseRest, true);
     if (timer !== null) clearTimeout(timer);
+    for (const waiting of queue) waiting.paste?.refused('closed');
+    if (queue.some((one) => one.paste === undefined && isTyped(one))) onTypedLost();
     queue = [];
     afterSettled = [];
     holding = null;

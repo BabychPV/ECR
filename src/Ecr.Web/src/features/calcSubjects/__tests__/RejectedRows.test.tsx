@@ -106,6 +106,7 @@ describe('відхилені рядки й місяць без результа�
   it.each([
     ['sourceProjectMissing', 'No source project of documents is set for 2097. Set it in the calculation settings and recalculate.'],
     ['sourceProjectArchived', 'The source project of documents for 2097 is archived. Set another one in the calculation settings and recalculate.'],
+    ['windowClosed', 'The project window closed during the calculation, so its results were not written. An administrator can extend the project window.'],
     [null, 'Recalculate the month; if it happens again, contact the administrator.'],
   ])('збій без відхилених рядків (%s) — справжня причина, а не «відхилено рядки»', async (cause, text) => {
     serve([{ ...NoResult, lastAttempt: { ...NoResult.lastAttempt, rowsRejected: 0, cause } }]);
@@ -182,6 +183,9 @@ describe('відхилені рядки й місяць без результа�
     const row = (await within(dialog).findByText('EV1')).closest('tr');
     expect(row?.textContent).toContain(`No data in the source document «Test composition» for ${last}.`);
     expect(row?.textContent).toContain('Rejected by the calculation rules: no_composition');
+    // Each reason says what to do next.
+    expect(row?.textContent).toContain('Fill it in and recalculate the month.');
+    expect(row?.textContent).toContain('Correct the row in the source or the rule, then recalculate.');
   });
 
   it('кожен відхилений рядок — з перекладеною причиною: джерело й місяць або правило', async () => {

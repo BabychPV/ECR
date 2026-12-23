@@ -186,7 +186,7 @@ public sealed partial class DependencyGraphProvider(
         var documents = await db.Documents.AsNoTracking()
             .GroupBy(_ => 1).Select(g => new { Count = g.Count(), Max = g.Max(d => d.Id) })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        var openPeriods = await db.Periods.AsNoTracking().CountAsync(p => p.State != PeriodState.Closed, ct).ConfigureAwait(false);
+        var openPeriods = await RecalculablePeriods(db).CountAsync(ct).ConfigureAwait(false);
         var registries = await db.RegistryDefs.AsNoTracking()
             .GroupBy(_ => 1)
             .Select(g => new { Count = g.Count(), Definition = g.Sum(r => (long)r.DefinitionVersion), Updated = g.Max(r => r.DefinitionUpdatedAt) })
@@ -358,6 +358,17 @@ public sealed partial class DependencyGraphProvider(
     }
 
     /// <summary>
+    /// fx-cascade-skips-closed-months: periods a change may still recalculate. A closed month counts while its project is active: it is
+    /// recalculated until the project window ends. The end of the window itself is not checked: then the graph only knows
+    /// edges that nobody uses, and the trigger refuses the month.
+    /// </summary>
+    private static IQueryable<Domain.Entities.Documents.Period> RecalculablePeriods(EcrDbContext db)
+        => from period in db.Periods.AsNoTracking()
+           where period.State != PeriodState.Closed
+                 || db.Projects.Any(x => x.Id == period.ProjectId && x.Status == ProjectStatus.Active)
+           select period;
+
+    /// <summary>
     /// Template versions effective for at least one unclosed period of projects with documents (rule <c>doc.fn_VersionOf</c> /
     /// <c>doc.fn_TemplateVersionOf</c>), as sets: project scale steps are intersected with unclosed periods in memory.
     /// </summary>
@@ -368,13 +379,13 @@ public sealed partial class DependencyGraphProvider(
     /// </remarks>
     internal static async Task<List<int>> InUseVersionsAsync(EcrDbContext db, CancellationToken ct)
     {
-        var open = (await db.Periods.AsNoTracking()
-                .Where(p => p.State != PeriodState.Closed)
+        var recalculable = RecalculablePeriods(db);
+        var open = (await recalculable
                 .Select(p => new { p.ProjectId, p.PeriodKeyValue })
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(p => p.ProjectId, p => p.PeriodKeyValue);
         var pairs = await db.Documents.AsNoTracking()
-            .Where(d => db.Periods.Any(p => p.ProjectId == d.ProjectId && p.State != PeriodState.Closed))
+            .Where(d => recalculable.Any(p => p.ProjectId == d.ProjectId))
             .GroupBy(d => new { d.ProjectId, d.TemplateId })
             .Select(g => new { g.Key.ProjectId, g.Key.TemplateId })
             .ToListAsync(ct).ConfigureAwait(false);
@@ -391,7 +402,7 @@ public sealed partial class DependencyGraphProvider(
                 select new { Id = owner, VersionId = version.Id, version.TemplateId })
             .ToDictionaryAsync(x => x.Id, ct).ConfigureAwait(false);
         var steps = (await db.ProjectTemplateVersions.AsNoTracking()
-                .Where(s => db.Periods.Any(p => p.ProjectId == s.ProjectId && p.State != PeriodState.Closed))
+                .Where(s => recalculable.Any(p => p.ProjectId == s.ProjectId))
                 .Select(s => new { s.ProjectId, s.TemplateId, s.FromPeriodKey, s.TemplateVersionId })
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(s => (s.ProjectId, s.TemplateId));

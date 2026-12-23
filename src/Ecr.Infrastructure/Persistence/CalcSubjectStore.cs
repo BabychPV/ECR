@@ -1,5 +1,6 @@
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Calculations.Subjects;
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Microsoft.EntityFrameworkCore;
@@ -15,13 +16,16 @@ namespace Ecr.Infrastructure.Persistence;
 /// document run; the owner is taken from the run) → un-currenting of the previous run of the subject × period →
 /// the new current one → period state. Approval (<see cref="ApproveAsync"/>) changes the same row and is therefore serialized with the
 /// write: approval cannot happen between the check and the write.
+/// ✎ integ-recalc-self-heal: the projects of the subject are held too (<see cref="ClosedOwnerUnderLockAsync"/>), so the project window
+/// cannot be closed between its check and the write either.
 /// </remarks>
 public sealed class CalcSubjectStore(
     EcrDbContext db,
     ICalculationResultStore results,
     ISourceDocumentValues? sourceDocuments = null,
     CalcSubjectRegistryFactsCache? factsCache = null,
-    CalcSubjectSupersededScanMemo? supersededMemo = null) : ICalcSubjectStore
+    CalcSubjectSupersededScanMemo? supersededMemo = null,
+    IProjectWindowDefaults? windowDefaults = null) : ICalcSubjectStore
 {
     /// <summary>✎ fx-calc-subject-superseded-scan: memory of the reconciled subjects (without DI - own per instance).</summary>
     private readonly CalcSubjectSupersededScanMemo _supersededMemo = supersededMemo ?? new CalcSubjectSupersededScanMemo();
@@ -137,7 +141,9 @@ public sealed class CalcSubjectStore(
                     ? CalcSubjectCompleteOutcome.Written
                     : status.Count > 0 && status[0] == (byte)CalcSubjectPeriodStatus.Approved
                         ? CalcSubjectCompleteOutcome.PeriodApproved
-                        : CalcSubjectCompleteOutcome.NewerRunCurrent;
+                        : CalcSubjectRunFailure.Read(run.ModulesProfileJson).Failure == CalcSubjectRunFailure.WindowClosed
+                            ? CalcSubjectCompleteOutcome.WindowClosed
+                            : CalcSubjectCompleteOutcome.NewerRunCurrent;
             }
 
             if (status.Count > 0 && status[0] == (byte)CalcSubjectPeriodStatus.Approved)
@@ -162,6 +168,18 @@ public sealed class CalcSubjectStore(
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return CalcSubjectCompleteOutcome.NewerRunCurrent;
+            }
+
+            // ✎ integ-recalc-self-heal: the guard before the run saw the window open; it may have closed while the run was calculating.
+            if (await ClosedOwnerUnderLockAsync(subjectId, periodKey, utcNow, ct).ConfigureAwait(false) is { } owner)
+            {
+                run.Complete(
+                    "Failed", utcNow, CalcSubjectRunFailure.WithCode(summaryJson, CalcSubjectRunFailure.WindowClosed),
+                    $"The window of project {owner.ProjectCode} (owner of month {periodKey}) closed during the run: its results were not written.");
+                await AddIssuesAsync(run, rejections, utcNow, ct).ConfigureAwait(false);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return CalcSubjectCompleteOutcome.WindowClosed;
             }
 
             await results.WriteResultsAsync(runId, outputs, ct).ConfigureAwait(false);
@@ -192,6 +210,34 @@ public sealed class CalcSubjectStore(
             await tx.CommitAsync(ct).ConfigureAwait(false);
             return CalcSubjectCompleteOutcome.Written;
         });
+    }
+
+    /// <summary>
+    /// ✎ integ-recalc-self-heal: the owner project of the month if its window is closed (<see cref="StreamFreeze.ClosedOwner"/>, the rule
+    /// of the guard before a run). The project rows stay under a shared lock until the end of the transaction.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Everything that closes a window (its offset, the project dates, the stream rules, the archiving) updates the
+    /// <c>doc.Project</c> row, so it waits for the write or the write waits for it. A plain read waits for nothing (row versioning) and
+    /// would miss a closing that is not committed yet; hence the table hint, and the values are read by the NEXT statement, which sees
+    /// what was committed before the lock was given. FORCESEEK - only the projects of this subject are locked. The period row is locked
+    /// before the projects; the project purge holds its project with UPDLOCK, which a shared lock does not wait for.
+    /// </remarks>
+    private async Task<CalcSubjectProjectLink?> ClosedOwnerUnderLockAsync(int subjectId, int periodKey, DateTime utcNow, CancellationToken ct)
+    {
+        var held = await db.Database
+            .SqlQuery<int>($"""
+                SELECT p.Id AS Value
+                  FROM calc.CalcSubjectProject AS l
+                  JOIN doc.Project AS p WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK) ON p.Id = l.ProjectId
+                 WHERE l.CalcSubjectId = {subjectId}
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return held.Count == 0
+            ? null
+            : StreamFreeze.ClosedOwner(
+                periodKey, await CalcSubjectSyncStore.ProjectsAsync(db, windowDefaults, subjectId, ct).ConfigureAwait(false), utcNow);
     }
 
     /// <inheritdoc />
@@ -1193,10 +1239,16 @@ public sealed class CalcSubjectStore(
         var last = await db.CalculationRuns
             .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey)
             .OrderByDescending(r => r.Id)
-            .Select(r => new { r.Status, r.SourceStateJson })
+            .Select(r => new { r.Status, r.SourceStateJson, r.ModulesProfileJson })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         if (last is null || last.Status != "Failed" || last.SourceStateJson is null)
+        {
+            return (null, null);
+        }
+
+        // ✎ integ-recalc-self-heal: the calculation itself did not fail - once the window is extended, the sweep tries again.
+        if (CalcSubjectRunFailure.Read(last.ModulesProfileJson).Failure == CalcSubjectRunFailure.WindowClosed)
         {
             return (null, null);
         }
