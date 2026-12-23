@@ -17,8 +17,12 @@ interface Column {
   readonly prop?: string; readonly name?: string; readonly size?: number; readonly pin?: string; readonly children?: readonly Column[];
   readonly cellTemplate?: (h: unknown, props: { readonly value: unknown; readonly model: Record<string, unknown>; readonly prop: string }) => unknown;
 }
-interface GridProps { readonly readonly?: boolean; readonly source?: readonly Record<string, unknown>[]; readonly columns?: readonly Column[]; readonly pinnedBottomSource?: readonly unknown[] }
+interface GridProps {
+  readonly onHeaderclick?: (event: unknown) => void; readonly onBeforerangeedit?: (event: unknown) => void; readonly onBeforeedit?: (event: unknown) => void;
+  readonly readonly?: boolean; readonly source?: readonly Record<string, unknown>[]; readonly columns?: readonly Column[]; readonly pinnedBottomSource?: readonly unknown[] }
 let grid: GridProps = {};
+const warned = vi.hoisted(() => vi.fn());
+vi.mock('@/shared/ui/notify', async () => ({ ...(await vi.importActual<typeof import('@/shared/ui/notify')>('@/shared/ui/notify')), showWarning: warned }));
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: (props: GridProps) => {
     grid = props;
@@ -33,6 +37,7 @@ afterEach(() => {
   cancelAutosave();
   resetPending();
   vi.unstubAllGlobals();
+  warned.mockClear();
   grid = {};
 });
 
@@ -71,7 +76,7 @@ const registries = [7, 8].map((id) => ({ id, code: `REG${String(id)}`, name: `Re
 const entry = (id: number, display: string): unknown => ({ id, code: display.toUpperCase(), display, validFrom: null, validTo: null, parentEntryId: null });
 
 /** The table is held back until `whole()`, the names of registries and units until `names()`. */
-function open(table: Table): { readonly whole: () => void; readonly names: () => void; readonly asked: string[] } {
+function open(table: Table, navigateTo: { readonly tableDefId: number; readonly rowKey: string; readonly columnCode: string; readonly seq: number } | null = null): { readonly whole: () => void; readonly names: () => void; readonly asked: string[] } {
   let whole = (): void => undefined;
   let names = (): void => undefined;
   const wholeReady = new Promise<void>((resolve) => { whole = resolve; });
@@ -94,7 +99,7 @@ function open(table: Table): { readonly whole: () => void; readonly names: () =>
   render(
     <MantineProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DocumentGrid documentId={1} tableInstanceId={1} tableDefId={1} periodKey={202609} periodEnd="2026-09-30" readOnly={false} allowsDynamicRows maxDynamicRows={null} />
+        <DocumentGrid documentId={1} tableInstanceId={1} tableDefId={1} periodKey={202609} periodEnd="2026-09-30" readOnly={false} allowsDynamicRows maxDynamicRows={null} navigateTo={navigateTo} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -170,5 +175,51 @@ describe('the first rows of a table that is still loading', () => {
     const entries = table.asked.filter((url) => /\/entries/.test(url));
     expect(entries.length).toBe(new Set(entries).size);
     expect(entries).toHaveLength(2);
+  });
+
+  it('sorting by a header and filling by dragging are refused with a word and change nothing', async () => {
+    open(Hers);
+    await rows('3');
+    const before = JSON.stringify(grid.source);
+    grid.onHeaderclick?.({ detail: { prop: 'AMOUNT' } });
+    expect(warned).toHaveBeenLastCalledWith('⟦grid.firstRowsWait⟧');
+    for (const handler of ['onBeforerangeedit', 'onBeforeedit'] as const) {
+      const preventDefault = vi.fn();
+      grid[handler]?.({ detail: { data: { 1: { AMOUNT: '9' } }, models: {}, prop: 'AMOUNT', val: '9' }, preventDefault });
+      expect(preventDefault, handler).toHaveBeenCalled();
+    }
+    expect(warned).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(grid.source)).toBe(before);
+  });
+
+  it('the buttons stand in their places but cannot act yet; the filter is not offered', async () => {
+    const table = open(Hers);
+    await rows('3');
+    const toolbar = document.querySelector('[data-grid-toolbar]') as HTMLElement;
+    expect(toolbar.hasAttribute('inert')).toBe(true);
+    expect(toolbar.querySelector('[data-tq-add]')).toBeNull();
+    const buttons = toolbar.querySelectorAll('button').length;
+    expect(buttons).toBeGreaterThan(3);
+
+    table.whole();
+    await rows('400');
+    await waitFor(() => expect(toolbar.querySelector('[data-tq-add]')).not.toBeNull());
+    expect(toolbar.hasAttribute('inert')).toBe(false);
+    expect(toolbar.querySelectorAll('button').length).toBe(buttons);
+  });
+
+  it('«go to the cell» of a row that is not there yet waits for the whole table', async () => {
+    const table = open(Hers, { tableDefId: 1, rowKey: 'r0300', columnCode: 'AMOUNT', seq: 7 });
+    await rows('3');
+    expect(grid.source?.some((row) => row['__rowKey'] === 'r0300')).toBe(false);
+    table.whole();
+    await rows('400');
+    // The cell it leads to is marked by its class; before, with three rows, there was nothing to mark and nothing was given up.
+    const amount = flat(grid.columns).find((one) => one.prop === 'AMOUNT') as unknown as { readonly cellProperties: (cell: unknown) => { readonly class?: string } };
+    const model = grid.source?.find((row) => row['__rowKey'] === 'r0300');
+    await waitFor(() => {
+      const now = flat(grid.columns).find((one) => one.prop === 'AMOUNT') as unknown as typeof amount;
+      expect(JSON.stringify(now.cellProperties({ model, prop: 'AMOUNT' }))).toContain('ecr-cell-nav-target');
+    });
   });
 });

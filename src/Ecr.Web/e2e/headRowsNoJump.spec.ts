@@ -102,3 +102,66 @@ for (const kind of ['rows', 'names'] as const) {
     expect(wrong, wrong.join('\n')).toEqual([]);
   });
 }
+
+const cell = (page: Page, column: number, row: number) =>
+  page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(column)}"][data-rgrow="${String(row)}"]`).first();
+const sent = (page: Page): Promise<string> =>
+  page.evaluate(() =>
+    ((window as unknown as { __standPatches?: { rowKey: string; cells: { columnCode: string; value: unknown }[] }[] }).__standPatches ?? [])
+      .flatMap((row) => row.cells.map((one) => `${row.rowKey}.${one.columnCode}=${String(one.value)}`)).join(' '));
+
+test('headRowsNoJump: what is done too early neither lands later nor gets lost silently; the place and the selection stay', async ({ page }) => {
+  test.setTimeout(180_000);
+  const preview = page.locator('[data-slice-head-preview]');
+  const start = async (): Promise<void> => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/_key-commit-gate/document?head=rows');
+    await expect(cell(page, 2, 0)).toBeVisible({ timeout: 60_000 });
+    await expect(preview).toBeVisible();
+  };
+  const told = page.locator('.mantine-Notification-root');
+
+  // Keys, a paste right after an arrow, Delete, a double click: nothing of it is there when the table is, and it was said.
+  await start();
+  await page.evaluate(() => navigator.clipboard.writeText('PASTED'));
+  await cell(page, 2, 3).click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Control+v');
+  await page.keyboard.type('xyz');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Delete');
+  await cell(page, 2, 5).dblclick();
+  await expect(told.first()).toBeVisible();
+  await expect(page.locator('.edit-input-wrapper')).toHaveCount(0);
+  await expect(preview).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForTimeout(2_000);
+  expect(await sent(page)).toBe('');
+
+  // Typing goes on across the moment of arrival: no tail of the word is entered.
+  await start();
+  await cell(page, 2, 3).click();
+  for (let i = 0; i < 60 && (await preview.count()) > 0; i += 1) await page.keyboard.press('x', { delay: 40 });
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press('y', { delay: 40 });
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(2_000);
+  expect(await sent(page)).toBe('');
+
+  // The place and the selection stay, and then the very cell the person had chosen is edited.
+  await start();
+  const box = await page.locator('revo-grid').boundingBox();
+  await page.mouse.move((box?.x ?? 0) + 300, (box?.y ?? 0) + 300);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(300);
+  const row = await page.locator('revo-grid').evaluate((grid) => Math.max(...Array.from(grid.querySelectorAll<HTMLElement>('revogr-data[type="rgRow"] .rgCell[data-rgrow]')).map((one) => Number(one.dataset['rgrow'])))) - 6;
+  await cell(page, 2, row).click();
+  await page.waitForTimeout(200);
+  const before = await cell(page, 2, row).boundingBox();
+  await expect(preview, 'the selection was made on the first rows').toBeVisible();
+  await expect(preview).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForTimeout(500);
+  expect(await cell(page, 2, row).boundingBox()).toEqual(before);
+  await page.keyboard.type('new');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => sent(page), { timeout: 10_000 }).toBe(`r${String(row + 1).padStart(4, '0')}.NAME=new`);
+});
+

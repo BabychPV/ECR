@@ -27,7 +27,7 @@ const send = (target: Element, kind: string, init: KeyboardEventInit = {}): bool
   target.dispatchEvent(kind === 'keydown' ? new KeyboardEvent(kind, { bubbles: true, cancelable: true, ...init }) : new Event(kind, { bubbles: true, cancelable: true }));
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'Date'] });
+  vi.useFakeTimers();
   reached.length = 0;
   refused.mockClear();
   for (const kind of Kinds) document.addEventListener(kind, note);
