@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { axeViolations } from './axeRule';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
+import { firstDataCell } from './gridCells';
 
 /**
  * Дрібні UI-пункти проходу C (рішення людини 27.10, lane `integ-ui-minor-p3`) - на справжньому стенді
@@ -127,8 +128,8 @@ async function pasteOneValue(page: Page): Promise<void> {
   await makeSheetEditable(page);
 
   const grid = page.locator('revo-grid').first();
-  await expect(grid.locator('revogr-data .rgCell').first(), 'рядки сітки не завантажилися').toBeVisible({ timeout: 60_000 });
-  await grid.locator('revogr-data .rgCell').first().click();
+  await expect(firstDataCell(grid), 'рядки сітки не завантажилися').toBeVisible({ timeout: 60_000 });
+  await firstDataCell(grid).click();
   const value = String(100 + Math.floor(Math.random() * 900));
   await page.evaluate(async (text: string) => {
     await navigator.clipboard.writeText(text);
