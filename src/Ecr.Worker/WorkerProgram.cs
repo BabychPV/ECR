@@ -32,6 +32,12 @@ internal static partial class WorkerProgram
     /// </summary>
     public const int ExitSchemaIncompatible = 5;
 
+    /// <summary>
+    /// The child: manual marks could not be moved to the month of their value - it takes no jobs; the supervisor starts it
+    /// again with a growing pause.
+    /// </summary>
+    public const int ExitManualMarksNotMoved = 6;
+
     /// <summary>Ім'я служби наглядача (P2 реєструє її в MSI).</summary>
     public const string ServiceName = "EcrWorker";
 
@@ -184,6 +190,15 @@ internal static partial class WorkerProgram
             return ExitSchemaIncompatible;
         }
 
+        // The services start side by side, so the worker does not count on the application having done it: a job of the month
+        // that owns a column would overwrite a manual value whose mark still lies in another month.
+        var marksProblem = await MoveManualMarksAsync(host.Services, cancellationToken).ConfigureAwait(false);
+        if (marksProblem is not null)
+        {
+            await Console.Error.WriteLineAsync(marksProblem).ConfigureAwait(false);
+            return ExitManualMarksNotMoved;
+        }
+
         return await RunBuiltChildAsync(host, cancellationToken).ConfigureAwait(false);
     }
 
@@ -241,6 +256,17 @@ internal static partial class WorkerProgram
         {
             return "Дочірній воркер не бере задач — схему бази не звірено: " + ex.Message;
         }
+    }
+
+    /// <summary>Moves misplaced manual marks before the first job; the text of the refusal, or <c>null</c>.</summary>
+    private static async Task<string?> MoveManualMarksAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var error = await new OverrideMarkOwnerRepair(
+                scope.ServiceProvider.GetRequiredService<EcrDbContext>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("Ecr.Worker"))
+            .TryMoveAsync(cancellationToken).ConfigureAwait(false);
+        return error is null ? null : "The child worker takes no jobs: manual marks were not moved to the month of their value: " + error;
     }
 
     /// <summary>

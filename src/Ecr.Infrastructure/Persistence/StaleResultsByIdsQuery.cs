@@ -33,7 +33,7 @@ namespace Ecr.Infrastructure.Persistence;
 ///
 /// Тут обидві частини прив'язані до (період, документ, прогін) - префікса ключа <c>IX_CalculationResult_DocRun</c>:
 /// <list type="bullet">
-///   <item><c>x</c>: на кожну пару (документ, прогін-кандидат) - <c>EXISTS</c> одним пошуком по (період, документ, прогін),
+///   <item><c>x</c>: на кожну пару (документ, прогін-кандидат) - <c>APPLY TOP (1)</c> одним пошуком по (період, документ, прогін),
 ///   без читання історії (<see cref="CurrentRuns"/>);</item>
 ///   <item>довідникова гілка: різні <c>MethodologyVersionId</c> лише рядків актуального прогону документа (<c>CROSS APPLY …
 ///   DISTINCT</c>, діапазон того самого префікса), далі ребра <c>RegistryUse</c> і <c>RegistryDef</c>. <c>TOP (2147483647)</c> -
@@ -145,9 +145,7 @@ internal static class StaleResultsByIdsQuery
                 SELECT x.DocumentId AS DocumentId, c.ChangedAt AS At
                   FROM {{CurrentRuns(documents)}}
                   JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-                  JOIN {{StaleInputChanges.Journal("{0}")}}
-                    ON c.DocumentId = x.DocumentId
-                   AND c.ChangedAt > r.StartedAt
+                  {{StaleInputChanges.JournalOfRun("{0}")}}
                 UNION ALL
                 SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
                   FROM {{CurrentRuns(documents)}}
@@ -172,18 +170,20 @@ internal static class StaleResultsByIdsQuery
         SELECT c.ChangedByUserId AS UserId, x.DocumentId AS DocumentId, MIN(c.ChangedAt) AS Since
           FROM {{CurrentRuns(documents)}}
           JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-          JOIN {{StaleInputChanges.Journal("{0}")}}
-            ON c.DocumentId = x.DocumentId
-           AND c.ChangedAt > r.StartedAt
+          {{StaleInputChanges.JournalOfRun("{0}")}}
          GROUP BY c.ChangedByUserId, x.DocumentId
         """;
 
     /// <summary>
     /// <c>x</c>: актуальний прогін кожного документа <paramref name="documents"/> (джерело з рядками <c>doc.Document AS dd</c>).
-    /// ⛔ Не діапазон усіх результатів документа (історія прогонів), а по одному <c>EXISTS</c> на пару (документ,
+    /// ⛔ Не діапазон усіх результатів документа (історія прогонів), а по одній перевірці на пару (документ,
     /// прогін-кандидат) - пошук по префіксу (період, документ, прогін).
     /// </summary>
     /// <remarks>
+    /// ⛔ <c>CROSS APPLY … TOP (1)</c>, not <c>EXISTS</c>. The period is a parameter: with a plan compiled for a small month <c>EXISTS</c>
+    /// became a join that sought by the period only and compared document and run row by row - 28-52 s of CPU for a map that takes 0.3 s.
+    /// <c>TOP</c> is a barrier: the check stays a seek of the full prefix, and it gives at most one row for a run and a document.
+    ///
     /// ⛔ Кандидати - не ВСІ актуальні прогони періоду, а прогони, що можуть мати числа документа: власний документний і
     /// прогін усього проєкту документа (той самий набір, що <c>CurrentRunSelection.RunsOfDocumentAsync</c>, D-557). Без
     /// звуження пар «документ × прогін» було б документи × актуальні прогони періоду - квадрат для повної карти (тестова
@@ -199,11 +199,11 @@ internal static class StaleResultsByIdsQuery
                              AND r0.PeriodKey = {"{0}"}
                              AND r0.Status = N'Current'
                              AND (r0.DocumentId IS NULL OR r0.DocumentId = dd.Id)
-                           WHERE EXISTS (SELECT 1
-                                           FROM calc.CalculationResult AS cr {ResultSeek}
-                                          WHERE cr.PeriodKey = {"{0}"}
-                                            AND cr.DocumentId = dd.Id
-                                            AND cr.CalculationRunId = r0.Id)
+                           CROSS APPLY (SELECT TOP (1) 1 AS One
+                                          FROM calc.CalculationResult AS cr {ResultSeek}
+                                         WHERE cr.PeriodKey = {"{0}"}
+                                           AND cr.DocumentId = dd.Id
+                                           AND cr.CalculationRunId = r0.Id) AS has
                            GROUP BY dd.Id) AS x
         """;
 

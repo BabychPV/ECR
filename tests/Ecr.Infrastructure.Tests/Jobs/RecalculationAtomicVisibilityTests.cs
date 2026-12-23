@@ -192,7 +192,7 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
             queue.SupportsContinuation.Returns(true);
             queue.ListQueuedForDocumentAsync(default, default)
                 .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<QueuedDocumentJob>>([]));
-            queue.TryContinueInPlaceAsync(default!, default!, default, default, default).ReturnsForAnyArgs(false);
+            queue.TryContinueInPlaceAsync(default!, default!, default, default, default).ReturnsForAnyArgs(default(InPlaceDecision));
             lease = new FixedLease(new JobClaimToken($"IRecalculationJob-atomic-{Guid.NewGuid():N}", Guid.NewGuid()));
         }
 
