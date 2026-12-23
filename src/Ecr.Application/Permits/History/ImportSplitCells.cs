@@ -31,24 +31,34 @@ public sealed class ImportSplitCells(
     ICurrentUser currentUser,
     IPeriodStore periods,
     IPermitRegistryIndex permitTargets,
-    IDocumentHeaderStore headers)
+    IDocumentHeaderStore headers,
+    IColumnPathMapper? columnMapper = null)
 {
     /// <summary>Finds the divided cells.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="period">Period of the workbook.</param>
+    /// <param name="snapshot">Template version of the period: the history may have the ids of a newer one.</param>
     /// <param name="tables">Tables the cells belong to.</param>
     /// <param name="writes">Cells the import would write; <c>true</c> — with a number, <c>false</c> — empty.</param>
     /// <param name="rowPermitOf">The permit stored in a permit cell of a row; <c>null</c> — none.</param>
+    /// <param name="canReadColumn">Whether the person sees a column.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>Divided cells with their parts in date order; a part without a value is not entered yet.</returns>
-    public async Task<IReadOnlyDictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>>> FindAsync(
+    /// <returns>
+    /// Divided cells with their parts in date order; a part without a value is not entered yet. <c>null</c> instead of the parts: the
+    /// person may not see the permit column of the table, and the permit history hides such rows as well.
+    /// </returns>
+    public async Task<IReadOnlyDictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>?>> FindAsync(
         long documentId,
         PeriodKey period,
+        TemplateVersionSnapshot snapshot,
         IReadOnlyCollection<TableDef> tables,
         IReadOnlyDictionary<ImportCellAddress, bool> writes,
         Func<ImportCellAddress, long?> rowPermitOf,
+        Func<int, bool> canReadColumn,
         CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(canReadColumn);
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(writes);
         ArgumentNullException.ThrowIfNull(rowPermitOf);
@@ -65,8 +75,13 @@ public sealed class ImportSplitCells(
             .ToDictionary(w => w.Key, w => w.Value);
         if (candidates.Count == 0)
         {
-            return new Dictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>>();
+            return new Dictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>?>();
         }
+
+        var isPermitTarget = await PermitTargets.LoadAsync(permitTargets, ct).ConfigureAwait(false);
+        var permitColumns = byId.ToDictionary(
+            t => t.Key,
+            t => t.Value.Columns.Where(c => !c.IsDeleted && c.LookupRegistryDefId is { } r && isPermitTarget(r)).Select(c => c.Id).ToList());
 
         var keys = candidates.Keys.Select(c => PartKeyOf(c.ColumnDefId)).Distinct().ToList();
         var stored = (await permitHistory.PartsAsync(documentId, keys, ct).ConfigureAwait(false))
@@ -78,20 +93,23 @@ public sealed class ImportSplitCells(
         var divided = stored
             .Where(s => s.Value.Any(p => p.ValueNumeric is not null))
             .ToDictionary(s => s.Key, s => s.Value.ConvertAll(Part.Of));
-        await AddSharedAsync(documentId, period, byId, monthOf, candidates, rowPermitOf, divided, ct).ConfigureAwait(false);
+        await AddSharedAsync(documentId, period, snapshot, permitColumns, monthOf, candidates, rowPermitOf, divided, ct).ConfigureAwait(false);
         if (divided.Count == 0)
         {
-            return new Dictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>>();
+            return new Dictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>?>();
         }
 
-        var permits = (await registries
-                .FindEntriesByIdsAsync([.. divided.Values.SelectMany(p => p).Select(p => p.EntryId).Distinct()], ct)
-                .ConfigureAwait(false))
+        var hidden = permitColumns.Where(t => t.Value.Exists(c => !canReadColumn(c))).Select(t => t.Key).ToHashSet();
+        var shown = divided.Where(d => !hidden.Contains(d.Key.TableDefId)).SelectMany(d => d.Value).Select(p => p.EntryId).Distinct().ToList();
+
+        var permits = (shown.Count == 0 ? [] : await registries.FindEntriesByIdsAsync(shown, ct).ConfigureAwait(false))
             .ToDictionary(e => e.Id, e => PatchCellsHandler.PermitName(e, currentUser.Language));
 
         return divided.ToDictionary(
             c => c.Key,
-            c => (IReadOnlyList<ImportSplitPart>)
+            c => hidden.Contains(c.Key.TableDefId)
+                ? null
+                : (IReadOnlyList<ImportSplitPart>)
                 [.. c.Value.Select(p => new ImportSplitPart(p.No, permits.GetValueOrDefault(p.EntryId), p.From, p.To, p.Value))]);
     }
 
@@ -104,7 +122,8 @@ public sealed class ImportSplitCells(
     private async Task AddSharedAsync(
         long documentId,
         PeriodKey period,
-        Dictionary<int, TableDef> tables,
+        TemplateVersionSnapshot snapshot,
+        Dictionary<int, List<int>> permitColumns,
         Dictionary<int, int> monthOf,
         Dictionary<ImportCellAddress, bool> candidates,
         Func<ImportCellAddress, long?> rowPermitOf,
@@ -123,10 +142,13 @@ public sealed class ImportSplitCells(
             return;
         }
 
-        var ofRow = segments
-            .Where(s => s.RowKey is not null)
-            .GroupBy(s => new ImportCellAddress(s.TableDefId!.Value, s.SheetCopyId, s.RowKey!, 0))
-            .ToDictionary(g => g.Key, g => g.GroupBy(s => s.ColumnDefId!.Value).ToList());
+        // After a move «from a month» the segments of an older month have the ids of the current version.
+        var rowSegments = segments.Where(s => s.RowKey is not null).ToList();
+        var translate = await SegmentTranslation.ForRowsAsync(rowSegments, snapshot, columnMapper, ct).ConfigureAwait(false);
+        var ofRow = rowSegments
+            .Where(s => translate.Table(s) is not null && translate.Column(s) is not null)
+            .GroupBy(s => new ImportCellAddress(translate.Table(s)!.Value, s.SheetCopyId, s.RowKey!, 0))
+            .ToDictionary(g => g.Key, g => g.GroupBy(s => translate.Column(s)!.Value).ToList());
 
         // Ship 2: a table without its own permit column relies on the permit of the header.
         var ofHeader = segments
@@ -134,12 +156,9 @@ public sealed class ImportSplitCells(
             .GroupBy(s => s.HeaderFieldDefId!.Value)
             .OrderBy(g => g.Key)
             .FirstOrDefault();
-        var isPermitTarget = await PermitTargets.LoadAsync(permitTargets, ct).ConfigureAwait(false);
         var relying = ofHeader is null
             ? []
-            : numbers.Select(n => n.TableDefId).Distinct()
-                .Where(id => !tables[id].Columns.Any(c => !c.IsDeleted && c.LookupRegistryDefId is { } t && isPermitTarget(t)))
-                .ToHashSet();
+            : numbers.Select(n => n.TableDefId).Distinct().Where(id => permitColumns[id].Count == 0).ToHashSet();
         var headerPermit = relying.Count == 0
             ? 0
             : (await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false))

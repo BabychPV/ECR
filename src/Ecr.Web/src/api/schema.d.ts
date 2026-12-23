@@ -49420,12 +49420,20 @@ export interface components {
             canReplace: boolean;
             /** @description Column. */
             columnCode: string;
+            /** @description Address of the cell in the workbook: rows that people added have no name of their own. */
+            excelCell?: null | string;
             /** @description The value from the workbook; `null` — the cell is empty there. */
             newValue: unknown;
             /** @description The stored value, the sum of the parts. */
             oldValue: unknown;
             /** @description The parts stored now, in date order. */
             parts: components["schemas"]["ImportSplitPart"][];
+            /**
+             * @description The person may not see the permits of this table: Parts is empty and the cell can't be marked; somebody who
+             *     sees the permits has to decide.
+             * @default false
+             */
+            partsHidden: boolean;
             /** @description Row. */
             rowKey: string;
             /**

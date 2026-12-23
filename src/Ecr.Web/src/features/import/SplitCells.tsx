@@ -28,7 +28,10 @@ function placeOf(cell: ImportSplitCell): string {
   const table = localized(cell.tableNameL10n);
   const sheet = localized(cell.sheetNameL10n);
 
-  return [sheet, table !== '' ? table : (cell.tableCode ?? ''), cell.rowKey, cell.columnCode].filter((part) => part !== '').join(' · ');
+  // A row that people added has a long code instead of a name, so the address in the file tells more.
+  const row = typeof cell.excelCell === 'string' ? `${t('import.excelCell')} ${cell.excelCell}` : cell.rowKey;
+
+  return [sheet, table !== '' ? table : (cell.tableCode ?? ''), cell.columnCode, row].filter((part) => part !== '').join(' · ');
 }
 
 function openSplit(cell: ImportSplitCell, scope: SplitScope): void {
@@ -77,6 +80,7 @@ export function SplitCellsAlert({ cells, marked, onMark, show, onOpen, scope }: 
                 <Table.Tr key={key}>
                   <Table.Td>{placeOf(cell)}</Table.Td>
                   <Table.Td>
+                    {cell.partsHidden && <Text size="sm">{t('import.splitHidden')}</Text>}
                     {cell.parts.map((part) => (
                       <Text key={part.partNo} size="sm">
                         {`${part.permit ?? '—'} · ${dayMonth(part.dayFrom)}–${dottedDate(part.dayTo)}: ${
@@ -96,8 +100,8 @@ export function SplitCellsAlert({ cells, marked, onMark, show, onOpen, scope }: 
                     ) : (
                       <>
                         <Text size="sm">{show(cell.newValue)}</Text>
-                        <Text size="xs" c="dimmed">{t('import.splitOneNumber')}</Text>
-                        {onOpen !== null && (
+                        {!cell.partsHidden && <Text size="xs" c="dimmed">{t('import.splitOneNumber')}</Text>}
+                        {onOpen !== null && !cell.partsHidden && (
                           <Button
                             size="xs"
                             variant="subtle"
@@ -138,11 +142,15 @@ export function showSplitLeft(cells: readonly ImportSplitCell[], scope: SplitSco
       <Stack gap="xs">
         <Text size="sm">{t('import.splitLeftHint')}</Text>
         <Stack gap="xs" align="flex-start" mah="40vh" style={{ overflowY: 'auto' }} data-testid="import-split-left">
-          {cells.slice(0, LeftListLimit).map((cell) => (
-            <Button key={splitKey(cell)} size="xs" variant="subtle" onClick={() => openSplit(cell, scope)}>
-              {placeOf(cell)}
-            </Button>
-          ))}
+          {cells.slice(0, LeftListLimit).map((cell) =>
+            cell.partsHidden ? (
+              <Text key={splitKey(cell)} size="xs">{`${placeOf(cell)}. ${t('import.splitHidden')}`}</Text>
+            ) : (
+              <Button key={splitKey(cell)} size="xs" variant="subtle" onClick={() => openSplit(cell, scope)}>
+                {placeOf(cell)}
+              </Button>
+            ),
+          )}
         </Stack>
         {cells.length > LeftListLimit && (
           <Text size="xs">{t('import.splitLeftMore', { count: cells.length - LeftListLimit })}</Text>

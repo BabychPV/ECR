@@ -28,7 +28,7 @@ const parts = [
 ];
 const cell = (columnCode: string, canReplace: boolean): ImportSplitCell => ({
   rowKey: 'R1', columnCode, oldValue: '12', newValue: canReplace ? null : '40', canReplace, parts,
-  tableCode: 'T1', tableNameL10n: null, sheetNameL10n: null, tableInstanceId: 41, tableDefId: 701, sheetCopyId: null,
+  tableCode: 'T1', tableNameL10n: null, sheetNameL10n: null, tableInstanceId: 41, tableDefId: 701, sheetCopyId: null, partsHidden: false, excelCell: null,
 });
 const preview = (splitCells: ImportSplitCell[], changes = 1): ImportPreview => ({
   previewToken: 'tok',
@@ -94,7 +94,7 @@ describe('ImportPanel: cells divided between permits', () => {
     expect(screen.queryByText('import.applied')).toBeNull();
     expect(applied).toEqual([{ previewToken: 'tok' }]);
 
-    await userEvent.click(within(left).getByRole('button', { name: /R1 · B/ }));
+    await userEvent.click(within(left).getByRole('button', { name: /B · R1/ }));
     expect(cellSplitRequest()).toMatchObject({ documentId: 7, periodKey: 202601, tableInstanceId: 41, tableDefId: 701, rowKey: 'R1', columnCode: 'B' });
     expect(screen.getByTestId('import-split-left')).toBeTruthy();
   });
@@ -121,6 +121,21 @@ describe('ImportPanel: cells divided between permits', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(cellSplitRequest()).toMatchObject({ rowKey: 'R1', columnCode: 'B' });
+  });
+
+  it('who may not see the permits is told whom to ask and gets neither the mark nor the split window', async () => {
+    await open(preview([{ ...cell('A', false), parts: [], partsHidden: true, excelCell: 'C12' }]));
+
+    const block = screen.getByTestId('import-split-cells');
+    expect(block.textContent).toContain('A · import.excelCell C12');
+    expect(block.textContent).toContain('import.splitHidden');
+    expect(within(block).queryByRole('checkbox')).toBeNull();
+    expect(within(block).queryByRole('button')).toBeNull();
+    await apply();
+
+    const left = await screen.findByTestId('import-split-left');
+    expect(left.textContent).toContain('import.splitHidden');
+    expect(within(left).queryByRole('button')).toBeNull();
   });
 
   it('a background import names them when it has finished', async () => {

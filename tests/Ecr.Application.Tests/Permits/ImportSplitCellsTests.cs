@@ -59,7 +59,7 @@ public sealed class ImportSplitCellsTests
         Assert.Equal(new ImportCellAddress(TableId, 1, "R1", 9), cell);
         Assert.Equal(
             [(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 14)), (new DateOnly(2026, 9, 15), new DateOnly(2026, 9, 30))],
-            parts.Select(p => (p.DayFrom, p.DayTo)));
+            parts!.Select(p => (p.DayFrom, p.DayTo)));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class ImportSplitCellsTests
 
         var (cell, parts) = Assert.Single(found);
         Assert.Equal("R1", cell.RowKey);
-        Assert.Equal([5m, null], parts.Select(p => p.Value));
+        Assert.Equal([5m, null], parts!.Select(p => p.Value));
     }
 
     /// <summary>Mutation: read the parts or the history per table or per row: 1 and 3 000 cells cost differently.</summary>
@@ -105,6 +105,21 @@ public sealed class ImportSplitCellsTests
         Assert.Empty(_headers.ReceivedCalls());
     }
 
+    /// <summary>Who may not see the permit column gets the address of the cell and nothing about the permits.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "fx-import-split-month")]
+    public async Task A_hidden_permit_column_hides_the_parts_and_the_names_are_not_even_read()
+    {
+        Shares(copy: null, "R1", new DateOnly(2026, 9, 15));
+
+        var found = await FindAsync(
+            new Dictionary<ImportCellAddress, bool> { [new(TableId, null, "R1", 9)] = true }, column => column != PermitColumn).ConfigureAwait(true);
+
+        Assert.Null(Assert.Single(found).Value);
+        await _registries.DidNotReceive().FindEntriesByIdsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>()).ConfigureAwait(true);
+    }
+
     private readonly List<PermitSegmentRecord> _segments = [];
 
     private void Shares(long? copy, string rowKey, DateOnly from)
@@ -118,10 +133,17 @@ public sealed class ImportSplitCellsTests
         month, DocumentId, TableId, null, rowKey, 9, no, no == 1 ? PermitA : PermitB,
         new DateOnly(2026, 9, no == 1 ? 1 : 15), new DateOnly(2026, 9, no == 1 ? 14 : 30), value);
 
-    private Task<IReadOnlyDictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>>> FindAsync(
-        Dictionary<ImportCellAddress, bool> writes)
+    private Task<IReadOnlyDictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>?>> FindAsync(
+        Dictionary<ImportCellAddress, bool> writes, Func<int, bool>? canRead = null)
         => new ImportSplitCells(_history, _registries, Substitute.For<ICurrentUser>(), _periods, _targets, _headers)
-            .FindAsync(DocumentId, new PeriodKey(202601), [Table()], writes, _ => PermitA, CancellationToken.None);
+            .FindAsync(DocumentId, new PeriodKey(202601), Snapshot(), [Table()], writes, _ => PermitA, canRead ?? (_ => true), CancellationToken.None);
+
+    private static TemplateVersionSnapshot Snapshot()
+    {
+        var sheet = new SheetDef(1, EcrCode.Create("S"), Text("S"), 1);
+        sheet.AddTable(Table());
+        return new TemplateVersionSnapshot(1, 0, [sheet], Table().Columns.ToDictionary(c => c.Id), new Dictionary<(int TableDefId, string RowKey), RowDef>());
+    }
 
     /// <summary>A yearly table: columns 1..12 are the months, column 100 is the permit.</summary>
     private static TableDef Table()

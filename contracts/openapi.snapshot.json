@@ -18244,6 +18244,13 @@
             "description": "Column.",
             "type": "string"
           },
+          "excelCell": {
+            "description": "Address of the cell in the workbook: rows that people added have no name of their own.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "newValue": {
             "description": "The value from the workbook; `null` — the cell is empty there."
           },
@@ -18256,6 +18263,11 @@
               "$ref": "#/components/schemas/ImportSplitPart"
             },
             "type": "array"
+          },
+          "partsHidden": {
+            "default": false,
+            "description": "The person may not see the permits of this table: Parts is empty and the cell can't be marked; somebody who\nsees the permits has to decide.",
+            "type": "boolean"
           },
           "rowKey": {
             "description": "Row.",

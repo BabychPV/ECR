@@ -1110,12 +1110,15 @@ public sealed record TableDiff(
 /// <param name="ChangedSinceExport">The row was changed after the export: a marked cell goes to the journal as an overwrite.</param>
 /// <param name="TableDefId">Table.</param>
 /// <param name="SheetCopyId">Sheet copy; <c>null</c> - a sheet without copies.</param>
+/// <param name="PartsHidden">The person may not see the permits of the table: only the cell is named, nothing can be marked.</param>
+/// <param name="ExcelCell">Address of the cell in the workbook.</param>
 public sealed record SplitChange(
-    ImportChange Change, IReadOnlyList<ImportSplitPart> Parts, bool ChangedSinceExport, int TableDefId, long? SheetCopyId)
+    ImportChange Change, IReadOnlyList<ImportSplitPart> Parts, bool ChangedSinceExport, int TableDefId, long? SheetCopyId,
+    bool PartsHidden = false, string? ExcelCell = null)
 {
     /// <summary>Only an empty workbook cell can replace a split: one number does not say which permit it belongs to.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanReplace => Change.IsEmptied;
+    public bool CanReplace => Change.IsEmptied && !PartsHidden;
 
     /// <summary>The part values by their numbers, as the write path compares them.</summary>
     public IReadOnlyList<decimal?> PartValues()

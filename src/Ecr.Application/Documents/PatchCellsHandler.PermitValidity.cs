@@ -371,11 +371,15 @@ public sealed partial class PatchCellsHandler
         }
 
         var all = await permitHistory.ListAsync(context.Instance.DocumentId, ct).ConfigureAwait(false);
-        foreach (var group in all
-                     .Select(r => r.Segment)
-                     .Where(s => s.TableDefId == context.Instance.TableDefId && s.SheetCopyId == context.Instance.SheetCopyId
-                                 && s.RowKey is not null && keys.ContainsKey(s.RowKey))
-                     .GroupBy(s => (keys[s.RowKey!], s.ColumnDefId!.Value)))
+
+        // After a move «from a month» the segments of every period have the ids of the current version, while an older month keeps
+        // its own: without the translation a shared month looked like a month of one permit.
+        var ofRows = all.Select(r => r.Segment).Where(s => s.RowKey is not null).ToList();
+        var translate = await Permits.History.SegmentTranslation.ForRowsAsync(ofRows, context.Snapshot, columnMapper, ct).ConfigureAwait(false);
+        foreach (var group in ofRows
+                     .Where(s => translate.Table(s) == context.Instance.TableDefId && s.SheetCopyId == context.Instance.SheetCopyId
+                                 && keys.ContainsKey(s.RowKey!) && translate.Column(s) is not null)
+                     .GroupBy(s => (keys[s.RowKey!], translate.Column(s)!.Value)))
         {
             result[group.Key] = [.. group.OrderBy(s => s.ValidFrom)];
         }

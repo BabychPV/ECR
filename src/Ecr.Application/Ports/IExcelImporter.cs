@@ -45,6 +45,17 @@ public interface IExcelImporter
     /// </para>
     public Task<int> CountPendingChangesAsync(
         long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct);
+
+    /// <summary>
+    /// Cells of the previewed workbook that the apply will not write, because they are divided between permits. Asked before the
+    /// apply: it spends the preview.
+    /// </summary>
+    /// <param name="documentId">Document of the request.</param>
+    /// <param name="previewToken">Preview.</param>
+    /// <param name="overwriteRows">Marks of the person.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<ImportSplitCell>> SplitCellsLeftAsync(
+        long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct);
 }
 
 /// <summary>
@@ -215,6 +226,11 @@ public sealed record ImportRejection(
 /// <param name="TableInstanceId">Instance of the table; goes back in the mark.</param>
 /// <param name="TableDefId">Table, for the split window.</param>
 /// <param name="SheetCopyId">Sheet copy, for the split window; <c>null</c> — a sheet without copies.</param>
+/// <param name="PartsHidden">
+/// The person may not see the permits of this table: <paramref name="Parts"/> is empty and the cell can't be marked; somebody who
+/// sees the permits has to decide.
+/// </param>
+/// <param name="ExcelCell">Address of the cell in the workbook: rows that people added have no name of their own.</param>
 public sealed record ImportSplitCell(
     string RowKey,
     string ColumnCode,
@@ -227,7 +243,9 @@ public sealed record ImportSplitCell(
     Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n = null,
     long? TableInstanceId = null,
     int TableDefId = 0,
-    long? SheetCopyId = null);
+    long? SheetCopyId = null,
+    bool PartsHidden = false,
+    string? ExcelCell = null);
 
 /// <summary>One part of a divided value.</summary>
 /// <param name="PartNo">1 = part A, 2 = part B, … in date order.</param>

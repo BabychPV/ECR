@@ -353,7 +353,9 @@ public sealed class ExcelImporter(
             diffs.Add(WithSource(diff, block.TableInstanceId, sheetCopyNames.GetValueOrDefault(block.TableInstanceId)));
         }
 
-        diffs = await SetSplitsAsideAsync(documentId, period, diffs, validBlocks.ConvertAll(v => v.Table), copyOf, rowIdsBatch, slicesBatch, ct)
+        diffs = await SetSplitsAsideAsync(
+                documentId, period, snapshot, diffs, validBlocks.ConvertAll(v => (v.Block, v.Table)), copyOf, rowIdsBatch, slicesBatch,
+                readable.CanReadColumn, ct)
             .ConfigureAwait(false);
         foreach (var diff in diffs)
         {
@@ -409,23 +411,29 @@ public sealed class ExcelImporter(
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="period">Period of the workbook.</param>
-    /// <param name="diffs">Table diffs, in the order of <paramref name="tables"/>.</param>
-    /// <param name="tables">Table of each diff.</param>
+    /// <param name="snapshot">Template version of the period.</param>
+    /// <param name="diffs">Table diffs, in the order of <paramref name="blocks"/>.</param>
+    /// <param name="blocks">Block of the workbook and table of each diff.</param>
     /// <param name="copyOf">Sheet copy of each table instance.</param>
     /// <param name="rowIds">Rows of each instance, already read.</param>
     /// <param name="slices">Cells of each instance, already read.</param>
+    /// <param name="canReadColumn">Whether the person sees a column.</param>
     /// <param name="ct">Cancellation.</param>
     private async Task<List<TableDiff>> SetSplitsAsideAsync(
-        long documentId, PeriodKey period, List<TableDiff> diffs, List<TableDef> tables,
+        long documentId, PeriodKey period, TemplateVersionSnapshot snapshot, List<TableDiff> diffs,
+        List<(ExcelTableBlock Block, TableDef Table)> blocks,
         Dictionary<long, long?> copyOf,
         IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
         IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices,
+        Func<int, bool> canReadColumn,
         CancellationToken ct)
     {
         if (splitCells is null)
         {
             return diffs;
         }
+
+        var tables = blocks.ConvertAll(b => b.Table);
 
         var columnIds = tables.DistinctBy(t => t.Id).ToDictionary(
             t => t.Id, t => t.Columns.Where(c => !c.IsDeleted).ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal));
@@ -455,7 +463,8 @@ public sealed class ExcelImporter(
                 : null;
         }
 
-        var parts = await splitCells.FindAsync(documentId, period, tables, writes, RowPermitOf, ct).ConfigureAwait(false);
+        var parts = await splitCells
+            .FindAsync(documentId, period, snapshot, tables, writes, RowPermitOf, canReadColumn, ct).ConfigureAwait(false);
         if (parts.Count == 0)
         {
             return diffs;
@@ -465,10 +474,13 @@ public sealed class ExcelImporter(
         [
             .. diffs.Select((diff, i) =>
             {
+                var placeOf = new Lazy<Func<ImportChange, string?>>(() => AddressesOf(blocks[i].Block));
                 List<SplitChange> SplitsOf(IEnumerable<ImportChange> list, bool changedSinceExport)
                     => [.. list.Where(c => parts.ContainsKey(AddressOf(i, c)))
                         .Select(c => new SplitChange(
-                            c, parts[AddressOf(i, c)], changedSinceExport, tables[i].Id, copyOf[diff.TableInstanceId]))];
+                            c, parts[AddressOf(i, c)] ?? [], changedSinceExport, tables[i].Id, copyOf[diff.TableInstanceId],
+                            PartsHidden: parts[AddressOf(i, c)] is null,
+                            ExcelCell: placeOf.Value(c)))];
                 List<SplitChange> splits = [.. SplitsOf(diff.Changes, false), .. SplitsOf(diff.Overwritable ?? [], true)];
                 if (splits.Count == 0)
                 {
@@ -496,7 +508,18 @@ public sealed class ExcelImporter(
     private static ImportSplitCell Shown(SplitChange split) => new(
         split.Change.RowKey, split.Change.ColumnCode, split.Change.OldValue, split.Change.NewValue, split.CanReplace, split.Parts,
         split.Change.TableCode, split.Change.TableNameL10n, split.Change.SheetNameL10n, split.Change.TableInstanceId,
-        split.TableDefId, split.SheetCopyId);
+        split.TableDefId, split.SheetCopyId, split.PartsHidden, split.ExcelCell);
+
+    /// <summary>Where the person finds a change in the workbook.</summary>
+    private static Func<ImportChange, string?> AddressesOf(ExcelTableBlock block)
+    {
+        var rows = block.Rows.GroupBy(r => r.RowKey, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Number, StringComparer.Ordinal);
+        var columns = block.Columns.GroupBy(c => c.Code, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Number, StringComparer.Ordinal);
+
+        return change => rows.TryGetValue(change.RowKey, out var row) && columns.TryGetValue(change.ColumnCode, out var column)
+            ? XLHelper.GetColumnLetterFromNumber(column) + row.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+    }
 
     /// <summary>
     /// Whether the table has changes of cells kept in the rows of another period about which the workbook does not say what
@@ -634,6 +657,25 @@ public sealed class ExcelImporter(
         var plan = await LoadPlanAsync(previewToken, documentId, ct).ConfigureAwait(false);
 
         return Effective(plan, overwriteRows).Plan.Tables.Sum(t => t.Changes.Count);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ImportSplitCell>> SplitCellsLeftAsync(
+        long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct)
+    {
+        var plan = await LoadPlanAsync(previewToken, documentId, ct).ConfigureAwait(false);
+
+        return
+        [
+            .. Effective(plan, overwriteRows).Plan.Tables
+                .Where(t => t.Splits is { Count: > 0 })
+                .SelectMany(t =>
+                {
+                    var written = t.Changes.Select(c => (c.RowKey, c.ColumnCode)).ToHashSet();
+                    return t.Splits!.Where(s => !written.Contains((s.Change.RowKey, s.Change.ColumnCode)));
+                })
+                .Select(Shown),
+        ];
     }
 
     /// <summary>Applies the diff without overwriting conflicting rows (AN-103).</summary>
@@ -990,7 +1032,7 @@ public sealed class ExcelImporter(
         // copy sheet, and without the instance a mark on the "Vessel 2" row overwrote "Vessel 1" too. Instance `null` -
         // a pre-B27 client: the former behaviour (all instances with this table and row).
         // fx-import-split-month: a mark with a column is about one divided cell, a mark without it - about the row; neither implies
-        // the other.
+        // the other. Such a mark always names the instance: the same cell stands on every sheet copy.
         var wanted = new HashSet<(string TableCode, string RowKey, long? TableInstanceId, string? ColumnCode)>();
         foreach (var row in overwriteRows)
         {
@@ -1016,8 +1058,7 @@ public sealed class ExcelImporter(
             var replaced = (diff.Splits ?? [])
                 .Where(s => s.CanReplace
                             && s.Change.TableCode is not null
-                            && (wanted.Contains((s.Change.TableCode, s.Change.RowKey, diff.TableInstanceId, s.Change.ColumnCode))
-                                || wanted.Contains((s.Change.TableCode, s.Change.RowKey, null, s.Change.ColumnCode))))
+                            && wanted.Contains((s.Change.TableCode, s.Change.RowKey, diff.TableInstanceId, s.Change.ColumnCode)))
                 .ToList();
 
             if (taken.Count == 0 && replaced.Count == 0)
@@ -1035,7 +1076,6 @@ public sealed class ExcelImporter(
             foreach (var change in replaced.Select(s => s.Change))
             {
                 matched.Add((change.TableCode!, change.RowKey, diff.TableInstanceId, change.ColumnCode));
-                matched.Add((change.TableCode!, change.RowKey, null, change.ColumnCode));
             }
 
             overwritten[diff.TableInstanceId] = taken
