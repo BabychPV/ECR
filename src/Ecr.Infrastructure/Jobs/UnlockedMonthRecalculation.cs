@@ -67,6 +67,8 @@ public sealed partial class UnlockedMonthRecalculation(
                            MAX({{FullCalculation.Since("r")}}) AS CalculatedAt
                       FROM calc.CalculationRun AS r
                      WHERE r.Status = 'Current' AND r.ProjectId = {0}
+                       AND ({1} IS NULL OR r.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({1}) AS k))
+                       AND ({2} IS NULL OR r.DocumentId = {2} OR r.DocumentId IS NULL)
                      GROUP BY r.DocumentId, r.PeriodKey),
                 migrated AS (
                     SELECT ti.DocumentId, ti.PeriodKey, MAX(ti.ModifiedAt) AS MigratedAt,
