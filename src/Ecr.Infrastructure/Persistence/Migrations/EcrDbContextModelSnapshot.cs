@@ -826,6 +826,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("FinishedAt")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<DateTime?>("FullAsOfUtc")
+                        .HasColumnType("datetime2(3)");
+
                     b.Property<DateTime?>("InputsAsOfUtc")
                         .HasColumnType("datetime2(3)");
 
