@@ -101,13 +101,13 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ApprovedSheetMonth>> ApprovedAsync(
+    public async Task<IReadOnlyList<ApprovedBlockerMonth>> ApprovedAsync(
         IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> sheetDefIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
         => await db.ApprovalStates
             .AsNoTracking()
             .Where(a => documentIds.Contains(a.DocumentId) && sheetDefIds.Contains(a.SheetDefId) && periodKeys.Contains(a.PeriodKey)
                         && a.Status == DocumentStatus.Approved)
-            .Select(a => new ApprovedSheetMonth(a.DocumentId, a.SheetDefId, a.SheetCopyId, a.PeriodKey))
+            .Select(a => new ApprovedBlockerMonth(a.DocumentId, a.SheetDefId, a.SheetCopyId, a.PeriodKey))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

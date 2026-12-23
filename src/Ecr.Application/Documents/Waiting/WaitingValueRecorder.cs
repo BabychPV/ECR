@@ -174,7 +174,7 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
     private async Task<ILookup<(long Document, int Sheet, int Period), long?>> ApprovedAsync(IReadOnlyList<WaitingHold> holds, CancellationToken ct)
     {
         var blockers = holds.SelectMany(h => h.Write.Outcomes).SelectMany(o => o.Blockers ?? []).ToList();
-        IReadOnlyList<ApprovedSheetMonth> approved = blockers.Count == 0
+        IReadOnlyList<ApprovedBlockerMonth> approved = blockers.Count == 0
             ? []
             : await store
                 .ApprovedAsync(

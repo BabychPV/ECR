@@ -20,7 +20,7 @@ public interface IWaitingValueStore
     /// <param name="sheetDefIds">Sheets.</param>
     /// <param name="periodKeys">Months.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyList<ApprovedSheetMonth>> ApprovedAsync(
+    public Task<IReadOnlyList<ApprovedBlockerMonth>> ApprovedAsync(
         IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> sheetDefIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
@@ -79,7 +79,7 @@ public interface IWaitingValueStore
 /// <param name="SheetDefId">Sheet.</param>
 /// <param name="CopyId">Its copy; <c>null</c> — the original.</param>
 /// <param name="PeriodKey">Month.</param>
-public sealed record ApprovedSheetMonth(long DocumentId, int SheetDefId, long? CopyId, int PeriodKey);
+public sealed record ApprovedBlockerMonth(long DocumentId, int SheetDefId, long? CopyId, int PeriodKey);
 
 /// <summary>What brings a value, for the record of a value that waits.</summary>
 /// <param name="Origin">Kind of the source.</param>
