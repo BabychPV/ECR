@@ -219,7 +219,7 @@ describe('DocumentsPage: відсутність станів позначена 
       }
       // Стан неподаного місяця — з календаря проєкту; місяця поза календарем — «unknown», а не вигаданий.
       expect(monthOf('DOC-000001', 202612).getAttribute('data-cell')).toBe('unknown');
-      expect(cellOf('DOC-000001', 'issues').textContent?.trim()).toBe('—');
+      expect(cellOf('DOC-000001', 'issues').querySelector('[data-issues-unknown]')?.textContent).toBe('—');
     },
     SlowEnvTimeout,
   );
@@ -340,7 +340,7 @@ describe('DocumentsPage: прихований аркуш не видно ні р
       await shown('DOC-000008');
 
       // `errorCount: null` — «—», а не «0».
-      expect(cellOf('DOC-000008', 'issues').textContent?.trim()).toBe('—');
+      expect(cellOf('DOC-000008', 'issues').querySelector('[data-issues-unknown]')?.textContent).toBe('—');
 
       const row = document.querySelector('[data-document-row="DOC-000008"]');
       // ⛔ Мутація «рахувати від sheetCount» дала б «/3» або «of 3» у рядку.

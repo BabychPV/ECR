@@ -13,7 +13,8 @@ import { AddRowPermitForm } from './AddRowPermitForm';
 import { cellKey, dayMonth, dottedDate, permitGridMarksOf, wireDecimal } from './splitModel';
 import { rowDisplayName } from './rowName';
 import { requestCellSplit } from './splitRequest';
-import { usePermitHistory, useUndoRowPermit } from './usePermitHistory';
+import { usePermitHistory } from './usePermitHistory';
+import { useUndoRowPermit } from './usePermitChanges';
 
 /** What the Inspector knows of the cell under the cursor (a subset of `InspectedCell`). */
 export interface RowPermitCell {

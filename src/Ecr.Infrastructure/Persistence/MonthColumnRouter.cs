@@ -373,7 +373,28 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             return [];
         }
 
-        var computed = RoutesComputedVersion(document.TemplateVersionId);
+        return ForeignOf(table, viewPeriod, calendar, RoutesComputedVersion(document.TemplateVersionId));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ForeignColumn>> ForeignColumnsOfTableAsync(
+        int projectId, TableDef table, PeriodKey viewPeriod, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+
+        if (!AppliesToTable(table))
+        {
+            return [];
+        }
+
+        var calendar = await CalendarAsync(projectId, viewPeriod.Year, ct).ConfigureAwait(false);
+        return calendar.Monthly && calendar.Keys.Contains(viewPeriod.Value)
+            ? ForeignOf(table, viewPeriod, calendar, _registry?.IsYearSheet(table.SheetDefId) == true)
+            : [];
+    }
+
+    private static List<ForeignColumn> ForeignOf(TableDef table, PeriodKey viewPeriod, YearCalendar calendar, bool computed)
+    {
         var foreign = new List<ForeignColumn>();
         foreach (var column in table.Columns)
         {
@@ -430,18 +451,21 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             return cached;
         }
 
-        var keys = await PeriodCalendar.YearPeriods(_db, projectId, year)
-            .Select(p => p.PeriodKeyValue)
+        // Whether the project goes by months: in the same command.
+        var monthly = _db.Projects.AsNoTracking().Where(p => p.Id == projectId && p.PeriodKind == PeriodKind.Monthly);
+        var rows = await PeriodCalendar.YearPeriods(_db, projectId, year)
+            .Select(p => new { p.PeriodKeyValue, Monthly = monthly.Any() })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var keys = rows.ConvertAll(r => r.PeriodKeyValue);
 
         var anchor = PeriodCalendar.AnchorOf(keys);
-        var calendar = new YearCalendar([.. keys], anchor is { } a ? new PeriodKey(a) : null);
+        var calendar = new YearCalendar([.. keys], anchor is { } a ? new PeriodKey(a) : null, rows.Exists(r => r.Monthly));
         _calendars[(projectId, year)] = calendar;
         return calendar;
     }
 
-    private sealed record YearCalendar(HashSet<int> Keys, PeriodKey? Anchor);
+    private sealed record YearCalendar(HashSet<int> Keys, PeriodKey? Anchor, bool Monthly);
 
     private sealed class InstanceRow
     {

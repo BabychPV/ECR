@@ -40,9 +40,10 @@ import { showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { headerFieldRefusal } from './headerFieldRefusal';
 import { HeaderPermitSection } from '@/features/permits/history/HeaderPermitSection';
-import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
+import { LookupEntriesStaleTimeMs } from '@/features/registries/lookupEntriesStaleTime';
 import { entryLabelsOf } from '@/features/registries/lookupEntryLabels';
-import { useLookupTargetsSource, usesDocumentWindow } from '@/features/registries/lookupTargets';
+import { useLookupTargetsSource } from '@/features/registries/lookupTargets';
+import { usesDocumentWindow } from '@/features/registries/lookupTargetOptions';
 import {
   bilingualLabel,
   ContractOrder,

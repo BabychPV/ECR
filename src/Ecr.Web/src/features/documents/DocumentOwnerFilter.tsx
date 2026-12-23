@@ -3,7 +3,7 @@ import { Group, Select, Text, type ComboboxData } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
-import { listDocumentOwners } from './api';
+import { listDocumentOwners } from './documentListApi';
 import type { OwnerFilterValue } from './documentListFilters';
 
 interface DocumentOwnerFilterProps {

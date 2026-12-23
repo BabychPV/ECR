@@ -7,6 +7,8 @@ import { cancelAutosave } from '../autosave';
 import { inFlightRowKeys } from '../inFlightEdits';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * Every save says which value it replaces (`expected`), and a person's own quick edits never conflict with each other.

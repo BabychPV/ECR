@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readNumber } from '../clipboard';
+import { readNumber } from '../numberReading';
 
 /**
  * T2-10: the same TABLE as on the server (`CultureNumberTableTests`): the client paste reads a row the same way.
