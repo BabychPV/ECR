@@ -94,6 +94,47 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
         Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Consumer));
     }
 
+    /// <summary>
+    /// A source sheet was approved or returned: its consumer waits from the commit on, not only from the job on. A source that is read in
+    /// any state wakes nobody at an approval, so it holds nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Approval_of_a_source_sheet_holds_its_consumer_until_dispatched(bool overrideAsked)
+    {
+        var w = await ArrangeConsumerAsync();
+        var id = await InsertAsync(
+            RecalcIntents.ForSourceApproval(
+                w.Source.DocumentId, w.Source.SheetDefId, March, SourceApprovalChange.Approved, 7,
+                overrideAsked ? new ApprovedRecalculationOverride(7, "synthetic") : null, DateTime.UtcNow),
+            Intent.Waiting);
+        Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Consumer));
+
+        await ExecuteAsync(
+            sql.ConnectionString,
+            FormattableString.Invariant($"UPDATE cfg.Template SET SourceState = 1, SourceRecalculateDependents = 1 WHERE Id = {w.Source.TemplateId};"));
+
+        // A source wakes only the consumers of its own project.
+        Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Consumer));
+        await ExecuteAsync(
+            sql.ConnectionString,
+            FormattableString.Invariant(
+                $"UPDATE doc.Document SET ProjectId = {w.Consumer.ProjectId}, TemplateId = {w.Source.TemplateId} WHERE Id = {w.Source.DocumentId};"));
+        foreach (var state in new[] { Intent.Waiting, Intent.Claimed, Intent.LeaseExpired })
+        {
+            await SetAsync(id, state);
+            Assert.True(CascadePendingReason.SourceCascade == await ConsumerReasonAsync(w, w.Consumer), $"{state}: not held");
+            Assert.True(CascadePendingReason.None == await ConsumerReasonAsync(w, w.Other), $"{state}: a document that reads no source is held");
+            Assert.True(CascadePendingReason.None == await ConsumerReasonAsync(w, w.Source), $"{state}: the source itself is held");
+        }
+
+        await SetAsync(id, Intent.Dispatched);
+        Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Consumer));
+    }
+
     private static RecalcIntent ProjectIntent(string change, int projectId, long documentId, int periodKey) => change switch
     {
         "migration" => RecalcIntents.ForMigration(projectId, 1, DateTime.UnixEpoch),
