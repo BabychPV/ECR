@@ -1806,6 +1806,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TableDefId")
+                        .HasDatabaseName("IX_CalculationBinding_Table");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId"), new[] { "IsActive", "ColumnDefId", "MethodologyId", "OutputCode", "MatchJson" });
+
                     b.HasIndex("ColumnDefId", "MethodologyId", "OutputCode")
                         .IsUnique()
                         .HasDatabaseName("UQ_CalculationBinding");
@@ -8736,6 +8741,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ApprovalState", "wf", t =>
                         {
+                            t.HasCheckConstraint("CK_ApprState_Content", "Status = 2 OR (ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL)");
+
                             t.HasCheckConstraint("CK_ApprState_Reopen", "ReopenedAt IS NULL OR ReopenReason IS NOT NULL");
                         });
                 });
