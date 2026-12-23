@@ -22,7 +22,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>The query that finds the months migrated after their last calculation: what it finds and what it reads.</summary>
 [Collection("SqlServer")]
-public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
+public sealed class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private static readonly DateTime Created = new(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Migrated = Created.AddDays(1);
@@ -92,27 +92,29 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
     /// </summary>
     /// <param name="months">Whether the call names the months, as a window change does, or not, as an activation and a migration do.</param>
     /// <param name="hint">How the plan is made.</param>
-    /// <param name="known">Whether the statistics know the project.</param>
+    /// <param name="statistics">What the server knows about the project.</param>
     [Theory]
-    [InlineData(true, "RECOMPILE", true)]
-    [InlineData(true, "OPTIMIZE FOR UNKNOWN", true)]
-    [InlineData(false, "RECOMPILE", true)]
-    [InlineData(false, "OPTIMIZE FOR UNKNOWN", true)]
-    [InlineData(true, "RECOMPILE", false)]
-    [InlineData(false, "RECOMPILE", false)]
+    [InlineData(true, "RECOMPILE", Statistics.Known)]
+    [InlineData(true, "OPTIMIZE FOR UNKNOWN", Statistics.Known)]
+    [InlineData(false, "RECOMPILE", Statistics.Known)]
+    [InlineData(false, "OPTIMIZE FOR UNKNOWN", Statistics.Known)]
+    [InlineData(true, "RECOMPILE", Statistics.Older)]
+    [InlineData(false, "RECOMPILE", Statistics.Older)]
+    [InlineData(true, "RECOMPILE", Statistics.SmallTable)]
+    [InlineData(false, "RECOMPILE", Statistics.SmallTable)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
-    public async Task Reads_each_run_once(bool months, string hint, bool known)
+    public async Task Reads_each_run_once(bool months, string hint, Statistics statistics)
     {
-        var (chain, _) = await ArrangeLargeAsync(known);
+        var (chain, _) = await ArrangeLargeAsync(statistics);
 
         var (found, statements) = await FindAsync(new UnlockedMonths(chain.ProjectId, PeriodKeys: months ? Months : null));
         var cost = await CostAsync(statements, hint);
 
         var runs = LargeDocuments * Months.Length;
         Assert.Equal(runs, found);
-        Console.WriteLine($"MONTHS {hint}, months {months}, known {known}: {cost}");
+        Console.WriteLine($"MONTHS {hint}, months {months}, {statistics}: {cost}");
 
         // A run is an entry of the index and its row; a page or two each.
         Assert.InRange(cost.RunRows, runs, 3 * runs);
@@ -126,23 +128,24 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
     /// the other documents and months, also for a project the statistics do not know.
     /// </summary>
     /// <param name="hint">How the plan is made.</param>
-    /// <param name="known">Whether the statistics know the project.</param>
+    /// <param name="statistics">What the server knows about the project.</param>
     [Theory]
-    [InlineData("RECOMPILE", true)]
-    [InlineData("OPTIMIZE FOR UNKNOWN", true)]
-    [InlineData("RECOMPILE", false)]
+    [InlineData("RECOMPILE", Statistics.Known)]
+    [InlineData("OPTIMIZE FOR UNKNOWN", Statistics.Known)]
+    [InlineData("RECOMPILE", Statistics.Older)]
+    [InlineData("RECOMPILE", Statistics.SmallTable)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
-    public async Task Reads_only_the_runs_of_the_document_and_month_it_is_asked_about(string hint, bool known)
+    public async Task Reads_only_the_runs_of_the_document_and_month_it_is_asked_about(string hint, Statistics statistics)
     {
-        var (chain, documents) = await ArrangeLargeAsync(known);
+        var (chain, documents) = await ArrangeLargeAsync(statistics);
 
         var (found, statements) = await FindAsync(
             new UnlockedMonths(chain.ProjectId, documents[7], [Months[2]], new ReturnedSheet(chain.SheetDefId, Older)));
         var cost = await CostAsync(statements, hint);
 
-        Console.WriteLine($"MONTHS one document and month, {hint}, known {known}: {cost}");
+        Console.WriteLine($"MONTHS one document and month, {hint}, {statistics}: {cost}");
         Assert.Equal(1, found);
         Assert.InRange(cost.RunRows, 1, 8);
         Assert.InRange(cost.RunPages, 1, 40);
@@ -154,18 +157,20 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
     /// Every month already has marks older than its last run, as in the second migration of a project.
     /// </summary>
     /// <param name="opened">The months are opened, so that rows added by the version are looked for too; otherwise they are migrated.</param>
-    /// <param name="known">Whether the statistics know the project.</param>
+    /// <param name="statistics">What the server knows about the project.</param>
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
+    [InlineData(true, Statistics.Known)]
+    [InlineData(false, Statistics.Known)]
+    [InlineData(true, Statistics.Older)]
+    [InlineData(false, Statistics.Older)]
+    [InlineData(true, Statistics.SmallTable)]
+    [InlineData(false, Statistics.SmallTable)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
-    public async Task Writing_the_marks_reads_each_month_once(bool opened, bool known)
+    public async Task Writing_the_marks_reads_each_month_once(bool opened, Statistics statistics)
     {
-        var (chain, _) = await ArrangeLargeAsync(known);
+        var (chain, _) = await ArrangeLargeAsync(statistics);
         var marks = LargeDocuments * Months.Length;
         Assert.Equal(marks, (await MarkAsync(chain.ProjectId, opened)).Marks);
         var later = DateTime.UtcNow.AddMinutes(1);
@@ -179,7 +184,7 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
         var (written, statement) = await MarkAsync(chain.ProjectId, opened, commit: false);
         var cost = await CostAsync([statement], hint: null);
 
-        Console.WriteLine($"MONTHS marks, opened {opened}, known {known}: {cost}");
+        Console.WriteLine($"MONTHS marks, opened {opened}, {statistics}: {cost}");
         Assert.Equal(marks, written);
         Assert.InRange(cost.InstanceRows, marks, 5 * marks);
         Assert.True(cost.JournalRows <= 4 * marks, cost.ToString());
@@ -254,14 +259,12 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
     private const int LargeDocuments = 150;
 
     /// <summary>A project where each document has its own older run in each month and was migrated after it.</summary>
-    /// <param name="known">
-    /// <c>false</c> - the statistics are older than the project and do not know it, as for a new project or year right after its first
-    /// calculation. The tables first get four other projects, so that the new rows are too few for the server to refresh them by itself.
-    /// </param>
-    private async Task<(TestDocument Chain, IReadOnlyList<long> Documents)> ArrangeLargeAsync(bool known)
+    /// <param name="statistics">What the server knows about it.</param>
+    private async Task<(TestDocument Chain, IReadOnlyList<long> Documents)> ArrangeLargeAsync(Statistics statistics)
     {
-        if (!known)
+        if (statistics == Statistics.Older)
         {
+            // Four other projects first: then the new rows are too few for the server to refresh the statistics by itself.
             for (var i = 0; i < 4; i++)
             {
                 _ = await ArrangeLargeAsync();
@@ -273,7 +276,36 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
 
         var arranged = await ArrangeLargeAsync();
         await RefreshStatisticsAsync();
+        if (statistics == Statistics.SmallTable)
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS calc.CalculationRun WITH ROWCOUNT = 2, PAGECOUNT = 1;");
+        }
+
         return arranged;
+    }
+
+    /// <summary>The count of rows and pages back to the real one, for the other tests of the database.</summary>
+    public async Task DisposeAsync()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await db.Database.ExecuteSqlRawAsync("DBCC UPDATEUSAGE (0, 'calc.CalculationRun') WITH COUNT_ROWS, NO_INFOMSGS;");
+    }
+
+    /// <inheritdoc />
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>What the server knows about the project when it makes the plan.</summary>
+    public enum Statistics
+    {
+        /// <summary>The statistics are fresh.</summary>
+        Known,
+
+        /// <summary>The statistics are older than the project, as for a new project or year right after its first calculation.</summary>
+        Older,
+
+        /// <summary>The server takes the table of the runs for almost empty, so that a scan of it looks cheaper than a seek.</summary>
+        SmallTable,
     }
 
     private async Task RefreshStatisticsAsync()
