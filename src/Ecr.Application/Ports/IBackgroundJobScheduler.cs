@@ -147,17 +147,21 @@ public interface IBackgroundJobScheduler
     /// <param name="items">Ціль і payload кожної постановки.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="createdByUserId">Автор усіх постановок; <c>null</c> — системні.</param>
+    /// <param name="delay">Each job becomes available no earlier than after this time, as in <see cref="EnqueueCoalescedDelayedAsync{TJob}"/>; <c>null</c> - at once.</param>
     /// <returns><c>JobId</c> кожної постановки в порядку <paramref name="items"/>.</returns>
     /// <remarks>Типово — поштучно; черга в базі — одним зверненням (<see cref="EnqueuesInBatch"/>).</remarks>
     public async Task<IReadOnlyList<string>> EnqueueCoalescedManyAsync<TJob>(
-        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null)
+        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null,
+        TimeSpan? delay = null)
         where TJob : IBackgroundJob
     {
         ArgumentNullException.ThrowIfNull(items);
         var jobIds = new List<string>(items.Count);
         foreach (var (targetKey, payload) in items)
         {
-            jobIds.Add(await EnqueueCoalescedAsync<TJob>(targetKey, payload, ct, createdByUserId).ConfigureAwait(false));
+            jobIds.Add(delay is { } wait
+                ? await EnqueueCoalescedDelayedAsync<TJob>(targetKey, payload, wait, ct, createdByUserId).ConfigureAwait(false)
+                : await EnqueueCoalescedAsync<TJob>(targetKey, payload, ct, createdByUserId).ConfigureAwait(false));
         }
 
         return jobIds;

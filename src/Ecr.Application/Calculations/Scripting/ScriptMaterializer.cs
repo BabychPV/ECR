@@ -5,6 +5,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Scripting;
 
 namespace Ecr.Application.Calculations.Scripting;
@@ -39,8 +40,11 @@ public sealed class ScriptMaterializer(
     IUnitCatalog units,
     ICalculationBindingStore bindings,
     IRegistryStore? registries = null,
-    IRegistryUseStore? registryUses = null)
+    IRegistryUseStore? registryUses = null,
+    MonthColumnCodes? monthCodes = null)
 {
+    private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
+
     /// <summary>Ім'я «формули» в ребрах <c>cfg.RegistryUse</c>: скрипт — одна одиниця читання довідників.</summary>
     public const string RegistryUseSource = "script";
 
@@ -341,10 +345,11 @@ public sealed class ScriptMaterializer(
 
         foreach (var table in environment.RowTables)
         {
+            var monthNames = table.MonthNames(_monthCodes);
             foreach (var output in script.Outputs)
             {
                 // ms-bindings-summary: the same rule tells the methodology page which bindings are automatic.
-                foreach (var column in ScriptOutputColumns.Of(table, output.Code))
+                foreach (var column in ScriptOutputColumns.Of(table, output.Code, monthNames))
                 {
                     if (existing.Any(b => b.ColumnDefId == column.Id
                                           && b.MethodologyId == methodologyId

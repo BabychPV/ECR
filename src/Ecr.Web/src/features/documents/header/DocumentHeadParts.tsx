@@ -60,10 +60,13 @@ export function MonthHead({
           {periodLabel(periodKey)}
         </span>
       </span>
-      <span className="ecr-head-chip" data-testid="document-head-status" data-cell={cell} data-status={status ?? undefined}>
-        <span className="ecr-month-swatch" data-cell={cell} aria-hidden="true" />
-        <span className="ecr-head-chip-word">{status === null ? '' : stateWord(status)}</span>
-      </span>
+      {/* ⛔ No state (the table has no such month, or it is not known yet) — no chip: an empty frame says nothing. */}
+      {status !== null && (
+        <span className="ecr-head-chip" data-testid="document-head-status" data-cell={cell} data-status={status}>
+          <span className="ecr-month-swatch" data-cell={cell} aria-hidden="true" />
+          <span className="ecr-head-chip-word">{stateWord(status)}</span>
+        </span>
+      )}
     </>
   );
 }

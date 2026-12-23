@@ -79,7 +79,9 @@ public sealed partial class RecalculationJob(
     IProjectWindowDefaults? windowDefaults = null,
     IProjectWindowResolver? windowResolver = null,
     // PR4: process cache of template-version metadata (key = version + revision); without it (tests) — read per execution.
-    Application.Ports.IMetadataCache? metadataCache = null) : IRecalculationJob
+    Application.Ports.IMetadataCache? metadataCache = null,
+    // ms-bindings-month-metadata: naming of month columns that the template does not link.
+    Domain.Services.MonthColumnCodes? monthCodes = null) : IRecalculationJob
 {
     [LoggerMessage(
         Level = LogLevel.Error,
@@ -2432,8 +2434,8 @@ public sealed partial class RecalculationJob(
     {
         /// <summary>Чи читає скрипт місяця-читача число колонки <paramref name="column"/>, чий власник — інший період.</summary>
         /// <param name="column">Колонка з чужим власником.</param>
-        /// <param name="monthAliases">Псевдоніми місяця колонки (<c>cfg.MonthInputAlias</c>), якщо є.</param>
-        public bool ReadsForeign(Domain.Entities.Configuration.ColumnDef column, IReadOnlyList<string>? monthAliases)
+        /// <param name="monthNames">Імена, які тримає місячна колонка (<see cref="Domain.Services.MonthColumnNames"/>).</param>
+        public bool ReadsForeign(Domain.Entities.Configuration.ColumnDef column, IReadOnlyList<string> monthNames)
         {
             if (All)
             {
@@ -2441,20 +2443,13 @@ public sealed partial class RecalculationJob(
             }
 
             // Не-місячна колонка річної розкладки (власник — якір): будь-яке читання поля з іншого місяця.
-            if (!column.IsMonthColumn || column.MonthNumber is not { } month)
+            if (!column.IsMonthColumn || column.MonthNumber is null)
             {
                 return Fields.ContainsKey(column.Code);
             }
 
-            // Місячна `X_Mmm` (чи псевдонім місяця): лише читання за ІНШИЙ місяць — свій місяць колонки читача не чужий.
-            var suffix = "_M" + month.ToString("00", CultureInfo.InvariantCulture);
-            var names = (monthAliases ?? []).ToList();
-            if (column.Code.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && column.Code.Length > suffix.Length)
-            {
-                names.Add(column.Code[..^suffix.Length]);
-            }
-
-            return names.Exists(n => Fields.TryGetValue(n, out var otherMonths) && otherMonths);
+            // Місячна: лише читання її імені за ІНШИЙ місяць — свій місяць колонки читача не чужий.
+            return monthNames.Any(n => Fields.TryGetValue(n, out var otherMonths) && otherMonths);
         }
     }
 
@@ -2696,7 +2691,7 @@ public sealed partial class RecalculationJob(
             return [];
         }
 
-        var (tables, readers, edges, bound, fieldReads, aliasesByColumn) = meta;
+        var (tables, readers, edges, bound, fieldReads, monthNames) = meta;
 
         var candidates = new List<int>();
         foreach (var year in scope.Select(p => new PeriodKey(p).Year).Distinct())
@@ -2725,7 +2720,7 @@ public sealed partial class RecalculationJob(
         {
             if (!readsForeign.TryGetValue((methodologyId, f.Column.Id), out var value))
             {
-                value = reads.ReadsForeign(f.Column, aliasesByColumn.GetValueOrDefault(f.Column.Id));
+                value = reads.ReadsForeign(f.Column, monthNames[f.Column.TableDefId].NamesOf(f.Column));
                 readsForeign[(methodologyId, f.Column.Id)] = value;
             }
 
@@ -2786,7 +2781,7 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// Метадані проходу читачів версії шаблону: маршрутизовані таблиці з колонками-власниками, читачі таблиць, ребра
-    /// методологій, прив'язки, поля, які читають скрипти, і псевдоніми місячних входів.
+    /// методологій, прив'язки, поля, які читають скрипти, і імена місячних колонок за таблицею.
     /// </summary>
     private sealed record OwnerReaderMetadata(
         IReadOnlyList<Domain.Entities.Configuration.TableDef> Tables,
@@ -2794,7 +2789,7 @@ public sealed partial class RecalculationJob(
         IReadOnlyList<MethodologyEdge> Edges,
         IReadOnlyList<OwnerReaderBinding> Bound,
         IReadOnlyDictionary<int, ScriptFieldReads> FieldReads,
-        IReadOnlyDictionary<int, List<string>> AliasesByColumn);
+        IReadOnlyDictionary<int, Domain.Services.MonthColumnNames> MonthNames);
 
     /// <summary>
     /// ✎ recalc-perf (AC-4 fx-live-b64-meds): метадані проходу читачів — раз на версію шаблону за виконання задачі, а не на
@@ -2951,30 +2946,28 @@ public sealed partial class RecalculationJob(
             return null;
         }
 
-        var aliasesByColumn = new Dictionary<int, List<string>>();
+        ILookup<int, Domain.Services.MonthLink>? links = null;
         if (fieldReads.Count > 0)
         {
-            foreach (var alias in await db.MonthInputAliases
-                         .AsNoTracking()
-                         .Where(a => tableIds.Contains(a.TableDefId))
-                         .Select(a => new { a.ColumnDefId, a.Alias })
-                         .OrderBy(a => a.ColumnDefId)
-                         .ThenBy(a => a.Alias)
-                         .ToListAsync(ct)
-                         .ConfigureAwait(false))
-            {
-                if (!aliasesByColumn.TryGetValue(alias.ColumnDefId, out var names))
-                {
-                    aliasesByColumn[alias.ColumnDefId] = names = [];
-                }
-
-                names.Add(alias.Alias);
-            }
+            var live = tables.SelectMany(t => t.Columns).Where(c => !c.IsDeleted).Select(c => c.Id).ToHashSet();
+            links = (await db.MonthInputAliases
+                    .AsNoTracking()
+                    .Where(a => tableIds.Contains(a.TableDefId))
+                    .Select(a => new { a.TableDefId, a.Alias, a.MonthNumber, a.ColumnDefId })
+                    .OrderBy(a => a.ColumnDefId)
+                    .ThenBy(a => a.Alias)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .Where(a => live.Contains(a.ColumnDefId))
+                .ToLookup(a => a.TableDefId, a => new Domain.Services.MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId));
         }
+
+        var monthNames = tableIds.ToDictionary(
+            id => id, id => new Domain.Services.MonthColumnNames(links?[id] ?? [], monthCodes ?? Domain.Services.MonthColumnCodes.Default));
 
         return new OwnerReaderMetadata(
             tables, readers, edges, [.. bound.Select(b => new OwnerReaderBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId))],
-            fieldReads, aliasesByColumn);
+            fieldReads, monthNames);
     }
 
     /// <summary>

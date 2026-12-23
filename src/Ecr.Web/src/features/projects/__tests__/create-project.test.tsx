@@ -24,8 +24,8 @@ import {
  */
 describe('Тіло запиту на створення проєкту', () => {
   const form = {
-    code: '  KASH_2026  ',
-    name: { en: 'Kashagan' },
+    code: '  NORD_2026  ',
+    name: { en: 'Nordfield' },
     periodKind: 'Monthly',
     timeZoneId: 'Asia/Atyrau',
     versionId: '42',
@@ -61,7 +61,7 @@ describe('Тіло запиту на створення проєкту', () => {
   it('код обрізається від пробілів', () => {
     // Код — бізнес-ключ: пробіл на кінці зробив би два різні проєкти
     // однаковими на вигляд і різними для системи.
-    expect(createProjectBody(form).code).toBe('KASH_2026');
+    expect(createProjectBody(form).code).toBe('NORD_2026');
   });
 });
 
@@ -75,8 +75,8 @@ describe('Тіло запиту на створення проєкту', () => {
  */
 describe('Кількість періодів для Custom (T6/#36)', () => {
   const base = {
-    code: 'KASH_2026',
-    name: { en: 'Kashagan' },
+    code: 'NORD_2026',
+    name: { en: 'Nordfield' },
     timeZoneId: 'Asia/Atyrau',
     versionId: '42',
     policyId: '7',
@@ -131,8 +131,8 @@ describe('Кількість періодів для Custom (T6/#36)', () => {
  */
 describe('Готовність форми створення проєкту', () => {
   const ready = {
-    code: 'KASH_2026',
-    name: { en: 'Kashagan' },
+    code: 'NORD_2026',
+    name: { en: 'Nordfield' },
     timeZoneId: 'Asia/Aqtau',
     versionId: '42',
     policyId: '7',
@@ -171,8 +171,8 @@ describe('Готовність форми створення проєкту', ()
  */
 describe('Перелік бракуючих полів форми створення проєкту (Q-298)', () => {
   const ready = {
-    code: 'KASH_2026',
-    name: { en: 'Kashagan' },
+    code: 'NORD_2026',
+    name: { en: 'Nordfield' },
     timeZoneId: 'Asia/Aqtau',
     versionId: '42',
     policyId: '7',

@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// «months in columns» row by the months with data — so the flag clears once the data or the permit is fixed.
 /// </summary>
 /// <remarks>
-/// Live case: LAND-FULL doc 2, Water Report R7001000, January 2026, permit KZ35VTE00340032 valid from 01.03.2026,
+/// Live case: LAND-FULL doc 2, Water Report R7001000, January 2026, permit KZ55TST00000055 valid from 01.03.2026,
 /// flagged 28.10 and frozen when January was locked.
 /// Red proof: with <c>Closed</c> back out of <c>OrphanScanPlan.IsScannable</c> and of the scanner's period filter, the
 /// first test keeps the flag; without <c>PermitVerdictsAsync</c> the two coverage tests judge by 31.01 and flag the row.
@@ -118,7 +118,7 @@ public sealed class OrphanScannerPermitMonthsTests(SqlServerFixture sql)
         db.RegistryDefs.Add(def);
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var entry = new RegistryEntry(def.Id, EcrCode.Create($"P_{_tag}"), Text("KZ35VTE00340032"), 9, DateTime.UnixEpoch);
+        var entry = new RegistryEntry(def.Id, EcrCode.Create($"P_{_tag}"), Text("KZ55TST00000055"), 9, DateTime.UnixEpoch);
         entry.SetValidity(from, to);
         db.RegistryEntries.Add(entry);
         await db.SaveChangesAsync(CancellationToken.None);

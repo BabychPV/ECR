@@ -2073,8 +2073,8 @@ public sealed partial class AirLimitsImportHttpTests(SqlServerFixture sql, ITest
             => Task.FromResult(new NaeAfSnapshot(
             [
                 new NaeAfElement($@"{Root}\Atyrau_Air", "Atyrau_Air", null, null, null, null, null),
-                new NaeAfElement($@"{Root}\Atyrau_Air\Offshore\Island_A", "Island_A", null, null, null, null, null),
-                new NaeAfElement($@"{Root}\Atyrau_Air\Offshore\Island_A\9001", "9001", "Seed NAE", null, null, "Atyrau", "Offshore"),
+                new NaeAfElement($@"{Root}\Atyrau_Air\Offshore\Islet_X", "Islet_X", null, null, null, null, null),
+                new NaeAfElement($@"{Root}\Atyrau_Air\Offshore\Islet_X\9001", "9001", "Seed NAE", null, null, "Atyrau", "Offshore"),
             ], true));
     }
 }

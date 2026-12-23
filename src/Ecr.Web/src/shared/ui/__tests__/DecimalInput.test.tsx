@@ -66,10 +66,10 @@ describe('DecimalInput', () => {
   // AC-2 (card number-format-consistent). ⛔ Proof: remove the expansion on blur → «1e-9» is red; restore
   // scientific notation/grouping in the field → «no exponent and separator» is red.
   it('AC-2: без фокуса — без експоненти й без розділювача тисяч', () => {
-    render(<Harness initial="75435.9612345" spy={vi.fn()} />);
+    render(<Harness initial="75123.4612345" spy={vi.fn()} />);
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'T, °C' });
-    expect(input.value).toBe('75435.96');
-    expect(input.title).toBe('75435.9612345');
+    expect(input.value).toBe('75123.46');
+    expect(input.title).toBe('75123.4612345');
     cleanup();
     render(<Harness initial="0.000000001397" spy={vi.fn()} />);
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'T, °C' }).value).toBe('0.000000001397');

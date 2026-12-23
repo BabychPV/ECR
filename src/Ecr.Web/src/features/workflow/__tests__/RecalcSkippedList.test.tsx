@@ -43,7 +43,7 @@ describe('RecalcSkippedList', () => {
     const links = screen.getAllByRole('link');
     expect(links).toHaveLength(2);
     expect(links[0]?.textContent).toBe('Land 89 · Emissions · 202602');
-    expect(links[0]?.getAttribute('href')).toBe('/documents/89?periodKey=202602&sheet=S161');
+    expect(links[0]?.getAttribute('href')).toBe('/documents/89?periodKey=202602&focusMonth=2&sheet=S161');
     // Without a document name - its code.
     expect(links[1]?.textContent).toBe('LAND-PROD-89 · Emissions · 202603');
   });
@@ -79,14 +79,14 @@ describe('RecalcSkippedList', () => {
     const links = screen.getAllByRole('link');
     expect(links.map((l) => l.textContent)).toEqual(['Land 89 · Vessel 1 · 202602', 'Land 89 · Vessel 2 · 202602']);
     expect(links[1]?.getAttribute('href')).toBe(
-      `/documents/89?${new URLSearchParams({ periodKey: '202602', sheet: sheetTabKey('S161', 77) }).toString()}`,
+      `/documents/89?${new URLSearchParams({ periodKey: '202602', focusMonth: '2', sheet: sheetTabKey('S161', 77) }).toString()}`,
     );
     expect(links[1]?.getAttribute('href')).not.toBe(links[0]?.getAttribute('href'));
   });
 
   it('адреса кодує код аркуша', () => {
     expect(skippedSheetHref({ documentId: 5, periodKey: 202601, sheetCode: 'A B' })).toBe(
-      '/documents/5?periodKey=202601&sheet=A+B',
+      '/documents/5?periodKey=202601&focusMonth=1&sheet=A+B',
     );
   });
 });

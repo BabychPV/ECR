@@ -2,10 +2,13 @@
 """Витяг довідників вкладки «2. Contract» з аркуша DropdownList книги Land у CSV.
 
 Використання: python3 -I tools/land/extract_contract_dicts.py <книга.xlsm> [каталог_виводу]
+Типово пише у приватну теку поза git: $ECR_PRIVATE_DATA/land-contract або C:/EcrData/private/land-contract. У репозиторії
+лежить лише вигаданий приклад (LandPrivateData.Lib.ps1), тому вивід у docs/ відхиляється.
 Детермінований: порядок рядків Excel = ordinal; коди заморожені (див. SPECS).
 Потрібен openpyxl.
 """
 import csv
+import os
 import re
 import sys
 from pathlib import Path
@@ -15,7 +18,7 @@ import openpyxl
 # (файл, колонка DropdownList (1-based), префікс коду, розбір «EN - RU», кількість)
 SPECS = [
     ("area", 4, "AREA_{:03d}", True, 25),
-    ("contractor", 5, "CTR_{:03d}", False, 60),  # НЕ ділити за « - » (Kaz - MI)
+    ("contractor", 5, "CTR_{:03d}", False, 60),  # НЕ ділити за « - » (Contractor 028 - Branch)
     ("region", 6, "REG_{:03d}", True, 2),
     ("location", 7, "LOC_{:03d}", True, 71),
     ("onoffshore", 8, "ONOFF_{:03d}", True, 2),
@@ -61,10 +64,16 @@ def extract(xlsm: Path):
     return result
 
 
+REPO = Path(__file__).resolve().parents[2]
+PRIVATE = Path(os.environ.get("ECR_PRIVATE_DATA") or "C:/EcrData/private") / "land-contract"
+
+
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
-    out_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[2] / "docs/delivery/reference-data/land-contract"
+    out_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else PRIVATE
+    if REPO in out_dir.resolve().parents:
+        raise SystemExit("Справжні довідники не пишуться в репозиторій: задайте теку поза ним.")
     out_dir.mkdir(parents=True, exist_ok=True)
     for key, rows in extract(Path(sys.argv[1])).items():
         with open(out_dir / f"{key}.csv", "w", encoding="utf-8", newline="") as f:

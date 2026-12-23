@@ -70,7 +70,14 @@ internal static class ProjectMonthsJobs
              WHERE EXISTS (SELECT 1
                              FROM OPENJSON(@documents) WITH (d bigint) AS s
                              JOIN doc.Document AS owner ON owner.Id = s.d
-                            WHERE live.TargetKey = CONCAT(N'{MigratedPrefix}', owner.ProjectId, N'{MigratedSuffix}'))) THEN 1 ELSE 0 END AS Value
+                            WHERE live.TargetKey = CONCAT(N'{MigratedPrefix}', owner.ProjectId, N'{MigratedSuffix}')))
+          OR EXISTS (
+            SELECT 1
+              FROM OPENJSON(@intents) AS i
+              JOIN itg.RecalcOutbox AS o ON o.Id = CAST(i.[value] AS bigint)
+             CROSS JOIN OPENJSON(@documents) WITH (d bigint, y int) AS s
+              JOIN doc.Document AS owner ON owner.Id = s.d
+             WHERE {ProjectRecalcIntents.Names("owner.ProjectId", "s.d", "s.y")}) THEN 1 ELSE 0 END AS Value
         """;
 
     /// <summary>Start of <c>TargetKey</c> of the jobs of a project.</summary>
@@ -79,21 +86,24 @@ internal static class ProjectMonthsJobs
         => DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>(ProjectMonthsRecalculationTarget.PrefixOf(projectId));
 
     /// <summary>
-    /// Whether the jobs named one of the documents for its year (the recalculation after a migration names every document of its
+    /// Whether the jobs or intents named one of the documents for its year (the recalculation after a migration names every document of its
     /// project, for every year). By <c>JobId</c>, whatever the state is now: a job that has ended
     /// since its key was read has already queued the documents, and the caller did not see their jobs yet. Payloads are opened only
     /// for the projects of these documents.
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="jobIds">Jobs seen alive.</param>
+    /// <param name="intentIds">Intents seen waiting (<see cref="ProjectRecalcIntents"/>); like the jobs, whatever became of them since.</param>
     /// <param name="documents">Documents and years.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<bool> NameAnyAsync(
-        EcrDbContext db, IReadOnlyCollection<string> jobIds, IReadOnlyCollection<(long DocumentId, int Year)> documents, CancellationToken ct)
+        EcrDbContext db, IReadOnlyCollection<string> jobIds, IReadOnlyCollection<long> intentIds,
+        IReadOnlyCollection<(long DocumentId, int Year)> documents, CancellationToken ct)
         => await db.Database
             .SqlQueryRaw<int>(
                 NameAnySql,
                 new SqlParameter("@jobs", System.Text.Json.JsonSerializer.Serialize(jobIds)),
+                new SqlParameter("@intents", System.Text.Json.JsonSerializer.Serialize(intentIds)),
                 new SqlParameter("@documents", System.Text.Json.JsonSerializer.Serialize(documents.Select(d => new { d = d.DocumentId, y = d.Year }))))
             .SingleAsync(ct).ConfigureAwait(false) == 1;
 

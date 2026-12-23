@@ -31,6 +31,7 @@
       E03 хеш MSI не збігається / не sha256sum E07 бракує SQL-скрипта, який кличе deploy
       E04 migration.sql немає й dotnet-ef теж  E08 бракує документа набору
       E05 migration.sql не ідемпотентний       E09 самоперевірка готового zip не пройшла
+      E10 немає приватних довідників Contract (LandPrivateData.Lib.ps1)
     Будь-яка з них — виняток і ненульовий код виходу; zip не лишається.
 
 .PARAMETER MsiDir
@@ -51,6 +52,9 @@
 .PARAMETER OutDir
     Куди класти zip і .zip.sha256. Типово `artifacts\delivery` у корені репозиторію.
 
+.PARAMETER ExampleData
+    Тестовий набір без приватних довідників Contract: у zip їх немає взагалі (`contract_data=none`). Замовнику такий не видавати.
+
 .EXAMPLE
     # Машина збірки: артефакт ecr-msi розпаковано в .\ecr-msi
     .\tools\make-delivery-bundle.ps1 -MsiDir .\ecr-msi -Version 0.0.512
@@ -66,7 +70,8 @@ param(
     [Parameter(Mandatory)] [ValidatePattern('^[0-9A-Za-z][0-9A-Za-z.\-]*$')] [string] $Version,
     [string] $MigrationSql,
     [string] $Commit,
-    [string] $OutDir
+    [string] $OutDir,
+    [switch] $ExampleData
 )
 
 $ErrorActionPreference = 'Stop'
@@ -216,9 +221,19 @@ try {
     foreach ($f in $sqlFiles) { $entries["sql/$($f.Name)"] = $f.FullName }
     foreach ($k in $docs.Keys) { $entries[$docs[$k]] = Join-Path $root $k }
     foreach ($n in $notes) { $entries["docs/release-notes/$($n.Name)"] = $n.FullName }
-    # v12 (локально): скрипти завантаження довідників/шапки Contract (RC15) і їхні дані
+    # v12 (локально): скрипти завантаження довідників/шапки Contract (RC15) і їхні дані - лише з приватної теки поза git.
+    # Вигаданий приклад у набір не потрапляє ніколи; -ExampleData (тестовий набір) лишає списки зовсім поза набором.
+    . (Join-Path (Join-Path $PSScriptRoot 'land') 'LandPrivateData.Lib.ps1')
+    $contractFiles = @()
+    $contractData = 'none'
+    if (-not $ExampleData) {
+        try { $contractDir = Resolve-LandContractDir -ExampleDir (Join-Path $root 'docs/delivery/reference-data/land-contract') }
+        catch { Stop-Bundle 'E10' $_.Exception.Message }
+        $contractFiles = @(Get-ChildItem -LiteralPath $contractDir -File)
+        $contractData = 'private'
+    }
     foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'tools/land') -Filter '*.ps1' -File)) { $entries["tools/land/$($f.Name)"] = $f.FullName }
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'docs/delivery/reference-data/land-contract') -File)) { $entries["docs/delivery/reference-data/land-contract/$($f.Name)"] = $f.FullName }
+    foreach ($f in $contractFiles) { $entries["docs/delivery/reference-data/land-contract/$($f.Name)"] = $f.FullName }
 
     # Ecr.msi.sha256 у наборі завжди описує 'Ecr.msi' — під цим іменем MSI і лежить
     # (deploy-ecr.ps1 -MsiPath .\Ecr.msi, verify-msi.ps1 шукає <MsiPath>.sha256).
@@ -242,6 +257,7 @@ try {
         "msi_sha256=$actual"
         "latest_migration=$latest"
         "sql_scripts=$($sqlFiles.Count)"
+        "contract_data=$contractData"
         'start=QUICKSTART-FIRST-TEST.md'
     )
     [System.IO.File]::WriteAllText($info, (($infoLines -join "`n") + "`n"), [System.Text.Encoding]::ASCII)

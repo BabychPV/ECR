@@ -26,6 +26,8 @@ namespace Ecr.Architecture.Tests;
 public sealed class DeliveryBundleTests
 {
     private const string Version = "0.0.7";
+    private const string PrivateArea = "code,NAME,display_en,display_ru,ordinal\nOWN_1,Own,Own,,1\n";
+    private const string Contract = "docs/delivery/reference-data/land-contract/";
     private const string Top = "ECR-first-test-" + Version;
 
     private static string Tools => Path.Combine(SourceTree.Root, "tools");
@@ -85,7 +87,18 @@ public sealed class DeliveryBundleTests
 
         public string Zip => Path.Combine(Out, Top + ".zip");
 
-        public (int Code, string Output) Run()
+        private string Private => Path.Combine(Dir, "private");
+
+        /// <summary>Приватні довідники Contract поза git: один файл і маніфест без позначки прикладу.</summary>
+        public void WritePrivateLists()
+        {
+            var dir = Path.Combine(Private, "land-contract");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "area.csv"), PrivateArea);
+            File.WriteAllText(Path.Combine(dir, "header-fields.json"), "{ \"fields\": [] }");
+        }
+
+        public (int Code, string Output) Run(params string[] more)
         {
             var start = new ProcessStartInfo(DeployScriptHarness.FindPowerShell())
             {
@@ -93,13 +106,14 @@ public sealed class DeliveryBundleTests
                 RedirectStandardError = true,
                 UseShellExecute = false,
             };
+            start.Environment["ECR_PRIVATE_DATA"] = Private;
             foreach (var a in new[]
                      {
                          "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                          "-File", Path.Combine(Tools, "make-delivery-bundle.ps1"),
                          "-MsiDir", Path.Combine(Dir, "ecr-msi"), "-Version", Version,
                          "-MigrationSql", Migration, "-Commit", "test-commit", "-OutDir", Out,
-                     })
+                     }.Concat(more))
             {
                 start.ArgumentList.Add(a);
             }
@@ -125,6 +139,7 @@ public sealed class DeliveryBundleTests
     public void Набір_містить_пакований_розклад_deploy_і_суми_збігаються()
     {
         using var c = new Case();
+        c.WritePrivateLists();
         var (code, output) = c.Run();
         Assert.True(code == 0, $"код {code}\n{output}");
         Assert.True(File.Exists(c.Zip), output);
@@ -174,13 +189,35 @@ public sealed class DeliveryBundleTests
 
         var info = Encoding.ASCII.GetString(files[$"{Top}/BUNDLE-INFO.txt"]);
         Assert.Contains("commit=test-commit", info, StringComparison.Ordinal);
+        Assert.Contains("contract_data=private", info, StringComparison.Ordinal);
+
+        // Довідники Contract - рівно приватні, без жодного файлу вигаданого прикладу з репозиторію.
+        Assert.Equal(
+            ["area.csv", "header-fields.json"],
+            files.Keys.Where(k => k.StartsWith($"{Top}/{Contract}", StringComparison.Ordinal)).Select(k => k[(Top.Length + 1 + Contract.Length)..]).Order(StringComparer.Ordinal));
+        Assert.Equal(PrivateArea, Encoding.UTF8.GetString(files[$"{Top}/{Contract}area.csv"]));
         Assert.Contains($"latest_migration={LatestMigration()}", info, StringComparison.Ordinal);
 
         var zipSha = File.ReadAllText(c.Zip + ".sha256", Encoding.ASCII).Trim();
         Assert.Equal($"{Sha256(File.ReadAllBytes(c.Zip))}  {Top}.zip", zipSha);
     }
 
-    public static TheoryData<string> Відмови => ["E01", "E02", "E03", "E05", "E06"];
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Тестовий_набір_з_ExampleData_не_несе_довідників_взагалі()
+    {
+        using var c = new Case();
+        var (code, output) = c.Run("-ExampleData");
+        Assert.True(code == 0, $"код {code}\n{output}");
+
+        using var zip = ZipFile.OpenRead(c.Zip);
+        Assert.DoesNotContain(zip.Entries, e => e.FullName.Contains(Contract, StringComparison.Ordinal));
+        using var info = new StreamReader(zip.GetEntry($"{Top}/BUNDLE-INFO.txt")!.Open());
+        Assert.Contains("contract_data=none", info.ReadToEnd(), StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string> Відмови => ["E01", "E02", "E03", "E05", "E06", "E10"];
 
     [Theory]
     [MemberData(nameof(Відмови))]
@@ -189,6 +226,11 @@ public sealed class DeliveryBundleTests
     public void Неповний_або_зіпсований_вхід_зупиняє_збірку_без_zip(string code)
     {
         using var c = new Case();
+        if (code != "E10") // E10 - приватних довідників немає, а приклад у набір не йде
+        {
+            c.WritePrivateLists();
+        }
+
         switch (code)
         {
             case "E01": // другий .msi — незрозуміло, який пакувати

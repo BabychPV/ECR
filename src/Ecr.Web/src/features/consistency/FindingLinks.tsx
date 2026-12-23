@@ -3,6 +3,7 @@ import { Anchor, Group } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { t } from '@/shared/i18n';
 import { consistencyFindingParams } from './consistencyFindingText';
+import { monthQuery } from '@/shared/documentMonth';
 
 /** Links from a finding to its place. */
 export interface FindingLink {
@@ -36,7 +37,7 @@ export function findingLinks(message: string): readonly FindingLink[] {
   const period = positive(params.period ?? params.periodKey);
   if (documentId !== null && period !== null) {
     links.push({
-      to: `/documents/${String(documentId)}?periodKey=${String(period)}`,
+      to: `/documents/${String(documentId)}?${monthQuery(period)}`,
       label: t('consistency.openDocument', { documentId: String(documentId), period: String(period) }),
     });
   }

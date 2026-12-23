@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { pickDecisionMonth, useDecisionPicks } from '@/features/workflow/decisionTarget';
+import { pickDecisionMonth, useDecisionPicks, useMarkedMonth } from '@/features/workflow/decisionTarget';
 import type { SheetActionsModel } from '@/features/workflow/SheetActions';
 
 /** /** What of the action model is needed to choose a month. */
@@ -25,6 +25,12 @@ export function defaultActionMonth(actions: MonthActions, preferred: number | nu
   return recallable.length > 0 ? Math.min(...recallable) : null;
 }
 
+/** The chosen month kept outside: in the address of the page, one for the strip, the title, the decisions and the grid. */
+export interface MonthInAddress {
+  readonly month: number | null;
+  readonly choose: (periodKey: number) => void;
+}
+
 /**
  * The selected month of the yearly document's action panel: an explicit person choice (month menu, marker in the column header,
  * the queue's "Review" link) or the default month. The model's action targets (`submit`, `approve`/`reject`, `reopen`)
@@ -35,10 +41,14 @@ export function useActionMonth(
   sheetDefId: number,
   actions: MonthActions,
   preferred: number | null = null,
+  address: MonthInAddress | null = null,
 ): { readonly active: boolean; readonly selected: number | null; readonly choose: (periodKey: number) => void } {
   const active = actions.monthStates.length > 0;
   const picks = useDecisionPicks(documentId, sheetDefId);
-  const [chosen, setChosen] = useState<{ readonly sheetDefId: number; readonly periodKey: number } | null>(null);
+  const [own, setOwn] = useState<{ readonly sheetDefId: number; readonly periodKey: number } | null>(null);
+  const chosen = address === null ? own : address.month === null ? null : { sheetDefId, periodKey: address.month };
+  const setChosen = (next: { readonly sheetDefId: number; readonly periodKey: number }): void =>
+    address === null ? setOwn(next) : address.choose(next.periodKey);
 
   const keys = actions.monthStates.map((month) => month.periodKey);
   const chosenHere = chosen !== null && chosen.sheetDefId === sheetDefId && keys.includes(chosen.periodKey) ? chosen.periodKey : null;
@@ -57,17 +67,17 @@ export function useActionMonth(
   const submitOptions = (submit?.options ?? []).join(',');
 
   // The target this hook itself has set: its echo below is not a person's choice, or the default month would undo the one a link named.
-  const own = useRef<number | null>(null);
+  const issued = useRef<number | null>(null);
 
   // The model's action target — on the selected month (only where that month is available for the action at all).
   useEffect(() => {
     if (selected === null) return;
     if (decide.split(',').includes(String(selected))) {
-      own.current = selected;
+      issued.current = selected;
       pickDecisionMonth(documentId, sheetDefId, selected, 'Submitted');
     }
     if (reopen.split(',').includes(String(selected))) {
-      own.current = selected;
+      issued.current = selected;
       pickDecisionMonth(documentId, sheetDefId, selected, 'Approved');
     }
     if (submit !== null && !submit.checking && submit.periodKey !== selected && submitOptions.split(',').includes(String(selected))) {
@@ -81,10 +91,19 @@ export function useActionMonth(
     const before = last.current;
     last.current = { decide: picks.decide, reopen: picks.reopen };
     const next = picks.decide !== before.decide ? picks.decide : picks.reopen !== before.reopen ? picks.reopen : null;
-    const echo = next !== null && next === own.current;
-    own.current = null;
+    const echo = next !== null && next === issued.current;
+    issued.current = null;
     if (next !== null && !echo && next !== selected) setChosen({ sheetDefId, periodKey: next });
   }, [picks.decide, picks.reopen]);
+
+  // A click on the mark of a column, also when that month is the target already.
+  const marked = useMarkedMonth(documentId, sheetDefId);
+  const lastMarked = useRef(marked?.seq ?? 0);
+  useEffect(() => {
+    if (marked === null || marked.seq === lastMarked.current) return;
+    lastMarked.current = marked.seq;
+    if (marked.periodKey !== selected) setChosen({ sheetDefId, periodKey: marked.periodKey });
+  }, [marked]);
 
   return { active, selected, choose: (periodKey) => setChosen({ sheetDefId, periodKey }) };
 }

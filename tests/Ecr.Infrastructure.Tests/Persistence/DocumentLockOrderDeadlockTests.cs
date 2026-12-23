@@ -94,7 +94,7 @@ public sealed partial class DocumentLockOrderDeadlockTests(SqlServerFixture sql)
 
         var outcome = await RunScenarioAsync(doc, contender, () => patch.HandleAsync(
             doc.DocumentId,
-            new PatchDocumentHeaderRequest([new PatchHeaderField(field.Code, "Kashagan")], baseVersion),
+            new PatchDocumentHeaderRequest([new PatchHeaderField(field.Code, "Nordfield")], baseVersion),
             CancellationToken.None));
 
         AssertNoDeadlock(outcome);
@@ -102,7 +102,7 @@ public sealed partial class DocumentLockOrderDeadlockTests(SqlServerFixture sql)
         var saved = await ScalarAsync<string>(
             $"SELECT ValueString FROM doc.DocumentHeaderValue WHERE DocumentId = {doc.DocumentId} " +
             $"AND HeaderFieldDefId = {field.Id}");
-        Assert.Equal("Kashagan", saved);
+        Assert.Equal("Nordfield", saved);
     }
 
     [Theory]

@@ -133,7 +133,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Зміна_шапки_лягає_в_журнал_зі_старим_і_новим_значенням()
     {
-        var s = await ArrangeAsync(initialArea: "Kashagan").ConfigureAwait(true);
+        var s = await ArrangeAsync(initialArea: "Nordfield").ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
@@ -155,7 +155,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         Assert.Equal(s.DocumentId, details.GetProperty("documentId").GetInt64());
         var field = Assert.Single(details.GetProperty("fields").EnumerateArray());
         Assert.Equal(AreaCode, field.GetProperty("code").GetString());
-        Assert.Equal("Kashagan", field.GetProperty("oldValue").GetString());
+        Assert.Equal("Nordfield", field.GetProperty("oldValue").GetString());
         Assert.Equal("Tengiz", field.GetProperty("newValue").GetString());
     }
 
@@ -171,7 +171,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
 
         var version = await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true);
 
-        var first = await PatchAsync(client, s.DocumentId, "Kashagan", version).ConfigureAwait(true);
+        var first = await PatchAsync(client, s.DocumentId, "Nordfield", version).ConfigureAwait(true);
         Assert.True(first.StatusCode == HttpStatusCode.OK, $"{first.StatusCode}: {app.ErrorsText}");
 
         var second = await PatchAsync(client, s.DocumentId, "Tengiz", version).ConfigureAwait(true);
@@ -180,7 +180,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         Assert.Equal("ECR-DOC-0409", problem.GetProperty("errorCode").GetString());
         Assert.Equal("err.ECR-DOC-0409.headerStale", problem.GetProperty("messageKey").GetString());
 
-        Assert.Equal("Kashagan", await StoredAreaAsync(s).ConfigureAwait(true));
+        Assert.Equal("Nordfield", await StoredAreaAsync(s).ConfigureAwait(true));
         Assert.Equal(1, await HeaderEventsAsync(s).ConfigureAwait(true));
     }
 
@@ -201,21 +201,21 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
 
         var initial = await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true);
 
-        var first = await PatchAsync(client, s.DocumentId, "Kashagan", initial).ConfigureAwait(true);
+        var first = await PatchAsync(client, s.DocumentId, "Nordfield", initial).ConfigureAwait(true);
         var firstBody = await first.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(first.StatusCode == HttpStatusCode.OK, $"{first.StatusCode}: {firstBody}\n{app.ErrorsText}");
         var current = JsonDocument.Parse(firstBody).RootElement.GetProperty("version").GetString()!;
         Assert.NotEqual(initial, current);
 
         // Те саме значення з версією з відповіді попереднього PATCH: 200 і та сама версія.
-        var again = await PatchAsync(client, s.DocumentId, "Kashagan", current).ConfigureAwait(true);
+        var again = await PatchAsync(client, s.DocumentId, "Nordfield", current).ConfigureAwait(true);
         var againBody = await again.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(again.StatusCode == HttpStatusCode.OK, $"{again.StatusCode}: {againBody}\n{app.ErrorsText}");
         Assert.Equal(current, JsonDocument.Parse(againBody).RootElement.GetProperty("version").GetString());
         Assert.Equal(1, await HeaderEventsAsync(s).ConfigureAwait(true));
 
         // Те саме значення зі СТАРОЮ версією (взятою з GET до першого PATCH): 409 headerStale.
-        var stale = await PatchAsync(client, s.DocumentId, "Kashagan", initial).ConfigureAwait(true);
+        var stale = await PatchAsync(client, s.DocumentId, "Nordfield", initial).ConfigureAwait(true);
         var problem = await ProblemAsync(stale, HttpStatusCode.Conflict, app).ConfigureAwait(true);
         Assert.Equal("err.ECR-DOC-0409.headerStale", problem.GetProperty("messageKey").GetString());
         Assert.Equal(1, await HeaderEventsAsync(s).ConfigureAwait(true));
@@ -242,7 +242,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         var version = await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true);
 
         var responses = await Task.WhenAll(
-            PatchAsync(client, s.DocumentId, "Kashagan", version),
+            PatchAsync(client, s.DocumentId, "Nordfield", version),
             PatchAsync(client, s.DocumentId, "Tengiz", version)).ConfigureAwait(true);
 
         var statuses = responses.Select(r => r.StatusCode).OrderBy(c => (int)c).ToArray();

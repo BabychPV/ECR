@@ -126,8 +126,8 @@ public sealed partial class ProjectMonthsRecalculationJob(
     }
 
     /// <summary>
-    /// Documents with one month together - the trigger reads and queues them set-based; a document with several months is one request
-    /// anyway.
+    /// Documents with one month together, those with several months in parts of <see cref="BatchSize"/>: the trigger reads and queues a
+    /// batch set-based, and the progress moves between the parts.
     /// </summary>
     private static IEnumerable<IReadOnlyList<DocumentMonths>> BatchesOf(IReadOnlyList<DocumentMonths> documents)
     {
@@ -137,11 +137,14 @@ public sealed partial class ProjectMonthsRecalculationJob(
             yield return single;
         }
 
-        foreach (var document in documents.Where(d => d.Months.Count > 1))
+        foreach (var part in documents.Where(d => d.Months.Count > 1).Chunk(BatchSize))
         {
-            yield return [document];
+            yield return part;
         }
     }
+
+    /// <summary>Documents with several months in one call of the trigger: at most 1,200 months.</summary>
+    internal const int BatchSize = 100;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Project {ProjectId}: recalculation of opened or migrated months requested for {Documents} documents; {Queued} recalculations enqueued.")]
     private static partial void LogQueued(ILogger logger, int projectId, int documents, int queued);
