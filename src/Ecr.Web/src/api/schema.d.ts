@@ -42148,7 +42148,7 @@ export interface components {
         /** @description ✎ sync-months-outside-project (AC-D): the last finished run of a month. */
         CalcSubjectAttemptDto: {
             /**
-             * @description Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not
+             * @description Known cause of the failure: `sourceProjectMissing`, `sourceProjectArchived` or `windowClosed`; `null` — not failed or not
              *     known (also runs stored before the code).
              */
             cause?: null | string;

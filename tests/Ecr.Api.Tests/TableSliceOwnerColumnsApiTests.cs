@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
@@ -62,6 +63,88 @@ public sealed class TableSliceOwnerColumnsApiTests(SqlServerFixture sql)
         using var answer = await ReadAsync(s, s.OctoberNovember, routing: true, form).ConfigureAwait(true);
         Assert.Equal(FilledParts, PartsNaming(answer.RootElement, s.M10));
         Assert.Equal(FilledParts, PartsNaming(answer.RootElement, s.M11));
+    }
+
+    /// <summary>A cell of October waits for a November cell: the mark stays, its source is named only to a reader of November.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_source_of_a_waiting_cell_follows_the_month_of_its_column(bool november)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var waiting = await AddWaitingCellAsync(s).ConfigureAwait(true);
+        using var answer = await ReadAsync(s, november ? s.OctoberNovember : s.OctoberOnly, routing: true, string.Empty).ConfigureAwait(true);
+
+        var mark = answer.RootElement.GetProperty("calcErrors").GetProperty($"{waiting}:{s.M10}");
+        Assert.Equal(FormulaError.BlockedKind, mark.GetProperty("kind").GetString());
+        Assert.Equal(november, mark.GetRawText().Contains(s.M11, StringComparison.Ordinal));
+    }
+
+    /// <summary>A month column of row 2 is not updated because of row 1 in the month of the source; returns the key of row 2.</summary>
+    private async Task<string> AddWaitingCellAsync(Scenario s, int month = 10, int sourceMonth = 11)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var ids = s.Doc.RowIds;
+        var keys = await db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == Oct && (r.Id == ids[0] || r.Id == ids[1]))
+            .ToDictionaryAsync(r => r.Id, r => r.RowKeyValue).ConfigureAwait(false);
+        var formula = await db.FormulaDefs.AsNoTracking().Where(f => f.TableDefId == s.Doc.TableDefId).Select(f => f.Id).FirstAsync().ConfigureAwait(false);
+        db.FormulaErrors.Add(new FormulaError(
+            s.Doc.DocumentId, Oct, s.Doc.TableInstanceId, s.Doc.TableDefId, null, ids[1], keys[ids[1]], s.Doc.MonthColumnDefIds[month - 1], formula,
+            FormulaError.BlockedKind, "DIV0", null, (2026 * 100) + sourceMonth, s.Doc.TableDefId, keys[ids[0]],
+            s.Doc.MonthColumnDefIds[sourceMonth - 1], Now));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return keys[ids[1]];
+    }
+
+    /// <summary>The months of the sources are asked in one statement: a source in another month costs one command, ten months too.</summary>
+    [Fact]
+    public async Task Sources_of_waiting_cells_cost_one_command_for_any_number_of_months()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var reader = await UserAsync(new TestDocumentBuilder(sql.ConnectionString), s.Doc, 202601, 202612).ConfigureAwait(true);
+        Environment.SetEnvironmentVariable(FlagVariable, "true");
+        try
+        {
+            using var app = new EcrApiFactory(sql, revisionWindow: RequestCommands.TemplateWindow);
+            using var client = app.CreateClient();
+            using (var login = await client.PostAsJsonAsync(
+                       new Uri("/api/v1/login/local", UriKind.Relative), new { userName = reader, password = Password }).ConfigureAwait(true))
+            {
+                Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+            }
+
+            async Task<(int Commands, int Waiting)> CountAsync()
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(
+                    $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}", UriKind.Relative));
+                var (commands, body) = await RequestCommands.OfAsync(client, request, HttpStatusCode.OK, () => app.ErrorsText).ConfigureAwait(false);
+                using (body)
+                {
+                    return (commands.Total, body.RootElement.GetProperty("calcErrors").EnumerateObject()
+                        .Count(e => e.Value.GetProperty("kind").GetString() == FormulaError.BlockedKind));
+                }
+            }
+
+            _ = await CountAsync().ConfigureAwait(true);
+            var none = await CountAsync().ConfigureAwait(true);
+            _ = await AddWaitingCellAsync(s).ConfigureAwait(true);
+            var one = await CountAsync().ConfigureAwait(true);
+            for (var month = 1; month <= 9; month++)
+            {
+                _ = await AddWaitingCellAsync(s, month, month).ConfigureAwait(true);
+            }
+
+            var ten = await CountAsync().ConfigureAwait(true);
+
+            Assert.Equal((0, 1, 10), (none.Waiting, one.Waiting, ten.Waiting));
+            Assert.True(
+                one.Commands <= none.Commands + 1 && ten.Commands <= none.Commands + 1,
+                $"SQL commands: no source {none.Commands}, one month {one.Commands}, ten months {ten.Commands}.");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(FlagVariable, null);
+        }
     }
 
     [Fact]
