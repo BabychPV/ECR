@@ -3,6 +3,7 @@ using Ecr.Application.Documents.Dto;
 using Ecr.Application.Errors;
 using Ecr.Application.Permits.Validity;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
@@ -232,8 +233,7 @@ public sealed partial class PatchCellsHandler
             // ⛔ S6: the refusal names the permit and months — only what the author can read: a hidden month column's data
             // must not show through «Jan 2026», a hidden permit column's value not through its number. The refusal
             // itself stands either way.
-            var scope = (await access.ReadScopeAsync(context.Profile, context.Instance.DocumentId, ct).ConfigureAwait(false))
-                .InPeriod(context.PeriodKey);
+            var scope = await ReadableColumnsAsync(context, ct).ConfigureAwait(false);
             var hiddenMonths = monthOf
                 .Where(p => !scope.CanReadColumn(p.Key))
                 .Select(p => PermitMonthCoverage.Month(year, p.Value))
@@ -241,6 +241,22 @@ public sealed partial class PatchCellsHandler
 
             throw PermitRefusal(context, changes, violations, hiddenMonths, scope.CanReadColumn(violations[0].PermitColumnId));
         }
+    }
+
+    /// <summary>
+    /// What the author of the batch sees of the table: the limits of the opened month without the columns whose own month is
+    /// outside them (Q-17), as in the slice of the table.
+    /// </summary>
+    /// <remarks>Asked only when an answer is about to name a column that the batch does not write: a clean save does not pay for it.</remarks>
+    private async Task<DocumentReadScope> ReadableColumnsAsync(RequestContext context, CancellationToken ct)
+    {
+        var period = context.Instance.PeriodKey;
+        var anyPeriod = await access.ReadScopeAsync(context.Profile, context.Instance.DocumentId, ct).ConfigureAwait(false);
+
+        return anyPeriod.InPeriod(new PeriodKey(period)).Without(
+            await MonthOwnerReadScope
+                .BlockedColumnsAsync(monthRouter, context.Instance.DocumentId, context.Table, period, anyPeriod, ct)
+                .ConfigureAwait(false));
     }
 
     /// <summary>
