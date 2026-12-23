@@ -937,7 +937,7 @@ internal sealed class CalculationConsistencyChecks(
                 b.MethodologyId,
                 Filtered = b.MatchJson != "{}",
             };
-        var approved =
+        var heldPairs =
             from i in db.TableInstances.AsNoTracking()
             join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
             from a in held.Where(a => a.DocumentId == i.DocumentId && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId)
@@ -954,7 +954,7 @@ internal sealed class CalculationConsistencyChecks(
                 f.MethodologyId,
                 Filtered = f.MatchJson != "{}",
             };
-        var pairs = await live.Concat(approved)
+        var pairs = await live.Concat(heldPairs)
             .Distinct()
             .OrderBy(p => p.InstanceId).ThenBy(p => p.MethodologyId)
             .Take(MaxConfigRows)
