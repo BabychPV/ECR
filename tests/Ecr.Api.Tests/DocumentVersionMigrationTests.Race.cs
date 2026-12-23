@@ -195,7 +195,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>Справжнє сховище переносу, що стоїть перед <c>ApplyAsync</c>, доки тест не відпустить.</summary>
     private sealed class PausingMigrationStore(
-        IDocumentVersionMigrationStore inner, ApplyPause pause, Func<Task>? whileMoving = null)
+        IDocumentVersionMigrationStore inner, ApplyPause pause, Func<Task>? whileMoving = null, Func<Task>? beforeSwitch = null)
         : IDocumentVersionMigrationStore
     {
         public Task<VersionMigrationTemplatePair?> ReadTemplatePairAsync(long documentId, CancellationToken ct)
@@ -280,6 +280,11 @@ public sealed partial class DocumentVersionMigrationTests
         {
             pause.Reached.TrySetResult();
             await pause.Release.Task.WaitAsync(TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
+            if (beforeSwitch is not null)
+            {
+                await beforeSwitch().ConfigureAwait(false);
+            }
+
             await inner.ApplyAsync(projectId, targetVersionId, plan, ct).ConfigureAwait(false);
         }
     }

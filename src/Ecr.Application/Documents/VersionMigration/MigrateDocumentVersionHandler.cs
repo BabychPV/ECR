@@ -1312,6 +1312,16 @@ public sealed class MigrateDocumentVersionHandler(
         // RPT-STABLE Part B: шкала версій змінилась - скидаємо кеш (інші вузли побачать за TTL; писарі читають свіжо).
         timeline?.Invalidate(projectId);
 
+        if (result is not null)
+        {
+            // A binding saved between the check of T2 and its commit: named in the log, the move stays.
+            await VersionMigrationBindings
+                .LogLateChangesAsync(
+                    log, projectId,
+                    () => LockedSheetDifferencesAsync(current, target.Id, planned.Plan, planned.LockedSheets, CancellationToken.None))
+                .ConfigureAwait(false);
+        }
+
         // ⛔ Перенос уже закомічено: хвіст після коміту НЕ бере токена запиту (обрив з'єднання чи зупинка процесу не мають
         // пропустити перерахунок чи вʼюхи вже перенесеного проєкту; F13 RC #872 P2-2). Порядок — спершу перерахунок
         // (дані), потім вʼюхи SSRS (другорядний шар).
@@ -2185,38 +2195,44 @@ public sealed class MigrateDocumentVersionHandler(
             .Where(d => lockedSheets.Contains(d.SourceSheetDefId))];
     }
 
+    /// <summary>The comparison with the bindings as they are now, for the sheets that were submitted or approved when the move was planned.</summary>
+    private async Task<IReadOnlyList<VersionMigrationBindingDifference>> LockedSheetDifferencesAsync(
+        int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, IReadOnlySet<int> lockedSheets, CancellationToken ct)
+    {
+        if (bindings is null || lockedSheets.Count == 0)
+        {
+            return [];
+        }
+
+        return [.. VersionMigrationBindings
+            .Find(
+                await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false),
+                await metadata.GetAsync(targetVersionId, ct).ConfigureAwait(false), plan,
+                await bindings.ListActiveBindingsAsync(sourceVersionId, ct).ConfigureAwait(false),
+                await bindings.ListActiveBindingsAsync(targetVersionId, ct).ConfigureAwait(false))
+            .Where(d => lockedSheets.Contains(d.SourceSheetDefId))];
+    }
+
     /// <summary>
     /// The same comparison in the transaction that switches the version: bindings can be changed while the data is being moved. The move then
     /// stays unfinished; it goes on when the bindings are equal again.
     /// </summary>
     /// <remarks>
     /// No sheet is submitted or approved in between: the project is being moved, so the sheets of the plan are still the ones.
-    /// ⚠ The versions of the template are not locked here, so a binding saved between this check and the commit is not seen: the save of a
-    /// binding takes the version first and the sheets then, the opposite order.
+    /// ⚠ The versions of the template are not locked here, so a binding saved between this check and the commit is not prevented: the save of
+    /// a binding takes the version first and the sheets then, the opposite order. The look after the commit names it in the log
+    /// (<see cref="VersionMigrationBindings.LogLateChangesAsync"/>).
     /// </remarks>
     private async Task RequireSameBindingsAsync(
         int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, IReadOnlySet<int> lockedSheets, CancellationToken ct)
     {
-        if (bindings is null || lockedSheets.Count == 0)
-        {
-            return;
-        }
-
-        var different = VersionMigrationBindings
-            .Find(
-                await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false),
-                await metadata.GetAsync(targetVersionId, ct).ConfigureAwait(false), plan,
-                await bindings.ListActiveBindingsAsync(sourceVersionId, ct).ConfigureAwait(false),
-                await bindings.ListActiveBindingsAsync(targetVersionId, ct).ConfigureAwait(false))
-            .Where(d => lockedSheets.Contains(d.SourceSheetDefId))
-            .ToList();
+        var different = await LockedSheetDifferencesAsync(sourceVersionId, targetVersionId, plan, lockedSheets, ct).ConfigureAwait(false);
         if (different.Count == 0)
         {
             return;
         }
 
-        var columns = string.Join(
-            "; ", different.Take(NamedBindingDifferences).Select(d => $"{d.Item.Path}: {d.Item.OldValue ?? "-"} → {d.Item.NewValue ?? "-"}"));
+        var columns = VersionMigrationBindings.Columns(different, NamedBindingDifferences);
         throw new ConcurrencyConflictException(
             ErrorCodes.DocumentSubmitted,
             $"The bindings of {different.Count} columns were changed while the data was being moved ({columns}): the move is not finished.",

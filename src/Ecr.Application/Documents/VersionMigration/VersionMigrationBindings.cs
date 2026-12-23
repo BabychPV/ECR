@@ -4,6 +4,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Documents.VersionMigration;
 
@@ -23,8 +24,10 @@ public sealed record VersionMigrationBindingDifference(int SourceSheetDefId, Ver
 /// so for such a table the set of methodologies is compared too. A column that is new in the target version does not count: nobody approved
 /// a number in it.
 /// </remarks>
-public static class VersionMigrationBindings
+public static partial class VersionMigrationBindings
 {
+    private const int LoggedColumns = 20;
+
     /// <summary>Kind of the line in the report.</summary>
     public const string ItemKind = "BindingsDiffer";
 
@@ -87,6 +90,49 @@ public static class VersionMigrationBindings
 
         return result;
     }
+
+    /// <summary>
+    /// The last look, after the commit of the move: a binding saved between the check and the commit is not prevented, so the log names the
+    /// columns and the sheets. The move stays. Never throws.
+    /// </summary>
+    /// <param name="log">Logger.</param>
+    /// <param name="projectId">Project that was moved.</param>
+    /// <param name="look">The comparison: differences on the submitted and approved sheets.</param>
+    public static async Task LogLateChangesAsync(
+        ILogger log, int projectId, Func<Task<IReadOnlyList<VersionMigrationBindingDifference>>> look)
+    {
+        ArgumentNullException.ThrowIfNull(look);
+        try
+        {
+            var different = await look().ConfigureAwait(false);
+            if (different.Count > 0)
+            {
+                // The path is "sheet.table.column".
+                var sheets = different.Select(d => d.Item.Path.Split('.')[0]).Distinct(StringComparer.Ordinal);
+                LogChangedDuringMove(log, projectId, different.Count, string.Join(", ", sheets), Columns(different, LoggedColumns));
+            }
+        }
+#pragma warning disable CA1031 // The move is committed: a failed look at the bindings must not turn it into an error.
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+#pragma warning restore CA1031
+        {
+            LogLookFailed(log, projectId, ex);
+        }
+    }
+
+    /// <summary>"Path: bindings before → bindings after" of the first differences.</summary>
+    /// <param name="different">Differences.</param>
+    /// <param name="limit">How many of them.</param>
+    public static string Columns(IReadOnlyList<VersionMigrationBindingDifference> different, int limit)
+        => string.Join("; ", different.Take(limit).Select(d => $"{d.Item.Path}: {d.Item.OldValue ?? "-"} → {d.Item.NewValue ?? "-"}"));
+
+    [LoggerMessage(EventId = 7351, Level = LogLevel.Warning,
+        Message = "The documents of project {ProjectId} are moved to another template version, but bindings of {Count} columns were changed at the very end of the move: the submitted and approved sheets {Sheets} may show other numbers than before. Return these sheets to work, correct the bindings if needed and calculate them again. Columns (bindings before → after): {Columns}.")]
+    private static partial void LogChangedDuringMove(ILogger logger, int projectId, int count, string sheets, string columns);
+
+    [LoggerMessage(EventId = 7352, Level = LogLevel.Error,
+        Message = "The documents of project {ProjectId} are moved to another template version, but its bindings could not be compared again: a change at the very end of the move would not be named.")]
+    private static partial void LogLookFailed(ILogger logger, int projectId, Exception exception);
 
     private static VersionMigrationItem Line(string path, string before, string after)
         => new(path, ItemKind, ChangeClass.Presentation, 0, Field, before.Length == 0 ? null : before, after.Length == 0 ? null : after);

@@ -131,15 +131,6 @@ public sealed partial class DocumentVersionMigrationTests
         await BindBothVersionsAsync(s, BindingDifference.ExtraSwitchedOff, yearLayout: false).ConfigureAwait(true);
         var valuesBefore = await ValuesByColumnCodeAsync(s).ConfigureAwait(true);
         Assert.NotEmpty(valuesBefore);
-        async Task SwitchExtraAsync(bool active)
-        {
-            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-            var last = await db.CalculationBindings.Where(b => b.TableDefId == s.TargetTableDefId).OrderByDescending(b => b.Id).FirstAsync()
-                .ConfigureAwait(false);
-            last.Update(last.MatchJson, active);
-            await db.SaveChangesAsync().ConfigureAwait(false);
-        }
-
         var pause = new ApplyPause();
         pause.Release.TrySetResult();
         var changed = false;
@@ -151,7 +142,7 @@ public sealed partial class DocumentVersionMigrationTests
                     if (!changed)
                     {
                         changed = true;
-                        await SwitchExtraAsync(active: true).ConfigureAwait(false);
+                        await SwitchExtraAsync(s, active: true).ConfigureAwait(false);
                     }
                 }))));
         using var client = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(true);
@@ -167,7 +158,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(true));
         Assert.StartsWith($"v{s.Doc.TemplateVersionId}|", await SnapshotAsync(s).ConfigureAwait(true), StringComparison.Ordinal);
 
-        await SwitchExtraAsync(active: false).ConfigureAwait(true);
+        await SwitchExtraAsync(s, active: false).ConfigureAwait(true);
         using var finished = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
         Assert.True(finished.StatusCode == HttpStatusCode.OK, await finished.Content.ReadAsStringAsync().ConfigureAwait(true));
         Assert.False(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(true));
@@ -175,6 +166,68 @@ public sealed partial class DocumentVersionMigrationTests
         // Every value is there once, under a column of the new version.
         Assert.StartsWith($"v{s.TargetVersionId}|", await SnapshotAsync(s).ConfigureAwait(true), StringComparison.Ordinal);
         Assert.Equal(valuesBefore, await ValuesByColumnCodeAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// A binding saved after the last check, before the commit, is not prevented: the move is finished and the log names the columns and the
+    /// sheets. A move without such a change logs nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Binding_changed_after_the_last_check_is_named_in_the_log(bool change)
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: true, approved: true).ConfigureAwait(true);
+        await BindBothVersionsAsync(s, BindingDifference.ExtraSwitchedOff, yearLayout: false).ConfigureAwait(true);
+
+        var pause = new ApplyPause();
+        pause.Release.TrySetResult();
+        var reached = false;
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IDocumentVersionMigrationStore>(sp => new PausingMigrationStore(
+                new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>()), pause, whileMoving: () => Task.CompletedTask,
+                beforeSwitch: async () =>
+                {
+                    reached = true;
+                    if (change)
+                    {
+                        await SwitchExtraAsync(s, active: true).ConfigureAwait(false);
+                    }
+                }))));
+        using var client = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(true);
+
+        using var moved = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        Assert.True(moved.StatusCode == HttpStatusCode.OK, await moved.Content.ReadAsStringAsync().ConfigureAwait(true));
+        Assert.True(reached);
+        Assert.False(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(true));
+        Assert.StartsWith($"v{s.TargetVersionId}|", await SnapshotAsync(s).ConfigureAwait(true), StringComparison.Ordinal);
+
+        var warnings = baseApp.ServerLog.Where(l => l.Contains("at the very end of the move", StringComparison.Ordinal)).ToList();
+        if (!change)
+        {
+            Assert.Empty(warnings);
+            return;
+        }
+
+        var warning = Assert.Single(warnings);
+        Assert.Contains($"project {s.Doc.ProjectId} ", warning, StringComparison.Ordinal);
+        Assert.Contains($"approved sheets {s.Doc.SheetCode} may", warning, StringComparison.Ordinal);
+        Assert.Contains($": {s.Doc.SheetCode}.", warning, StringComparison.Ordinal);
+        Assert.Contains("→", warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>Switches the last binding of the target version on or off, on its own connection.</summary>
+    private async Task SwitchExtraAsync(Scenario s, bool active)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var last = await db.CalculationBindings.Where(b => b.TableDefId == s.TargetTableDefId).OrderByDescending(b => b.Id).FirstAsync()
+            .ConfigureAwait(false);
+        last.Update(last.MatchJson, active);
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>"row / column code / value" of every cell of the document; the code is the same in both versions, the identifier is not.</summary>

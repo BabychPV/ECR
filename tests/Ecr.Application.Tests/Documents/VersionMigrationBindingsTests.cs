@@ -5,6 +5,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Ecr.Application.Tests.Documents;
@@ -87,6 +88,45 @@ public sealed class VersionMigrationBindingsTests
 
         Assert.Equal(("M1: X", "M1: X; M2: Y (K = 5)"), (item.OldValue, item.NewValue));
         Assert.Equal(VersionMigrationBindings.ItemKind, item.Kind);
+    }
+
+    /// <summary>The look after the commit names the columns and the sheets; equal bindings are not worth a line.</summary>
+    [Theory]
+    [InlineData("A:M1:X", 0)]
+    [InlineData("A:M2:X", 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Look_after_the_move_names_the_columns_and_the_sheets(string after, int warnings)
+    {
+        var (from, to) = (Version(1, Source), Version(2, Target));
+        var log = new RecordingLogger<VersionMigrationBindingsTests>();
+
+        await VersionMigrationBindings.LogLateChangesAsync(
+            log, 7, () => Task.FromResult(VersionMigrationBindings.Find(from, to, Plan(from, to), Bindings(from, "A:M1:X"), Bindings(to, after))));
+
+        Assert.Equal(warnings, log.Records.Count);
+        foreach (var record in log.Records)
+        {
+            Assert.Equal(LogLevel.Warning, record.Level);
+            Assert.Contains("project 7 ", record.Message, StringComparison.Ordinal);
+            Assert.Contains("approved sheets S may", record.Message, StringComparison.Ordinal);
+            Assert.Contains("S.T.A: M1: X → M2: X", record.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The move is committed: a look that fails is logged and does not become an error of the move.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Failed_look_after_the_move_does_not_fail_it()
+    {
+        var log = new RecordingLogger<VersionMigrationBindingsTests>();
+
+        await VersionMigrationBindings.LogLateChangesAsync(log, 7, () => throw new TimeoutException("database"));
+
+        var record = Assert.Single(log.Records);
+        Assert.Equal(LogLevel.Error, record.Level);
+        Assert.Contains("could not be compared again", record.Message, StringComparison.Ordinal);
     }
 
     private static string Paths(TemplateVersionSnapshot from, TemplateVersionSnapshot to, string before, string after)
