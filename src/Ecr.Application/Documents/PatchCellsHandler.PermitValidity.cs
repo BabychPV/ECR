@@ -371,11 +371,15 @@ public sealed partial class PatchCellsHandler
         }
 
         var all = await permitHistory.ListAsync(context.Instance.DocumentId, ct).ConfigureAwait(false);
-        foreach (var group in all
-                     .Select(r => r.Segment)
-                     .Where(s => s.TableDefId == context.Instance.TableDefId && s.SheetCopyId == context.Instance.SheetCopyId
-                                 && s.RowKey is not null && keys.ContainsKey(s.RowKey))
-                     .GroupBy(s => (keys[s.RowKey!], s.ColumnDefId!.Value)))
+
+        // After a move «from a month» the segments of every period have the ids of the current version, while an older month keeps
+        // its own: without the translation a shared month looked like a month of one permit.
+        var ofRows = all.Select(r => r.Segment).Where(s => s.RowKey is not null).ToList();
+        var translate = await Permits.History.SegmentTranslation.ForRowsAsync(ofRows, context.Snapshot, columnMapper, ct).ConfigureAwait(false);
+        foreach (var group in ofRows
+                     .Where(s => translate.Table(s) == context.Instance.TableDefId && s.SheetCopyId == context.Instance.SheetCopyId
+                                 && keys.ContainsKey(s.RowKey!) && translate.Column(s) is not null)
+                     .GroupBy(s => (keys[s.RowKey!], translate.Column(s)!.Value)))
         {
             result[group.Key] = [.. group.OrderBy(s => s.ValidFrom)];
         }
@@ -541,8 +545,8 @@ public sealed partial class PatchCellsHandler
     /// <param name="context">Request context.</param>
     /// <param name="changes">What the request has written.</param>
     /// <param name="seenByPerson">
-    /// A person cleared the cell in the table: parts that were not on the screen are not removed (409). A workbook and a source have
-    /// no parts to show, so there the journal alone keeps what is gone.
+    /// A person cleared the cell, in the table or by a workbook whose preview showed the parts: parts that were not on the screen are
+    /// not removed (409). A source has no screen, so there the journal alone keeps what is gone.
     /// </param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>

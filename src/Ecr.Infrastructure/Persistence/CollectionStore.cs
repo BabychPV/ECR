@@ -704,12 +704,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .AsNoTracking()
             .Where(m => m.SourceEntityId == sourceEntityId && m.IsActive && m.TargetKind == FieldTargetKind.Column)
             .OrderBy(m => m.SourceField)
-            .Take(MaxFieldMaps)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-
-    /// <summary>The ceiling of the mapping selection; a thousand fields per entity is already an incident.</summary>
-    private const int MaxFieldMaps = 1_000;
 
     /// <inheritdoc />
     public async Task<EntityFieldMap> AddFieldMapAsync(EntityFieldMap map, CancellationToken ct)
@@ -959,7 +955,6 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .AsNoTracking()
             .Where(e => e.DeletedAt == null) // ✎ integ-source-delete-cascade: deleted ones are in the recycle bin
             .OrderBy(e => e.Code)
-            .Take(MaxSourceEntities)
             .Select(e => new
             {
                 e.Id,
@@ -1156,8 +1151,6 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .Select(f => (int?)f.RegistryDefId)
             .FirstOrDefaultAsync(ct);
 
-    /// <summary>The ceiling of the collection entity list.</summary>
-    private const int MaxSourceEntities = 5_000;
 
     /// <summary>How deep the screen looks for gaps.</summary>
     /// <remarks>

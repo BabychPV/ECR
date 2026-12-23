@@ -8,9 +8,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IPermitTypeStore"/> над <see cref="EcrDbContext"/> (Permits, PM-03).</summary>
 public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
 {
-    // Типи дозволів, їхні таблиці й поля - метадані (десятки-сотні рядків); стеля захищає від вибірки без меж.
-    private const int MaxRows = 20_000;
-
     /// <inheritdoc />
     public Task<PermitTypeDef?> FindByCodeAsync(string code, CancellationToken ct)
         => db.PermitTypeDefs.FirstOrDefaultAsync(t => t.Code == code, ct);
@@ -24,7 +21,6 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
         // 2 на символ), тож великі чернетки з бази не виходять взагалі.
         return await db.PermitTypeDefs.AsNoTracking()
             .OrderBy(t => t.Code)
-            .Take(MaxRows)
             .Select(t => new PermitTypeSummary(
                 t.Id, t.Code, t.NameL10n, t.Category, t.HeaderRegistryDefId, t.Version, t.Status,
                 t.UpdatedAt, t.UpdatedByUserId,
@@ -44,7 +40,7 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
     public async Task<IReadOnlyList<PermitTypeTable>> ListAllTablesAsync(CancellationToken ct)
         => await db.PermitTypeTables.AsNoTracking()
             .OrderBy(t => t.PermitTypeDefId).ThenBy(t => t.Ordinal).ThenBy(t => t.Id)
-            .Take(MaxRows).ToListAsync(ct).ConfigureAwait(false);
+            .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermitFieldMeta>> ListFieldMetasAsync(int permitTypeDefId, CancellationToken ct)
@@ -67,9 +63,9 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
     /// <inheritdoc />
     public async Task<IReadOnlySet<int>> ListHiddenRegistryIdsAsync(CancellationToken ct)
     {
-        var headers = await db.PermitTypeDefs.AsNoTracking().Select(t => t.HeaderRegistryDefId).OrderBy(id => id).Take(MaxRows)
+        var headers = await db.PermitTypeDefs.AsNoTracking().Select(t => t.HeaderRegistryDefId).OrderBy(id => id)
             .ToListAsync(ct).ConfigureAwait(false);
-        var tables = await db.PermitTypeTables.AsNoTracking().Select(t => t.RegistryDefId).OrderBy(id => id).Take(MaxRows)
+        var tables = await db.PermitTypeTables.AsNoTracking().Select(t => t.RegistryDefId).OrderBy(id => id)
             .ToListAsync(ct).ConfigureAwait(false);
         var lists = await db.PermitFieldMetas.AsNoTracking()
             .Where(m => m.ListScope == PermitListScope.TypeOnly && m.ListRegistryDefId != null)
@@ -83,7 +79,7 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
     public async Task<IReadOnlySet<int>> ListPublishedHeaderRegistryIdsAsync(CancellationToken ct)
         => (await db.PermitTypeDefs.AsNoTracking()
             .Where(t => t.Status == PermitTypeStatus.Published)
-            .Select(t => t.HeaderRegistryDefId).OrderBy(id => id).Take(MaxRows)
+            .Select(t => t.HeaderRegistryDefId).OrderBy(id => id)
             .ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
 
     /// <inheritdoc />

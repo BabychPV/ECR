@@ -1,7 +1,10 @@
+using System.Data;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -23,9 +26,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class ArchiveAwareCellReader(EcrDbContext db)
 {
-    /// <summary>Selection ceiling of one slice.</summary>
-    private const int MaxCells = 200_000;
-
     /// <summary>Whether the period has already been moved to the archive.</summary>
     /// <param name="projectId">Project.</param>
     /// <param name="periodKey">Period.</param>
@@ -137,46 +137,53 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                 cell.ValueString, cell.ValueNumeric, cell.ValueDate, cell.ValueBool,
                 cell.ValueRegistryEntryId, cell.ValueUnitId, cell.IsCalculated, cell.IsEmpty);
 
-        var rows = await query.Take(MaxCells).ToListAsync(ct).ConfigureAwait(false);
-        return rows.ConvertAll(Map);
+        var cells = new List<CellRecord>();
+        await foreach (var cell in query.AsAsyncEnumerable().WithCancellation(ct).ConfigureAwait(false))
+        {
+            cells.Add(Map(cell));
+        }
+
+        return cells;
     }
 
     /// <summary>
-    /// Cells from the archive.
+    /// Cells from the archive, all of them.
     /// </summary>
     /// <remarks>
     /// Read with raw SQL: <c>arc.*</c> is deliberately not in the EF model (the difference
     /// is physical — columnstore and a separate filegroup), and creating mirror
     /// entities would mean having two descriptions of one structure that would diverge.
     /// <para>
-    /// ⛔ <c>ValueRegistryEntryId</c> in <c>arc.CellValue</c> is <c>int</c>, while in
-    /// <see cref="ArchivedCell"/> it is <c>long?</c>; raw SQL does not widen the type itself
-    /// (<c>InvalidCastException</c> on the first registry cell), so
-    /// <c>CAST … AS bigint</c> (<c>ArchivedRegistryValueReadTests</c>).
+    /// ⛔ No row limit: a year table with months in columns has more than 200,000 cells, and a limit here lost the rest
+    /// without a word. One statement, not pages: a year restored between two pages would leave a part of the table.
+    /// The rows go from the reader straight into the result (<see cref="NormalizedCellStore.ReadSliceCommandAsync"/>),
+    /// so the table is held once; it is also the mapping of the hot slice (<c>ArchivedRegistryValueReadTests</c>).
     /// </para>
     /// </remarks>
     private async Task<List<CellRecord>> ArchivedAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
     {
-        var rows = await db.Database
-            .SqlQuery<ArchivedCell>($"""
-                SELECT TOP ({MaxCells})
-                       c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId,
+        var read = await NormalizedCellStore.ReadSliceCommandAsync(
+                db,
+                """
+                SELECT r.TableInstanceId, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId,
                        c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
-                       CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId,
-                       c.ValueUnitId, c.IsCalculated, c.IsEmpty
+                       c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
                 FROM arc.CellValue c
                 JOIN arc.TableRow r
                   ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
-                WHERE r.TableInstanceId = {tableInstanceId}
-                  AND r.PeriodKey = {periodKey.Value}
+                WHERE r.TableInstanceId = @instance
+                  AND r.PeriodKey = @period
                   AND r.IsDeleted = 0
                 ORDER BY c.TableRowId, c.ColumnDefId
-                """)
-            .ToListAsync(ct)
+                """,
+                [new SqlParameter("@instance", tableInstanceId), new SqlParameter("@period", periodKey.Value)],
+                CommandSource.FromSqlQuery,
+                byInstance: false,
+                ct)
             .ConfigureAwait(false);
 
-        return rows.ConvertAll(Map);
+        return read.Cells;
     }
 
     /// <summary>
@@ -227,8 +234,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// <c>arc.TableInstance</c> (<c>MIN</c> — a deterministic choice where
     /// one-at-a-time <c>TOP (1)</c> without an order took any; <c>Id</c> comes from a
     /// sequence, so there is one row per instance); the same fields and the cell
-    /// order; the <see cref="MaxCells"/> ceiling — per EACH instance
-    /// (<c>ROW_NUMBER</c>), as in one-at-a-time.
+    /// order; no row limit, as in one-at-a-time.
     /// </para>
     /// <para>
     /// ⚠ The list of identifiers — as one JSON parameter (<c>OPENJSON</c>), as in
@@ -248,40 +254,31 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
 
         var idsJson = System.Text.Json.JsonSerializer.Serialize(tableInstanceIds.Distinct());
 
-        var rows = await db.Database
-            .SqlQuery<ArchivedSliceCell>($"""
+        var read = await NormalizedCellStore.ReadSliceCommandAsync(
+                db,
+                """
                 WITH ti AS (
                     SELECT t.Id, MIN(t.PeriodKey) AS PeriodKey
                     FROM arc.TableInstance t
-                    WHERE t.Id IN (SELECT CAST(j.value AS bigint) FROM OPENJSON({idsJson}) AS j)
+                    WHERE t.Id IN (SELECT CAST(j.value AS bigint) FROM OPENJSON(@ids) AS j)
                     GROUP BY t.Id
-                ),
-                cells AS (
-                    SELECT ti.Id AS TableInstanceId,
-                           c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId,
-                           c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
-                           CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId,
-                           c.ValueUnitId, c.IsCalculated, c.IsEmpty,
-                           ROW_NUMBER() OVER (PARTITION BY ti.Id ORDER BY c.TableRowId, c.ColumnDefId) AS Rn
-                    FROM ti
-                    JOIN arc.TableRow r
-                      ON r.TableInstanceId = ti.Id AND r.PeriodKey = ti.PeriodKey AND r.IsDeleted = 0
-                    JOIN arc.CellValue c
-                      ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
                 )
-                SELECT TableInstanceId, PeriodKey, TableRowId, ColumnDefId, TableDefId,
-                       ValueString, ValueNumeric, ValueDate, ValueBool,
-                       ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty
-                FROM cells
-                WHERE Rn <= {MaxCells}
-                ORDER BY TableInstanceId, TableRowId, ColumnDefId
-                """)
-            .ToListAsync(ct)
+                SELECT ti.Id AS TableInstanceId, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId,
+                       c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+                       c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+                FROM ti
+                JOIN arc.TableRow r
+                  ON r.TableInstanceId = ti.Id AND r.PeriodKey = ti.PeriodKey AND r.IsDeleted = 0
+                JOIN arc.CellValue c
+                  ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                ORDER BY ti.Id, c.TableRowId, c.ColumnDefId
+                """,
+                [new SqlParameter("@ids", SqlDbType.NVarChar, -1) { Value = idsJson }],
+                CommandSource.FromSqlQuery,
+                byInstance: true,
+                ct)
             .ConfigureAwait(false);
-
-        var byInstance = rows
-            .GroupBy(r => r.TableInstanceId)
-            .ToDictionary(g => g.Key, g => g.Select(r => Map(r.ToCell())).ToList());
+        var byInstance = read.ByInstance!;
 
         // The key order is the request order, as in the one-at-a-time loop.
         foreach (var tableInstanceId in tableInstanceIds)
@@ -488,12 +485,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return [.. rows.Select(r => (r.Id, r.IsOrphaned))];
     }
 
-    /// <summary>Brings a row from either schema to the contract shape.</summary>
-    /// <remarks>
-    /// ⚠ One function for both sources — this is what makes reading transparent.
-    /// Two copies would diverge at the very first new field, and archive numbers
-    /// would start to differ from hot ones without any message.
-    /// </remarks>
+    /// <summary>Brings a cell of the hot schema (<see cref="HotAsync"/>) to the contract shape.</summary>
     private static CellRecord Map(ArchivedCell cell)
         => new(
             new CellAddress(new PeriodKey(cell.PeriodKey), cell.TableRowId, cell.ColumnDefId),
@@ -510,7 +502,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                 IsEmpty = cell.IsEmpty,
             });
 
-    /// <summary>A cell in the shape in which it lies in both schemas.</summary>
+    /// <summary>A cell in the shape in which it lies in the schema.</summary>
     public sealed record ArchivedCell(
         int PeriodKey,
         long TableRowId,
@@ -524,28 +516,6 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         int? ValueUnitId,
         bool IsCalculated,
         bool IsEmpty);
-
-    /// <summary>A cell of an archive batch together with the instance it belongs to.</summary>
-    private sealed record ArchivedSliceCell(
-        long TableInstanceId,
-        int PeriodKey,
-        long TableRowId,
-        int ColumnDefId,
-        int TableDefId,
-        string? ValueString,
-        decimal? ValueNumeric,
-        DateTime? ValueDate,
-        bool? ValueBool,
-        long? ValueRegistryEntryId,
-        int? ValueUnitId,
-        bool IsCalculated,
-        bool IsEmpty)
-    {
-        // ⚠ A method, not a property: the ad-hoc `SqlQuery` type maps properties.
-        public ArchivedCell ToCell() => new(
-            PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
-            ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty);
-    }
 
     /// <summary>The key and row identifier — the projection shape of the archive <c>arc.TableRow</c>.</summary>
     private sealed record ArchivedRowIdentity(string RowKey, long Id);
