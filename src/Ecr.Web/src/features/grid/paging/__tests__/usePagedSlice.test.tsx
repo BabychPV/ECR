@@ -165,6 +165,35 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     expect(pageReads().filter((url) => url.includes('from=500')).length).toBe(before + 1);
   });
 
+  it('the numbers in view are said to be outdated from the re-read of the table until their own page has come', async () => {
+    let scale = 1;
+    let held: Promise<void> = Promise.resolve();
+    let release: () => void = () => undefined;
+    server({ scale: () => scale, hold: () => held });
+    const { result, c } = mount();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    act(() => result.current.onViewport(550, 560));
+    await waitFor(() => expect(result.current.data?.rows[555]?.cells.amount).toBe('555'));
+    expect(result.current.outdated).toBe(false);
+
+    scale = 10;
+    held = new Promise<void>((resolve) => { release = resolve; });
+    await act(() => c.invalidateQueries({ queryKey: queryKeys.slices.one(At.tableInstanceId, At.periodKey) }));
+    await waitFor(() => expect(result.current.frame.isFetching).toBe(false));
+    expect(result.current.data?.rows[555]?.cells.amount).toBe('555');
+    expect(result.current.outdated).toBe(true);
+
+    // Rows out of view do not count, the same rows scrolled back do.
+    act(() => result.current.onViewport(0, 40));
+    expect(result.current.outdated).toBe(false);
+    act(() => result.current.onViewport(550, 560));
+    expect(result.current.outdated).toBe(true);
+
+    release();
+    await waitFor(() => expect(result.current.data?.rows[555]?.cells.amount).toBe('5550'));
+    expect(result.current.outdated).toBe(false);
+  });
+
   it('marked stale WITHOUT a re-read (only another period was recalculated, `refetchType: none`): no page request; the visible page is read once the table is re-read', async () => {
     let scale = 1;
     server({ scale: () => scale });
