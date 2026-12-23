@@ -1241,6 +1241,43 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             """));
     }
 
+    /// <summary>R4: a row hidden in an approved month stays hidden and recorded after the way back too, so reopening still finds it.</summary>
+    [Fact]
+    public async Task Reverse_keeps_the_hidden_rows_of_an_approved_month_and_their_records()
+    {
+        var w = await ArrangeAsync();
+        var preImage = $"EcrMovePre_{w.Correlation}";
+        var hidden = $"""
+            SELECT COUNT(*) FROM wf.ApprovalState a JOIN wf.ApprovedHiddenRow h ON h.ApprovalStateId = a.Id
+              JOIN doc.TableRow r ON r.PeriodKey = {Jan} AND r.Id = h.TableRowId AND r.IsDeleted = 1 AND r.RowKey = N'HIDDEN'
+             WHERE a.DocumentId = {w.DocumentId} AND a.ApprovedRowMark = 123456
+            """;
+        await ExecAsync($"""
+            UPDATE doc.Project SET PeriodKind = {(int)PeriodKind.Monthly} WHERE Id = {w.SourceProjectId};
+            INSERT INTO cfg.ApprovedBindingSet (SheetDefId, ContentHash) VALUES ({w.SheetDefId}, HASHBYTES('SHA2_256', N'reverse'));
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ApprovedBindingSetId, ApprovedRowMark)
+            VALUES ({w.DocumentId}, {w.SheetDefId}, 202611, 2, '2026-11-20', SCOPE_IDENTITY(), 123456);
+            DECLARE @state bigint = SCOPE_IDENTITY(), @row bigint = NEXT VALUE FOR doc.TableRowSeq;
+            INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            VALUES ({Jan}, @row, {w.Instance}, N'HIDDEN', 9, 1, 0, SYSUTCDATETIME());
+            INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId) VALUES (@state, @row);
+            """);
+        try
+        {
+            await PreImageAsync(w);
+            await MoveAsync(w, "Apply");
+            Assert.Equal(1, await ScalarAsync(hidden));
+
+            await RunAsync(await ComposeAsync("Reverse", w));
+
+            Assert.Equal(1, await ScalarAsync(hidden));
+        }
+        finally
+        {
+            await ExecAsync($"IF DB_ID(N'{preImage}') IS NOT NULL BEGIN ALTER DATABASE [{preImage}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{preImage}]; END", master: true);
+        }
+    }
+
     private async Task BeforeMoveAsync(World w, string path)
     {
         switch (path)
