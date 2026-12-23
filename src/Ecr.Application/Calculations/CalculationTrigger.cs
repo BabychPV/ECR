@@ -85,8 +85,39 @@ public sealed class CalculationTrigger(
     public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
         IReadOnlyCollection<CalculationTarget> targets, CascadeOrigins origins, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(targets);
         var queued = new Dictionary<CalculationTarget, string>();
+        var pending = await FilterRecalculableAsync(targets, ct).ConfigureAwait(false);
+
+        // ✎ Черга в базі — одним зверненням на пакет (ті самі ціль і payload); Quartz і фейки — поштучно, як доти.
+        if (jobs.EnqueuesInBatch && pending.Count > 0)
+        {
+            var jobIds = await jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(
+                    [.. pending.Select(t => (AutoTargetOf(t.DocumentId, t.PeriodKey), SubmittedPayload(t.DocumentId, t.PeriodKey, origins: origins)))],
+                    ct, createdByUserId: null)
+                .ConfigureAwait(false);
+            for (var i = 0; i < pending.Count; i++)
+            {
+                queued[pending[i]] = jobIds[i];
+            }
+
+            return queued;
+        }
+
+        foreach (var target in pending)
+        {
+            queued[target] = await EnqueueSubmittedAsync(
+                    AutoTargetOf(target.DocumentId, target.PeriodKey), target.DocumentId, target.PeriodKey, ct, origins: origins)
+                .ConfigureAwait(false);
+        }
+
+        return queued;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<CalculationTarget>> FilterRecalculableAsync(
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
         var distinct = targets.Distinct().ToList();
 
         var states = new Dictionary<CalculationTarget, PeriodState?>();
@@ -131,7 +162,7 @@ public sealed class CalculationTrigger(
 
         if (open.Count == 0)
         {
-            return queued;
+            return [];
         }
 
         var documentIds = open.Select(t => t.DocumentId).Distinct().ToList();
@@ -166,29 +197,7 @@ public sealed class CalculationTrigger(
             }
         }
 
-        // ✎ Черга в базі — одним зверненням на пакет (ті самі ціль і payload); Quartz і фейки — поштучно, як доти.
-        if (jobs.EnqueuesInBatch && pending.Count > 0)
-        {
-            var jobIds = await jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(
-                    [.. pending.Select(t => (AutoTargetOf(t.DocumentId, t.PeriodKey), SubmittedPayload(t.DocumentId, t.PeriodKey, origins: origins)))],
-                    ct, createdByUserId: null)
-                .ConfigureAwait(false);
-            for (var i = 0; i < pending.Count; i++)
-            {
-                queued[pending[i]] = jobIds[i];
-            }
-
-            return queued;
-        }
-
-        foreach (var target in pending)
-        {
-            queued[target] = await EnqueueSubmittedAsync(
-                    AutoTargetOf(target.DocumentId, target.PeriodKey), target.DocumentId, target.PeriodKey, ct, origins: origins)
-                .ConfigureAwait(false);
-        }
-
-        return queued;
+        return pending;
     }
 
     /// <inheritdoc />

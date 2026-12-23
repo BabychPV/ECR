@@ -51,6 +51,10 @@ public sealed class RecalcIntentsTests
         // Thousands of pairs still have a key of the allowed length.
         var many = RecalcIntents.ForDocumentPeriods(1, Enumerable.Range(1, 5000).Select(d => T(d, 202601)));
         Assert.InRange(many!.DedupKey.Length, 1, 200);
+
+        // The submit gate finds the intents of a project by the start of the key.
+        Assert.StartsWith("project1:", many.DedupKey, StringComparison.Ordinal);
+        Assert.NotEqual(many.DedupKey, RecalcIntents.ForDocumentPeriods(1, Enumerable.Range(1, 5001).Select(d => T(d, 202601)))!.DedupKey);
     }
 
     /// <summary>Of a migration only the moment and the count for the log are not in the key: the job recalculates the whole project.</summary>

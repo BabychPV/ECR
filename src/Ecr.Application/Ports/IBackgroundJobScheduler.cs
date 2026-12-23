@@ -451,11 +451,21 @@ public static class JobListKinds
 
     /// <summary>Проєкт із ключа цілі чи ідентифікатора задачі перерахунку проєкту; <c>null</c> — не такий ключ.</summary>
     /// <param name="key"><c>TargetKey</c> або <c>JobId</c>.</param>
+    /// <remarks>Also of <see cref="IProjectMonthsRecalculationJob"/>: a job of a project without a document.</remarks>
     public static int? ProjectIdOfTarget(string? key)
     {
-        const string head = nameof(IRecalculationJob) + "~project";
+        const string recalculation = nameof(IRecalculationJob) + "~project";
+        const string months = nameof(IProjectMonthsRecalculationJob) + "~project";
 
-        if (key is null || !key.StartsWith(head, StringComparison.Ordinal))
+        if (key is null)
+        {
+            return null;
+        }
+
+        var head = key.StartsWith(recalculation, StringComparison.Ordinal) ? recalculation
+            : key.StartsWith(months, StringComparison.Ordinal) ? months
+            : null;
+        if (head is null)
         {
             return null;
         }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
@@ -386,6 +387,64 @@ public sealed partial class DocumentVersionMigrationStore(
     }
 
     /// <inheritdoc />
+    public async Task<VersionMigrationStart?> ReadMigrationStartAsync(int projectId, CancellationToken ct)
+    {
+        var start = await db.Database
+            .SqlQuery<MigrationStartRow>($"""
+                SELECT TOP (1) TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.startedAt') AS datetime2(3)) AS StartedAt,
+                       JSON_QUERY(ExternalSettingsJson, '$.removedRowMonths') AS RemovedRowMonths
+                FROM   doc.Project
+                WHERE  Id = {projectId} AND ISJSON(ExternalSettingsJson) = 1
+                  AND  JSON_VALUE(ExternalSettingsJson, '$.migratingTo') IS NOT NULL
+                  AND  TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.startedAt') AS datetime2(3)) IS NOT NULL
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        if (start.Count == 0)
+        {
+            return null;
+        }
+
+        var months = start[0].RemovedRowMonths is { } json ? JsonSerializer.Deserialize<List<RemovedRowMonth>>(json) ?? [] : [];
+        return new VersionMigrationStart(
+            DateTime.SpecifyKind(start[0].StartedAt, DateTimeKind.Utc),
+            [.. months.Select(m => new CalculationTarget(m.D, new Domain.ValueObjects.PeriodKey(m.P)))]);
+    }
+
+    private sealed record MigrationStartRow(DateTime StartedAt, string? RemovedRowMonths);
+
+    /// <summary>One item of <c>removedRowMonths</c> in the marker (<c>RangeCommandText</c> writes it).</summary>
+    private sealed record RemovedRowMonth(
+        [property: System.Text.Json.Serialization.JsonPropertyName("d")] long D,
+        [property: System.Text.Json.Serialization.JsonPropertyName("p")] int P);
+
+    /// <inheritdoc />
+    /// <remarks>Per document and period - a seek on <c>IX_RowChange_Document</c>, in the partitions from the start on.</remarks>
+    public async Task<IReadOnlyList<CalculationTarget>> ListRowChangesAsync(int projectId, DateTime since, CancellationToken ct)
+    {
+        var (all, template, primary) = PairFilter();
+        var pairs = await db.Database
+            .SqlQuery<RowChangePair>($"""
+                SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey
+                FROM   doc.Document d
+                JOIN   doc.Period p ON p.ProjectId = d.ProjectId
+                WHERE  d.ProjectId = {projectId}
+                  AND  ({all} = 1 OR d.TemplateId = {template} OR (d.TemplateId IS NULL AND {primary} = 1))
+                  AND  EXISTS (SELECT 1 FROM aud.RowChange rc
+                               WHERE  rc.DocumentId = d.Id AND rc.PeriodKey = p.PeriodKey
+                                 AND  rc.ChangedAt >= {since} AND rc.Origin = {CellChangeOrigins.VersionMigration})
+                ORDER BY d.Id, p.PeriodKey
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. pairs.Select(p => new CalculationTarget(p.DocumentId, new Domain.ValueObjects.PeriodKey(p.PeriodKey)))];
+    }
+
+    private sealed record RowChangePair(long DocumentId, int PeriodKey);
+
+    /// <inheritdoc />
     public async Task BeginMigrationAsync(
         int projectId, int targetVersionId, VersionMigrationPlan plan, int? startedByUserId, CancellationToken ct)
     {
@@ -443,7 +502,7 @@ public sealed partial class DocumentVersionMigrationStore(
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project
             SET    ExternalSettingsJson =
-                   JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(
+                   JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(
                        CASE WHEN ExternalSettingsJson IS NULL OR ISJSON(ExternalSettingsJson) = 0
                             THEN CONCAT(CHAR(123), '"migratingTo":', {targetVersionId}, CHAR(125))
                             ELSE JSON_MODIFY(ExternalSettingsJson, '$.migratingTo', {targetVersionId}) END,
@@ -451,7 +510,7 @@ public sealed partial class DocumentVersionMigrationStore(
                        '$.startedAt', CONVERT(varchar(30), SYSUTCDATETIME(), 126)),
                        '$.startedBy', {startedByUserId}),
                        '$.owner', NULL), '$.leaseUntil', NULL),
-                       '$.wmCellsPeriod', NULL), '$.wmCellsHi', NULL), '$.wmIndexHi', NULL)
+                       '$.wmCellsPeriod', NULL), '$.wmCellsHi', NULL), '$.wmIndexHi', NULL), '$.removedRowMonths', NULL)
             WHERE  Id = {projectId}
             """, ct).ConfigureAwait(false);
     }
@@ -879,6 +938,11 @@ public sealed partial class DocumentVersionMigrationStore(
         var headers = JsonSerializer.Serialize(plan.HeaderFields.Select(p => new { o = p.Key, n = p.Value }));
         var newRows = JsonSerializer.Serialize(plan.NewRows.Select(r => new { t = r.TargetTableDefId, d = r.TargetRowDefId, k = r.RowKey, s = r.Ordinal }));
 
+        // Months whose added rows are journalled (NewRowsJournalSql, which adds a draft project itself); null - every month.
+        var addedRowMonths = plan.AddedRowMonths is { } addedIn
+            ? JsonSerializer.Serialize(addedIn.Select(t => new { d = t.DocumentId, p = t.PeriodKey.Value }))
+            : null;
+
         // Мапа Lookup шапки: порожня (`[]`) — параметр лише у спільному списку, текст `HeaderSql` не змінюється.
         var lookupRemap = JsonSerializer.Serialize(
             plan.LookupRemaps.Select(r => new { f = r.HeaderFieldDefId, o = r.OldEntryId, n = r.NewEntryId }));
@@ -910,6 +974,7 @@ public sealed partial class DocumentVersionMigrationStore(
                 new("@headers", System.Data.SqlDbType.NVarChar, -1) { Value = headers },
                 new("@newRows", System.Data.SqlDbType.NVarChar, -1) { Value = newRows },
                 new("@lookupRemap", System.Data.SqlDbType.NVarChar, -1) { Value = lookupRemap },
+                new("@addedRowMonths", System.Data.SqlDbType.NVarChar, -1) { Value = (object?)addedRowMonths ?? DBNull.Value },
             ];
             if (changedOutput is not null)
             {
@@ -956,9 +1021,9 @@ public sealed partial class DocumentVersionMigrationStore(
             await ReportAsync(stage, 0).ConfigureAwait(false);
         }
 
-        async Task BatchesAsync(string stage, string sql)
+        async Task BatchesAsync(string stage, string sql, string journal = "")
         {
-            var command = BatchCommand(sql);
+            var command = BatchCommand(sql) + journal;
             long total = 0;
             int changed;
             do
@@ -1243,7 +1308,7 @@ public sealed partial class DocumentVersionMigrationStore(
             // Без нових рядків у плані команду не посилаємо зовсім.
             if (hasNewRows)
             {
-                await BatchesAsync(VersionMigrationStages.NewRows, NewRowsBatchSql).ConfigureAwait(false);
+                await BatchesAsync(VersionMigrationStages.NewRows, NewRowsBatchSql, NewRowsJournalSql).ConfigureAwait(false);
             }
 
             // ✎ LAND-YEAR L3 (B-static): немісячний ввід, якого немає в якорі року, — з найпізнішого місяця, у ТІЙ САМІЙ
@@ -2141,8 +2206,10 @@ public sealed partial class DocumentVersionMigrationStore(
     /// перенесена комірка/рядок/значення індексу має колонку-відповідник (<c>m.o &lt;&gt; m.n</c> — відповідник
     /// завжди з ІНШОЇ версії), знятий рядок — <c>ModifiedAt = @now</c>, видалене зникло.
     /// </remarks>
-    private const string RangeCommandText = """
+    private const string RangeCommandText = $$"""
         DECLARE @c bigint = 0;
+        DECLARE @removedRows TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableInstanceId bigint NOT NULL,
+                                    TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, WasDeleted bit NOT NULL);
 
         -- 0. ✎ LAND-YEAR L3: немісячна колонка «копії на місяць» → місячна колонка МІСЯЦЯ ПЕРІОДУ (m = PeriodKey % 100),
         -- НА МІСЦІ: власник місячної колонки m річної версії — екземпляр періоду (рік, m), тобто саме той, де значення
@@ -2272,6 +2339,8 @@ public sealed partial class DocumentVersionMigrationStore(
 
         UPDATE r
         SET    r.IsDeleted = 1, r.ModifiedAt = @now
+        OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, i.TableDefId, inserted.RowKey, deleted.IsDeleted
+        INTO   @removedRows
         FROM   doc.TableRow r
         JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
         WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
@@ -2316,12 +2385,45 @@ public sealed partial class DocumentVersionMigrationStore(
         SET @c += @@ROWCOUNT;
 
         DELETE r
+        OUTPUT deleted.PeriodKey, deleted.Id, deleted.TableInstanceId, i.TableDefId, deleted.RowKey, deleted.IsDeleted
+        INTO   @removedRows
         FROM   doc.TableRow r
         JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
         WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
           AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
         OPTION (MAXDOP 1, RECOMPILE);
         SET @c += @@ROWCOUNT;
+
+        -- fx-stale-on-row-delete: the rows removed by step 2 and deleted by step 3 go to the row journal in the same
+        -- transaction (Action 2 = Deleted, system user 0): the results of the document x period are stale until the next
+        -- recalculation. OUTPUT cannot target aud.RowChange directly (it has a CHECK constraint), hence the table variable.
+        -- A row that was already deleted (the UPDATE touches it again, e.g. on a resumed migration) is not journalled twice.
+        -- Only a row the current run has a result of: a removed row never holds a value (the plan refuses, dataLoss), and an
+        -- empty row nobody calculated has no number of its own (coordinator decision, #1449). A formula may still count it: its
+        -- month is marked as a whole and queued, see removedRowMonths below. A result without TableInstanceId was
+        -- recorded before D-401. Seeks on IX_CalculationResult_DocRun down to the table instance, not a read of the document.
+        -- The table is the one of the target version (when it has one): the submit gate asks about the current version.
+        INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                              Action, ChangedByUserId, Origin, CorrelationId)
+        SELECT @now, ti.DocumentId, x.PeriodKey, x.TableInstanceId, COALESCE(t.n, x.TableDefId), x.Id, x.RowKey,
+               2, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
+        FROM   @removedRows x
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
+        LEFT JOIN @tableMap t ON t.o = x.TableDefId
+        WHERE  x.WasDeleted = 0
+          AND  EXISTS (SELECT 1
+                       FROM   calc.CalculationRun run
+                       WHERE  run.ProjectId = @projectId AND run.PeriodKey = x.PeriodKey AND run.Status = N'Current'
+                         AND  (run.DocumentId = ti.DocumentId OR run.DocumentId IS NULL)
+                         AND  (EXISTS (SELECT 1 FROM calc.CalculationResult res
+                                       WHERE  res.PeriodKey = x.PeriodKey AND res.DocumentId = ti.DocumentId
+                                         AND  res.CalculationRunId = run.Id AND res.Kind IN (0, 1)
+                                         AND  res.TableInstanceId = x.TableInstanceId AND res.SourceRowKey = x.RowKey)
+                               OR EXISTS (SELECT 1 FROM calc.CalculationResult res
+                                          WHERE  res.PeriodKey = x.PeriodKey AND res.DocumentId = ti.DocumentId
+                                            AND  res.CalculationRunId = run.Id AND res.Kind IN (0, 1)
+                                            AND  res.TableInstanceId IS NULL AND res.SourceRowKey = x.RowKey)))
+        OPTION (MAXDOP 1, RECOMPILE);
 
         -- Watermark відновлення: остання виконана межа (період, TableRowId) - у ТІЙ САМІЙ транзакції, що й діапазон.
         -- Рядок проєкту тут не заблоковано (зовнішньої транзакції в важкій частині немає); без маркера - нічого не пише.
@@ -2374,6 +2476,31 @@ public sealed partial class DocumentVersionMigrationStore(
 
         IF @leaseOwner IS NOT NULL
         BEGIN
+            -- The months of the removed rows, with a result or without: they are queued after the commit of the migration. They are
+            -- kept in the marker by the transaction that removes the rows: a resumed migration does not see these rows again.
+            DECLARE @removedMonths TABLE (d bigint NOT NULL, p int NOT NULL, PRIMARY KEY (d, p));
+            INSERT @removedMonths (d, p)
+            SELECT DISTINCT ti.DocumentId, x.PeriodKey
+            FROM   @removedRows x
+            JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
+            WHERE  x.WasDeleted = 0
+            OPTION (MAXDOP 1, RECOMPILE);
+
+            IF EXISTS (SELECT 1 FROM @removedMonths)
+                UPDATE pr
+                SET    pr.ExternalSettingsJson = JSON_MODIFY(pr.ExternalSettingsJson, '$.removedRowMonths', JSON_QUERY((
+                           SELECT u.d, u.p
+                           FROM   (SELECT k.d, k.p
+                                   FROM   OPENJSON(pr.ExternalSettingsJson, '$.removedRowMonths') WITH (d bigint, p int) k
+                                   UNION
+                                   SELECT m.d, m.p FROM @removedMonths m) u
+                           ORDER BY u.d, u.p
+                           FOR JSON PATH)))
+                FROM   doc.Project pr
+                WHERE  pr.Id = @projectId AND ISJSON(pr.ExternalSettingsJson) = 1
+                  AND  JSON_VALUE(pr.ExternalSettingsJson, '$.migratingTo') IS NOT NULL
+                  AND  JSON_VALUE(pr.ExternalSettingsJson, '$.owner') = @leaseOwner;
+
             UPDATE doc.Project
             SET    ExternalSettingsJson = JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(ExternalSettingsJson, '$.wmCellsPeriod', @p), '$.wmCellsHi', @hi),
                        '$.leaseUntil', CONVERT(varchar(30), DATEADD(MINUTE, @leaseMinutes, SYSUTCDATETIME()), 126))
@@ -2478,7 +2605,7 @@ public sealed partial class DocumentVersionMigrationStore(
     /// екземпляри, рядки, потім комірки (порожня заглушка оновлюється, відсутня вставляється, рядок — <c>ModifiedAt</c>);
     /// кількості — у <c>@copied</c>, <c>@rowsCreated</c>, <c>@instancesCreated</c>. Конфліктні групи не пишуться ніколи.
     /// </remarks>
-    private const string AnchorFillSql = """
+    private const string AnchorFillSql = $$"""
         DECLARE @anchorCols TABLE (n int PRIMARY KEY);
         INSERT @anchorCols (n) SELECT DISTINCT CAST(value AS int) FROM OPENJSON(@anchorColumns);
 
@@ -2718,12 +2845,24 @@ public sealed partial class DocumentVersionMigrationStore(
                          ORDER BY mi.PeriodKey DESC) src;
 
             -- Знятий рядок якоря з тим самим ключем (UQ_TableRow_Key) — відновлюється замість вставки.
+            DECLARE @restoredRows TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableInstanceId bigint NOT NULL,
+                                         DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL);
             UPDATE r
             SET    r.IsDeleted = 0, r.RowDefId = nr.RowDefId, r.Ordinal = nr.Ordinal, r.ModifiedAt = @now
+            OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, nr.DocumentId, nr.TableDefId, inserted.RowKey
+            INTO   @restoredRows
             FROM   doc.TableRow r
             JOIN   @needRows nr ON r.PeriodKey = nr.AnchorPeriod AND r.TableInstanceId = nr.AnchorInstId AND r.RowKey = nr.RowKey
             WHERE  r.IsDeleted = 1;
             SET @rowsCreated = @@ROWCOUNT;
+
+            -- fx-stale-on-row-delete: a restored anchor row goes to the row journal in the same transaction
+            -- (Action 3 = Restored, system user 0), as the removal in RangeCommandText does.
+            INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                  Action, ChangedByUserId, Origin, CorrelationId)
+            SELECT @now, x.DocumentId, x.PeriodKey, x.TableInstanceId, x.TableDefId, x.Id, x.RowKey,
+                   3, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
+            FROM   @restoredRows x;
 
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
             SELECT nr.AnchorPeriod, NEXT VALUE FOR doc.TableRowSeq, nr.AnchorInstId, nr.RowKey, nr.RowDefId, nr.Ordinal, 0, 0, @now
@@ -2894,7 +3033,9 @@ public sealed partial class DocumentVersionMigrationStore(
     /// Вставлений рядок виключається <c>NOT EXISTS</c> за <c>RowKey</c>, тож цикл скінченний.
     /// </summary>
     private const string NewRowsBatchSql = """
+        DECLARE @addedRows TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL);
         INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+        OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, inserted.RowKey INTO @addedRows
         SELECT x.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, x.Id, x.k, x.d, x.s, 0, 0, @now
         FROM (
             SELECT TOP (@batch) ti.PeriodKey, ti.Id, nr.k, nr.d, nr.s
@@ -2905,6 +3046,30 @@ public sealed partial class DocumentVersionMigrationStore(
               AND  NOT EXISTS (SELECT 1 FROM doc.TableRow y
                                WHERE y.PeriodKey = ti.PeriodKey AND y.TableInstanceId = ti.Id AND y.RowKey = nr.k)
         ) x;
+        """;
+
+    /// <summary>
+    /// 4a. The rows added by the batch of <see cref="NewRowsBatchSql"/> go to the row journal in the same transaction (Action 1 =
+    /// Added, system user 0): a formula or a methodology that reads the whole table (count, sum over column defaults) changes its
+    /// result with a new row even when no formula text changed. Only in the months a recalculation may write
+    /// (<see cref="VersionMigrationPlan.AddedRowMonths"/>): an empty template row does not mark a closed or approved month. There
+    /// the row gets no journal entry; the migration itself stays in the security log. A draft project is marked in every month,
+    /// although nothing is queued before the activation: an old number must not look current until then.
+    /// </summary>
+    private const string NewRowsJournalSql = $$"""
+
+        DECLARE @journalMonths TABLE (d bigint NOT NULL, p int NOT NULL, PRIMARY KEY (d, p));
+        INSERT @journalMonths (d, p) SELECT DISTINCT d, p FROM OPENJSON(@addedRowMonths) WITH (d bigint, p int);
+
+        INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                              Action, ChangedByUserId, Origin, CorrelationId)
+        SELECT @now, ti.DocumentId, x.PeriodKey, x.TableInstanceId, ti.TableDefId, x.Id, x.RowKey,
+               1, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
+        FROM   @addedRows x
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
+        WHERE  @addedRowMonths IS NULL
+           OR  EXISTS (SELECT 1 FROM doc.Project pr WHERE pr.Id = @projectId AND pr.Status = 0)   -- 0 = ProjectStatus.Draft
+           OR  EXISTS (SELECT 1 FROM @journalMonths m WHERE m.d = ti.DocumentId AND m.p = x.PeriodKey);
         """;
 
     /// <summary>5. Шапка.</summary>
@@ -3218,11 +3383,11 @@ public sealed partial class DocumentVersionMigrationStore(
         SET    ExternalSettingsJson =
                    CASE WHEN ISJSON(ExternalSettingsJson) = 1 AND JSON_VALUE(ExternalSettingsJson, '$.migratingTo') IS NOT NULL
                         THEN NULLIF(
-                                 JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(
+                                 JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(
                                      ExternalSettingsJson,
                                      '$.migratingTo', NULL), '$.planHash', NULL), '$.startedAt', NULL), '$.startedBy', NULL),
                                      '$.owner', NULL), '$.leaseUntil', NULL), '$.wmCellsPeriod', NULL),
-                                     '$.wmCellsHi', NULL), '$.wmIndexHi', NULL),
+                                     '$.wmCellsHi', NULL), '$.wmIndexHi', NULL), '$.removedRowMonths', NULL),
                                  CONCAT(CHAR(123), CHAR(125)))
                         ELSE ExternalSettingsJson END
         WHERE  Id = @projectId;
