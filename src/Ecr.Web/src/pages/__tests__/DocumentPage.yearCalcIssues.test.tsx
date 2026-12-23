@@ -313,8 +313,8 @@ describe('DocumentPage: проблеми розрахунку документа
         () => expect(navigation.requests).toContainEqual(expect.objectContaining({ tableDefId: 1, columnCode: 'M01' })),
         { timeout: 60_000 },
       );
-      await waitFor(() => expect(search()).toBe(`?periodKey=${String(Anchor)}`), { timeout: 60_000 });
-      // Прибрання focusMonth з адреси не запускає перехід удруге.
+      // The chosen month stays in the address (reload, Back); the jump happens once.
+      expect(search()).toBe(`?periodKey=${String(Anchor)}&focusMonth=1`);
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(navigation.requests.filter((r) => (r as { columnCode?: string }).columnCode === 'M01')).toHaveLength(1);
     },
@@ -336,12 +336,15 @@ describe('DocumentPage: проблеми розрахунку документа
   );
 
   it(
-    'рік: submission-target відмовив — focusMonth прибрано з адреси (не спрацює пізніше на іншому аркуші)',
+    'рік: submission-target відмовив — місяць лишається вибраним в адресі, сітка не переходить (і пізніше теж)',
     async () => {
+      navigation.requests.length = 0;
       show(`/documents/1?periodKey=${String(October)}`, 'YearWithMonthColumns', { targetFails: true });
 
       await waitFor(() => expect(requested.some((url) => url.includes('/submission-target'))).toBe(true), { timeout: 60_000 });
-      await waitFor(() => expect(search()).toBe(`?periodKey=${String(Anchor)}`), { timeout: 60_000 });
+      await waitFor(() => expect(search()).toBe(`?periodKey=${String(Anchor)}&focusMonth=10`), { timeout: 60_000 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(navigation.requests).toEqual([]);
     },
     SlowEnvTimeout,
   );
