@@ -277,6 +277,27 @@ public sealed class DocumentReadScope
 
     private readonly Dictionary<int, DocumentReadScope> _inPeriod = [];
 
+    /// <summary>The same limits with some columns closed as well (Q-17: columns whose owner month the reader may not see).</summary>
+    /// <param name="columnDefIds">Columns to close.</param>
+    /// <returns>These limits when there is nothing to close; otherwise new ones, for this period only: <see cref="InPeriod"/> of the result
+    /// is about another period and does not carry them over.</returns>
+    public DocumentReadScope Without(IReadOnlyCollection<int> columnDefIds)
+    {
+        ArgumentNullException.ThrowIfNull(columnDefIds);
+        if (columnDefIds.Count == 0)
+        {
+            return this;
+        }
+
+        var narrowed = new DocumentReadScope(_profile, _projectId, _snapshot, _period, _grants, _ownerUserId);
+        foreach (var id in columnDefIds)
+        {
+            narrowed._columns[id] = false;
+        }
+
+        return narrowed;
+    }
+
     /// <summary>Чи бачить профіль ресурс аркуша — з кодом аркуша й періодом (D-214) і наданнями учасника (D-443).</summary>
     private bool Readable(int sheetDefId, int tableDefId, int columnDefId)
         => Readable(sheetDefId, tableDefId, columnDefId, _period);

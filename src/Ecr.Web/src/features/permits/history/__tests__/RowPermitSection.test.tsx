@@ -54,13 +54,13 @@ const entries = [
   { id: 12, code: 'KZ46VCZ14622410', display: 'KZ46VCZ14622410', validFrom: '2026-02-15', validTo: '2031-02-14' },
 ];
 
-function show(cell: Partial<RowPermitCell>, rows = [seaWaterRow()]): void {
+function show(cell: Partial<RowPermitCell>, rows = [seaWaterRow()], hasHidden = false): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   // ✎ Paging: the rows the grid has loaded (frame + page).
   seedSlice(client, slice as unknown as TableSliceDto);
   client.setQueryData(queryKeys.registries.lookupTargets(), [{ id: 90, code: 'PRM_WATER', kind: 'PermitType', nameL10n: {} }]);
   client.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], entries);
-  client.setQueryData(permitHistoryKey(3, 202602), historyOf(...rows));
+  client.setQueryData(permitHistoryKey(3, 202602), { ...historyOf(...rows), hasHidden });
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={client}>
@@ -92,6 +92,26 @@ function pickPermit(name: RegExp): void {
 }
 
 describe('RowPermitSection (j1)', () => {
+  it('says that a part of the history is hidden: under the list, at a hidden permit cell and at a hidden month cell', () => {
+    const note = (): Element | null => document.querySelector('[data-permit-hidden]');
+    const noMonths = seaWaterRow({ splitMonths: [] });
+    show({}, [noMonths], true);
+    expect(note()?.textContent).toBe('permits.history.hiddenCells');
+    expect(document.querySelectorAll('[data-permit-history-item]')).toHaveLength(2);
+    cleanup();
+    show({ value: '' }, [], true);
+    expect(note()).not.toBeNull();
+    cleanup();
+    show({ columnCode: 'Feb', value: '' }, [noMonths], true);
+    expect(note()).not.toBeNull();
+    cleanup();
+    show({ columnCode: 'Feb', value: '' }, [noMonths], false);
+    expect(note()).toBeNull();
+    cleanup();
+    show({ value: '' }, [], false);
+    expect(note()).toBeNull();
+  });
+
   it('j1b: the permit cell lists the history with who/when; Undo last undoes this row', async () => {
     undoRowPermit.mockResolvedValue(seaWaterRow());
     show({});
