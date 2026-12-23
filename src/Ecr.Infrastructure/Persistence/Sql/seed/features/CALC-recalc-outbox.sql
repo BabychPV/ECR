@@ -2,6 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
+    (N'jobs.recalcApprovedLater', N'ru', N'Период {period} не пересчитан: его утвердили уже после того, как был подтверждён пересчёт утверждённых. Утверждённые числа не изменены. Если пересчёт нужен, откройте лист-источник и подтвердите его ещё раз.'),
+    (N'jobs.recalcApprovedLater', N'kz', N'{period} кезеңі қайта есептелмеді: ол бекітілгендерді қайта есептеу расталғаннан кейін бекітілген. Бекітілген сандар өзгерген жоқ. Қайта есептеу қажет болса, дереккөз парағын ашып, оны тағы бір рет растаңыз.'),
     (N'jobs.registryImpactDoneWithoutApproved', N'ru', N'Утверждённые зависимые месяцы не пересчитаны: после подтверждения изменились утверждения или прошло слишком много времени. Если это всё ещё нужно, откройте лист-источник и подтвердите пересчёт утверждённых заново. Остальные: поставлено {queued}, пропущено {skipped}.'),
     (N'jobs.registryImpactDoneWithoutApproved', N'kz', N'Бекітілген тәуелді айлар қайта есептелмеді: растаудан кейін бекітулер өзгерді немесе тым көп уақыт өтті. Бұл әлі қажет болса, дереккөз парағын ашып, бекітілгендерді қайта есептеуді қайтадан растаңыз. Қалғандары: қойылды {queued}, өткізілді {skipped}.')
        ) AS v ([Key], Lang, Val)
@@ -13,6 +15,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
+    (N'jobs.recalcApprovedLater', N'en', N'Period {period} was not recalculated: it was approved after the recalculation of approved months had been confirmed. The approved numbers are unchanged. If the recalculation is needed, open the source sheet and confirm it again.', 1),
     (N'jobs.registryImpactDoneWithoutApproved', N'en', N'The approved dependent months were not recalculated: approvals changed after the confirmation, or too much time passed. If it is still needed, open the source sheet and confirm the recalculation of the approved months again. The others: queued {queued}, skipped {skipped}.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

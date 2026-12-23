@@ -89,7 +89,8 @@ public sealed record SourceLink(
             OverrideReason: approvedOverride?.Reason,
             SourceTemplateId: SourceTemplateId,
             SourceProjectId: sourceProjectId,
-            ApprovedDropped: approvedDropped);
+            ApprovedDropped: approvedDropped,
+            OverrideConfirmedAt: approvedOverride?.ConfirmedAt);
 }
 
 /// <summary>✎ hse400-direct-ref: читання джерел (<see cref="SourceLink"/>) — одне місце.</summary>
