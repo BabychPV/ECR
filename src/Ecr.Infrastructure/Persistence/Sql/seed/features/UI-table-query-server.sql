@@ -2,7 +2,6 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'grid.query.distinctTruncated', N'en', N'Showing {shown} of {total}, refine by search', 1),
     (N'err.ECR-REQ-0422.tableQueryColumn', N'en', N'This column cannot be used to filter or sort the table.', 1),
     (N'err.ECR-REQ-0422.tableQueryInvalid', N'en', N'The filter or sort is not valid: check the condition and the direction.', 1),
     (N'err.ECR-REQ-0422.tableQueryTooLarge', N'en', N'Too many conditions, sort levels or values in one filter. The limit is {max}.', 1),
@@ -16,8 +15,6 @@ GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'grid.query.distinctTruncated', N'ru', N'Показано {shown} из {total}, уточните поиском'),
-    (N'grid.query.distinctTruncated', N'kz', N'{total} ішінен {shown} көрсетілді, іздеу арқылы нақтылаңыз'),
     (N'err.ECR-REQ-0422.tableQueryColumn', N'ru', N'По этому столбцу нельзя фильтровать или сортировать таблицу.'),
     (N'err.ECR-REQ-0422.tableQueryColumn', N'kz', N'Бұл баған бойынша кестені сүзуге немесе сұрыптауға болмайды.'),
     (N'err.ECR-REQ-0422.tableQueryInvalid', N'ru', N'Недопустимый фильтр или сортировка: проверьте условие и направление.'),

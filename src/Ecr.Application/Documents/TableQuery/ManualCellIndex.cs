@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Ecr.Application.Documents.Paging;
 using Ecr.Application.Ports;
@@ -43,7 +44,7 @@ internal sealed class ManualCellIndex
     /// <param name="columnIds">Columns in grid order.</param>
     /// <param name="marks">Marks of the instance: row and column.</param>
     public static ManualCellIndex Of(
-        IReadOnlyList<string> rowKeys, SliceCellMask mask, IReadOnlyList<int> columnIds, IEnumerable<(long RowId, int ColumnId)> marks)
+        IReadOnlyList<string> rowKeys, SliceCellMask mask, IReadOnlyList<int> columnIds, IEnumerable<(string? RowKey, int ColumnId)> marks)
     {
         var rowAt = new Dictionary<string, int>(rowKeys.Count, StringComparer.Ordinal);
         for (var i = 0; i < rowKeys.Count; i++)
@@ -58,28 +59,33 @@ internal sealed class ManualCellIndex
             ordinalById[id] = columnAt[mask.CodeById[id]] = ordinalById.Count;
         }
 
-        var found = new List<(int Row, int Column, long RowId, int ColumnId)>();
-        foreach (var (rowId, columnId) in marks)
+        var found = new List<(int Row, int Column, int ColumnId)>();
+        foreach (var (rowKey, columnId) in marks)
         {
-            if (mask.Sees(columnId) && mask.RowKeyOf(rowId) is { } rowKey && rowAt.TryGetValue(rowKey, out var row))
+            if (rowKey is not null && mask.Sees(columnId) && rowAt.TryGetValue(rowKey, out var row))
             {
-                found.Add((row, ordinalById[columnId], rowId, columnId));
+                found.Add((row, ordinalById[columnId], columnId));
             }
         }
 
         found.Sort((a, b) => a.Row != b.Row ? a.Row.CompareTo(b.Row) : a.Column.CompareTo(b.Column));
 
-        var buffer = new byte[found.Count * (sizeof(long) + sizeof(int))];
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> number = stackalloc byte[sizeof(int)];
         var cells = new List<ManualCellDto>(found.Count);
         for (var i = 0; i < found.Count; i++)
         {
-            var at = buffer.AsSpan(i * (sizeof(long) + sizeof(int)));
-            BinaryPrimitives.WriteInt64LittleEndian(at, found[i].RowId);
-            BinaryPrimitives.WriteInt32LittleEndian(at[sizeof(long)..], found[i].ColumnId);
-            cells.Add(new ManualCellDto(rowKeys[found[i].Row], mask.CodeById[found[i].ColumnId], found[i].Row, i));
+            // The key of the row and not its id: a mark kept in another month has the row id of that month.
+            var rowKey = rowKeys[found[i].Row];
+            BinaryPrimitives.WriteInt32LittleEndian(number, rowKey.Length);
+            hash.AppendData(number);
+            hash.AppendData(MemoryMarshal.AsBytes(rowKey.AsSpan()));
+            BinaryPrimitives.WriteInt32LittleEndian(number, found[i].ColumnId);
+            hash.AppendData(number);
+            cells.Add(new ManualCellDto(rowKey, mask.CodeById[found[i].ColumnId], found[i].Row, i));
         }
 
-        var token = Convert.ToBase64String(SHA256.HashData(buffer), 0, 16).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var token = Convert.ToBase64String(hash.GetHashAndReset(), 0, 16).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         return new ManualCellIndex(cells, rowAt, columnAt, token);
     }
 
@@ -188,9 +194,26 @@ public sealed class ManualCellsHandler(
         var ordered = TableRowOrder.Of(rowIds, open.Table).ConvertAll(r => r.RowKey);
         var bound = (await bindings.ForVersionAsync(open.Instance.TemplateVersionId, ct).ConfigureAwait(false)).ForTable(open.Table.Id);
         var possible = ManualCellIndex.CanHoldManualValues(FormulaOverride.FormulaOverridePolicy.For(open.Table), bound is { Count: > 0 });
-        var cells = possible
-            ? await marks.ReadInstanceCellsAsync(open.Instance.TableInstanceId, new PeriodKey(open.Instance.PeriodKey), ct).ConfigureAwait(false)
-            : [];
+        var cells = possible ? await MarksAsync(open, mask, ct).ConfigureAwait(false) : [];
         return ManualCellIndex.Of(ordered, mask, [.. columns.Select(c => c.Id)], cells);
+    }
+
+    /// <summary>
+    /// The marks the slice shows, as it looks for them: a calculated column kept in another month has its marks there, and a copy of a
+    /// sheet keeps its own.
+    /// </summary>
+    private async Task<IEnumerable<(string? RowKey, int ColumnId)>> MarksAsync(
+        GetTableSliceHandler.OpenedTable open, SliceCellMask mask, CancellationToken ct)
+    {
+        var instance = open.Instance;
+        var period = new PeriodKey(instance.PeriodKey);
+        var owners = instance.SheetCopyId is null
+            ? await FormulaOverride.ComputedColumnOwners.ForAsync(monthRouter, instance.DocumentId, open.Table, period, ct).ConfigureAwait(false)
+            : null;
+        return owners is { Count: > 0 }
+            ? (await marks.ReadRoutedInstanceCellsAsync(instance.TableInstanceId, instance.DocumentId, open.Table.Id, period, owners, ct)
+                .ConfigureAwait(false)).Select(m => ((string?)m.RowKey, m.ColumnId))
+            : (await marks.ReadInstanceCellsAsync(instance.TableInstanceId, period, ct).ConfigureAwait(false))
+                .Select(m => (mask.RowKeyOf(m.RowId), m.ColumnId));
     }
 }

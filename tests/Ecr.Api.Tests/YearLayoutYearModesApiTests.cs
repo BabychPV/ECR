@@ -382,12 +382,12 @@ public sealed partial class YearLayoutYearModesApiTests(SqlServerFixture sql, IT
     private static List<string> Reasons(JsonElement events)
         => [.. events.EnumerateArray().Select(e => e.GetProperty("reason").GetString()!)];
 
-    private EcrApiFactory CreateApp()
+    private EcrApiFactory CreateApp(TimeSpan? templateWindow = null)
     {
         Environment.SetEnvironmentVariable(FlagVariable, "false");
         try
         {
-            return new EcrApiFactory(sql);
+            return new EcrApiFactory(sql, revisionWindow: templateWindow);
         }
         finally
         {

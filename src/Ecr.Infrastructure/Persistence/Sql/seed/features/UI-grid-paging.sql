@@ -21,8 +21,6 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.query.notApplied', N'kz', N'Сүзгі қолданылмады, барлық жолдар көрсетілген'),
     (N'grid.query.retry', N'ru', N'Повторить'),
     (N'grid.query.retry', N'kz', N'Қайталау'),
-    (N'grid.query.searchValue', N'ru', N'Поиск значения'),
-    (N'grid.query.searchValue', N'kz', N'Мәнді іздеу'),
     (N'grid.rowUnnamed', N'ru', N'без названия (…{mark})'),
     (N'grid.rowUnnamed', N'kz', N'атауы жоқ (…{mark})'),
     (N'grid.totalsLoading', N'ru', N'Итоги загружаются'),
@@ -49,7 +47,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.query.columnGone', N'en', N'Condition removed: you can no longer see this column ({columns}).', 1),
     (N'grid.query.notApplied', N'en', N'Filter not applied, all rows are shown', 1),
     (N'grid.query.retry', N'en', N'Retry', 1),
-    (N'grid.query.searchValue', N'en', N'Search a value', 1),
     (N'grid.rowUnnamed', N'en', N'unnamed (…{mark})', 1),
     (N'grid.totalsLoading', N'en', N'Totals are loading', 1),
     (N'grid.totalsUnavailable', N'en', N'Totals are unavailable for now, asking again', 1)

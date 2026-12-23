@@ -191,6 +191,17 @@ describe('незбережені правки при обриві сесії', (
     await signIn();
     await screen.findByRole('alert');
     fireEvent.click(screen.getByRole('button', { name: '⟦login.restoreEdits.discard⟧' }));
+
+    // ✎ fx-lost-edits-login-discard: один клік нічого не стирає — спершу скільки правок і в якому документі.
+    const question = await screen.findByTestId('login-discard-confirm');
+    expect(question.textContent).toContain(`⟦login.restoreEdits.confirm (count=3, documentId=${String(DocumentId)})⟧`);
+    expect(window.sessionStorage.length + window.localStorage.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '⟦login.restoreEdits.keep⟧' }));
+    expect(screen.queryByTestId('login-discard-confirm')).toBeNull();
+    expect(screen.getByRole('button', { name: '⟦login.restoreEdits.continue⟧' })).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: '⟦login.restoreEdits.discard⟧' }));
+    fireEvent.click(await screen.findByRole('button', { name: '⟦login.restoreEdits.confirmDiscard (count=3)⟧' }));
     await screen.findByText('home');
     document.body.innerHTML = '';
 

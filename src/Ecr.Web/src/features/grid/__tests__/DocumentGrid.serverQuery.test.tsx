@@ -384,7 +384,7 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
     fireEvent.click(document.querySelector('[data-tq-add]') as HTMLElement);
     fireEvent.click(await screen.findByText('H-S'));
     expect(await screen.findByLabelText('Diesel (7)')).toBeTruthy();
-    expect(document.querySelector('[data-tq-truncated]')?.textContent).toContain('total=900');
+    expect(document.querySelector('[data-tq-values-shown]')?.textContent).toContain('total=900');
     expect(asked('/distinct')).toHaveLength(1);
   });
 });

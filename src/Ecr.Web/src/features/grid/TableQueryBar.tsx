@@ -133,6 +133,38 @@ function useFacets(slice: TableSliceDto, column: ColumnDto | undefined, query: T
   return counted !== null && counted.of.every((input, i) => input === inputs[i]) ? counted.values : null;
 }
 
+/** More values than this are not drawn at once: the list says how many there are, and the search goes over all of them. */
+const ShownValues = 200;
+
+interface ValueList {
+  readonly shown: readonly { readonly value: string; readonly count: number | null; readonly label: string }[];
+  /** How many of the shown ones match the search: a chosen value is shown without that too. */
+  readonly matches: number;
+  /** How many values match the search (all of them without one). */
+  readonly total: number;
+}
+
+interface ShownList extends ValueList {
+  /** There are, or were before the search, more values than the list shows. */
+  readonly searchable: boolean;
+}
+
+/** What the list of values shows: the chosen ones that would not be seen otherwise, then the most frequent matches. */
+function valueList(values: readonly FacetValue[], chosen: readonly string[], needle: string, labelOf: (value: string) => string): ValueList {
+  const text = needle.trim().toLocaleLowerCase();
+  const all = values.map((value) => ({ ...value, label: labelOf(value.value) }));
+  const matches = text === '' ? all : all.filter((value) => value.label.toLocaleLowerCase().includes(text));
+  const shown = matches.slice(0, ShownValues);
+  const seen = new Set(shown.map((value) => value.value));
+  const picked = new Set(chosen);
+
+  return {
+    shown: [...all.filter((value) => picked.has(value.value) && !seen.has(value.value)), ...shown],
+    matches: shown.length,
+    total: matches.length,
+  };
+}
+
 function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: QueryContext): string {
   if (filter.op === 'empty' || filter.op === 'notEmpty') return '';
   if (filter.vs !== undefined) {
@@ -211,7 +243,8 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   // The search box stays once the list was cut, also while a search gives a short one.
   const [searchable, setSearchable] = useState<string | null>(null);
   const labels = useRef(new Map<string, string>());
-  const wanted = search.trim();
+  const [valueSearch, setValueSearch] = useState('');
+  const wanted = valueSearch.trim();
   useEffect(() => {
     if (loadDistinct === undefined || listCode === null) return undefined;
     const abort = new AbortController();
@@ -241,17 +274,30 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   const remote = served?.code === listCode ? served.list : null;
   const listing = loadDistinct !== undefined && listCode !== null && (served?.code !== listCode || served.search !== wanted);
   const facets = useFacets(slice, loadDistinct === undefined && listCode !== null ? draftColumn : undefined, query, context);
-  const options = useMemo((): readonly { value: string; count: number | null; label?: string | null }[] | null => {
-    if (loadDistinct === undefined) return facets;
-    if (listCode === null) return [];
+  const chosen = draft?.vs;
+  // One list for both sources: values counted here from a table that is loaded whole, or served for a longer one.
+  const list = useMemo((): ShownList | null => {
+    if (draftColumn === undefined || chosen === undefined || listCode === null) return null;
+    const labelOf = (value: string): string => (value === '' ? t('grid.query.emptyValue') : (context.labelOf?.(draftColumn, value) ?? value));
+    if (loadDistinct === undefined) {
+      return facets === null ? null : { ...valueList(facets, chosen, valueSearch, labelOf), searchable: facets.length > ShownValues };
+    }
     // What is ticked stays in the list whatever was searched for since: it can be seen and taken off.
-    const listed = remote?.values ?? [];
-    const chosen = (draft?.vs ?? []).filter((value) => !listed.some((item) => item.value === value));
+    const served = remote?.values ?? [];
+    const text = (value: string, label?: string | null): string =>
+      value === '' ? labelOf(value) : (label ?? labels.current.get(`${listCode}:${value}`) ?? labelOf(value));
+    const kept = chosen.filter((value) => !served.some((item) => item.value === value));
 
-    return [...chosen.map((value) => ({ value, count: null, label: labels.current.get(`${listCode}:${value}`) ?? null })), ...listed];
-  }, [facets, listCode, loadDistinct, remote, draft?.vs]);
-  const optionText = (option: { value: string; label?: string | null }): string =>
-    option.value === '' ? t('grid.query.emptyValue') : (option.label ?? (draftColumn === undefined ? undefined : context.labelOf?.(draftColumn, option.value)) ?? option.value);
+    return {
+      shown: [
+        ...kept.map((value) => ({ value, count: null, label: text(value) })),
+        ...served.map((item) => ({ value: item.value, count: item.count, label: text(item.value, item.label) })),
+      ],
+      matches: served.length,
+      total: remote?.totalDistinct ?? 0,
+      searchable: searchable === listCode,
+    };
+  }, [draftColumn, chosen, listCode, context, loadDistinct, facets, valueSearch, remote, searchable]);
 
   /** The chips row goes away with the last condition: focus stays on «+ Filter», not at the page start. */
   const change = (next: TableQuery): void => {
@@ -273,7 +319,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
   const startDraft = (column: ColumnDto, existing?: { filter: QueryFilter; index: number }): void => {
     const kind = kindOf(column, slice);
-    setSearch('');
+    setValueSearch('');
     setDraft({
       index: existing?.index ?? -1,
       col: column.code,
@@ -458,31 +504,34 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 data-tq-operator=""
               />
               {needsValue && (draftKind === 'set' || draftKind === 'bool') && (
-                <Stack gap="xs" className="ecr-tq-columns" aria-busy={listing || options === null}>
-                  {listCode !== null && searchable === listCode && (
-                    <TextInput
-                      label={t('grid.query.searchValue')}
-                      value={search}
-                      onChange={(event) => setSearch(event.currentTarget.value)}
-                      // Enter in the search does not apply the condition.
-                      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); } }}
-                      data-tq-value-search=""
-                    />
-                  )}
-                  {listing ? (
-                    <Text size="xs" c="dimmed" role="status">{t('common.loading')}</Text>
-                  ) : remote?.truncated === true ? (
-                    <Text size="xs" c="dimmed" role="status" data-tq-truncated="">
-                      {t('grid.query.distinctTruncated', { shown: remote.values.length, total: remote.totalDistinct })}
-                    </Text>
-                  ) : null}
-                  {options === null && <Text size="xs" c="dimmed" data-tq-counting="">{t('common.loading')}</Text>}
-                  {options?.map((option) => (
+                <>
+                {list?.searchable === true && (
+                  <TextInput
+                    label={t('grid.query.searchValue')}
+                    value={valueSearch}
+                    onChange={(event) => setValueSearch(event.currentTarget.value)}
+                    // Enter ends the search text; the condition is applied by «Apply».
+                    onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); } }}
+                    data-tq-value-search=""
+                  />
+                )}
+                {list?.searchable === true && !listing && (
+                  <Text size="xs" c="dimmed" aria-live="polite" data-tq-values-shown="">
+                    {list.total === 0
+                      ? t('grid.query.noValues')
+                      : list.total > list.matches
+                        ? t('grid.query.valuesShown', { shown: list.matches, total: list.total })
+                        : t('grid.query.valuesFound', { total: list.total })}
+                  </Text>
+                )}
+                <Stack gap="xs" className="ecr-tq-columns" aria-busy={listing || list === null}>
+                  {(listing || list === null) && <Text size="xs" c="dimmed" role="status" data-tq-counting="">{t('common.loading')}</Text>}
+                  {list?.shown.map((option) => (
                     <Checkbox
                       key={option.value}
                       checked={draft.vs.includes(option.value)}
                       {...(option.count === 0 ? { className: 'ecr-tq-zero', 'data-tq-zero': '' } : {})}
-                      label={option.count === null ? optionText(option) : `${optionText(option)} (${String(option.count)})`}
+                      label={option.count === null ? option.label : `${option.label} (${String(option.count)})`}
                       onChange={(event) => {
                         const on = event.currentTarget.checked;
                         setDraft({ ...draft, vs: on ? [...draft.vs, option.value] : draft.vs.filter((value) => value !== option.value) });
@@ -490,6 +539,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                     />
                   ))}
                 </Stack>
+                </>
               )}
               {needsValue && draftKind !== 'set' && draftKind !== 'bool' && (
                 <TextInput

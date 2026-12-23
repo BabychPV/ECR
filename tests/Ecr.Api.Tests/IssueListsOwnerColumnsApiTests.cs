@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Validation;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -91,30 +92,35 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
     [Fact]
     public async Task Commands_do_not_grow_with_the_number_of_messages()
     {
-        async Task<(int Issues, int Validate, int Stored, int Submit)> OfAsync(int rows)
+        async Task<List<CommandTallySnapshot>> OfAsync(int rows)
         {
             var s = await ArrangeAsync(ValidationSeverity.Error, formulaErrors: false, nextPeriodErrors: rows - 1, rows: rows).ConfigureAwait(true);
             await using var session = await OpenAsync(s, Reader.October).ConfigureAwait(true);
-            async Task<int> CountAsync(Func<Task<JsonDocument>> call)
+            var counts = new List<CommandTallySnapshot>();
+            foreach (var (expected, path, body) in new (HttpStatusCode, string, object?)[]
+                     {
+                         (HttpStatusCode.OK, $"calculation-issues?periodKey={Oct}", null),
+                         (HttpStatusCode.OK, "validate", new { periodKey = Oct }),
+                         (HttpStatusCode.OK, $"validation?periodKey={Oct}", null),
+                         (HttpStatusCode.UnprocessableEntity, "submit", Submit(s)),
+                     })
             {
-                (await call().ConfigureAwait(true)).Dispose();
-                using var counter = new SqlClientCommandCounter();
-                (await call().ConfigureAwait(true)).Dispose();
-                Assert.Equal(0, counter.UnreadablePayloads);
-                return counter.Tally.Snapshot().Total;
+                await session.CommandsAsync(expected, path, body).ConfigureAwait(true);
+                counts.Add(await session.CommandsAsync(expected, path, body).ConfigureAwait(true));
             }
 
-            return (
-                await CountAsync(() => session.GetAsync($"calculation-issues?periodKey={Oct}")).ConfigureAwait(true),
-                await CountAsync(() => session.PostAsync(HttpStatusCode.OK, "validate", new { periodKey = Oct })).ConfigureAwait(true),
-                await CountAsync(() => session.GetAsync($"validation?periodKey={Oct}")).ConfigureAwait(true),
-                await CountAsync(() => session.PostAsync(HttpStatusCode.UnprocessableEntity, "submit", Submit(s))).ConfigureAwait(true));
+            return counts;
         }
 
         var few = await OfAsync(2).ConfigureAwait(true);
         var many = await OfAsync(20).ConfigureAwait(true);
-        output.WriteLine($"SQL commands for 2 and 20 rows with messages: {few} and {many}");
-        Assert.Equal(few, many);
+        output.WriteLine($"SQL commands for 2 and 20 rows with messages: {Totals(few)} and {Totals(many)}");
+        for (var i = 0; i < few.Count; i++)
+        {
+            Assert.True(few[i].Total == many[i].Total, $"Request {i}, 2 rows:\n{few[i].Format()}\n20 rows:\n{many[i].Format()}");
+        }
+
+        static string Totals(List<CommandTallySnapshot> counts) => string.Join(", ", counts.Select(c => c.Total));
     }
 
     [Theory]
@@ -129,6 +135,38 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
         AssertFindings(s, run.RootElement, november);
         using var stored = await session.GetAsync($"validation?periodKey={Oct}").ConfigureAwait(true);
         AssertFindings(s, stored.RootElement, november);
+    }
+
+    /// <summary>A finding of a row, a table or the whole sheet names no column: whoever reads the table reads it.</summary>
+    [Fact]
+    public async Task Findings_without_a_column_stay_visible_when_a_month_is_closed()
+    {
+        var s = await ArrangeAsync(ValidationSeverity.Error, formulaErrors: false).ConfigureAwait(true);
+        var table = s.Doc.TableDefId;
+        ValidationMessage Finding(string rule, string? row, string? column)
+            => new(ValidationSeverity.Error, rule, $"text-{rule}", table, row, column, BlocksSave: false);
+        var sheet = Finding("OF-SHEET", null, null) with
+        {
+            Params = new Dictionary<string, string> { [HiddenValidationIssues.SheetTablesParam] = $"{table}" },
+        };
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            db.ValidationResults.Add(new ValidationResult(
+                s.Doc.DocumentId, Oct, DateTime.UtcNow, 4, 0, 0, JsonSerializer.Serialize(
+                    new[] { Finding("OF-ROW", "any-row", null), Finding("OF-TABLE", null, null), sheet, Finding("OF-M11", "any-row", s.M11) })));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        await using var session = await OpenAsync(s, Reader.October).ConfigureAwait(true);
+        using var stored = await session.GetAsync($"validation?periodKey={Oct}").ConfigureAwait(true);
+        var messages = stored.RootElement.GetProperty("messages");
+        var rules = messages.EnumerateArray().Select(m => m.GetProperty("ruleCode").GetString()).ToList();
+
+        Assert.Contains("OF-ROW", rules);
+        Assert.Contains("OF-TABLE", rules);
+        Assert.Contains("OF-SHEET", rules);
+        Assert.DoesNotContain("OF-M11", rules);
+        Assert.Equal(1, HiddenNotes(messages));
     }
 
     [Fact]
@@ -224,7 +262,7 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
     private async Task<Session> OpenAsync(Scenario s, Reader reader)
     {
         Environment.SetEnvironmentVariable(FlagVariable, reader == Reader.RoutingOff ? null : "true");
-        var app = new EcrApiFactory(sql);
+        var app = new EcrApiFactory(sql, revisionWindow: RequestCommands.TemplateWindow);
         var client = app.CreateClient();
         var session = new Session(app, client, s.Doc.DocumentId);
         var user = reader == Reader.BothMonths ? s.OctoberNovember : s.OctoberOnly;
@@ -260,6 +298,16 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
         {
             using var response = await client.PostAsJsonAsync(Address(path), body).ConfigureAwait(false);
             return await ReadAsync(response, expected).ConfigureAwait(false);
+        }
+
+        /// <summary>SQL commands of one request; with a body - a POST.</summary>
+        public async Task<CommandTallySnapshot> CommandsAsync(HttpStatusCode expected, string path, object? body)
+        {
+            using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, Address(path));
+            request.Content = body is null ? null : JsonContent.Create(body, body.GetType());
+            var (commands, answer) = await RequestCommands.OfAsync(client, request, expected, () => app.ErrorsText).ConfigureAwait(false);
+            answer.Dispose();
+            return commands;
         }
 
         public async ValueTask DisposeAsync()

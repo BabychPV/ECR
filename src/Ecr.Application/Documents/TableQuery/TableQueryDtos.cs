@@ -61,7 +61,7 @@ public sealed record GroupCountDto(string RowKey, int Shown, int Total);
 /// <summary>
 /// Set filter list of one column (<c>GET …/columns/{code}/distinct</c>, owner decision 21.12): the first
 /// <see cref="Cap"/> values by count; with <see cref="Truncated"/> the list shows «showing N of M, refine by search»
-/// (<c>grid.query.distinctTruncated</c>).
+/// (<c>grid.query.valuesShown</c>).
 /// </summary>
 /// <param name="Values">Values, most frequent first.</param>
 /// <param name="Truncated">There are more distinct values than <see cref="Cap"/>.</param>

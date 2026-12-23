@@ -64,6 +64,9 @@ public sealed class IntegrationRowUpsertTests(SqlServerFixture sql)
         Assert.Equal(Start, cells[stand.Date].Date);
         Assert.Equal(stand.OwnEntryId, cells[stand.Lookup].EntryId);
         Assert.Equal($"{stand.SvcId}|Integration", await LastChangeAsync(stand, key, stand.Lookup));
+
+        // fx-permit-row-journal: the added row itself is in the row journal, once.
+        Assert.Equal($"1|{stand.SvcId}|Integration", await RowAddedAsync(stand, key));
     }
 
     /// <remarks>
@@ -686,6 +689,11 @@ public sealed class IntegrationRowUpsertTests(SqlServerFixture sql)
         => ScalarAsync(
             $"SELECT TOP 1 CONCAT(ChangedByUserId, N'|', Origin) FROM aud.CellChange "
             + $"WHERE DocumentId = {stand.Chain.DocumentId} AND RowKey = N'{rowKey}' AND ColumnDefId = {columnDefId} ORDER BY Id DESC");
+
+    private Task<object?> RowAddedAsync(Stand stand, string rowKey)
+        => ScalarAsync(
+            "SELECT CONCAT(COUNT(*), N'|', MIN(ChangedByUserId), N'|', MIN(Origin)) FROM aud.RowChange "
+            + $"WHERE DocumentId = {stand.Chain.DocumentId} AND RowKey = N'{rowKey}' AND Action = 1");
 
     private async Task<object?> ScalarAsync(string query)
     {

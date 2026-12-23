@@ -31,7 +31,7 @@ public sealed class ManualCellIndexFixtureTests
         var mask = new SliceCellMask(
             rows.ToDictionary(RowId, key => key), columns.Select(code => (ColumnId(code), code)), new HashSet<int>());
         var index = ManualCellIndex.Of(
-            rows, mask, [.. columns.Select(ColumnId)], marks.Select(m => (RowId(m[0]), ColumnId(m[1]))));
+            rows, mask, [.. columns.Select(ColumnId)], marks.Select(m => (mask.RowKeyOf(RowId(m[0])), ColumnId(m[1]))));
 
         Assert.Equal(Texts(item, "expect"), index.Cells.Select(c => $"{c.RowKey}:{c.ColumnCode}"));
     }

@@ -831,6 +831,7 @@ public static class DependencyInjection
         services.AddScoped<IStyleCatalog, StyleCatalog>();
         services.AddScoped<IConditionalFormatStore, ConditionalFormatStore>();
         services.AddSingleton<IReportViewStatus, Reporting.ReportViewStatus>();
+        services.AddSingleton<OverrideMarkRepairStatus>();
         services.AddScoped<IReportViewGenerator, Reporting.ReportViewGenerator>();
 
         // ✎ P-4b (D-479): вʼюхи SSRS після публікації — фоновою задачею злиття на шаблон (лейн Default, процес Api:
