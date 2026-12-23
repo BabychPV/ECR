@@ -171,8 +171,7 @@ public sealed class ApprovalStateConfiguration : IEntityTypeConfiguration<Approv
         builder.HasOne<Domain.Entities.Configuration.ApprovedBindingSet>()
                .WithMany()
                .HasForeignKey(x => x.ApprovedBindingSetId)
-               .HasConstraintName("FK_ApprState_BindingSet")
-               .OnDelete(DeleteBehavior.NoAction);
+               .HasConstraintName("FK_ApprState_BindingSet");
     }
 }
 

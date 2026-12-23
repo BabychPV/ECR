@@ -39,7 +39,6 @@ public sealed class ApprovedBindingSetItemConfiguration : IEntityTypeConfigurati
         builder.HasOne<ApprovedBindingSet>()
                .WithMany()
                .HasForeignKey(x => x.SetId)
-               .HasConstraintName("FK_ApprovedBindingSetItem_Set")
-               .OnDelete(DeleteBehavior.Cascade);
+               .HasConstraintName("FK_ApprovedBindingSetItem_Set");
     }
 }
