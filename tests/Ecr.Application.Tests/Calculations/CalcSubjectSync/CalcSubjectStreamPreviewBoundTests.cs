@@ -32,8 +32,13 @@ public sealed class CalcSubjectStreamPreviewBoundTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Джерело_що_мовчить_дає_503_за_межею_а_місце_звільняє_сирота()
     {
+        // One thread is blocked on purpose, as a real driver does: the gate must not read on the caller's thread.
         using var driver = new ManualResetEventSlim(false);
-        var view = new HangingView(driver);
+        var view = new HangingView(() =>
+        {
+            driver.Wait(HangGuard, CancellationToken.None);
+            return Task.CompletedTask;
+        });
         var time = new ManualTimeProvider();
         var policy = new SourceCatalogPolicy(TimeSpan.FromSeconds(10)) { Time = time };
         var gate = new SourceReadGate();
@@ -59,10 +64,12 @@ public sealed class CalcSubjectStreamPreviewBoundTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Понад_стелю_користувача_503_одразу_без_звернення_до_джерела()
     {
-        using var driver = new ManualResetEventSlim(false);
-        var view = new HangingView(driver);
+        // Pending tasks, not blocked threads, and a clock that nobody moves: under load a real limit of 10 s could refuse the
+        // held reads, and the threads they block would be missing in the pool.
+        var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var view = new HangingView(() => source.Task);
         var gate = new SourceReadGate();
-        var service = Create(view, new SourceCatalogPolicy(TimeSpan.FromSeconds(10)), gate);
+        var service = Create(view, new SourceCatalogPolicy(TimeSpan.FromSeconds(10)) { Time = new ManualTimeProvider() }, gate);
 
         var held = Enumerable.Range(0, SourceReadGate.DefaultMaxReadsPerUser)
             .Select(_ => service.PreviewAsync(SourceId, "V", null, null, null, default))
@@ -74,7 +81,7 @@ public sealed class CalcSubjectStreamPreviewBoundTests
         Assert.Equal(CalcSubjectStreamService.PreviewBusyKey, busy.Details!["messageKey"]);
         Assert.Equal(SourceReadGate.DefaultMaxReadsPerUser, view.Calls);
 
-        driver.Set();
+        source.SetResult();
         await Task.WhenAll(held).WaitAsync(HangGuard);
         Assert.Equal(SourceReadGate.DefaultMaxReads, gate.FreeReads);
     }
@@ -110,8 +117,8 @@ public sealed class CalcSubjectStreamPreviewBoundTests
         }
     }
 
-    /// <summary>Як ODBC PI SQL Client на напіввідкритому сокеті: блокує потік і токена не слухає.</summary>
-    private sealed class HangingView(ManualResetEventSlim driver) : IExternalTableSource, IExternalEventIdSource
+    /// <summary>A source that is silent until the test lets it answer, and deaf to the token, as ODBC PI SQL Client on a half-open socket.</summary>
+    private sealed class HangingView(Func<Task> untilAnswer) : IExternalTableSource, IExternalEventIdSource
     {
         private int calls;
 
@@ -124,13 +131,13 @@ public sealed class CalcSubjectStreamPreviewBoundTests
         public Task<ExternalTable> ReadTableAsync(int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
             => throw new NotSupportedException();
 
-        public Task<ExternalTable> ReadTableAsync(
+        public async Task<ExternalTable> ReadTableAsync(
             int dataSourceId, string queryKey, string? fallbackQuery, IReadOnlyDictionary<string, object?> parameters, int maxRows,
             CancellationToken ct)
         {
             Interlocked.Increment(ref calls);
-            driver.Wait(HangGuard, CancellationToken.None); // токена не слухає — як драйвер
-            return Task.FromResult(new ExternalTable(["EFID"], [], false));
+            await untilAnswer().ConfigureAwait(false);
+            return new ExternalTable(["EFID"], [], false);
         }
 
         public string ViewQuery(string view, string rangeColumn, string? modifiedColumn) => "VIEW " + view;

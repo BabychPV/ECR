@@ -96,11 +96,23 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(gateOf(gate(GateKeys.sourceProject))).toBe('sourceProject');
     expect(gateOf(gate(GateKeys.cascadePending))).toBe('recalcPending');
     expect(gateOf(gate(GateKeys.ownRecalculation))).toBe('recalcPending');
+    expect(gateOf(gate(GateKeys.publishWaiting))).toBe('recalcPending');
     expect(gateOf(gate(GateKeys.orphans))).toBe('orphans');
     expect(gateOf(gate(GateKeys.hidden))).toBe('hidden');
     expect(gateOf(gate(null))).toBe('hidden');
     expect(gateOf(gate('err.ECR-SUB-4221.futureGate'))).toBe('other');
     expect(gateOf(gate(GateKeys.sourceMonth, { tableDefId: 1 }))).toBeNull();
+  });
+
+  it('a publish that keeps failing does not pass by itself: it is an item with the text of the server', () => {
+    for (const key of ['publishFailing', 'publishFailingNoRight', 'publishSourceFailing', 'publishSourceFailingHidden', 'publishNotPrepared']) {
+      const messageKey = `err.ECR-SUB-4221.${key}`;
+      const { items, calcState } = buildDocumentIssues(sources({ messages: [gate(messageKey)] }));
+
+      expect(calcState).not.toBe('pending');
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ severity: 'error', problem: `Server text for ${messageKey}` });
+    }
   });
 
   it('місяць джерела не затверджено (без живого пункту): не «Document header» — вид «source», ціль HSE400, своє «чому»', () => {
@@ -123,6 +135,36 @@ describe('AC-0: ворота документа — свій вид, ціль і
 
     expect(item).toMatchObject({ kind: 'source', targetLabel: 'openSource', target: { type: 'sourceDocument', periodKey: Period, templateCode: null } });
     expect(item?.why).toContain('inspector.issues.why.gateSourceProject');
+  });
+
+  /**
+   * The month was calculated from source data that has changed since: the way out is "Recalculate", not a place to go to. The gate
+   * of the saved check and the live cause are one item, not two.
+   */
+  it('outdated source data: "Recalculate"; the live cause absorbs the gate of the same month', () => {
+    const stored = gate(GateKeys.sourceOutdated);
+    expect(gateOf(stored)).toBe('sourceOutdated');
+
+    const [byGate] = buildDocumentIssues(sources({ messages: [stored] })).items;
+    expect(byGate).toMatchObject({ kind: 'source', severity: 'error', target: null, targetLabel: 'recalculate' });
+    expect(byGate?.why).toContain('inspector.issues.calc.sourceOutdated.why');
+
+    const live = month({ sourceIssues: [{ ...notApprovedSource, kind: 'SourceChangedAfterCalculation' }] });
+    const { items } = buildDocumentIssues(sources({ messages: [stored], calc: [live] }));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      causeKind: 'sourceOutdated', severity: 'error', target: null, targetLabel: 'recalculate', secondary: { type: 'source', documentId: 42 },
+    });
+    expect(items[0]?.problem).toContain('inspector.issues.calc.sourceOutdated.problem');
+  });
+
+  /** Closed after the end of the project window: "Recalculate" would be refused, so it is not offered, and nothing is blocked. */
+  it('outdated source data in a closed month: a warning with its own way out, no "Recalculate"', () => {
+    const live = month({ sourceIssues: [{ ...notApprovedSource, kind: 'SourceChangedInClosedMonth' }] });
+    const [item] = buildDocumentIssues(sources({ calc: [live] })).items;
+
+    expect(item).toMatchObject({ causeKind: 'sourceOutdatedClosed', severity: 'warning', targetLabel: 'openSource' });
+    expect(item?.why).toContain('inspector.issues.calc.sourceOutdatedClosed.why');
   });
 
   it('сироти без живих рядків сіток — вид «link» зі своїм «чому»; «приховане» лишається «приховане» (не шапка)', () => {

@@ -212,6 +212,30 @@ public sealed partial class RecalculationJob(
     private Task<bool> DocumentExistsAsync(long documentId, CancellationToken ct)
         => db.Documents.AsNoTracking().AnyAsync(d => d.Id == documentId, ct);
 
+    /// <summary>Catalog key: nothing was recalculated, the month was approved after the override was confirmed.</summary>
+    public const string ApprovedLaterKey = "jobs.recalcApprovedLater";
+
+    /// <summary>Whether a sheet of the document's month was approved after «approved too» was confirmed: nobody confirmed it.</summary>
+    /// <remarks>One command, by the key of the document's month. A job queued before the moment was kept is not limited.</remarks>
+    private async Task<bool> ApprovedAfterConfirmationAsync(RecalculationRequest request, CancellationToken ct)
+        => request is { IncludeApproved: true, OverrideConfirmedAt: { } confirmedAt, PeriodKey: { } period }
+           && await db.ApprovalStates.AsNoTracking()
+               .AnyAsync(
+                   s => s.DocumentId == request.DocumentId && s.PeriodKey == period
+                        && s.Status == Domain.Enums.DocumentStatus.Approved && s.ApprovedAt > confirmedAt,
+                   ct)
+               .ConfigureAwait(false);
+
+    /// <summary>The same right before the write, with the sheets held: approved while the job calculated - the retry leaves it out.</summary>
+    /// <exception cref="ConcurrencyConflictException"><c>ECR-CALC-0409</c> <c>recalcStateChanged</c>.</exception>
+    private async Task RefuseIfApprovedLaterAsync(RecalculationRequest request, int period, CancellationToken ct)
+    {
+        if (await ApprovedAfterConfirmationAsync(request, ct).ConfigureAwait(false))
+        {
+            throw StateChanged(request.DocumentId, period, sheetDefId: null);
+        }
+    }
+
     private async Task ReportDocumentDeletedAsync(long documentId, IJobProgress progress, CancellationToken ct)
     {
         if (logger is not null)
@@ -255,6 +279,7 @@ public sealed partial class RecalculationJob(
         }
 
         var first = Parse(payload);
+        await ReadWaitingPartsAsync(first, ct).ConfigureAwait(false);
         using var shared = CalculationJobCache.Begin(first.DocumentId > 0 ? first.DocumentId : null);
         var started = Stopwatch.GetTimestamp();
         while (true)
@@ -360,6 +385,7 @@ public sealed partial class RecalculationJob(
             payload = cursor.Next;
         }
 
+        await ReadWaitingPartsAsync(first, ct).ConfigureAwait(false);
         using var shared = CalculationJobCache.Begin(first.DocumentId);
 
         // ⛔ Review MED-1(b) (coordinator handoff 21.12: Quartz year x2 against main, SQL CPU x2): what main's year job did
@@ -510,6 +536,25 @@ public sealed partial class RecalculationJob(
             return;
         }
 
+        if (await ApprovedAfterConfirmationAsync(request, ct).ConfigureAwait(false))
+        {
+            // Confirmed for the months approved then: this one was approved later, so the run goes on without the override.
+            request = request with { IncludeApproved = false };
+            if (await FanOutSkipAsync(request, ct).ConfigureAwait(false) == RecalculationWriteDenial.SheetsSubmitted)
+            {
+                await progress
+                    .ReportKeyAsync(
+                        100, ApprovedLaterKey,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["period"] = request.PeriodKey!.Value.ToString(CultureInfo.InvariantCulture),
+                        },
+                        ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+        }
+
         // ✎ PSS-15 (D-562): роки нічного розкладу визначаються в момент виконання (тригер ставиться на старті і живе через
         // Новий рік) і в дочірні задачі йдуть уже числом. Розклад проєкту (є планувальник) вибирає їх сам — поточний і
         // попередній у пільговому строку (NightlyYears); тут — лише шлях без розкладу: поточний рік.
@@ -548,6 +593,12 @@ public sealed partial class RecalculationJob(
 
         // ✎ CALC-ENGINE-PERF (крок 7): одне з'єднання на всю область задачі.
         commandTimeout?.HoldConnection();
+
+        // integ-recalc-self-heal: before the first read of an input; a claim that shares its cache read them before that cache.
+        if (shared is null)
+        {
+            await ReadWaitingPartsAsync(request, ct).ConfigureAwait(false);
+        }
 
         // ✎ PSS-04 (D-561, рішення людини 20.11): перерахунок документа за кілька періодів у черзі в базі — ЛАНЦЮЖОК кроків
         // по одному періоду: крок рахує формули й методології свого періоду, робить його актуальним (CompleteAsync),
@@ -719,6 +770,11 @@ public sealed partial class RecalculationJob(
         // ✎ Огляд b11 №4 (LOW): IncludeApproved (-dependents-approved) ПЕРЕПИСУЄ затверджені аркуші — не неповний сам по собі;
         // неповним його робить лише справжній пропуск (перенесення, область аркуша, період без формул).
         var partialAll = request.SheetDefId is not null || request.ForeignOwnerPass;
+
+        // The approved sheets this run leaves out, by period: the rest of a partly calculated month records the source state per sheet.
+        IReadOnlyDictionary<int, HashSet<int>> leftOut = new Dictionary<int, HashSet<int>>();
+        var formulaPeriods = new HashSet<int>();
+        JobProgressMessageEnvelope? summary = null;
 
         async Task<(Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)> RunForAsync(int periodKey)
         {
@@ -976,6 +1032,8 @@ public sealed partial class RecalculationJob(
                     chainScope.ApprovedSheets = skippedSheets;
                 }
 
+                leftOut = skippedSheets;
+
                 deferredFormulas?.NeverWritten(skippedSheets);
                 var skippedPairs = skippedSheets.Where(pair => periods.Contains(pair.Key)).Sum(pair => pair.Value.Count);
                 if (logger is not null && skippedPairs > 0)
@@ -1138,8 +1196,14 @@ public sealed partial class RecalculationJob(
 
                     var (run, runProfile) = await RunForAsync(period).ConfigureAwait(false);
 
+                    if (periods.Contains(period))
+                    {
+                        formulaPeriods.Add(period);
+                    }
+
                     if (periods.Contains(period) && (request.IncludeApproved || !approvedStatePeriods.Contains(period))
-                        && !bindingPlan.CarryOver.ContainsKey(period) && !bindingPlan.CarryOverInstances.ContainsKey(period))
+                        && !bindingPlan.CarryOver.ContainsKey(period) && !bindingPlan.CarryOverInstances.ContainsKey(period)
+                        && !bindingPlan.CarryOverHeld.ContainsKey(period))
                     {
                         fullPeriods.Add(period);
                     }
@@ -1183,6 +1247,17 @@ public sealed partial class RecalculationJob(
                         }
 
                         periodCarry.Add(new ResultCarryOver(documentId, sharedMethodologies, sharedInstances));
+                    }
+
+                    // R4: a methodology only an approval still holds: the numbers of that sheet, not of the others it was bound to.
+                    if (bindingPlan.CarryOverHeld.TryGetValue(period, out var heldCarries))
+                    {
+                        if (!carryOvers.TryGetValue(period, out var periodCarry))
+                        {
+                            carryOvers[period] = periodCarry = [];
+                        }
+
+                        periodCarry.AddRange(heldCarries.Select(h => new ResultCarryOver(documentId, h.MethodologyIds, h.TableInstanceIds)));
                     }
 
                     var profile = await orchestrator
@@ -1261,8 +1336,12 @@ public sealed partial class RecalculationJob(
                         partialAll || !fullPeriods.Contains(period),
                         previousInputsWatermarks.GetValueOrDefault(period));
                     // ✎ P-1123-20: стан джерел — той самий принцип: неповний період лишає стан попереднього актуального.
+                    // What it did calculate, it records per sheet: otherwise the month would count as outdated for ever.
                     var state = partialAll || !fullPeriods.Contains(period)
-                        ? previousSourceStates.GetValueOrDefault(period)
+                        ? await PartialSourceStateAsync(
+                                request, period, previousSourceStates.GetValueOrDefault(period),
+                                formulaPeriods.Contains(period) ? sourceStates : null, leftOut, ct)
+                            .ConfigureAwait(false)
                         : sourceStates;
 
                     // Review MED-1(b): both in one statement per run (a known value only; an unknown one leaves the column).
@@ -1282,6 +1361,7 @@ public sealed partial class RecalculationJob(
                 }
             }
 
+            await ReadUnwritableMonthsAsync(request, ct).ConfigureAwait(false);
             var unchangedPeriods = new HashSet<int>();
             foreach (var (period, (run, profile)) in periodRuns)
             {
@@ -1301,6 +1381,7 @@ public sealed partial class RecalculationJob(
 
                         // integ-recalc-atomic-visibility: what this attempt wrote of the period's deferred formulas.
                         FormulaWriteOutputs? formulaOutputs = null;
+                        var waitingParts = _waitingParts;
 
                         // Review LOW-3: a newer run of the document is already current - this switch is refused as
                         // superseded, and its (older) formulas are discarded, not written over the newer state.
@@ -1336,6 +1417,7 @@ public sealed partial class RecalculationJob(
                                         if (!monthHeld)
                                         {
                                             await HoldMonthAsync(projectId, period, guards, request, t).ConfigureAwait(false);
+                                            await RefuseIfApprovedLaterAsync(request, period, t).ConfigureAwait(false);
                                             monthHeld = true;
                                         }
                                     }
@@ -1389,9 +1471,13 @@ public sealed partial class RecalculationJob(
                                             && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
+
+                                    waitingParts = await SettleWaitingPartsAsync(request, projectId, period, run.Id, token)
+                                        .ConfigureAwait(false);
                                 },
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
+                        _waitingParts = waitingParts;
                         submittedChanges.UnionWith(periodResultChanges);
                         if (periodUnchanged)
                         {
@@ -1427,7 +1513,17 @@ public sealed partial class RecalculationJob(
                 foreach (var period in deferredFormulas.PendingPeriods)
                 {
                     var outputs = new FormulaWriteOutputs();
-                    await formulas.ApplyDeferredAsync(deferredFormulas, period, outputs, ct).ConfigureAwait(false);
+
+                    // «Approved too» with a moment: the month and the approvals are read again with the sheets held, as in a switch.
+                    Func<CancellationToken, Task>? hold = request is { IncludeApproved: true, OverrideConfirmedAt: not null }
+                        ? async token =>
+                        {
+                            await HoldMonthAsync(projectId, period, [new SheetGuard(request.DocumentId, [], [])], request, token)
+                                .ConfigureAwait(false);
+                            await RefuseIfApprovedLaterAsync(request, period, token).ConfigureAwait(false);
+                        }
+                        : null;
+                    await formulas.ApplyDeferredAsync(deferredFormulas, period, outputs, ct, hold).ConfigureAwait(false);
                     deferredFormulas.Committed(period);
                     if (outputs.ChangedColumns.Count > 0)
                     {
@@ -1579,9 +1675,10 @@ public sealed partial class RecalculationJob(
             {
                 // The calculation issue reported above stays readable inside this summary (review L3).
                 outcome = RefusedMonthsEnvelope(
-                    refusedMonths, outcome ?? lastIssue, await DocumentNameAsync(request.DocumentId, ct).ConfigureAwait(false));
+                    refusedMonths, outcome ?? lastIssue, await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false));
             }
 
+            summary = outcome;
             if (outcome is not null)
             {
                 await progress.ReportAsync(100, JobProgressMessageCodec.Encode(outcome), ct).ConfigureAwait(false);
@@ -1778,6 +1875,18 @@ public sealed partial class RecalculationJob(
             }
 
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
+            if (completionHook.QueueingFailed && !chainContinues)
+            {
+                await DependentsNotQueued
+                    .ReportAsync(
+                        progress,
+                        summary,
+                        request.DocumentId > 0
+                            ? await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false)
+                            : string.Join(", ", completed.Keys.Order()),
+                        ct)
+                    .ConfigureAwait(false);
+            }
         }
 
         // ✎ P-1204-ISSUES-ONE-SOURCE (C2): після УСПІШНОГО прогону документа — тиха перевірка саме перерахованих місяців (лише
@@ -1864,7 +1973,7 @@ public sealed partial class RecalculationJob(
                // clears only data of other documents. A job queued because a setting changed needs a claim of its own.
                && !candidate.SettingsChanged
                && (coverer.SheetDefId is null || coverer.SheetDefId == candidate.SheetDefId)
-               && (coverer.IncludeApproved || !candidate.IncludeApproved)
+               && (!candidate.IncludeApproved || CoversOverride(coverer, candidate))
                && (!coverer.ForeignOwnerPass || candidate.ForeignOwnerPass)
                && coverer.SourceHop <= candidate.SourceHop
                && SameAttribution(coverer.TriggeredByUserId, candidate.TriggeredByUserId)
@@ -1872,6 +1981,11 @@ public sealed partial class RecalculationJob(
                // ✎ Огляд B26: закритий період задачі рахує лише прогін, якому адміністратор його відкрив; інакше покривна
                // пропустить закритий якір (формули лише для нього), а запарковану SettleParked закрила б «виконаною».
                && (candidate.AdminClosedPeriods?.All(coverer.AllowsClosed) ?? true);
+
+    /// <summary>The covering run may rewrite everything the candidate may: its confirmation is not the earlier one.</summary>
+    private static bool CoversOverride(RecalculationRequest coverer, RecalculationRequest candidate)
+        => coverer.IncludeApproved
+           && (coverer.OverrideConfirmedAt is not { } until || candidate.OverrideConfirmedAt <= until);
 
     /// <summary>
     /// integ-recalc-queue: a source cascade that waits is the chain's own work when EVERY month of it is still ahead
@@ -3668,6 +3782,17 @@ public sealed partial class RecalculationJob(
 
         var bindings = await BindingPairsAsync(db, tableDefIds, ct).ConfigureAwait(false);
 
+        // R4: an approved month keeps the methodologies it was approved with. Without this a binding switched off later would leave
+        // the results of the approved sheet out of the next run for good. Read only when the months have approved sheets at all.
+        Dictionary<(int Period, int TableDefId), List<int>> approvedMethodologies = skippedSheets.Values.Any(s => s.Count > 0) || request.IncludeApproved
+            ? (await ApprovedBindingReads
+                    .ReadAsync(db, cache: null, request.DocumentId, scopeKeys, tableDefIds, present: false, ct)
+                    .ConfigureAwait(false))
+                .Approved
+                .Where(a => a.SheetCopyId is null)
+                .ToDictionary(a => (a.PeriodKey, a.TableDefId), a => a.Items.Select(i => i.MethodologyId).Distinct().Order().ToList())
+            : [];
+
         // ⛔ RC15 (P2-A/P2-C): які таблиці прогін ПЕРЕРАХОВУЄ («активні») — а які ні:
         //  - область аркуша: лише таблиці цього аркуша;
         //  - весь документ: усі, КРІМ пропущених (поданих/затверджених) аркушів періоду.
@@ -3683,13 +3808,17 @@ public sealed partial class RecalculationJob(
         var methodologiesByTable = bindings
             .GroupBy(b => b.TableDefId)
             .ToDictionary(g => g.Key, g => g.Select(b => b.MethodologyId).Distinct().ToList());
+        List<int> methodologiesOf(InstanceRow row)
+            => approvedMethodologies.GetValueOrDefault((row.PeriodKeyValue, row.TableDefId))
+               ?? methodologiesByTable.GetValueOrDefault(row.TableDefId)
+               ?? [];
 
         var touchedByPeriod = instances
             .Where(IsActive)
             .GroupBy(i => i.PeriodKeyValue)
             .ToDictionary(
                 g => g.Key,
-                g => g.SelectMany(i => methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? []).ToHashSet());
+                g => g.SelectMany(i => methodologiesOf(i)).ToHashSet());
 
         // ✎ MS (план §13.1, §13.9): методології-скрипти, що ЧИТАЮТЬ таблицю активного екземпляра, і всі, хто читає
         // результати перерахованих, — теж перераховуються, АЛЕ не на затверджених аркушах (D-328, D-493, B79):
@@ -3697,8 +3826,18 @@ public sealed partial class RecalculationJob(
         // отримує ту саму позначку «пропущено, затверджений» (SheetLogAsync), що й формульний залежний.
         var blockedReaders = new HashSet<(int Period, int SheetDefId)>();
         await ExtendTouchedWithScriptReadersAsync(
-                instances, IsActive, skippedSheets, methodologiesByTable, touchedByPeriod, blockedReaders, ct)
+                instances, IsActive, skippedSheets, methodologiesOf, touchedByPeriod, blockedReaders, ct)
             .ConfigureAwait(false);
+
+        // R4: what only an approval holds; the present bindings do not name it for any table of the period.
+        var presentByPeriod = instances
+            .GroupBy(i => i.PeriodKeyValue)
+            .ToDictionary(g => g.Key, g => g.SelectMany(i => methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? []).ToHashSet());
+        bool OnlyHeld(InstanceRow row, int methodologyId)
+            => !presentByPeriod[row.PeriodKeyValue].Contains(methodologyId)
+               && !(touchedByPeriod.GetValueOrDefault(row.PeriodKeyValue)?.Contains(methodologyId) ?? false);
+        List<(InstanceRow Row, int MethodologyId)> heldPairs =
+            [.. instances.SelectMany(i => methodologiesOf(i).Where(m => OnlyHeld(i, m)).Select(m => (i, m)))];
 
         var carryByPeriod = new Dictionary<int, IReadOnlyCollection<int>>();
         var partialByPeriod = new Dictionary<int, IReadOnlySet<long>>();
@@ -3706,7 +3845,7 @@ public sealed partial class RecalculationJob(
         {
             var touched = touchedByPeriod.GetValueOrDefault(group.Key) ?? [];
             var carry = group
-                .SelectMany(i => methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? [])
+                .SelectMany(i => methodologiesOf(i))
                 .Where(id => !touched.Contains(id))
                 .Distinct()
                 .Order()
@@ -3718,7 +3857,7 @@ public sealed partial class RecalculationJob(
                 // Таблиця, де одна методологія рахується (спільна з активним аркушем), а інша переноситься: рядки,
                 // які закрила перенесена, цей прогін бачить «без правила».
                 var partial = group
-                    .Where(i => (methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? []).Any(id => !touched.Contains(id)))
+                    .Where(i => methodologiesOf(i).Any(id => !touched.Contains(id)))
                     .Select(i => i.Id)
                     .ToHashSet();
                 if (partial.Count > 0)
@@ -3738,7 +3877,8 @@ public sealed partial class RecalculationJob(
         // ⚠ Результати до D-401 не мають `TableInstanceId` (NULL) — їх не віднести до таблиці, тож затверджений екземпляр
         // без власних результатів у документі, де такі «безприв'язні» є, лишається за старим правилом (рахується).
         var approvedIds = instances.Where(i => skippedSheets.TryGetValue(i.PeriodKeyValue, out var approved)
-                                               && approved.Contains(i.SheetDefId)).Select(i => i.Id).ToList();
+                                               && approved.Contains(i.SheetDefId)).Select(i => i.Id)
+                                   .Union(heldPairs.Select(p => p.Row.Id)).ToList();
         // ⛔ Джерело результатів — те саме, що в `CarryOverResultsAsync` (`CurrentRunSelection`: документний прогін
         // періоду має перевагу над проєктним). ✎ D-560: з перечитуванням прогонів (прибирання витіснених одразу).
         var (attributed, legacyPeriods) = approvedIds.Count == 0
@@ -3759,7 +3899,7 @@ public sealed partial class RecalculationJob(
         foreach (var i in instances.Where(IsApproved))
         {
             var touchedHere = touchedByPeriod.GetValueOrDefault(i.PeriodKeyValue);
-            var shared = (methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? [])
+            var shared = methodologiesOf(i)
                 .Where(m => touchedHere?.Contains(m) ?? false)
                 .ToList();
             if (shared.Count == 0)
@@ -3776,14 +3916,39 @@ public sealed partial class RecalculationJob(
             entry.Instances.Add(i.Id);
         }
 
+        // R4 (review of part 2): carried over whole, a methodology switched off everywhere would keep its numbers on the open
+        // sheets too, run after run. Where results without a table instance exist the sheets cannot be told apart: whole, as before.
+        var heldByPeriod = new Dictionary<int, IReadOnlyList<HeldCarryOver>>();
+        foreach (var period in heldPairs.Where(p => !legacyPeriods.Contains(p.Row.PeriodKeyValue)).GroupBy(p => p.Row.PeriodKeyValue))
+        {
+            // Methodologies of the same table instances go in one copy.
+            heldByPeriod[period.Key] =
+            [
+                .. period
+                    .GroupBy(p => p.MethodologyId, p => p.Row.Id)
+                    .Select(g => (MethodologyId: g.Key, Instances: g.Distinct().Order().ToList()))
+                    .GroupBy(g => string.Join(',', g.Instances), StringComparer.Ordinal)
+                    .Select(g => new HeldCarryOver([.. g.Select(m => m.MethodologyId).Order()], g.First().Instances)),
+            ];
+
+            var held = period.Select(p => p.MethodologyId).ToHashSet();
+            List<int> whole = [.. carryByPeriod[period.Key].Where(m => !held.Contains(m))];
+            if (whole.Count > 0)
+            {
+                carryByPeriod[period.Key] = whole;
+            }
+            else
+            {
+                carryByPeriod.Remove(period.Key);
+            }
+        }
+
         var recomputedOnSubmitted = 0;
         var byPeriod = instances
             .Where(i => !IsApproved(i))
-            .SelectMany(i => bindings
-                .Where(b => b.TableDefId == i.TableDefId
-                            && (touchedByPeriod.GetValueOrDefault(i.PeriodKeyValue)?.Contains(b.MethodologyId) ?? false))
-                .Select(b => new PeriodBindingRow(
-                    i.PeriodKeyValue, new CalculationBindingRef(i.Id, b.MethodologyId))))
+            .SelectMany(i => methodologiesOf(i)
+                .Where(m => touchedByPeriod.GetValueOrDefault(i.PeriodKeyValue)?.Contains(m) ?? false)
+                .Select(m => new PeriodBindingRow(i.PeriodKeyValue, new CalculationBindingRef(i.Id, m))))
             .GroupBy(row => row.PeriodKeyValue)
             .ToDictionary(
                 group => group.Key,
@@ -3816,6 +3981,7 @@ public sealed partial class RecalculationJob(
                 EqualityComparer<int>.Default),
             CarryOverInstanceIds = carryInstances.ToDictionary(
                 pair => pair.Key, pair => (IReadOnlyCollection<long>)[.. pair.Value.Instances.Order()]),
+            CarryOverHeld = heldByPeriod,
         };
     }
 
@@ -3827,7 +3993,7 @@ public sealed partial class RecalculationJob(
     /// <param name="instances">Екземпляри таблиць документа в скоупі.</param>
     /// <param name="isActive">Чи екземпляр перераховується цим прогоном.</param>
     /// <param name="approvedSheets">Затверджені аркуші за періодами (<see cref="ApprovedSheetsAsync"/>): їх не перераховує жоден прогін.</param>
-    /// <param name="methodologiesByTable">Методології, прив'язані до таблиць (за <c>TableDefId</c>).</param>
+    /// <param name="methodologiesOf">Methodologies of an instance: those of the approval for an approved month, the present ones otherwise.</param>
     /// <param name="touchedByPeriod">Зачеплені методології за періодами; доповнюється на місці.</param>
     /// <param name="blockedReaders">
     /// Затверджені аркуші (період, аркуш) із читачами, які довелося б перерахувати, але затвердження не дозволяє: для них
@@ -3849,7 +4015,7 @@ public sealed partial class RecalculationJob(
         IReadOnlyList<InstanceRow> instances,
         Func<InstanceRow, bool> isActive,
         Dictionary<int, HashSet<int>> approvedSheets,
-        Dictionary<int, List<int>> methodologiesByTable,
+        Func<InstanceRow, List<int>> methodologiesOf,
         Dictionary<int, HashSet<int>> touchedByPeriod,
         HashSet<(int Period, int SheetDefId)> blockedReaders,
         CancellationToken ct)
@@ -3896,7 +4062,7 @@ public sealed partial class RecalculationJob(
             var recalculable = instances
                 .Where(i => i.PeriodKeyValue == period
                             && !(approvedSheets.TryGetValue(period, out var approved) && approved.Contains(i.SheetDefId)))
-                .SelectMany(i => methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? [])
+                .SelectMany(i => methodologiesOf(i))
                 .ToHashSet();
             var blocked = new HashSet<int>();
             foreach (var reader in readers.Where(r => codes.Contains(r.TableCode)))
@@ -3933,12 +4099,15 @@ public sealed partial class RecalculationJob(
             foreach (var i in instances.Where(i => i.PeriodKeyValue == period
                                                    && approvedSheets.TryGetValue(period, out var approved)
                                                    && approved.Contains(i.SheetDefId)
-                                                   && (methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? []).Any(m => blocked.Contains(m) && !touched.Contains(m))))
+                                                   && methodologiesOf(i).Any(m => blocked.Contains(m) && !touched.Contains(m))))
             {
                 blockedReaders.Add((period, i.SheetDefId));
             }
         }
     }
+
+    /// <summary>Results of methodologies that only approvals still hold, of the table instances named.</summary>
+    private sealed record HeldCarryOver(IReadOnlyCollection<int> MethodologyIds, IReadOnlyCollection<long> TableInstanceIds);
 
     /// <summary>Прив'язки методологій за періодами, що переносити з попереднього прогону, і лічильник для журналу.</summary>
     /// <param name="Bindings">Прив'язки, які рахує прогін, за ключем періоду.</param>
@@ -3972,6 +4141,10 @@ public sealed partial class RecalculationJob(
         /// <summary>✎ D-557: ті затверджені екземпляри таблиць, за якими переносяться <see cref="CarryOverInstances"/>.</summary>
         public IReadOnlyDictionary<int, IReadOnlyCollection<long>> CarryOverInstanceIds { get; init; }
             = ReadOnlyDictionary<int, IReadOnlyCollection<long>>.Empty;
+
+        /// <summary>R4: what only the approvals hold: the methodologies and the table instances of the approved sheets.</summary>
+        public IReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>> CarryOverHeld { get; init; }
+            = ReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>>.Empty;
 
         /// <summary>Порожній план: нічого не рахується й не переноситься.</summary>
         public static readonly BindingPlan Empty = new(
@@ -4867,6 +5040,43 @@ public sealed partial class RecalculationJob(
         }
     }
 
+    /// <summary>The state a run records for a month it calculated only in part (<see cref="DocumentSourceIssues.WithSheets"/>).</summary>
+    /// <param name="request">Payload.</param>
+    /// <param name="period">Period.</param>
+    /// <param name="previous">State of the previous current run.</param>
+    /// <param name="current">State the run has seen; <c>null</c> - it did not calculate the formulas of this month.</param>
+    /// <param name="leftOut">Approved sheets it left out, by period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<string?> PartialSourceStateAsync(
+        RecalculationRequest request, int period, string? previous, string? current,
+        IReadOnlyDictionary<int, HashSet<int>> leftOut, CancellationToken ct)
+    {
+        // A pass over readers of another document's numbers calculates single tables, not sheets.
+        if (request.ForeignOwnerPass || current is null || string.Equals(previous, current, StringComparison.Ordinal)
+            || SeenSourceStates.Parse(previous) is null)
+        {
+            return previous;
+        }
+
+        // An approved sheet, also one approved while the run was calculating, keeps its numbers: it is not up to date.
+        var skipped = leftOut.GetValueOrDefault(period) ?? [];
+        var sheets = await (
+                from i in db.TableInstances.AsNoTracking()
+                where i.DocumentId == request.DocumentId && i.PeriodKeyValue == period
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                where (request.SheetDefId == null || t.SheetDefId == request.SheetDefId)
+                      && !db.ApprovalStates.Any(x => x.DocumentId == request.DocumentId && x.PeriodKey == period
+                                                     && x.SheetDefId == t.SheetDefId && x.SheetCopyId == i.SheetCopyId
+                                                     && x.Status == Domain.Enums.DocumentStatus.Approved)
+                select new { t.SheetDefId, i.SheetCopyId })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return DocumentSourceIssues.WithSheets(
+            previous, current,
+            [.. sheets.Where(s => s.SheetCopyId is not null || !skipped.Contains(s.SheetDefId)).Select(s => (s.SheetDefId, s.SheetCopyId))]);
+    }
+
     /// <summary>✎ PR5: source states of the press (<see cref="SourceStatesAsync"/>), valid for one job cache and generation.</summary>
     private sealed record SourceStatesMemo(
         CalculationJobCache Cache, long Generation, long DocumentId, string Years, string States);
@@ -5608,6 +5818,9 @@ public sealed partial class RecalculationJob(
 /// </param>
 /// <param name="OverrideUserId">Хто ввімкнув перекриття (для журналу записів аркушів).</param>
 /// <param name="OverrideReason">Причина перекриття (обов'язкова; у журнал записів аркушів).</param>
+/// <param name="OverrideConfirmedAt">
+/// When the override was confirmed (<see cref="ApprovedRecalculationOverride.ConfirmedAt"/>): a month approved later stays as it is.
+/// </param>
 /// <param name="ChainAfter">
 /// ✎ PSS-04 (<c>D-561</c>): крок ланцюжка (перерахунок документа за кілька періодів у черзі в базі) — останній уже
 /// зроблений період; цей крок рахує ПЕРШИЙ період скоупу після нього. <c>null</c> — перший крок (чи не ланцюжок).
@@ -5712,6 +5925,7 @@ public sealed record RecalculationRequest(
     bool IncludeApproved = false,
     int? OverrideUserId = null,
     string? OverrideReason = null,
+    DateTime? OverrideConfirmedAt = null,
     int? ChainAfter = null,
     int[]? ChainDone = null,
     long? ChainElapsedMs = null,

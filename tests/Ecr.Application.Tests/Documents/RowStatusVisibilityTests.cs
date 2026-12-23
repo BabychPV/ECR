@@ -95,7 +95,7 @@ public sealed class RowStatusVisibilityTests
         methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).ReturnsForAnyArgs([]);
 
         var required = await new RowStatusVisibility(methodologies, Substitute.For<IRowExclusion>())
-            .RequiredColumnsAsync([(Version, table.Id)], CancellationToken.None);
+            .RequiredColumnsAsync(1, [202601], [(Version, table.Id)], CancellationToken.None);
 
         Assert.True(scope.CanReadTable(table.Id));
         Assert.False(RowStatusVisibility.CanSee(required, scope, table.Id));

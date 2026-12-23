@@ -178,8 +178,8 @@ function ImpactJob({
  * ⛔ A recalculation is never queued automatically (`R-14`): one composition edit is dozens of saves, and the run
  * budget is limited (`D-63`). So the action is a person's button with a mandatory reason.
  *
- * ⛔ There are no closed periods here and there cannot be (`D-39`): the server does not return them, and offering
- * them would promise a recalculation that will not happen.
+ * A month closed for input is here only while it can be recalculated (the project window is open): the server
+ * leaves out the others, because offering them would promise a recalculation that will not happen.
  *
  * ⚠ Nothing selected — all available are recalculated (`documentIds: null`); something selected — only those.
  */

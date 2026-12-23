@@ -1770,6 +1770,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("SetId", "BindingId");
 
+                    b.HasIndex("TableDefId", "SetId")
+                        .HasDatabaseName("IX_ApprovedBindingSetItem_Table");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId", "SetId"), new[] { "ColumnDefId", "MethodologyId", "OutputCode", "MatchJson" });
+
                     b.ToTable("ApprovedBindingSetItem", "cfg");
                 });
 
@@ -7481,6 +7486,68 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasName("PK_PendingDelayedJob");
 
                     b.ToTable("PendingDelayedJob", "itg");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Integration.RecalcOutboxItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("AvailableAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("ClaimedUntil")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("DedupKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("DispatchedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DispatchedAt")
+                        .HasDatabaseName("IX_RecalcOutbox_Dispatched")
+                        .HasFilter("[DispatchedAt] IS NOT NULL");
+
+                    b.HasIndex("AvailableAt", "Id")
+                        .HasDatabaseName("IX_RecalcOutbox_Pending")
+                        .HasFilter("[DispatchedAt] IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("AvailableAt", "Id"), new[] { "ClaimedUntil", "DispatchedAt" });
+
+                    b.HasIndex("Kind", "DedupKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RecalcOutbox_Dedup")
+                        .HasFilter("[DispatchedAt] IS NULL AND [ClaimedUntil] IS NULL");
+
+                    b.ToTable("RecalcOutbox", "itg");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.ScanCursor", b =>

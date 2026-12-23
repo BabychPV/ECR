@@ -398,7 +398,7 @@ public sealed class GetTableSliceHandler(
                 .ApplyAsync(
                     documentId,
                     instance.PeriodKey,
-                    [new Calculations.OverlayTable(tableInstanceId, table.Id, rowIds, cells, calculated, owners)],
+                    [new Calculations.OverlayTable(tableInstanceId, table.Id, rowIds, cells, calculated, owners, instance.SheetCopyId)],
                     ct)
                 .ConfigureAwait(false);
 
@@ -414,7 +414,7 @@ public sealed class GetTableSliceHandler(
             {
                 // B80 N0: на маршрутизованому місячному документі місяць m — з екземпляра періоду-власника m.
                 cells = await new Calculations.MonthRowResultOverlay(methodologies, results, monthRouter, archivedCalculations)
-                    .ApplyAsync(documentId, instance.PeriodKey, tableInstanceId, table, rowIds, cells, monthColumns, ct)
+                    .ApplyAsync(documentId, instance.PeriodKey, tableInstanceId, table, rowIds, cells, monthColumns, ct, instance.SheetCopyId)
                     .ConfigureAwait(false);
             }
 
@@ -448,7 +448,7 @@ public sealed class GetTableSliceHandler(
         // методології зараз чинна для цієї таблиці й що вона вимагає)
         // рахується для позначки в заголовку, а не для gate.
         var methodologyColumns = await RequiredByMethodologyColumnIdsAsync(
-            table, documentId, instance.PeriodKey, instance.TemplateVersionId, ct).ConfigureAwait(false);
+            table, documentId, instance, ct).ConfigureAwait(false);
         var requiredByMethodology = methodologyColumns.Required;
 
         // ✎ D-577 (інспектор комірки): хто пише колонку і хто читає її як обов'язковий вхід — по КОЛОНЦІ. Лише коли до
@@ -537,6 +537,7 @@ public sealed class GetTableSliceHandler(
         // ПЕРІОД ВЛАСНИКА: комірка «чужого» місяця поза областю маскується, як недоступна.
         var ownerBlocked = await OwnerBlockedColumnsAsync(documentId, table, instance.PeriodKey, anyPeriodScope, ct)
             .ConfigureAwait(false);
+        var mask = new SliceCellMask(keyById, columns.Select(c => (c.Id, c.Code)), ownerBlocked);
 
         // ⚡ Перф зрізу (HSE401: ~10⁵ комірок): рішення «віддати колонку?» і її ключ у `RowDto.Cells` — один раз на
         // колонку, а не на комірку; групування за рядком — без LINQ GroupBy. Набір і ключі — ті самі.
@@ -629,13 +630,13 @@ public sealed class GetTableSliceHandler(
 
         // ФВ-2.6/2.7: умовне форматування — ОДИН запит на версію й та сама
         // чиста функція, що в Excel-експорті (`ConditionalFormatEvaluator`).
-        var formats = await ConditionalFormatsAsync(instance.TemplateVersionId, table.Code, columns, rows, ct)
+        var formats = await ConditionalFormatsAsync(instance.TemplateVersionId, table.Code, [.. columns.Where(c => mask.Sees(c.Id))], rows, ct)
             .ConfigureAwait(false);
 
         var outOfWindow = await OutOfWindowCellsAsync(
-            documentId, instance.PeriodKey, keyById, columnCodeById, readable, ct).ConfigureAwait(false);
+            documentId, instance.PeriodKey, mask, ct).ConfigureAwait(false);
 
-        var userStyles = await UserCellStylesAsync(tableInstanceId, instance.PeriodKey, keyById, columns, ct)
+        var userStyles = await UserCellStylesAsync(tableInstanceId, instance.PeriodKey, mask, ct)
             .ConfigureAwait(false);
 
         // ⛔ CELL-STYLE P1A: «можна фарбувати» — рішення запису `PATCH …/cell-styles` (`CanStyleSliceAsync` = те саме
@@ -649,13 +650,13 @@ public sealed class GetTableSliceHandler(
             styleDecisions, keyById, columns.ToDictionary(c => c.Id, c => c.Code));
 
         var (formulaOverride, sourceCells) = await FormulaOverrideAsync(
-                table, instance, tableInstanceId, keyById, columns, profile,
+                table, instance, tableInstanceId, keyById, mask, profile,
                 anyPeriodScope.ProjectId, ct)
             .ConfigureAwait(false);
 
         // ✎ C-1 (D-475): позначки помилок формул — лише коли екземпляр їх має (прапорець із запиту екземпляра).
         var calcErrors = instance.HasFormulaErrors && formulaErrors is not null
-            ? await CalcErrorsAsync(tableInstanceId, instance.PeriodKey, keyById, columns, readable, snapshot, ct)
+            ? await CalcErrorsAsync(tableInstanceId, instance.PeriodKey, mask, readable, snapshot, ct)
                 .ConfigureAwait(false)
             : null;
 
@@ -704,17 +705,16 @@ public sealed class GetTableSliceHandler(
     /// таблицю й колонку (S6). ОДИН запит, лише з прапорцем екземпляра.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, CellCalcErrorDto>?> CalcErrorsAsync(
-        long tableInstanceId, int periodKey, Dictionary<long, string> keyById, List<ColumnDto> columns,
+        long tableInstanceId, int periodKey, SliceCellMask mask,
         DocumentReadScope readable, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, CancellationToken ct)
     {
         var rows = await formulaErrors!
             .ReadInstancesAsync([tableInstanceId], new Domain.ValueObjects.PeriodKey(periodKey), ct)
             .ConfigureAwait(false);
-        var visibleCodeById = columns.ToDictionary(c => c.Id, c => c.Code);
         var result = new Dictionary<string, CellCalcErrorDto>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            if (!keyById.TryGetValue(row.TableRowId, out var rowKey) || !visibleCodeById.TryGetValue(row.ColumnDefId, out var code))
+            if (mask.KeyOf(row.TableRowId, row.ColumnDefId) is not { } cell)
             {
                 continue;
             }
@@ -731,7 +731,7 @@ public sealed class GetTableSliceHandler(
                     row.SourcePeriodKey == periodKey ? null : row.SourcePeriodKey);
             }
 
-            result[$"{rowKey}:{code}"] = new CellCalcErrorDto(row.Kind, row.ErrorCode, row.Since, source);
+            result[cell] = new CellCalcErrorDto(row.Kind, row.ErrorCode, row.Since, source);
         }
 
         return result.Count == 0 ? null : result;
@@ -742,7 +742,7 @@ public sealed class GetTableSliceHandler(
     /// немає формул колонки/комірки (нуль звернень до бази й нуль байтів у відповіді).
     /// </summary>
     /// <remarks>
-    /// ⚠ S6, нерозкриття: лише ВИДИМІ колонки (<paramref name="columns"/> — без схованих і заборонених), як і значення.
+    /// ⚠ S6, нерозкриття: лише ВИДИМІ колонки (<paramref name="mask"/> — без схованих і заборонених), як і значення.
     /// Один запит позначок на зріз, лише коли в таблиці є формули колонки/комірки.
     /// <para>
     /// ✎ D-603: те саме для комірок, прив'язаних до PI: прив'язки — з кешу похідних версії (таблиця без прив'язок —
@@ -756,7 +756,7 @@ public sealed class GetTableSliceHandler(
         TableInstanceRef instance,
         long tableInstanceId,
         Dictionary<long, string> keyById,
-        List<ColumnDto> columns,
+        SliceCellMask mask,
         AccessProfile profile,
         int projectId,
         CancellationToken ct)
@@ -772,7 +772,7 @@ public sealed class GetTableSliceHandler(
             return (null, null);
         }
 
-        var visibleCodeById = columns.ToDictionary(c => c.Id, c => c.Code);
+        var visibleCodeById = mask.CodeById;
         var computedVisible = table.Columns
             .Where(c => c.IsComputed && visibleCodeById.ContainsKey(c.Id))
             .ToList();
@@ -809,27 +809,25 @@ public sealed class GetTableSliceHandler(
         var manual = new Dictionary<string, FormulaManualCellDto>(StringComparer.Ordinal);
         if (formulaOverrides is not null)
         {
-            // A cell kept in another month has its mark there: read by the key of the row, in one command as before.
+            // A cell kept in another month has its mark there: read by the key of the row, in one command as before. Whether the
+            // reader may see it is decided by the mask, wherever the mark lies.
             var period = new Domain.ValueObjects.PeriodKey(periodKey);
             var owners = instance.SheetCopyId is null
                 ? await FormulaOverride.ComputedColumnOwners.ForAsync(
                         monthRouter, projectId, table, period, ct)
                     .ConfigureAwait(false)
                 : null;
-            var shownRows = owners is { Count: > 0 } ? keyById.Values.ToHashSet(StringComparer.Ordinal) : [];
             IEnumerable<(string? RowKey, FormulaOverrideMark Mark)> marks = owners is { Count: > 0 }
                 ? (await formulaOverrides
                         .ReadRoutedInstanceAsync(tableInstanceId, instance.DocumentId, table.Id, period, owners, ct)
                         .ConfigureAwait(false))
-                    .Where(m => shownRows.Contains(m.RowKey))
                     .Select(m => ((string?)m.RowKey, m.Mark))
                 : (await formulaOverrides.ReadInstanceAsync(tableInstanceId, period, ct).ConfigureAwait(false))
                     .Select(m => (keyById.GetValueOrDefault(m.TableRowId), m));
 
             foreach (var (rowKey, mark) in marks)
             {
-                if (rowKey is not null
-                    && visibleCodeById.TryGetValue(mark.ColumnDefId, out var code))
+                if (mask.KeyOf(rowKey, mark.ColumnDefId) is { } key)
                 {
                     var cell = new FormulaManualCellDto(mark.Reason, mark.SetByDisplayName, mark.SetAt);
                     if (mark.SourceKind == Domain.Entities.Documents.CellOverrideSourceKind.Pi)
@@ -843,7 +841,7 @@ public sealed class GetTableSliceHandler(
                         };
                     }
 
-                    manual[$"{rowKey}:{code}"] = cell;
+                    manual[key] = cell;
                 }
             }
         }
@@ -884,15 +882,14 @@ public sealed class GetTableSliceHandler(
     /// <c>"{rowKey}:{columnCode}"</c>. ОДИН запит на зріз.
     /// </summary>
     /// <remarks>
-    /// ⛔ S6, нерозкриття: лише колонки, що потрапили у відповідь (<paramref name="columns"/> —
+    /// ⛔ S6, нерозкриття: лише колонки, що потрапили у відповідь (<paramref name="mask"/> —
     /// без схованих і заборонених читачеві), — оформлення схованої колонки не віддається, як і її значення.
     /// Рядок оформлення без живого рядка таблиці (сирота) сюди не доходить за побудовою запиту.
     /// </remarks>
     private async Task<IReadOnlyDictionary<string, Templates.CellFormatDto>> UserCellStylesAsync(
         long tableInstanceId,
         int periodKey,
-        Dictionary<long, string> keyById,
-        List<ColumnDto> columns,
+        SliceCellMask mask,
         CancellationToken ct)
     {
         var result = new Dictionary<string, Templates.CellFormatDto>(StringComparer.Ordinal);
@@ -902,17 +899,15 @@ public sealed class GetTableSliceHandler(
             return result;
         }
 
-        var visibleCodeById = columns.ToDictionary(c => c.Id, c => c.Code);
         var all = await cellStyles
             .ReadInstanceAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(periodKey), ct)
             .ConfigureAwait(false);
 
         foreach (var style in all)
         {
-            if (keyById.TryGetValue(style.TableRowId, out var rowKey)
-                && visibleCodeById.TryGetValue(style.ColumnDefId, out var code))
+            if (mask.KeyOf(style.TableRowId, style.ColumnDefId) is { } cell)
             {
-                result[$"{rowKey}:{code}"] = new Templates.CellFormatDto(
+                result[cell] = new Templates.CellFormatDto(
                     style.BackgroundHex, style.ForegroundHex, style.IsBold);
             }
         }
@@ -929,15 +924,13 @@ public sealed class GetTableSliceHandler(
     /// перезавантаження, хоча позначка лежить у <c>aud.CellChange</c>.
     ///
     /// ⚠ Журнал знає документ, а не екземпляр таблиці — чужі таблиці того самого
-    /// документа відсікаються тут, за рядками зрізу (<paramref name="keyById"/>).
+    /// документа відсікаються тут, за рядками зрізу (<paramref name="mask"/>).
     /// Заборонена колонка (S6) не віддається так само, як і її значення.
     /// </remarks>
     private async Task<IReadOnlyList<string>> OutOfWindowCellsAsync(
         long documentId,
         int periodKey,
-        Dictionary<long, string> keyById,
-        Dictionary<int, string> columnCodeById,
-        DocumentReadScope readable,
+        SliceCellMask mask,
         CancellationToken ct)
     {
         if (audit is null)
@@ -948,11 +941,7 @@ public sealed class GetTableSliceHandler(
         var cells = await audit.ReadOutOfWindowCellsAsync(documentId, periodKey, ct).ConfigureAwait(false);
 
         return [.. cells
-            .Where(c => readable.CanReadColumn(c.ColumnDefId))
-            .Select(c => keyById.TryGetValue(c.TableRowId, out var rowKey)
-                         && columnCodeById.TryGetValue(c.ColumnDefId, out var code)
-                ? $"{rowKey}:{code}"
-                : null)
+            .Select(c => mask.KeyOf(c.TableRowId, c.ColumnDefId))
             .OfType<string>()
             .Order(StringComparer.Ordinal)];
     }
@@ -1113,55 +1102,62 @@ public sealed class GetTableSliceHandler(
     /// склад прив'язок, який кешувати не можна (він і є ключем кешу).
     /// </remarks>
     private async Task<MethodologyColumns> RequiredByMethodologyColumnIdsAsync(
-        Domain.Entities.Configuration.TableDef table, long documentId, int periodKey, int templateVersionId, CancellationToken ct)
+        Domain.Entities.Configuration.TableDef table, long documentId, TableInstanceRef instance, CancellationToken ct)
     {
         var tableDefId = table.Id;
+        var templateVersionId = instance.TemplateVersionId;
         // ⚠ Цей запит лишається на кожен зріз навмисно: увімкнення чи зняття
         // прив'язки (`cfg.CalculationBinding`) мусить бути видно негайно, і
         // саме склад прив'язок входить у ключ кешу нижче.
-        var methodologyIds = await methodologies
-            .GetMethodologyIdsBoundToTableAsync(tableDefId, ct).ConfigureAwait(false);
-
-        if (methodologyIds.Count == 0)
+        // R4: a column of an approved month goes by the bindings of its approval (ShownTableBindings).
+        var shown = await ShownTableBindings.ReadAsync(methodologies, monthRouter, documentId, instance, table, ct).ConfigureAwait(false);
+        if (shown.Groups.Count == 0)
         {
             return MethodologyColumns.None;
         }
 
-        var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        var bounds = await periods.FindPeriodBoundsAsync(documentId, instance.PeriodKey, ct).ConfigureAwait(false);
         if (bounds is null)
         {
-            return MethodologyColumns.None with { Bound = true };
+            return MethodologyColumns.None with { Shown = shown };
         }
-
-        var versionIds = await _required.CurrentVersionIdsAsync(
-            tableDefId, bounds.PeriodEnd, methodologyIds,
-            token => CurrentVersionIdsAsync(methodologyIds, bounds.PeriodEnd, token), ct)
-            .ConfigureAwait(false);
 
         var result = new HashSet<int>();
         var byVersion = new List<(int VersionId, IReadOnlySet<int> Columns)>();
 
-        foreach (var versionId in versionIds)
+        foreach (var group in shown.Groups)
         {
-            // ⛔ C1: вміст версії методології — Id колонок версії-джерела; кеш ключується ще й версією шаблону
-            // документа, інакше документ на клоні отримав би закешований набір Id іншої версії.
-            var columns = await _required.RequiredColumnIdsAsync(
-                versionId, templateVersionId, tableDefId,
-                token => RequiredColumnIdsOfVersionAsync(versionId, templateVersionId, table, token), ct)
+            var versionIds = await _required.CurrentVersionIdsAsync(
+                tableDefId, bounds.PeriodEnd, group.MethodologyIds,
+                token => CurrentVersionIdsAsync(group.MethodologyIds, bounds.PeriodEnd, token), ct)
                 .ConfigureAwait(false);
 
-            result.UnionWith(columns);
-            byVersion.Add((versionId, columns));
+            foreach (var versionId in versionIds)
+            {
+                // ⛔ C1: вміст версії методології — Id колонок версії-джерела; кеш ключується ще й версією шаблону
+                // документа, інакше документ на клоні отримав би закешований набір Id іншої версії.
+                var columns = await _required.RequiredColumnIdsAsync(
+                    versionId, templateVersionId, tableDefId,
+                    token => RequiredColumnIdsOfVersionAsync(versionId, templateVersionId, table, token), ct)
+                    .ConfigureAwait(false);
+                if (group.Columns is { } own)
+                {
+                    columns = columns.Where(own.Contains).ToHashSet();
+                }
+
+                result.UnionWith(columns);
+                byVersion.Add((versionId, columns));
+            }
         }
 
-        return new MethodologyColumns(result, byVersion, Bound: true);
+        return new MethodologyColumns(result, byVersion, shown);
     }
 
-    /// <summary>✎ D-577: обов'язкові входи методологій таблиці — разом і по версіях; <see cref="Bound"/> — є прив'язка.</summary>
+    /// <summary>✎ D-577: обов'язкові входи методологій таблиці — разом і по версіях; <see cref="Shown"/> — прив'язки, які називає заголовок.</summary>
     private sealed record MethodologyColumns(
-        HashSet<int> Required, IReadOnlyList<(int VersionId, IReadOnlySet<int> Columns)> ByVersion, bool Bound)
+        HashSet<int> Required, IReadOnlyList<(int VersionId, IReadOnlySet<int> Columns)> ByVersion, ShownTableBindings Shown)
     {
-        public static readonly MethodologyColumns None = new([], [], Bound: false);
+        public static readonly MethodologyColumns None = new([], [], ShownTableBindings.None);
     }
 
     /// <summary>
@@ -1174,7 +1170,7 @@ public sealed class GetTableSliceHandler(
     {
         var calculatedBy = new Dictionary<int, IReadOnlyList<ColumnMethodologyDto>>();
         var readBy = new Dictionary<int, IReadOnlyList<ColumnMethodologyDto>>();
-        if (!columns.Bound)
+        if (columns.Shown.Groups.Count == 0)
         {
             return (calculatedBy, readBy);
         }
@@ -1183,14 +1179,14 @@ public sealed class GetTableSliceHandler(
         // (таблиця, версії-читачі з колонками, мова) з тим самим строком, що й вибір версій (MethodologyRequiredColumnsCache).
         var key = string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"col-provenance:{tableDefId}:{language}:{string.Join(';', columns.ByVersion.Select(v => v.VersionId + "=" + string.Join(',', v.Columns.Order())))}");
+            $"col-provenance:{tableDefId}:{language}:{string.Join(';', columns.ByVersion.Select(v => v.VersionId + "=" + string.Join(',', v.Columns.Order())))}:{columns.Shown.Key}");
         if (memory is not null
             && memory.TryGetValue(key, out (Dictionary<int, IReadOnlyList<ColumnMethodologyDto>>, Dictionary<int, IReadOnlyList<ColumnMethodologyDto>>) known))
         {
             return known;
         }
 
-        foreach (var group in (await methodologies.GetColumnBindingsOfTableAsync(tableDefId, ct).ConfigureAwait(false))
+        foreach (var group in (await columns.Shown.DescribeAsync(methodologies, tableDefId, ct).ConfigureAwait(false))
                      .GroupBy(b => b.ColumnDefId))
         {
             calculatedBy[group.Key] =
@@ -1204,7 +1200,7 @@ public sealed class GetTableSliceHandler(
         if (readers.Count > 0)
         {
             var labels = await methodologies
-                .GetVersionLabelsAsync([.. readers.Select(v => v.VersionId)], ct).ConfigureAwait(false);
+                .GetVersionLabelsAsync([.. readers.Select(v => v.VersionId).Distinct()], ct).ConfigureAwait(false);
             foreach (var group in readers
                          .SelectMany(v => v.Columns.Select(c => (Column: c, Label: labels.GetValueOrDefault(v.VersionId))))
                          .Where(x => x.Label is not null)

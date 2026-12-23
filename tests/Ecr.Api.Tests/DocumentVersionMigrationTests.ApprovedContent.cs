@@ -31,8 +31,9 @@ public sealed partial class DocumentVersionMigrationTests
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
             // C1 has a counterpart in the new version, C3 has none.
-            var kept = new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[0], 1, "KEPT", $$"""{"{{s.Doc.ColumnDefIds[0]}}":"a \"b\" / c","{{s.Doc.ColumnDefIds[2]}}":"gone"}""");
-            var dropped = new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[2], 1, "DROPPED", "{}");
+            var methodologyId = await ApprovedMonths.MethodologyIdAsync(db);
+            var kept = new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[0], methodologyId, "KEPT", $$"""{"{{s.Doc.ColumnDefIds[0]}}":"a \"b\" / c","{{s.Doc.ColumnDefIds[2]}}":"gone"}""");
+            var dropped = new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[2], methodologyId, "DROPPED", "{}");
             db.CalculationBindings.AddRange(kept, dropped);
             await db.SaveChangesAsync();
             bound = [kept.Id, dropped.Id];

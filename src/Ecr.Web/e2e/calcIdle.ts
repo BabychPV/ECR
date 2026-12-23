@@ -42,7 +42,7 @@ export async function submitWhenRecalcDone(
   for (;;) {
     const response = await request.post(`/api/v1/documents/${String(documentId)}/submit`, { data });
     if (response.status() !== 422 || Date.now() > deadline) return response;
-    if (!/ownRecalculationPending|sourceCascadePending|being recalculated/.test(await response.text())) return response;
+    if (!/ownRecalculationPending|sourceCascadePending|publishWaiting|publishFailing|publishSourceFailing|publishNotPrepared|being recalculated/.test(await response.text())) return response;
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
 }

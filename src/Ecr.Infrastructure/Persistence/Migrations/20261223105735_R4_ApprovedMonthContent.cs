@@ -65,6 +65,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_ApprovedBindingSetItem_Table",
+                schema: "cfg",
+                table: "ApprovedBindingSetItem",
+                columns: new[] { "TableDefId", "SetId" })
+                .Annotation("SqlServer:Include", new[] { "ColumnDefId", "MethodologyId", "OutputCode", "MatchJson" });
+
+            migrationBuilder.CreateIndex(
                 name: "UQ_ApprovedBindingSet",
                 schema: "cfg",
                 table: "ApprovedBindingSet",

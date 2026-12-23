@@ -257,6 +257,90 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// R4: a binding switched off after the approval must not take the results of the approved sheet with it. The run that comes next
+    /// carries them over by the methodologies of the approval; without that they would be gone for good, not only from the screen.
+    /// </summary>
+    /// <remarks>Mutation: <c>methodologiesOf</c> of the present bindings only - B is gone after the first run.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_binding_switched_off_later_does_not_take_the_results_of_an_approved_sheet(bool sharedMethodology)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false, sharedMethodology: sharedMethodology);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        var before = await ShapeAsync(arranged);
+
+        await SubmitSecondSheetAsync(arranged);
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var content = await new ApprovedContentStore(db).CaptureAsync(arranged.SecondSheetId, CancellationToken.None);
+            var state = await db.ApprovalStates.SingleAsync(
+                a => a.DocumentId == arranged.Document.DocumentId && a.SheetDefId == arranged.SecondSheetId);
+            state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE b SET b.IsActive = 0 FROM cfg.CalculationBinding b JOIN cfg.TableDef t ON t.Id = b.TableDefId WHERE t.SheetDefId = {arranged.SecondSheetId}");
+            await tx.CommitAsync();
+        }
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, stampTables: true);
+
+        // The open sheet has the numbers of the last run, the approved one those of the run before the approval.
+        List<string> expected = [.. before];
+        expected[expected.IndexOf("A|1001")] = "A|3001";
+        Assert.Equal(expected.Order(StringComparer.Ordinal), (await ShapeAsync(arranged)).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// R4: a methodology on an open and an approved sheet is switched off on both. The approved sheet keeps its numbers; those of the
+    /// open one go, as they do without any approval: nothing shows them, but the results panel, the report view and the consistency
+    /// check would go on reading them in every later run.
+    /// </summary>
+    /// <remarks>Mutation: no <c>heldByPeriod</c> (the whole methodology is carried over) - "A|1001" twice.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_the_approved_sheet_keeps_the_results_of_a_methodology_switched_off_everywhere(bool approved)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false, sharedMethodology: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        Assert.Equal(["A|1001", "A|1001", "B|1001"], await ShapeAsync(arranged));
+
+        if (approved)
+        {
+            await ApprovedMonths.ApproveAsync(sql, arranged.Document.DocumentId, arranged.SecondSheetId, arranged.Document.PeriodKey);
+        }
+
+        var shared = arranged.Versions.Keys.First();
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE MethodologyId = {shared}");
+        }
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, stampTables: true);
+
+        List<string> expected = approved ? ["A|1001", "B|1001"] : ["B|3001"];
+        Assert.Equal(expected, await ShapeAsync(arranged));
+        if (approved)
+        {
+            await using var db = arranged.Builder.CreateContext();
+            var secondTable = await db.TableDefs.Where(t => t.SheetDefId == arranged.SecondSheetId).Select(t => t.Id).SingleAsync();
+            var kept = await db.TableInstances
+                .Where(i => i.DocumentId == arranged.Document.DocumentId && i.TableDefId == secondTable).Select(i => i.Id).SingleAsync();
+            var current = await new CalculationResultStore(db, new TestClock(Now))
+                .ReadCurrentAsync(arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, default);
+            Assert.Equal(kept, Assert.Single(current, r => r.OutputCode == arranged.Versions[shared].Output).TableInstanceId);
+        }
+    }
+
+    /// <summary>
     /// D-557, шлях legacy: результати до D-401 не мають <c>TableInstanceId</c> (NULL) — затверджений екземпляр у такому
     /// документі не відрізнити за результатами, тож він лишається за старим правилом (рахується), а не губить числа
     /// (перенос за екземплярами нічого б не знайшов).
@@ -607,6 +691,66 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         Assert.StartsWith("recalc-approved-override: ", changeReason, StringComparison.Ordinal);
         Assert.Contains("approvedOverride", newJson, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// integ-recalc-self-heal (review of #1514): «approved too» was confirmed at a moment. A sheet approved after it, while the job
+    /// waited, keeps its numbers, and the sheet log says that it was skipped; the draft sheet is recalculated.
+    /// </summary>
+    /// <param name="minutesAfterApproval">When the override was confirmed; <c>null</c> - a job queued before the moment was kept.</param>
+    /// <param name="rewritten">Whether the approved sheet is recalculated.</param>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(-1, false)]
+    [InlineData(null, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Override_rewrites_only_a_sheet_approved_before_the_confirmation(int? minutesAfterApproval, bool rewritten)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await SubmitSecondSheetAsync(arranged);
+
+        await using (var auditDb = arranged.Builder.CreateContext())
+        {
+            await RunJobAsync(
+                arranged,
+                OverrideRequest(arranged, minutesAfterApproval is { } minutes ? Now.AddMinutes(minutes) : null),
+                label: 2_000m, audit: new AuditWriter(auditDb));
+        }
+
+        Assert.Equal(["A|2001", rewritten ? "B|2001" : "B|1001"], await ShapeAsync(arranged));
+        Assert.Equal(
+            rewritten ? 1 : 0, await SheetLogCountAsync(arranged, arranged.SecondSheetId, RecalculationSkips.AuditRecalculatedApproved));
+        Assert.Equal(
+            rewritten ? 0 : 1, await SheetLogCountAsync(arranged, arranged.SecondSheetId, RecalculationSkips.AuditSkippedApproved));
+    }
+
+    /// <summary>The same when the sheet is approved while the job calculates: the switch is refused, the retry skips the sheet.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Sheet_approved_while_the_override_runs_keeps_its_results()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        var request = OverrideRequest(arranged, Now.AddMinutes(-1));
+
+        var thrown = await Record.ExceptionAsync(() => RunJobAsync(
+            arranged, request, label: 2_000m, during: () => SubmitSecondSheetAsync(arranged)));
+
+        var error = Assert.IsType<ConcurrencyConflictException>(thrown);
+        Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", error.Details?["messageKey"]);
+        Assert.Equal(["A|1001", "B|1001"], await ShapeAsync(arranged));
+
+        await RunJobAsync(arranged, request, label: 3_000m);
+        Assert.Equal(["A|3001", "B|1001"], await ShapeAsync(arranged));
+    }
+
+    private static RecalculationRequest OverrideRequest(Arranged arranged, DateTime? confirmedAt)
+        => SheetRequest(arranged, sheetDefId: null) with
+        {
+            TriggeredByUserId = null, IncludeApproved = true, OverrideUserId = 9, OverrideReason = "Act 12", OverrideConfirmedAt = confirmedAt,
+        };
 
     /// <summary>
     /// ✎ B79 (слово людини 16.11: «якщо документ поданий або інші статуси окрім погоджений ми маємо перераховувати його

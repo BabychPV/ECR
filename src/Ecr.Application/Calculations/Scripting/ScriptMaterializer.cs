@@ -342,17 +342,8 @@ public sealed class ScriptMaterializer(
         {
             foreach (var output in script.Outputs)
             {
-                var columns = table.Columns.Where(c =>
-                    c.DataType == CellDataType.Calculated
-                    && (string.Equals(c.Code, output.Code, StringComparison.OrdinalIgnoreCase)
-                        || (c.IsMonthColumn
-                            && c.MonthNumber is { } month
-                            && string.Equals(
-                                c.Code,
-                                output.Code + "_M" + month.ToString("00", CultureInfo.InvariantCulture),
-                                StringComparison.OrdinalIgnoreCase))));
-
-                foreach (var column in columns)
+                // ms-bindings-summary: the same rule tells the methodology page which bindings are automatic.
+                foreach (var column in ScriptOutputColumns.Of(table, output.Code))
                 {
                     if (existing.Any(b => b.ColumnDefId == column.Id
                                           && b.MethodologyId == methodologyId
@@ -373,7 +364,7 @@ public sealed class ScriptMaterializer(
                     }
 
                     addedTo[column.Id] = output.Code;
-                    bindings.Add(new CalculationBinding(table.TableDefId, column.Id, methodologyId, output.Code, "{}"));
+                    bindings.Add(new CalculationBinding(table.TableDefId, column.Id, methodologyId, output.Code, ScriptOutputColumns.WholeTable));
                     bound.Add(output.Code);
                     added++;
                 }

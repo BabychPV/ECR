@@ -23,6 +23,12 @@ public static class CalcSubjectRunFailure
     /// <summary>Refused: a run started later is already current.</summary>
     public const string NewerRunCurrent = "newerRunCurrent";
 
+    /// <summary>
+    /// ✎ integ-recalc-self-heal: the window of the month's owner project closed while the run was working. Unlike the two refusals
+    /// above it stays visible as the last attempt: the shown numbers may be older than their source.
+    /// </summary>
+    public const string WindowClosed = "windowClosed";
+
     private const string Root = "calcSubject";
     private const string FailureName = "failure";
 
