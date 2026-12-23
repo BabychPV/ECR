@@ -41936,7 +41936,7 @@ export interface components {
         /** @description ✎ sync-months-outside-project (AC-D): the last finished run of a month. */
         CalcSubjectAttemptDto: {
             /**
-             * @description Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not
+             * @description Known cause of the failure: `sourceProjectMissing`, `sourceProjectArchived` or `windowClosed`; `null` — not failed or not
              *     known (also runs stored before the code).
              */
             cause?: null | string;
@@ -51106,7 +51106,7 @@ export interface components {
              * @description Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають
              *     подані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`
              *     (`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди
-             *     (`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап.
+             *     (`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап. Документ із затвердженим місяцем не переписується і зі згодою: `403 ECR-ACCS-0403` (`headerApprovedMonths`).
              */
             allowLockedDocuments?: null | boolean;
             /**

@@ -516,8 +516,8 @@ describe('Д: Lookup-комірка й далі читається — і чис
     expect(lookupCellDisplay('3', entries)).toBe('Вугілля');
   });
 
-  it('невідомий запис показується ідентифікатором, а не порожнечею', () => {
-    expect(lookupCellDisplay(99, entries)).toBe('99');
+  it('невідомий запис — «…»: не порожньо і ніколи не номер (людина 23.12)', () => {
+    expect(lookupCellDisplay(99, entries)).toBe('…');
     expect(lookupCellDisplay(null, entries)).toBe('');
   });
 });

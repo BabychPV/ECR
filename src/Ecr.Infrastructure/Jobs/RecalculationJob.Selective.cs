@@ -1044,7 +1044,9 @@ public sealed partial class RecalculationJob
                                 woken.Add(month);
                                 break;
                             case null:
-                                rows.Add((month, since, sourceDocument, 0, a));
+                                // A known state that is different now: the journal then says what changed, a formula number included.
+                                // Without a known state the entries of a recalculation stay out, as before.
+                                rows.Add((month, since, sourceDocument, seen?.Knows(month, prefix) == true ? -2 : 0, a));
                                 break;
                         }
                     }
@@ -1076,13 +1078,14 @@ public sealed partial class RecalculationJob
                     $"{{{at}}}, {{{at + 1}}}, {{{at + 2}}}, {{{at + 3}}}, {{{at + 4}}})");
         }
 
+        // K = -2 - as K = 0, numbers written by a recalculation included.
         // K = -1 — рівень документа (будь-який період); K = 0 — лише рядки й не-місячні колонки якоря A; інакше — покривний період K.
         var sql = $$"""
             /* ecr:source-month-change */
             SELECT DISTINCT m.P AS Value
               FROM (VALUES {{values}}) AS m (P, Since, D, K, A)
               JOIN doc.Document AS sd ON sd.Id = m.D
-             WHERE (m.K <> 0
+             WHERE (m.K NOT IN (0, -2)
                     AND (EXISTS (SELECT 1 FROM aud.CellChange AS c
                                   WHERE c.DocumentId = m.D AND (m.K = -1 OR c.PeriodKey = m.K) AND c.ChangedAt >= m.Since
                                     AND c.Origin NOT IN ({0}, {1}, {2}))
@@ -1091,12 +1094,13 @@ public sealed partial class RecalculationJob
                                        AND r.Status = N'Current' AND COALESCE(r.FinishedAt, r.StartedAt) >= m.Since)
                          OR EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e
                                      WHERE e.DocumentId = m.D AND (m.K = -1 OR e.PeriodKey = m.K) AND e.At >= m.Since)))
-                OR (m.K = 0
+                OR (m.K IN (0, -2)
                     AND (EXISTS (SELECT 1 FROM aud.RowChange AS rc WHERE rc.DocumentId = m.D AND rc.ChangedAt >= m.Since)
                          OR EXISTS (SELECT 1 FROM aud.CellChange AS a
                                       JOIN cfg.ColumnDef AS cd ON cd.Id = a.ColumnDefId
                                      WHERE a.DocumentId = m.D AND a.PeriodKey = m.A AND a.ChangedAt >= m.Since
-                                       AND a.Origin NOT IN ({0}, {1}, {2}) AND cd.IsMonthColumn = 0
+                                       AND a.Origin NOT IN ({1}, {2}) AND (m.K = -2 OR a.Origin <> {0})
+                                       AND cd.IsMonthColumn = 0
                                        AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc
                                                     WHERE mc.TableDefId = cd.TableDefId AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0))))
             """;

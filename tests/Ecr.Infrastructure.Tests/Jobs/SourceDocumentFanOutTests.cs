@@ -239,6 +239,46 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
         Assert.Equal(asked, rows.Any(r => r.DocumentId == closed.DocumentId));
     }
 
+    /// <summary>
+    /// After the end of the window a month reopened for ONE document of the project brings back that document only, not the other
+    /// documents of the same template with the same closed month.
+    /// </summary>
+    [Fact]
+    public async Task A_month_reopened_for_one_document_does_not_bring_back_its_neighbours()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var reopened = await world.DocumentAsync([Month]);
+        await world.CloseAsync(reopened, Month);
+        await ActivateAsync(reopened);
+        var now = Now.AddYears(100);
+        var period = SourceDependencyWorld.Period(Month);
+        await using var db = Sql.CreateContext();
+
+        // A neighbour of the same project and template with the same month.
+        var own = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == reopened.DocumentId);
+        var neighbour = new Ecr.Domain.Entities.Documents.Document(
+            own.ProjectId, $"NB{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}", 1, Now, own.TemplateId);
+        db.Documents.Add(neighbour);
+        await db.SaveChangesAsync();
+        var instance = await new BulkCellLoader(Sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new Ecr.Domain.Entities.Documents.TableInstance(
+            new Ecr.Domain.ValueObjects.PeriodKey(period), instance, neighbour.Id, reopened.TableDefId, Now));
+        db.DocumentPeriodReopens.Add(Ecr.Domain.Entities.Documents.DocumentPeriodReopen.Open(
+            reopened.DocumentId, period, now.AddDays(1), "test", 1, now));
+        await db.SaveChangesAsync();
+
+        async Task<long[]> AskedAsync(DateTime at)
+        {
+            var clock = new TestClock(at);
+            var rows = await new RegistryImpactStore(db, new PeriodStore(db, clock), clock)
+                .ListTemplateConsumersAsync([reopened.TemplateId], period, period, null, CancellationToken.None);
+            return [.. rows.Select(r => r.DocumentId).Order()];
+        }
+
+        Assert.Equal([reopened.DocumentId, neighbour.Id], await AskedAsync(Now)); // the window is open: both
+        Assert.Equal([reopened.DocumentId], await AskedAsync(now)); // it has ended: only the reopened one
+    }
+
     /// <summary>The project of the document has a window: active, its year has not ended.</summary>
     private async Task ActivateAsync(TestDocument document)
     {

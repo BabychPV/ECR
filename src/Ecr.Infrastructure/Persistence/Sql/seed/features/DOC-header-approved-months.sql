@@ -1,0 +1,20 @@
+-- DOC:header-approved-months -- the header of a document stays while a month is approved: ru/kz --
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'err.ECR-ACCS-0403.headerApprovedMonths', N'ru', N'Шапку документа нельзя изменить, пока утверждены месяцы: {sheets}. Утверждённый месяц показывает данные шапки. Верните эти месяцы в работу, измените шапку и утвердите месяцы снова.'),
+    (N'err.ECR-ACCS-0403.headerApprovedMonths', N'kz', N'Айлар бекітіліп тұрғанда құжаттың тақырып бөлігін өзгертуге болмайды: {sheets}. Бекітілген ай тақырып бөлігінің деректерін көрсетеді. Осы айларды жұмысқа қайтарып, тақырып бөлігін өзгертіңіз де, айларды қайта бекітіңіз.'),
+    (N'documents.migrateRefusalHeaderApproved', N'ru', N'Перенос заменил бы запись в шапке документов, у которых есть утверждённые месяцы. Верните месяцы из списка в работу, перенесите документы и утвердите месяцы снова.'),
+    (N'documents.migrateRefusalHeaderApproved', N'kz', N'Көшіру бекітілген айлары бар құжаттардың тақырып бөлігіндегі жазбаны ауыстырар еді. Тізімдегі айларды жұмысқа қайтарып, құжаттарды көшіріңіз де, айларды қайта бекітіңіз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'err.ECR-ACCS-0403.headerApprovedMonths', N'en', N'The header of the document can''t be changed while months are approved: {sheets}. An approved month shows the data of the header. Return these months to work, change the header, then approve the months again.', 1),
+    (N'documents.migrateRefusalHeaderApproved', N'en', N'The move would replace an entry in the header of documents that have approved months. Return the listed months to work, move the documents, then approve the months again.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- DOC:header-approved-months -- end of section --
