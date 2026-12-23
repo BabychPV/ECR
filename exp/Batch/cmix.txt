@@ -1,0 +1,50 @@
+documents 5: project 1 template 3 = 1; project 1 template 1 = 2; project 1 template 5 = 1; project 11 template 1 = 1; with open reopen 0
+STAGE 0 changed-check, all documents of the copy: 3091 ms wall, cpu 2203 ms, reads 132018; document-months with own later edits: 43
+   planned 5 in 3959 ms
+CALC FAILED Ecr.Domain.Abstractions.DomainException: ??????? 202601 ??? ????????? 255 ?? ?????: ??????????? ???????? ????????? ???? ? ????.
+   at Ecr.Application.Recalculation.RecalculationService.PeriodOf(Int64 documentId, PeriodKey periodKey, CancellationToken ct) in G:\ecr-wt\exp-batch\src\Ecr.Application\Recalculation\RecalculationService.cs:line 2780
+   at Ecr.Application.Recalculation.RecalculationService.RunAsync(TableInstanceRef instance, DirtySet dirty, CancellationToken ct, Nullable`1 sheetDefId, Nullable`1 heldSheet, IReadOnlyList`1 knownInstances, HashSet`1 changedColumns, IReadOnlyCollection`1 crossPeriodSources, IReadOnlySet`1 approverEditSheets, HashSet`1 inputColumns, RecalculationSharedLoad shared, Boolean writeSubmitted, List`1 errorSink, HashSet`1 submittedWritten, HashSet`1 submittedYearWritten, Boolean writeApproved) in G:\ecr-wt\exp-batch\src\Ecr.Application\Recalculation\RecalculationService.cs:line 901
+   at Ecr.Application.Recalculation.RecalculationService.RecalculateDocumentAsync(Int64 documentId, PeriodKey periodKey, Nullable`1 sheetDefId, Nullable`1 heldSheet, ScopeFilter scopes, CancellationToken ct, HashSet`1 changedColumns, Boolean writeSubmitted, List`1 errorSink, HashSet`1 submittedWritten, HashSet`1 submittedYearWritten, Boolean writeApproved) in G:\ecr-wt\exp-batch\src\Ecr.Application\Recalculation\RecalculationService.cs:line 473
+   at Program.<>c__DisplayClass0_1.<<<Main>$>g__CalcAsync|61>d.MoveNext() in G:\ecr-wt\exp-batch\exp\Batch\Program.cs:line 150
+--- End of stack trace from previous location ---
+   at Program.<>c__DisplayClass0_11.<<<Main>$>b__114>d.MoveNext() in G:\ecr-wt\exp-batch\exp\Batch\Program.cs:line 192
+warn: Microsoft.EntityFrameworkCore.Model.Validation[30000]
+      No store type was specified for the decimal property 'SumVersion' on entity type 'RowStamp'. This will cause values to be silently truncated if they do not fit in the default precision and scale. Explicitly specify the SQL server column type that can accommodate all the values in 'OnModelCreating' using 'HasColumnType', specify precision and scale using 'HasPrecision', or configure a value converter using 'HasConversion'.
+warn: Microsoft.EntityFrameworkCore.Query[10103]
+      The query uses the 'First'/'FirstOrDefault' operator without 'OrderBy' and filter operators. This may lead to unpredictable results.
+warn: Microsoft.EntityFrameworkCore.Model.Validation[30000]
+      No store type was specified for the decimal property 'Value' on entity type 'CellRead'. This will cause values to be silently truncated if they do not fit in the default precision and scale. Explicitly specify the SQL server column type that can accommodate all the values in 'OnModelCreating' using 'HasColumnType', specify precision and scale using 'HasPrecision', or configure a value converter using 'HasConversion'.
+WARM-UP calc=4 chunk=2 readers=1 writers=2: WALL 39.99 s = 7998 ms/doc | settings, registries, source, plans once: 99 in 2 sql, cpu 0 | plan 3959 (48 sql) | read busy 21741, sql cpu 3625, logical reads 296927, cells 542336 | calc busy 70065 (build 257, formulas 56631, methodologies 13103), per doc median 28185 | write busy 1638 in 39 tx, 16074 rows | waits: readers 0, calculators 33244 | live sql during calculation 488 | own cpu 44922 | pc 99 %, not mine 89 % | gc pause 1443 | alloc 540 MB/doc | peak 857 MB
+   VALUES docs 4, failed [255: ??????? 202601 ??? ????????? 255 ?? ?????: ??????????? ???????? ????????? ???? ? ????.]: results equal 7053, different 20, missing 0, extra 0, carried over 48; formula cells 312263, changed 24; documents with any difference 2 [96,206]
+      202601 diff v99 ROW-1: 20
+      202601 formula cell: 24
+   LIVE 53 MethodologyStore.cs:225 < CalculationJobCache.cs:215 < CalculationJobCache.cs:218
+   LIVE 53 MethodologyStore.cs:437 < MethodologyStore.cs:433 < MethodologyReadCache.cs:115
+   LIVE 53 MethodologyStore.cs:366 < MethodologyStore.cs:362 < MethodologyReadCache.cs:115
+   LIVE 53 MethodologyStore.cs:1056 < MethodologyStore.cs:1052 < MethodologyReadCache.cs:115
+   LIVE 22 MethodologyStore.cs:378 < ScriptCalculationModule.cs:184 < CalculationJobCache.cs:215
+   LIVE 17 MethodologyStore.cs:407 < ScriptCalculationModule.cs:184 < CalculationJobCache.cs:215
+   LIVE 15 RegistryStore.cs:1266 < ScriptCalculationModule.cs:716 < ScriptCalculationModule.cs:674
+   LIVE 14 PeriodStore.cs:177 < RecalculationService.cs:2780 < RecalculationService.cs:901
+   LIVE 14 PeriodStore.cs:244 < RecalculationService.cs:754 < RecalculationService.cs:473
+   LIVE 13 RegistrySnapshotLoader.cs:56 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:61 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:66 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:70 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 12 PeriodStore.cs:177 < CalculationOrchestrator.cs:1038 < CalculationOrchestrator.cs:829
+   LIVE 12 CalculationResultStore.cs:982 < CalculationResultStore.cs:924 < CalculationResultStore.cs:879
+   planned 5 in 30 ms
+CALC FAILED Ecr.Domain.Abstractions.DomainException: ??????? 202601 ??? ????????? 255 ?? ?????: ??????????? ???????? ????????? ???? ? ????.
+   at Ecr.Application.Recalculation.RecalculationService.PeriodOf(Int64 documentId, PeriodKey periodKey, CancellationToken ct) in G:\ecr-wt\exp-batch\src\Ecr.Application\Recalculation\RecalculationService.cs:line 2780
+   at Ecr.Application.Recalculation.RecalculationService.RunAsync(TableInstanceRef instance, DirtySet dirty, CancellationToken ct, Nullable`1 sheetDefId, Nullable`1 heldSheet, IReadOnlyList`1 knownInstances, HashSet`1 changedColumns, IReadOnlyCollection`1 crossPeriodSources, IReadOnlySet`1 approverEditSheets, HashSet`1 inputColumns, RecalculationSharedLoad shared, Boolean writeSubmitted, List`1 errorSink, HashSet`1 submittedWritten, HashSet`1 submittedYearWritten, Boolean writeApproved) in G:\ecr-wt\exp-batch\src\Ecr.Application\Recalculation\RecalculationService.cs:line 901
+   at Ecr.Application.Recalculation.RecalculationService.RecalculateDocumentAsync(Int64 documentId, PeriodKey periodKey, Nullable`1 sheetDefId, Nullable`1 heldSheet, ScopeFilter scopes, CancellationToken ct, HashSet`1 changedColumns, Boolean writeSubmitted, List`1 errorSink, HashSet`1 submittedWritten, HashSet`1 submittedYearWritten, Boolean writeApproved) in G:\ecr-wt\exp-batch\src\Ecr.Application\Recalculation\RecalculationService.cs:line 473
+   at Program.<>c__DisplayClass0_1.<<<Main>$>g__CalcAsync|61>d.MoveNext() in G:\ecr-wt\exp-batch\exp\Batch\Program.cs:line 150
+--- End of stack trace from previous location ---
+   at Program.<>c__DisplayClass0_11.<<<Main>$>b__114>d.MoveNext() in G:\ecr-wt\exp-batch\exp\Batch\Program.cs:line 192
+RUN calc=4 chunk=2 readers=1 writers=2: WALL 14.86 s = 2971 ms/doc | settings, registries, source, plans once: 4574 in 519 sql, cpu 2889 | plan 30 (0 sql) | read busy 7876, sql cpu 3047, logical reads 293766, cells 542336 | calc busy 11671 (build 70, formulas 6892, methodologies 4672), per doc median 4717 | write busy 5245 in 39 tx, 16074 rows | waits: readers 0, calculators 12990 | live sql during calculation 1 | own cpu 23188 | pc 98 %, not mine 85 % | gc pause 660 | alloc 460 MB/doc | peak 946 MB
+   VALUES docs 4, failed [255: ??????? 202601 ??? ????????? 255 ?? ?????: ??????????? ???????? ????????? ???? ? ????.]: results equal 7053, different 20, missing 0, extra 0, carried over 48; formula cells 312263, changed 24; documents with any difference 2 [96,206]
+      202601 diff v99 ROW-1: 20
+      202601 formula cell: 24
+   LIVE 1 MethodologyReadCache.cs:143 < MethodologyReadCache.cs:106 < CalculationJobCache.cs:174
+   LIVE 1 MethodologyReadCache.cs:143 < MethodologyReadCache.cs:105 < ScriptCalculationModule.cs:635
+copy unchanged: 23587/5911641 -> 23587/5911641

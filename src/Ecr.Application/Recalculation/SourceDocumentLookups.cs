@@ -108,11 +108,7 @@ public sealed class PreparedSourceDocuments : ISourceDocumentLookup
                 continue;
             }
 
-            var byKey = new Dictionary<(int, string, string), decimal>(KeyComparer.Instance);
-            foreach (var value in document.Values)
-            {
-                byKey.TryAdd((value.Month, value.Table, value.Row), value.Value);
-            }
+            var byKey = ExpFast ? ExpKeys.GetValue(document, Build) : Build(document);
 
             _values[code] = byKey;
         }
@@ -142,6 +138,20 @@ public sealed class PreparedSourceDocuments : ISourceDocumentLookup
 
     /// <inheritdoc />
     public void Note(string templateCode, SourceDocumentMiss miss) => _misses.TryAdd((templateCode, miss), 0);
+
+    private static readonly bool ExpFast = Environment.GetEnvironmentVariable("EXP_FAST") == "1";
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SourceDocumentData, Dictionary<(int Month, string Table, string Row), decimal>> ExpKeys = new();
+
+    private static Dictionary<(int Month, string Table, string Row), decimal> Build(SourceDocumentData document)
+    {
+        var byKey = new Dictionary<(int, string, string), decimal>(KeyComparer.Instance);
+        foreach (var value in document.Values)
+        {
+            byKey.TryAdd((value.Month, value.Table, value.Row), value.Value);
+        }
+
+        return byKey;
+    }
 
     /// <summary>Ключ (місяць, таблиця, рядок) без регістру — як ключ довідника складу.</summary>
     private sealed class KeyComparer : IEqualityComparer<(int Month, string Table, string Row)>

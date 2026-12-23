@@ -1,0 +1,34 @@
+documents 10: project 1 template 1 = 10; with open reopen 0
+STAGE 0 changed-check, all documents of the copy: 7376 ms wall, cpu 2250 ms, reads 132018; document-months with own later edits: 43
+   planned 10 in 2146 ms
+warn: Microsoft.EntityFrameworkCore.Model.Validation[30000]
+      No store type was specified for the decimal property 'SumVersion' on entity type 'RowStamp'. This will cause values to be silently truncated if they do not fit in the default precision and scale. Explicitly specify the SQL server column type that can accommodate all the values in 'OnModelCreating' using 'HasColumnType', specify precision and scale using 'HasPrecision', or configure a value converter using 'HasConversion'.
+warn: Microsoft.EntityFrameworkCore.Query[10103]
+      The query uses the 'First'/'FirstOrDefault' operator without 'OrderBy' and filter operators. This may lead to unpredictable results.
+warn: Microsoft.EntityFrameworkCore.Model.Validation[30000]
+      No store type was specified for the decimal property 'Value' on entity type 'CellRead'. This will cause values to be silently truncated if they do not fit in the default precision and scale. Explicitly specify the SQL server column type that can accommodate all the values in 'OnModelCreating' using 'HasColumnType', specify precision and scale using 'HasPrecision', or configure a value converter using 'HasConversion'.
+WARM-UP calc=4 chunk=5 readers=1 writers=2: WALL 107.09 s = 10709 ms/doc | settings, registries, source, plans once: 57 in 2 sql, cpu 0 | plan 2146 (78 sql) | read busy 66188, sql cpu 18093, logical reads 205134, cells 826580 | calc busy 214090 (build 772, formulas 110225, methodologies 102796), per doc median 3830 | write busy 15089 in 108 tx, 29458 rows | waits: readers 30717, calculators 191665 | live sql during calculation 491 | own cpu 73078 | pc 100 %, not mine 94 % | gc pause 3641 | alloc 701 MB/doc | peak 1141 MB
+   VALUES docs 9, failed [210: injected failure]: results equal 15819, different 90, missing 0, extra 0, carried over 48; formula cells 739962, changed 114; documents with any difference 9 [96,206,207,208,209,211,212,213,214]
+      202601 diff v99 ROW-1: 90
+      202601 formula cell: 114
+   LIVE 52 MethodologyStore.cs:225 < CalculationJobCache.cs:215 < CalculationJobCache.cs:218
+   LIVE 52 MethodologyStore.cs:437 < MethodologyStore.cs:433 < MethodologyReadCache.cs:115
+   LIVE 52 MethodologyStore.cs:1056 < MethodologyStore.cs:1052 < MethodologyReadCache.cs:115
+   LIVE 33 MethodologyStore.cs:366 < MethodologyReadCache.cs:115 < MethodologyStore.cs:42
+   LIVE 22 MethodologyStore.cs:378 < ScriptCalculationModule.cs:184 < CalculationJobCache.cs:215
+   LIVE 17 MethodologyStore.cs:407 < ScriptCalculationModule.cs:184 < CalculationJobCache.cs:215
+   LIVE 16 MethodologyStore.cs:366 < MethodologyStore.cs:362 < MethodologyReadCache.cs:115
+   LIVE 15 RegistryStore.cs:1266 < ScriptCalculationModule.cs:716 < ScriptCalculationModule.cs:674
+   LIVE 13 RegistrySnapshotLoader.cs:56 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:61 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:66 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:70 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 12 PeriodStore.cs:244 < RecalculationService.cs:754 < RecalculationService.cs:473
+   LIVE 12 PeriodStore.cs:177 < RecalculationService.cs:2780 < RecalculationService.cs:901
+   LIVE 12 CalculationResultStore.cs:982 < CalculationResultStore.cs:924 < CalculationResultStore.cs:879
+   planned 10 in 72 ms
+RUN calc=4 chunk=5 readers=1 writers=2: WALL 52.39 s = 5239 ms/doc | settings, registries, source, plans once: 5351 in 500 sql, cpu 3278 | plan 72 (0 sql) | read busy 40222, sql cpu 17454, logical reads 205080, cells 826580 | calc busy 36937 (build 151, formulas 22080, methodologies 14675), per doc median 3989 | write busy 30532 in 108 tx, 29458 rows | waits: readers 53, calculators 139677 | live sql during calculation 0 | own cpu 35844 | pc 100 %, not mine 94 % | gc pause 1540 | alloc 666 MB/doc | peak 1012 MB
+   VALUES docs 9, failed [210: injected failure]: results equal 15819, different 90, missing 0, extra 0, carried over 48; formula cells 739962, changed 114; documents with any difference 9 [96,206,207,208,209,211,212,213,214]
+      202601 diff v99 ROW-1: 90
+      202601 formula cell: 114
+copy unchanged: 23587/5911641 -> 23587/5911641

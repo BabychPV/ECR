@@ -25,6 +25,19 @@ internal static class TemplateRegistryUse
     public static bool Scan(AstNode root, ISet<string>? codes)
     {
         ArgumentNullException.ThrowIfNull(root);
+        if (!ExpFast) { return ScanCore(root, codes); }
+        var hit = ExpSeen.GetValue(root, static r => { var c = new HashSet<string>(StringComparer.OrdinalIgnoreCase); return new ExpHit(ScanCore(r, c), c); });
+        codes?.UnionWith(hit.Codes);
+        return hit.Found;
+    }
+
+    private static readonly bool ExpFast = Environment.GetEnvironmentVariable("EXP_FAST") == "1";
+    private sealed record ExpHit(bool Found, HashSet<string> Codes);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AstNode, ExpHit> ExpSeen = new();
+
+    private static bool ScanCore(AstNode root, ISet<string>? codes)
+    {
+        ArgumentNullException.ThrowIfNull(root);
 
         var found = false;
         var pending = new Stack<AstNode>();

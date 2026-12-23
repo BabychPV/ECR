@@ -1,0 +1,34 @@
+documents 4: project 1 template 1 = 4; with open reopen 0
+STAGE 0 changed-check, all documents of the copy: 10225 ms wall, cpu 2328 ms, reads 132018; document-months with own later edits: 43
+   planned 4 in 2712 ms
+warn: Microsoft.EntityFrameworkCore.Model.Validation[30000]
+      No store type was specified for the decimal property 'SumVersion' on entity type 'RowStamp'. This will cause values to be silently truncated if they do not fit in the default precision and scale. Explicitly specify the SQL server column type that can accommodate all the values in 'OnModelCreating' using 'HasColumnType', specify precision and scale using 'HasPrecision', or configure a value converter using 'HasConversion'.
+warn: Microsoft.EntityFrameworkCore.Query[10103]
+      The query uses the 'First'/'FirstOrDefault' operator without 'OrderBy' and filter operators. This may lead to unpredictable results.
+warn: Microsoft.EntityFrameworkCore.Model.Validation[30000]
+      No store type was specified for the decimal property 'Value' on entity type 'CellRead'. This will cause values to be silently truncated if they do not fit in the default precision and scale. Explicitly specify the SQL server column type that can accommodate all the values in 'OnModelCreating' using 'HasColumnType', specify precision and scale using 'HasPrecision', or configure a value converter using 'HasConversion'.
+WARM-UP calc=4 chunk=2 plan=loop readers=2 writers=2: WALL 59.27 s = 14817 ms/doc | settings, registries, source, plans once: 471 in 2 sql, cpu 0 | plan 2712 (32 sql) | read busy 18889, sql cpu 2374, logical reads 230163, cells 330588 | calc busy 148377 (build 337, formulas 86916, methodologies 60917), per doc median 40253 | write busy 15712 in 48 tx, 13116 rows | waits: readers 0, calculators 25244 | live sql during calculation 479 | own cpu 54875 | pc 100 %, not mine 92 % | gc pause 2079 | alloc 851 MB/doc | peak 842 MB
+   VALUES docs 4, failed []: results equal 7052, different 40, missing 0, extra 0, carried over 0; formula cells 328872, changed 48; documents with any difference 4 [206,207,208,209]
+      202601 diff v99 ROW-1: 40
+      202601 formula cell: 48
+   LIVE 52 MethodologyStore.cs:225 < CalculationJobCache.cs:215 < CalculationJobCache.cs:218
+   LIVE 52 MethodologyStore.cs:437 < MethodologyStore.cs:433 < MethodologyReadCache.cs:115
+   LIVE 52 MethodologyStore.cs:366 < MethodologyStore.cs:362 < MethodologyReadCache.cs:115
+   LIVE 38 MethodologyStore.cs:1056 < MethodologyStore.cs:1052 < MethodologyReadCache.cs:115
+   LIVE 22 MethodologyStore.cs:378 < ScriptCalculationModule.cs:184 < CalculationJobCache.cs:215
+   LIVE 17 MethodologyStore.cs:407 < ScriptCalculationModule.cs:184 < CalculationJobCache.cs:215
+   LIVE 15 RegistryStore.cs:1266 < ScriptCalculationModule.cs:716 < ScriptCalculationModule.cs:674
+   LIVE 14 MethodologyStore.cs:1056 < MethodologyReadCache.cs:115 < MethodologyStore.cs:42
+   LIVE 13 RegistrySnapshotLoader.cs:70 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:56 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:61 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:66 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 12 PeriodStore.cs:244 < RecalculationService.cs:754 < RecalculationService.cs:473
+   LIVE 12 PeriodStore.cs:177 < RecalculationService.cs:2780 < RecalculationService.cs:901
+   LIVE 12 CalculationResultStore.cs:982 < CalculationResultStore.cs:924 < CalculationResultStore.cs:879
+   planned 4 in 69 ms
+RUN calc=4 chunk=2 plan=loop readers=2 writers=2: WALL 113.22 s = 28306 ms/doc | settings, registries, source, plans once: 77692 in 452 sql, cpu 2748 | plan 69 (0 sql) | read busy 30661, sql cpu 2110, logical reads 230163, cells 330619 | calc busy 13922 (build 47, formulas 7815, methodologies 6015), per doc median 3682 | write busy 14532 in 48 tx, 13116 rows | waits: readers 0, calculators 57378 | live sql during calculation 0 | own cpu 21234 | pc 100 %, not mine 98 % | gc pause 989 | alloc 758 MB/doc | peak 852 MB
+   VALUES docs 4, failed []: results equal 7052, different 40, missing 0, extra 0, carried over 0; formula cells 328872, changed 48; documents with any difference 4 [206,207,208,209]
+      202601 diff v99 ROW-1: 40
+      202601 formula cell: 48
+copy unchanged: 23587/5911641 -> 23587/5911641

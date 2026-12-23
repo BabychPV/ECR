@@ -655,6 +655,7 @@ public sealed class RecalculationService(
         // Q-17.4: власники введених комірок читаються один раз на ЦЮ задачу (≤ 13 партицій), а не на кожен період
         // читання (поточний + зсуви). Перерахунок введених комірок власників не пише — інвалідація не потрібна.
         // Прапор вимкнено — сховище звідси нічого не кешує (роутер не ходить до бази).
+        var expSw = System.Diagnostics.Stopwatch.StartNew();
         using var ownerSession = (cellStore as IOwnerReadSession)?.BeginOwnerReadSession();
 
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
@@ -763,7 +764,9 @@ public sealed class RecalculationService(
                 ? byKey.ToDictionary(pair => pair.Value, pair => pair.Key)
                 : new Dictionary<long, string>());
 
+        ExpClock.Add("1 rows, instances", expSw);
         var plan = RecalculationPlanBuilder.Build(snapshot, dependencies, rowIdsByTable, periodKey);
+        ExpClock.Add("2 plan build", expSw);
 
         // ⚠ Q-331: перенесено ВИЩЕ вибору цілей (`targets` нижче) — фільтр
         // повного прогону за аркушем потребує знати, якій таблиці належить
@@ -937,6 +940,7 @@ public sealed class RecalculationService(
 
         // ⛔ `CAL-02`: читається ЗАМИКАННЯ, а не документ. Скоуп рахується після
         // вибору цілей — саме цілі й визначають, що потрібно прочитати.
+        ExpClock.Add("3 targets, parse, classify", expSw);
         var scope = RecalculationReadScope.Compute(
             dependencies,
             targets,
@@ -967,6 +971,7 @@ public sealed class RecalculationService(
             Defaults = await _columnDefaults.ForVersionAsync(instance.TemplateVersionId, ct).ConfigureAwait(false),
         };
 
+        ExpClock.Add("4 read scope, errors, defaults", expSw);
         var (values, stored) = await LoadValuesAsync(
             instance, scope, (instances, rowIdsBatch), periodReads, ct, copyScope, loadExtras).ConfigureAwait(false);
         await SeedNeighbourErrorsAsync(errors, loadExtras, periodKey, ct).ConfigureAwait(false);
@@ -976,6 +981,7 @@ public sealed class RecalculationService(
         // виразів, а `IUnitCatalog.GetAsync` — ні. До цього тут не було ЖОДНОГО
         // джерела одиниць, і `CONVERT` у формулі шаблону відмовляв БЕЗУМОВНО,
         // незалежно від того, чи існує сама конверсія (директива №09 §6.5, `S-22`).
+        ExpClock.Add("5 load values", expSw);
         var catalogue = await unitCatalog.GetAsync(ct).ConfigureAwait(false);
 
         // ⚠ Той самий принцип для REGFIELD: знімок полів довідника читається
@@ -1129,7 +1135,9 @@ public sealed class RecalculationService(
             }
         }
 
+        ExpClock.Add("6 registries, source, names", expSw);
         EvaluateTargets(targets, narrowRows: true);
+        ExpClock.Add("7 evaluate", expSw);
 
         // D-230: Rollup — ПІСЛЯ формул документа (значення джерела вже перераховані) і тим самим шляхом
         // запису: записи йдуть у `byInstance`, далі той самий `WriteBatchAsync`/аудит/гейти аркушів.
@@ -1268,6 +1276,7 @@ public sealed class RecalculationService(
             }
         }
 
+        ExpClock.Add("8 relations", expSw);
         var written = byInstance.Values.Sum(cells => cells.Count);
 
         // ✎ C-1: комірки аркуша з помилкою — викликачу подання (RecalculateSheetForSubmitAsync), навіть коли нічого
@@ -1287,6 +1296,7 @@ public sealed class RecalculationService(
                 fullRun: dirty is null && crossPeriodSources is null,
                 targetFormulas: targets.ToHashSet(), liveFormulas: formulas.Keys.ToHashSet(), now: clock.UtcNow);
 
+        ExpClock.Add("9 error delta", expSw);
         if (written == 0 && errorDelta.IsEmpty)
         {
             return null;
@@ -3319,4 +3329,13 @@ public sealed class RecalculationPlan
 
     /// <summary>Чи є формула знімком.</summary>
     public bool IsSnapshot(int formulaDefId) => _snapshot.Contains(formulaDefId);
+}
+
+/// <summary>Throwaway experiment clock.</summary>
+public static class ExpClock
+{
+    /// <summary>Totals, ms.</summary>
+    public static readonly SortedDictionary<string, double> Ms = new(StringComparer.Ordinal);
+    /// <summary>Adds.</summary>
+    public static void Add(string k, System.Diagnostics.Stopwatch s) { lock (Ms) { Ms[k] = Ms.GetValueOrDefault(k) + s.Elapsed.TotalMilliseconds; } s.Restart(); }
 }

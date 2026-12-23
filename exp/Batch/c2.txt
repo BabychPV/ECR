@@ -1,0 +1,34 @@
+documents 2: project 1 template 1 = 2; with open reopen 0
+STAGE 0 changed-check, all documents of the copy: 3996 ms wall, cpu 2250 ms, reads 132018; document-months with own later edits: 43
+   planned 2 in 1437 ms
+warn: Microsoft.EntityFrameworkCore.Model.Validation[30000]
+      No store type was specified for the decimal property 'SumVersion' on entity type 'RowStamp'. This will cause values to be silently truncated if they do not fit in the default precision and scale. Explicitly specify the SQL server column type that can accommodate all the values in 'OnModelCreating' using 'HasColumnType', specify precision and scale using 'HasPrecision', or configure a value converter using 'HasConversion'.
+warn: Microsoft.EntityFrameworkCore.Query[10103]
+      The query uses the 'First'/'FirstOrDefault' operator without 'OrderBy' and filter operators. This may lead to unpredictable results.
+warn: Microsoft.EntityFrameworkCore.Model.Validation[30000]
+      No store type was specified for the decimal property 'Value' on entity type 'CellRead'. This will cause values to be silently truncated if they do not fit in the default precision and scale. Explicitly specify the SQL server column type that can accommodate all the values in 'OnModelCreating' using 'HasColumnType', specify precision and scale using 'HasPrecision', or configure a value converter using 'HasConversion'.
+WARM-UP calc=2 chunk=2 readers=1 writers=2: WALL 53.28 s = 26639 ms/doc | plan 1437 (22 sql) | read busy 7626, sql cpu 1485, logical reads 116004, cells 165316 | calc busy 73142 (build 285, formulas 40691, methodologies 32079), per doc median 36582 | write busy 14827 in 24 tx, 6499 rows | waits: readers 0, calculators 15311 | live sql during calculation 438 | own cpu 42000 | pc 100 %, not mine 93 % | gc pause 1442 | alloc 955 MB/doc | peak 596 MB
+   VALUES docs 2, failed []: results equal 3478, different 20, missing 0, extra 0, carried over 48; formula cells 164436, changed 24; documents with any difference 2 [96,206]
+      202601 diff v99 ROW-1: 20
+      202601 formula cell: 24
+   LIVE 52 MethodologyStore.cs:225 < CalculationJobCache.cs:215 < CalculationJobCache.cs:218
+   LIVE 52 MethodologyStore.cs:437 < MethodologyStore.cs:433 < MethodologyReadCache.cs:115
+   LIVE 52 MethodologyStore.cs:1056 < MethodologyStore.cs:1052 < MethodologyReadCache.cs:115
+   LIVE 28 MethodologyStore.cs:366 < MethodologyStore.cs:362 < MethodologyReadCache.cs:115
+   LIVE 24 MethodologyStore.cs:366 < MethodologyReadCache.cs:115 < MethodologyStore.cs:42
+   LIVE 22 MethodologyStore.cs:378 < ScriptCalculationModule.cs:184 < CalculationJobCache.cs:215
+   LIVE 17 MethodologyStore.cs:407 < ScriptCalculationModule.cs:184 < CalculationJobCache.cs:215
+   LIVE 15 RegistryStore.cs:1266 < ScriptCalculationModule.cs:716 < ScriptCalculationModule.cs:674
+   LIVE 13 RegistrySnapshotLoader.cs:66 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:56 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:61 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 13 RegistrySnapshotLoader.cs:70 < CalculationJobCache.cs:307 < CalculationJobCache.cs:311
+   LIVE 12 PeriodStore.cs:244 < RecalculationService.cs:754 < RecalculationService.cs:473
+   LIVE 12 PeriodStore.cs:177 < RecalculationService.cs:2780 < RecalculationService.cs:901
+   LIVE 12 CalculationResultStore.cs:982 < CalculationResultStore.cs:924 < CalculationResultStore.cs:879
+   planned 2 in 65 ms
+RUN calc=2 chunk=2 readers=1 writers=2: WALL 12.04 s = 6021 ms/doc | plan 65 (0 sql) | read busy 4307, sql cpu 1610, logical reads 115976, cells 165316 | calc busy 8440 (build 25, formulas 4896, methodologies 3500), per doc median 4262 | write busy 6609 in 24 tx, 6499 rows | waits: readers 0, calculators 8620 | live sql during calculation 0 | own cpu 11500 | pc 100 %, not mine 92 % | gc pause 389 | alloc 771 MB/doc | peak 693 MB
+   VALUES docs 2, failed []: results equal 3478, different 20, missing 0, extra 0, carried over 48; formula cells 164436, changed 24; documents with any difference 2 [96,206]
+      202601 diff v99 ROW-1: 20
+      202601 formula cell: 24
+copy unchanged: 23587/5911641 -> 23587/5911641

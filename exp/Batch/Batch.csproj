@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NoWarn>$(NoWarn);EF1001;CS0618;CA2100</NoWarn>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\Ecr.Infrastructure\Ecr.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Ecr.Calculations\Ecr.Calculations.csproj" />
+    <ProjectReference Include="..\..\src\Ecr.Application\Ecr.Application.csproj" />
+  </ItemGroup>
+</Project>

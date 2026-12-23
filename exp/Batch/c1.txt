@@ -1,0 +1,2 @@
+documents 10: project 1 template 1 = 10; with open reopen 0
+STAGE 0 changed-check, all documents of the copy: 5545 ms wall, cpu 2453 ms, reads 132564; document-months with own later edits: 43

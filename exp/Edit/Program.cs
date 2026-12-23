@@ -1,0 +1,15 @@
+// THROWAWAY: one edit by a person through the product's handler, on my scratch copy only. Args: document period rowKey columnDefId delta
+using System.Globalization; using Ecr.Application; using Ecr.Application.Common; using Ecr.Application.Documents; using Ecr.Application.Documents.Dto; using Ecr.Application.Ports; using Ecr.Calculations; using Ecr.Infrastructure;
+using Microsoft.Data.SqlClient; using Microsoft.Extensions.Configuration; using Microsoft.Extensions.DependencyInjection; using Microsoft.Extensions.Logging;
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+const string Cs = "Server=localhost;Database=EcrScratch_yr1222;Integrated Security=true;TrustServerCertificate=True;Application Name=exp-edit";
+var cfg = new ConfigurationBuilder().AddJsonFile(@"G:\ecr-wt\queue-1\src\Ecr.Api\appsettings.json").AddInMemoryCollection(new Dictionary<string, string> { ["ConnectionStrings:Ecr"] = Cs, ["Jobs:Queue:Mode"] = "Database" }).Build();
+var s = new ServiceCollection(); s.AddSingleton<IConfiguration>(cfg); s.AddLogging(b => b.SetMinimumLevel(LogLevel.Error).AddSimpleConsole()); s.AddMemoryCache(); s.AddEcrInfrastructure(cfg); s.AddEcrCalculations(cfg.GetSection(CalculationLimits.SectionName).Get<CalculationLimits>()); s.AddEcrApplication(); s.AddScoped<ICurrentUser, Person>();
+var (doc, period, row, col, delta) = (long.Parse(args[0]), int.Parse(args[1]), args[2], int.Parse(args[3]), decimal.Parse(args[4]));
+await using var c = new SqlConnection(Cs); await c.OpenAsync(); var k = new SqlCommand("SELECT i.Id,r.RowVersion,d.Code,v.ValueNumeric FROM doc.TableInstance i JOIN cfg.ColumnDef d ON d.TableDefId=i.TableDefId AND d.Id=@c JOIN doc.TableRow r ON r.PeriodKey=i.PeriodKey AND r.TableInstanceId=i.Id AND r.RowKey=@r AND r.IsDeleted=0 JOIN doc.CellValue v ON v.PeriodKey=r.PeriodKey AND v.TableRowId=r.Id AND v.ColumnDefId=d.Id WHERE i.DocumentId=@d AND i.PeriodKey=@p AND i.SheetCopyId IS NULL", c);
+k.Parameters.AddWithValue("@c", col); k.Parameters.AddWithValue("@r", row); k.Parameters.AddWithValue("@d", doc); k.Parameters.AddWithValue("@p", period);
+long inst; byte[] ver; string code; decimal old; await using (var r = await k.ExecuteReaderAsync()) { if (!await r.ReadAsync()) { Console.WriteLine("cell not found"); return 2; } inst = r.GetInt64(0); ver = (byte[])r[1]; code = r.GetString(2); old = r.GetDecimal(3); }
+await using var sp = s.BuildServiceProvider(); await using var scope = sp.CreateAsyncScope();
+await scope.ServiceProvider.GetRequiredService<PatchCellsHandler>().HandleAsync(new PatchCellsRequest(inst, period, "UserEdit", [new PatchRow(row, Convert.ToBase64String(ver), [new PatchCell(code, old + delta)])], true), default);
+Console.WriteLine($"edited {doc}/{period} {row}.{code}: {old} -> {old + delta}"); return 0;
+sealed class Person : ICurrentUser { public int? UserId => 9; public string UserName => null; public string CorrelationId => "exp-edit"; public string Language => "en"; public IReadOnlyList<string> GroupSids => []; }
