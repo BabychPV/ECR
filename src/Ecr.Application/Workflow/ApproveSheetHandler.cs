@@ -413,7 +413,8 @@ public sealed class ApproveSheetHandler(
             // маршруту (підписувати дані без затвердженого джерела немає сенсу; проміжний підпис теж). Відхилення
             // (approved = false) не блокується. Під блокуванням аркуша, до зрізу й зміни стану; за Any — нічого.
             await SourceMonthApprovalCheck
-                .EnsureApprovedAsync(sourceMonthGate, documentId, periodKey, "Затвердження", ct)
+                .EnsureApprovedAsync(
+                    sourceMonthGate, documentId, periodKey, "Затвердження", ct, Documents.SourceDocumentNames.For(access, profile))
                 .ConfigureAwait(false);
 
             // ✎ F5: місяць ще чекає каскаду від зміни джерела — затверджений аркуш каскад не переписує, тож підпис закріпив
@@ -422,7 +423,7 @@ public sealed class ApproveSheetHandler(
                 .EnsureNotPendingAsync(
                     cascadeGate, documentId, periodKey, "Затвердження", ct,
                     token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                    async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed)
+                    Documents.SourceDocumentNames.For(access, profile))
                 .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).

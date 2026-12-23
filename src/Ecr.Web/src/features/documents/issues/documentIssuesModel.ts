@@ -799,7 +799,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       recalcPending = true;
       continue;
     }
-    if (gate === 'sourceMonth' && liveCause('sourceNotApproved', period)) continue;
+    if ((gate === 'sourceMonth' || gate === 'sourceMonthHidden') && liveCause('sourceNotApproved', period)) continue;
     if (gate === 'sourceOutdated' && liveCause('sourceOutdated', period)) continue;
     if (gate === 'sourceProject' && liveCause('sourceProjectMissing', period)) continue;
     if (gate === 'orphans' && hasLinkItem) continue;
@@ -878,6 +878,7 @@ function gateWhy(gate: GateKind): string {
     case 'orphans':
       return t('inspector.issues.why.gateOrphans');
     case 'recalcPending':
+    case 'sourceMonthHidden':
     case 'hidden':
     case 'other':
       return t('inspector.issues.why.blocksSubmit');
