@@ -36,17 +36,7 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
     {
         const int rounds = 3; // about 12 s each: the recalculation of a consumer waits for further changes of its source
         var s = await ArrangeAsync(consumerInput: true).ConfigureAwait(true);
-        string rowKey;
-        string inputCode;
-        await using (var db = s.Builder.CreateContext())
-        {
-            rowKey = await db.TableRows.AsNoTracking()
-                .Where(r => r.PeriodKeyValue == PeriodKeyValue && r.Id == s.Consumer.RowIds[0])
-                .Select(r => r.RowKeyValue).SingleAsync().ConfigureAwait(true);
-            var inputId = s.Consumer.ColumnDefIds[1];
-            inputCode = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == inputId).Select(c => c.Code).SingleAsync().ConfigureAwait(true);
-        }
-
+        var (rowKey, inputCode) = await InputCellAsync(s).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
         using var watch = new SqlDeadlockWatch("UPDATE doc.TableInstance SET ModifiedAt");
@@ -62,7 +52,7 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             });
             do
             {
-                await EnterAsync(++entered).ConfigureAwait(true);
+                await EnterAsync(app, client, s, rowKey, inputCode, ++entered).ConfigureAwait(true);
                 await Task.Delay(50).ConfigureAwait(true);
             }
             while (!cascade.IsCompleted);
@@ -77,40 +67,52 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
 
         // Every cascade changed a calculated number, so at least that many instance updates were seen.
         Assert.True(watch.Seen >= rounds, $"{watch.Seen} updates of a table instance in {rounds} rounds, {entered} edits.");
+    }
 
-        async Task EnterAsync(int value)
-        {
-            var table = await ExpectAsync(
-                    app, HttpStatusCode.OK,
-                    client.GetAsync(new Uri(
-                        $"/api/v1/documents/{s.Consumer.DocumentId}/tables/{s.Consumer.TableInstanceId}", UriKind.Relative)))
-                .ConfigureAwait(false);
-            using var parsed = JsonDocument.Parse(table);
-            var version = parsed.RootElement.GetProperty("rows").EnumerateArray()
-                .Single(r => r.GetProperty("rowKey").GetString() == rowKey)
-                .GetProperty("rowVersion").GetString();
+    /// <summary>Row key and code of the consumer's input cell (the second column).</summary>
+    private static async Task<(string RowKey, string ColumnCode)> InputCellAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var rowKey = await db.TableRows.AsNoTracking()
+            .Where(r => r.PeriodKeyValue == PeriodKeyValue && r.Id == s.Consumer.RowIds[0])
+            .Select(r => r.RowKeyValue).SingleAsync().ConfigureAwait(false);
+        var inputId = s.Consumer.ColumnDefIds[1];
+        return (rowKey, await db.ColumnDefs.AsNoTracking().Where(c => c.Id == inputId).Select(c => c.Code).SingleAsync().ConfigureAwait(false));
+    }
 
-            await ExpectAsync(
-                    app, HttpStatusCode.OK,
-                    client.PatchAsJsonAsync(
-                        new Uri($"/api/v1/documents/{s.Consumer.DocumentId}/cells", UriKind.Relative),
-                        new
+    /// <summary>A person enters a number in the consumer: the version of the row, then the edit; both must succeed.</summary>
+    private static async Task EnterAsync(EcrApiFactory app, HttpClient client, Scenario s, string rowKey, string inputCode, int value)
+    {
+        var table = await ExpectAsync(
+                app, HttpStatusCode.OK,
+                client.GetAsync(new Uri(
+                    $"/api/v1/documents/{s.Consumer.DocumentId}/tables/{s.Consumer.TableInstanceId}", UriKind.Relative)))
+            .ConfigureAwait(false);
+        using var parsed = JsonDocument.Parse(table);
+        var version = parsed.RootElement.GetProperty("rows").EnumerateArray()
+            .Single(r => r.GetProperty("rowKey").GetString() == rowKey)
+            .GetProperty("rowVersion").GetString();
+
+        await ExpectAsync(
+                app, HttpStatusCode.OK,
+                client.PatchAsJsonAsync(
+                    new Uri($"/api/v1/documents/{s.Consumer.DocumentId}/cells", UriKind.Relative),
+                    new
+                    {
+                        tableInstanceId = s.Consumer.TableInstanceId,
+                        periodKey = PeriodKeyValue,
+                        origin = "UserEdit",
+                        rows = new[]
                         {
-                            tableInstanceId = s.Consumer.TableInstanceId,
-                            periodKey = PeriodKeyValue,
-                            origin = "UserEdit",
-                            rows = new[]
+                            new
                             {
-                                new
-                                {
-                                    rowKey,
-                                    baseVersion = version,
-                                    cells = new[] { new { columnCode = inputCode, value = value.ToString(CultureInfo.InvariantCulture) } },
-                                },
+                                rowKey,
+                                baseVersion = version,
+                                cells = new[] { new { columnCode = inputCode, value = value.ToString(CultureInfo.InvariantCulture) } },
                             },
-                        }))
-                .ConfigureAwait(false);
-        }
+                        },
+                    }))
+            .ConfigureAwait(false);
     }
 
     /// <summary>The consumer's own formula column: twice the number in the second column.</summary>
