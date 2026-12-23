@@ -48,7 +48,7 @@ function ValuesTable({ issue, tables, names }: Pick<WaitingContext, 'tables' | '
         <thead>
           <tr>
             <th scope="col">{t('issues.waiting.cell')}</th>
-            <th scope="col">{t('issues.waiting.approved')}</th>
+            <th scope="col">{issue.state === 'Waiting' ? t('issues.waiting.approved') : t('issues.waiting.inTable')}</th>
             <th scope="col">{t('issues.waiting.fromSource')}</th>
           </tr>
         </thead>

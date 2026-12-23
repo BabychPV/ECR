@@ -267,6 +267,7 @@ for (const layout of Layouts) {
     expect(reopened.status(), await reopened.text().catch(() => '')).toBeLessThan(300);
     expect(reopened.request().postDataJSON()).toMatchObject({ sheetDefId: world.sheetDefId, periodKey: world.approved });
     await expect(line).toHaveAttribute('data-waiting-state', 'BeingWritten', { timeout: 30_000 });
+    await expect(page.locator('[data-issues-kind="waiting"]')).toHaveText('Values of the source');
     await expect(leave).toHaveCount(0);
     await expect(line.locator('[data-waiting-reopen]')).toHaveCount(0);
     await checkLook(page, line, `${layout.sheet}-writing`);

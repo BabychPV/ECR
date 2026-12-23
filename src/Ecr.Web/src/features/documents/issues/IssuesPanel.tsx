@@ -335,8 +335,9 @@ function Sections({
             return (
               <Fragment key={kind}>
                 <h4 className="ecr-insp-group" data-issues-kind={kind}>
-                  <span>{kindTitle(kind)}</span>
-                  <span>{list.reduce((sum, item) => sum + item.count, 0)}</span>
+                  {/* After the reopening no month holds the values back any more; values that are being written are not counted. */}
+                  <span>{kind === 'waiting' && list.every((item) => item.waiting?.state !== 'Waiting') ? t('issues.waiting.kindReopened') : kindTitle(kind)}</span>
+                  <span>{list.reduce((sum, item) => sum + item.count, 0) || null}</span>
                 </h4>
                 {list.slice(0, limit).map((item) => {
                   const other = item.sheetKey !== null && item.sheetKey !== activeSheet;

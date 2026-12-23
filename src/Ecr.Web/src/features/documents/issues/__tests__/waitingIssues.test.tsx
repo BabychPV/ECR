@@ -197,6 +197,9 @@ describe('who sees what', () => {
     expect(issueTotals(issues, template.sheet).document).toBe(2);
     show(template, issues);
     expect(row().textContent).toContain('issues.waiting.titleBeingWritten');
+    // The month is open again: neither the heading nor the column speaks of an approved one.
+    expect(row().textContent).toContain('issues.waiting.inTable');
+    expect(document.querySelector('[data-issues-kind="waiting"]')?.textContent).toContain('issues.waiting.kindReopened');
   });
 
   it('the same issue read with the original and with a copy is one', () => {
