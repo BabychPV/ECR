@@ -244,15 +244,13 @@ public sealed class ProvisionRaceTests(SqlServerFixture sql, ITestOutputHelper o
     }
 
     /// <summary>Системне створення дерева НАЕ з кодом <paramref name="code"/> у власній області DI — як крок старту.</summary>
-    private static async Task<EnsureResult> EnsureAsync(EcrApiFactory app, string code, Task? gate = null)
+    private static async Task<EnsureResult> EnsureAsync(EcrApiFactory app, string code, Barrier? gate = null)
     {
         await using var scope = app.Services.CreateAsyncScope();
         var settings = scope.ServiceProvider.GetRequiredService<AirLimitsSettings>() with { NaeRegistryCode = code };
         var provisioner = ActivatorUtilities.CreateInstance<AirTypeSystemProvisioner>(scope.ServiceProvider, settings);
-        if (gate is not null)
-        {
-            await gate;
-        }
+        // Both are ready before either starts; the threads meet here themselves, so nothing is left for the pool to delay.
+        Assert.True(gate?.SignalAndWait(TimeSpan.FromSeconds(60)) != false, "the other start did not get ready");
 
         var started = DateTime.UtcNow;
         try
@@ -270,11 +268,9 @@ public sealed class ProvisionRaceTests(SqlServerFixture sql, ITestOutputHelper o
     /// <summary>Два «старти» одночасно: обидві області готові, бар'єр відпускає обидва разом.</summary>
     private static async Task<(EnsureResult[] Results, bool Overlapped)> RaceAsync(EcrApiFactory app, string code)
     {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var one = Task.Run(() => EnsureAsync(app, code, gate.Task));
-        var two = Task.Run(() => EnsureAsync(app, code, gate.Task));
-        await Task.Delay(200);
-        gate.SetResult();
+        using var gate = new Barrier(2);
+        var one = Task.Run(() => EnsureAsync(app, code, gate));
+        var two = Task.Run(() => EnsureAsync(app, code, gate));
         var results = await Task.WhenAll(one, two);
         var overlapped = results[0].Started < results[1].Finished && results[1].Started < results[0].Finished;
         return (results, overlapped);
