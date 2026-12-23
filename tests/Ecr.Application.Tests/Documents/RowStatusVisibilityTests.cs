@@ -165,14 +165,20 @@ public sealed class RowStatusVisibilityTests
     [InlineData("status", 202609, false)]
     [InlineData("result", 202609, true)]
     [InlineData("none", 202609, true)]
-    public Task The_status_of_a_row_follows_the_month_of_its_status_column(string ofJanuary, int readsFrom, bool visible)
-        => StatusOfSeptemberAsync(ofJanuary, readsFrom, visible, (table, result, _) =>
+    public async Task The_status_of_a_row_follows_the_month_of_its_status_column(string ofJanuary, int readsFrom, bool visible)
+    {
+        var (status, inWorkbook) = await StatusOfSeptemberAsync(ofJanuary, readsFrom, (table, result, _) =>
         {
             var methodologies = Substitute.For<IMethodologyStore>();
             methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
                 .ReturnsForAnyArgs([new ColumnResultBinding(table, result, 7, "Total", "{}", [71])]);
             return methodologies;
         });
+
+        // The year workbook of the same reader names the same rows.
+        Assert.Equal(visible ? "NotCalculatedInactive" : null, status);
+        Assert.Equal(visible ? ["R1"] : [], inWorkbook);
+    }
 
     /// <summary>
     /// Both rules together: the approval says WHICH columns the status of the month was made of (R4), the month a column belongs to
@@ -189,8 +195,9 @@ public sealed class RowStatusVisibilityTests
     [InlineData(true, 202609, false)]
     [InlineData(true, 202601, true)]
     [InlineData(false, 202609, true)]
-    public Task An_approved_month_asks_a_reader_for_the_columns_of_its_approval_in_their_own_month(bool approved, int readsFrom, bool visible)
-        => StatusOfSeptemberAsync("status", readsFrom, visible, (table, result, other) =>
+    public async Task An_approved_month_asks_a_reader_for_the_columns_of_its_approval_in_their_own_month(bool approved, int readsFrom, bool visible)
+    {
+        var (status, inWorkbook) = await StatusOfSeptemberAsync("status", readsFrom, (table, result, other) =>
         {
             var methodologies = Substitute.For<IMethodologyStore, IApprovedResultBindings>();
             ((IApprovedResultBindings)methodologies)
@@ -203,8 +210,13 @@ public sealed class RowStatusVisibilityTests
             return methodologies;
         });
 
-    private static async Task StatusOfSeptemberAsync(
-        string ofJanuary, int readsFrom, bool visible, Func<int, int, int, IMethodologyStore> store)
+        Assert.Equal(visible ? "NotCalculatedInactive" : null, status);
+        Assert.Equal(visible ? ["R1"] : [], inWorkbook);
+    }
+
+    /// <summary>What reader 9 learns about row R1 in September: the status in the row inspector and the rows of the year workbook.</summary>
+    private static async Task<(string? Status, IReadOnlyList<string?> InWorkbook)> StatusOfSeptemberAsync(
+        string ofJanuary, int readsFrom, Func<int, int, int, IMethodologyStore> store)
     {
         const int September = 202609;
         var template = new TemplateBuilder { TemplateVersionId = Version };
@@ -253,15 +265,12 @@ public sealed class RowStatusVisibilityTests
                 statuses, rows, services.GetRequiredService<RowStatusVisibility>(), access, user)
             .HandleAsync(Document, September, Instance, "R1", CancellationToken.None);
 
-        Assert.Equal(visible ? "NotCalculatedInactive" : null, dto.Status);
-
-        // The year workbook of the same reader names the same rows.
         statuses.ReadYearAsync(Document, September / 100, Arg.Any<CancellationToken>())
             .Returns([new RowStatusYearLine(
                 September, table.Id, null, "S03", "T3_00", "R1", "METHOD", RowCalculationReason.ExcludedInactive, Version)]);
         var sheet = await StatusSheetOfTheYearAsync(
             access, metadata, methodologies, statuses, services.GetRequiredService<RowStatusVisibility>(), September / 100);
-        Assert.Equal(visible ? ["R1"] : [], sheet.Rows.Select(r => r[4]));
+        return (dto.Status, [.. sheet.Rows.Select(r => r[4])]);
     }
 
     /// <summary>The sheet of row statuses that the export job writes for reader 9; the overview itself is empty.</summary>
