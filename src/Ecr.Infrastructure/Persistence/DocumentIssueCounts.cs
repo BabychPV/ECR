@@ -73,9 +73,12 @@ internal static class DocumentIssueCounts
                              WHERE h.d = w.DocumentId AND h.code = hs.Code AND h.copy = ISNULL(i.SheetCopyId, 0))
         """;
 
-    /// <summary>A person has left the approved value and it is still the one he saw (<c>WaitingValueText</c> is its text).</summary>
+    /// <summary>
+    /// <c>kept.yes</c>: a person has left the approved value and it is still the one he saw (<c>WaitingValueText</c> is its text). The cell is
+    /// read only for a value that was left.
+    /// </summary>
     private const string StillLeft = """
-        w.LeftAt IS NOT NULL AND EXISTS (
+        CROSS APPLY (SELECT CASE WHEN w.LeftAt IS NOT NULL AND EXISTS (
             SELECT 1
             FROM (SELECT 1 AS one) o
             LEFT JOIN (doc.TableRow lr
@@ -88,7 +91,7 @@ internal static class DocumentIssueCounts
                    AND (lv.ValueNumeric = TRY_CAST(w.LeftApproved AS decimal(34, 16))
                         OR lv.ValueDate = TRY_CONVERT(datetime2(3), w.LeftApproved, 126)
                         OR lv.ValueBool = CASE w.LeftApproved WHEN N'True' THEN 1 WHEN N'False' THEN 0 END
-                        OR lv.ValueString = w.LeftApproved COLLATE Latin1_General_BIN2)))
+                        OR lv.ValueString = w.LeftApproved COLLATE Latin1_General_BIN2))) THEN 1 ELSE 0 END AS yes) kept
         """;
 
     /// <summary>What still holds the blockers <c>g.b</c> back (2: Approved; a version without approval holds nothing), and in which months.</summary>
@@ -289,10 +292,11 @@ internal static class DocumentIssueCounts
             INSERT INTO @waiting (d, n)
             SELECT g.d, SUM({WaitingCounted})
             FROM (SELECT w.DocumentId AS d, w.BlockersJson AS b, COUNT(*) AS total,
-                         SUM(CASE WHEN {StillLeft} THEN 0 ELSE 1 END) AS n,
+                         SUM(1 - kept.yes) AS n,
                          SUM(CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END) AS old
                   FROM @docs x
                   {WaitingOfDocument}
+                  {StillLeft}
                   GROUP BY w.DocumentId, w.BlockersJson) g
             {WaitingHeld}
             GROUP BY g.d;
@@ -303,7 +307,8 @@ internal static class DocumentIssueCounts
             FROM @docs x
             WHERE EXISTS (SELECT 1
                           {WaitingOfDocumentFirst}
-                          CROSS APPLY (SELECT w.DocumentId AS d, w.BlockersJson AS b, 1 AS total, CASE WHEN {StillLeft} THEN 0 ELSE 1 END AS n,
+                          {StillLeft}
+                          CROSS APPLY (SELECT w.DocumentId AS d, w.BlockersJson AS b, 1 AS total, 1 - kept.yes AS n,
                                               CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END AS old) g
                           {WaitingHeld}
                           WHERE {WaitingCounted} > 0);

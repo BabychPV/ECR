@@ -289,7 +289,7 @@
   color: var(--mantine-color-statusWarning-text);
   font-size: 0.625rem;
   font-weight: 600;
-  line-height: 12px;
+  line-height: 1.2;
   text-align: center;
 }
 

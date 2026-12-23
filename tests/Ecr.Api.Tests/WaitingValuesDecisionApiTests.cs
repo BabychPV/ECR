@@ -359,7 +359,10 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         Environment.SetEnvironmentVariable(FlagVariable, routing ? "true" : "false");
         try
         {
-            return new EcrApiFactory(sql);
+            // The host reads the variable when it starts: here, not at the first request.
+            var app = new EcrApiFactory(sql);
+            using var warm = app.CreateClient();
+            return app;
         }
         finally
         {

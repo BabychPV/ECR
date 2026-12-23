@@ -210,17 +210,21 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
         var bound = inSource ? await BindSourceAsync(arranged) : null;
         try
         {
+            // The run of the source in the first night wakes its reader in the second; the third is quiet.
             await BaselineAsync(arranged, ChangeSlot, bound?.Source.DocumentId);
+            var second = await NightlyAsync(arranged, ChangeSlot.AddDays(1));
+            await RunChildrenAsync(arranged, second.Children, ChangeSlot.AddDays(1));
+            Assert.Empty((await NightlyAsync(arranged, ChangeSlot.AddDays(2))).Children);
+
             await using (var db = arranged.Builder.CreateContext())
             {
                 var decided = bound?.Source ?? arranged.Document;
                 db.ApprovalEvents.Add(ApprovalEvent.WaitingValuesDecided(
-                    decided.DocumentId, decided.SheetDefId, January.Value, null, left: true, count: 3, byUserId: 1, ChangeSlot.AddHours(1)));
+                    decided.DocumentId, decided.SheetDefId, January.Value, null, left: true, count: 3, byUserId: 1, ChangeSlot.AddDays(2).AddHours(1)));
                 await db.SaveChangesAsync();
             }
 
-            var next = await NightlyAsync(arranged, ChangeSlot.AddDays(1));
-            Assert.DoesNotContain(next.Children, c => c.DocumentId == arranged.Document.DocumentId);
+            Assert.Empty((await NightlyAsync(arranged, ChangeSlot.AddDays(3))).Children);
         }
         finally
         {
