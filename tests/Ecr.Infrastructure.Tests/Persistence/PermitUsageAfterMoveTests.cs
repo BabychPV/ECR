@@ -169,6 +169,30 @@ public sealed class PermitUsageAfterMoveTests(SqlServerFixture sql, ITestOutputH
         await AssertUsedInAsync(world, permits.Ids[3], June);
     }
 
+    /// <summary>
+    /// The undo of the latest permit asks it: opened in a month after the move, a month divided before the move still holds the permit.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_row_has_the_parts_of_its_months_before_the_move()
+    {
+        var permits = await PermitsAsync(2);
+        var world = await MoveAsync([May]);
+        await using var db = world.Builder.CreateContext();
+        db.CellPermitParts.Add(Part(world, world.Old.TableDefId, world.Old.ColumnDefIds[1], permits.Ids[0]));
+        await db.SaveChangesAsync();
+        var store = new PermitHistoryStore(db);
+
+        Task<bool> HasAsync(int tableId, int row, long permitId)
+            => store.RowHasPartsOfAsync(world.Old.DocumentId, tableId, null, world.RowKeys[row], permitId, CancellationToken.None);
+
+        Assert.True(await HasAsync(world.Old.TableDefId, 0, permits.Ids[0]));
+        Assert.True(await HasAsync(world.NewTableId, 0, permits.Ids[0]));
+        Assert.False(await HasAsync(world.NewTableId, 1, permits.Ids[0]));
+        Assert.False(await HasAsync(world.NewTableId, 0, permits.Ids[1]));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
