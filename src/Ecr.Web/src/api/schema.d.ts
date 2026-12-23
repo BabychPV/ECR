@@ -60802,20 +60802,8 @@ export interface components {
         };
         /** @description Прапори розрахунків цього процесу (B105). */
         SystemFactsCalculationsDto: {
-            /**
-             * Format: int32
-             * @description B80: затверджених місяців обраного документа HSE400 поточного року (0–12); `null` — зв'язки або документа
-             *     поточного року немає.
-             */
-            hse400ApprovedMonths?: null | number;
-            /** @description B80 (N1): стан-ворота джерела HSE400 — `any` або `approvedOnly`; `null` — джерела немає. */
-            hse400SourceState?: null | string;
-            /**
-             * @description B80: `true` — документ HSE400 поточного року є і зв'язка або ще на `any` (Land читає й незатверджене), або
-             *     на `approvedOnly`, а місяць із введеними даними не затверджений (Land цього місяця без складу).
-             * @default false
-             */
-            hse400SourceWarning: boolean;
+            /** @description One item per source template that a formula or methodology reads, ordered by template code; empty when nothing is read. */
+            sourceDocuments: components["schemas"]["SystemFactsSourceDocumentDto"][];
         };
         /** @description Стан БД: лише число й мітки часу, без шляхів чи імен. */
         SystemFactsDbDto: {
@@ -60875,6 +60863,23 @@ export interface components {
              * @description Коли стартував процес, UTC.
              */
             startedAt: string;
+        };
+        /** @description State of one source template in the current year. */
+        SystemFactsSourceDocumentDto: {
+            /**
+             * Format: int32
+             * @description Approved months of the chosen source document (0-12); `null` - no document this year.
+             */
+            approvedMonths: null | number;
+            /** @description Gate of the source: `any` or `approvedOnly`. */
+            state: string;
+            /** @description Code of the source template. */
+            templateCode: string;
+            /**
+             * @description `true` - the document exists and either the gate is still `any`, or it is `approvedOnly` and a month with entered data is
+             *     not approved.
+             */
+            warning: boolean;
         };
         /** @description Лічильники джерел збору: лише числа, без назв і адрес. */
         SystemFactsSourcesDto: {

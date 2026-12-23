@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/Hse400DocumentReaderTests.Rules.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentReaderTests.Rules.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// direct-ref-cleanup P4: поведінка складу HSE400, яку доти тримали тести шару підміни довідника
 /// (<c>LandHse400CompositionRegistryTests.Document/SourceGate/SourceHealth</c>), — тепер на <c>DOCVALUE</c>.
 /// </summary>
-public sealed partial class Hse400DocumentReaderTests
+public sealed partial class SourceDocumentReaderTests
 {
     private const string CalculatedKey = "F_FuelLowerHeating_20";
     private static readonly int[] FirstMonthOnly = [1];
@@ -28,7 +28,7 @@ public sealed partial class Hse400DocumentReaderTests
     /// Порожній <c>F_&lt;X&gt;</c> місяця, де весь ввід — нулі, — 0 (як стара система), а місяця з ненульовим вводом — немає
     /// даних; введений нуль — число.
     /// </summary>
-    /// <remarks>Мутація: у <c>Hse400CompositionReader</c> не додавати 0 (<c>if (!allZero)</c> → <c>if (true)</c>) — червоний.</remarks>
+    /// <remarks>Мутація: у <c>SourceDocumentCompositionReader</c> не додавати 0 (<c>if (!allZero)</c> → <c>if (true)</c>) — червоний.</remarks>
     [Fact]
     public async Task Порожній_F_місяця_з_нульовим_вводом_дає_0_а_з_ненульовим_немає_даних()
     {
@@ -47,7 +47,7 @@ public sealed partial class Hse400DocumentReaderTests
     /// <c>ApprovedOnly</c>: повернутий у роботу місяць і нульовий паритет незатвердженого місяця даних не дають; затверджена
     /// КОПІЯ аркуша місяця не затверджує.
     /// </summary>
-    /// <remarks>Мутація: <c>approvedOnly = false</c> у <c>Hse400DocumentReader.GetAsync</c> — червоний.</remarks>
+    /// <remarks>Мутація: <c>approvedOnly = false</c> у <c>SourceDocumentReader.GetAsync</c> — червоний.</remarks>
     [Fact]
     public async Task ApprovedOnly_копія_повернення_й_нульовий_паритет()
     {
@@ -98,7 +98,7 @@ public sealed partial class Hse400DocumentReaderTests
         var now = new DateTime(Year, 11, 17, 12, 0, 0, DateTimeKind.Utc);
 
         // Шаблон не «один документ на проєкт» — не джерело: фактів немає.
-        Assert.Null((await HealthAsync(m, now)).Hse400Source);
+        Assert.Empty((await HealthAsync(m, now)).SourceDocuments);
 
         await using (var db = sql.CreateContext())
         {
@@ -107,10 +107,10 @@ public sealed partial class Hse400DocumentReaderTests
         }
 
         // ✎ no-hardcode PR4: шаблон «один документ на проєкт», але його ніхто не читає (немає ребра DOCVALUE) — фактів немає.
-        Assert.Null((await HealthAsync(m, now)).Hse400Source);
+        Assert.Empty((await HealthAsync(m, now)).SourceDocuments);
         await ConsumerEdgeAsync(m.Document);
 
-        var any = (await HealthAsync(m, now)).Hse400Source!;
+        var any = Assert.Single((await HealthAsync(m, now)).SourceDocuments);
         Assert.False(any.ApprovedOnly);
         Assert.Equal(0, any.ApprovedMonths);
         Assert.True(any.UnapprovedMonthWithData);
@@ -122,17 +122,17 @@ public sealed partial class Hse400DocumentReaderTests
         }
 
         await SourceIssueWorld.AddStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 1, DateTime.UtcNow, DateTime.UtcNow);
-        var january = (await HealthAsync(m, now)).Hse400Source!;
+        var january = Assert.Single((await HealthAsync(m, now)).SourceDocuments);
         Assert.True(january.ApprovedOnly);
         Assert.Equal(1, january.ApprovedMonths);
         Assert.True(january.UnapprovedMonthWithData);
 
         await SourceIssueWorld.AddStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 2, DateTime.UtcNow, DateTime.UtcNow);
-        var both = (await HealthAsync(m, now)).Hse400Source!;
+        var both = Assert.Single((await HealthAsync(m, now)).SourceDocuments);
         Assert.Equal(2, both.ApprovedMonths);
         Assert.False(both.UnapprovedMonthWithData);
 
-        var otherYear = (await HealthAsync(m, now.AddYears(1))).Hse400Source!;
+        var otherYear = Assert.Single((await HealthAsync(m, now.AddYears(1))).SourceDocuments);
         Assert.Null(otherYear.ApprovedMonths);
         Assert.False(otherYear.UnapprovedMonthWithData);
     }

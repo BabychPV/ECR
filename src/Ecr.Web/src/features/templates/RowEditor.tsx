@@ -115,6 +115,16 @@ export function RowEditor({
         onChange={(event) => onChange({ ...draft, isReadOnly: event.currentTarget.checked })}
       />
 
+      {draft.isCalculated && (
+        <TextInput
+          label={t('rows.calculationTarget')}
+          description={t('rows.calculationTargetHint')}
+          value={draft.calculationTarget}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...draft, calculationTarget: event.currentTarget.value })}
+        />
+      )}
+
       {!draft.hasFullLabel && <Alert color="statusWarning">{t('rows.partialLabelWarning')}</Alert>}
 
       {blocker !== null && <Alert color="statusWarning">{blockerLabel(blocker)}</Alert>}

@@ -55,7 +55,7 @@ const Issues: DocumentIssues = {
       count: 3,
       entries: ['R1', 'R2', 'R3'].map((rowKey) => ({ key: rowKey, where: `Row ${rowKey}`, text: null, target: target(rowKey), pending: false })),
       target: { type: 'sourceDocument', periodKey: 202606, templateCode: 'SRC_COMPOSITION' },
-      targetLabel: 'openHse400',
+      targetLabel: 'openSource',
     }),
   ],
 };
