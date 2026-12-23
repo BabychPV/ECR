@@ -16,7 +16,8 @@ namespace Ecr.Application.Ports;
 /// <para>
 /// Called where a month changes from «may not be recalculated» to «may» (<see cref="ICalculationTrigger.FilterRecalculableAsync"/>):
 /// a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated
-/// draft project. NOT called when a period is reopened (by a person, for one document, by the year job): that is possible only
+/// draft project. A sheet returned from approved is queued in any case: the runs since its approval skipped it, so its numbers may be older than
+/// any input, and no rule sees that. NOT called when a period is reopened (by a person, for one document, by the year job): that is possible only
 /// while the project window is open, and inside the window
 /// a closed month is recalculated anyway - the migration has already marked and queued it.
 /// </para>
@@ -41,7 +42,7 @@ public interface IUnlockedMonthRecalculation
     /// <param name="scope">Which months were opened.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// Months to enqueue after the commit; empty - no migration since the last calculation, or the jobs are already queued.
+    /// Months to enqueue after the commit; empty - nothing to calculate again, or the jobs are already queued.
     /// </returns>
     public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
 

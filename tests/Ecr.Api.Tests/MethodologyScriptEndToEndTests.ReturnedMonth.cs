@@ -1,10 +1,13 @@
 // tests/Ecr.Api.Tests/MethodologyScriptEndToEndTests.ReturnedMonth.cs
 using System.Net;
 using System.Net.Http.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -73,6 +76,67 @@ public sealed partial class MethodologyScriptEndToEndTests
         var result = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r.Output == "OUT_B");
         Assert.Equal((expected, false), ((int)result.Value, result.Stale));
         Assert.Equal(expected, await SliceValueAsync(u.Worker, b, 0, "OUT_B").ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// The calculation queued by the return fails for good. The number is the old one: the person sees that, and the sheet can't be
+    /// submitted with it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-returned-month-old-inputs")]
+    public async Task A_returned_sheet_whose_calculation_failed_is_out_of_date_and_not_submitted()
+    {
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var b = await AddSecondSheetAsync(s, value: 4m).ConfigureAwait(true);
+        var broken = new BrokenCalculation();
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services => services.AddScoped<IRecalculationJob>(sp => broken.IsOn
+                ? broken
+                : ActivatorUtilities.CreateInstance<RecalculationJob>(sp)),
+        };
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var m = await CreateScriptVersionAsync(u.Author, "B").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, m, $"rows from {b.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * 3;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, m, b, rowIndex: 0, value: 4m, extra: [], expected: """{"OUT_B":12}""").ConfigureAwait(true);
+        await PublishAsync(u.Publisher, m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        await ApproveSecondSheetAsync(s, b).ConfigureAwait(true);
+        await ChangeApprovedValueAsync(b, 5m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+
+        broken.IsOn = true;
+        using var approver = await SignInAsync(app, ["Document.View", "Document.Reopen", "Calculation.View"], s, GrantLevel.Approve).ConfigureAwait(true);
+        var sheet = new { sheetDefId = b.Document.SheetDefId, periodKey = s.PeriodKey, reason = "correction", acknowledgeWarnings = true };
+        using var returned = await approver.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Document.DocumentId}/reopen", UriKind.Relative), sheet).ConfigureAwait(true);
+        Assert.True(returned.IsSuccessStatusCode, await returned.Content.ReadAsStringAsync().ConfigureAwait(true));
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.True(broken.Runs > 0, "the calculation was not started");
+
+        using var submitted = await approver.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Document.DocumentId}/submit", UriKind.Relative), sheet).ConfigureAwait(true);
+        var answer = await submitted.Content.ReadAsStringAsync().ConfigureAwait(true);
+        var result = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r.Output == "OUT_B");
+        Assert.True(result.Stale && submitted.StatusCode == HttpStatusCode.UnprocessableEntity, $"{result} / {submitted.StatusCode}: {answer}");
+    }
+
+    /// <summary>Fails in a way that isn't repeated.</summary>
+    private sealed class BrokenCalculation : IRecalculationJob
+    {
+        private int _runs;
+
+        public bool IsOn { get; set; }
+
+        public int Runs => Volatile.Read(ref _runs);
+
+        public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _runs);
+            throw new InsufficientExecutionStackException("injected: the calculation fails for good");
+        }
     }
 
     private static async Task ApproveSecondSheetAsync(Stand s, Stand b)

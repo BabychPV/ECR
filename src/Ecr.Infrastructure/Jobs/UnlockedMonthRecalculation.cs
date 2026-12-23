@@ -30,6 +30,14 @@ public sealed partial class UnlockedMonthRecalculation(
     {
         ArgumentNullException.ThrowIfNull(scope);
         var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
+        if (scope is { Returned: not null, DocumentId: { } document, PeriodKeys: { } returned } && targets.Count < returned.Count)
+        {
+            // The runs since the approval skipped the sheet, and such a run is newer than the inputs that changed meanwhile: a cell, a
+            // methodology, a registry. So a returned sheet is always calculated once more, whatever changed.
+            targets = await trigger
+                .FilterRecalculableAsync([.. returned.Select(p => new CalculationTarget(document, new PeriodKey(p)))], ct)
+                .ConfigureAwait(false);
+        }
 
         // The queue in the database commits the job together with the opening: submit and approve never see the open month without
         // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
@@ -381,9 +389,9 @@ public sealed partial class UnlockedMonthRecalculation(
 
     private sealed record MigratedRow(long DocumentId, int PeriodKey, DateTime MigratedAt, DateTime? ReturnedSheetMigratedAt);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Months opened after a version migration: {Targets}; {Queued} recalculations enqueued.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Months opened: {Targets}; {Queued} recalculations enqueued.")]
     private static partial void LogQueued(ILogger logger, int targets, int queued);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Months opened after a version migration: {Targets}; the recalculation was not enqueued. The months stay marked as out of date.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Months opened: {Targets}; the recalculation was not enqueued. Months with a newer template version stay marked as out of date.")]
     private static partial void LogFailed(ILogger logger, Exception ex, int targets);
 }
