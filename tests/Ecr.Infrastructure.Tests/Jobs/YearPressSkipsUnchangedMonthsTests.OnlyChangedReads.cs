@@ -196,6 +196,30 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
     }
 
+    /// <summary>
+    /// Three documents: this one reads another and is read by a third. The third is told about the months that were recalculated, and only
+    /// about them: a month left out has the same numbers as before.
+    /// </summary>
+    [Theory]
+    [InlineData(false, new[] { 202603 })]
+    [InlineData(true, new[] { 202603, 202604, 202605, 202606 })]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task The_next_document_is_told_only_about_recalculated_months(bool read, int[] expected)
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var (builder, document) = await ArrangeAsync();
+        var (changed, other) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read ? changed : other, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, changed, Baseline.AddMinutes(1));
+        var hook = new RecordingHook();
+        _completionHook = hook;
+
+        Assert.Equal(expected, await CascadeAsync(builder, document, Press, 202603));
+
+        Assert.Equal(expected, hook.Told.Where(t => t.DocumentId == document.DocumentId).SelectMany(t => t.Periods).Distinct().Order());
+        Assert.All(hook.Told, t => Assert.Equal(1, t.Hop));
+    }
+
     /// <summary>One cascade over <paramref name="periods"/> until its job is done; the months that got a new run, in order.</summary>
     private async Task<List<int>> CascadeAsync(TestDocumentBuilder builder, TestDocument document, DateTime at, params int[] periods)
     {
@@ -250,6 +274,22 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         await db.SaveChangesAsync();
         db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, kind, document.TableDefId, null, column, null, offset, 0));
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>What the documents that read this one are queued from.</summary>
+    private IRecalculationCompletionHook? _completionHook;
+
+    private sealed class RecordingHook : IRecalculationCompletionHook
+    {
+        public List<(long DocumentId, int[] Periods, int Hop)> Told { get; } = [];
+
+        public Task OnSucceededAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, int sourceHop, CancellationToken ct)
+        {
+            Told.AddRange(periodsByDocument.Select(p => (p.Key, p.Value, sourceHop)));
+            return Task.CompletedTask;
+        }
+
+        public Task OnCellsEditedAsync(IReadOnlyDictionary<long, int[]> periodsByDocument, CancellationToken ct) => Task.CompletedTask;
     }
 
     /// <summary>The stand-in methodology, and what the month's own run changes besides its results.</summary>
