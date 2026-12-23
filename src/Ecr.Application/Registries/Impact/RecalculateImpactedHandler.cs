@@ -94,8 +94,10 @@ public sealed class RecalculateImpactedHandler(
         // яка підтверджувала б його існування. Видимий без права — 403 з причиною, як і було.
         var visible = Documents.ListDocumentsHandler.VisibleProjects(profile);
 
+        // ⛔ All of them: with the limit of the screen list (rows of document x month x methodology) the documents beyond a thousand
+        // rows were neither recalculated nor named, and one asked for by its number was refused as not affected.
         var rows = await impact
-            .ListImpactedAsync(definition.Id, visible, IRegistryImpactStore.MaxRows, ct)
+            .ListImpactedAsync(definition.Id, visible, int.MaxValue, ct)
             .ConfigureAwait(false);
 
         // ⛔ Документ зі схованим для читача аркушем/колонкою/періодом поза набором (як у `GET …/impact`): інакше

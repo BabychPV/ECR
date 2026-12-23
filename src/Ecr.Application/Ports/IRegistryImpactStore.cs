@@ -27,12 +27,12 @@ public interface IRegistryImpactStore
     /// Проєкти, документи яких можна повертати; <c>null</c> — усі (лише для задачі в черзі, яка не знає
     /// користувача й звіряє вже перевірений набір).
     /// </param>
-    /// <param name="take">Скільки рядків узяти щонайбільше (не більше <see cref="MaxRows"/>).</param>
+    /// <param name="take">Скільки рядків узяти щонайбільше (не більше <see cref="MaxRows"/>); <see cref="int.MaxValue"/> - усі (перерахунок).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Рядки, впорядковані за документом і періодом; один рядок на методологію.</returns>
     /// <remarks>
     /// A closed month is listed while the project window is open (or while the month is reopened for the document): a recalculation
-    /// covers it. After that it is not: the list must not offer what nobody would do.
+    /// covers it. After that it is not, nor is a month with every sheet approved: the list must not offer what nobody would do.
     /// <see cref="PeriodState.Scheduled"/> теж поза переліком — чисел там ще немає.
     /// <para>
     /// ⛔ Фільтр <paramref name="projectIds"/> — у ЗАПИТІ, до стелі <paramref name="take"/> (S18): обрізання до

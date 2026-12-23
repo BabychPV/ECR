@@ -41,15 +41,15 @@ public sealed class RegistryImpactStore(
         int registryDefId, IReadOnlyCollection<int>? projectIds, int take, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
-        var limit = Math.Min(take, IRegistryImpactStore.MaxRows);
+        int? limit = take == int.MaxValue ? null : Math.Min(take, IRegistryImpactStore.MaxRows);
 
         if (projectIds is { Count: 0 })
         {
             return [];
         }
 
-        var inWindow = periods is null ? [] : await periods.ListProjectsInRecalculationWindowAsync(ct).ConfigureAwait(false);
-        return await QueryAsync(registryDefId, Visible(projectIds), limit, ct, inWindow: inWindow).ConfigureAwait(false);
+        var inWindow = await InWindowAsync(ct).ConfigureAwait(false) ?? [];
+        return await QueryAsync(registryDefId, Visible(projectIds), limit, ct, inWindow: inWindow, exceptApproved: true).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -103,9 +103,9 @@ public sealed class RegistryImpactStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// fx-cascade-skips-closed-months: no state filter here. Whether a month may be recalculated (project window, closed months,
-    /// a month reopened for one document, approval) is one rule, applied by <c>CalculationTrigger.WritableAsync</c>; a second copy
-    /// of it here kept closed months with old numbers after a change in their source.
+    /// fx-cascade-skips-closed-months: closed months are not left out, except those after the end of the project window. Whether a month may be recalculated (project window, closed months,
+    /// a month reopened for one document, approval) is one rule, applied by <c>CalculationTrigger.WritableAsync</c>; another
+    /// rule here (open months only) kept closed months with old numbers after a change in their source.
     /// </remarks>
     public async Task<IReadOnlyList<RegistryImpactRow>> ListTemplateConsumersRoutedAsync(
         IReadOnlyCollection<int> templateIds, int firstPeriod, int lastPeriod, int? month, int? routedMonth,
@@ -118,6 +118,14 @@ public sealed class RegistryImpactStore(
         }
 
         var consumers = templateIds.Distinct().ToList();
+
+        // Review L1 of #1516: an edge over all periods would ask the trigger about every year whose window has ended, four reads each,
+        // only to be refused. They are left out by the same rule; the decision stays with the trigger.
+        var inWindow = await InWindowAsync(ct).ConfigureAwait(false);
+        var everyClosed = inWindow is null;
+        var windowed = inWindow ?? [];
+        var knowsNow = clock is not null;
+        var now = clock?.UtcNow ?? default;
         var rows = await (
                 from instance in db.TableInstances.AsNoTracking()
                 where instance.SheetCopyId == null
@@ -127,6 +135,9 @@ public sealed class RegistryImpactStore(
                 join period in db.Periods.AsNoTracking()
                     on new { d.ProjectId, PeriodKey = instance.PeriodKeyValue }
                     equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
+                where period.State != PeriodState.Closed || everyClosed || windowed.Contains(d.ProjectId)
+                      || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == d.Id && x.PeriodKeyValue == instance.PeriodKeyValue
+                                                                        && x.ClosedAt == null && x.OpenUntil > now))
                 let versionId = d.TemplateId == null
                     ? EcrDbContext.VersionOf(d.ProjectId, instance.PeriodKeyValue)
                     : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, instance.PeriodKeyValue)
@@ -218,6 +229,10 @@ public sealed class RegistryImpactStore(
             .Select(r => new RegistryImpactRow(r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, string.Empty))];
     }
 
+    /// <summary>Projects whose recalculation window is open; <c>null</c> - not known (built without the period store).</summary>
+    private async Task<IReadOnlyList<int>?> InWindowAsync(CancellationToken ct)
+        => periods is null ? null : await periods.ListProjectsInRecalculationWindowAsync(ct).ConfigureAwait(false);
+
     /// <summary>Спільне тіло вибірок: документи — з <paramref name="documents"/>.</summary>
     /// <param name="registryDefId">Довідник.</param>
     /// <param name="documents">Документи, серед яких шукати.</param>
@@ -229,6 +244,7 @@ public sealed class RegistryImpactStore(
     /// </param>
     /// <param name="anyState">Periods of every state: the caller applies the rule itself.</param>
     /// <param name="inWindow">Projects whose closed months may be recalculated.</param>
+    /// <param name="exceptApproved">Without the months in which every sheet is approved: nobody would recalculate them.</param>
     private async Task<IReadOnlyList<RegistryImpactRow>> QueryAsync(
         int registryDefId,
         IQueryable<Ecr.Domain.Entities.Documents.Document> documents,
@@ -236,7 +252,8 @@ public sealed class RegistryImpactStore(
         CancellationToken ct,
         (int From, int To)? sourcePeriods = null,
         bool anyState = false,
-        IReadOnlyList<int>? inWindow = null)
+        IReadOnlyList<int>? inWindow = null,
+        bool exceptApproved = false)
     {
         var anyRun = sourcePeriods is not null;
         var changedAt = anyRun
@@ -287,6 +304,22 @@ public sealed class RegistryImpactStore(
                 period.State,
                 MethodologyCode = methodology.Code,
             };
+
+        if (exceptApproved)
+        {
+            // Every sheet of the document in the period is approved: the composition rule of WorkflowStore.AllSheetsApprovedAsync; a
+            // document without a composition - every state it has is approved (CalculationTrigger.AllApproved).
+            var composition = ApprovalSheetScope.InScope(db);
+            query = query
+                .Where(r => !db.ApprovalStates.Any(a => a.DocumentId == r.Id && a.PeriodKey == r.PeriodKey && a.Status == DocumentStatus.Approved)
+                            || composition.Any(s => s.DocumentId == r.Id && PeriodSheetRule.StateOf(s, r.PeriodKey) != null
+                                && !db.ApprovalStates.Any(a => a.DocumentId == r.Id && a.PeriodKey == r.PeriodKey
+                                    && a.SheetDefId == PeriodSheetRule.StateOf(s, r.PeriodKey) && a.Status == DocumentStatus.Approved
+                                    && ((s.CopyOfId == null && a.SheetCopyId == null) || a.SheetCopyId == s.Id)))
+                            || (!composition.Any(s => s.DocumentId == r.Id && PeriodSheetRule.StateOf(s, r.PeriodKey) != null)
+                                && db.ApprovalStates.Any(a => a.DocumentId == r.Id && a.PeriodKey == r.PeriodKey && a.Status != DocumentStatus.Approved)))
+                .Expand(db);
+        }
 
         var ordered = query
             .Distinct()
