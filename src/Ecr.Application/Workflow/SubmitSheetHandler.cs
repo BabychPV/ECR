@@ -239,11 +239,9 @@ public sealed class SubmitSheetHandler(
         // зрізу: інакше правка між валідацією і зрізом дала б зріз, якого
         // валідація не бачила. Ціна — правки ЦЬОГО аркуша за ЦЕЙ період чекають
         // секунди подання; правки сусідніх аркушів і інших періодів — ні.
-        // The state of the source documents is taken before the locks: under them the check below reads only its token.
-        if (cascadeGate is not null)
-        {
-            await cascadeGate.SourceDataChangedAsync(documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
-        }
+        // Asked once, before the locks; the refusal comes under them, after the person's rights.
+        var outdated = await SourceCascadePendingCheck
+            .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
 
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
@@ -274,7 +272,7 @@ public sealed class SubmitSheetHandler(
                 await sheetGate.EnterHeaderAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false);
                 await sheetGate.EnterSubmitOfAsync(documentId, sheetDefId, key, sheetCopyId, innerCt).ConfigureAwait(false);
                 await SubmitUnderLockAsync(
-                        documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, innerCt)
+                        documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, outdated, innerCt)
                     .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
@@ -297,7 +295,7 @@ public sealed class SubmitSheetHandler(
     /// </summary>
     private async Task SubmitUnderLockAsync(
         long documentId, int sheetDefId, int periodKey, PeriodKey key, int userId, AccessProfile profile,
-        bool acknowledgeWarnings, long? sheetCopyId, CancellationToken ct)
+        bool acknowledgeWarnings, long? sheetCopyId, bool outdated, CancellationToken ct)
     {
         var decision = await access.CanSubmitOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct)
                                    .ConfigureAwait(false);
@@ -337,7 +335,7 @@ public sealed class SubmitSheetHandler(
         // закріпило б числа до перерахунку. Один індексований запит черги; без живої задачі каскаду — нічого.
         // The same place refuses numbers calculated from source data that has changed since, when nothing is queued to fix them.
         if (await SourceCascadePendingCheck.FindForSubmissionAsync(
-                cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, "Подання", ct).ConfigureAwait(false)
+                cascadeGate, documentId, periodKey, outdated, "Подання", ct).ConfigureAwait(false)
             is { } sourceRefusal)
         {
             throw sourceRefusal;

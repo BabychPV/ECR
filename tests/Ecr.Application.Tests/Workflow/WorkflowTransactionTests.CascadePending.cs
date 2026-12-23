@@ -149,6 +149,9 @@ public sealed partial class WorkflowTransactionTests
             .ConfigureAwait(true);
 
         AssertCascadeRefusal(error, "err.ECR-SUB-4221.sourceDataChanged");
+
+        // Asked once: the answer reads the state of the source, and not under the locks.
+        await gate.ReceivedWithAnyArgs(1).SourceDataChangedAsync(default, default, default, default, default);
         Assert.NotEqual(DocumentStatus.Submitted, await StatusAsync(world).ConfigureAwait(true));
         Assert.Equal(0, await SnapshotsAsync(world.DocumentId).ConfigureAwait(true));
     }

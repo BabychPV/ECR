@@ -507,10 +507,10 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 from c in db.CalculationRuns.AsNoTracking()
                 where c.DocumentId == consumerId && c.PeriodKey != null && periods.Contains(c.PeriodKey.Value)
                       && c.Status == Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                join r in db.CalculationResults.AsNoTracking()
-                    on new { Run = c.Id, Period = c.PeriodKey!.Value } equals new { Run = r.CalculationRunId, Period = r.PeriodKey }
-                join i in db.TableInstances.AsNoTracking()
-                    on new { Instance = r.TableInstanceId, Period = r.PeriodKey } equals new { Instance = (long?)i.Id, Period = i.PeriodKeyValue }
+                join r in db.CalculationResults.AsNoTracking() on c.Id equals r.CalculationRunId
+                where r.PeriodKey == c.PeriodKey
+                join i in db.TableInstances.AsNoTracking() on r.TableInstanceId equals i.Id
+                where i.PeriodKeyValue == r.PeriodKey
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
                 select new { Period = r.PeriodKey, t.SheetDefId })
             .Distinct()

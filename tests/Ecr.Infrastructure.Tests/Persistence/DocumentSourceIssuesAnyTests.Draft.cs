@@ -150,10 +150,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
             .SourceStatesJsonAsync(documentId, [March / 100], CancellationToken.None);
         Ecr.Application.Ports.ISourceCascadePendingGate gate = new Ecr.Infrastructure.Jobs.SourceCascadePendingGate(db, gateCache: null, graph);
 
-        // A submission asks inside its own transaction, holding its sheet: no fingerprint may be calculated there again.
-        await using var transaction = await db.Database.BeginTransactionAsync();
         Assert.True(await gate.SourceDataChangedAsync(documentId, March, sheetDefId: null, sheetCopyId: null, CancellationToken.None));
-        await transaction.RollbackAsync();
         Assert.NotEqual("{}", states);
         return counter.Tally.Snapshot().Total;
     }

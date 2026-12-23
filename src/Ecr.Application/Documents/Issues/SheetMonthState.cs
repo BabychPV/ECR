@@ -399,7 +399,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(sourceMonth));
         }
 
-        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, sheetDefId: null, sheetCopyId: null, "Подання", ct).ConfigureAwait(false)
+        var outdated = await Workflow.SourceCascadePendingCheck
+            .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId: null, sheetCopyId: null, ct).ConfigureAwait(false);
+        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct).ConfigureAwait(false)
             is { } cascade)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));

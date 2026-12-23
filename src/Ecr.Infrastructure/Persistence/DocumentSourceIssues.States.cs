@@ -184,12 +184,6 @@ internal sealed partial class DocumentSourceIssues
     }
 
     /// <summary>
-    /// The caller's transaction writes no source document (a submission), so its reads see committed source data and the cache may be
-    /// used: the token is read in the transaction, only the fingerprint comes from the cache.
-    /// </summary>
-    internal bool CacheInTransaction { get; init; }
-
-    /// <summary>
     /// "Now" fingerprints of each source document by its periods: validity tokens in one query for all sources; fingerprints
     /// of sources whose token changed (or that are not in the cache) in one query for all such sources. In a transaction - no cache (the reader
     /// sees its own uncommitted writes).
@@ -213,7 +207,7 @@ internal sealed partial class DocumentSourceIssues
 
         var misses = sources;
         Dictionary<long, string>? tokens = null;
-        if (db.Database.CurrentTransaction is null || CacheInTransaction)
+        if (db.Database.CurrentTransaction is null)
         {
             // ✎ perf-live-doc96: within a batch of view targets (20 sheets of a yearly document) the tokens are shared by the batch.
             var memo = Ecr.Application.Ports.ReadBatchMemo.Current;
@@ -277,7 +271,7 @@ internal sealed partial class DocumentSourceIssues
             System.Globalization.CultureInfo.InvariantCulture,
             $"{(legacy ? "v1" : "v2")}|{source.DocumentId}|{string.Join(',', source.Periods)}|{string.Join(',', source.TableIds)}");
 
-    private (HashSet<long> Documents, HashSet<int> Asked, IReadOnlySet<int> WithFormulas)? formulaTables;
+    private (HashSet<(long DocumentId, int Period)> Periods, HashSet<int> Asked, IReadOnlySet<int> WithFormulas)? formulaTables;
 
     /// <summary>Parameters <c>@src</c>, <c>@tab</c> and <c>@ftab</c> of the statements below.</summary>
     private async Task<Microsoft.Data.SqlClient.SqlParameter[]> SourceParametersAsync(
@@ -286,10 +280,10 @@ internal sealed partial class DocumentSourceIssues
         var src = System.Text.Json.JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p })));
         // Token and fingerprint of one question ask for the same tables.
         var tables = sources.SelectMany(s => s.TableIds).ToHashSet();
-        var documents = sources.Select(s => s.DocumentId).ToHashSet();
-        if (formulaTables is not { } known || !tables.IsSubsetOf(known.Asked) || !documents.IsSubsetOf(known.Documents))
+        var periods = sources.SelectMany(s => s.Periods.Select(p => (s.DocumentId, p))).ToHashSet();
+        if (formulaTables is not { } known || !tables.IsSubsetOf(known.Asked) || !periods.IsSubsetOf(known.Periods))
         {
-            formulaTables = known = (documents, tables, await SourceFormulaTables.OfAsync(db, tables, src, ct).ConfigureAwait(false));
+            formulaTables = known = (periods, tables, await SourceFormulaTables.OfAsync(db, tables, src, ct).ConfigureAwait(false));
         }
 
         var withFormulas = known.WithFormulas;
@@ -316,22 +310,40 @@ internal sealed partial class DocumentSourceIssues
         """;
 
     /// <summary>Statement of <see cref="TokensAsync"/>; parameters <c>@src</c> (document, period) <c>@tab</c> (document, table) and <c>@ftab</c> (those with formulas).</summary>
+    /// <remarks>
+    /// The rows of an instance are created together, so their ids lie together: the index gives their first and last id and the versions
+    /// are read as one range of the primary key instead of a look-up per row (19,445 -> 1,493 pages for a source with 6,000 rows). An
+    /// instance whose rows are scattered (the range is eight times their number or more) is read row by row, so a row added
+    /// later never makes the statement read the month of other documents. The text is the one of the plain statement; a test compares the two.
+    /// </remarks>
     internal const string SourceTokenSql =
         SourcesCte + "\n" +
         """
-        SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', rs.Cnt, N':', rs.Sm,
+        SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', ISNULL(rs.Cnt, 0), N':', rs.Sm,
         """ + "\n" + InstancePart + ") AS Value\n" + """
           FROM s
-         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+         OUTER APPLY (SELECT SUM(x.Cnt) AS Cnt, SUM(x.Sm) AS Sm
                         FROM t
-                        JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T
-                                                   AND i.SheetCopyId IS NULL
-                        JOIN doc.TableRow AS r ON r.PeriodKey = s.P AND r.TableInstanceId = i.Id
-                       WHERE t.D = s.D AND r.IsDeleted = 0) AS rs
+                       INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                             ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T AND i.SheetCopyId IS NULL
+                       CROSS APPLY (SELECT COUNT_BIG(*) AS N, MIN(l.Id) AS Lo, MAX(l.Id) AS Hi
+                                      FROM doc.TableRow AS l WITH (FORCESEEK, INDEX (IX_TableRow_Live))
+                                     WHERE l.PeriodKey = s.P AND l.TableInstanceId = i.Id AND l.IsDeleted = 0) AS b
+                       CROSS APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                                      FROM doc.TableRow AS r WITH (FORCESEEK (PK_TableRow (PeriodKey, Id)))
+                                     WHERE r.PeriodKey = s.P AND r.Id >= b.Lo AND r.Id <= b.Hi AND r.TableInstanceId = i.Id
+                                       AND r.IsDeleted = 0 AND b.Hi - b.Lo < b.N * 8
+                                    UNION ALL
+                                    SELECT COUNT_BIG(*), SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0)))
+                                      FROM doc.TableRow AS r WITH (FORCESEEK, INDEX (IX_TableRow_Live))
+                                     WHERE r.PeriodKey = s.P AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+                                       AND b.Hi - b.Lo >= b.N * 8) AS x
+                       WHERE t.D = s.D) AS rs
         UNION ALL
         SELECT res.DocumentId, CONCAT(N'C', res.PeriodKey, N'=', COUNT_BIG(*), N':', MAX(res.Id))
-          FROM calc.CalculationResult AS res
-          JOIN s ON s.D = res.DocumentId AND s.P = res.PeriodKey
+          FROM s
+         INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
+               ON res.PeriodKey = s.P AND res.DocumentId = s.D
          GROUP BY res.DocumentId, res.PeriodKey
         UNION ALL
         SELECT s.D, CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)

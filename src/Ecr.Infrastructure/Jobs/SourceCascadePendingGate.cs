@@ -180,7 +180,7 @@ public sealed class SourceCascadePendingGate(
     /// <inheritdoc />
     public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
         => graph is not null
-           && (await new DocumentSourceIssues(db, graph) { CacheInTransaction = true }
+           && (await new DocumentSourceIssues(db, graph)
                    .ListAsync(documentId, [periodKey], ct, drafts: true, sheet: sheetDefId is { } id ? (id, sheetCopyId) : null)
                    .ConfigureAwait(false)).Count > 0
            // A month no recalculation may write: a refusal that tells to recalculate could not be removed.

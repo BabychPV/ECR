@@ -291,9 +291,21 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
             var ten = await world.BothReadsAsync(sources);
 
             Assert.True(
-                // Ten times the documents: a scan would multiply the reads; another plan for a table of another size moves them a little.
-                ten.Token <= one.Token * 1.3 && ten.Fingerprint <= one.Fingerprint * 1.3,
+                ten.Token <= one.Token * 1.1 && ten.Fingerprint <= one.Fingerprint * 1.1,
                 $"Reads with 1 -> 10 other documents: token {one.Token} -> {ten.Token}, fingerprint {one.Fingerprint} -> {ten.Fingerprint}.");
+
+            // The token reads the rows of an instance as one range, not by a look-up per row: fewer pages than rows.
+            var rows = (await world.AssertSameAsync(sources)).Values.Sum(v => long.Parse(v[..v.IndexOf(':', StringComparison.Ordinal)], CultureInfo.InvariantCulture));
+            Assert.True(ten.Token < rows, $"Token: {ten.Token} pages for {rows} rows.");
+
+            // A row added after the other documents lies far from the others of its instance: still the same value, and the rows of the
+            // other documents in between are not read.
+            var instance = await world.ScalarAsync(
+                $"SELECT MIN(Id) FROM doc.TableInstance WHERE DocumentId = {document.DocumentId} AND PeriodKey = {Period(6)} AND TableDefId = {tables[0]}");
+            await world.RowsAsync(instance, Period(6), 1);
+            await world.AssertSameAsync(sources);
+            var late = await world.BothReadsAsync(sources);
+            Assert.True(late.Token <= ten.Token * 1.3, $"A late row: token {ten.Token} -> {late.Token}.");
         }
         finally
         {
@@ -403,6 +415,15 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
             return await new DocumentSourceIssues(read, DependencyGraphTestKit.Provider(read))
                 .SourceStatesJsonAsync(world.Land.DocumentId, [Year], CancellationToken.None);
         }
+    }
+
+    private async Task<long> ScalarAsync(string statement)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = statement;
+        return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
     private static int Period(int month) => (Year * 100) + month;
