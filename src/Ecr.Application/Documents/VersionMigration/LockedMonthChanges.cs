@@ -10,16 +10,17 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// </summary>
 /// <remarks>
 /// In a year template a non-month value belongs to the first month and every month shows it. So a month changes when the first month
-/// has another value than the month's own copy, and when the recalculation after the move writes the shared column anew.
-/// Only originals: a copy of a sheet keeps and shows the values of each month itself, also in a year template.
+/// has another value than the month's own copy, and when the recalculation after the move writes the shared column anew. That is
+/// about originals only: a copy of a sheet keeps and shows the values of each month itself, also in a year template. Another binding
+/// and a hidden column reach a copy like an original.
 /// </remarks>
 internal sealed class LockedMonthChanges
 {
-    private readonly HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> _months = [];
-    private readonly Dictionary<string, HashSet<(long, int, int)>> _columns = new(StringComparer.Ordinal);
+    private readonly HashSet<LockedMonth> _months = [];
+    private readonly Dictionary<string, HashSet<LockedMonth>> _columns = new(StringComparer.Ordinal);
 
-    /// <summary>Document, sheet of the SOURCE version and month, as the states of the sheets are kept until the move ends.</summary>
-    public IReadOnlySet<(long DocumentId, int SheetDefId, int PeriodKey)> Months => _months;
+    /// <summary>The months, with the sheet of the SOURCE version, as the states of the sheets are kept until the move ends.</summary>
+    public IReadOnlySet<LockedMonth> Months => _months;
 
     /// <summary>Column of the target version (<c>SHEET.TABLE.COLUMN</c>) → how many of the months show it.</summary>
     public IEnumerable<(string Path, int Months)> Columns
@@ -32,22 +33,46 @@ internal sealed class LockedMonthChanges
     /// <param name="values">Differences the store found (only for a move from "a copy per month" to "a year").</param>
     /// <param name="yearTarget">The target version keeps the year in one copy.</param>
     /// <param name="bindingColumns">Columns the target version binds to other results (<see cref="VersionMigrationBindings"/>).</param>
+    /// <param name="hidden">Months in which a column the target version hides holds a number.</param>
+    /// <param name="yearSource">The source version keeps the year in one copy.</param>
     /// <param name="periodKeys">The calendar of the project.</param>
     public static LockedMonthChanges Find(
         IReadOnlyList<VersionMigrationLockedSheet> states, VersionMigrationPlan plan, SharedColumnGraph graph,
         IReadOnlyList<VersionMigrationLockedChange> values, bool yearTarget, IReadOnlyCollection<int> bindingColumns,
-        IReadOnlyList<int> periodKeys)
+        IReadOnlyList<VersionMigrationHiddenValue> hidden, bool yearSource, IReadOnlyList<int> periodKeys)
     {
         var result = new LockedMonthChanges();
-        var locked = states
-            .Where(s => s.SheetCopyId is null && plan.Sheets.ContainsKey(s.SheetDefId))
+        var all = states
+            .Where(s => plan.Sheets.ContainsKey(s.SheetDefId))
             .Select(s => new Locked(
-                s.DocumentId, s.SheetDefId, plan.Sheets[s.SheetDefId], s.PeriodKey,
+                new LockedMonth(s.DocumentId, s.SheetDefId, s.SheetCopyId, s.PeriodKey), plan.Sheets[s.SheetDefId],
                 string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal)))
             .ToList();
+        var firstOfYear = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
 
-        // The number comes from the binding of the version at once, in every layout, also in the first month.
-        var bySheet = locked.ToLookup(l => l.TargetSheetDefId);
+        // A person can't see the number any more (owner, 23.12). In a year template a shared one stands in the first month and every
+        // month of the original shows it.
+        var approvedMonths = all.Where(l => l.IsApproved).ToLookup(l => (l.Month.DocumentId, l.Month.SheetCopyId, l.TargetSheetDefId));
+        foreach (var value in hidden)
+        {
+            if (graph.Find(value.ColumnDefId) is not { } column)
+            {
+                continue;
+            }
+
+            var shared = yearSource && !column.IsMonth && value.SheetCopyId is null;
+            var year = value.PeriodKey / 100;
+            if (shared && value.PeriodKey != firstOfYear.GetValueOrDefault(year))
+            {
+                continue;   // nobody sees the copy of a later month
+            }
+
+            result.Add(graph, value.ColumnDefId, approvedMonths[(value.DocumentId, value.SheetCopyId, column.SheetDefId)]
+                .Where(l => shared ? l.PeriodKey / 100 == year : l.PeriodKey == value.PeriodKey));
+        }
+
+        // The number comes from the binding of the version at once, in every layout, also in the first month and in a copy.
+        var bySheet = all.ToLookup(l => l.TargetSheetDefId);
         foreach (var column in bindingColumns)
         {
             result.Add(graph, column, bySheet[graph.Find(column)?.SheetDefId ?? 0]);
@@ -58,9 +83,9 @@ internal sealed class LockedMonthChanges
             return result;
         }
 
-        var firstOfYear = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
+        var locked = all.Where(l => l.Month.SheetCopyId is null).ToList();
         var changesOf = values.ToLookup(v => (v.DocumentId, Year: v.PeriodKey / 100));
-        foreach (var year in locked.GroupBy(l => (l.DocumentId, Year: l.PeriodKey / 100)))
+        foreach (var year in locked.GroupBy(l => (l.Month.DocumentId, Year: l.PeriodKey / 100)))
         {
             var first = firstOfYear.GetValueOrDefault(year.Key.Year);
             foreach (var change in changesOf[year.Key])
@@ -106,8 +131,7 @@ internal sealed class LockedMonthChanges
     {
         foreach (var month in months)
         {
-            var key = (month.DocumentId, month.SourceSheetDefId, month.PeriodKey);
-            _months.Add(key);
+            _months.Add(month.Month);
             if (graph.Find(columnDefId) is { } column)
             {
                 if (!_columns.TryGetValue(column.Path, out var shown))
@@ -115,13 +139,23 @@ internal sealed class LockedMonthChanges
                     _columns[column.Path] = shown = [];
                 }
 
-                shown.Add(key);
+                shown.Add(month.Month);
             }
         }
     }
 
-    private sealed record Locked(long DocumentId, int SourceSheetDefId, int TargetSheetDefId, int PeriodKey, bool IsApproved);
+    private sealed record Locked(LockedMonth Month, int TargetSheetDefId, bool IsApproved)
+    {
+        public int PeriodKey => Month.PeriodKey;
+    }
 }
+
+/// <summary>A submitted or approved month of a sheet.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="SheetDefId">Sheet of the SOURCE version.</param>
+/// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
+/// <param name="PeriodKey">Month.</param>
+internal readonly record struct LockedMonth(long DocumentId, int SheetDefId, long? SheetCopyId, int PeriodKey);
 
 /// <summary>
 /// Whether the target version binds a column both versions have to other results of methodologies. An approved month shows its number

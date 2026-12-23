@@ -1743,6 +1743,42 @@ public sealed partial class DocumentVersionMigrationStore(
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>One seek per table, month and column asked for; a move that was interrupted has the values on the target column.</remarks>
+    public async Task<IReadOnlyList<VersionMigrationHiddenValue>> ListHiddenValuesAsync(
+        IReadOnlyCollection<long> documentIds, IReadOnlyList<VersionMigrationColumn> columns, int fromPeriodKey, CancellationToken ct)
+    {
+        if (documentIds.Count == 0 || columns.Count == 0)
+        {
+            return [];
+        }
+
+        using var timeout = ExtendTimeout();
+        var documents = JsonSerializer.Serialize(documentIds);
+        var pairs = JsonSerializer.Serialize(columns.SelectMany(c => new[]
+        {
+            new { s = c.SourceColumnDefId, n = c.TargetColumnDefId }, new { s = c.TargetColumnDefId, n = c.TargetColumnDefId },
+        }));
+        return await db.Database
+            .SqlQuery<VersionMigrationHiddenValue>($"""
+                SELECT DISTINCT ti.DocumentId, ti.SheetCopyId, x.n AS ColumnDefId, ti.PeriodKey
+                FROM   OPENJSON({documents}) d
+                JOIN   doc.TableInstance ti ON ti.DocumentId = CAST(d.[value] AS bigint) AND ti.PeriodKey >= {fromPeriodKey}
+                JOIN   cfg.ColumnDef c      ON c.TableDefId = ti.TableDefId
+                JOIN   OPENJSON({pairs}) WITH (s int, n int) x ON x.s = c.Id
+                WHERE  EXISTS (SELECT 1 FROM doc.TableRow r
+                               JOIN   doc.CellValue cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = c.Id AND cv.IsEmpty = 0
+                               WHERE  r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0)
+                   OR  EXISTS (SELECT 1 FROM cfg.CalculationBinding b
+                               JOIN   calc.CalculationResult res ON res.PeriodKey = ti.PeriodKey AND res.DocumentId = ti.DocumentId
+                                                                AND res.TableInstanceId = ti.Id AND res.OutputCode = b.OutputCode
+                               JOIN   calc.CalculationRun run    ON run.Id = res.CalculationRunId AND run.Status = N'Current'
+                               WHERE  b.ColumnDefId = c.Id AND b.IsActive = 1)
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CollectionMappingRef>> ListCollectionMappingsAsync(
         int sourceVersionId, CancellationToken ct)
     {

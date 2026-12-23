@@ -75,6 +75,9 @@ public sealed partial record VersionMigrationPlan
     /// </summary>
     public IReadOnlyList<ColumnDef> SharedColumns { get; init; } = [];
 
+    /// <summary>fx-migration-changes-approved-month: columns both versions have that the target hides and the source shows.</summary>
+    public IReadOnlyList<VersionMigrationColumn> HiddenColumns { get; init; } = [];
+
     /// <summary>
     /// fx-migration-changes-approved-month: non-month columns both versions have (ids of the target) with a new or changed formula. In
     /// a year template the recalculation after the move writes such a column, and what reads it, for all months at once.

@@ -1809,7 +1809,7 @@ public sealed class MigrateDocumentVersionHandler(
         var changes = await FindLockedMonthChangesAsync(scope, plan, anchorFill, source, target, to, range.PeriodKeys, ct).ConfigureAwait(false);
         var locked = ClassifyLocked(
             scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to),
-            changes?.Months ?? new HashSet<(long DocumentId, int SheetDefId, int PeriodKey)>());
+            changes?.Months ?? new HashSet<LockedMonth>());
         if (locked.Touched > 0)
         {
             refusals.Add("sheetsLocked");
@@ -2216,8 +2216,15 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
+        var hidden = plan.HiddenColumns.Count == 0
+            ? []
+            : await store.ListHiddenValuesAsync(
+                [.. states.Where(s => string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal)).Select(s => s.DocumentId).Distinct()],
+                plan.HiddenColumns, plan.FromPeriodKey, ct).ConfigureAwait(false);
+
         return LockedMonthChanges.Find(
-            states, plan, new SharedColumnGraph(to, dependencies, methodologies), fill.LockedChanges, yearTarget, otherBindings, periodKeys);
+            states, plan, new SharedColumnGraph(to, dependencies, methodologies), fill.LockedChanges, yearTarget, otherBindings, hidden,
+            yearSource: source.Layout == TemplateLayout.YearWithMonthColumns, periodKeys);
     }
 
     /// <summary>
@@ -2251,7 +2258,7 @@ public sealed class MigrateDocumentVersionHandler(
     private static LockedClassification ClassifyLocked(
         VersionMigrationScope scope, VersionMigrationPlan plan, TemplateVersionSnapshot from,
         HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> anchorWritten,
-        IReadOnlySet<(long DocumentId, int SheetDefId, int PeriodKey)> changedMonths)
+        IReadOnlySet<LockedMonth> changedMonths)
     {
         if (scope.LockedSheets == 0)
         {
@@ -2271,8 +2278,7 @@ public sealed class MigrateDocumentVersionHandler(
             => !plan.Sheets.ContainsKey(l.SheetDefId) || touched.Contains(l.SheetDefId)
                || anchorWritten.Contains((l.DocumentId, l.SheetDefId, l.PeriodKey));
 
-        // A copy of a sheet keeps and shows the values of each month itself, also in a year template.
-        bool Changed(VersionMigrationLockedSheet l) => l.SheetCopyId is null && changedMonths.Contains((l.DocumentId, l.SheetDefId, l.PeriodKey));
+        bool Changed(VersionMigrationLockedSheet l) => changedMonths.Contains(new LockedMonth(l.DocumentId, l.SheetDefId, l.SheetCopyId, l.PeriodKey));
 
         var items = scope.LockedSheetRefs
             .Select(l => new LockedSheetItem(

@@ -75,10 +75,36 @@ public sealed class VersionMigrationSharedColumnsTests
         }
 
         var result = LockedMonthChanges.Find(
-            states, Plan(sharedFormula: B), Graph([Reads(FormulaOfC, TableOne, B)]), [], yearTarget: true, bindingColumns: [], [202601, 202611]);
+            states, Plan(sharedFormula: B), Graph([Reads(FormulaOfC, TableOne, B)]), [], yearTarget: true, bindingColumns: [], hidden: [], yearSource: true,
+            [202601, 202611]);
 
-        Assert.Equal(changes ? new[] { (5L, 92, 202611) } : Array.Empty<(long, int, int)>(), result.Months.ToArray());
+        Assert.Equal(changes ? new[] { new LockedMonth(5, 92, null, 202611) } : [], result.Months.ToArray());
         Assert.Equal(changes ? new[] { ("S2.T2.C", 1) } : Array.Empty<(string, int)>(), result.Columns.ToArray());
+    }
+
+    /// <summary>
+    /// A hidden column of a year template: a shared number stands in the first month and every approved month of the original shows it, a
+    /// number of the month and one of a copy only where they stand. Another binding reaches the copy too.
+    /// </summary>
+    [Theory]
+    [InlineData(A, null, 202601, true, false)]
+    [InlineData(A, null, 202611, false, false)]
+    [InlineData(M, null, 202611, true, false)]
+    [InlineData(M, null, 202601, false, false)]
+    [InlineData(A, 77L, 202611, false, true)]
+    public void Approved_months_that_lose_a_hidden_number(int column, long? copy, int storedIn, bool original, bool copyToo)
+    {
+        List<VersionMigrationLockedSheet> states = [new(5, 91, 202611, "Approved"), new(5, 91, 202611, "Approved", SheetCopyId: 77)];
+        var graph = Graph([]);
+
+        var hidden = LockedMonthChanges.Find(
+            states, Plan(sharedFormula: 0), graph, [], yearTarget: true, bindingColumns: [], [new(5, copy, column, storedIn)], yearSource: true,
+            [202601, 202611]);
+        var bound = LockedMonthChanges.Find(
+            states, Plan(sharedFormula: 0), graph, [], yearTarget: true, bindingColumns: [column], hidden: [], yearSource: true, [202601, 202611]);
+
+        Assert.Equal((original, copyToo), (hidden.Months.Any(m => m.SheetCopyId is null), hidden.Months.Any(m => m.SheetCopyId == 77)));
+        Assert.Equal(2, bound.Months.Count);
     }
 
     [Theory]

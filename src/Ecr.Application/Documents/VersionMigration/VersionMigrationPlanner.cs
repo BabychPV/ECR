@@ -441,6 +441,7 @@ public static partial class VersionMigrationPlanner
         {
             FormulaChanges = [.. formulaChanges.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             SharedFormulaColumnIds = sharedFormulas,
+            HiddenColumns = HiddenColumns(source, target, columns),
             LookupRemaps = lookupOutcome.Rows,
             LookupRemappedValues = lookupOutcome.Remapped,
             LookupGuardedValues = lookupOutcome.Guarded,
@@ -725,8 +726,8 @@ public static partial class VersionMigrationPlanner
 
             DefaultValueDiff(items, path, column.DefaultValue, other.DefaultValue);
 
-            // ⚠ Question to the owner (23.12): fewer digits (DisplayFormat) and a hidden column change what an approved month looks like,
-            // not its number. Until the answer they stay presentation and don't touch the sheet.
+            // Fewer digits (DisplayFormat, Scale) take nothing from an approved month: the scale is the lower bound of the display and no
+            // digit is cut (owner, 23.12). A hidden column refuses only where an approved month has a number in it (HiddenColumns).
             PresentationDiff(items, path, nameof(ColumnDef.HeaderL10n), column.HeaderL10n, other.HeaderL10n);
             PresentationDiff(items, path, nameof(ColumnDef.Ordinal), column.Ordinal, other.Ordinal);
             PresentationDiff(items, path, nameof(ColumnDef.DisplayFormat), column.DisplayFormat, other.DisplayFormat);
@@ -738,6 +739,17 @@ public static partial class VersionMigrationPlanner
         {
             items.Add(new($"{tablePath}.{added.Code}", "Added", ChangeClass.Safe, 0));
         }
+    }
+
+    private static List<VersionMigrationColumn> HiddenColumns(
+        TemplateVersionSnapshot source, TemplateVersionSnapshot target, IReadOnlyList<VersionMigrationColumn> columns)
+    {
+        static HashSet<int> Hidden(TemplateVersionSnapshot version)
+            => version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Where(c => c.IsHidden).Select(c => c.Id).ToHashSet();
+
+        var before = Hidden(source);
+        var after = Hidden(target);
+        return [.. columns.Where(c => after.Contains(c.TargetColumnDefId) && !before.Contains(c.SourceColumnDefId))];
     }
 
     private static void DefaultValueDiff(List<VersionMigrationItem> items, string path, string? before, string? after)
