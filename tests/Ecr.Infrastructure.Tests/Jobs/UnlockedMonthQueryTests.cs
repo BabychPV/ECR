@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Xml.Linq;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
@@ -14,6 +15,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -84,62 +86,104 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Each run is read once, and no join or lookup of the plan works on more rows than there are runs, whatever plan the server chose: with the
-    /// values of the call and without knowing them, as for a plan made for another project. When the runs were looked up for each document
-    /// and month, a step went through the runs of the month for every document, and read the JSON of each of them again.
+    /// Each run is read once, and no step of the plan works on more rows than there are months, whatever plan the server chose: with the
+    /// values of the call and without knowing them, and also for a project that is newer than the statistics. The server then expects one
+    /// run and one document and joins by nested loops: the runs of the project were read again for each month of each document.
     /// </summary>
     /// <param name="months">Whether the call names the months, as a window change does, or not, as an activation and a migration do.</param>
     /// <param name="hint">How the plan is made.</param>
+    /// <param name="known">Whether the statistics know the project.</param>
     [Theory]
-    [InlineData(true, "RECOMPILE")]
-    [InlineData(true, "OPTIMIZE FOR UNKNOWN")]
-    [InlineData(false, "RECOMPILE")]
-    [InlineData(false, "OPTIMIZE FOR UNKNOWN")]
+    [InlineData(true, "RECOMPILE", true)]
+    [InlineData(true, "OPTIMIZE FOR UNKNOWN", true)]
+    [InlineData(false, "RECOMPILE", true)]
+    [InlineData(false, "OPTIMIZE FOR UNKNOWN", true)]
+    [InlineData(true, "RECOMPILE", false)]
+    [InlineData(false, "RECOMPILE", false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
-    public async Task Reads_each_run_once(bool months, string hint)
+    public async Task Reads_each_run_once(bool months, string hint, bool known)
     {
-        var (chain, _) = await ArrangeLargeAsync();
+        var (chain, _) = await ArrangeLargeAsync(known);
 
-        var (found, statement) = await FindAsync(new UnlockedMonths(chain.ProjectId, PeriodKeys: months ? Months : null));
-        var (rows, reads, most, step) = await RunsReadAsync(statement, hint);
+        var (found, statements) = await FindAsync(new UnlockedMonths(chain.ProjectId, PeriodKeys: months ? Months : null));
+        var cost = await CostAsync(statements, hint);
 
         var runs = LargeDocuments * Months.Length;
         Assert.Equal(runs, found);
-        Console.WriteLine(FormattableString.Invariant($"MONTHS {hint}, months {months}: {rows} rows and {reads} pages for {runs} runs, at most {most} rows in one step ({step})"));
+        Console.WriteLine($"MONTHS {hint}, months {months}, known {known}: {cost}");
 
-        // Twice, because the runs of a document and those of the whole project are two branches; a lookup is a few pages. A plan that
-        // knows no values may scan the whole table, with the runs of other tests - also at most twice.
-        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var stored = hint == "RECOMPILE" ? runs : await db.CalculationRuns.CountAsync();
-        Assert.InRange(rows, runs, 3 * stored);
-        Assert.True(reads <= 12 * runs, $"{reads} pages for {runs} runs");
-        Assert.True(most <= 3 * stored, $"{step}: {most} rows for {runs} runs");
+        // A run is an entry of the index and its row; a page or two each.
+        Assert.InRange(cost.RunRows, runs, 3 * runs);
+        Assert.True(cost.RunPages <= 12 * runs, cost.ToString());
+        Assert.InRange(cost.InstanceRows, runs, 3 * runs);
+        Assert.True(cost.Most <= 3 * runs, cost.ToString());
     }
 
     /// <summary>
     /// A returned sheet asks about one month of one document: only its own run and the run of the whole project are read, not those of
-    /// the other documents and months. The plan is made for each call, so the conditions that are not given cost nothing.
+    /// the other documents and months, also for a project the statistics do not know.
     /// </summary>
-    [Fact]
+    /// <param name="hint">How the plan is made.</param>
+    /// <param name="known">Whether the statistics know the project.</param>
+    [Theory]
+    [InlineData("RECOMPILE", true)]
+    [InlineData("OPTIMIZE FOR UNKNOWN", true)]
+    [InlineData("RECOMPILE", false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
-    public async Task Reads_only_the_runs_of_the_document_and_month_it_is_asked_about()
+    public async Task Reads_only_the_runs_of_the_document_and_month_it_is_asked_about(string hint, bool known)
     {
-        var (chain, documents) = await ArrangeLargeAsync();
+        var (chain, documents) = await ArrangeLargeAsync(known);
 
-        var (found, statement) = await FindAsync(
+        var (found, statements) = await FindAsync(
             new UnlockedMonths(chain.ProjectId, documents[7], [Months[2]], new ReturnedSheet(chain.SheetDefId, Older)));
-        var (rows, reads, _, _) = await RunsReadAsync(statement, "RECOMPILE");
-        var unknown = await RunsReadAsync(statement, "OPTIMIZE FOR UNKNOWN");
+        var cost = await CostAsync(statements, hint);
 
-        Console.WriteLine(FormattableString.Invariant(
-            $"MONTHS one document and month: {rows} rows and {reads} pages; with a plan for unknown values {unknown.Rows} rows and {unknown.Reads} pages"));
+        Console.WriteLine($"MONTHS one document and month, {hint}, known {known}: {cost}");
         Assert.Equal(1, found);
-        Assert.InRange(rows, 1, 8);
-        Assert.InRange(reads, 1, 40);
+        Assert.InRange(cost.RunRows, 1, 8);
+        Assert.InRange(cost.RunPages, 1, 40);
+        Assert.InRange(cost.InstanceRows, 1, 8);
+    }
+
+    /// <summary>
+    /// Writing the marks reads the tables of each month once and its earlier marks once, for a project the statistics know and for a new one.
+    /// Every month already has marks older than its last run, as in the second migration of a project.
+    /// </summary>
+    /// <param name="opened">The months are opened, so that rows added by the version are looked for too; otherwise they are migrated.</param>
+    /// <param name="known">Whether the statistics know the project.</param>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Writing_the_marks_reads_each_month_once(bool opened, bool known)
+    {
+        var (chain, _) = await ArrangeLargeAsync(known);
+        var marks = LargeDocuments * Months.Length;
+        Assert.Equal(marks, (await MarkAsync(chain.ProjectId, opened)).Marks);
+        var later = DateTime.UtcNow.AddMinutes(1);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET StartedAt = {later} WHERE ProjectId = {chain.ProjectId}");
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.TableInstance SET ModifiedAt = {later.AddMinutes(1)} WHERE DocumentId IN (SELECT Id FROM doc.Document WHERE ProjectId = {chain.ProjectId})");
+        }
+
+        var (written, statement) = await MarkAsync(chain.ProjectId, opened, commit: false);
+        var cost = await CostAsync([statement], hint: null);
+
+        Console.WriteLine($"MONTHS marks, opened {opened}, known {known}: {cost}");
+        Assert.Equal(marks, written);
+        Assert.InRange(cost.InstanceRows, marks, 5 * marks);
+        Assert.True(cost.JournalRows <= 4 * marks, cost.ToString());
+        Assert.True(cost.Most <= 5 * marks, cost.ToString());
     }
 
     /// <summary>
@@ -210,6 +254,37 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
     private const int LargeDocuments = 150;
 
     /// <summary>A project where each document has its own older run in each month and was migrated after it.</summary>
+    /// <param name="known">
+    /// <c>false</c> - the statistics are older than the project and do not know it, as for a new project or year right after its first
+    /// calculation. The tables first get four other projects, so that the new rows are too few for the server to refresh them by itself.
+    /// </param>
+    private async Task<(TestDocument Chain, IReadOnlyList<long> Documents)> ArrangeLargeAsync(bool known)
+    {
+        if (!known)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                _ = await ArrangeLargeAsync();
+            }
+
+            await RefreshStatisticsAsync();
+            return await ArrangeLargeAsync();
+        }
+
+        var arranged = await ArrangeLargeAsync();
+        await RefreshStatisticsAsync();
+        return arranged;
+    }
+
+    private async Task RefreshStatisticsAsync()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN; UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;
+            UPDATE STATISTICS doc.Document WITH FULLSCAN; UPDATE STATISTICS doc.Period WITH FULLSCAN; UPDATE STATISTICS aud.RowChange WITH FULLSCAN;
+            """);
+    }
+
     private async Task<(TestDocument Chain, IReadOnlyList<long> Documents)> ArrangeLargeAsync()
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -229,14 +304,45 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
         return (chain, ids);
     }
 
-    /// <summary>The number of months found and the statement that found them.</summary>
-    private async Task<(int Found, (string Text, SqlParameter[] Parameters) Statement)> FindAsync(UnlockedMonths scope)
+    /// <summary>The number of months found and the statements that found them.</summary>
+    private async Task<(int Found, IReadOnlyList<(string Text, SqlParameter[] Parameters)> Statements)> FindAsync(UnlockedMonths scope)
     {
         var capture = new Capture();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(capture).Options);
         var found = await UnlockedMonthRecalculation.FindMigratedAsync(db, scope, CancellationToken.None);
-        return (found.Count, capture.Commands.Single());
+        return (found.Count, capture.Commands);
+    }
+
+    /// <summary>Marks the months of the project; the number of entries and the statement that wrote them.</summary>
+    private async Task<(int Marks, (string Text, SqlParameter[] Parameters) Statement)> MarkAsync(int project, bool opened, bool commit = true)
+    {
+        var capture = new Capture();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(capture).Options);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var trigger = Substitute.For<ICalculationTrigger>();
+        _ = trigger.FilterRecalculableAsync(Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<CalculationTarget>>().ToList());
+        var clock = Substitute.For<IClock>();
+        _ = clock.UtcNow.Returns(DateTime.UtcNow);
+        var service = new UnlockedMonthRecalculation(db, trigger, jobs, clock);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        if (opened)
+        {
+            _ = await service.MarkAsync(new UnlockedMonths(project), CancellationToken.None);
+        }
+        else
+        {
+            await service.MarkMigratedAsync(project, changed: null, CancellationToken.None);
+        }
+
+        if (commit)
+        {
+            await transaction.CommitAsync();
+        }
+
+        return (capture.Written.Single(), capture.Commands.Single(c => c.Text.Contains("INSERT aud.RowChange", StringComparison.Ordinal)));
     }
 
     private async Task AddMonthsAsync(EcrDbContext db, TestDocument chain)
@@ -293,44 +399,54 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
         db.CalculationRuns.Add(run);
     }
 
-    /// <summary>Rows and pages the statement read from the runs, and the join, lookup or other step above the tables with the most rows.</summary>
-    /// <remarks>A scan of another table is not counted: its size is that of the test database, not of the project.</remarks>
-    private async Task<(long Rows, long Reads, long Most, string Step)> RunsReadAsync((string Text, SqlParameter[] Parameters) statement, string hint)
+    /// <summary>What the statements read, and the join, lookup or other step above the tables with the most rows.</summary>
+    /// <remarks>The statements run in a transaction that is rolled back.</remarks>
+    private sealed record Cost(long RunRows, long RunPages, long InstanceRows, long JournalRows, long Most, string Step);
+
+    private async Task<Cost> CostAsync(IReadOnlyList<(string Text, SqlParameter[] Parameters)> statements, string? hint)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SET STATISTICS XML ON;";
-        await command.ExecuteNonQueryAsync();
-
-        const string Own = "OPTION (RECOMPILE)";
-        Assert.Contains(Own, statement.Text, StringComparison.Ordinal);
-        command.CommandText = statement.Text.Replace(Own, $"OPTION ({hint})", StringComparison.Ordinal);
-        command.Parameters.AddRange([.. statement.Parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
-        var plan = "";
-        await using (var reader = await command.ExecuteReaderAsync())
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        await using (var on = new SqlCommand("SET STATISTICS XML ON;", connection, transaction))
         {
+            await on.ExecuteNonQueryAsync();
+        }
+
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var steps = new List<XElement>();
+        foreach (var (text, parameters) in statements)
+        {
+            const string Own = "OPTION (RECOMPILE)";
+            Assert.True(hint is null || text.Contains(Own, StringComparison.Ordinal), text);
+            await using var command = new SqlCommand(
+                hint is null ? text : text.Replace(Own, $"OPTION ({hint})", StringComparison.Ordinal), connection, transaction);
+            command.Parameters.AddRange([.. parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
+            await using var reader = await command.ExecuteReaderAsync();
             do
             {
                 while (await reader.ReadAsync())
                 {
-                    if (reader.FieldCount == 1 && reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                    if (reader.FieldCount == 1 && reader.GetValue(0) is string plan && plan.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
                     {
-                        plan = text;
+                        steps.AddRange(XDocument.Parse(plan).Descendants(ns + "RelOp"));
                     }
                 }
             }
             while (await reader.NextResultAsync());
         }
 
-        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
-        var steps = XDocument.Parse(plan).Descendants(ns + "RelOp").ToList();
-        var runs = steps
-            .Where(op => op.Elements().Any(e => e.Elements(ns + "Object").Any(o => (string?)o.Attribute("Table") == "[CalculationRun]")))
-            .ToList();
-        Assert.NotEmpty(runs);
-        var most = steps.Where(s => !s.Elements().Any(e => e.Elements(ns + "Object").Any())).MaxBy(s => Sum([s], "ActualRows"))!;
-        return (Sum(runs, "ActualRowsRead", "ActualRows"), Sum(runs, "ActualLogicalReads"), Sum([most], "ActualRows"), (string)most.Attribute("PhysicalOp")!);
+        Assert.NotEmpty(steps);
+        var most = steps.Where(s => TableOf(s) is null).MaxBy(s => Sum([s], "ActualRows"))!;
+        return new Cost(
+            Sum(Of("[CalculationRun]"), "ActualRowsRead", "ActualRows"), Sum(Of("[CalculationRun]"), "ActualLogicalReads"),
+            Sum(Of("[TableInstance]"), "ActualRowsRead", "ActualRows"), Sum(Of("[RowChange]"), "ActualRowsRead", "ActualRows"),
+            Sum([most], "ActualRows"), $"{(string?)most.Attribute("PhysicalOp")} {(string?)most.Attribute("LogicalOp")}");
+
+        string? TableOf(XElement op) => op.Elements().SelectMany(e => e.Elements(ns + "Object")).Select(o => (string?)o.Attribute("Table")).FirstOrDefault();
+
+        IEnumerable<XElement> Of(string table) => steps.Where(s => TableOf(s) == table
+            && !((string)s.Attribute("LogicalOp")!).Contains("Insert", StringComparison.Ordinal));
 
         long Sum(IEnumerable<XElement> of, params string[] names) => of
             .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
@@ -347,6 +463,22 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
         {
             Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public List<int> Written { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<int> NonQueryExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            Written.Add(result);
+            return base.NonQueryExecutedAsync(command, eventData, result, cancellationToken);
         }
     }
 }
