@@ -43,6 +43,10 @@ public sealed class GetValidationResultHandlerTests
 
         _documents.GetTemplateVersionIdAsync(DocumentId, Arg.Any<CancellationToken>())
             .Returns(TemplateVersionId);
+
+        // A reader without denies, by the structure the test has at the time of the call.
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(async _ => ReadScopes.Everything(await _metadata.GetAsync(TemplateVersionId, CancellationToken.None)));
     }
 
     private readonly IUiStringCatalog _catalog = Substitute.For<IUiStringCatalog>();

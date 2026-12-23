@@ -91,30 +91,35 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
     [Fact]
     public async Task Commands_do_not_grow_with_the_number_of_messages()
     {
-        async Task<(int Issues, int Validate, int Stored, int Submit)> OfAsync(int rows)
+        async Task<List<CommandTallySnapshot>> OfAsync(int rows)
         {
             var s = await ArrangeAsync(ValidationSeverity.Error, formulaErrors: false, nextPeriodErrors: rows - 1, rows: rows).ConfigureAwait(true);
             await using var session = await OpenAsync(s, Reader.October).ConfigureAwait(true);
-            async Task<int> CountAsync(Func<Task<JsonDocument>> call)
+            var counts = new List<CommandTallySnapshot>();
+            foreach (var (expected, path, body) in new (HttpStatusCode, string, object?)[]
+                     {
+                         (HttpStatusCode.OK, $"calculation-issues?periodKey={Oct}", null),
+                         (HttpStatusCode.OK, "validate", new { periodKey = Oct }),
+                         (HttpStatusCode.OK, $"validation?periodKey={Oct}", null),
+                         (HttpStatusCode.UnprocessableEntity, "submit", Submit(s)),
+                     })
             {
-                (await call().ConfigureAwait(true)).Dispose();
-                using var counter = new SqlClientCommandCounter();
-                (await call().ConfigureAwait(true)).Dispose();
-                Assert.Equal(0, counter.UnreadablePayloads);
-                return counter.Tally.Snapshot().Total;
+                await session.CommandsAsync(expected, path, body).ConfigureAwait(true);
+                counts.Add(await session.CommandsAsync(expected, path, body).ConfigureAwait(true));
             }
 
-            return (
-                await CountAsync(() => session.GetAsync($"calculation-issues?periodKey={Oct}")).ConfigureAwait(true),
-                await CountAsync(() => session.PostAsync(HttpStatusCode.OK, "validate", new { periodKey = Oct })).ConfigureAwait(true),
-                await CountAsync(() => session.GetAsync($"validation?periodKey={Oct}")).ConfigureAwait(true),
-                await CountAsync(() => session.PostAsync(HttpStatusCode.UnprocessableEntity, "submit", Submit(s))).ConfigureAwait(true));
+            return counts;
         }
 
         var few = await OfAsync(2).ConfigureAwait(true);
         var many = await OfAsync(20).ConfigureAwait(true);
-        output.WriteLine($"SQL commands for 2 and 20 rows with messages: {few} and {many}");
-        Assert.Equal(few, many);
+        output.WriteLine($"SQL commands for 2 and 20 rows with messages: {Totals(few)} and {Totals(many)}");
+        for (var i = 0; i < few.Count; i++)
+        {
+            Assert.True(few[i].Total == many[i].Total, $"Request {i}, 2 rows:\n{few[i].Format()}\n20 rows:\n{many[i].Format()}");
+        }
+
+        static string Totals(List<CommandTallySnapshot> counts) => string.Join(", ", counts.Select(c => c.Total));
     }
 
     [Theory]
@@ -260,6 +265,16 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
         {
             using var response = await client.PostAsJsonAsync(Address(path), body).ConfigureAwait(false);
             return await ReadAsync(response, expected).ConfigureAwait(false);
+        }
+
+        /// <summary>SQL commands of one request; with a body - a POST.</summary>
+        public async Task<CommandTallySnapshot> CommandsAsync(HttpStatusCode expected, string path, object? body)
+        {
+            using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, Address(path));
+            request.Content = body is null ? null : JsonContent.Create(body, body.GetType());
+            var (commands, answer) = await RequestCommands.OfAsync(client, request, expected, () => app.ErrorsText).ConfigureAwait(false);
+            answer.Dispose();
+            return commands;
         }
 
         public async ValueTask DisposeAsync()

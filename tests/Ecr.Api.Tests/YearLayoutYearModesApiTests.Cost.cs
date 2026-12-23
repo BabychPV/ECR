@@ -1,5 +1,5 @@
 // tests/Ecr.Api.Tests/YearLayoutYearModesApiTests.Cost.cs
-using System.Diagnostics;
+using System.Net;
 using System.Text.Json;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Calculations;
@@ -66,19 +66,14 @@ public sealed partial class YearLayoutYearModesApiTests
             var url = $"/api/v1/documents/{s.Doc.DocumentId}/{(what == "check" ? "validation" : "calculation-issues")}?periodKey={Jan}&year=true";
             await GetJsonAsync(app, client, url).ConfigureAwait(false);
 
-            // The counter sees the whole process, background jobs too: count the commands of this request only, by its trace.
-            var trace = ActivityTraceId.CreateRandom();
-            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Activity.Current?.TraceId == trace);
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(url, UriKind.Relative));
-            request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
-            using var response = await client.SendAsync(request).ConfigureAwait(false);
-            var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            Assert.True(response.IsSuccessStatusCode, $"{url}: {(int)response.StatusCode}\n{text}\n{app.ErrorsText}");
-            using var answer = JsonDocument.Parse(text);
-            Assert.Equal(0, counter.UnreadablePayloads);
-            Assert.Equal(months, answer.RootElement.GetProperty(what == "check" ? "messages" : "items").GetArrayLength());
-            counter.AssertObserved();
-            return counter.Tally.Snapshot().Total;
+            var (commands, body) = await RequestCommands.OfAsync(client, request, HttpStatusCode.OK, () => app.ErrorsText).ConfigureAwait(false);
+            using (body)
+            {
+                Assert.Equal(months, body.RootElement.GetProperty(what == "check" ? "messages" : "items").GetArrayLength());
+            }
+
+            return commands.Total;
         }
         finally
         {
