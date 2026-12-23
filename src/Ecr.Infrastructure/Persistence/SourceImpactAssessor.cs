@@ -403,17 +403,15 @@ internal sealed partial class SourceImpactAssessor(
             .ToDictionaryAsync(p => (p.ProjectId, p.PeriodKeyValue), p => p.State, ct).ConfigureAwait(false);
         // The months in which a document has tables, and their versions asked once per project, template and month. The months come from the
         // tables, not from the calendar: a later reader is also found by its tables alone.
-        var instances = db.TableInstances.AsNoTracking()
-            .Where(i => documentIds.Contains(i.DocumentId) && periodKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId == null);
-        var withTables = await instances
+        var withTables = await db.TableInstances.AsNoTracking()
+            .Where(i => documentIds.Contains(i.DocumentId) && periodKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId == null)
             .Select(i => new { i.DocumentId, i.PeriodKeyValue })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         var versionOfMonth = await MonthTemplateVersions.FindAsync(
                 db,
-                from i in instances
-                join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                select new ProjectTemplateMonth { ProjectId = d.ProjectId, TemplateId = d.TemplateId, PeriodKey = i.PeriodKeyValue },
+                withTables.Where(m => facts.ContainsKey(m.DocumentId))
+                    .Select(m => (facts[m.DocumentId].ProjectId, facts[m.DocumentId].TemplateId, m.PeriodKeyValue)),
                 ct)
             .ConfigureAwait(false);
         var foundVersionIds = versionOfMonth.Values.OfType<int>().Distinct().ToList();

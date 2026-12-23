@@ -228,6 +228,42 @@ public sealed partial class SourceImpactCascadeParityTests
         Assert.Equal(unmoved.Select(SourceDependencyWorld.Period), rows.Where(r => r.DocumentId == ofOther).Select(r => r.PeriodKey));
     }
 
+    /// <summary>
+    /// Versions of many months in one question: of a template with two versions, of the main template of the project (no template named) and
+    /// of a template the project does not have - that month has no version and says so, it is not missing.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "source-impact-versions")]
+    public async Task A_month_without_a_version_is_answered_as_such()
+    {
+        var (source, consumer, _, _) = await ArrangeAsync(
+            spreadSource: false, crossMonth: false, approveFebruary: false, DocumentSourceState.ApprovedOnly);
+        await MarchOnAnotherVersionAsync(source.ProjectId, consumer);
+        var foreign = await new SourceDependencyWorld(Sql).DocumentAsync([1]);
+        var (january, march) = (SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(3));
+
+        await using var db = Sql.CreateContext();
+        var newer = await db.TemplateVersions.Where(v => v.TemplateId == consumer.TemplateId).MaxAsync(v => v.Id);
+        var main = await db.Projects.Where(p => p.Id == source.ProjectId).Select(p => p.TemplateVersionId).SingleAsync();
+        var found = await MonthTemplateVersions.FindAsync(
+            db,
+            [
+                (source.ProjectId, consumer.TemplateId, january),
+                (source.ProjectId, consumer.TemplateId, january),
+                (source.ProjectId, consumer.TemplateId, march),
+                (source.ProjectId, null, january),
+                (source.ProjectId, foreign.TemplateId, january),
+            ],
+            CancellationToken.None);
+
+        Assert.Equal(4, found.Count);
+        Assert.Equal(consumer.TemplateVersionId, found[(source.ProjectId, consumer.TemplateId, january)]);
+        Assert.Equal(newer, found[(source.ProjectId, consumer.TemplateId, march)]);
+        Assert.Equal(main, found[(source.ProjectId, null, january)]);
+        Assert.Null(found[(source.ProjectId, foreign.TemplateId, january)]);
+        Assert.Empty(await MonthTemplateVersions.FindAsync(db, [], CancellationToken.None));
+    }
+
     private static bool ReadsMonthsOfTables(string? statement)
         => statement is not null && statement.Contains("SELECT DISTINCT [t].[DocumentId], [t].[PeriodKey]", StringComparison.Ordinal)
            && !statement.Contains("JOIN", StringComparison.Ordinal);
