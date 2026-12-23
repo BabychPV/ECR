@@ -100,13 +100,19 @@ test('yearPageAfterJob: a job that wrote only November (February, December) show
 
   // The person goes on typing while the job runs: new rows wait for the editor (a redraw would lose the text), and until then nothing says
   // «Recalculated» over the old number. The editor closes - the number is there.
+  // The job is slowed down: its answer comes while the editor is open.
+  await page.route('**/settle?*', async (route) => { await new Promise((resolve) => setTimeout(resolve, 2_500)); await route.continue(); });
   const settled = page.waitForResponse((response) => response.url().includes('/settle') && response.ok(), { timeout: 60_000 });
   await edit(11, 31);
+  // The grid steps down ~70 ms after Enter; a click before that is followed by the step and lands on the total row. No person is that fast.
+  await page.waitForTimeout(300);
   await (await cell(page, 'Input 02', 1)).click();
   await page.keyboard.type('77');
+  const typed = page.locator('revo-grid .edit-input-wrapper input').first();
+  await expect(typed, 'the editor is open').toHaveValue('77', { timeout: 2_000 });
   await settled;
   await page.waitForTimeout(1_500);
-  await expect(page.locator('revo-grid .edit-input-wrapper input').first(), 'the text being typed').toHaveValue('77');
+  await expect(typed, 'the text being typed').toHaveValue('77');
   await expect(await cell(page, 'Result 11', 1)).toHaveText(shows(42));
   await expect(recalculated, '«Recalculated» over the old number').toHaveCount(0);
   await page.keyboard.press('Escape');
