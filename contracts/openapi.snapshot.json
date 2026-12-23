@@ -49295,6 +49295,13 @@
             "description": "Стан до дії (`DocumentStatus`).",
             "type": "string"
           },
+          "olderOmitted": {
+            "description": "Only `year=true`, on the last (oldest) event of an answer that was cut: `true` - the year has older events that did not\nfit; `null` - nothing is missing. The client asks for a month by itself only then.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "periodKey": {
             "description": "✎ LAND-YEAR L6: лише `year=true` — період (місяць року) події; `null` — відповідь одного періоду.",
             "format": "int32",

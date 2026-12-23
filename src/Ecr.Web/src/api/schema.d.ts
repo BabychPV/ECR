@@ -63710,6 +63710,11 @@ export interface components {
             /** @description Стан до дії (`DocumentStatus`). */
             fromState: string;
             /**
+             * @description Only `year=true`, on the last (oldest) event of an answer that was cut: `true` - the year has older events that did not
+             *     fit; `null` - nothing is missing. The client asks for a month by itself only then.
+             */
+            olderOmitted?: null | boolean;
+            /**
              * Format: int32
              * @description ✎ LAND-YEAR L6: лише `year=true` — період (місяць року) події; `null` — відповідь одного періоду.
              */
