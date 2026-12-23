@@ -41,7 +41,7 @@ function textOf(value: unknown, source: ConflictColumn | undefined): string {
       return label ?? cellText(value);
     }
     case 'Unit':
-      return unitCellDisplay(value, source.units ?? []);
+      return unitCellDisplay(value, source.units);
     case 'Bool':
       return boolCellDisplay(value);
     case 'Date':
