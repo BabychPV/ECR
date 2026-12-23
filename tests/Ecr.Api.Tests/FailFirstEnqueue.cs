@@ -71,6 +71,10 @@ internal class FailFirstEnqueue : DispatchProxy
         if (!outbox)
         {
             services.RemoveAll<IRecalcOutbox>();
+
+            // The publish handler writes its parts to the outbox, so without the outbox it cannot be built.
+            services.RemoveAll<IRecalcIntentHandler>();
+            services.RemoveAll<Ecr.Application.Calculations.MethodologyPublishedIntentHandler>();
         }
     }
 
