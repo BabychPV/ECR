@@ -200,7 +200,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             using var app = CreateApp(routing: false);
             using var client = await SignInAsync(app, decider);
 
-            async Task<(string? State, int[] Blocking, int InList)> ReadAsync()
+            async Task<(string? State, int[] Blocking, string InList)> ReadAsync()
             {
                 var issue = Assert.Single(
                     (await GetJsonAsync(app, client, $"/api/v1/documents/{doc.DocumentId}/calculation-issues?periodKey={First}&year=true"))
@@ -210,7 +210,8 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
                 return (
                     issue.GetProperty("state").GetString(),
                     [.. issue.GetProperty("blocking").EnumerateArray().Select(b => b.GetProperty("periodKey").GetInt32())],
-                    row.GetProperty("warningCount") is { ValueKind: JsonValueKind.Number } n ? n.GetInt32() : 0);
+                    // The raw text: "null" (the reader gets no number) is not "0".
+                    row.GetProperty("warningCount").GetRawText());
             }
 
             async Task ReopenedAsync(int[] which, DateTime at)
@@ -221,22 +222,22 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             }
 
             var seen = await ReadAsync();
-            Assert.Equal(("Waiting", 1), (seen.State, seen.InList));
+            Assert.Equal(("Waiting", "1"), (seen.State, seen.InList));
             Assert.Equal(months, seen.Blocking);
             var summary = await GetJsonAsync(app, client, $"/api/v1/documents/summary?year={First / 100}");
             Assert.Equal(1, summary.GetProperty("withIssues").GetInt32());
 
             await ReopenedAsync([Later], DateTime.UtcNow);
             seen = await ReadAsync();
-            Assert.Equal(("Waiting", 1), (seen.State, seen.InList));
+            Assert.Equal(("Waiting", "1"), (seen.State, seen.InList));
             Assert.Equal(months[..2], seen.Blocking);
 
             await ReopenedAsync(months, DateTime.UtcNow);
             seen = await ReadAsync();
-            Assert.Equal(("BeingWritten", 0), (seen.State, seen.InList));
+            Assert.Equal(("BeingWritten", "0"), (seen.State, seen.InList));
             await ReopenedAsync(months, DateTime.UtcNow.AddDays(-3));
             seen = await ReadAsync();
-            Assert.Equal(("Stuck", 1), (seen.State, seen.InList));
+            Assert.Equal(("Stuck", "1"), (seen.State, seen.InList));
         }
         finally
         {
