@@ -59,6 +59,19 @@ public sealed class ExcelExporterWidthsAndRowLabelsTests
         Assert.True(worksheet.Column(1).Width <= 51,$"A = {worksheet.Column(1).Width}");
     }
 
+    // ✎ 2026-12-23: the scale-padded format is fixed ("0.000000#########"), so Excel does not shorten the text as "General" does -
+    // a column narrower than "12.000000" shows ######. Checked in Excel: width 8 -> ######, width 9 -> 12.000000.
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Ширина_вміщує_нулі_доповнення_до_scale_а_не_лише_цифри_числа()
+    {
+        using var workbook = await ExportAsync(qtyScale: 6, qtyValue: 12m);
+        var worksheet = workbook.Worksheet("Sheet");
+
+        Assert.Equal("0.000000#########", worksheet.Cell(3, 2).Style.NumberFormat.Format);
+        Assert.True(worksheet.Column(2).Width >= "12.000000".Length + 1, $"B = {worksheet.Column(2).Width}");
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Стовпець_підписів_не_вважається_сторонім_значенням_при_імпорті()
@@ -86,7 +99,7 @@ public sealed class ExcelExporterWidthsAndRowLabelsTests
         Assert.Single(StrayValueDetector.Find(worksheet, [(block, table)]));
     }
 
-    private static async Task<XLWorkbook> ExportAsync(string? valueText = null)
+    private static async Task<XLWorkbook> ExportAsync(string? valueText = null, byte? qtyScale = null, decimal? qtyValue = null)
     {
         var sheet = new SheetDef(TemplateVersionId, EcrCode.Create("S1"), Text("Sheet"), 1);
         SetId(sheet, 1);
@@ -98,6 +111,11 @@ public sealed class ExcelExporterWidthsAndRowLabelsTests
         SetId(name, NameColumnId);
         var qty = new ColumnDef(TableId, EcrCode.Create("QTY"), Text("QTY"), 2, CellDataType.Decimal);
         SetId(qty, QtyColumnId);
+        if (qtyScale is { } scale)
+        {
+            qty.SetNumericFormat(null, scale);
+        }
+
         table.AddColumn(name);
         table.AddColumn(qty);
         sheet.AddTable(table);
@@ -119,7 +137,7 @@ public sealed class ExcelExporterWidthsAndRowLabelsTests
         var cells = new List<CellRecord>
         {
             new(new CellAddress(period, 1001, NameColumnId), TableId, new CellValueData { ValueString = valueText ?? LongName }),
-            new(new CellAddress(period, 1001, QtyColumnId), TableId, new CellValueData { ValueNumeric = 12345.678m }),
+            new(new CellAddress(period, 1001, QtyColumnId), TableId, new CellValueData { ValueNumeric = qtyValue ?? 12345.678m }),
             new(new CellAddress(period, 1002, QtyColumnId), TableId, new CellValueData { ValueNumeric = -98765.4m }),
         };
 
