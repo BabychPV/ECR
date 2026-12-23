@@ -794,6 +794,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       enqueueMouse(event as MouseEvent);
       return;
     }
+    if (!onCell && !inEditor(event.target)) fillField();
     if (onCell && holding !== null && clickAhead()) onTypedLost();
     if (onCell) onTyped = false;
     typedOpenAt = null;
@@ -805,11 +806,15 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     if (!passing && mouseWaits() && event.target instanceof Element && container.contains(event.target)) enqueueMouse(event as MouseEvent);
   };
 
+  /** A click on no cell (a header, a button, a tab, another document) does not wait: the field gets the rest of what was typed first, whatever closes it then. */
+  const fillField = (): void => {
+    if (!passing && holding === 'open' && queue.length > 0 && !editorClosed()) release();
+  };
+
   // Focus or click OUTSIDE the grid (not `<body>`) - the grid is no longer active.
   const onOutside = (event: Event): void => {
     const target = event.target;
-    // A button, a tab, another document: the field gets the rest of what was typed first, so that whatever closes it has the whole value.
-    if (event.type === 'mousedown' && holding === 'open' && queue.length > 0 && !editorClosed() && !(target instanceof Node && container.contains(target))) release();
+    if (event.type === 'mousedown' && !(target instanceof Node && container.contains(target))) fillField();
     if (activeGrid !== container || target === doc.body || target === doc.documentElement) return;
     if (!(target instanceof Node && container.contains(target))) activeGrid = null;
   };

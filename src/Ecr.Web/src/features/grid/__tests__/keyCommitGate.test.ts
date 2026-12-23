@@ -1115,6 +1115,16 @@ describe('a click while the field is only opening waits for the value', () => {
     dispose();
   });
 
+  it('a click on a column header: the field has the whole value at that moment', () => {
+    const { press, root, dispose } = table();
+    const header = root.appendChild(document.createElement('div'));
+    header.className = 'rgHeaderCell';
+    press('7', '5');
+    header.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(root.querySelector('input')?.value).toBe('75');
+    dispose();
+  });
+
   it('the table is closed while characters wait: it is said', () => {
     const { press, lost, dispose } = table();
     press('7', '5');
