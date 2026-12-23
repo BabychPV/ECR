@@ -186,7 +186,7 @@ public sealed partial class CalcSubjectSyncHandler(
               ?? throw new CalcSubjectSourceBusyException(subject.DataSourceId);
         try
         {
-            return await SyncCoreAsync(config, userId, ct).ConfigureAwait(false);
+            return await SyncCoreAsync(config, userId, progress, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -214,7 +214,7 @@ public sealed partial class CalcSubjectSyncHandler(
     [LoggerMessage(Level = LogLevel.Error, Message = "Stream {CalcSubjectId} sync failed (correlation {CorrelationId}): {Error}.")]
     private static partial void LogSyncFailed(ILogger logger, int calcSubjectId, string correlationId, SafeLogException error);
 
-    private async Task<CalcSubjectSyncResult> SyncCoreAsync(CalcSubjectStreamConfig config, int? userId, CancellationToken ct)
+    private async Task<CalcSubjectSyncResult> SyncCoreAsync(CalcSubjectStreamConfig config, int? userId, IJobProgress? jobProgress, CancellationToken ct)
     {
         var subject = config.Subject;
         var stream = config.Stream;
@@ -420,6 +420,14 @@ public sealed partial class CalcSubjectSyncHandler(
                 if (sizes.OverBudget(settings.ReadBudget))
                 {
                     throw BudgetExceeded(subject, chunk, saved);
+                }
+
+                // debts-evidence-3 (AC-0/AC-P): "month N of M (yyyy-MM), R rows read so far" at the start of every chunk, from what the
+                // loop already knows (chunk number, its start, the rows counter): no source or store query per step, one job-progress
+                // write. Percent is the share of finished chunks (<= 99); the job writes 100 with the summary.
+                if (jobProgress is not null)
+                {
+                    await CalcSubjectSyncProgressReport.StepAsync(jobProgress, index + 1, chunks.Count, read, chunk.FromUtc, ct).ConfigureAwait(false);
                 }
 
                 ExternalTable result;
