@@ -330,3 +330,4 @@ public sealed class DocumentYearStatesStoreTests(SqlServerFixture sql)
         return document.Id;
     }
 }
+// narrow run

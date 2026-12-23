@@ -1582,3 +1582,4 @@ public sealed partial class DocumentStaleResultsStoreTests(SqlServerFixture sql)
     private static LocalizedText Name(string value)
         => new(new Dictionary<string, string> { ["en"] = value });
 }
+// narrow run
