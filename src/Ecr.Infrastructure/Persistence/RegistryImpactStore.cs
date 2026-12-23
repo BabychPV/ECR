@@ -119,29 +119,54 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
         }
 
         var consumers = templateIds.Distinct().ToList();
-        var rows = await (
-                from instance in db.TableInstances.AsNoTracking()
-                where instance.SheetCopyId == null
-                      && instance.PeriodKeyValue >= firstPeriod && instance.PeriodKeyValue <= lastPeriod
-                join d in db.Documents.AsNoTracking() on instance.DocumentId equals d.Id
-                join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
-                join period in db.Periods.AsNoTracking()
-                    on new { d.ProjectId, PeriodKey = instance.PeriodKeyValue }
-                    equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
-                where anyPeriodState || period.State == PeriodState.Open || period.State == PeriodState.Grace
-                let versionId = d.TemplateId == null
-                    ? EcrDbContext.VersionOf(d.ProjectId, instance.PeriodKeyValue)
-                    : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, instance.PeriodKeyValue)
+
+        // The version function once per project, template and month: in a query over the table instances it was called for each of them
+        // (200 documents: 7.3 s of CPU at every approval of a source sheet). The two reads are those of #1516, whose only difference is
+        // the condition on the state of the period.
+        var groups = await (
+                from pair in db.Documents.AsNoTracking().Select(d => new { d.ProjectId, d.TemplateId }).Distinct()
+                join project in db.Projects.AsNoTracking() on pair.ProjectId equals project.Id
+                join period in db.Periods.AsNoTracking() on pair.ProjectId equals period.ProjectId
+                where period.PeriodKeyValue >= firstPeriod && period.PeriodKeyValue <= lastPeriod
+                      && (anyPeriodState || period.State == PeriodState.Open || period.State == PeriodState.Grace)
+                let versionId = pair.TemplateId == null
+                    ? EcrDbContext.VersionOf(pair.ProjectId, period.PeriodKeyValue)
+                    : EcrDbContext.TemplateVersionOf(pair.ProjectId, pair.TemplateId.Value, period.PeriodKeyValue)
                 where db.TemplateVersions.Any(v => consumers.Contains(v.TemplateId) && v.Id == versionId)
                 select new
                 {
-                    d.Id, d.BusinessKey, d.ProjectId, PeriodKey = instance.PeriodKeyValue, period.State, project.PeriodKind,
-                    VersionId = versionId,
+                    pair.ProjectId, pair.TemplateId, PeriodKey = period.PeriodKeyValue, period.State, project.PeriodKind, VersionId = versionId,
                 })
-            .Distinct()
-            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        if (groups.Count == 0)
+        {
+            return [];
+        }
+
+        var projectIds = groups.Select(g => g.ProjectId).Distinct().ToList();
+        var periodKeys = groups.Select(g => g.PeriodKey).Distinct().ToList();
+        var months = await (
+                from d in db.Documents.AsNoTracking()
+                where projectIds.Contains(d.ProjectId)
+                join period in db.Periods.AsNoTracking() on d.ProjectId equals period.ProjectId
+                where periodKeys.Contains(period.PeriodKeyValue)
+                      && (anyPeriodState || period.State == PeriodState.Open || period.State == PeriodState.Grace)
+                      && db.TableInstances.Any(i => i.PeriodKeyValue == period.PeriodKeyValue && i.DocumentId == d.Id && i.SheetCopyId == null)
+                select new { d.Id, d.BusinessKey, d.ProjectId, d.TemplateId, PeriodKey = period.PeriodKeyValue })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var groupOf = groups.ToDictionary(g => (g.ProjectId, g.TemplateId, g.PeriodKey));
+        var rows = months
+            .Where(m => groupOf.ContainsKey((m.ProjectId, m.TemplateId, m.PeriodKey)))
+            .Select(m => (Month: m, Group: groupOf[(m.ProjectId, m.TemplateId, m.PeriodKey)]))
+            .Select(m => new
+            {
+                m.Month.Id, m.Month.BusinessKey, m.Month.ProjectId, m.Month.TemplateId, m.Month.PeriodKey, m.Group.State, m.Group.PeriodKind,
+                m.Group.VersionId,
+            })
+            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey)
+            .ToList();
 
         // ✎ PERF-06b (D-572): ребро «комірка періоду-власника місяця» — у місячному проєкті лише період (рік, m), якщо він є в
         // календарі проєкту (будь-який стан: закритий власник не рахується, а інші періоди цю комірку не рахують). Без
@@ -162,7 +187,7 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
         // копіями в діапазоні чи версія з аркушем, що копіюється, — увесь рік. (D): власник місяця — на версії, що звужує (рік
         // зі змішаними версіями — інакше увесь рік).
         HashSet<long> wholeYear = [];
-        Dictionary<long, int?> ownerVersion = [];
+        Dictionary<(int ProjectId, int? TemplateId, int OwnerKey), int?> ownerVersion = [];
         if (routedMonth is { } routed && routedVersions is { Count: > 0 })
         {
             var versions = routedVersions.ToList();
@@ -187,24 +212,27 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
             {
                 var found = await db.Documents.AsNoTracking()
                     .Where(d => docs.Contains(d.Id))
-                    .Select(d => new
+                    .Select(d => new { d.ProjectId, d.TemplateId })
+                    .Distinct()
+                    .Select(p => new
                     {
-                        d.Id,
-                        Version = d.TemplateId == null
-                            ? EcrDbContext.VersionOf(d.ProjectId, ownerKey)
-                            : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, ownerKey),
+                        p.ProjectId,
+                        p.TemplateId,
+                        Version = (int?)(p.TemplateId == null
+                            ? EcrDbContext.VersionOf(p.ProjectId, ownerKey)
+                            : EcrDbContext.TemplateVersionOf(p.ProjectId, p.TemplateId.Value, ownerKey)),
                     })
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
                 foreach (var f in found)
                 {
-                    ownerVersion[(f.Id * 1_000_000) + ownerKey] = f.Version;
+                    ownerVersion[(f.ProjectId, f.TemplateId, ownerKey)] = f.Version;
                 }
             }
         }
 
-        bool OwnerOnRoutedVersion(long documentId, int ownerKey)
-            => ownerVersion.TryGetValue((documentId * 1_000_000) + ownerKey, out var v) && v is { } version
+        bool OwnerOnRoutedVersion(int projectId, int? templateId, int ownerKey)
+            => ownerVersion.TryGetValue((projectId, templateId, ownerKey), out var v) && v is { } version
                && routedVersions!.Contains(version);
 
         // B179 L2: обсяг «місяць» — лише період, що володіє місяцем (те саме правило, що ворота затверджених місяців).
@@ -214,7 +242,7 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
                         || routedVersions is null
                         || !routedVersions.Contains(r.VersionId)
                         || wholeYear.Contains(r.Id)
-                        || !OwnerOnRoutedVersion(r.Id, (r.PeriodKey / 100 * 100) + owned)
+                        || !OwnerOnRoutedVersion(r.ProjectId, r.TemplateId, (r.PeriodKey / 100 * 100) + owned)
                         || !MonthOwnerRouting.Narrows(r.PeriodKind, owners.Contains((r.ProjectId, (r.PeriodKey / 100 * 100) + owned)))
                         || r.PeriodKey % 100 == owned)
             .Select(r => new RegistryImpactRow(r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, string.Empty))];
