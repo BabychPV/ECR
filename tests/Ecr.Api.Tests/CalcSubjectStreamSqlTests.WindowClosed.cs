@@ -66,6 +66,30 @@ public sealed partial class CalcSubjectStreamSqlTests
         Assert.True(bySync || bySweep, "the change is lost: neither the sync nor the sweep queued the month after the extension");
     }
 
+    /// <summary>A listed month outlives the syncs that run while its project window is closed.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Listed_month_survives_a_sync_in_a_closed_window()
+    {
+        const int month = 202603;
+        var f = await ArrangeAsync();
+        await EnforceWindowAsync(f, offsetDays: 60);
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 10m)];
+        await SyncAsync(f);
+        await RunAsync(f, month);
+        await EnforceWindowAsync(f, offsetDays: 0);
+        await using (var provider = Provider(f.View))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ICalcSubjectSyncStore>().MarkDirtyAsync(f.SubjectId, month, default);
+        }
+
+        Assert.Empty((await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Equal([month], await DirtyAsync(f));
+    }
+
     /// <summary>One active project of 2026 under the new stream rules, with its own window offset.</summary>
     private static async Task EnforceWindowAsync(Fixture f, int offsetDays)
     {
