@@ -121,7 +121,10 @@ test('policy dialog: many policies do not push Save and Close out of the window 
           const chosen = dialog.querySelector('[data-policy-row][data-selected]')?.getBoundingClientRect();
           const list = dialog.querySelector('[data-policy-list]')?.getBoundingClientRect();
           if (chosen === undefined) found.push('no chosen policy');
-          else if (list !== undefined && (chosen.top < list.top - 0.5 || chosen.bottom > list.bottom + 0.5)) found.push('the chosen policy is out of sight in the list');
+          // Scrolling stops on whole pixels, the list is 245.76 px high at 768: less than a pixel of the row's padding may be missing.
+          else if (list !== undefined && (chosen.top < list.top - 1 || chosen.bottom > list.bottom + 1)) {
+            found.push(`the chosen policy is out of sight in the list: ${chosen.top.toFixed(2)}-${chosen.bottom.toFixed(2)} in ${list.top.toFixed(2)}-${list.bottom.toFixed(2)}`);
+          }
 
           return found;
         });
