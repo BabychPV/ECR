@@ -262,3 +262,32 @@ test.describe('Швидкий ввід у справжньому DocumentGrid п
     expect(failures, `збої з ${String(ClipIntervalsMs.length * DocRepeats)} прогонів`).toEqual([]);
   });
 });
+
+/**
+ * fx-month-header-and-gaps: a click on another cell while the grid is still stepping down after Enter (~70 ms). The step came after the
+ * click and moved the selection one row lower: what was typed next went into a cell the person had not chosen.
+ */
+test('a click right after Enter: what is typed next goes into the clicked cell', async ({ page }) => {
+  test.slow();
+  const wrong: string[] = [];
+  for (const interval of [0, 10, 30, 50, 70, 100]) {
+    for (let repeat = 0; repeat < Repeats; repeat += 1) {
+      await openStand(page, true);
+      const target = page.locator('revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="1"][data-rgrow="4"]');
+      const box = await target.boundingBox();
+      if (box === null) throw new Error('the target cell is not on the screen');
+      await page.keyboard.type('7');
+      await page.keyboard.press('Enter');
+      if (interval > 0) await page.waitForTimeout(interval);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.keyboard.type('9');
+      await page.keyboard.press('Enter');
+      // The whole chain (open, save, step, click, open, save) waits its turn: read until it is there, a wrong place still fails.
+      const started = Date.now();
+      let seen = (await quantities(page)).join(',');
+      while (seen !== '7,,,,9,,,' && Date.now() - started < 2_000) seen = (await quantities(page)).join(',');
+      if (seen !== '7,,,,9,,,') wrong.push(`${String(interval)} ms: ${seen}`);
+    }
+  }
+  expect(wrong, wrong.join(' | ')).toEqual([]);
+});
