@@ -422,6 +422,7 @@ public sealed partial class FormulaRecalculationJob(
                     [documentId] = changedPeriods,
                     TemplateVersionIds = shared.TemplateVersionsOf(documentId, changedPeriods),
                     ChangedColumns = changedColumnsByPeriod.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value),
+                    PersonEdit = humanEdits.Count > 0,
                 };
                 await (seedPeriods.Count > 0
                         ? completionHook.OnCellsEditedAsync(changed, ct)
