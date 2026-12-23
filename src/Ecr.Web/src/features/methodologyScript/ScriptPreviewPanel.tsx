@@ -6,7 +6,7 @@ import { apiFetch } from '@/api/client';
 import { scriptKeys } from './scriptQueryKeys';
 import type { DocumentTableDto } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { listDocuments } from '@/features/documents/api';
+import { listDocuments } from '@/features/documents/documentListApi';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';

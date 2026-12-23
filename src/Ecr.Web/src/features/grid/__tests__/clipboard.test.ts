@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { parseNumber, planPaste } from '@/features/grid/clipboard';
-import { parseClipboard, toClipboard } from '@/features/grid/tsvClipboard';
+import { planPaste } from '@/features/grid/clipboard';
+import { parseNumber } from '@/features/grid/numberReading';
+import { parseClipboard } from '@/features/grid/tsvClipboard';
+import { toClipboard } from '@/features/grid/tsvCopy';
 
 /**
  * Paste from the Excel clipboard — FQ-1 criterion #3 and the most frequent reason a

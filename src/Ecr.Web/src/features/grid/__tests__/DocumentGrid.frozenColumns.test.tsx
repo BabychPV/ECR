@@ -8,6 +8,8 @@ import { cancelAutosave } from '../autosave';
 import { resetFocus } from '../focusStore';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 import type { CellNavigationRequest } from '../cellNavigation';
 import { frozenColumnsCacheKey } from '@/features/preferences/frozenColumnsSync';
 import { MeQueryKey } from '@/shared/session/useSession';

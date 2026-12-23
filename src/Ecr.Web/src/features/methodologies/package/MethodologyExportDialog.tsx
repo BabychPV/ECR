@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type JSX } from 'react';
 import { Alert, Badge, Button, Checkbox, Group, List, Modal, NativeSelect, ScrollArea, Stack, Table, Text, TextInput } from '@mantine/core';
 import type { MethodologyDto } from '@/api/types';
-import { useReturnFocusOnUnmount } from '@/shared/a11y/focus';
+import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { usePendingLoading } from '@/features/common/usePendingLoading';

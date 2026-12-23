@@ -1,0 +1,315 @@
+// src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs
+using System.Text.Json;
+using Ecr.Application.Documents.Issues;
+using Ecr.Application.Validation;
+using Ecr.Domain.Entities.Calculations;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>Issues of one document over the requested months.</summary>
+/// <param name="Errors">Issues that block submission.</param>
+/// <param name="Warnings">The other issues.</param>
+internal readonly record struct DocumentIssueCount(int Errors, int Warnings)
+{
+    /// <summary>What the Issues panel shows as «Whole document».</summary>
+    public int Total => Errors + Warnings;
+}
+
+/// <summary>
+/// fx-doc-list-year-issue-counts: the ONE number «issues of a document» for the document list (table and board) and for the
+/// counter «With issues» above it, for a month and for a year. It counts what the Issues panel counts
+/// (<c>documentIssuesModel.ts</c>); the number of a year is the sum of its months.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Counted: findings of the latest saved check of each month, and the current calculation problems: formula errors, rows a
+/// methodology did not calculate, failed calculation steps. The rules of the panel, repeated here:
+/// </para>
+/// <list type="bullet">
+/// <item>a formula error is counted from <c>calc.FormulaError</c>, not again from the saved check; cells that only wait for
+/// another cell are not counted while the cell with the error is there, else once per source cell;</item>
+/// <item>the short-lived gates of a check («recalculation is running») and the note «the check is out of date» are not issues;</item>
+/// <item>rows skipped by the activity filter are not issues;</item>
+/// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
+/// layout no finding of such a sheet;</item>
+/// <item>a row with an empty required cell is counted once, as that cell; a failed step in a row with a formula error too;</item>
+/// <item>nothing of a sheet that is excluded from the document is counted.</item>
+/// </list>
+/// <para>
+/// Not counted, unlike in the panel: warnings about the source document (its month is empty, ambiguous, or changed after approval).
+/// They are found per document from its results and cells, which a list of documents cannot afford.
+/// </para>
+/// <para>
+/// ⛔ No reader here: the number covers the whole document. A reader who does not see all of it gets no number
+/// (<c>DocumentSheetVisibility.For</c>, and the same condition in <c>DocumentListSummaryStore</c>).
+/// </para>
+/// <para>
+/// One command for any number of documents. The findings themselves are not read: a check is saved with its counts at the start of its
+/// text (<see cref="CheckIssueCounts"/>). Only a check saved before that, or with too many sheets for it, is counted from its findings.
+/// </para>
+/// </remarks>
+internal static class DocumentIssueCounts
+{
+    private const string Sql = $"""
+        SET NOCOUNT ON;
+        DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY);
+        INSERT INTO @docs (d) SELECT DISTINCT CAST(j.value AS bigint) FROM OPENJSON(@issueDocuments) j;
+        IF @issueProjects IS NULL OR @issueProjects <> N'[]'
+            INSERT INTO @docs (d)
+            SELECT d.Id FROM doc.Document d
+            WHERE (@issueProjects IS NULL OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON(@issueProjects) j))
+              AND NOT EXISTS (SELECT 1 FROM @docs x WHERE x.d = d.Id);
+
+        -- The latest check of each document and month.
+        DECLARE @checks TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, found int NOT NULL, PRIMARY KEY (d, p));
+        INSERT INTO @checks (d, p, id, found)
+        SELECT m.DocumentId, m.PeriodKey, latest.Id, latest.Found
+        FROM (SELECT DISTINCT v.DocumentId, v.PeriodKey
+              FROM @docs x
+              JOIN wf.ValidationResult v ON v.DocumentId = x.d AND v.PeriodKey >= @issueFrom AND v.PeriodKey <= @issueTo) m
+        CROSS APPLY (SELECT TOP (1) v.Id, v.ErrorCount + v.WarningCount + v.InfoCount AS Found
+                     FROM wf.ValidationResult v
+                     WHERE v.DocumentId = m.DocumentId AND v.PeriodKey = m.PeriodKey
+                     ORDER BY v.RunAt DESC, v.Id DESC) latest;
+
+        -- Its counts are at the start of its text: only the start is read, once.
+        DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, head nvarchar(4000) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, p));
+        INSERT INTO @heads (d, p, id, head)
+        SELECT c.d, c.p, c.id, CAST(v.MessagesJson AS nvarchar(4000))
+        FROM @checks c
+        JOIN wf.ValidationResult v ON v.Id = c.id
+        WHERE c.found > 0;
+        DECLARE @saved TABLE (
+            d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, counts nvarchar(4000) COLLATE DATABASE_DEFAULT NULL,
+            rowsAt int NOT NULL, PRIMARY KEY (d, p));
+        INSERT INTO @saved (d, p, id, counts, rowsAt)
+        SELECT e.d, e.p, e.id, CASE WHEN f.at > 0 THEN SUBSTRING(e.head, 2, f.at - 2) END, f.at + 1
+        FROM @heads e
+        CROSS APPLY (SELECT CASE WHEN LEFT(e.head, LEN(@issueCountsMarker) + 1) = N'[' + @issueCountsMarker
+                                 THEN CHARINDEX(N',' + @issueRowsMarker, e.head) ELSE 0 END AS at) f;
+
+        DECLARE @sheets TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, e int NOT NULL, w int NOT NULL, ie int NOT NULL, iw int NOT NULL,
+                               PRIMARY KEY (d, p, s));
+        INSERT INTO @sheets (d, p, s, e, w, ie, iw)
+        SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw
+        FROM @saved q
+        CROSS APPLY OPENJSON(q.counts, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int) m
+        WHERE q.counts IS NOT NULL;
+
+        -- A check without the counts: from its findings.
+        DECLARE @findings TABLE (
+            d bigint NOT NULL, p int NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NULL,
+            isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL);
+        IF EXISTS (SELECT 1 FROM @saved WHERE counts IS NULL)
+        BEGIN
+            INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty)
+            SELECT q.d, q.p, m.TableDefId, m.RowKey, CASE WHEN m.Severity = 2 THEN 1 ELSE 0 END,
+                   CASE WHEN m.RuleCode = N'{CheckIssueCounts.EmptyRequiredInputRule}' THEN 1 ELSE 0 END,
+                   CASE WHEN m.RowKey IS NOT NULL
+                         AND m.RuleCode IN (N'{CheckIssueCounts.EmptyRequiredCellRule}', N'{CheckIssueCounts.EmptyRequiredInputRule}')
+                        THEN 1 ELSE 0 END
+            FROM @saved q
+            JOIN wf.ValidationResult v ON v.Id = q.id
+            CROSS APPLY OPENJSON(v.MessagesJson) WITH (
+                Severity int '$.Severity', RuleCode nvarchar(max) '$.RuleCode', TableDefId int '$.TableDefId',
+                RowKey nvarchar(100) '$.RowKey', MessageKey nvarchar(400) '$.MessageKey') m
+            WHERE q.counts IS NULL
+              AND m.TableDefId IS NOT NULL
+              AND m.RuleCode NOT IN (N'{FormulaErrorIssues.RuleCode}', N'{SheetMonthState.OutdatedRuleCode}')
+              AND (m.MessageKey IS NULL
+                   OR m.MessageKey NOT IN (SELECT g.value COLLATE DATABASE_DEFAULT FROM OPENJSON(@issueShortLivedGates) g));
+
+            INSERT INTO @sheets (d, p, s, e, w, ie, iw)
+            SELECT f.d, f.p, ISNULL(t.SheetDefId, 0), SUM(f.isError), SUM(1 - f.isError),
+                   SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError))
+            FROM @findings f
+            LEFT JOIN cfg.TableDef t ON t.Id = f.t
+            GROUP BY f.d, f.p, ISNULL(t.SheetDefId, 0);
+        END;
+
+        -- Sheets that are excluded from their document (copy 0: the original); usually none.
+        DECLARE @excluded TABLE (d bigint NOT NULL, code nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, copy bigint NOT NULL, PRIMARY KEY (d, code, copy));
+        INSERT INTO @excluded (d, code, copy)
+        SELECT DISTINCT h.DocumentId, hs.Code, CASE WHEN h.CopyOfId IS NULL THEN 0 ELSE h.Id END
+        FROM @docs x
+        JOIN doc.DocumentSheet h ON h.DocumentId = x.d AND h.IsIncluded = 0
+        JOIN cfg.SheetDef hs ON hs.Id = h.SheetDefId;
+
+        DECLARE @problems TABLE (
+            d bigint NOT NULL, p int NOT NULL, t int NOT NULL, copy bigint NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
+            kind nvarchar(32) COLLATE DATABASE_DEFAULT NOT NULL, s int NOT NULL, PRIMARY KEY (d, p, t, copy, r, kind));
+        INSERT INTO @problems (d, p, t, copy, r, kind, s)
+        SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0), q.RowKey,
+               CASE WHEN q.Kind IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.MissingInputsKind}',
+                                    N'{CalculationIssue.CategoryRuleRejectedKind}')
+                    THEN q.Kind ELSE N'{CalculationIssue.NoMatchingRuleKind}' END, s.Id
+        FROM @docs x
+        JOIN calc.CalculationIssue q ON q.DocumentId = x.d AND q.PeriodKey >= @issueFrom AND q.PeriodKey <= @issueTo
+        JOIN cfg.TableDef t ON t.Id = q.TableDefId
+        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+        WHERE q.Kind <> N'{CalculationIssue.RowInactiveKind}'
+          AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = q.DocumentId AND h.code = s.Code AND h.copy = ISNULL(q.SheetCopyId, 0));
+
+        -- Submitted or approved, once per sheet and month that has something to count.
+        DECLARE @locked TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, copy bigint NOT NULL, yearly bit NOT NULL, PRIMARY KEY (d, p, s, copy));
+        INSERT INTO @locked (d, p, s, copy, yearly)
+        SELECT k.d, k.p, k.s, k.copy, CASE WHEN tv.Layout = 1 THEN 1 ELSE 0 END   -- 1: YearWithMonthColumns
+        FROM (SELECT f.d, f.p, f.s, CAST(0 AS bigint) AS copy FROM @sheets f WHERE f.s <> 0
+              UNION
+              SELECT o.d, o.p, o.s, o.copy FROM @problems o) k
+        JOIN cfg.SheetDef s ON s.Id = k.s
+        JOIN cfg.TemplateVersion tv ON tv.Id = s.TemplateVersionId
+        WHERE EXISTS (SELECT 1 FROM wf.ApprovalState a
+                      WHERE a.DocumentId = k.d AND a.SheetDefId = k.s AND a.PeriodKey = k.p
+                        AND ((k.copy = 0 AND a.SheetCopyId IS NULL) OR a.SheetCopyId = k.copy) AND a.Status IN (1, 2));
+
+        DELETE o FROM @problems o
+        WHERE o.kind = N'{CalculationIssue.MissingInputsKind}'
+          AND EXISTS (SELECT 1 FROM @locked l WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = o.copy);
+
+        -- A problem of a row with an empty required cell is counted as that cell. The row is looked up in the text of the rows
+        -- ("i":1 — only inputs of methodologies are empty in it); parsing all the rows costs far more than looking a few up.
+        -- Whether a document has any issue at all (@issueExact = 0) does not depend on this: that cell is an issue itself.
+        DECLARE @rows TABLE (d bigint NOT NULL, p int NOT NULL, txt nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL, PRIMARY KEY (d, p));
+        IF @issueExact = 1
+        BEGIN
+            INSERT INTO @rows (d, p, txt)
+            SELECT q.d, q.p, SUBSTRING(v.MessagesJson, q.rowsAt, CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int))
+            FROM @saved q
+            JOIN wf.ValidationResult v ON v.Id = q.id
+            WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
+              AND EXISTS (SELECT 1 FROM @problems y
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind <> N'{CalculationIssue.StepErrorKind}');
+            DELETE o FROM @problems o
+            JOIN @rows q ON q.d = o.d AND q.p = o.p
+            CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
+                                COLLATE Latin1_General_BIN2 AS txt) k
+            CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
+            WHERE o.copy = 0 AND o.kind <> N'{CalculationIssue.StepErrorKind}' AND f.at > 0
+              AND NOT EXISTS (SELECT 1 FROM @locked l
+                              WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
+                                AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
+            IF EXISTS (SELECT 1 FROM @findings)
+                DELETE o FROM @problems o
+                JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
+                WHERE o.copy = 0 AND o.kind <> N'{CalculationIssue.StepErrorKind}'
+                  AND NOT EXISTS (SELECT 1 FROM @locked l
+                                  WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
+        END;
+
+        DECLARE @errors TABLE (
+            d bigint NOT NULL, p int NOT NULL, copy bigint NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
+            c int NOT NULL, isRoot bit NOT NULL,
+            sp int NULL, st int NULL, sr nvarchar(100) COLLATE DATABASE_DEFAULT NULL, sc int NULL, INDEX ix (d, p, t));
+        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, sp, st, sr, sc)
+        SELECT e.DocumentId, e.PeriodKey, ISNULL(e.SheetCopyId, 0), e.TableDefId, e.RowKey, e.ColumnDefId,
+               CASE WHEN e.Kind = N'{FormulaError.ErrorKind}' THEN 1 ELSE 0 END,
+               ISNULL(e.SourcePeriodKey, e.PeriodKey), ISNULL(e.SourceTableDefId, 0), ISNULL(e.SourceRowKey, N''), ISNULL(e.SourceColumnDefId, 0)
+        FROM @docs x
+        JOIN calc.FormulaError e ON e.DocumentId = x.d AND e.PeriodKey >= @issueFrom AND e.PeriodKey <= @issueTo
+        JOIN doc.TableRow r ON r.PeriodKey = e.PeriodKey AND r.Id = e.TableRowId AND r.IsDeleted = 0
+        JOIN cfg.TableDef t ON t.Id = e.TableDefId
+        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+        WHERE NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = e.DocumentId AND h.code = s.Code AND h.copy = ISNULL(e.SheetCopyId, 0));
+
+        SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings
+        FROM (
+            SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
+            UNION ALL
+            SELECT k.d, k.e - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END, k.w - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END
+            FROM @sheets k
+            LEFT JOIN @locked l ON l.d = k.d AND l.p = k.p AND l.s = k.s AND l.copy = 0
+            WHERE ISNULL(l.yearly, 0) = 0
+              AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.SheetDef s ON s.Id = k.s WHERE h.d = k.d AND h.code = s.Code AND h.copy = 0)
+            UNION ALL
+            SELECT e.d, 1, 0 FROM @errors e WHERE e.isRoot = 1
+            UNION ALL
+            SELECT w.d, 1, 0
+            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0) w
+            WHERE NOT EXISTS (SELECT 1 FROM @errors root
+                              WHERE root.isRoot = 1 AND root.d = w.d AND root.p = w.p AND root.copy = w.copy
+                                AND root.p = w.sp AND root.t = w.st AND root.r = w.sr AND root.c = w.sc)
+            UNION ALL
+            SELECT i.d, CASE WHEN i.kind = N'{CalculationIssue.StepErrorKind}' THEN 1 ELSE 0 END,
+                   CASE WHEN i.kind = N'{CalculationIssue.StepErrorKind}' THEN 0 ELSE 1 END
+            FROM @problems i
+            WHERE i.kind <> N'{CalculationIssue.StepErrorKind}'
+               OR NOT EXISTS (SELECT 1 FROM @errors e
+                              WHERE e.isRoot = 1 AND e.d = i.d AND e.p = i.p AND e.t = i.t AND e.copy = i.copy AND e.r = i.r)
+        ) n
+        GROUP BY n.d;
+        """;
+
+    /// <summary>
+    /// Issues of the given documents. A document that is not in the answer was never checked in these months and has no
+    /// calculation problem: «not known», which is not zero.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentIds">Documents of the page.</param>
+    /// <param name="months">Month or year.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> OfDocumentsAsync(
+        EcrDbContext db, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
+        => documentIds.Count == 0
+            ? new Dictionary<long, DocumentIssueCount>()
+            : await ReadAsync(db, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Documents with at least one issue, as JSON for the summary query. Only documents of the reader's projects are counted; the finer
+    /// limits (hidden sheets, a limited role) are applied by the summary query.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="projectIds">Projects of the reader; <c>null</c> — all.</param>
+    /// <param name="documentIds">Documents opened to the reader outside those projects.</param>
+    /// <param name="months">Month or year.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<string> WithIssuesJsonAsync(
+        EcrDbContext db, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
+        CancellationToken ct)
+        => JsonSerializer.Serialize(
+            (await ReadAsync(db, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
+                .Where(d => d.Value.Total > 0)
+                .Select(d => d.Key)
+                .Order());
+
+    private static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> ReadAsync(
+        EcrDbContext db, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
+        bool exact, CancellationToken ct)
+    {
+        // Not composed (ToListAsync): a batch with table variables cannot be a subquery.
+        var rows = await db.Database
+            .SqlQueryRaw<Row>(
+                Sql,
+                Text("@issueDocuments", JsonSerializer.Serialize(documentIds)),
+                Text("@issueProjects", projectIds is null ? null : JsonSerializer.Serialize(projectIds)),
+                new SqlParameter("@issueFrom", months.From),
+                new SqlParameter("@issueTo", months.To),
+                Text("@issueCountsMarker", CheckIssueCounts.CountsMarker),
+                Text("@issueRowsMarker", CheckIssueCounts.RowsMarker),
+                new SqlParameter("@issueExact", exact),
+                Text("@issueShortLivedGates", JsonSerializer.Serialize(SheetMonthState.ShortLivedGateKeys)))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return rows.ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings));
+    }
+
+    private static SqlParameter Text(string name, string? value)
+        => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = (object?)value ?? DBNull.Value };
+
+    /// <summary>Row of the query; the column names are the property names.</summary>
+    public sealed record Row(long DocumentId, int Errors, int Warnings);
+}
+
+/// <summary>Months whose issues are counted, both ends included.</summary>
+/// <param name="From">First period key.</param>
+/// <param name="To">Last period key.</param>
+internal readonly record struct IssueMonths(int From, int To)
+{
+    /// <summary>One month.</summary>
+    public static IssueMonths Month(int periodKey) => new(periodKey, periodKey);
+
+    /// <summary>All months of a year.</summary>
+    public static IssueMonths Year(int year) => new((year * 100) + 1, (year * 100) + 99);
+}
