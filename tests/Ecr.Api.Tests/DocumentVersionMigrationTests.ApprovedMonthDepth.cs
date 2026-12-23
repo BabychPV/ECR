@@ -158,7 +158,9 @@ public sealed partial class DocumentVersionMigrationTests
         {
             var column = db.ColumnDefs.Single(c => c.TableDefId == s.Table && c.DataType == CellDataType.Calculated);
             column.SetHidden(hidden);
-            db.CalculationBindings.Add(new CalculationBinding(s.Table, column.Id, methodology, target ? "E_CH4" : "E_CO2", "{}"));
+            // Another condition: a binding to an output the source version doesn't bind is refused for its own reason.
+            db.CalculationBindings.Add(new CalculationBinding(
+                s.Table, column.Id, methodology, "E_CO2", target ? $$"""{"{{s.Value}}":"8"}""" : $$"""{"{{s.Value}}":"7"}"""));
             db.SaveChanges();
             return column.Id;
         }
