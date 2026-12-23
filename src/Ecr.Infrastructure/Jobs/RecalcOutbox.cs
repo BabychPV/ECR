@@ -97,6 +97,7 @@ public sealed partial class RecalcOutbox(
         """;
 
     private const string DueSql = """
+        /* ecr:recalcoutbox-due */
         SELECT TOP (@batch) Id AS Value FROM itg.RecalcOutbox WITH (READPAST, READCOMMITTEDLOCK)
         WHERE DispatchedAt IS NULL AND AvailableAt <= @now AND (ClaimedUntil IS NULL OR ClaimedUntil < @now)
         ORDER BY AvailableAt, Id;

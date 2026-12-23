@@ -3291,7 +3291,8 @@ CREATE TABLE itg.RecalcOutbox
     DispatchedAt datetime2(3)  NULL,       -- NULL = ще чекає
     CONSTRAINT PK_RecalcOutbox PRIMARY KEY (Id)
 );
-CREATE INDEX IX_RecalcOutbox_Pending ON itg.RecalcOutbox (AvailableAt, Id) WHERE DispatchedAt IS NULL;
+CREATE INDEX IX_RecalcOutbox_Pending ON itg.RecalcOutbox (AvailableAt, Id)
+    INCLUDE (ClaimedUntil, DispatchedAt) WHERE DispatchedAt IS NULL;
 CREATE UNIQUE INDEX UX_RecalcOutbox_Dedup ON itg.RecalcOutbox (Kind, DedupKey)
     WHERE DispatchedAt IS NULL AND ClaimedUntil IS NULL;
 CREATE INDEX IX_RecalcOutbox_Dispatched ON itg.RecalcOutbox (DispatchedAt) WHERE DispatchedAt IS NOT NULL;
