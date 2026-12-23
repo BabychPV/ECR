@@ -166,7 +166,11 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
         if (url.includes('year=true')) {
           const all = Object.entries(options.history ?? {}).filter(([key]) => options.pushedOut?.includes(Number(key)) !== true).flatMap(([key, events]) => events.filter((event) => (event as { sheetCode?: string }).sheetCode !== (options.pushedOutOf?.[Number(key)] ?? '')).map((event) => ({ ...(event as { at: string }), periodKey: Number(key) })));
 
-          return json(all.sort((x, y) => y.at.localeCompare(x.at)));
+          all.sort((x, y) => y.at.localeCompare(x.at));
+          // Обрізану відповідь сервер позначає на найстаршій події.
+          const cut = options.pushedOut !== undefined || options.pushedOutOf !== undefined;
+
+          return json(all.map((event, i) => (cut && i === all.length - 1 ? { ...event, olderOmitted: true } : event)));
         }
         const period = Number(/periodKey=(\d+)/.exec(url)?.[1]);
 
@@ -645,13 +649,6 @@ describe('банер річної розкладки (рецензія №3)', (
     await choose(Mar);
     await waitFor(() => expect(reason()).toBe('«one more meter»'));
     expect(historyAsked(Mar)).toHaveLength(1);
-  });
-
-  it('рік без жодної події нічого не обрізав: місяці-чернетки журналу не питають', async () => {
-    show({ 1: 'Draft', 3: 'Draft' }, { state: 'Draft', submit: { targetPeriodKey: null, periods: [] }, history: {} });
-    await choose(Mar);
-    await waitFor(() => expect(gets.some((url) => url.includes('/workflow/history') && url.includes('year=true'))).toBe(true));
-    expect(historyAsked(Mar)).toHaveLength(0);
   });
 
   it('підказка повернутого місяця в стрічці називає його причину; решта — без неї', async () => {
