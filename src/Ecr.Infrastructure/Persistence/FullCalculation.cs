@@ -45,7 +45,11 @@ internal static class FullCalculation
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
     /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
     public static string IsOfAnotherSheet(string run, string sheetDefId)
-        => $"({Scope(run)} LIKE N'sheet:%' AND {Scope(run)} <> CONCAT(N'sheet:', {sheetDefId}))";
+        => $"({IsOfOneSheet(run)} AND {Scope(run)} <> CONCAT(N'sheet:', {sheetDefId}))";
+
+    /// <summary>SQL condition: the run calculated one sheet only.</summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string IsOfOneSheet(string run) => $"{Scope(run)} LIKE N'sheet:%'";
 
     private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
 
