@@ -192,7 +192,7 @@ public sealed partial class SqlDataSource(
 
         var columns = Columns(reader);
 
-        while (result.Count < MaxCatalogRows && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (result.Count < MaxCatalogRows && await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             var code = Text(reader, columns, "Code");
 
@@ -298,7 +298,7 @@ public sealed partial class SqlDataSource(
         var columns = Columns(reader);
         DateTime? previous = null;
 
-        while (points.Count < request.MaxPoints && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (points.Count < request.MaxPoints && await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             // ⛔ A row with an unread timestamp is NOT skipped (audit A7).
             // Until then `continue` silently dropped, for example, all rows with a
@@ -328,7 +328,7 @@ public sealed partial class SqlDataSource(
         // MaxPoints rows is an interval read to the end, not a tail.
         var truncated = points.Count > 0
                         && points.Count >= request.MaxPoints
-                        && await reader.ReadAsync(ct).ConfigureAwait(false);
+                        && await reader.ReadRowAsync(ct).ConfigureAwait(false);
 
         if (truncated)
         {
@@ -422,7 +422,7 @@ public sealed partial class SqlDataSource(
                 columns.Add(reader.GetName(i));
             }
 
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
             {
                 if (rows.Count >= maxRows)
                 {

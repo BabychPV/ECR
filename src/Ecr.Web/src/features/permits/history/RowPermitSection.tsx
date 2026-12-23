@@ -123,6 +123,13 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
     );
   }
 
+  // The server left out what the reader may not see: an empty cell must not read as «no history».
+  const hiddenNote = history.data?.hasHidden === true && (
+    <Text size="xs" c="dimmed" p="sm" data-permit-hidden="">
+      {t('permits.history.hiddenCells')}
+    </Text>
+  );
+  if (cell.value.length === 0 && (isPermitColumn || row !== undefined)) return hiddenNote || null;
   if (!isPermitColumn || cell.value.length === 0) return null;
 
   const currentEntryId = Number(cell.value);
@@ -154,6 +161,7 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
           </ul>
         </>
       )}
+      {hiddenNote}
 
       {added !== null && (
         <Text size="xs" role="status" data-permit-added="">

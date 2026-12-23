@@ -25,6 +25,7 @@ public sealed class GetValidationResultHandlerTests
     private const int Period = 202601;
     private const int TemplateVersionId = 2;
     private const int TableDefId = 3;
+    private const string ColumnCode = "Volume";
 
     private readonly IValidationResultStore _results = Substitute.For<IValidationResultStore>();
     private readonly IDocumentStore _documents = Substitute.For<IDocumentStore>();
@@ -43,6 +44,10 @@ public sealed class GetValidationResultHandlerTests
 
         _documents.GetTemplateVersionIdAsync(DocumentId, Arg.Any<CancellationToken>())
             .Returns(TemplateVersionId);
+
+        // A reader without denies, by the structure the test has at the time of the call.
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(async _ => ReadScopes.Everything(await _metadata.GetAsync(TemplateVersionId, CancellationToken.None)));
     }
 
     private readonly IUiStringCatalog _catalog = Substitute.For<IUiStringCatalog>();
@@ -55,6 +60,11 @@ public sealed class GetValidationResultHandlerTests
         var table = new TableDef(TableDefId, EcrCode.Create("T3"), Text("T3"), 1,
                                   TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
         SetId(table, TableDefId);
+
+        // The column the findings name: a finding at a column the structure does not have is not shown to anyone.
+        var column = new ColumnDef(TableDefId, EcrCode.Create(ColumnCode), Text(ColumnCode), 1, CellDataType.Decimal);
+        SetId(column, 31);
+        table.AddColumn(column);
         sheet.AddTable(table);
 
         table.AddValidationRule(new ValidationRule(
@@ -77,7 +87,7 @@ public sealed class GetValidationResultHandlerTests
         => typeof(Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(e, id);
 
     private static ValidationMessage StoredMessage(string ruleCode, string message)
-        => new(ValidationSeverity.Error, ruleCode, message, TableDefId, "row-1", "col-1", BlocksSave: true);
+        => new(ValidationSeverity.Error, ruleCode, message, TableDefId, "row-1", ColumnCode, BlocksSave: true);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
