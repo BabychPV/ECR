@@ -16,7 +16,6 @@ import {
   headCoversSlice,
 } from './sliceFetch';
 import { tableStatusKey } from '@/features/documents/tableStatusKey';
-import { SliceHeadPreview } from './SliceHeadPreview';
 import { queryKeys } from '@/api/queryKeys';
 import type {
   CellConflictDto,
@@ -625,7 +624,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   // ✎ perf-doc93: the first screen of a table with added rows (HSE401 — 6,430 rows, ~2.7 s for the whole slice) while the whole
   // slice is not there yet. Fixed tables are bounded by the template — one request is enough for them.
-  // ⛔ Display only (`SliceHeadPreview`): everything that computes, edits or searches waits for the whole slice.
+  // ⛔ Display only (`firstRows` below): everything that computes, edits or searches waits for the whole slice.
   // ✎ perf-open (all1217): the first screen is read by the slice's own `queryFn` (above); here — only its cache for display.
   const head = useQuery({
     queryKey: headKey,
@@ -1312,6 +1311,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const data = view;
 
   /**
+   * ✎ perf-doc93, fx-head-preview-raw-codes: the first rows of a long table while the rest is being read. They are drawn by THIS grid - the same
+   * columns, names, groups, widths and pins - so nothing moves when the rest arrives. ⛔ A view only: `data` stays `undefined`, and with it
+   * everything that edits, pastes, sums, filters or counts; `drawn` is only what is painted.
+   */
+  const firstRows = data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length ? head.data : null;
+  const drawn = data ?? firstRows?.slice;
+
+  /**
    * Highlighted navigation target from a remark (`FR-5.6`).
    *
    * ⚠ Together with the request number: a repeated navigation to the SAME cell must
@@ -1705,7 +1712,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * an identifier. The request is the same as on the other screens (`['units']`), so
    * the cache is shared, and only where a `Unit` column really exists.
    */
-  const hasUnitColumns = (data?.columns ?? []).some((column) => column.dataType === 'Unit');
+  const hasUnitColumns = (drawn?.columns ?? []).some((column) => column.dataType === 'Unit');
   const units = useQuery({
     queryKey: queryKeys.units.all(),
     queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
@@ -1867,8 +1874,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // row, not the 30,000 cells of a 500×60 table on every keypress.
   const [rowsCache] = useState(() => createGridRowsCache());
   const rows = useMemo(
-    () => (data === undefined ? [] : rowsCache(data, shownOverrides)),
-    [data, shownOverrides],
+    () => (drawn === undefined ? [] : rowsCache(drawn, shownOverrides)),
+    [drawn, shownOverrides],
   );
 
   /*
@@ -1987,10 +1994,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
   const plainColumns = useMemo(
     () =>
-      data === undefined
+      drawn === undefined
         ? []
         : gridColumns(
-            data,
+            drawn,
             readOnly,
             flags,
             widths,
@@ -2014,7 +2021,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             groupCounts ?? NoGroupCounts,
           ),
     [
-      data,
+      drawn,
       readOnly,
       flags,
       widths,
@@ -2049,14 +2056,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // (dragging a border must not flip the freezing); the user's choice overrides the default.
   const frozenDefault = useMemo(
     () =>
-      data === undefined
+      drawn === undefined
         ? 0
         : defaultFrozenCount(
-            hasRowLabels(data),
-            frozenProbesOf(data.columns, data.headerGroups, (column) => columnWidth(undefined, column.widthPx)),
+            hasRowLabels(drawn),
+            frozenProbesOf(drawn.columns, drawn.headerGroups, (column) => columnWidth(undefined, column.widthPx)),
             RowLabelColumnWidth,
           ),
-    [data],
+    [drawn],
   );
   const frozenCount = resolveFrozenCount(frozenOverride, frozenDefault, columns.length);
   // ⛔ How many columns are frozen is read by the grid event listeners (set once in `gridContainerRef`):
@@ -2118,8 +2125,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   const gridColumnData = useMemo(
-    () => withHeaderGroups(frozenColumns, data?.headerGroups, data?.columns ?? []),
-    [frozenColumns, data?.headerGroups, data?.columns],
+    () => withHeaderGroups(frozenColumns, drawn?.headerGroups, drawn?.columns ?? []),
+    [frozenColumns, drawn?.headerGroups, drawn?.columns],
   );
 
   // Changing the freezing rebuilds the viewports: the old selection/focus (global indexes) would point to the wrong place.
@@ -3604,11 +3611,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         },
   );
 
-  // ✎ perf-doc93: the slice is not there yet, the first screen is, and it is not the whole table: showing the first rows (read-only).
-  if (data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length) {
-    return <SliceHeadPreview slice={head.data.slice} totalRows={head.data.totalRows} />;
-  }
-
   return (
     /*
      * ⛔ Four states here too (`FR-14.21`). Before, the slice had two: "loading" and
@@ -3618,11 +3620,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
      * costs the most.
      */
     <AsyncBoundary<TableSliceDto>
-      isPending={slice.isPending}
+      isPending={slice.isPending && firstRows === null}
       // AN-39 / L8-11: a failure of a BACKGROUND slice re-request (data already present) does not replace the grid with
       // an error - that would unmount the editor, Undo and the conflict panel; it goes as a banner.
       error={data === undefined ? slice.error : null}
-      data={data}
+      data={drawn}
       isEmpty={sliceEmpty}
       emptyTitle={noColumns ? t('grid.emptyTable') : t('grid.emptyFixedTable')}
       emptyHint={noColumns ? t('grid.emptyTableHint') : t('grid.emptyFixedTableHint')}
@@ -3630,7 +3632,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       onRetry={() => void slice.refetch()}
     >
       {() => (
-    <Stack gap="xs" onPaste={onPasteGated} onCopy={onCopyGated} onKeyDown={onKeyDown}>
+    <Stack
+      gap="xs"
+      onPaste={onPasteGated}
+      onCopy={onCopyGated}
+      onKeyDown={onKeyDown}
+      {...(firstRows === null ? {} : { 'data-slice-head-preview': '', 'aria-busy': true })}
+    >
       {/*
        * ⛔ The first thing visible: the registry did not load. Before, there was
        * NOTHING here — the dropdown in the cell just became empty, and the operator
@@ -3646,7 +3654,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
        * colour, freezing; conditional buttons — at the end of the zone), row actions on the right; statuses — a separate status row under
        * the panel (constant height: the grid does not jump either).
        */}
-      <div ref={toolbarRef} className="ecr-grid-toolbar" data-grid-toolbar="">
+      {/* While only the first rows are there the buttons stand in their places, but none of them can act yet. */}
+      <div ref={toolbarRef} className="ecr-grid-toolbar" data-grid-toolbar="" inert={firstRows !== null}>
       <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
         <Fragment key={`edit-${String(historyRevision)}`}>
         {/* ✎ AC-5 (doc-flow-ui-polish): the button is disabled — a short explanation why (the sheet is read-only / nothing to undo). */}
@@ -3710,6 +3719,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         </Fragment>
         {/* ✎ 22.12 (owner 11.12: no empty bands in the document): «+ Filter» stands here, not in a row of its own. It is outside the
             keyed parts: they are rebuilt after every edit, which would close the open filter editor. */}
+        {baseView === undefined && firstRows !== null && (
+          <Button variant="default" className="ecr-tq-add" tabIndex={-1} aria-hidden="true">
+            <FilterButtonFace />
+          </Button>
+        )}
         {baseView !== undefined && (
           <Suspense
             fallback={
@@ -3772,12 +3786,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             <>
               {/* ✎ D3-A: deleting a user-added row (acts on the row of the focused cell); confirmation in
                   the component itself. The same visibility predicate as "Add row". */}
-              {allowsDynamicRows && !rowsReadOnly && data !== undefined && (
+              {allowsDynamicRows && !rowsReadOnly && drawn !== undefined && (
                 <DeleteRowControl
                   documentId={documentId}
                   tableInstanceId={tableInstanceId}
                   periodKey={periodKey}
-                  slice={data}
+                  slice={drawn}
                   documentRows={fullSlice?.rows}
                   onDeleted={() => void slice.refetch()}
                 />
@@ -3785,19 +3799,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
               {/* ✎ B139 (B75): "Lock rows…" (the `Document.RowLock` right) and the list of table locks. Does not depend
                   on the sheet state: locking is a mechanism separate from approval (templates "without submission"). */}
-              {lockTable !== null && data !== undefined && (
+              {lockTable !== null && drawn !== undefined && (
                 <RowLockControl
                   documentId={documentId}
                   periodKey={periodKey}
                   tableInstanceId={tableInstanceId}
                   table={lockTable}
-                  slice={data}
+                  slice={drawn}
                   locks={tableLocks}
                 />
               )}
             </>
           );
-          const hasRowActions = (allowsDynamicRows && !rowsReadOnly && data !== undefined) || (lockTable !== null && data !== undefined);
+          const hasRowActions = drawn !== undefined && ((allowsDynamicRows && !rowsReadOnly) || lockTable !== null);
           if (!narrowToolbar || !hasRowActions) return rowActions;
           return (
             <Popover position="bottom-end" shadow="md" withinPortal opened={moreOpened} onChange={setMoreOpened} closeOnClickOutside={false}>
@@ -3854,6 +3868,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         </VisuallyHidden>
       )}
       <div className="ecr-grid-hintrow">
+      {firstRows !== null && (
+        <Group gap="xs" wrap="nowrap" data-formula-bar="loading">
+          <Text size="xs" c="dimmed" role="status" title={t('grid.firstRows', { shown: firstRows.slice.rows.length, total: firstRows.totalRows })}>
+            {t('grid.firstRows', { shown: firstRows.slice.rows.length, total: firstRows.totalRows })}
+          </Text>
+        </Group>
+      )}
       {data !== undefined && (
         <GridFormulaBar
           tableInstanceId={tableInstanceId}
@@ -4131,7 +4152,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           columns={gridColumnData}
           source={sourceRows}
           pinnedBottomSource={pinnedTotals}
-          readonly={readOnly}
+          readonly={readOnly || firstRows !== null}
           // ⛔ T4-03: a click on another cell/button closes the editor WITHOUT Enter -
           // without this the typed value silently vanished. Esc, as before, cancels
           // (`cancelChanges`); Enter/Tab commit, as before.
@@ -4147,6 +4168,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         />
       </div>
 
+      {/* The place of the status row below, so that what stands under the table does not move. */}
+      {firstRows !== null && (
+        <Text size="xs" aria-hidden="true">
+          {'\u00a0'}
+        </Text>
+      )}
       {/* ✎ UI-23: the status row under the grid — Count/Sum/Average of the selection. */}
       {data !== undefined && (
         <GridStatusBar
@@ -4378,8 +4405,7 @@ export function gridColumns(
         ? entriesOfLevel(lookupEntriesByRegistryId.get(column.lookupRegistryDefId) ?? [], column.lookupFilter)
         : null;
 
-    // ⚠ For the EDITOR "still in flight" and "empty" are different states (`X-13`); for
-    // display both give the raw identifier, so there is nothing to distinguish there.
+    // ⚠ For the EDITOR "still in flight" and "empty" are different states (`X-13`); for display both give the soft «…», never the identifier.
     const lookupEditorEntries =
       lookupEntries !== null &&
       column.lookupRegistryDefId !== null &&
@@ -4550,7 +4576,7 @@ export function gridColumns(
       ...(column.dataType === 'Unit'
         ? {
             editor: createUnitCellEditor(units),
-            cellTemplate: (_h, props: { value?: unknown }) => unitCellDisplay(props.value, units ?? []),
+            cellTemplate: (_h, props: { value?: unknown }) => unitCellDisplay(props.value, units),
           }
         : {}),
 

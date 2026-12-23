@@ -123,7 +123,7 @@ describe('the first rows of a table that is still loading', () => {
   it('her table: a soft placeholder until the names are there, then the names; never 7525, never r0001', async () => {
     const table = open(Hers);
     await rows('3');
-    expect(shown()).toMatchObject({ REGION: '…', PLACE: '…', AMOUNT: '5' });
+    expect(shown()).toMatchObject({ REGION: '…', PLACE: '…', AMOUNT: '5.00' });
     expect(JSON.stringify(shown())).not.toMatch(/7525|7528|r0001/);
 
     table.names();

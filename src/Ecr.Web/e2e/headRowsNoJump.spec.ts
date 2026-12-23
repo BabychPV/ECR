@@ -1,0 +1,104 @@
+import { mkdirSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * fx-head-preview-raw-codes (owner 23.12): a long table shows its first rows while the rest is still loading. A person then saw «7525» and «r0001»
+ * in another layout, and the names seconds later. Here: no identifier and no row key is on the screen at ANY moment, and nothing moves when the
+ * names and the rest of the table arrive - measured for every column header, the first rows, the toolbar, the line above the grid and what
+ * stands below it. 1366 and 1600 px, light and dark, a table with row names and one without. The stand page has its server in the browser.
+ */
+const Shots = 'test-results/head-rows';
+type Places = Record<string, readonly [number, number, number, number]>;
+
+/** Every text of the grid from the first paint on; identifiers of the stand are 7525-7529 and r0001-r0400. */
+async function watch(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const store = window as unknown as { __codes: string[]; __first: number | null };
+    store.__codes = [];
+    store.__first = null;
+    const look = (): void => {
+      const grid = document.querySelector('revo-grid');
+      if (grid !== null) {
+        const text = Array.from(grid.querySelectorAll('.rgCell')).map((cell) => cell.textContent ?? '');
+        if (store.__first === null && text.some((one) => one.trim() !== '')) store.__first = performance.now();
+        for (const one of text) if (/^\s*(75\d\d|r0\d{3})\s*$/.test(one) && !store.__codes.includes(one)) store.__codes.push(one);
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+}
+
+async function places(page: Page): Promise<Places> {
+  return page.evaluate(() => {
+    const found: Record<string, readonly [number, number, number, number]> = {};
+    const put = (name: string, element: Element | null | undefined): void => {
+      if (element === null || element === undefined) return;
+      const box = element.getBoundingClientRect();
+      found[name] = [box.x, box.y, box.width, box.height].map((one) => Math.round(one * 10) / 10) as unknown as readonly [number, number, number, number];
+    };
+    put('toolbar', document.querySelector('[data-grid-toolbar]'));
+    for (const button of Array.from(document.querySelectorAll('[data-grid-toolbar] button'))) put(`button ${(button.textContent ?? '').trim() || (button.getAttribute('aria-label') ?? 'filter')}`, button);
+    put('line above the grid', document.querySelector('.ecr-grid-hintrow'));
+    put('grid', document.querySelector('revo-grid'));
+    for (const head of Array.from(document.querySelectorAll('revo-grid .rgHeaderCell'))) put(`header ${(head.textContent ?? '').trim()}`, head);
+    for (const cell of Array.from(document.querySelectorAll('revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="0"], revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="5"]'))) {
+      put(`cell ${String(cell.getAttribute('aria-colindex'))}/${String(cell.getAttribute('data-rgrow'))}`, cell);
+    }
+    const stand = document.querySelector('[data-stand]')?.getBoundingClientRect();
+    if (stand !== undefined) found['end of the table'] = [0, Math.round(stand.bottom * 10) / 10, 0, 0];
+
+    return found;
+  });
+}
+
+function moved(before: Places, now: Places): string[] {
+  const names = new Set([...Object.keys(before), ...Object.keys(now)]);
+
+  return [...names].flatMap((name) => {
+    const [a, b] = [before[name], now[name]];
+    if (a === undefined || b === undefined) return [`${name}: ${a === undefined ? 'appears' : 'disappears'}`];
+
+    return a.some((one, i) => Math.abs(one - (b[i] ?? 0)) > 0.5) ? [`${name}: ${a.join(',')} -> ${b.join(',')}`] : [];
+  });
+}
+
+for (const kind of ['rows', 'names'] as const) {
+  test(`headRowsNoJump: ${kind === 'rows' ? 'without' : 'with'} row names - no codes at any moment, nothing moves when the table arrives`, async ({ page }) => {
+    test.setTimeout(180_000);
+    mkdirSync(Shots, { recursive: true });
+    await watch(page);
+    const wrong: string[] = [];
+    for (const width of [1366, 1600]) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const where = `${kind} ${String(width)} ${scheme}`;
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.goto(`/_key-commit-gate/document?head=${kind}`);
+        const preview = page.locator('[data-slice-head-preview]');
+        await expect(page.locator('revo-grid revogr-data[type="rgRow"] .rgCell').first()).toBeVisible({ timeout: 60_000 });
+        await expect(preview, 'the first rows stand before the whole table').toBeVisible();
+        await page.waitForTimeout(250);
+        const early = await places(page);
+        await page.screenshot({ path: `${Shots}/${kind}-${String(width)}-${scheme}-1-first.png` });
+
+        await expect(page.locator('revo-grid').getByText('North field').first()).toBeVisible({ timeout: 5_000 });
+        await expect(preview, 'the names do not wait for the whole table').toBeVisible();
+        const named = await places(page);
+        await page.screenshot({ path: `${Shots}/${kind}-${String(width)}-${scheme}-2-names.png` });
+
+        await expect(preview).toHaveCount(0, { timeout: 15_000 });
+        await page.waitForTimeout(700);
+        const whole = await places(page);
+        await page.screenshot({ path: `${Shots}/${kind}-${String(width)}-${scheme}-3-whole.png` });
+
+        expect(Object.keys(whole).length, 'parts measured').toBeGreaterThan(20);
+        wrong.push(...moved(early, named).map((one) => `${where}, names: ${one}`), ...moved(named, whole).map((one) => `${where}, table: ${one}`));
+        const seen = await page.evaluate(() => { const store = window as unknown as { __codes: string[]; __first: number | null }; return { codes: store.__codes, first: store.__first }; });
+        wrong.push(...seen.codes.map((code) => `${where}: «${code}» was on the screen`));
+        console.log(`[headRows] ${where}: first text ${String(Math.round(seen.first ?? -1))} ms`);
+      }
+    }
+    expect(wrong, wrong.join('\n')).toEqual([]);
+  });
+}
