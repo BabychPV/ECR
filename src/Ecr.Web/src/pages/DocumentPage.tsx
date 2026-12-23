@@ -871,8 +871,12 @@ function DocumentPageBody(): JSX.Element {
   // Адреса з періодом поза проєктом (сервер його відхилив) сама веде на найближчий допустимий; кнопка в стані
   // помилки нижче - запасний шлях, якщо календар не завантажився.
   useEffect(() => {
-    if (nearestValid !== null) setPeriodKey(nearestValid);
-  }, [nearestValid, setPeriodKey]);
+    if (nearestValid === null) return;
+    // Only the period is corrected. The month of a link stays: in a yearly project no month is a period (one period, the anchor), so this runs
+    // for every link to a month, together with the effect above that has just put the month into the address.
+    rememberScrollBeforePeriodSwitch(documentId);
+    setUrlParams({ periodKey: nearestValid });
+  }, [nearestValid, documentId, setUrlParams]);
 
   // PERIODNAV: перемикання періоду міняє ключі запитів, і сторінка на мить стає скелетом (нижчим за документ) -
   // браузер притискає прокрутку, а ефекти монтування (фокус заголовка, вкладка аркуша) її зсувають. Пам'ятаємо
