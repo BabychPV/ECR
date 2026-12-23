@@ -926,89 +926,6 @@ describe('a click while the grid is still stepping', () => {
     dispose();
   });
 
-  it('a click while the editor is only opening: what waits goes into that editor, it is closed as by Enter, and its step is refused', () => {
-    const { container, click, focus, dispose } = stand();
-    const cell = container.querySelector('.rgCell') as HTMLElement;
-    const wrapper = container.querySelector('.edit-input-wrapper') as HTMLElement;
-    const input = wrapper.querySelector('input') as HTMLInputElement;
-    const seen: string[] = [];
-    wrapper.remove();
-    input.addEventListener('keydown', (event) => { seen.push(event.key); });
-    const type = (key: string): boolean => cell.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    type('7');
-    type('5');
-    click();
-    type('9'); // for the clicked cell
-    container.appendChild(wrapper);
-    input.focus();
-    expect(input.value).toBe('5'); // the 7 opens the editor in the real grid
-    expect(seen).toEqual(['5', 'Enter']);
-    expect(focus({ y: 1 })).toBe(false);
-    dispose();
-  });
-
-  /*
-   * ⛔ Real keys, main run 51310219935: «7», an arrow, a click on R5, «9» gave R6=9. The click had already ended the edit in the grid, so the arrow
-   * sent into the old field was a step of its own from the clicked cell, and only one step (that of the Enter) was refused.
-   */
-  it.each([
-    ['an arrow', ['7', 'ArrowDown'], ['Enter'], 0],
-    ['Tab', ['7', 'Tab'], ['Enter'], 0],
-    ['a word and an arrow', ['7', '5', 'ArrowDown'], ['5', 'Enter'], 0],
-    ['an arrow and a key for the cell it leads to', ['7', 'ArrowDown', '8'], ['Enter'], 1],
-    ['Enter and a key for the cell it leads to', ['7', 'Enter', '8'], ['Enter'], 1],
-    ['an arrow in a field opened to be edited', ['Enter', 'ArrowLeft', '5'], ['5', 'Enter'], 0],
-  ] as const)('a click while the editor is only opening, after %s: the field gets no key that moves the selection', (_name, keys, into, told) => {
-    const { container, lost, click, dispose } = stand();
-    const cell = container.querySelector('.rgCell') as HTMLElement;
-    const wrapper = container.querySelector('.edit-input-wrapper') as HTMLElement;
-    const input = wrapper.querySelector('input') as HTMLInputElement;
-    const seen: string[] = [];
-    wrapper.remove();
-    input.addEventListener('keydown', (event) => { seen.push(event.key); });
-    for (const key of keys) cell.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    click();
-    container.appendChild(wrapper);
-    // The grid itself listens on the document: for it the clicked cell is the current one, and a character or Enter would open that.
-    const grid = vi.fn();
-    document.addEventListener('keydown', grid);
-    input.focus();
-    document.removeEventListener('keydown', grid);
-    expect(grid).not.toHaveBeenCalled();
-    expect(seen).toEqual(into);
-    expect(lost).toHaveBeenCalledTimes(told);
-    dispose();
-  });
-
-  it('a click while the editor is only opening, then a paste: it goes into the clicked cell, which is a cell to go to', () => {
-    const { container, click, focus, dispose } = stand();
-    const cell = container.querySelector('.rgCell') as HTMLElement;
-    const wrapper = container.querySelector('.edit-input-wrapper') as HTMLElement;
-    const input = wrapper.querySelector('input') as HTMLInputElement;
-    wrapper.remove();
-    input.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
-      input.dispatchEvent(new CustomEvent('celledit', { bubbles: true }));
-      wrapper.remove();
-    });
-    const run = vi.fn();
-    const refused = vi.fn();
-    const stop = installPasteQueue(container, run, refused);
-    cell.dispatchEvent(new KeyboardEvent('keydown', { key: '7', bubbles: true, cancelable: true }));
-    click();
-    const paste = new Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '42' } });
-    cell.dispatchEvent(paste);
-    container.appendChild(wrapper);
-    input.focus(); // the editor of the cell before has opened: its Enter goes in, it saves and closes
-    expect(focus({ y: 1 })).toBe(false);
-    vi.advanceTimersByTime(1_000);
-    expect(refused).not.toHaveBeenCalled();
-    expect(run).toHaveBeenCalledWith('42');
-    stop();
-    dispose();
-  });
-
   it('a paste or copy waiting for the step is dropped by a click, with a word; one asked for after the click runs', () => {
     const { container, lost, enter, click, focus, dispose } = stand();
     const early = vi.fn();
@@ -1035,6 +952,184 @@ describe('a click while the grid is still stepping', () => {
       dispose();
       container.remove();
     }
+  });
+});
+
+/**
+ * fx-click-waits-for-value: what was typed for a cell is saved whole before a click is carried out. The model is the real grid as measured: a character
+ * opens a field that gets the focus later; a click moves the selection at once, and closes the field with what it holds by then.
+ */
+describe('a click while the field is only opening waits for the value', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+
+  interface Table { press: (...keys: string[]) => void; mouse: (type: string, row: number, init?: MouseEventInit) => boolean; log: string[]; lost: ReturnType<typeof vi.fn>; root: HTMLElement; dispose: () => void }
+  function table({ opens = 20, stays = false }: { opens?: number; stays?: boolean } = {}): Table {
+    const root = document.createElement('div');
+    root.innerHTML = `<revogr-overlay-selection><revogr-data>${[0, 1, 2, 3, 4, 5].map((row) => `<div class="rgCell" data-rgrow="${String(row)}" data-rgcol="1"></div>`).join('')}</revogr-data></revogr-overlay-selection>`;
+    document.body.appendChild(root);
+    const grid = root.firstElementChild as HTMLElement;
+    const log: string[] = [];
+    let at = 0;
+    let field: { input: HTMLInputElement; row: number } | null = null;
+    const send = (type: string, detail: object = {}): boolean => grid.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, detail }));
+    const close = (save: boolean): void => {
+      if (field === null) return;
+      const { input, row } = field;
+      field = null;
+      if (save) { log.push(`R${String(row)}=${input.value}`); send('celledit'); }
+      input.parentElement?.remove();
+    };
+    const step = (by: number): void => {
+      setTimeout(() => {
+        if (at + by < 0 || at + by > 5 || !send('applyfocus', { next: { y: by } })) return;
+        at += by;
+        close(false);
+        send('focuscell');
+      }, 70);
+    };
+    const open = (text: string): void => {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'edit-input-wrapper';
+      const input = document.createElement('input');
+      input.value = text;
+      wrapper.appendChild(input);
+      grid.appendChild(wrapper);
+      field = { input, row: at };
+      send('setedit');
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !stays) { close(true); step(1); }
+        if (event.key === 'Tab') { log.push(`R${String(field?.row)}=${input.value}`); send('celledit'); }
+        if (event.key === 'Escape') close(false);
+        event.stopPropagation();
+      });
+      setTimeout(() => { if (input.isConnected) input.focus(); }, opens);
+    };
+    grid.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown') step(1);
+      else if (event.key === 'Enter') open('');
+      else if (event.key.length === 1) open(event.key);
+    });
+    grid.addEventListener('mousedown', (event) => {
+      close(!stays);
+      at = Number((event.target as HTMLElement).dataset['rgrow']);
+      log.push(`click R${String(at)}${event.shiftKey ? ' shift' : ''}`);
+      if (send('applyfocus')) send('focuscell');
+    });
+    for (const type of ['mouseup', 'dblclick']) grid.addEventListener(type, () => log.push(type));
+    const lost = vi.fn();
+    const dispose = installKeyCommitGate(root, lost);
+    const cell = (row: number): HTMLElement => grid.querySelector(`.rgCell[data-rgrow="${String(row)}"]`) as HTMLElement;
+    cell(0).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    log.length = 0;
+
+    return {
+      log, lost, root, dispose,
+      press: (...keys) => {
+        for (const key of keys) {
+          const target = document.activeElement !== null && root.contains(document.activeElement) ? document.activeElement : grid;
+          const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+          target.dispatchEvent(event);
+          if (!event.defaultPrevented && target instanceof HTMLInputElement && key.length === 1) target.value += key;
+        }
+      },
+      mouse: (type, row, init = {}) => cell(row).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init })),
+    };
+  }
+
+  // ⛔ Real keys (51325748387): 75, a key and at once a click - R2=7. The version of main fails here the same way.
+  it.each([[], ['ArrowDown'], ['Tab'], ['Enter']])('75, %s, a click, 9: both values are whole, each in its cell', (...leave) => {
+    for (const opens of [0, 20, 100]) {
+      const { press, mouse, log, lost, dispose } = table({ opens });
+      press('7', '5', ...leave);
+      mouse('mousedown', 4);
+      mouse('mouseup', 4);
+      press('9', 'Enter');
+      vi.advanceTimersByTime(3_000);
+      expect(log, `field after ${String(opens)} ms`).toEqual(['R0=75', 'click R4', 'mouseup', 'R4=9']);
+      expect(lost).not.toHaveBeenCalled();
+      dispose();
+      document.body.replaceChildren();
+    }
+  });
+
+  it('two clicks, a double click and Shift are carried out in their order', () => {
+    const { press, mouse, log, dispose } = table();
+    press('7', '5');
+    for (const type of ['mousedown', 'mouseup']) mouse(type, 3);
+    mouse('mousedown', 5, { shiftKey: true });
+    mouse('mouseup', 5);
+    mouse('dblclick', 5);
+    vi.advanceTimersByTime(3_000);
+    expect(log).toEqual(['R0=75', 'click R3', 'mouseup', 'click R5 shift', 'mouseup', 'dblclick']);
+    dispose();
+  });
+
+  it('the elements of the table are used again for other rows: the click goes to the row the person pressed', () => {
+    const { press, mouse, log, root, dispose } = table();
+    press('7', '5');
+    mouse('mousedown', 4);
+    for (const cell of root.querySelectorAll<HTMLElement>('.rgCell')) cell.dataset['rgrow'] = String(Number(cell.dataset['rgrow']) + 1);
+    vi.advanceTimersByTime(3_000);
+    expect(log).toEqual(['R0=75', 'click R4']);
+    dispose();
+  });
+
+  it('that row is no longer drawn: the click is dropped, and what was typed after it is told as lost, not put elsewhere', () => {
+    const { press, mouse, log, lost, root, dispose } = table();
+    press('7', '5');
+    mouse('mousedown', 4);
+    press('9');
+    root.querySelector('[data-rgrow="4"]')?.remove();
+    vi.advanceTimersByTime(3_000);
+    expect(log).toEqual(['R0=75']);
+    expect(lost).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
+  it('a field that Enter does not close (a list without that entry): the click comes all the same, with a word', () => {
+    const { press, mouse, log, lost, dispose } = table({ stays: true });
+    press('7', '5');
+    mouse('mousedown', 4);
+    vi.advanceTimersByTime(1_000);
+    expect(log).toEqual(['click R4']);
+    expect(lost).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
+  it('a field that never gets the focus does not hold the click for ever', () => {
+    const { press, mouse, log, dispose } = table({ opens: 60_000 });
+    press('7', '5');
+    mouse('mousedown', 4);
+    vi.advanceTimersByTime(3_000);
+    expect(log).toEqual(['R0=75', 'click R4']);
+    dispose();
+  });
+
+  it('a click on something outside the table: the field has the whole value at that moment', () => {
+    const { press, root, dispose } = table();
+    const button = document.body.appendChild(document.createElement('button'));
+    press('7', '5');
+    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(root.querySelector('input')?.value).toBe('75');
+    dispose();
+  });
+
+  it('the table is closed while characters wait: it is said', () => {
+    const { press, lost, dispose } = table();
+    press('7', '5');
+    dispose();
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing was typed: a click does not wait', () => {
+    const { press, mouse, log, dispose } = table();
+    press('ArrowDown');
+    vi.advanceTimersByTime(500);
+    press('Enter');
+    mouse('mousedown', 4);
+    expect(log.at(-1)).toBe('click R4');
+    dispose();
   });
 });
 
