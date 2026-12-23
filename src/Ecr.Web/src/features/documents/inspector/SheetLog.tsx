@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react';
 import { Badge, Box, Button, Checkbox, Group, Text } from '@mantine/core';
 import { auditValueText, rowText } from '@/features/audit/auditValue';
 import { formatPeriodKey } from '@/shared/format/periodKey';
-import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/api';
+import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/sheetActivityApi';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';

@@ -102,8 +102,13 @@ public sealed partial class OverrideMarkOwnerRepair(EcrDbContext db, ILogger? lo
         SELECT @left = COUNT(*) FROM @misplaced WHERE StillManual = 0;
         """;
 
-    /// <summary>What is still to move, for the log and the health page.</summary>
-    private const string Waiting = $"SELECT TOP (20) DocumentId, RowKey, ColumnDefId, OwnerPeriod, OpenedPeriod FROM ({Misplaced}) AS m WHERE StillManual = 1";
+    /// <summary>What is still to move, for the log; every line carries the whole number.</summary>
+    private const string Waiting = $"SELECT TOP (@shown) DocumentId, RowKey, ColumnDefId, OwnerPeriod, OpenedPeriod, COUNT(*) OVER () AS Total FROM ({Misplaced}) AS m WHERE StillManual = 1 ORDER BY DocumentId, OwnerPeriod, RowKey, ColumnDefId";
+
+    private const string WaitingCount = $"SELECT COUNT(*) AS Value FROM ({Misplaced}) AS m WHERE StillManual = 1";
+
+    /// <summary>How many cells the log names; the rest is a number.</summary>
+    internal int ShownMarks { get; init; } = 20;
 
     /// <summary>Pauses between the attempts: a deadlock or a busy table passes, a longer trouble is for a person.</summary>
     private static readonly TimeSpan[] Pauses = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(9)];
@@ -166,20 +171,19 @@ public sealed partial class OverrideMarkOwnerRepair(EcrDbContext db, ILogger? lo
         }
     }
 
-    /// <summary>How many marks still wait to be moved (at most 20 are counted).</summary>
+    /// <summary>How many marks still wait to be moved.</summary>
     /// <param name="ct">Cancellation.</param>
-    public async Task<int> CountWaitingAsync(CancellationToken ct) => (await WaitingAsync(ct).ConfigureAwait(false)).Count;
-
-    private Task<List<WaitingMark>> WaitingAsync(CancellationToken ct)
-        => db.Database.SqlQueryRaw<WaitingMark>(Waiting).ToListAsync(ct);
+    public Task<int> CountWaitingAsync(CancellationToken ct) => db.Database.SqlQueryRaw<int>(WaitingCount).SingleAsync(ct);
 
     private async Task<string> WaitingTextAsync(CancellationToken ct)
     {
         try
         {
-            var marks = await WaitingAsync(ct).ConfigureAwait(false);
-            return string.Join("; ", marks.Select(m =>
+            var marks = await db.Database.SqlQueryRaw<WaitingMark>(Waiting, new SqlParameter("@shown", ShownMarks))
+                .ToListAsync(ct).ConfigureAwait(false);
+            var text = string.Join("; ", marks.Select(m =>
                 $"document {m.DocumentId}, row {m.RowKey}, column {m.ColumnDefId}, month {m.OwnerPeriod} (typed in {m.OpenedPeriod})"));
+            return marks.Count > 0 && marks[0].Total > marks.Count ? $"{text}; {marks.Count} of {marks[0].Total} shown" : text;
         }
         catch (Exception ex) when (IsDatabase(ex))
         {
@@ -190,13 +194,13 @@ public sealed partial class OverrideMarkOwnerRepair(EcrDbContext db, ILogger? lo
     private static bool IsDatabase(Exception ex)
         => ex is System.Data.Common.DbException or Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException;
 
-    private sealed record WaitingMark(long DocumentId, string RowKey, int ColumnDefId, int OwnerPeriod, int OpenedPeriod);
+    private sealed record WaitingMark(long DocumentId, string RowKey, int ColumnDefId, int OwnerPeriod, int OpenedPeriod, int Total);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Manual marks moved to the month of their value: {Moved}. Marks whose value is a computed one, to be checked by a person: {Left} (tools/diagnostics/override-marks-lost-values.sql).")]
     private static partial void LogRepaired(ILogger logger, int moved, int left);
 
     [LoggerMessage(Level = LogLevel.Error,
-        Message = "Manual marks were NOT moved to the month of their value ({Error}): the next recalculation may overwrite these manual values: {Marks}. Remove the cause and restart the service; it repeats the move before it takes jobs.")]
+        Message = "Manual marks were NOT moved to the month of their value ({Error}): recalculation waits, or it would overwrite these manual values: {Marks}. Remove the cause; the move is repeated before every recalculation, and none runs until it is done.")]
     private static partial void LogFailed(ILogger logger, string error, string marks);
 }

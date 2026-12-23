@@ -6,13 +6,13 @@ import { queryKeys } from '@/api/queryKeys';
 import type { RegistryEntryDto } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DateOnlyInput } from '@/features/registries/rc816/DateOnlyInput';
-import { LookupEntriesStaleTimeMs } from '@/features/registries/api';
+import { LookupEntriesStaleTimeMs } from '@/features/registries/lookupEntriesStaleTime';
 import { entryLabelsOf } from '@/features/registries/lookupEntryLabels';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { problemText } from '@/shared/ui/problemText';
 import { dottedDate, permitGapOf } from './splitModel';
-import { useAddHeaderPermit, useAddRowPermit } from './usePermitHistory';
+import { useAddHeaderPermit, useAddRowPermit } from './usePermitChanges';
 
 /** A row's permit cell or a header permit field. */
 export type PermitAddTarget =

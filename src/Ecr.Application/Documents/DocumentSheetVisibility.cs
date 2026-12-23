@@ -265,7 +265,9 @@ public static class DocumentSheetVisibility
             // потрібен лише йому, тож решту запитів фільтр не обтяжує і не змінює.
             NarrowedSlices = filter.ResultsStale is null
                 ? filter.NarrowedSlices
-                : [.. Ordered(scopes).Where(s => IsProjectNarrowed(s.Value)).Select(s => s.Key)],
+                : [.. Ordered(scopes)
+                    .Where(s => IsProjectNarrowed(s.Value) || HidesInSomeMonth(profile, s.Value, periodKey is null ? filter.Year : null))
+                    .Select(s => s.Key)],
         };
 
         return (narrowedFilter, scopes);
@@ -367,6 +369,25 @@ public static class DocumentSheetVisibility
         return scope.HiddenSheetCodes().Count > 0 || scope.HiddenTableIds().Count > 0 || scope.HiddenColumnIds().Count > 0;
     }
 
+    /// <summary>
+    /// fx-doc-list-year-issue-counts: whether the reader does not see something in SOME month of the year. Limits without a period do not
+    /// apply a role layer that is limited to months, so a sheet it denies for a part of the year would be in a number of the whole year.
+    /// </summary>
+    /// <param name="profile">Reader.</param>
+    /// <param name="scope">Limits of the reader, without a period.</param>
+    /// <param name="year">Year of the request; <c>null</c> — the request is for a month (its limits already apply) or without a year.</param>
+    public static bool HidesInSomeMonth(AccessProfile profile, DocumentReadScope scope, int? year)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(scope);
+
+        return year is { } y
+               && !profile.IsIntegrationWriter
+               && profile.Scoped.TryGetValue(scope.ProjectId, out var scoped)
+               && scoped.Narrowed.Any(l => l.PeriodFrom is not null || l.PeriodTo is not null)
+               && Enumerable.Range(1, 12).Any(m => IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(y, m))));
+    }
+
     /// <summary>Межі читача як фільтр «що схованo» для одного документа (позначка пізніх правок картки).</summary>
     /// <param name="scope">Межі читання проєкту документа.</param>
     /// <param name="projectId">Проєкт документа (пари «проєкт, Id», N1-01).</param>
@@ -450,7 +471,11 @@ public static class DocumentSheetVisibility
     /// Хто читає. ✎ 10.11 (P2, live): власник документа бачить СЕБЕ власником і за звуженого доступу — власне ім'я
     /// нічого не розкриває; решта, що ховає R-7 (хто правив, хто затвердив, лічильники, застарілість), — так само null.
     /// </param>
-    public static DocumentSummary For(DocumentSummary document, DocumentReadScope scope, int readerUserId)
+    /// <param name="hidesInSomeMonth">
+    /// <see cref="HidesInSomeMonth"/>: the numbers of a whole year (issues, stale results) are not given.
+    /// </param>
+    public static DocumentSummary For(
+        DocumentSummary document, DocumentReadScope scope, int readerUserId, bool hidesInSomeMonth = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(scope);
@@ -461,7 +486,7 @@ public static class DocumentSheetVisibility
             .ToList();
         var visibleCodes = included.Count(scope.CanReadSheetCode);
         var narrowed = IsNarrowed(scope, included);
-        var staleHidden = narrowed || IsProjectNarrowed(scope);
+        var staleHidden = narrowed || hidesInSomeMonth || IsProjectNarrowed(scope);
         var ownerHidden = narrowed && document.OwnerUserId != readerUserId;
 
         return document with
@@ -469,8 +494,8 @@ public static class DocumentSheetVisibility
             SheetCount = visibleCodes,
             SheetStates = visibleSheets.ToDictionary(s => s.Code, s => s.State, StringComparer.Ordinal),
             Sheets = document.Sheets is null ? null : visibleSheets,
-            ErrorCount = narrowed ? null : document.ErrorCount,
-            WarningCount = narrowed ? null : document.WarningCount,
+            ErrorCount = narrowed || hidesInSomeMonth ? null : document.ErrorCount,
+            WarningCount = narrowed || hidesInSomeMonth ? null : document.WarningCount,
 
             // ⛔ R-7: «хто й коли правив документ» — по ВСЬОМУ документу, тож розкриває редактора схованого
             // аркуша; для звуженого читача — null («—»), як і лічильники.
@@ -489,7 +514,7 @@ public static class DocumentSheetVisibility
             // ✎ D-446: причина того самого null — щоб клієнт пояснив «частину документа вам не відкрито», а не мовчав.
             // Лише коли застарілість порахована (є період): без періоду null — це «немає періоду», не прихованість.
             // Обидва шляхи сюди — документ-надання учасника зі схованими частинами і читач зі звуженням у проєкті.
-            ResultsStaleUndetermined = staleHidden && document.ResultsStale is not null
+            ResultsStaleUndetermined = hidesInSomeMonth || (staleHidden && document.ResultsStale is not null)
                 ? ResultsStaleUndeterminedReason.PartiallyHidden
                 : document.ResultsStaleUndetermined,
         };
@@ -505,9 +530,10 @@ public static class DocumentSheetVisibility
     /// зріз, якого там нема, добудовується як звичайно. <c>null</c> — нічого не відомо.
     /// </param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="year">Year of a request without a period (<see cref="HidesInSomeMonth"/>).</param>
     public static async Task<List<DocumentSummary>> ApplyAsync(
         IAccessDecisionService access, AccessProfile profile, IReadOnlyList<DocumentSummary> documents,
-        int? periodKey, IReadOnlyDictionary<DocumentSlice, DocumentReadScope>? known, CancellationToken ct)
+        int? periodKey, IReadOnlyDictionary<DocumentSlice, DocumentReadScope>? known, CancellationToken ct, int? year = null)
     {
         ArgumentNullException.ThrowIfNull(documents);
 
@@ -515,6 +541,10 @@ public static class DocumentSheetVisibility
         {
             return [.. documents];
         }
+
+        var wholeYear = periodKey is null ? year : null;
+        DocumentSummary Limited(DocumentSummary document, DocumentReadScope scope)
+            => For(document, scope, profile.UserId, HidesInSomeMonth(profile, scope, wholeYear));
 
         // ⛔ D-443: у профілю-учасника межі — ПО ДОКУМЕНТУ (надання діє в одному документі), одним викликом на сторінку.
         if (profile.HasDocumentParticipations)
@@ -525,7 +555,7 @@ public static class DocumentSheetVisibility
                 own = own.ToDictionary(p => p.Key, p => p.Value.InPeriod(new PeriodKey(value)));
             }
 
-            return [.. documents.Where(d => own.ContainsKey(d.Id)).Select(d => For(d, own[d.Id], profile.UserId))];
+            return [.. documents.Where(d => own.ContainsKey(d.Id)).Select(d => Limited(d, own[d.Id]))];
         }
 
         // ⛔ B2 (P-1129-ACCESS 3a): межі діляться на зріз «проєкт × шаблон» лише там, де діють рольові гранти (Legacy, ViewAll, власний
@@ -559,7 +589,7 @@ public static class DocumentSheetVisibility
         [
             .. documents
                 .Where(d => !perDocument.Contains(d.Id) || ownScopes.ContainsKey(d.Id))
-                .Select(d => For(d, perDocument.Contains(d.Id) ? ownScopes[d.Id] : scopes[SliceOf(d)], profile.UserId)),
+                .Select(d => Limited(d, perDocument.Contains(d.Id) ? ownScopes[d.Id] : scopes[SliceOf(d)])),
         ];
     }
 

@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { useReturnFocusOnUnmount } from '@/shared/a11y/focus';
+import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { Button, Checkbox, Group, Modal, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { PatchCellStylesResponse, TableSliceDto } from '@/api/types';
 import type { CellStylesVariables } from './cellStylesMutation';
+import { keepSliceRead } from './sliceReadTime';
 
 // ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the write body is a separate chunk, loaded with the first write.
 const loadMutation = () => import('./cellStylesMutation');
@@ -39,7 +40,7 @@ export function useCellStyles(documentId: number, tableInstanceId: number, perio
       const previous = queryClient.getQueryData<TableSliceDto>(sliceKey);
 
       if (previous !== undefined) {
-        queryClient.setQueryData<TableSliceDto>(sliceKey, applyStylePatches(previous, cells));
+        queryClient.setQueryData<TableSliceDto>(sliceKey, keepSliceRead(previous, applyStylePatches(previous, cells)));
       }
 
       return { previous };
@@ -63,7 +64,7 @@ export function useCellStyles(documentId: number, tableInstanceId: number, perio
       if (error === null && denied !== null) {
         if (denied.length > 0) {
           queryClient.setQueryData<TableSliceDto>(sliceKey, (slice) =>
-            slice === undefined ? slice : revertCellStyles(slice, denied, context?.previous),
+            slice === undefined ? slice : keepSliceRead(slice, revertCellStyles(slice, denied, context?.previous)),
           );
         }
 
