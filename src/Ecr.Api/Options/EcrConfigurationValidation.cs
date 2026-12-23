@@ -467,7 +467,7 @@ public static partial class EcrConfigurationValidation
                     overdueKey, overdue,
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"очікується ціле число від {Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MinHours} до {Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MaxHours} (годин)")));
+                        $"expected a whole number of hours from {Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MinHours} to {Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MaxHours}")));
             }
         }
 
