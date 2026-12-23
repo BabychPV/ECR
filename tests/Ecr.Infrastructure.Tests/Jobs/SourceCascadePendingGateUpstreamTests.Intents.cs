@@ -16,30 +16,6 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </summary>
 public sealed partial class SourceCascadePendingGateUpstreamTests
 {
-    /// <summary>
-    /// A part of a publish that waits for its turn holds however long that takes (<see cref="SourceCascadePendingGatePublishIntentTests"/>).
-    /// One that could not be queued holds like every other stored recalculation: up to the limit, then "Validate" warns.
-    /// </summary>
-    [Fact]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Card", "integ-recalc-self-heal")]
-    public async Task Limit_of_a_publish_counts_only_after_a_failure()
-    {
-        var w = await ArrangeAsync();
-        var part = RecalcIntents.ForMethodologyDocument(new PublishRecalculationPart(w.Source.DocumentId, w.Year, [(w.Year * 100) + 1]));
-        var hourAgo = DateTime.UtcNow.AddHours(-1);
-
-        Assert.Equal(
-            (CascadePendingReason.SourceCascade, CascadePendingReason.SourceCascade, CascadePendingReason.None),
-            await WithIntentAsync(w, part, hourAgo, failed: false));
-        Assert.Equal(
-            (CascadePendingReason.NotQueued, CascadePendingReason.NotQueued, CascadePendingReason.None),
-            await WithIntentAsync(w, part, DateTime.UtcNow));
-        Assert.Equal(
-            (CascadePendingReason.NotQueuedOverdue, CascadePendingReason.NotQueuedOverdue, CascadePendingReason.None),
-            await WithIntentAsync(w, part, hourAgo));
-    }
-
     /// <summary>The approval of a source sheet holds the consumers that read the source only when approved; a source is of their project.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -84,8 +60,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
     /// <summary>
     /// The person followed the advice of the warning: the month was calculated after the change, so its numbers are not old although
-    /// the intent still waits. A run that read the data before the change proves nothing, and neither does a run of this document for an
-    /// intent of its source: the consumer keeps the warning until the source is calculated.
+    /// the intent still waits. A run that read the data before the change proves nothing.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -94,14 +69,11 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     {
         var w = await ArrangeAsync();
         var changed = DateTime.UtcNow.AddHours(-1);
-        var intent = RecalcIntents.ForMethodologyDocument(
-            new PublishRecalculationPart(w.Source.DocumentId, w.Year, [w.Source.PeriodKey.Value]));
+        var intent = RecalcIntents.ForMigration(w.Source.ProjectId, 1, changed);
 
         await RunAsync(w.Source, changed.AddMinutes(-1));
         await RunAsync(w.Consumer, changed.AddMinutes(10));
-        Assert.Equal(
-            (CascadePendingReason.NotQueuedOverdue, CascadePendingReason.NotQueuedOverdue, CascadePendingReason.None),
-            await WithIntentAsync(w, intent, changed));
+        Assert.Equal(CascadePendingReason.NotQueuedOverdue, (await WithIntentAsync(w, intent, changed)).Source);
 
         await RunAsync(w.Source, changed.AddMinutes(10));
         Assert.Equal(CascadePendingReason.None, (await WithIntentAsync(w, intent, changed)).Source);
@@ -132,12 +104,11 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     /// <param name="intent">The intent.</param>
     /// <param name="createdAt">When its change was made.</param>
     /// <param name="autoBindings">Edges that follow the cells of the source; <c>null</c> - all.</param>
-    /// <param name="failed">The queue has refused it once.</param>
     private async Task<(CascadePendingReason Source, CascadePendingReason Consumer, CascadePendingReason Other)> WithIntentAsync(
-        World w, RecalcIntent intent, DateTime createdAt, IReadOnlyCollection<int>? autoBindings = null, bool failed = true)
+        World w, RecalcIntent intent, DateTime createdAt, IReadOnlyCollection<int>? autoBindings = null)
     {
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        string? error = failed ? "The queue does not answer." : null;
+        const string error = "The queue does not answer.";
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, LastError)
             VALUES ({intent.Kind}, {intent.DedupKey}, {intent.PayloadJson}, {createdAt}, '2099-01-01', 1, {error})

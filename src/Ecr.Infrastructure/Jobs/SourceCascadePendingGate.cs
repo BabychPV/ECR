@@ -71,8 +71,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// statement.
 /// </para>
 /// <para>
-/// A methodology publish makes its jobs in portions, which takes minutes when many documents are bound. Its intents that have not
-/// failed yet hold without that limit and with the reason of the job they become; only one that could not be queued counts the minutes.
+/// A methodology publish makes its jobs in portions, which takes minutes when many documents are bound. Its intents hold
+/// without that limit, until the recalculation is settled, and with the reason of the job they become.
 /// The parts of the document (<see cref="RecalcIntents.MethodologyDocument"/>) come with the jobs in ONE statement: one snapshot, so an
 /// intent cannot turn into a job unseen. A publish that is not split yet (<see cref="RecalcIntents.MethodologyPublished"/>) holds what
 /// its own plan contains. For the source documents of a consumer the statement says only whether any part waits; if so, it is sent once
@@ -146,8 +146,7 @@ public sealed class SourceCascadePendingGate(
     // Kind I: recalculations stored with their change (itg.RecalcOutbox) and not queued yet. TargetKey - kind of the intent, State -
     // when its change was last made, Payload - its months. The kinds of a project have few rows. The parts of a methodology publish may
     // be thousands, so the key of this document and year is a part of the seek. Kind B: a publish that is not split into parts yet; it
-    // names no documents, its plan does. SourcePeriodKind of a publish: 0 - it has not failed yet, 1 - it could not be queued. A key
-    // longer than 200 characters is a hash: there the project is compared in the payload.
+    // names no documents, its plan does. A key longer than 200 characters is a hash: there the project is compared in the payload.
     private const string WaitingIntentsSql = $"""
         SELECT N'I', o.Kind, {IntentMoment}, CAST(NULL AS nvarchar(max)), NULL, NULL, NULL, NULL, NULL, NULL
           FROM doc.Document AS d
@@ -163,12 +162,12 @@ public sealed class SourceCascadePendingGate(
                 OR (o.DedupKey LIKE N'sha:%' AND JSON_VALUE(o.PayloadJson, '$.projectId') = CAST(d.ProjectId AS nvarchar(10))))
          WHERE d.Id = @doc AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         UNION ALL
-        SELECT N'I', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, {IntentFailed}, NULL, NULL
+        SELECT N'I', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK (UX_RecalcOutbox_Dedup (Kind, DedupKey)))
          WHERE o.Kind = '{RecalcIntents.MethodologyDocument}' AND o.DedupKey LIKE @partLike
            AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         UNION ALL
-        SELECT N'B', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, {IntentFailed}, NULL, NULL
+        SELECT N'B', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK (UX_RecalcOutbox_Dedup (Kind)))
          WHERE o.Kind = '{RecalcIntents.MethodologyPublished}' AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         """;
@@ -192,7 +191,7 @@ public sealed class SourceCascadePendingGate(
 
     // The unclaimed parts of the source documents of a consumer: one seek per document and year.
     private const string SourcePartsSql = $"""
-        SELECT N'I', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, {IntentFailed}, NULL, NULL
+        SELECT N'I', o.Kind, {IntentMoment}, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL
           FROM OPENJSON(@sourceParts) WITH (Pattern nvarchar(200) '$') AS s
           JOIN itg.RecalcOutbox AS o WITH (FORCESEEK (UX_RecalcOutbox_Dedup (Kind, DedupKey)))
             ON o.Kind = '{RecalcIntents.MethodologyDocument}' AND o.DedupKey LIKE s.Pattern
@@ -203,9 +202,6 @@ public sealed class SourceCascadePendingGate(
     private const string IntentMoment =
         "COALESCE(JSON_VALUE(o.PayloadJson, '$.changedAt'), CONVERT(nvarchar(30), o.CreatedAt, 126))";
 
-    // The dispatcher writes the reason of a failed attempt; a claim alone is not a failure.
-    private const string IntentFailed = "CASE WHEN o.LastError IS NULL THEN 0 ELSE 1 END";
-
     private const string ClaimedPlace = "\n/* claimed intents */\n";
 
     // An intent the dispatcher holds right now. With the queue in the database the claim commits together with the job, so nobody ever
@@ -214,9 +210,7 @@ public sealed class SourceCascadePendingGate(
 
         UNION ALL
         SELECT CASE WHEN o.Kind = '{RecalcIntents.MethodologyPublished}' THEN N'B' ELSE N'I' END, o.Kind, {IntentMoment}, o.PayloadJson,
-               NULL, NULL, NULL,
-               CASE WHEN o.Kind IN ('{RecalcIntents.MethodologyDocument}', '{RecalcIntents.MethodologyPublished}') THEN {IntentFailed} END,
-               NULL, NULL
+               NULL, NULL, NULL, NULL, NULL, NULL
           FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
          WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL
            AND (o.Kind IN ('{RecalcIntents.MethodologyDocument}', '{RecalcIntents.MethodologyPublished}')
@@ -546,7 +540,7 @@ public sealed class SourceCascadePendingGate(
             {
                 found.Add(new(
                     StoredIntent.Moment(row.State!), null, [.. plan.Select(p => new RecalcIntents.DocumentPeriodsItem(p.DocumentId, p.PeriodKeys))],
-                    InTurn: row.SourcePeriodKind == 0));
+                    InTurn: true));
             }
         }
 
@@ -1012,7 +1006,7 @@ public sealed class SourceCascadePendingGate(
     /// <param name="Since">When its change was last made (UTC).</param>
     /// <param name="Periods">Its periods for every document of the project; <c>null</c> - all, or <paramref name="Documents"/>.</param>
     /// <param name="Documents">Its documents with their periods; <c>null</c> - every document of the project.</param>
-    /// <param name="InTurn">A publish that has not failed: it waits for its turn, so the limit of a failure is not counted.</param>
+    /// <param name="InTurn">A publish: it holds until its recalculation is settled, however long that takes.</param>
     private sealed record StoredIntent(
         DateTime Since, IReadOnlyList<int>? Periods, IReadOnlyList<RecalcIntents.DocumentPeriodsItem>? Documents, bool InTurn = false)
     {
@@ -1024,7 +1018,7 @@ public sealed class SourceCascadePendingGate(
                 RecalcIntents.OpenedPeriod => new(since, RecalcIntents.Read<RecalcIntents.OpenedPeriodPayload>(row.Payload!).PeriodKeys, null),
                 RecalcIntents.DocumentPeriods => new(since, null, RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(row.Payload!).Documents),
                 RecalcIntents.MethodologyDocument when RecalcIntents.Read<PublishRecalculationPart>(row.Payload!) is var part
-                    => new(since, null, [new(part.DocumentId, part.PeriodKeys)], InTurn: row.SourcePeriodKind == 0),
+                    => new(since, null, [new(part.DocumentId, part.PeriodKeys)], InTurn: true),
                 _ => new(since, null, null),
             };
         }
@@ -1099,8 +1093,7 @@ public sealed class SourceCascadePendingGate(
     /// <param name="ConsumerTemplateId">Шаблон документа за період (<c>T</c>).</param>
     /// <param name="ConsumerPeriodKind">Періодичність проєкту документа (<c>T</c>).</param>
     /// <param name="SourceTemplateId">Шаблон документа ланки (<c>U</c>, документні ланки).</param>
-    /// <param name="SourcePeriodKind">Документні ланки (<c>U</c>): 1 — задача формул, 0 — перерахунок.
-    /// An intent of a publish: 0 - it has not failed yet, 1 - it could not be queued.</param>
+    /// <param name="SourcePeriodKind">Документні ланки (<c>U</c>): 1 — задача формул, 0 — перерахунок.</param>
     /// <param name="RowDocumentId">Документ ланки (<c>U</c>).</param>
     /// <param name="RowYear">Рік перерахунку ланки (<c>U</c>, з payload чи цілі); <c>null</c> — невідомо чи формули.</param>
     private sealed record GateRow(
