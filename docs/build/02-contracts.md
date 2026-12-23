@@ -3303,7 +3303,7 @@ public interface IPermitHistoryStore
     public Task<IReadOnlyList<PermitSegment>> HeaderSegmentsAsync(long documentId, int headerFieldDefId, CancellationToken ct);
     public Task<IReadOnlyList<CellPermitPart>> PartsAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
     public Task<bool> RowHasPartsOfAsync(long documentId, int tableDefId, long? sheetCopyId, string rowKey, long registryEntryId, CancellationToken ct);
-    public Task<IReadOnlyList<CellPermitPart>> CellPartsAsync(int periodKey, long documentId, int tableDefId, long? sheetCopyId, string rowKey, int columnDefId, CancellationToken ct);
+    public Task<IReadOnlyList<CellPermitPart>> LockCellPartsAsync(long documentId, int tableDefId, long? sheetCopyId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<string> rowKeys, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
     public void AddPart(CellPermitPart part);
     public void RemovePart(CellPermitPart part);
     public void Add(PermitSegment segment);
@@ -5650,7 +5650,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/projects/{projectId}/document-reopens` | — (✎ приймальна i4: видимий проєкт; діючі винятки «місяць відкрито для документа» — `items` (документ, номер, місяць, `openUntil`, причина, хто відкрив) лише ВИДИМИХ документів, за місяцем і номером; `canClose` — `Period.Reopen` у проєкті; невидимий проєкт — 404) | 3 |
 | `GET` | `/api/v1/documents/{documentId}/permit-history` | — (✎ (j) 09.11: видимий документ; історія дозволів полів шапки й видимих рядків «KZ…A до 14.02 · KZ…B з 15.02» і місяці, які ще треба поділити між дозволами (`cellsNeedingSplit`), у періоді `?periodKey=`; невидимий документ — 404; ✎ 2026-11-11 (C-10): `splitMonths[].monthTo` — останній день одиниці, коли вона довша за місяць (колонка без місяця в квартальному/річному проєкті: одиниця — сам період, ключ частин `doc.CellPermitPart.PeriodKey` — `PeriodKey` комірки); `null` — місяць) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/rows` | право редагувати комірку дозволу рядка (`CanEditCell`) (✎ (j1) 09.11: дозвіл рядка «з дати» в тому самому документі й рядку; аудит `PermitSegment/Add` — хто, обидва дозволи, дата; 403 `ECR-ACCS-0403 deniedCells`; 422 `ECR-CELL-4223 permitGap` — дні без чинного дозволу між дозволами названо (j4); 422 `ECR-CELL-4223 missingEntry`; 422 `ECR-REQ-0422 permitHistoryTarget`/`permitHistoryDate`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
-| `PUT` | `/api/v1/documents/{documentId}/permit-history/splits` | право редагувати місячну комірку (`CanEditCell`) (✎ (j2/jh3) 09.11: частини місяця, який ділять два дозволи рядка, — вводить користувач, без пропорції за днями; комірка з усіма частинами отримує суму звичайним записом комірки (аудит значення, перерахунок, `baseVersion`), часткове збереження лишає старе значення «неподіленим»; частини — `doc.CellPermitPart`, аудит `CellPermitPart/Split` (хто, частини, дозволи, дні); 409 `ECR-CELL-0409`; 422 `ECR-REQ-0422 permitSplitInvalid`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
+| `PUT` | `/api/v1/documents/{documentId}/permit-history/splits` | право редагувати місячну комірку (`CanEditCell`) (✎ (j2/jh3) 09.11: частини місяця, який ділять два дозволи рядка, — вводить користувач, без пропорції за днями; комірка з усіма частинами отримує суму звичайним записом комірки (аудит значення, перерахунок, `baseVersion`), часткове збереження лишає старе значення «неподіленим»; частини — `doc.CellPermitPart`, аудит `CellPermitPart/Split` (хто, частини, дозволи, дні); 409 `ECR-CELL-0409` (✎ fx-permit-split-lost-update: `expectedParts` — частини, які показав діалог; збережені інші — `batchStale` з усіма комірками, поля немає — `reloadPage`); 422 `ECR-REQ-0422 permitSplitInvalid`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/rows/undo` | право редагувати комірку дозволу рядка (✎ (j) 09.11: скасовує останній доданий дозвіл рядка; аудит `PermitSegment/Remove`; 422 `ECR-REQ-0422 permitHistoryNothingToUndo` — нічого не додано або його місяці вже поділено; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/header` | грант Write на проєкт + стан документа, як запис шапки (✎ (jh1) 09.11: дозвіл поля шапки «з дати»; Ship 1 — лише з 1-го числа; посеред місяця — 422 `ECR-HDR-4223 permitChangeMidMonth` з переліком рядків, що спираються на дозвіл шапки й мають дані в тому місяці («додайте дозвіл у рядках»); 422 `ECR-HDR-4223 permitGap`; аудит `PermitSegment/Add`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/header/undo` | грант Write на проєкт (✎ (j) 09.11: скасовує останній доданий дозвіл поля шапки; аудит `PermitSegment/Remove`; 422 `ECR-REQ-0422 permitHistoryNothingToUndo` — нічого не додано або його місяць уже поділено, ✎ C-9 аудиту 2026-11-10; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
@@ -6819,7 +6819,10 @@ public sealed record PatchRow(
 public sealed record PatchCell(
     string ColumnCode,
     object? Value,
-    bool IsEmpty = false);
+    bool IsEmpty = false,
+    string? OverrideReason = null,
+    ExpectedCellValue? Expected = null,
+    IReadOnlyList<decimal?>? ExpectedParts = null);
 ```
 
 ```csharp
@@ -6865,7 +6868,8 @@ public sealed record CellConflictDto(
     object? TheirValue,
     string TheirUser,
     DateTime TheirChangedAt,
-    string CurrentVersion);
+    string CurrentVersion,
+    IReadOnlyList<decimal?>? TheirParts = null);
 ```
 
 ```csharp
@@ -7451,10 +7455,11 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   автор) у тій самій транзакції і, коли читання з документа діє, злита задача `IRegistryImpactRecalculationJob` на
   кожен рік джерела (✎ B179 L2: `source-change-b{id}-y{year}`; затверджені аркуші Land не перераховуються, подані — з
   позначкою). Повтор того самого стану — `changed = false`, нічого не пише.
-- **`GET /api/v1/health/facts` → `calculations`** (додано): `hse400SourceState` (`any`|`approvedOnly`; `null` — зв'язки
-  немає), `hse400ApprovedMonths` (затверджених місяців обраного документа поточного року; `null` — зв'язки чи документа
-  немає), `hse400SourceWarning` (документ року є і зв'язка на `any` або на `approvedOnly` з незатвердженим місяцем, де є
-  дані). `hse400CompositionSource` = `Binding`, коли ключ не задано, а значення дав біт зв'язки.
+- **`GET /api/v1/health/facts` → `calculations.sourceDocuments`** (✎ `integ-source-doc-reader-generic`: замість одного
+  набору полів, зведеного за всіма джерелами) — по елементу на кожен шаблон-джерело, який хтось читає, за кодом шаблону:
+  `templateCode`, `state` (`any`|`approvedOnly`), `approvedMonths` (затверджених місяців обраного документа поточного року;
+  `null` — документа немає), `warning` (документ року є і ворота `any` або `approvedOnly` з незатвердженим місяцем, де є
+  дані). Ніхто не читає — порожній масив.
 - Порти: `IDocumentSourceBindingStore` (перелік, `UPDLOCK` зв'язки, обраний документ-джерело року з періодичністю проєкту й режимом погодження, роки джерела) і `IDocumentSourceFlagOverrides` (✎ P-0118-31/33: продукт завжди дає `null` — ключ виведено; порт лишається для тестів).
 - ✎ B179 L2 perf — порт `ISourceBindingGateInvalidation`: перемикач стану зв'язки після коміту скидає процесний кеш воріт
   хука джерела (`SourceBindingGateCache`: активні зв'язки + версії шаблонів-джерел; TTL 60 с — межа застарілості для
@@ -7505,7 +7510,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `DocumentSourceMonthGate`).
 - ✎ hse400-direct-ref P1 (P-1130-HSE400-DIRECT/-PROJ/-NOSRC) — функція `DOCVALUE('HSE400', таблиця, рядок)` формул шаблону
   й методологій (рік — з періоду, місяць — `MonthNumber` колонки, інакше місяць періоду; проєкт — документа прогону).
-  Порт `ISourceDocumentValues` (реалізація `Hse400DocumentReader`): `ProjectOfDocumentAsync`, `GetAsync(projectId,
+  Порт `ISourceDocumentValues` (реалізація `SourceDocumentReader`): `ProjectOfDocumentAsync`, `GetAsync(projectId,
   templateCode, year)` — документ шаблону ПРОЄКТУ за рік (`null` — немає), `ListSourceTemplatesAsync` — шаблони з одним
   документом на проєкт з таблицями й показниками поточної версії. `GET /expressions/metadata` віддає їх полем **`sources`**
   (`code`, `tables[].code`, `tables[].rows`). Перевірка виразу/публікації — `expr.sourceTemplateMustBeLiteral`,

@@ -10,6 +10,7 @@ using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
+using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -746,6 +747,8 @@ public sealed partial class MaterializeCollectedDataJob
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
                     events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
+                    events.AddRange((written.SkippedApprovedMonth ?? []).Select(skip => new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.ApprovedMonth(skip))));
                     events.AddRange(rejected.Select(cell => new CoverageEvent(
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
 

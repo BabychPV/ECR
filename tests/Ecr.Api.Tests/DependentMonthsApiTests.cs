@@ -842,6 +842,49 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
     // ── 11. F13 (AU): стовпець читає лише ІНШИЙ аркуш, а ВЕСЬ рік власного аркуша затверджено ──
 
     /// <summary>
+    /// fx-row-delete-read-by-approved-month: deleting a row erases a shared value that a formula of another sheet reads, so the
+    /// approved March of THAT sheet refuses it, as it refuses the edit. Controls: March only submitted, and a value nobody reads.
+    /// </summary>
+    /// <param name="readerMarch">State of March of the sheet that reads FUEL.</param>
+    /// <param name="alias">The shared column the row holds a value in.</param>
+    /// <param name="onCopy">The state is of a copy of that sheet.</param>
+    /// <param name="deleted">The row is deleted.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-delete-read-by-approved-month")]
+    [InlineData(DocumentStatus.Approved, Fuel, false, false)]
+    [InlineData(DocumentStatus.Approved, Fuel, true, false)]
+    [InlineData(DocumentStatus.Submitted, Fuel, false, true)]
+    [InlineData(DocumentStatus.Approved, Free, false, true)]
+    public async Task Row_whose_shared_value_another_sheet_reads_is_not_deleted_once_its_month_is_approved(
+        DocumentStatus readerMarch, string alias, bool onCopy, bool deleted)
+    {
+        const string NewKey = "NEWROW3";
+        var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
+        var (readerId, _, readerCopy) = s.ReaderSheet!.Value;
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, CreateRowAsync(client, s, NewKey, alias)).ConfigureAwait(true);
+        await SetStatusAsync(s, 3, readerMarch, readerId, onCopy ? readerCopy : null, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
+
+        using var response = await client.DeleteAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}/rows/{NewKey}", UriKind.Relative)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        await using var db = s.Builder.CreateContext();
+        var alive = await db.TableRows.AsNoTracking().AnyAsync(r => r.RowKeyValue == NewKey && !r.IsDeleted
+            && db.TableInstances.Any(i => i.Id == r.TableInstanceId && i.DocumentId == s.Doc.DocumentId)).ConfigureAwait(true);
+        Assert.True(alive != deleted, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        if (!deleted)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            // The same refusal as for a month of the row's own sheet, with the month to return.
+            Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonths", body, StringComparison.Ordinal);
+            Assert.Contains($"03.{Year}", body, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
     /// ✎ F13 AU (B79): затверджені значення не змінюються. Власний аркуш A затверджено за всі 12 місяців, FUEL читає лише
     /// формула аркуша B (у B нічого не затверджено). Поблажка «стовпець із залежними не замикається річним агрегатом»
     /// діє лише для ПОДАНОГО року або коли стовпець читає формула самого A; тут зріз, PATCH і запис згоджуються на

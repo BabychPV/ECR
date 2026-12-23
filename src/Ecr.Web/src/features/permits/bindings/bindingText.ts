@@ -54,6 +54,8 @@ export function warningText(kind: WarningKind, args?: PermitPreviewWarning['args
       return args?.count === undefined || args.months === undefined
         ? t('permits.sheetBinding.warning.approvedMonths')
         : t('permits.sheetBinding.warning.approvedMonthsNamed', { count: args.count, months: args.months });
+    case 'sheetLocked':
+      return t('permits.sheetBinding.warning.sheetLocked');
     case 'periodUnknown':
       return t('permits.sheetBinding.warning.periodUnknown');
     case 'periodClosed':

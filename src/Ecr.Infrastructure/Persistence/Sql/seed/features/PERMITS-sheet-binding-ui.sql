@@ -258,7 +258,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.sheetBinding.warning.approvedMonthsNamed', N'ru', N'Не обновлено ячеек: {count}. Их показывают утверждённые месяцы ({months}). Чтобы обновить их, верните эти месяцы на редактирование.'),
     (N'permits.sheetBinding.warning.approvedMonths', N'kz', N'Кейбір ұяшықтар жаңартылмады: оларды бекітілген айлар көрсетеді. Жаңарту үшін сол айларды өңдеуге қайтарыңыз.'),
     (N'permits.sheetBinding.warning.approvedMonthsNamed', N'kz', N'Жаңартылмаған ұяшықтар: {count}. Оларды бекітілген айлар ({months}) көрсетеді. Жаңарту үшін сол айларды өңдеуге қайтарыңыз.'),
+    (N'permits.sheetBinding.warning.sheetLocked', N'ru', N'Строки из разрешения не созданы: этот месяц листа подан или утверждён. Верните его на редактирование, и строки появятся сами.'),
     (N'permits.sheetBinding.warning.periodUnknown', N'ru', N'Границы периода неизвестны, поэтому строки из разрешения не созданы.'),
+    (N'permits.sheetBinding.warning.sheetLocked', N'kz', N'Рұқсаттан жолдар жасалмады: парақтың бұл айы тапсырылған немесе бекітілген. Оны өңдеуге қайтарыңыз, сонда жолдар өздігінен пайда болады.'),
     (N'permits.sheetBinding.warning.periodUnknown', N'kz', N'Кезең шекаралары белгісіз, сондықтан рұқсаттан жолдар жасалмады.'),
     -- CL-30: `binding.warning.periodClosed` (PermitBindingService) - свій текст замість сирого українського.
     (N'permits.sheetBinding.warning.periodClosed', N'ru', N'Период закрыт, поэтому строки из разрешения не созданы.'),
@@ -399,6 +401,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.sheetBinding.warning.cellNotFromPermit', N'en', N'Some cells were not updated: their last change was not made from the permit.', 1),
     (N'permits.sheetBinding.warning.approvedMonths', N'en', N'Some cells were not updated: approved months show them. To update them, return those months for editing.', 1),
     (N'permits.sheetBinding.warning.approvedMonthsNamed', N'en', N'Cells not updated: {count}. Approved months ({months}) show them. To update them, return those months for editing.', 1),
+    (N'permits.sheetBinding.warning.sheetLocked', N'en', N'No rows were created from the permit: this month of the sheet is submitted or approved. Return it for editing and the rows appear by themselves.', 1),
     (N'permits.sheetBinding.warning.periodUnknown', N'en', N'The period boundaries are unknown, so no rows were created from the permit.', 1),
     (N'permits.sheetBinding.warning.periodClosed', N'en', N'The period is closed, so no rows were created from the permit.', 1)
        ) AS v ([Key], Lang, Val, Scope)

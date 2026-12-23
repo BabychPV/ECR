@@ -153,7 +153,7 @@ public sealed class DeleteRowHandler(
 
         // Права на РЯДОК — ДО транзакції й блокування аркуша (P3, як у створенні); права на значення
         // колонок рядка — під блокуванням, коли відомий склад (P1-2).
-        var rowDecision = await RequireDeleteAllowedAsync(profile, tableInstanceId, key, ct).ConfigureAwait(false);
+        var (rowDecision, readers) = await RequireDeleteAllowedAsync(profile, tableInstanceId, key, ct).ConfigureAwait(false);
         var sheetCode = snapshot.Sheets.FirstOrDefault(s => s.Id == table.SheetDefId)?.Code;
 
         string? jobId = null;
@@ -176,7 +176,7 @@ public sealed class DeleteRowHandler(
             async innerCt =>
             {
                 seeds = await DeleteUnderLockAsync(
-                        instance, table, key, profile, rowDecision, sheetCode, mirror, innerCt)
+                        instance, table, key, profile, rowDecision, readers, sheetCode, mirror, innerCt)
                     .ConfigureAwait(false);
 
                 // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції останнім оператором; Quartz — після коміту.
@@ -196,7 +196,8 @@ public sealed class DeleteRowHandler(
     }
 
     /// <summary>Рішення служби доступу — те саме питання, що й на створення рядка.</summary>
-    private async Task<EditDecision> RequireDeleteAllowedAsync(
+    /// <returns>The decision, and for each column that formulas of other sheets read — those sheets.</returns>
+    private async Task<(EditDecision Row, Dictionary<int, IReadOnlyList<DependentReaderSheet>> Readers)> RequireDeleteAllowedAsync(
         AccessProfile profile, long tableInstanceId, RowKey key, CancellationToken ct)
     {
         var decisions = await access
@@ -218,7 +219,11 @@ public sealed class DeleteRowHandler(
             throw DeleteDenied(decision.Reason);
         }
 
-        return decision;
+        return (
+            decision,
+            found!.Columns
+                .Where(c => c.Value.DependentReaderSheets is { Count: > 0 })
+                .ToDictionary(c => c.Key, c => c.Value.DependentReaderSheets!));
     }
 
     private static Errors.AccessDeniedException DeleteDenied(EditDenyReason reason)
@@ -268,36 +273,71 @@ public sealed class DeleteRowHandler(
             {
                 ["messageKey"] = messageKey,
             });
+
+    /// <summary>
+    /// Shared columns that approved months show, each with those months: every column with the months of the row's own sheet, and a
+    /// column a formula of another sheet reads with the months of that sheet. An approval older than the row doesn't count.
+    /// </summary>
+    private static Dictionary<int, SortedSet<int>> SharedColumnsOfApprovedMonths(
+        List<ColumnDef> columns, Dictionary<int, DocumentStatus> statuses, IReadOnlyList<int>? periodsOfYear, int sheetDefId,
+        EditDecision rowDecision, Dictionary<int, IReadOnlyList<DependentReaderSheet>> readers,
+        Dictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus> readerStatuses)
+    {
+        if (periodsOfYear is null)
+        {
+            return [];
+        }
+
+        bool Counts(int sheet, int period) => rowDecision.ApprovedBeforeRow?.Contains((sheet, period)) != true;
+        var own = periodsOfYear.Where(p => DependentMonthsRule.Blocks(statuses[p]) && Counts(sheetDefId, p)).ToList();
+        var approved = readerStatuses
+            .Where(s => DependentMonthsRule.Blocks(s.Value) && Counts(s.Key.SheetDefId, s.Key.Period))
+            .ToLookup(s => s.Key.SheetDefId, s => s.Key.Period);
+        return columns
+            .Where(c => !c.IsMonthColumn)
+            .Select(c => (c.Id, Months: new SortedSet<int>(
+                own.Concat((readers.GetValueOrDefault(c.Id) ?? []).SelectMany(r => approved[r.SheetDefId])))))
+            .Where(c => c.Months.Count > 0)
+            .ToDictionary(c => c.Id, c => c.Months);
+    }
+
     /// <summary>
     /// fx-shared-value-edit-in-approved-month: a shared (non-month) value of the row belongs to every month of the year, so one
     /// approved month refuses to erase it with the row, as it refuses to edit it. The statuses are read under the sheet locks.
     /// </summary>
-    /// <remarks>⚠ No read when no month is approved. The answer names the approved months, never the column.</remarks>
+    /// <remarks>
+    /// ⚠ No read when no month is approved. The answer names the approved months that show a value of the row, never the column or the
+    /// sheet. One refusal for a month of the own sheet and of a sheet that reads the value.
+    /// </remarks>
     private async Task EnsureNoSharedValueOfApprovedMonthAsync(
-        List<ColumnDef> columns, List<TableInstanceRef> instances, Dictionary<int, DocumentStatus> statuses,
-        IReadOnlyList<int>? periodsOfYear, RowKey key, int sheetDefId, EditDecision rowDecision, CancellationToken ct)
+        Dictionary<int, SortedSet<int>> shared, List<TableInstanceRef> instances, RowKey key, CancellationToken ct)
     {
-        var approved = (periodsOfYear ?? [])
-            .Where(p => DependentMonthsRule.Blocks(statuses[p]) && rowDecision.ApprovedBeforeRow?.Contains((sheetDefId, p)) != true)
-            .ToList();
-        if (approved.Count == 0)
+        if (shared.Count == 0)
         {
             return;
         }
 
-        var shared = columns.Where(c => !c.IsMonthColumn).ToList();
         var addresses = new List<CellAddress>();
         foreach (var instance in instances)
         {
             var period = new PeriodKey(instance.PeriodKey);
             if (await rowStore.FindLiveRowAsync(instance.TableInstanceId, period, key.Value, ct).ConfigureAwait(false) is { } row)
             {
-                addresses.AddRange(shared.Select(c => new CellAddress(period, row.Id, c.Id)));
+                addresses.AddRange(shared.Keys.Select(c => new CellAddress(period, row.Id, c)));
             }
         }
 
-        if (addresses.Count > 0
-            && (await cells.ReadCellsAsync(addresses, ct).ConfigureAwait(false)).Values.Any(v => v is { IsEmpty: false, IsCalculated: false }))
+        if (addresses.Count == 0)
+        {
+            return;
+        }
+
+        var months = (await cells.ReadCellsAsync(addresses, ct).ConfigureAwait(false))
+            .Where(v => v.Value is { IsEmpty: false, IsCalculated: false })
+            .SelectMany(v => shared[v.Key.ColumnDefId])
+            .Distinct()
+            .ToList();
+        if (months.Count > 0)
         {
             throw new Errors.BusinessRuleException(
                 "ECR-ROW-0409",
@@ -305,7 +345,7 @@ public sealed class DeleteRowHandler(
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
-                    ["months"] = PermitMonthCoverage.DescribePeriods(approved),
+                    ["months"] = PermitMonthCoverage.DescribePeriods(months),
                 });
         }
     }
@@ -314,7 +354,7 @@ public sealed class DeleteRowHandler(
     /// <returns>Насіння каскаду перерахунку (порожнє — перераховувати нічого).</returns>
     private async Task<IReadOnlyList<RecalculationSeed>> DeleteUnderLockAsync(
         TableInstanceRef instance, TableDef table, RowKey key, AccessProfile profile, EditDecision rowDecision,
-        string? sheetCode, IReadOnlyList<int>? mirrorPeriods, CancellationToken ct)
+        Dictionary<int, IReadOnlyList<DependentReaderSheet>> readers, string? sheetCode, IReadOnlyList<int>? mirrorPeriods, CancellationToken ct)
     {
         var assignmentsPresent = rowDecision.AssignmentsPresent;
 
@@ -333,6 +373,7 @@ public sealed class DeleteRowHandler(
         // зростанням ключа (див. `CreateRowHandler.CreateMirroredUnderLockAsync`); стан — за річним агрегатом.
         var mirrorInstances = new List<TableInstanceRef>();
         var statuses = new Dictionary<int, DocumentStatus>();
+        var readerStatuses = new Dictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus>();
         DocumentStatus status;
         if (mirrorPeriods is null)
         {
@@ -352,14 +393,23 @@ public sealed class DeleteRowHandler(
             var toLock = new SortedSet<int>(mirrorPeriods);
             toLock.UnionWith(mirrorInstances.Select(i => i.PeriodKey));
             toLock.Add(instance.PeriodKey);
-            foreach (var period in toLock)
-            {
-                var lockKey = new PeriodKey(period);
-                await RowWriteLock.EnterAsync(sheetGate, instance.DocumentId, table.SheetDefId, lockKey, ct, instance.SheetCopyId).ConfigureAwait(false);
-                statuses[period] = await sheetGate
-                    .EnterEditOfAsync(instance.DocumentId, table.SheetDefId, lockKey, instance.SheetCopyId, ct)
-                    .ConfigureAwait(false);
-            }
+
+            // The sheets that read a shared value of the row are locked with the own ones, in the common order of all writers.
+            readerStatuses = await DependentReaderLocks
+                .EnterAsync(
+                    sheetGate, instance.DocumentId,
+                    DependentReaderLocks.Plan(
+                        table.SheetDefId, instance.SheetCopyId, toLock, readers.Values.SelectMany(r => r), mirrorPeriods),
+                    async period =>
+                    {
+                        var lockKey = new PeriodKey(period);
+                        await RowWriteLock.EnterAsync(sheetGate, instance.DocumentId, table.SheetDefId, lockKey, ct, instance.SheetCopyId).ConfigureAwait(false);
+                        statuses[period] = await sheetGate
+                            .EnterEditOfAsync(instance.DocumentId, table.SheetDefId, lockKey, instance.SheetCopyId, ct)
+                            .ConfigureAwait(false);
+                    },
+                    ct)
+                .ConfigureAwait(false);
 
             status = AnnualPeriodRule.AggregateStatus(mirrorPeriods.Select(p => statuses[p]));
         }
@@ -457,7 +507,9 @@ public sealed class DeleteRowHandler(
             }
         }
 
-        await EnsureNoSharedValueOfApprovedMonthAsync(columns, mirrorInstances, statuses, mirrorPeriods, key, table.SheetDefId, rowDecision, ct)
+        await EnsureNoSharedValueOfApprovedMonthAsync(
+                SharedColumnsOfApprovedMonths(columns, statuses, mirrorPeriods, table.SheetDefId, rowDecision, readers, readerStatuses),
+                mirrorInstances, key, ct)
             .ConfigureAwait(false);
 
         var addresses = columns.ConvertAll(c => new CellAddress(periodKey, row.Id, c.Id));

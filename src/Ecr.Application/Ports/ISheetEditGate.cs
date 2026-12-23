@@ -250,7 +250,37 @@ public interface ISheetEditGate
 
         return entries;
     }
+
+    /// <summary>
+    /// Shared locks of several sheets of ONE document, in the caller's order, and their states read after the last lock. The
+    /// structure of the document must be locked already. The real gate does it in one call to the server.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheets">Sheets in the order of locking.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The state of each sheet, in the order of <paramref name="sheets"/>.</returns>
+    /// <remarks>A refused lock throws what <see cref="EnterEditAsync"/> throws for that sheet.</remarks>
+    public async Task<IReadOnlyList<DocumentStatus>> EnterSheetsAsync(
+        long documentId, IReadOnlyList<SheetPeriod> sheets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        var statuses = new List<DocumentStatus>(sheets.Count);
+        foreach (var sheet in sheets)
+        {
+            statuses.Add(sheet.SheetCopyId is { } copy
+                ? await EnterCopyEditAsync(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), copy, ct).ConfigureAwait(false)
+                : await EnterEditAsync(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), ct).ConfigureAwait(false));
+        }
+
+        return statuses;
+    }
 }
+
+/// <summary>A sheet (or its copy) of a month (<see cref="ISheetEditGate.EnterSheetsAsync"/>).</summary>
+/// <param name="SheetDefId">Sheet.</param>
+/// <param name="SheetCopyId">Copy; <c>null</c> for the original.</param>
+/// <param name="PeriodKey">Month.</param>
+public readonly record struct SheetPeriod(int SheetDefId, long? SheetCopyId, int PeriodKey);
 
 /// <summary>✎ D-603/D-118: ціль пакетного входу в правку (<see cref="ISheetEditGate.EnterEditsAsync"/>).</summary>
 /// <param name="DocumentId">Документ.</param>

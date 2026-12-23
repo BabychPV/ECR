@@ -135,11 +135,11 @@ describe('UnmatchedRowsBanner — StepError і трасування (D-565)', ()
     expect(inputs).toContain('oil');
     expect(step.textContent).not.toContain('@A + 1');
     // Не DOCVALUE — людської причини HSE400 немає.
-    expect(screen.queryByTestId('step-trace-hse400-cause')).toBeNull();
+    expect(screen.queryByTestId('step-trace-source-cause')).toBeNull();
   });
 
   // ✎ docvalue-missing-message (4): #N/A кроку з DOCVALUE — людська причина «немає складу HSE400» (як у картці проблем).
-  // Мутація: прибрати блок `step-trace-hse400-cause` — червоніє.
+  // Мутація: прибрати блок `step-trace-source-cause` — червоніє.
   it('крок з DOCVALUE і #N/A показує причину HSE400, а не лише код', async () => {
     vi.stubGlobal(
       'fetch',
@@ -169,7 +169,7 @@ describe('UnmatchedRowsBanner — StepError і трасування (D-565)', ()
     await userEvent.click(screen.getByTestId('document-unmatched-rows-toggle'));
     await userEvent.click(screen.getByTestId('document-step-error-show-step'));
 
-    await waitFor(() => expect(screen.getByTestId('step-trace-hse400-cause')).toBeDefined());
-    expect(screen.getByTestId('step-trace-hse400-cause').textContent).toBe('⟦inspector.issues.calc.hse400.why⟧');
+    await waitFor(() => expect(screen.getByTestId('step-trace-source-cause')).toBeDefined());
+    expect(screen.getByTestId('step-trace-source-cause').textContent).toBe('⟦inspector.issues.calc.hse400.why⟧');
   });
 });
