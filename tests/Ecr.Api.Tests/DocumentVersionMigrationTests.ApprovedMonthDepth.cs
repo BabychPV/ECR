@@ -1,0 +1,230 @@
+// tests/Ecr.Api.Tests/DocumentVersionMigrationTests.ApprovedMonthDepth.cs
+using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// fx-migration-changes-approved-month, review of 23.12: the ways an approved month would change although nothing of its own sheet
+/// changes. A formula or a copied value reaches it through other formulas (H1), the column gets its number from another binding (H2),
+/// an empty cell shows another default value (H3). A total of the year may change (owner, 22.12).
+/// </summary>
+public sealed partial class DocumentVersionMigrationTests
+{
+    private const string ReaderSheetCode = "SHR";
+    private const string ReaderRow = "RSR1";
+
+    /// <summary>FSM on SHM changes its formula, BSR on SHR reads FSM and keeps its own; only SHR is approved.</summary>
+    [Theory]
+    [InlineData("2", true)]
+    [InlineData("1", false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_shared_column_that_reads_a_changed_formula_on_another_sheet_refuses(string after, bool refused)
+        => ReaderMoveAsync(
+            [new(YearAnchor, SharedRow, 55m, Calculated: 1m), new(November, SharedRow, 55m, Calculated: 1m)], ("1", after), refused);
+
+    /// <summary>
+    /// The first month gets the entered value of October. FSM reads it, BSR on the approved sheet reads FSM: the recalculation after
+    /// the move writes both, although the stored numbers of the first month and of November are equal now.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_copied_value_reaches_an_approved_sheet_through_two_formulas()
+        => ReaderMoveAsync(
+            [
+                new(YearAnchor, SharedRow, null, Calculated: 1m), new(October, SharedRow, 55m, Calculated: 1m),
+                new(November, SharedRow, null, Calculated: 1m),
+            ],
+            ("1", "1"), refused: true);
+
+    /// <summary>A total reads the columns of the months: it changes with every open month anyway, also in an approved one.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_changed_total_of_the_year_does_not_refuse()
+        => SharedMoveAsync(
+            [new(YearAnchor, "D1", 55m, Calculated: 1m, Month: 1m), new(November, "D1", 55m, Calculated: 9m, Month: 2m)], [(November, true)],
+            (client, y, _) => AssertAppliedAsync(client, y),
+            formulas: ("1", "2"), dynamicRows: true,
+            extend: (db, s, target) =>
+            {
+                if (target)
+                {
+                    AddDependency(db, s.Table, s.Table, s.Month!.Value);
+                }
+            });
+
+    /// <summary>
+    /// The number of a methodology column comes from the binding of the version, not from the cell: another condition or one more
+    /// binding shows another number in every month at once, without any recalculation.
+    /// </summary>
+    [Theory]
+    [InlineData("same", false)]
+    [InlineData("condition", true)]
+    [InlineData("added", true)]
+    [InlineData("inactive", false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public async Task Another_set_of_bindings_refuses(string change, bool refused)
+    {
+        int methodology;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var version = await ResultVersionAsync(db).ConfigureAwait(true);
+            methodology = await db.MethodologyVersions.Where(v => v.Id == version).Select(v => v.MethodologyId).SingleAsync().ConfigureAwait(true);
+        }
+
+        await SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 55m), new(November, SharedRow, 55m)], [(November, true)],
+            (client, y, _) => refused
+                ? AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved")
+                : AssertAppliedAsync(client, y),
+            methodologyColumn: true,
+            extend: (db, s, target) =>
+            {
+                var column = db.ColumnDefs.Where(c => c.TableDefId == s.Table && c.DataType == CellDataType.Calculated).Select(c => c.Id).Single();
+
+                // The key of a condition is a column of the version: the same condition has another key in the other version.
+                var match = target && change == "condition" ? $$"""{"{{s.Value}}":"8"}""" : $$"""{"{{s.Value}}":"7"}""";
+                db.CalculationBindings.Add(new CalculationBinding(s.Table, column, methodology, "E_CO2", match));
+                db.SaveChanges();
+                if (target && change is "added" or "inactive")
+                {
+                    var more = new CalculationBinding(s.Table, column, methodology, "E_CH4", "{}");
+                    more.Update("{}", isActive: change == "added");
+                    db.CalculationBindings.Add(more);
+                    db.SaveChanges();
+                }
+            }).ConfigureAwait(true);
+    }
+
+    /// <summary>An empty cell is not stored: the approved month shows the default value of the column or of the row.</summary>
+    [Theory]
+    [InlineData("5", "5", false, false)]
+    [InlineData("5", "7", false, true)]
+    [InlineData("5", null, false, true)]
+    [InlineData("5", "5", true, false)]
+    [InlineData("5", "7", true, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task Another_default_value_refuses(string? before, string? after, bool ofTheRow, bool refused)
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, null), new(November, SharedRow, null)], [(November, true)],
+            (client, y, _) => refused
+                ? AssertRefusedAsync(
+                    client, y, $"{SharedSheetCode}|{November}|Approved", "sheetsLocked", "err.ECR-DOC-0409.migrateSheetsLocked")
+                : AssertAppliedAsync(client, y),
+            extend: (db, s, target) =>
+            {
+                var value = target ? after : before;
+                if (ofTheRow)
+                {
+                    var defaults = value is null ? null : new Dictionary<string, string> { ["VSM"] = value };
+                    db.RowDefs.Single(r => r.Id == s.Row).SetCellDefaults(defaults);
+                }
+                else
+                {
+                    db.ColumnDefs.Single(c => c.Id == s.Value).SetPresentation(value, displayFormat: null, styleId: null);
+                }
+
+                db.SaveChanges();
+            });
+
+    /// <summary>The preview and the refusal name the columns: sheet, table, column.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task The_refusal_names_the_columns()
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 7m), new(November, SharedRow, 55m)], [(November, true)],
+            async (client, y, _) =>
+            {
+                using var dry = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(false);
+                var items = JsonDocument.Parse(await dry.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement.GetProperty("items");
+                var item = Assert.Single(items.EnumerateArray(), i => i.GetProperty("kind").GetString() == "LockedMonthValue");
+                Assert.Equal((SharedSheetCode + ".TSM.VSM", 1), (item.GetProperty("path").GetString(), item.GetProperty("values").GetInt32()));
+
+                using var refused = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(false);
+                var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement;
+                Assert.Equal(SharedSheetCode + ".TSM.VSM", problem.GetProperty("columns").GetString());
+            });
+
+    /// <summary>SHM with FSM, SHR with BSR that reads FSM; the numbers of SHR are equal in both months; only SHR is approved.</summary>
+    private Task ReaderMoveAsync(SharedCell[] cells, (string Before, string After) formulas, bool refused)
+    {
+        SharedStructure? reader = null;
+        return SharedMoveAsync(
+            cells, [],
+            async (client, y, _) =>
+            {
+                await using (var db = y.Builder.CreateContext())
+                {
+                    var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == y.Doc.DocumentId).ConfigureAwait(false);
+                    document.IncludeSheet(reader!.Sheet);
+                    await db.SaveChangesAsync().ConfigureAwait(false);
+                    foreach (var period in new[] { YearAnchor, November })
+                    {
+                        await PutSharedAsync(db, y.Doc.DocumentId, reader, period, [new(period, ReaderRow, null, Calculated: 3m)]).ConfigureAwait(false);
+                    }
+
+                    db.ApprovalStates.Add(StateOf(y, reader.Sheet, November, approved: true));
+                    await db.SaveChangesAsync().ConfigureAwait(false);
+                }
+
+                await (refused ? AssertRefusedAsync(client, y, $"{ReaderSheetCode}|{November}|Approved") : AssertAppliedAsync(client, y))
+                    .ConfigureAwait(false);
+            },
+            formulas,
+            extend: (db, s, target) =>
+            {
+                var added = AddReaderSheet(db, s.Sheet);
+                if (target)
+                {
+                    AddDependency(db, s.Table, s.Table, s.Value);
+                    AddDependency(db, added.Table, s.Table, s.Calculated!.Value);
+                }
+                else
+                {
+                    reader = added;
+                }
+            });
+    }
+
+    private static SharedStructure AddReaderSheet(EcrDbContext db, int sameVersionAsSheet)
+    {
+        var versionId = db.SheetDefs.Where(s => s.Id == sameVersionAsSheet).Select(s => s.TemplateVersionId).Single();
+        var sheet = new SheetDef(versionId, EcrCode.Create(ReaderSheetCode), Name("Reader"), 10);
+        db.SheetDefs.Add(sheet);
+        db.SaveChanges();
+        var table = new TableDef(sheet.Id, EcrCode.Create("TSR"), Name("Reader"), 1, TableLayoutKind.Static, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        db.SaveChanges();
+        var column = new ColumnDef(table.Id, EcrCode.Create("BSR"), Name("Reads another sheet"), 1, CellDataType.Formula);
+        var row = new RowDef(table.Id, RowKey.Create(ReaderRow), 1, Name("Row"), RowKind.Item);
+        db.ColumnDefs.Add(column);
+        db.RowDefs.Add(row);
+        db.SaveChanges();
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, "3", ExpressionDialect.Template);
+        formula.AssignColumn(column.Id);
+        db.FormulaDefs.Add(formula);
+        db.SaveChanges();
+        return new SharedStructure(sheet.Id, table.Id, column.Id, column.Id, Month: null, row.Id);
+    }
+
+    /// <summary>The formula of <paramref name="tableDefId"/> reads the column in the same month.</summary>
+    private static void AddDependency(EcrDbContext db, int tableDefId, int readTableDefId, int readColumnDefId)
+    {
+        var formula = db.FormulaDefs.Where(f => f.TableDefId == tableDefId).Select(f => f.Id).Single();
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+            formula, dependsOnKind: 0, readTableDefId, rowKey: null, readColumnDefId, filterJson: null, periodOffset: null, sortOrder: 1));
+        db.SaveChanges();
+    }
+}

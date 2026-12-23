@@ -101,7 +101,7 @@ public sealed partial class DocumentVersionMigrationTests
                     // The shared values of the main sheet itself would be compared too.
                     var ownShared = y.Doc.ColumnDefIds[1];
                     await db.CellValues.Where(c => c.ColumnDefId == ownShared).ExecuteDeleteAsync().ConfigureAwait(false);
-                    // Another column: the shared text column of the main sheet stands for "not this one".
+                    // The other column is one of the main sheet: any that is not the shared value of SHM.
                     var formula = await db.FormulaDefs.Where(f => f.TableDefId == y.TargetTableDefId).Select(f => f.Id).FirstAsync()
                         .ConfigureAwait(false);
                     db.FormulaDependencies.Add(FormulaDependency.ForFormula(
@@ -254,17 +254,24 @@ public sealed partial class DocumentVersionMigrationTests
 
     private async Task SharedMoveAsync(
         SharedCell[] cells, (int Period, bool Approved)[] states, Func<HttpClient, YearScenario, SharedSheets, Task> act,
-        (string Before, string After)? formulas = null, bool dynamicRows = false, bool approveCopy = false, bool methodologyColumn = false)
+        (string Before, string After)? formulas = null, bool dynamicRows = false, bool approveCopy = false, bool methodologyColumn = false,
+        Action<EcrDbContext, SharedStructure, bool>? extend = null)
     {
         SharedStructure? target = null;
-        var y = await ArrangeYearAsync(targetMonths: 12, (db, versionId) => target = AddSharedStructure(db, versionId, formulas?.After, dynamicRows, methodologyColumn))
-            .ConfigureAwait(false);
+        var y = await ArrangeYearAsync(
+            targetMonths: 12,
+            (db, versionId) =>
+            {
+                target = AddSharedStructure(db, versionId, formulas?.After, dynamicRows, methodologyColumn);
+                extend?.Invoke(db, target, true);
+            }).ConfigureAwait(false);
         try
         {
             SharedStructure source;
             await using (var db = y.Builder.CreateContext())
             {
                 source = AddSharedStructure(db, y.SourceVersionId, formulas?.Before, dynamicRows, methodologyColumn);
+                extend?.Invoke(db, source, false);
                 var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == y.Doc.DocumentId).ConfigureAwait(false);
                 document.IncludeSheet(source.Sheet);
                 await db.SaveChangesAsync().ConfigureAwait(false);
@@ -396,14 +403,16 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>The preview names the month and the reason, the move answers 409 and changes nothing.</summary>
-    private async Task AssertRefusedAsync(HttpClient client, YearScenario y, string expected)
+    private async Task AssertRefusedAsync(
+        HttpClient client, YearScenario y, string expected, string reason = LockedMonthsChange,
+        string messageKey = "err.ECR-DOC-0409.migrateLockedMonths")
     {
         using var dry = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(false);
         var text = await dry.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(dry.StatusCode == HttpStatusCode.OK, $"{dry.StatusCode}: {text}");
         var report = JsonDocument.Parse(text).RootElement;
         Assert.False(report.GetProperty("canApply").GetBoolean(), text);
-        Assert.Equal([LockedMonthsChange], report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()).ToList());
+        Assert.Equal([reason], report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()).ToList());
         Assert.Equal(1, report.GetProperty("lockedSheetsAffected").GetInt32());
         var affected = report.GetProperty("lockedSheetItems").EnumerateArray().Where(i => i.GetProperty("affected").GetBoolean())
             .Select(i => $"{i.GetProperty("sheetCode").GetString()}|{i.GetProperty("periodKey").GetInt32()}|{i.GetProperty("status").GetString()}").ToList();
@@ -411,7 +420,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         var refused = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(false);
         var problem = await AssertProblemAsync(
-            refused, HttpStatusCode.Conflict, "ECR-DOC-0409", "err.ECR-DOC-0409.migrateLockedMonths").ConfigureAwait(false);
+            refused, HttpStatusCode.Conflict, "ECR-DOC-0409", messageKey).ConfigureAwait(false);
         Assert.Contains(expected, problem, StringComparison.Ordinal);
         Assert.Equal(y.SourceVersionId, await YearProjectVersionAsync(y).ConfigureAwait(false));
     }
