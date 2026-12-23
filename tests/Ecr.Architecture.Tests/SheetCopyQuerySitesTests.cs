@@ -43,6 +43,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "цілі (таблиця, копія) у кожному періоді; Q-17 (рік, дзеркала якоря) — лише оригінал",
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
             "архівні екземпляри несуть SheetCopyId; решта — за Id екземпляра",
+        ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = "R4: approvals of the originals (SheetCopyId == null) - a copy has no mirrors of the first month",
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
         ["src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs"] =
             "аудит BL-3: подані стани документа рахуються і оригіналу, і копій — передача власника блокується будь-яким поданим",
