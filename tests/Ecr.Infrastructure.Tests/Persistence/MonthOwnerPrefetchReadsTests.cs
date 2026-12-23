@@ -165,7 +165,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
 
         var expected = await MonthRoutedCellStore.OwnerComputedCellsQuery(db, s.Document.DocumentId, keys, tables, anchors).ToListAsync();
         var actual = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
-            db, s.Document.DocumentId, keys, tables, anchors, CancellationToken.None);
+            db, s.Document.DocumentId, await OwnedAsync(db, s, keys, anchors), CancellationToken.None);
 
         Assert.NotEmpty(expected);
         Assert.Equal(Texts(expected), Texts(actual));
@@ -240,6 +240,14 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
 
     // ───────────────────────────── helpers ─────────────────────────────
 
+    /// <summary>The calculated columns with their owners: a month column in its month, any other in the anchor.</summary>
+    private static async Task<List<ForeignColumn>> OwnedAsync(EcrDbContext db, Scene s, int[] periods, int[] anchors)
+        => [.. (await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Document.TableDefId).ToListAsync())
+            .Where(c => c.IsComputed)
+            .SelectMany(c => periods
+                .Where(p => c.IsMonthColumn ? c.MonthNumber == p % 100 : anchors.Contains(p))
+                .Select(p => new ForeignColumn(c, new PeriodKey(p))))];
+
     /// <summary>All columns with a number become calculated ones; what the periods hold does not change.</summary>
     private static async Task MakeCalculatedAsync(Scene s)
     {
@@ -252,9 +260,8 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     {
         var recorder = new Recorder();
         await using var db = sql.CreateContext(recorder);
-        _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
-            db, s.Document.DocumentId, [.. Enumerable.Range(1, 12).Select(Period)], [s.Document.TableDefId], [Period(1)],
-            CancellationToken.None);
+        var owned = await OwnedAsync(db, s, [.. Enumerable.Range(1, 12).Select(Period)], [Period(1)]);
+        _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(db, s.Document.DocumentId, owned, CancellationToken.None);
         return Assert.Single(recorder.Commands);
     }
 

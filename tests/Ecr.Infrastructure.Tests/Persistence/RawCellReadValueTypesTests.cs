@@ -67,7 +67,7 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
             .OwnerComputedCellsQuery(db, s.Document.DocumentId, periods, tables, periods)
             .ToListAsync();
         var actual = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
-            db, s.Document.DocumentId, periods, tables, periods, CancellationToken.None);
+            db, s.Document.DocumentId, await OwnedByJanuaryAsync(db, s), CancellationToken.None);
 
         Assert.Equal(s.Values.Count, actual.Count);
         Assert.Contains(actual, c => c.ValueRegistryEntryId == s.EntryId);
@@ -131,7 +131,7 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
             _ = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
                 db, s.Document.DocumentId, [January], [s.Document.TableDefId], [January], CancellationToken.None);
             _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
-                db, s.Document.DocumentId, [January], [s.Document.TableDefId], [January], CancellationToken.None);
+                db, s.Document.DocumentId, await OwnedByJanuaryAsync(db, s), CancellationToken.None);
             _ = await new NormalizedCellStore(db).ReadCellsAsync([.. s.Values.Keys], CancellationToken.None);
         }
 
@@ -140,6 +140,10 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
+
+    private static async Task<List<ForeignColumn>> OwnedByJanuaryAsync(EcrDbContext db, Scene s)
+        => [.. (await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Document.TableDefId).ToListAsync())
+            .Select(c => new ForeignColumn(c, new PeriodKey(January)))];
 
     private sealed record Scene(TestDocument Document, long EntryId, IReadOnlyDictionary<CellAddress, CellValueData> Values);
 

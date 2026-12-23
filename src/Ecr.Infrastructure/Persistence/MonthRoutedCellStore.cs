@@ -402,76 +402,74 @@ public sealed class MonthRoutedCellStore(
     /// <remarks>
     /// <para>
     /// The order document -> rows -> cells, the <c>CAST</c> and <c>MAXDOP 1</c> are those of <see cref="OwnerCellsSql"/>, for the same
-    /// reasons. The columns are taken the other way round, first and into <c>@k</c>: a yearly document may have tens of thousands of
-    /// calculated cells, so a lookup per cell costs more (292 437 cells: 1 022 663 reads against 36 527), and most tables have no calculated
-    /// column of the month at all: only instances that have one are read (83 tables: 58 723 reads against 113 005).
+    /// reasons. Only instances that own a wanted column are read: most tables have no calculated column of the month. The columns are
+    /// a hash join, because a yearly document may have tens of thousands of calculated cells and a lookup per cell costs more.
     /// </para>
     /// <para>
-    /// Only <c>Formula</c> and <c>Calculated</c> columns count, a month column in the period of its month (also in the anchor), any
-    /// other in the anchor (<c>MonthNumber</c> in <c>@k</c> is then <c>NULL</c>). A value typed by hand into such a column is not
-    /// calculated, so <c>IsCalculated</c> is returned, not filtered.
+    /// The columns come from the caller, who has them from the metadata of the version. The statement must not look for them in
+    /// <c>cfg.ColumnDef</c>: a recalculation calls it for every step, and each call read about 39,000 pages there (every column of the
+    /// tables plus the inserts into a table variable), 142 s of CPU in 1,450 calls.
+    /// </para>
+    /// <para>
+    /// A value typed by hand into a calculated column is not calculated, so <c>IsCalculated</c> is returned, not filtered.
     /// </para>
     /// </remarks>
     internal const string OwnerComputedCellsSql = """
-        DECLARE @k TABLE (ColumnDefId int NOT NULL PRIMARY KEY, TableDefId int NOT NULL, MonthNumber int NULL,
-                          INDEX IX (TableDefId, MonthNumber));
-        INSERT @k (ColumnDefId, TableDefId, MonthNumber)
-        SELECT cd.Id, cd.TableDefId, CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END
-          FROM OPENJSON(@tables) AS t
-          JOIN cfg.ColumnDef AS cd ON cd.TableDefId = CAST(t.[value] AS int)
-         WHERE cd.DataType IN (@formula, @calculated) AND (cd.IsMonthColumn = 0 OR cd.MonthNumber IS NOT NULL);
-
-        DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, IsAnchor bit NOT NULL, PRIMARY KEY (PeriodKey, Id));
-        INSERT @i (PeriodKey, Id, IsAnchor)
-        SELECT i.PeriodKey, i.Id, w.a
-          FROM OPENJSON(@periods) WITH (p int '$.p', a bit '$.a') AS w
-         INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
-         WHERE EXISTS (SELECT 1 FROM @k AS k
-                        WHERE k.TableDefId = i.TableDefId
-                          AND (k.MonthNumber = w.p % 100 OR (k.MonthNumber IS NULL AND w.a = 1)));
+        DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+        INSERT @i (PeriodKey, Id)
+        SELECT i.PeriodKey, i.Id
+          FROM OPENJSON(@owners) WITH (p int '$.p', t nvarchar(max) '$.t' AS JSON) AS w
+         CROSS APPLY OPENJSON(w.t) AS t
+         INNER LOOP JOIN doc.TableInstance AS i
+            ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.TableDefId = CAST(t.[value] AS int) AND i.SheetCopyId IS NULL
+        OPTION (MAXDOP 1);
 
         SELECT c.PeriodKey AS [OwnerPeriodKey], CAST(0 AS bigint) AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString,
                c.ValueNumeric, c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId,
                c.IsEmpty, c.IsCalculated
-          FROM @k AS k
+          FROM (SELECT w.p AS PeriodKey, CAST(x.[value] AS int) AS ColumnDefId
+                  FROM OPENJSON(@owners) WITH (p int '$.p', c nvarchar(max) '$.c' AS JSON) AS w
+                 CROSS APPLY OPENJSON(w.c) AS x) AS k
          INNER HASH JOIN (@i AS i
                           INNER LOOP JOIN doc.TableRow AS r
                              ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
                           INNER LOOP JOIN doc.CellValue AS c
                              ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id)
-            ON k.ColumnDefId = c.ColumnDefId
-         WHERE k.MonthNumber = c.PeriodKey % 100 OR (k.MonthNumber IS NULL AND i.IsAnchor = 1)
+            ON k.ColumnDefId = c.ColumnDefId AND k.PeriodKey = c.PeriodKey
         OPTION (MAXDOP 1);
         """;
 
     /// <summary>
-    /// The rows of <see cref="OwnerComputedCellsQuery"/> without row keys. The read starts from the table instances of the document,
-    /// so its cost does not depend on other documents or on the plan the server compiled.
+    /// The stored cells of the given calculated columns, each in the period that owns it. The read starts from the table instances
+    /// of the document, so its cost does not depend on other documents or on the plan the server compiled.
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document of the owners.</param>
-    /// <param name="ownerPeriods">Owner periods.</param>
-    /// <param name="tableDefIds">Tables.</param>
-    /// <param name="anchorPeriods">Anchors of the year among <paramref name="ownerPeriods"/>.</param>
+    /// <param name="columns">Columns with their owner periods; repeated pairs count once.</param>
     /// <param name="ct">Cancellation token.</param>
     internal static Task<List<MonthOwnerCellRow>> OwnerComputedCellsOfDocumentAsync(
-        EcrDbContext db,
-        long documentId,
-        IReadOnlyCollection<int> ownerPeriods,
-        IReadOnlyCollection<int> tableDefIds,
-        IReadOnlyCollection<int> anchorPeriods,
-        CancellationToken ct)
-        => db.Database
+        EcrDbContext db, long documentId, IEnumerable<ForeignColumn> columns, CancellationToken ct)
+    {
+        var owners = columns
+            .GroupBy(f => f.OwnerPeriod.Value)
+            .Select(g => new
+            {
+                p = g.Key,
+                t = g.Select(f => f.Column.TableDefId).Distinct(),
+                c = g.Select(f => f.Column.Id).Distinct(),
+            });
+        return db.Database
             .SqlQueryRaw<MonthOwnerCellRow>(
                 OwnerComputedCellsSql,
-                [
-                    .. OwnerParameters(documentId, ownerPeriods, tableDefIds, anchorPeriods),
-                    new SqlParameter("@formula", System.Data.SqlDbType.TinyInt) { Value = (byte)CellDataType.Formula },
-                    new SqlParameter("@calculated", System.Data.SqlDbType.TinyInt) { Value = (byte)CellDataType.Calculated },
-                ])
+                new SqlParameter("@documentId", documentId),
+                new SqlParameter("@owners", System.Data.SqlDbType.NVarChar, -1)
+                {
+                    Value = System.Text.Json.JsonSerializer.Serialize(owners),
+                })
             .ToListAsync(ct);
+    }
 
-    /// <summary>The document, its owner periods (with the mark of an anchor) and tables, as both owner reads take them.</summary>
+    /// <summary>The document, its owner periods (with the mark of an anchor) and tables, as <see cref="OwnerCellsSql"/> takes them.</summary>
     private static SqlParameter[] OwnerParameters(
         long documentId, IReadOnlyCollection<int> ownerPeriods, IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<int> anchorPeriods)
         =>
@@ -735,7 +733,8 @@ public sealed class MonthRoutedCellStore(
         var anchors = computedEntries.SelectMany(e => e.ForeignComputed.Values.Where(f => !f.Column.IsMonthColumn)
             .Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
         var rows = rowKeys is null
-            ? await OwnerComputedCellsOfDocumentAsync(db, documentId, ownerPeriods, tableDefIds, anchors, ct).ConfigureAwait(false)
+            ? await OwnerComputedCellsOfDocumentAsync(db, documentId, computedEntries.SelectMany(e => e.ForeignComputed.Values), ct)
+                .ConfigureAwait(false)
             : await OwnerComputedCellsQuery(db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
