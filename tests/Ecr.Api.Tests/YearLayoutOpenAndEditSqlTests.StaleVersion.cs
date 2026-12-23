@@ -351,7 +351,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             output.WriteLine($"Commands of one save: {own}.");
             Assert.InRange(own, 1, MaxCommands);
             Assert.Single(commands, c => c.Text.Contains("INTO @touched", StringComparison.Ordinal)
-                                         && c.Text.Contains("FROM doc.CellValue", StringComparison.Ordinal));
+                                         && c.Text.Contains("JOIN doc.CellValue", StringComparison.Ordinal));
         }
         finally
         {

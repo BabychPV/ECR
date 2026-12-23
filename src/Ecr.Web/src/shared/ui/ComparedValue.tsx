@@ -1,5 +1,4 @@
 import { useState, type JSX, type ReactNode } from 'react';
-import { UnstyledButton } from '@mantine/core';
 import './ComparedValue.css';
 
 /** Longer texts are shown shortened, with an ellipsis, and open in full. */
@@ -35,19 +34,26 @@ export function ComparedValue({ text, against }: ComparedValueProps): JSX.Elemen
 function LongValue({ text }: { readonly text: string }): JSX.Element {
   const [open, setOpen] = useState(false);
 
+  const toggle = (): void => setOpen((current) => !current);
+
+  // ⛔ Not a <button>: browsers draw it as a box, and the comma after the value fell to a line of its own.
   return (
-    <UnstyledButton
-      component="button"
-      type="button"
-      fz="inherit"
+    <span
+      role="button"
+      tabIndex={0}
       className="ecr-compared-value ecr-compared-value-long"
       data-compared-value=""
       aria-expanded={open}
       title={open ? undefined : text}
-      onClick={() => setOpen((current) => !current)}
+      onClick={toggle}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        toggle();
+      }}
     >
       {open ? text : shortened(text)}
-    </UnstyledButton>
+    </span>
   );
 }
 
@@ -66,12 +72,18 @@ export function sentenceWithValues(
   values: readonly [ReactNode, ReactNode],
 ): ReactNode[] {
   // Private-use characters: no catalogue text and no keyboard contains them.
+  // A mark takes the comma or full stop after it along: a line never starts with it.
   return sentence([Marks[0], Marks[1]])
-    .split(/([\uE000\uE001])/)
+    .split(/([\uE000\uE001][,.;:)]*)/)
     .map((part, index) => {
-      const at = Marks.indexOf(part);
+      const at = Marks.indexOf(part.charAt(0));
 
-      return at < 0 ? part : <span key={index}>{values[at]}</span>;
+      return at < 0 ? part : (
+        <span key={index} className="ecr-compared-glue">
+          {values[at]}
+          {part.slice(1)}
+        </span>
+      );
     });
 }
 

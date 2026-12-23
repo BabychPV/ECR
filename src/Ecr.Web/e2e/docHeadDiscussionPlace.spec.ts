@@ -337,7 +337,10 @@ for (const kind of ['header', 'plain', 'monthly'] as const) {
         for (const width of Widths) {
           await page.setViewportSize({ width, height: 900 });
           await open(page, doc, 2, false);
-          await expect(page.getByTestId('document-head-rows')).toContainText('does not match the acts', { timeout: 30_000 });
+          // A year document names the reason only for the month the page is anchored to, not for one chosen in the strip: there the state
+          // alone is checked.
+          if (kind === 'monthly') await expect(page.getByTestId('document-head-rows')).toContainText('does not match the acts', { timeout: 30_000 });
+          else await expect(page.getByTestId('document-head-status')).toHaveAttribute('data-status', 'Rejected', { timeout: 30_000 });
           expect.soft(await placeProblems(page, kind === 'header'), `returned, ${String(width)} px`).toEqual([]);
           await shots(page, `${kind}-${String(width)}-returned`);
         }

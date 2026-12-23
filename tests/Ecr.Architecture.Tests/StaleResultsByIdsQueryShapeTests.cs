@@ -17,7 +17,7 @@ namespace Ecr.Architecture.Tests;
 /// <c>DocumentStaleResultsStoreTests.Картка_не_читає_історію_результатів_документа_і_довідники_всього_періоду</c>.
 /// Мутації: у <c>DocumentStore.StaleResultsDirectAsync</c> повернути
 /// <c>StaleResultsQuery.Documents(db, p).Where(r =&gt; ids.Contains(r.DocumentId))</c> — червоний перший тест; у
-/// <c>StaleResultsByIdsQuery</c> прибрати <c>cr.CalculationRunId = r0.Id</c> з <c>EXISTS</c>, підказку пошуку чи бар'єр
+/// <c>StaleResultsByIdsQuery</c> прибрати <c>cr.CalculationRunId = r0.Id</c> з <c>CROSS APPLY</c>, підказку пошуку чи бар'єр
 /// <c>TOP</c> — червоний другий.
 /// </remarks>
 public sealed class StaleResultsByIdsQueryShapeTests
@@ -68,7 +68,14 @@ public sealed class StaleResultsByIdsQueryShapeTests
         Assert.Contains("(VALUES {VALUES}) AS D (DOCUMENTID) JOIN DOC.DOCUMENT AS DD ON DD.ID = D.DOCUMENTID", flat, StringComparison.Ordinal);
         Assert.Contains("PERIODSOURCE = \"DOC.DOCUMENT AS DD\"", flat, StringComparison.Ordinal);
 
-        // Актуальний прогін: EXISTS по (період, документ, прогін) — не агрегат по всіх результатах документа.
+        // ⛔ perf-stale-results-current-run: the check "the run has numbers of the document" is an APPLY with TOP (1), not EXISTS. With a plan
+        // compiled for a small month EXISTS became a join that sought by the period only: every run read the whole month (28 s of CPU).
+        // The journals are read by an APPLY for the same reason.
+        Assert.Contains("CROSS APPLY (SELECT TOP (1) 1 AS ONE FROM CALC.CALCULATIONRESULT AS CR {RESULTSEEK}", flat, StringComparison.Ordinal);
+        Assert.DoesNotContain("EXISTS (", flat, StringComparison.Ordinal);
+        Assert.DoesNotContain("STALEINPUTCHANGES.JOURNAL(", flat, StringComparison.Ordinal);
+
+        // Актуальний прогін: пошук по (період, документ, прогін) — не агрегат по всіх результатах документа.
         Assert.Contains("CR.DOCUMENTID = DD.ID AND CR.CALCULATIONRUNID = R0.ID", flat, StringComparison.Ordinal);
         Assert.DoesNotContain("GROUP BY CR.DOCUMENTID", flat, StringComparison.Ordinal);
 

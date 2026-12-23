@@ -15,14 +15,15 @@ internal static class TriggerFakes
     public static ICalculationTrigger PeriodByPeriod(this ICalculationTrigger trigger)
     {
         trigger.RequestSourceCascadeAsync(
-                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(),
+                Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
                 string? last = null;
                 var queued = new List<int>();
                 foreach (var period in call.ArgAt<IReadOnlyCollection<int>>(2))
                 {
-                    if (await trigger.RequestDependentsAsync(call.ArgAt<long>(0), new PeriodKey(period), call.ArgAt<CancellationToken>(4))
+                    if (await trigger.RequestDependentsAsync(call.ArgAt<long>(0), new PeriodKey(period), call.ArgAt<CancellationToken>(5))
                         is { } id)
                     {
                         last = id;
