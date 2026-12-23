@@ -2779,6 +2779,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("RegistryDefId")
                         .HasColumnType("int");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.HasKey("Id")
                         .HasName("PK_PermitTypeTable");
 
@@ -2789,6 +2793,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("PermitTypeDefId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_PermitTypeTable");
+
+                    b.HasIndex("PermitTypeDefId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PermitTypeTable_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL");
 
                     b.ToTable("PermitTypeTable", "cfg");
                 });

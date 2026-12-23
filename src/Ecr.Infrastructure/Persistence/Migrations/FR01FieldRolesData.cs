@@ -28,6 +28,40 @@ public static class FieldRolesMigrationSql
         """;
 
     /// <summary>
+    /// Roles of the emission tables of the air permit type and of their columns. Only the type the system itself created: a leftover
+    /// type with tables of the same codes would add rows to the report views.
+    /// </summary>
+    public const string FillAirRoles = """
+        EXEC(N'UPDATE t
+                  SET t.SystemRole = v.Role
+                 FROM cfg.PermitTypeTable AS t
+                 JOIN cfg.PermitTypeDef AS p ON p.Id = t.PermitTypeDefId AND p.Code = N''AIR''
+                 JOIN (VALUES (N''AIR_SOURCES'', N''air.sources''), (N''AIR_SOURCE_SUBSTANCES'', N''air.sourceSubstances'')) AS v (Code, Role)
+                   ON v.Code = t.Code
+                WHERE t.SystemRole IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM cfg.PermitTypeTable AS o WHERE o.PermitTypeDefId = t.PermitTypeDefId AND o.SystemRole = v.Role);
+               UPDATE f
+                  SET f.SystemRole = v.Role
+                 FROM cfg.RegistryFieldDef AS f
+                 JOIN cfg.PermitTypeTable AS t ON t.RegistryDefId = f.RegistryDefId
+                 JOIN (VALUES (N''air.sources'', N''NAE'', N''air.nae''), (N''air.sources'', N''REGION'', N''air.region''),
+                              (N''air.sources'', N''AREA'', N''air.area''), (N''air.sources'', N''SITE_LABEL'', N''air.siteLabel''),
+                              (N''air.sources'', N''PRODUCTION_CODE'', N''air.productionCode''), (N''air.sources'', N''SOURCE_NAME'', N''air.sourceName''),
+                              (N''air.sources'', N''QUANTITY'', N''air.quantity''), (N''air.sources'', N''HOURS_PER_YEAR'', N''air.hoursPerYear''),
+                              (N''air.sources'', N''POINT_NAME'', N''air.pointName''), (N''air.sources'', N''SOURCE_TYPE'', N''air.sourceType''),
+                              (N''air.sources'', N''HEIGHT'', N''air.height''), (N''air.sources'', N''DIAMETER'', N''air.diameter''),
+                              (N''air.sources'', N''VELOCITY'', N''air.velocity''), (N''air.sources'', N''VOLUME'', N''air.volume''),
+                              (N''air.sources'', N''TEMPERATURE'', N''air.temperature''), (N''air.sources'', N''X1'', N''air.x1''),
+                              (N''air.sources'', N''Y1'', N''air.y1''), (N''air.sources'', N''X2'', N''air.x2''),
+                              (N''air.sources'', N''Y2'', N''air.y2''), (N''air.sourceSubstances'', N''SOURCE'', N''air.source''),
+                              (N''air.sourceSubstances'', N''SUBSTANCE'', N''air.substance''), (N''air.sourceSubstances'', N''GRAMS_PER_SECOND'', N''air.gramsPerSecond''),
+                              (N''air.sourceSubstances'', N''MG_PER_NM3'', N''air.mgPerNm3''), (N''air.sourceSubstances'', N''TONS_PER_YEAR'', N''air.tonsPerYear'')) AS v (TableRole, Code, Role)
+                   ON v.TableRole = t.SystemRole AND v.Code = f.Code
+                WHERE f.SystemRole IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS o WHERE o.RegistryDefId = f.RegistryDefId AND o.SystemRole = v.Role);');
+        """;
+
+    /// <summary>
     /// Roles of registry fields and of the document header. Every registry with the known code gets the role, because until now
     /// every registry with that code was read: results stay the same.
     /// </summary>

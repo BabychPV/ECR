@@ -45,7 +45,24 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 unique: true,
                 filter: "[SystemRole] IS NOT NULL AND [IsDeleted] = 0");
 
+            migrationBuilder.AddColumn<string>(
+                name: "SystemRole",
+                schema: "cfg",
+                table: "PermitTypeTable",
+                type: "nvarchar(64)",
+                maxLength: 64,
+                nullable: true);
+
+            migrationBuilder.CreateIndex(
+                name: "UX_PermitTypeTable_SystemRole",
+                schema: "cfg",
+                table: "PermitTypeTable",
+                columns: new[] { "PermitTypeDefId", "SystemRole" },
+                unique: true,
+                filter: "[SystemRole] IS NOT NULL");
+
             migrationBuilder.Sql(FieldRolesMigrationSql.FillPermitRoles);
+            migrationBuilder.Sql(FieldRolesMigrationSql.FillAirRoles);
             migrationBuilder.Sql(FieldRolesMigrationSql.FillRegistryAndHeaderRoles);
             migrationBuilder.Sql(FieldRolesMigrationSql.ReportMissingPermitRoles);
         }
@@ -53,6 +70,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropIndex(
+                name: "UX_PermitTypeTable_SystemRole",
+                schema: "cfg",
+                table: "PermitTypeTable");
+
+            migrationBuilder.DropColumn(
+                name: "SystemRole",
+                schema: "cfg",
+                table: "PermitTypeTable");
+
             migrationBuilder.DropIndex(
                 name: "UX_HeaderFieldDef_SystemRole",
                 schema: "cfg",

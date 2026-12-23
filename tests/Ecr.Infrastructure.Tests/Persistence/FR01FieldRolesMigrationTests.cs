@@ -65,6 +65,42 @@ public sealed class FR01FieldRolesMigrationTests(SqlServerFixture sql)
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-permit-field-roles")]
+    public async Task Emission_tables_get_roles_only_in_the_type_the_system_created()
+    {
+        await using var database = await OwnDatabaseBeforeMigrationAsync();
+        var cs = database.ConnectionString;
+        await ExecuteAsync(cs, """
+            INSERT INTO cfg.RegistryDef (Code, NameL10n, IsTemporal, SourceKind, DefinitionVersion, IsActive)
+            VALUES (N'H1', N'{"en":"H"}', 1, 0, 1, 1), (N'H2', N'{"en":"H"}', 1, 0, 1, 1),
+                   (N'T1', N'{"en":"T"}', 0, 0, 1, 1), (N'T2', N'{"en":"T"}', 0, 0, 1, 1);
+            INSERT INTO cfg.PermitTypeDef (Code, NameL10n, Category, HeaderRegistryDefId, Version, Status, PublishedAt)
+            SELECT v.Type, N'{"en":"x"}', 0, d.Id, 1, 1, SYSUTCDATETIME()
+              FROM (VALUES (N'AIR', N'H1'), (N'AIR_LIMITS', N'H2')) AS v (Type, Registry) JOIN cfg.RegistryDef AS d ON d.Code = v.Registry;
+            INSERT INTO cfg.PermitTypeTable (PermitTypeDefId, Code, NameL10n, Ordinal, RegistryDefId)
+            SELECT p.Id, N'AIR_SOURCES', N'{"en":"x"}', 1, d.Id
+              FROM (VALUES (N'AIR', N'T1'), (N'AIR_LIMITS', N'T2')) AS v (Type, Registry)
+              JOIN cfg.PermitTypeDef AS p ON p.Code = v.Type JOIN cfg.RegistryDef AS d ON d.Code = v.Registry;
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal)
+            SELECT d.Id, c.Code, N'{"en":"x"}', 0, 1
+              FROM cfg.RegistryDef AS d CROSS JOIN (VALUES (N'SITE_LABEL'), (N'Y2'), (N'ADDED_LATER')) AS c (Code) WHERE d.Code IN (N'T1', N'T2');
+            """);
+
+        await MigrateAsync(cs, UnderTest);
+
+        Assert.Equal("AIR=air.sources; AIR_LIMITS=", await ScalarAsync<string>(cs, """
+            SELECT STRING_AGG(CONCAT(p.Code, N'=', t.SystemRole), N'; ') WITHIN GROUP (ORDER BY p.Code)
+              FROM cfg.PermitTypeTable AS t JOIN cfg.PermitTypeDef AS p ON p.Id = t.PermitTypeDefId
+            """));
+        Assert.Equal("T1.SITE_LABEL=air.siteLabel; T1.Y2=air.y2", await ScalarAsync<string>(cs, """
+            SELECT STRING_AGG(CONCAT(d.Code, N'.', f.Code, N'=', f.SystemRole), N'; ') WITHIN GROUP (ORDER BY d.Code, f.Code)
+              FROM cfg.RegistryFieldDef AS f JOIN cfg.RegistryDef AS d ON d.Id = f.RegistryDefId
+             WHERE d.Code IN (N'T1', N'T2') AND f.SystemRole IS NOT NULL
+            """));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "integ-registry-field-roles")]
     public async Task Substance_and_nae_fields_get_their_roles_by_code_and_type()
     {

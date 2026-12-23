@@ -50,6 +50,25 @@ public sealed class PermitTypeTable : Entity<int>
     /// <summary>Реєстр, у якому лежать рядки таблиці.</summary>
     public int RegistryDefId { get; private set; }
 
+    /// <summary>
+    /// ✎ integ-permit-field-roles (без зашитих кодів): системна роль таблиці (<c>air.sources</c>) — за нею застосунок і вʼюхи
+    /// звітів знаходять таблицю, яким би не був її код. <c>null</c> — звичайна таблиця. Роль унікальна в межах типу.
+    /// </summary>
+    public string? SystemRole { get; private set; }
+
+    /// <summary>Призначає системну роль (<c>null</c> — зняти).</summary>
+    /// <param name="role">Роль.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Порожня або довша за 64 символи.</exception>
+    public void AssignSystemRole(string? role)
+    {
+        if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "Системна роль таблиці — 1..64 символи.");
+        }
+
+        SystemRole = role;
+    }
+
     /// <summary>Змінює назву й позицію; код і реєстр лишаються.</summary>
     public void Update(LocalizedText name, int ordinal)
     {

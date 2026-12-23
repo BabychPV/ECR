@@ -114,6 +114,12 @@ public sealed partial class NoTemplateCodeLiteralsTests
         new("src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql", "AIR_SOURCE_SUBSTANCES",
             "ptt.Code = N'AIR_SOURCE_SUBSTANCES'",
             "звітний вид читає системну таблицю речовин типу AIR"),
+        new("src/Ecr.Infrastructure/Persistence/Migrations/FR01FieldRolesData.cs", "AIR_SOURCES",
+            "(N''AIR_SOURCES'', N''air.sources'')",
+            "integ-permit-field-roles: one-time fill of roles - nothing in an existing database says which table it is"),
+        new("src/Ecr.Infrastructure/Persistence/Migrations/FR01FieldRolesData.cs", "AIR_SOURCE_SUBSTANCES",
+            "(N''AIR_SOURCE_SUBSTANCES'', N''air.sourceSubstances'')",
+            "integ-permit-field-roles: one-time fill of roles"),
     ];
 
     /// <summary>
