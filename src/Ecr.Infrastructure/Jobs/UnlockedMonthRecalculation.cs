@@ -151,6 +151,7 @@ public sealed partial class UnlockedMonthRecalculation(
         var returnedSheet = scope.Returned?.SheetDefId;
         var approvedAt = scope.Returned?.ApprovedAt;
         var approvedStatus = (byte)DocumentStatus.Approved;
+        var fixedRows = (byte)TableRowMode.Fixed;
         var migrated = await FindMigratedAsync(db, scope, ct).ConfigureAwait(false);
         if (only is not null)
         {
@@ -178,10 +179,14 @@ public sealed partial class UnlockedMonthRecalculation(
         // - each table that got rows since the last calculation (in a returned sheet - since its approval), also in a month that was never
         //   calculated: other documents and sheets read it.
         // The entry has the time of the opening - from now on the change counts for this month - by the clock that also gives the start of a
-        // run. An entry newer than the last run is not repeated.
+        // run. An entry newer than the last run of any scope is not repeated.
         // ⛔ The rows of a table are not read one by one: whether it got rows is decided by its newest template row. The ids come from one
         // sequence, so the row with the greatest id was added last; it is new when it is newer than its instance and was never filled in
-        // (a filled one has its entry in the cell journal). It is found in IX_TableRow_Live alone, and one row is looked up.
+        // (a filled one has its entry in the cell journal). It is found in IX_TableRow_Live alone, and one row is looked up. In a table where
+        // people add rows the keys are matched by a hash join: one read of the range, no look into the template for each typed row.
+        // A row brought back by a migration keeps its old id, but the migration journals it in every month. Such an entry - as any entry
+        // of an added row or a mark - is repeated for its table when only a run of one sheet came after it: the results of the others are
+        // still older.
         // Rows keep entries of their own (Action 1) only where they are asked for by id: the rules of an approved year let a row be changed
         // that was added after the approval (AccessDecisionService.RowsAfterApprovalAsync). They look in the first month of the year, for a
         // sheet copy in its own month, and only when a month of the year is approved.
@@ -195,9 +200,13 @@ public sealed partial class UnlockedMonthRecalculation(
                 $"""
                 SET NOCOUNT ON;
                 DECLARE @months TABLE (d bigint NOT NULL, p int NOT NULL, c datetime2(3) NULL, l datetime2(3) NULL,
-                                       IsFirst bit NOT NULL, PRIMARY KEY (d, p));
-                INSERT @months (d, p, c, l, IsFirst)
+                                       Since datetime2(3) NOT NULL, IsFirst bit NOT NULL, PRIMARY KEY (d, p));
+                INSERT @months (d, p, c, l, Since, IsFirst)
                 SELECT j.d, j.p, j.c, j.l,
+                       CASE WHEN {addedRows} = CAST(0 AS bit) THEN COALESCE(j.l, '00010101')
+                            WHEN j.l IS NULL OR j.c IS NULL THEN '00010101'
+                            WHEN {approvedAt} < j.c THEN {approvedAt}
+                            ELSE j.c END,
                        CASE WHEN EXISTS (SELECT 1 FROM doc.Period AS e
                                           WHERE e.ProjectId = {scope.ProjectId} AND e.PeriodKey / 100 = j.p / 100 AND e.PeriodKey < j.p)
                             THEN 0 ELSE 1 END
@@ -212,13 +221,14 @@ public sealed partial class UnlockedMonthRecalculation(
                 OPTION (RECOMPILE);
 
                 DECLARE @journal TABLE (d bigint NOT NULL, p int NOT NULL, i bigint NOT NULL, r bigint NOT NULL, s int NOT NULL,
-                                        Action tinyint NOT NULL, At datetime2(3) NOT NULL, INDEX IX_Journal CLUSTERED (d, p, i, r));
-                INSERT @journal (d, p, i, r, s, Action, At)
-                SELECT m.d, m.p, k.TableInstanceId, k.TableRowId, t.SheetDefId, k.Action, k.ChangedAt
+                                        Action tinyint NOT NULL, At datetime2(3) NOT NULL, IsNew bit NOT NULL, INDEX IX_Journal CLUSTERED (d, p, i, r));
+                INSERT @journal (d, p, i, r, s, Action, At, IsNew)
+                SELECT m.d, m.p, k.TableInstanceId, k.TableRowId, t.SheetDefId, k.Action, k.ChangedAt,
+                       CASE WHEN m.l IS NULL OR k.ChangedAt > m.l THEN 1 ELSE 0 END
                   FROM @months AS m
                  CROSS APPLY (SELECT TOP (2147483647) j.TableInstanceId, j.TableDefId, j.TableRowId, j.Action, j.ChangedAt
                                 FROM aud.RowChange AS j WITH (FORCESEEK(IX_RowChange_Document (DocumentId, PeriodKey)))
-                               WHERE j.DocumentId = m.d AND j.PeriodKey = m.p AND j.ChangedAt > COALESCE(m.l, '00010101')
+                               WHERE j.DocumentId = m.d AND j.PeriodKey = m.p AND j.ChangedAt > m.Since
                                  AND j.Origin = {CellChangeOrigins.VersionMigration}) AS k
                   JOIN cfg.TableDef AS t ON t.Id = k.TableDefId
                 OPTION (RECOMPILE);
@@ -228,7 +238,14 @@ public sealed partial class UnlockedMonthRecalculation(
                                        PRIMARY KEY (d, p, i));
                 INSERT @tables (d, p, i, t, s, CreatedAt, GotRows, IsOlder, KeepsRows)
                 SELECT m.d, m.p, ti.Id, ti.TableDefId, t.SheetDefId, ti.CreatedAt,
-                       CASE WHEN added.Id IS NULL THEN 0 ELSE 1 END,
+                       CASE WHEN added.Id IS NOT NULL THEN 1
+                            WHEN {addedRows} = CAST(1 AS bit)
+                                 AND EXISTS (SELECT 1 FROM @journal AS k
+                                              WHERE k.d = m.d AND k.p = m.p AND k.i = ti.Id AND k.IsNew = 0 AND k.Action <> 2
+                                                AND (m.c IS NULL OR k.At > m.c OR (k.At > {approvedAt} AND t.SheetDefId = {returnedSheet})))
+                                 AND NOT EXISTS (SELECT 1 FROM @journal AS k
+                                                  WHERE k.d = m.d AND k.p = m.p AND k.i = ti.Id AND k.IsNew = 1 AND k.Action <> 2)
+                            THEN 1 ELSE 0 END,
                        CASE WHEN m.l IS NOT NULL
                                  AND (m.c IS NULL OR ti.ModifiedAt > m.c OR (ti.ModifiedAt > {approvedAt} AND t.SheetDefId = {returnedSheet}))
                             THEN 1 ELSE 0 END,
@@ -240,19 +257,29 @@ public sealed partial class UnlockedMonthRecalculation(
                                 FROM doc.TableInstance AS i WITH (FORCESEEK(UQ_TableInstance (PeriodKey, DocumentId)))
                                WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND i.ModifiedAt > i.CreatedAt) AS ti
                   JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
-                 OUTER APPLY (SELECT TOP (1) w.Id
-                                FROM doc.TableRow AS w WITH (FORCESEEK(IX_TableRow_Live (PeriodKey, TableInstanceId)))
-                               WHERE {addedRows} = CAST(1 AS bit)
-                                 AND w.PeriodKey = m.p AND w.TableInstanceId = ti.Id AND w.IsDeleted = 0
-                                 AND EXISTS (SELECT 1 FROM cfg.RowDef AS rd WHERE rd.TableDefId = ti.TableDefId AND rd.RowKey = w.RowKey)
-                               ORDER BY w.Id DESC) AS newest
+                 OUTER APPLY (SELECT MAX(o.Id) AS Id
+                                FROM (SELECT f.Id
+                                        FROM (SELECT TOP (1) w.Id
+                                                FROM doc.TableRow AS w WITH (FORCESEEK(IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                               WHERE {addedRows} = CAST(1 AS bit) AND t.RowMode = {fixedRows}
+                                                 AND w.PeriodKey = m.p AND w.TableInstanceId = ti.Id AND w.IsDeleted = 0
+                                                 AND EXISTS (SELECT 1 FROM cfg.RowDef AS rd
+                                                              WHERE rd.TableDefId = ti.TableDefId AND rd.RowKey = w.RowKey)
+                                               ORDER BY w.Id DESC) AS f
+                                      UNION ALL
+                                      SELECT MAX(w.Id)
+                                        FROM cfg.RowDef AS rd
+                                       INNER HASH JOIN doc.TableRow AS w WITH (FORCESEEK(IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                          ON w.RowKey = rd.RowKey
+                                       WHERE {addedRows} = CAST(1 AS bit) AND t.RowMode <> {fixedRows} AND rd.TableDefId = ti.TableDefId
+                                         AND w.PeriodKey = m.p AND w.TableInstanceId = ti.Id AND w.IsDeleted = 0) AS o) AS newest
                  OUTER APPLY (SELECT r.Id
                                 FROM doc.TableRow AS r WITH (FORCESEEK(PK_TableRow (PeriodKey, Id)))
                                WHERE r.PeriodKey = m.p AND r.Id = newest.Id AND r.RowDefId IS NOT NULL AND r.ModifiedAt > ti.CreatedAt
                                  AND (m.c IS NULL OR r.ModifiedAt > m.c
                                       OR (r.ModifiedAt > {approvedAt} AND t.SheetDefId = {returnedSheet}))
                                  AND NOT EXISTS (SELECT 1 FROM @journal AS k
-                                                  WHERE k.d = m.d AND k.p = m.p AND k.i = ti.Id AND (k.r = 0 OR k.Action = 1)
+                                                  WHERE k.d = m.d AND k.p = m.p AND k.i = ti.Id AND k.IsNew = 1 AND (k.r = 0 OR k.Action = 1)
                                                     AND k.At >= r.ModifiedAt)
                                  AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS cv WITH (FORCESEEK)
                                                   WHERE cv.PeriodKey = m.p AND cv.TableRowId = r.Id)) AS added
@@ -267,7 +294,8 @@ public sealed partial class UnlockedMonthRecalculation(
                           FROM @tables AS x) AS mark
                  WHERE mark.GotRows = 1
                     OR (mark.IsOlder = 1 AND mark.Rn = 1
-                        AND NOT EXISTS (SELECT 1 FROM @journal AS k WHERE k.d = mark.d AND k.p = mark.p AND k.r = 0 AND k.s = mark.s))
+                        AND NOT EXISTS (SELECT 1 FROM @journal AS k WHERE k.d = mark.d AND k.p = mark.p AND k.r = 0 AND k.s = mark.s
+                                            AND k.IsNew = 1))
                 OPTION (RECOMPILE);
 
                 INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
@@ -282,7 +310,8 @@ public sealed partial class UnlockedMonthRecalculation(
                  WHERE x.GotRows = 1 AND x.KeepsRows = 1
                    AND (m.c IS NULL OR r.ModifiedAt > m.c OR (r.ModifiedAt > {approvedAt} AND x.s = {returnedSheet}))
                    AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS cv WITH (FORCESEEK) WHERE cv.PeriodKey = x.p AND cv.TableRowId = r.Id)
-                   AND NOT EXISTS (SELECT 1 FROM @journal AS k WHERE k.d = x.d AND k.p = x.p AND k.i = x.i AND k.r = r.Id)
+                   AND NOT EXISTS (SELECT 1 FROM @journal AS k WHERE k.d = x.d AND k.p = x.p AND k.i = x.i AND k.r = r.Id
+                                      AND k.IsNew = 1)
                 OPTION (RECOMPILE);
                 """,
                 ct)
