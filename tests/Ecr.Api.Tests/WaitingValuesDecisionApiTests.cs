@@ -249,6 +249,71 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// A sheet excluded from the document asks nobody anything: the list, the summary and the issues of the document say so together, and
+    /// say it again when the sheet is back.
+    /// </summary>
+    [Fact]
+    public async Task A_sheet_excluded_from_the_document_is_neither_counted_nor_shown()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            First, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        try
+        {
+            var rowKey = await PrepareAsync(builder, doc, yearLayout: true, shared: true, Later);
+            await using (var db = builder.CreateContext())
+            {
+                // Another sheet stays in the document.
+                var other = new SheetDef(
+                    doc.TemplateVersionId, EcrCode.Create($"WVX{Guid.NewGuid():N}"[..14]),
+                    new LocalizedText(new Dictionary<string, string> { ["en"] = "test other sheet" }), 2);
+                db.SheetDefs.Add(other);
+                await db.SaveChangesAsync();
+                db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, other.Id));
+                await db.SaveChangesAsync();
+            }
+
+            await ObserveAsync(builder, doc, rowKey, "7.5", new WaitingBlocker(doc.SheetDefId, null, [Later], true));
+            // The list gives the number of a year only to a reader without limits by month (HidesInSomeMonth).
+            var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true, wholeProject: true);
+            using var app = CreateApp(routing: false);
+            using var client = await SignInAsync(app, decider);
+
+            async Task<(int InDocument, string InList, int InSummary)> ReadAsync()
+            {
+                var issues = (await GetJsonAsync(app, client, $"/api/v1/documents/{doc.DocumentId}/calculation-issues?periodKey={First}&year=true"))
+                    .GetProperty("waitingValues");
+                var row = (await GetJsonAsync(app, client, $"/api/v1/documents?limit=200&year={First / 100}"))
+                    .GetProperty("items").EnumerateArray().Single(d => d.GetProperty("id").GetInt64() == doc.DocumentId);
+                var summary = await GetJsonAsync(app, client, $"/api/v1/documents/summary?year={First / 100}");
+                return (
+                    issues.ValueKind == JsonValueKind.Array ? issues.GetArrayLength() : 0,
+                    row.GetProperty("warningCount").GetRawText(),
+                    summary.GetProperty("withIssues").GetInt32());
+            }
+
+            async Task IncludeAsync(bool included)
+            {
+                await using var db = builder.CreateContext();
+                Assert.Equal(1, await db.DocumentSheets.Where(s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId)
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.IsIncluded, included)));
+            }
+
+            Assert.Equal((1, "1", 1), await ReadAsync());
+            await IncludeAsync(false);
+            Assert.Equal((0, "0", 0), await ReadAsync());
+            await IncludeAsync(true);
+            Assert.Equal((1, "1", 1), await ReadAsync());
+        }
+        finally
+        {
+            await using var db = builder.CreateContext();
+            await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]);
+            await db.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).ExecuteDeleteAsync();
+        }
+    }
+
     private static async Task RefusedAsync(HttpResponseMessage response, string why)
     {
         var text = await response.Content.ReadAsStringAsync();

@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/YearPressSkipsUnchangedMonthsTests.SourceMonths.cs
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -38,6 +39,35 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var (source, sourcePeriod) = registryCode;
         await CellChangeAsync(
             source, sourcePeriod, source.MonthColumnDefIds[2], Application.Documents.CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+
+        var run = await PressAsync(builder, document, screen: 202601, Press);
+
+        Assert.Equal(expected, run.Steps);
+    }
+
+    /// <summary>
+    /// The history of the source: a reopened March wakes March of the reader, a decision to leave the approved values of March changes no
+    /// number and wakes nothing (the month on the screen is always calculated).
+    /// </summary>
+    [Theory]
+    [InlineData(false, new[] { 202601, 202603 })]
+    [InlineData(true, new[] { 202601 })]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task A_decision_about_waiting_values_of_the_source_wakes_no_month(bool decision, int[] expected)
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        var (source, sourcePeriod) = await ConsumerReadsSourceAsync(builder, document, "month");
+        await using (var db = builder.CreateContext())
+        {
+            db.ApprovalEvents.Add(decision
+                ? ApprovalEvent.WaitingValuesDecided(
+                    source.DocumentId, source.SheetDefId, sourcePeriod, sheetCopyId: null, left: true, count: 3, byUserId: 1, Baseline.AddMinutes(1))
+                : new ApprovalEvent(
+                    source.DocumentId, source.SheetDefId, sourcePeriod, DocumentStatus.Approved, DocumentStatus.Draft, ApprovalAction.Reopen, 1,
+                    Baseline.AddMinutes(1), "test"));
+            await db.SaveChangesAsync();
+        }
 
         var run = await PressAsync(builder, document, screen: 202601, Press);
 

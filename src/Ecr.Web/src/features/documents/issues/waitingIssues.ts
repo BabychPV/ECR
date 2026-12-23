@@ -88,12 +88,15 @@ function problemOf(issue: WaitingIssue): string {
       return t('issues.waiting.titleBeingWritten', { count: issue.count });
     case 'Stuck':
       return t('issues.waiting.titleStuck', { count: issue.count });
-    default:
-      if (issue.blocking.length === 0) return t('issues.waiting.titleOtherSheet', { count: issue.count });
+    default: {
+      // Two sheets of the same month are one month; the text below names the sheets.
+      const months = [...new Set(issue.blocking.map((held) => held.periodKey))];
+      if (months.length === 0) return t('issues.waiting.titleOtherSheet', { count: issue.count });
 
-      return issue.blocking.length === 1
-        ? t('issues.waiting.title', { month: waitingMonth(issue.blocking[0]!.periodKey), count: issue.count })
-        : t('issues.waiting.titleSeveral', { months: issue.blocking.length, count: issue.count });
+      return months.length === 1
+        ? t('issues.waiting.title', { month: waitingMonth(months[0]!), count: issue.count })
+        : t('issues.waiting.titleSeveral', { months: months.length, count: issue.count });
+    }
   }
 }
 

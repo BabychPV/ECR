@@ -233,6 +233,24 @@ describe('who sees what', () => {
     await waitFor(() => expect(decide).toHaveBeenCalledWith(7, expect.objectContaining({ sheetDefId: 1, periodKey: 202605 })));
   });
 
+  it('two sheets of one month are one month in the title, and the text names both sheets', () => {
+    const issue = issueOf(template, { blocking: [heldBy(template, 202602), heldBy(template, 202602, { sheetCode: 'OTHER', sheetDefId: 2 })] });
+    const [item] = build(template, [issue]).items;
+    expect(item!.problem).toContain('issues.waiting.title ');
+    show(template, build(template, [issue]));
+    expect(row().textContent).toContain('issues.waiting.whyAll');
+
+    const twoMonths = issueOf(template, { blocking: [...issue.blocking, heldBy(template, 202603)] });
+    expect(build(template, [twoMonths]).items[0]!.problem).toMatch(/titleSeveral.*\b2\b/);
+  });
+
+  it('numbers with more digits than the column are not rounded: two different values never look the same', () => {
+    show(template, build(template, [issueOf(template, { values: [valueOf(template, 'a', { approved: '3.141', source: '3.1429' }), valueOf(template, 'b')] })]));
+    const rows = within(row()).getAllByRole('row').slice(1);
+    expect(rows[0]!.textContent).toContain('3.1413.1429');
+    expect(rows[1]!.textContent).toContain('5.006.00');
+  });
+
   it('a decision about more values than are shown says so', () => {
     show(template, build(template, [issueOf(template, { count: 250 })]));
     expect(row().textContent).toContain('issues.waiting.leaveAll');

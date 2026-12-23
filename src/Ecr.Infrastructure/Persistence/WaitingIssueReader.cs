@@ -22,7 +22,14 @@ public sealed class WaitingIssueReader(EcrDbContext db, IMonthColumnRouter? mont
                 join i in db.TableInstances.AsNoTracking()
                     on new { Id = w.TableInstanceId, w.PeriodKey } equals new { i.Id, PeriodKey = i.PeriodKeyValue }
                 join t in db.TableDefs.AsNoTracking() on w.TableDefId equals t.Id
+                join sheet in db.SheetDefs.AsNoTracking() on t.SheetDefId equals sheet.Id
                 join c in db.ColumnDefs.AsNoTracking() on w.ColumnDefId equals c.Id
+                // As in the document list (DocumentIssueCounts): a sheet excluded from the document asks nobody. By its code: a later version
+                // of the template has a sheet of its own.
+                where !db.DocumentSheets.Any(
+                    s => s.DocumentId == w.DocumentId && !s.IsIncluded
+                         && (i.SheetCopyId == null ? s.CopyOfId == null : s.Id == i.SheetCopyId)
+                         && db.SheetDefs.Any(d => d.Id == s.SheetDefId && d.Code == sheet.Code))
                 from r in db.TableRows.AsNoTracking()
                     .Where(x => x.PeriodKeyValue == w.PeriodKey && x.TableInstanceId == w.TableInstanceId && x.RowKeyValue == w.RowKey
                                 && !x.IsDeleted)
