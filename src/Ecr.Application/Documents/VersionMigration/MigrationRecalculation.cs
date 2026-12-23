@@ -140,16 +140,11 @@ public static partial class MigrationRecalculation
             .GroupBy(t => (t.DocumentId, t.PeriodKey.Year))
             .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
             .ToList();
-        var jobs = 0;
-        foreach (var months in byYear.Where(g => g.Count() > 1))
-        {
-            var queued = await trigger
-                .RequestSourceCascadeAsync(
-                    months.Key.DocumentId, months.Key.Year, [.. months.Select(t => t.PeriodKey.Value)], FirstHop,
-                    CascadeOrigins.SettingsChanged, ct)
-                .ConfigureAwait(false);
-            jobs += queued.JobId is null ? 0 : 1;
-        }
+        List<CalculationTarget> several = [.. byYear.Where(g => g.Count() > 1).SelectMany(g => g)];
+        var jobs = several.Count == 0
+            ? 0
+            : (await trigger.RequestSourceCascadesAsync(several, FirstHop, CascadeOrigins.SettingsChanged, ct).ConfigureAwait(false))
+                .Count(queued => queued.JobId is not null);
 
         List<CalculationTarget> single = [.. byYear.Where(g => g.Count() == 1).Select(g => g.Single())];
         return single.Count == 0

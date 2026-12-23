@@ -270,6 +270,30 @@ public interface ICalculationTrigger
         return new SourceCascadeEnqueued(last, queued);
     }
 
+    /// <summary>
+    /// <see cref="RequestSourceCascadeAsync"/> for many documents: the same jobs with the same months, target, payload and delay. The
+    /// number of commands depends on the number of months, not of documents.
+    /// </summary>
+    /// <param name="targets">Document and period pairs; duplicates are merged.</param>
+    /// <param name="sourceHop">Link of the source chain (≥ 1).</param>
+    /// <param name="origins">What caused the cascade.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>One answer per document and year.</returns>
+    /// <remarks>The default implementation is one by one (test fakes); the real one is <c>CalculationTrigger</c>.</remarks>
+    public async Task<IReadOnlyList<SourceCascadeEnqueued>> RequestSourceCascadesAsync(
+        IReadOnlyCollection<CalculationTarget> targets, int sourceHop, CascadeOrigins origins, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        var answers = new List<SourceCascadeEnqueued>();
+        foreach (var months in targets.Distinct().GroupBy(t => (t.DocumentId, t.PeriodKey.Year)).OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year))
+        {
+            answers.Add(await RequestSourceCascadeAsync(
+                    months.Key.DocumentId, months.Key.Year, [.. months.Select(t => t.PeriodKey.Value)], sourceHop, origins, ct)
+                .ConfigureAwait(false));
+        }
+
+        return answers;
+    }
 }
 
 /// <summary>✎ integ-calc-trigger-batch: пара «документ × період» пакетної постановки (<see cref="ICalculationTrigger.RequestManyAsync"/>).</summary>
