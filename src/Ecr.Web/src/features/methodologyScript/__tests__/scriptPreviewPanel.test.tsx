@@ -7,7 +7,7 @@ import { outline as outlineOf, previewRow, previewTable, previewValue } from './
 const preview = vi.hoisted(() => vi.fn());
 
 vi.mock('@/features/methodologyScript/api', () => ({ previewMethodologyScript: preview }));
-vi.mock('@/features/documents/api', () => ({
+vi.mock('@/features/documents/documentListApi', () => ({
   listDocuments: () =>
     Promise.resolve({
       items: [

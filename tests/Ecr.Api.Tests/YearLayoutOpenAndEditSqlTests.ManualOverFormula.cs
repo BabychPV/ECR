@@ -5,17 +5,21 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Api.Health;
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
 
@@ -570,6 +574,143 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         finally
         {
             await DeleteMarksAsync(s, column).ConfigureAwait(true);
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// The start could not move the marks: the first recalculation does it before it computes anything, or stops when it still
+    /// cannot. The person's number stays in both cases.
+    /// </summary>
+    [Fact]
+    public async Task After_a_failed_start_a_recalculation_moves_the_marks_first()
+    {
+        var (s, column) = await ArrangeFormulaAsync(Shape.Year, Replaced.MonthColumn).ConfigureAwait(true);
+        try
+        {
+            using var app = Boot(Shape.Year);
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            var row = (await OpenAsync(client, s, Dec).ConfigureAwait(true))[s.RowKey];
+            await ExpectOkAsync(TypeOverAsync(client, s, Dec, row, column, "50")).ConfigureAwait(true);
+            await JobsDoneAsync(s).ConfigureAwait(true);
+            await using (var db = s.Builder.CreateContext())
+            {
+                await LeaveMarksAtAsync(db, s, Dec).ConfigureAwait(true);
+            }
+
+            app.Services.GetRequiredService<OverrideMarkRepairStatus>().Set("busy");
+            await SaveFromAsync(client, s, Dec, "M11", "12").ConfigureAwait(true);
+            await JobsDoneAsync(s).ConfigureAwait(true);
+
+            Assert.Equal((50m, false), await CellAsync(s, column).ConfigureAwait(true));
+            Assert.Equal([Nov], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+            Assert.False(app.Services.GetRequiredService<OverrideMarkRepairStatus>().Failed);
+        }
+        finally
+        {
+            await DeleteMarksAsync(s, column).ConfigureAwait(true);
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// While the marks cannot be moved, a recalculation is refused in the way a job waits for a busy document (deferred, with
+    /// the reason), and the database is not asked again by every job of the queue.
+    /// </summary>
+    [Fact]
+    public async Task A_recalculation_waits_while_the_marks_cannot_be_moved()
+    {
+        var failing = new FailingMove(int.MaxValue);
+        var services = new ServiceCollection();
+        services.AddScoped(_ => sql.CreateContext(failing));
+        await using var provider = services.BuildServiceProvider();
+        var status = new OverrideMarkRepairStatus();
+        using var protection = new ManualMarkProtection(
+            provider.GetRequiredService<IServiceScopeFactory>(), status, NullLogger<ManualMarkProtection>.Instance);
+
+        await protection.EnsureAsync(CancellationToken.None).ConfigureAwait(true);
+        Assert.Equal(0, failing.Commands);
+
+        status.Set("busy");
+        var refused = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => protection.EnsureAsync(CancellationToken.None)).ConfigureAwait(true);
+        Assert.True(RecalculationDocumentLock.IsLockWaitTimeout(refused));
+        Assert.Contains("not protected yet", RecalculationDocumentLock.LockWaitDeferral(refused, 1).Message, StringComparison.Ordinal);
+
+        var asked = failing.Commands;
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => protection.EnsureAsync(CancellationToken.None)).ConfigureAwait(true);
+        Assert.Equal(asked, failing.Commands);
+
+        // The return of a year from the archive always asks, whatever the start said.
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => protection.MoveAsync(CancellationToken.None)).ConfigureAwait(true);
+        Assert.True(failing.Commands > asked);
+    }
+
+    /// <summary>The log names the first cells and says how many there are.</summary>
+    [Fact]
+    public async Task The_log_says_how_many_marks_wait()
+    {
+        var (s, column) = await ArrangeMisplacedAsync().ConfigureAwait(true);
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId)
+                    SELECT r.PeriodKey, r.Id, o.ColumnDefId, r.TableInstanceId, o.Reason, o.SetAt, o.SetByUserId
+                      FROM doc.CellFormulaOverride AS o
+                      JOIN doc.TableRow AS r ON r.PeriodKey = {Jan} AND r.TableInstanceId = {s.Doc.TableInstanceId} AND r.RowKey = {s.RowKey}
+                     WHERE o.PeriodKey = {Dec} AND o.ColumnDefId = {s.Ids[column]}
+                    """).ConfigureAwait(true);
+            }
+
+            var log = new ListLogger();
+            await using var broken = sql.CreateContext(new FailingMove(int.MaxValue));
+            var total = await new OverrideMarkOwnerRepair(broken).CountWaitingAsync(CancellationToken.None).ConfigureAwait(true);
+            Assert.True(total >= 2);
+            await new OverrideMarkOwnerRepair(broken, log) { AttemptPauses = [], ShownMarks = 1 }
+                .TryMoveAsync(CancellationToken.None).ConfigureAwait(true);
+            Assert.Contains($"; 1 of {total} shown", Assert.Single(log.Lines), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await DeleteMarksAsync(s, column).ConfigureAwait(true);
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// A formula in the table, manual values allowed: the marks of other months cost a save nothing. The numbers are the ones
+    /// measured before the marks were looked for there (main 5ab4e3f1c); each counts the test's own look-up of the instance.
+    /// </summary>
+    [Theory]
+    [InlineData("M11", Nov, false, 37)]
+    [InlineData("M11", Dec, false, 40)]
+    [InlineData("F11", Jan, true, 41)]
+    [InlineData("F11", Nov, true, 37)]
+    public async Task Looking_for_marks_in_other_months_adds_no_command_to_a_save(string column, int view, bool manual, int ceiling)
+    {
+        var (s, _) = await ArrangeFormulaAsync(Shape.Year, Replaced.MonthColumn).ConfigureAwait(true);
+        try
+        {
+            // The template revision is asked for again once per window: a clock effect, not a cost of the save.
+            using var app = Boot(Shape.Year, TimeSpan.FromMinutes(30));
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            List<Command> commands = [];
+            for (var round = 1; round <= 3; round++)
+            {
+                var row = (await OpenAsync(client, s, view).ConfigureAwait(true))[s.RowKey];
+                commands = await RecordAsync(async () => await ExpectOkAsync(
+                    manual
+                        ? TypeOverAsync(client, s, view, row, column, $"6{round}")
+                        : SaveAsync(client, s, view, (row, column, $"6{round}"))).ConfigureAwait(false)).ConfigureAwait(true);
+                await JobsDoneAsync(s).ConfigureAwait(true);
+            }
+
+            output.WriteLine(string.Join("\n", commands.Select((c, i) => $"{i + 1}. {c.Text.ReplaceLineEndings(" ")[..Math.Min(200, c.Text.ReplaceLineEndings(" ").Length)]}")));
+            Assert.InRange(commands.Count, 1, ceiling);
+        }
+        finally
+        {
             await CleanUpAsync(s).ConfigureAwait(true);
         }
     }

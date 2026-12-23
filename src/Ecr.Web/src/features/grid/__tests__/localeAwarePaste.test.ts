@@ -3,8 +3,10 @@ import type { ColumnDto } from '@/api/types';
 import { formatDecimal, normalizeDecimal } from '@/shared/format';
 import { DefaultLanguage, setLanguage } from '@/shared/i18n';
 import { cellText } from '../cellValue';
-import { parseNumber, planPaste, readNumber } from '../clipboard';
-import { parseClipboard, toClipboard } from '../tsvClipboard';
+import { planPaste } from '../clipboard';
+import { parseNumber, readNumber } from '../numberReading';
+import { parseClipboard } from '../tsvClipboard';
+import { toClipboard } from '../tsvCopy';
 import { decimalTextOf, roundToScale } from '../rounding';
 
 /**
