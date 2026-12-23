@@ -336,18 +336,19 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
 
         var errors = log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Text).ToList();
-        var right = log.Entries.Count(e => e.Text.Contains("would be left out, rightly", StringComparison.Ordinal));
+        var summary = Assert.Single(log.Entries, e => e.Level != LogLevel.Error && e.Text.StartsWith("Later months:", StringComparison.Ordinal)).Text;
         if (aprilChanges)
         {
             var error = Assert.Single(errors);
             Assert.Contains($"document {document.DocumentId}, month 202604", error, StringComparison.Ordinal);
             Assert.Contains(changed.ToString(System.Globalization.CultureInfo.InvariantCulture), error, StringComparison.Ordinal);
-            Assert.Equal(2, right);
+            Assert.Contains("numbers did not change: 202605,202606;", summary, StringComparison.Ordinal);
+            Assert.Contains("CHANGED: 202604;", summary, StringComparison.Ordinal);
         }
         else
         {
             Assert.Empty(errors);
-            Assert.Equal(3, right);
+            Assert.Contains("numbers did not change: 202604,202605,202606;", summary, StringComparison.Ordinal);
         }
     }
 
@@ -399,7 +400,210 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
 
-        Assert.DoesNotContain(log.Entries, e => e.Text.Contains("would be left out", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Warning);
+        Assert.Contains(log.Entries, e => e.Text.Contains("needed for another reason: 202604,202605,202606.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// One row for every way a formula names a number of another month, from the text of the formula through the product's own extraction to
+    /// the plan: the number it reads changes in March, and the months that read it must follow. In the second half another column of the same
+    /// table changes, and nobody follows, except after a row condition: its columns are not in the graph, so any column counts.
+    /// </summary>
+    [Theory]
+    [InlineData("condition", new[] { 202603, 202604 }, new[] { 202603, 202604 })]
+    [InlineData("range", new[] { 202603, 202604, 202605, 202606 }, new[] { 202603 })]
+    [InlineData("offset", new[] { 202603, 202604 }, new[] { 202603 })]
+    [InlineData("absolute", new[] { 202603, 202604, 202605, 202606 }, new[] { 202603 })]
+    [InlineData("month column", new[] { 202603, 202604, 202605, 202606 }, new[] { 202603 })]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task Every_form_of_a_read_is_followed(string form, int[] whenRead, int[] whenOther)
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        foreach (var (readChanges, expected) in new[] { (true, whenRead), (false, whenOther) })
+        {
+            var (builder, document) = await ArrangeAsync();
+            var (read, other) = await FormulaOfFormAsync(document, form);
+            await RecalculatedAsync(document, 202603, readChanges ? read : other, Baseline.AddMinutes(1));
+
+            Assert.Equal(expected, await CascadeAsync(builder, document, Press, 202603));
+        }
+    }
+
+    /// <summary>A formula of the given form over a table of its own; its dependencies are the product's.</summary>
+    /// <returns>The column whose change it reads and another one of the same table.</returns>
+    private async Task<(int Read, int Other)> FormulaOfFormAsync(TestDocument document, string form)
+    {
+        await using var db = Sql.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
+        var source = new TableDef(
+            document.SheetDefId, EcrCode.Create($"SRC_{tag}"), Name("source"), 3, TableLayoutKind.Static,
+            form == "condition" ? TableRowMode.Dynamic : TableRowMode.Fixed);
+        var target = new TableDef(
+            document.SheetDefId, EcrCode.Create($"TGT_{tag}"), Name("target"), 4, TableLayoutKind.Static, TableRowMode.Fixed);
+        db.TableDefs.AddRange(source, target);
+        await db.SaveChangesAsync();
+
+        var amount = new ColumnDef(source.Id, EcrCode.Create("XVAL"), Name("x"), 1, CellDataType.Formula);
+        var second = new ColumnDef(source.Id, EcrCode.Create("YVAL"), Name("y"), 2, CellDataType.Formula);
+        var march = new ColumnDef(source.Id, EcrCode.Create("XVAL_M03"), Name("x of March"), 3, CellDataType.Formula);
+        march.SetMonth(true, 3);
+        var result = new ColumnDef(target.Id, EcrCode.Create("RVAL"), Name("r"), 1, CellDataType.Formula);
+        db.ColumnDefs.AddRange(amount, second, march, result);
+        if (form != "condition")
+        {
+            db.RowDefs.AddRange(
+                new RowDef(source.Id, RowKey.Create("A1"), 1, Name("a1"), RowKind.Item),
+                new RowDef(source.Id, RowKey.Create("A2"), 2, Name("a2"), RowKind.Item));
+        }
+
+        db.RowDefs.Add(new RowDef(target.Id, RowKey.Create("T1"), 1, Name("t1"), RowKind.Item));
+        await db.SaveChangesAsync();
+
+        var table = $"[{source.Code}]";
+        var formula = new FormulaDef(
+            target.Id,
+            FormulaScope.Column,
+            form switch
+            {
+                "condition" => $"SUM([Period:-1].{table}.[WHERE [YVAL] = 1].[XVAL])",
+                "range" => $"SUM([Period:#3].{table}.[A1:A2].[XVAL])",
+                "offset" => $"[Period:-1].{table}.[A1].[XVAL]",
+                "absolute" => $"[Period:#3].{table}.[A1].[XVAL]",
+                _ => $"{table}.[A1].[XVAL_M03]",
+            },
+            ExpressionDialect.Template);
+        formula.AssignColumn(result.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+
+        await using var stored = Sql.CreateContext();
+        var version = await new TemplateVersionStore(stored).GetWithStructureAsync(document.TemplateVersionId, CancellationToken.None);
+        var edges = Ecr.Application.Templates.PublishChecks
+            .Dependencies(version, new RealFormulaEngine())
+            .Where(e => e.FormulaDefId == formula.Id).ToList();
+        Assert.NotEmpty(edges);
+        db.FormulaDependencies.AddRange(edges);
+        await db.SaveChangesAsync();
+
+        return form switch
+        {
+            "condition" => (second.Id, amount.Id),
+            "month column" => (march.Id, second.Id),
+            _ => (amount.Id, second.Id),
+        };
+    }
+
+    /// <summary>
+    /// A person types into March while its run is calculating: the run had read the old value, and its end is after the edit. The next run of
+    /// March must still name the column, or the months that read it keep the old number for ever.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_value_typed_while_the_month_was_calculated_is_not_lost()
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var (builder, document) = await ArrangeAsync();
+        var typed = await ComputedColumnAsync(document);
+        await ReadsAsync(document, typed, kind: 5, offset: 3);
+        Assert.Equal([202603], await CascadeAsync(builder, document, Press, 202603));
+
+        // The edit, and the end of the run as it is taken when the edit came before it: the last id of the journal.
+        await CellChangeAsync(document, 202603, typed, CellChangeOrigins.UserEdit, Press);
+        await ExecAsync(
+            """
+            UPDATE calc.CalculationRun
+               SET CellChangeWatermark = (SELECT MAX(c.Id) FROM aud.CellChange AS c)
+             WHERE DocumentId = CAST(@id AS bigint) AND PeriodKey = 202603 AND Status = 'Current';
+            """,
+            document.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press.AddMinutes(20), 202603));
+    }
+
+    /// <summary>
+    /// The result of the methodology is bound to another column, its number stays the same: who reads the new column must follow, although no
+    /// result changed.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_result_that_moved_to_another_column_is_unknown_and_moves_the_readers()
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var (builder, document) = await ArrangeAsync();
+        var moved = await ComputedColumnAsync(document);
+        await ReadsAsync(document, moved, kind: 5, offset: 3);
+        await using (var db = Sql.CreateContext())
+        {
+            var binding = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
+                db.CalculationBindings.Where(b => b.TableDefId == document.TableDefId));
+            db.CalculationBindings.Remove(binding);
+            db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+                document.TableDefId, moved, binding.MethodologyId, binding.OutputCode, "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>
+    /// April is waiting for a calculation of its own value when a cascade of March comes by. Its numbers change, but because of that value:
+    /// leaving it out of this cascade would have been right, and an error here would make the errors worthless.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task Watching_does_not_blame_the_rule_for_the_months_own_edit()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (changed, read) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, changed, Baseline.AddMinutes(1));
+        await CellChangeAsync(document, 202604, MonthColumn(document, 4), CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+        _runnerFactory = at => new ChangingRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            period => period == 202604 ? RecalculatedAsync(document, 202604, changed, at) : Task.CompletedTask);
+        var log = new RecordingLogger();
+        _logger = log;
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+
+        Assert.DoesNotContain(log.Entries, e => e.Level == LogLevel.Error);
+        Assert.Contains(log.Entries, e => e.Text.Contains("needed for another reason: 202604.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The press that calculates only what has changed is watched too: April to June are behind March by "month reads month", nobody reads
+    /// what March changed, and the run of April changes a number all the same.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task Watching_covers_the_press_that_calculates_only_what_changed()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (changed, read) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, changed, Baseline.AddMinutes(1));
+        await using (var host = NewHost())
+        {
+            var jobId = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                CalculationTrigger.SourceCascadeTargetOf(document.DocumentId, Year), CascadePayload(document, 202603),
+                CancellationToken.None);
+            await StepAsync(builder, host, Press, [], null);
+            await ExecAsync("UPDATE itg.JobProgress SET [State] = 'Cancelled' WHERE JobId = @id;", jobId);
+        }
+
+        _runnerFactory = at => new ChangingRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            period => period == 202604 ? RecalculatedAsync(document, 202604, changed, at) : Task.CompletedTask);
+        var log = new RecordingLogger();
+        _logger = log;
+
+        Assert.Equal([202601, 202604, 202605, 202606], (await PressAsync(builder, document, screen: 202601, Press.AddHours(1))).Steps);
+
+        var error = Assert.Single(log.Entries, e => e.Level == LogLevel.Error).Text;
+        Assert.Contains($"document {document.DocumentId}, month 202604", error, StringComparison.Ordinal);
+        Assert.Contains(
+            log.Entries, e => e.Text.Contains("numbers did not change: 202605,202606;", StringComparison.Ordinal));
     }
 
     /// <summary>One cascade over <paramref name="periods"/> until its job is done; the months that got a new run, in order.</summary>

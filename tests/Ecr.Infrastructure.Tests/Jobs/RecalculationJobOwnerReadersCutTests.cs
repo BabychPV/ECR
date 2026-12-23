@@ -12,6 +12,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
 
@@ -88,6 +89,85 @@ public sealed class RecalculationJobOwnerReadersCutTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// The pass of a script that reads another month is watched too: the number of the reader month changes, and only a column the script
+    /// reads in the owner month makes that expected.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "perf-chain-only-months-that-read-changes")]
+    public async Task Watching_covers_the_pass_of_a_reader(bool ownerChangedWhatItReads)
+    {
+        var world = await ArrangeAsync(olderBindings: 0, aliasReader: false);
+        async Task RunAsync(int month, bool pass, ILogger<RecalculationJob>? log = null)
+        {
+            await using var run = world.Builder.CreateContext();
+            await Job(run, logger: log).ExecuteAsync(
+                new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, Period(month), TriggeredByUserId: 7, ForeignOwnerPass: pass),
+                new NoOpProgress(),
+                CancellationToken.None);
+        }
+
+        for (var month = 1; month <= Months; month++)
+        {
+            await RunAsync(month, pass: false);
+        }
+
+        // The runs of the first round have nothing to compare with; the second one starts the lists.
+        for (var month = 1; month <= Months; month++)
+        {
+            await RunAsync(month, pass: false);
+        }
+
+        var (owner, reader) = (2, 3);
+        Assert.Contains(Period(reader), await ReadersAsync(world, owner));
+        if (ownerChangedWhatItReads)
+        {
+            await CellChangeAsync(world, owner, world.Doc.MonthColumnDefIds[owner - 1]);
+        }
+
+        await RunAsync(owner, pass: false);
+        await CellChangeAsync(world, reader, world.Doc.MonthColumnDefIds[reader - 1]);
+        var entries = new List<(LogLevel Level, string Text)>();
+        await RunAsync(reader, pass: true, new ListLogger(entries));
+
+        var errors = entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Text).ToList();
+        if (ownerChangedWhatItReads)
+        {
+            Assert.Empty(errors);
+            Assert.Contains(entries, e => e.Text.Contains($"they read a change: {Period(reader)};", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.Contains($"month {Period(reader)} would be left out WRONGLY", Assert.Single(errors), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A computed cell of the month rewritten outside its run.</summary>
+    private async Task CellChangeAsync(World world, int month, int columnDefId)
+    {
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                        ChangedByUserId, Origin)
+            VALUES ({At}, {Period(month)}, {world.Doc.DocumentId}, {world.Doc.RowIds[0]}, N'R1', {columnDefId}, N'1', N'2', 1,
+                    {Ecr.Application.Documents.CellChangeOrigins.Recalculation})
+            """);
+    }
+
+    private sealed class ListLogger(List<(LogLevel Level, string Text)> entries) : ILogger<RecalculationJob>
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => entries.Add((logLevel, formatter(state, exception)));
+    }
+
+    /// <summary>
     /// The year button («skip unchanged») repairs the months: its plan wakes a reader month whose run is older than the
     /// numbers of its owner (<c>ChangedMonthsAsync</c>, branch 5). With the cut the plan saw no reader and skipped them.
     /// </summary>
@@ -135,7 +215,7 @@ public sealed class RecalculationJobOwnerReadersCutTests(SqlServerFixture sql)
         return [.. readers.Order()];
     }
 
-    private static RecalculationJob Job(EcrDbContext db, IMetadataCache? metadata = null)
+    private static RecalculationJob Job(EcrDbContext db, IMetadataCache? metadata = null, ILogger<RecalculationJob>? logger = null)
     {
         var clock = new TestClock(At);
         var registry = Substitute.For<ITemplateLayoutRegistry>();
@@ -152,7 +232,8 @@ public sealed class RecalculationJobOwnerReadersCutTests(SqlServerFixture sql)
             jobs: Substitute.For<IBackgroundJobScheduler>(),
             audit: new AuditWriter(db),
             monthRouter: new MonthColumnRouter(db, Substitute.For<IConfiguration>(), registry),
-            metadataCache: metadata)
+            metadataCache: metadata,
+            logger: logger)
         {
             CompletionBusyDelay = TimeSpan.Zero,
         };
