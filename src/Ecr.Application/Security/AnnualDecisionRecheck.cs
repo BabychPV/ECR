@@ -89,7 +89,7 @@ public static class AnnualDecisionRecheck
             // ✎ Квіз 16.11: власні місяці — лише коли стовпець читає формула цього ж аркуша.
             if (!decision.DependentOnlyOtherSheets)
             {
-                DependentMonthsRule.ThrowIfLocked(annual, locked, deniedCount);
+                DependentMonthsRule.ThrowIfLocked(annual, locked, deniedCount, sheetDefId, decision.ApprovedBeforeRow);
             }
             else if (AnnualPeriodRule.AggregateStatus(annual.Select(period => locked[period])) == DocumentStatus.Approved)
             {
@@ -98,12 +98,25 @@ public static class AnnualDecisionRecheck
                 // залежних) і в PATCH; поданий рік поблажку зберігає.
                 throw Denied(EditDenyReason.DocumentApproved, deniedCount);
             }
+            else if (decision.SharedYearInput)
+            {
+                // fx-shared-value-edit-in-approved-month: the own year is approved in part, and that already refuses a
+                // shared value, whoever reads it.
+                DependentMonthsRule.ThrowIfLocked(annual, locked, deniedCount, sheetDefId, decision.ApprovedBeforeRow);
+            }
 
-            DependentReaderLocks.ThrowIfLocked(readers, annual, readerStatuses, deniedCount);
+            DependentReaderLocks.ThrowIfLocked(readers, annual, readerStatuses, deniedCount, decision.ApprovedBeforeRow);
             return;
         }
 
         var aggregate = AnnualPeriodRule.AggregateStatus(annual.Select(period => locked[period]));
+
+        // fx-shared-value-edit-in-approved-month: one approved month refuses any shared value of the year sheet. A year
+        // approved as a whole keeps its own reason (DocumentApproved) below, as in the decision made before the lock.
+        if (decision.SharedYearInput && aggregate != DocumentStatus.Approved)
+        {
+            DependentMonthsRule.ThrowIfLocked(annual, locked, deniedCount, sheetDefId, decision.ApprovedBeforeRow);
+        }
         if (decision.AnnualTextOnly && aggregate == DocumentStatus.Submitted)
         {
             return;

@@ -87,7 +87,9 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         ["cfg.RegistryDefinitionDraft.RegistryDefId"] = "1 = 1",
         // Ребро «правило ЦЬОГО довідника читає цей довідник» — своє; ребро формули, методології чи чужого правила — ні.
         ["cfg.RegistryUse.RegistryDefId"] =
-            "r.SourceKind = 2 AND r.SourceId IN (SELECT x.Id FROM cfg.RegistryRuleDef AS x WHERE x.RegistryDefId = @id)",
+            // An implicit use repeats a substance, a constant or a row filter: those block in their own right and are named to the user.
+            "(r.SourceKind = 2 AND r.SourceId IN (SELECT x.Id FROM cfg.RegistryRuleDef AS x WHERE x.RegistryDefId = @id)) OR "
+            + MethodologyImplicitRegistryUses.IsImplicitSql,
         ["dic.RegistryEntry.RegistryDefId"] = "1 = 1",
         ["dic.RegistryEntry.ParentEntryId"] = "r.RegistryDefId = @id",
         ["dic.RegistryEntry.LevelId"] = "r.RegistryDefId = @id",
@@ -233,6 +235,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 $"""
                 DELETE FROM cfg.RegistryUse
                  WHERE SourceKind = 2 AND SourceId IN (SELECT x.Id FROM cfg.RegistryRuleDef AS x WHERE x.RegistryDefId = @id);
+                DELETE r FROM cfg.RegistryUse AS r WHERE r.RegistryDefId = @id AND {MethodologyImplicitRegistryUses.IsImplicitSql};
                 {deadUses}
                 DELETE FROM dic.RegistryEntryKey WHERE RegistryEntryId IN {Entries};
                 DELETE FROM dic.RegistryExternalKey WHERE RegistryEntryId IN {Entries};
@@ -298,7 +301,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     {
 #pragma warning disable EF1002 // ⚠ Лише константи; значення — параметром.
         var count = (await db.Database.SqlQueryRaw<long>(
-                $"SELECT COUNT_BIG(*) AS Value FROM cfg.RegistryUse AS r WHERE r.RegistryDefId = @id AND {DeadUse}", new SqlParameter("@id", id))
+                $"SELECT COUNT_BIG(*) AS Value FROM cfg.RegistryUse AS r WHERE r.RegistryDefId = @id AND {DeadUse} AND NOT {MethodologyImplicitRegistryUses.IsImplicitSql}", new SqlParameter("@id", id))
             .ToListAsync(ct).ConfigureAwait(false)).Single();
 #pragma warning restore EF1002
         return count == 0 ? [] : [new RegistryDeletionBlocker("registryUse", "cfg.RegistryUse.RegistryDefId", count)];

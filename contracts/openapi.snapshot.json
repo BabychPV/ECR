@@ -42603,27 +42603,17 @@
       "SystemFactsCalculationsDto": {
         "description": "Прапори розрахунків цього процесу (B105).",
         "properties": {
-          "hse400ApprovedMonths": {
-            "description": "B80: затверджених місяців обраного документа HSE400 поточного року (0–12); `null` — зв'язки або документа\nпоточного року немає.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "hse400SourceState": {
-            "description": "B80 (N1): стан-ворота джерела HSE400 — `any` або `approvedOnly`; `null` — джерела немає.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hse400SourceWarning": {
-            "default": false,
-            "description": "B80: `true` — документ HSE400 поточного року є і зв'язка або ще на `any` (Land читає й незатверджене), або\nна `approvedOnly`, а місяць із введеними даними не затверджений (Land цього місяця без складу).",
-            "type": "boolean"
+          "sourceDocuments": {
+            "description": "One item per source template that a formula or methodology reads, ordered by template code; empty when nothing is read.",
+            "items": {
+              "$ref": "#/components/schemas/SystemFactsSourceDocumentDto"
+            },
+            "type": "array"
           }
         },
+        "required": [
+          "sourceDocuments"
+        ],
         "type": "object"
       },
       "SystemFactsDbDto": {
@@ -42745,6 +42735,38 @@
           "db",
           "about",
           "calculations"
+        ],
+        "type": "object"
+      },
+      "SystemFactsSourceDocumentDto": {
+        "description": "State of one source template in the current year.",
+        "properties": {
+          "approvedMonths": {
+            "description": "Approved months of the chosen source document (0-12); `null` - no document this year.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "state": {
+            "description": "Gate of the source: `any` or `approvedOnly`.",
+            "type": "string"
+          },
+          "templateCode": {
+            "description": "Code of the source template.",
+            "type": "string"
+          },
+          "warning": {
+            "description": "`true` - the document exists and either the gate is still `any`, or it is `approvedOnly` and a month with entered data is\nnot approved.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "templateCode",
+          "state",
+          "approvedMonths",
+          "warning"
         ],
         "type": "object"
       },

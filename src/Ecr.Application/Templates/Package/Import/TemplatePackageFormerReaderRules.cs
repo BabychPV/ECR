@@ -27,6 +27,22 @@ public static class TemplatePackageFormerReaderRules
         };
     }
 
+    /// <summary>Tables the former rules change: without the settings in the package, and with a month column or a calculated row they fill.</summary>
+    /// <param name="package">Version as it came in the package.</param>
+    public static IReadOnlyList<string> AppliedTo(TemplatePackageVersionDto package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        return
+        [
+            .. from sheet in package.Sheets
+               from table in sheet.Tables
+               where table.ZeroInputMonthGivesZeroResults is null
+               let filled = Fill(table)
+               where filled.ZeroInputMonthGivesZeroResults == true || !filled.Rows.SequenceEqual(table.Rows)
+               select table.Code,
+        ];
+    }
+
     private static TemplatePackageTableDto Fill(TemplatePackageTableDto table)
         => table.ZeroInputMonthGivesZeroResults is not null
             ? table

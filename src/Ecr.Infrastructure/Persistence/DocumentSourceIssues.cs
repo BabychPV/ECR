@@ -222,7 +222,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// <param name="legacy">v1 fingerprint - only for comparison with a v1 record (year-press detector, see <see cref="ResultsMarkerV2"/>).</param>
     /// <returns>JSON <c>{"{зв'язка}:{документ}:{період}": "{відбиток}"}</c> (порожній об'єкт — джерел немає).</returns>
     /// <remarks>
-    /// ⛔ Що читає споживач (<see cref="Hse400CompositionReader"/>): лише екземпляри ОРИГІНАЛУ таблиць зв'язки обраного
+    /// ⛔ Що читає споживач (<see cref="SourceDocumentCompositionReader"/>): лише екземпляри ОРИГІНАЛУ таблиць зв'язки обраного
     /// документа (<c>SheetCopyId = NULL</c>) — комірки рядків і розрахункові <c>F_&lt;X&gt;</c> актуальних прогонів; ні
     /// копій аркушів, ні полів шапки (інших відображень зв'язки, ніж склад HSE400, немає — <c>MappingKind</c>). Тому
     /// додавання/видалення копії й шапка в стан не входять — числа споживача від них не залежать.

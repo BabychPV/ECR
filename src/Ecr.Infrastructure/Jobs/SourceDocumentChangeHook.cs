@@ -93,7 +93,7 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 /// </para>
 /// <para>
 /// ✎ B179 L2b (рішення людини Q1: «тригер на кожну правку джерела»): правка комірки дає лише задачу формул, а споживачі
-/// (Land) читають і РЕЗУЛЬТАТИ МЕТОДОЛОГІЙ джерела (рядки складу <c>F_&lt;X&gt;</c>, <c>Hse400CompositionReader</c>).
+/// (Land) читають і РЕЗУЛЬТАТИ МЕТОДОЛОГІЙ джерела (рядки складу <c>F_&lt;X&gt;</c>, <c>SourceDocumentCompositionReader</c>).
 /// Тому для правки (<see cref="OnCellsEditedAsync"/>) за тими самими воротами хук ставить ВЛАСНИЙ перерахунок
 /// документа-джерела за період (<see cref="ICalculationTrigger.RequestAsync(long, PeriodKey, CancellationToken)"/>: злита ціль <c>doc{id}-p{період}-auto</c>
 /// — 50 правок місяця дають одну задачу; затверджений/закритий період — відмова), а не батьківську задачу споживачів:

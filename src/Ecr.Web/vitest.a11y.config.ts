@@ -2,6 +2,9 @@ import { searchForWorkspaceRoot } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { requireInstalledPackages } from './scripts/check-installed-packages.mjs';
+
+requireInstalledPackages(__dirname);
 
 /**
  * Окремий прогін перевірки доступності (`ФВ-14.16`, `D-127`).

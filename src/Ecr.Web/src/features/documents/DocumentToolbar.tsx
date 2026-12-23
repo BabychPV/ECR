@@ -1,6 +1,7 @@
 import { Fragment, type CSSProperties, type JSX, type ReactNode } from 'react';
 import { Button, Group, Menu, Skeleton, VisuallyHidden } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { useHeadFit } from './header/useHeadFit';
 import './documentToolbar.css';
 
 /**
@@ -24,7 +25,7 @@ import './documentToolbar.css';
  * jumped to another row, y 148 → 124). The state had content width, so at the wrap boundary (row 996 px, state ~500, actions
  * ~510) the save label decided whether the actions fit alongside: "All changes saved" (~88 px) — actions on the
  * second row, "Read-only" (~50 px) — on the first. Now (`documentToolbar.css`):
- * - the state has a CONSTANT flex basis and grows into the rest of the row: whether the action group wraps is decided only by the width of the row
+ * - the left part (state + tools) has a CONSTANT flex basis and grows into the rest of the row: whether the action group wraps is decided only by the width of the row
  *   and of the group itself; when the state is cramped, IT wraps inside itself (the save label goes under the progress);
  * - the action group is pinned to the top of the row rather than centered: a two-line state does not shift it vertically.
  */
@@ -36,7 +37,6 @@ export function DocumentToolbar({
   pending = false,
   fixedActions = false,
   tools,
-  below,
 }: {
   /** Document and sheet state on the left (chip, progress, save). */
   readonly status?: ReactNode;
@@ -57,17 +57,13 @@ export function DocumentToolbar({
    */
   readonly fixedActions?: boolean;
   /**
-   * ✎ doc-head-a2 (mockup A″): tools next to the actions — "Issues · Discussion · History" (the inspector's place); they stand before
-   * the action block and are NOT replaced by the skeleton while the actions load.
+   * ✎ fx-doc-discussion-history-placement (owner 22.12: "Issues" floated alone in the middle): the inspector's place — "Issues", and
+   * "Discussion · History" of a document without a "Document header" row. It stands RIGHT AFTER the status texts: the texts take
+   * their own width and shrink first, the tools are never cut. The skeleton of the actions does not replace it.
    */
   readonly tools?: ReactNode;
-  /**
-   * ✎ fx-sheet-header-ui (human, live b89: "move Discussion and History under the Approve buttons"): secondary tools — a separate
-   * row UNDER the action buttons, on the right (the place of the inspector's Discussion · History). The row is always in the same node as the actions, so it does not move
-   * them and does not depend on the content.
-   */
-  readonly below?: ReactNode;
 }): JSX.Element {
+  const leftRef = useHeadFit();
   const items = more.filter((item): item is JSX.Element => item !== null);
 
   return (
@@ -78,18 +74,19 @@ export function DocumentToolbar({
       data-testid="document-toolbar"
       style={{ rowGap: 'var(--mantine-spacing-xs)' }}
     >
-      <Group gap="md" data-testid="document-status" className="ecr-doc-status" style={{ rowGap: 'var(--mantine-spacing-xs)' }}>
-        {status}
-      </Group>
-
-      {tools !== undefined && (
-        <Group gap="xs" wrap="nowrap" ml="auto" className="ecr-doc-tools" data-testid="document-head-tools">
-          {tools}
+      <div className="ecr-doc-left" ref={leftRef}>
+        <Group gap="md" data-testid="document-status" className="ecr-doc-status" style={{ rowGap: 'var(--mantine-spacing-xs)' }}>
+          {status}
         </Group>
-      )}
 
-      {/* ✎ fx-sheet-header-ui: actions + the "Discussion · History" row under them — one column, pinned to the right. */}
-      <div className="ecr-doc-right" data-testid="document-right" {...(tools === undefined ? { style: { marginInlineStart: 'auto' } } : {})}>
+        {tools !== undefined && (
+          <Group gap="xs" wrap="nowrap" className="ecr-doc-tools" data-testid="document-head-tools">
+            {tools}
+          </Group>
+        )}
+      </div>
+
+      <div className="ecr-doc-right" data-testid="document-right">
         {/* ⚠ The actions container is the same node in both the skeleton and the final form: only the content is replaced. */}
         <Group
           gap="xs"
@@ -99,12 +96,6 @@ export function DocumentToolbar({
         >
           {pending ? <ActionsPlaceholder /> : <ActionsContent items={items} primary={primary}>{children}</ActionsContent>}
         </Group>
-
-        {below !== undefined && (
-          <div className="ecr-doc-below" data-testid="document-head-below">
-            {below}
-          </div>
-        )}
       </div>
     </Group>
   );

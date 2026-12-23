@@ -300,6 +300,18 @@ public sealed partial class PublishTemplateVersionHandler(
             .ConfigureAwait(false);
         diagnostics = [.. diagnostics, .. PublishChecks.CheckColumnTypeFamilies(version, publishedColumns)];
 
+        // integ-source-doc-reader-generic: a calculated row that no short formula name fills would stay empty without a word.
+        // The published version is read only when there is such a row (rare).
+        var notAddressed = PublishChecks.FindNotAddressedRows(version);
+        if (notAddressed.Count > 0)
+        {
+            var current = await versionStore.FindPublishedVersionIdAsync(version.TemplateId, ct).ConfigureAwait(false);
+            var before = current is { } id
+                ? PublishChecks.FindNotAddressedRows(await versionStore.GetWithStructureAsync(id, ct).ConfigureAwait(false))
+                : [];
+            diagnostics = [.. diagnostics, .. PublishChecks.CheckNotAddressedRows(notAddressed, before)];
+        }
+
         // PRMG: форми REG* над колонкою, що має ціллю групу типів дозволів, не підтримуються (v1). Публікація - рідка дія,
         // тож `EnsureFreshAsync` (≤ 1 запит на 5 с) тут не на гарячому шляху.
         // ⚠ ПОРЯДОК ВОРІТ: ця перевірка мовчки пропускає нерозібраний вираз - його відхиляють `PublishChecks.Run` і

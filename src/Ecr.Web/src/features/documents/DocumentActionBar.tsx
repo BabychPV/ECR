@@ -556,10 +556,9 @@ export function DocumentActionBar({
             )}
           </>
         }
-        // ✎ doc-head-a2: «Issues · Discussion · History» — next to the actions (via the inspector portal, `headSlots.ts`).
+        // «Issues» — right after the status texts (via the inspector portal, `headSlots.ts`); a document without a «Document header» row
+        // has «Discussion · History» here too.
         tools={<div className="ecr-head-tools-inspector" ref={headSlotRef.inspector} />}
-        // ✎ fx-sheet-header-ui (human, live b89): «Discussion · History» — a separate row BELOW the action buttons, on the right.
-        below={<div className="ecr-head-tools-inspector" ref={headSlotRef.inspectorBelow} />}
         more={items}
         primary={primary}
         pending={actionsPending}
@@ -666,8 +665,12 @@ export function DocumentActionBar({
           yearLayout={yearLayout}
         />
       </div>
-      {/* ✎ fx-dochead-legend-popup (human 11.12): «Document header» — a separate full-width row. */}
-      <div className="ecr-head-header-row" data-testid="document-head-header-row" ref={headSlotRef.header} />
+      {/* ✎ fx-dochead-legend-popup (human 11.12): «Document header» — a separate full-width row. ✎ fx-doc-discussion-history-placement
+          (owner 21.12, 22.12): «Discussion · History» at its right end. No header fields — no row at all. */}
+      <div className="ecr-head-header-row" data-testid="document-head-header-row">
+        <div className="ecr-head-header-toggle" ref={headSlotRef.header} />
+        <div className="ecr-head-tools-inspector ecr-head-header-tools" ref={headSlotRef.headerTools} />
+      </div>
       </div>
 
       {showImport && (
