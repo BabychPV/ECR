@@ -2359,8 +2359,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // The rows as they are on the screen: the plan refuses the ones not loaded, with the reason.
         .catch(() => data)
         .then((rows) => {
-          // The grid may have been left meanwhile: nothing is written into a table nobody sees.
-          if (gridContainer.current !== null) pasteIntoRef.current(rows, text, anchor);
+          // The grid may have been left meanwhile: nothing is written into a table nobody sees, and the person is told.
+          if (gridContainer.current === null) showWarning(t('grid.pasteTableClosed'));
+          else pasteIntoRef.current(rows, text, anchor);
         })
         .finally(() => setPastesLoading((count) => count - 1));
     },

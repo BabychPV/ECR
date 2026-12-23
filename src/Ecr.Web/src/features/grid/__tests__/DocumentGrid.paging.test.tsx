@@ -27,6 +27,8 @@ interface GridProps {
   onViewportscroll?: (event: CustomEvent<ViewPortScrollEvent>) => void;
 }
 const gridProps: GridProps[] = [];
+const warned = vi.hoisted(() => vi.fn());
+vi.mock('@/shared/ui/notify', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/shared/ui/notify')>()), showWarning: warned }));
 
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: (props: GridProps) => {
@@ -42,6 +44,7 @@ afterEach(() => {
   resetPending();
   vi.unstubAllGlobals();
   gridProps.length = 0;
+  warned.mockClear();
 });
 
 const Total = 500;
@@ -283,6 +286,60 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
     failing = true;
     pasteRows(220);
     await waitFor(() => expect(document.body.textContent).toContain('grid.rowLoading'), { timeout: 5_000 });
+    expect(pastedKeys()).toEqual([]);
+  });
+
+  /** RevoGrid tells its selection by an event on its container (`selection.ts`): a row of the table, or the pinned total row. */
+  const select = (rowType: 'rgRow' | 'rowPinEnd', y: number): void => {
+    screen.getByTestId('revogrid-stub').dispatchEvent(new CustomEvent('focuscell', { bubbles: true, detail: { rowType, colType: 'rgCol', focus: { x: 0, y }, end: { x: 0, y } } }));
+  };
+  const openAt = async (rowType: 'rgRow' | 'rowPinEnd', y: number): Promise<{ readonly requested: string[]; readonly arrive: () => void }> => {
+    const requested = stubPagingServer(Total);
+    const answer = globalThis.fetch;
+    let arrive = (): void => undefined;
+    const arrived = new Promise<void>((resolve) => { arrive = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (/from=(2|3|4)\d\d&/.test(String(input))) await arrived;
+      return answer(input, init);
+    }));
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    select('rgRow', 219);
+    if (rowType !== 'rgRow') select(rowType, y);
+
+    return { requested, arrive };
+  };
+
+  it('a paste that waits for its rows lands where it was made, wherever the selection is by then, also on the total row', async () => {
+    const { arrive } = await openAt('rgRow', 219);
+    pasteRows(2);
+    await waitFor(() => expect(document.querySelector('[data-paste-loading]')).not.toBeNull());
+    expect(pastedKeys()).toEqual([]);
+
+    select('rowPinEnd', 0);
+    arrive();
+    await waitFor(() => expect(pastedKeys()).toEqual(['R220@AA==', 'R221@AA==']));
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  it('a paste on the total row is refused at once with a word: no row is read for it, nothing is written', async () => {
+    const { requested, arrive } = await openAt('rowPinEnd', 0);
+    const before = requested.length;
+    arrive();
+    pasteRows(2);
+    expect(warned.mock.calls).toEqual([['⟦grid.pasteOnTotals⟧']]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(requested.slice(before).filter((url) => url.includes('/rows'))).toEqual([]);
+    expect(pastedKeys()).toEqual([]);
+  });
+
+  it('the table is closed while a paste waits for its rows: nothing is written, and the person is told', async () => {
+    const { arrive } = await openAt('rgRow', 219);
+    pasteRows(2);
+    cleanup();
+    arrive();
+    await waitFor(() => expect(warned.mock.calls).toEqual([['⟦grid.pasteTableClosed⟧']]));
     expect(pastedKeys()).toEqual([]);
   });
 
