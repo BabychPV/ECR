@@ -1052,16 +1052,20 @@ function DocumentPageBody(): JSX.Element {
   // The month chosen on this page, until the address has it: the state comes before the address, and the month the address still names would
   // look like a new link (the grid went there and back and took the focus from the strip).
   const [ownMonth, setOwnMonth] = useState<string | null>(null);
+  // The same at once, not with the next drawing: two quick clicks, and the second may go back to the month the address still names.
+  const askedMonth = useRef<string | null>(null);
   const jumpPending = linkKey !== null && linkKey !== settledMonth && ownMonth === null && active !== undefined;
   useEffect(() => {
     if (ownMonth === null || ownMonth !== linkKey) return;
     setSettledMonth(ownMonth);
     setOwnMonth(null);
+    askedMonth.current = null;
   }, [ownMonth, linkKey]);
   const chooseMonth = useCallback(
     (key: number) => {
       const own = `${String(documentId)}:${String(key)}`;
-      if (own === linkKey) return;
+      if (own === (askedMonth.current ?? linkKey)) return;
+      askedMonth.current = own;
       setOwnMonth(own);
       setFocusMonth(key % 100);
     },
