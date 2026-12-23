@@ -727,6 +727,16 @@ public sealed class GetTableSliceHandler(
             return scope;
         }
 
+        if (monthRouter is not null)
+        {
+            // The version of every source month in one statement, not one statement per month.
+            int[] sources = [.. rows
+                .Where(r => r.Kind == Domain.Entities.Calculations.FormulaError.BlockedKind)
+                .Select(r => r.SourcePeriodKey ?? periodKey)
+                .Distinct()];
+            await monthRouter.PrimeDocumentsAsync(documentId, sources, ct).ConfigureAwait(false);
+        }
+
         foreach (var row in rows)
         {
             if (mask.KeyOf(row.TableRowId, row.ColumnDefId) is not { } cell)
