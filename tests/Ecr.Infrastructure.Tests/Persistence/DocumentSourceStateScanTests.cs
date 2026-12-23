@@ -292,7 +292,7 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
 
             Assert.True(
                 ten.Token <= one.Token * 1.1 && ten.Fingerprint <= one.Fingerprint * 1.1,
-                $"Reads with 1 -> 10 other documents: token {one.Token} -> {ten.Token}, fingerprint {one.Fingerprint} -> {ten.Fingerprint}.");
+                $"Reads with 1 -> 10 other documents: token {one.Token} -> {ten.Token}, fingerprint {one.Fingerprint} -> {ten.Fingerprint} ({world._lastReads}).");
         }
         finally
         {
@@ -419,14 +419,14 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
         await FillAsync(document.TableInstanceId, rows, "S");
         await AssertSameAsync(sources);
         var range = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources);
-        Assert.True(range < 60, $"{range} pages for {rows} rows in one piece.");
+        Assert.True(range < 60, $"{range} pages for {rows} rows in one piece: {_lastReads}.");
 
         var other = await BuildAsync(Period(1), rowCount: 0);
         await FillAsync(other.TableInstanceId, 60_000, "O");
         await FillAsync(document.TableInstanceId, 1, "LATE");
         await AssertSameAsync(sources);
         var scattered = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources);
-        Assert.True(scattered < 450, $"{scattered} pages for {rows + 1} scattered rows.");
+        Assert.True(scattered < 450, $"{scattered} pages for {rows + 1} scattered rows: {_lastReads}.");
 
         // In one statement, as the application creates the rows of a table: their ids lie together.
         Task FillAsync(long instance, int count, string key) => ExecAsync(
@@ -465,12 +465,7 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
         SqlConnection connection, string statement, Source[] sources)
     {
         await using var command = connection.CreateCommand();
-        command.CommandText = statement;
-        command.Parameters.AddWithValue(
-            "@src", JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p }))));
-        command.Parameters.AddWithValue(
-            "@tab", JsonSerializer.Serialize(sources.SelectMany(s => s.Tables.Select(t => new { d = s.DocumentId, t }))));
-        command.Parameters.AddWithValue("@ftab", "[]"); // no table of these documents has a formula
+        Prepare(command, statement, sources);
         await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<(long, int, string)>();
         while (await reader.ReadAsync())
@@ -482,28 +477,52 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
         return rows;
     }
 
+    private static void Prepare(SqlCommand command, string statement, Source[] sources)
+    {
+        command.CommandText = statement;
+        command.Parameters.AddWithValue(
+            "@src", JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p }))));
+        command.Parameters.AddWithValue(
+            "@tab", JsonSerializer.Serialize(sources.SelectMany(s => s.Tables.Select(t => new { d = s.DocumentId, t }))));
+        command.Parameters.AddWithValue("@ftab", "[]"); // no table of these documents has a formula
+    }
+
     private async Task<(long Token, long Fingerprint)> BothReadsAsync(Source[] sources)
         => (await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources), await ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources));
 
-    /// <summary>Logical reads of the second execution, with a plan compiled for the present size of the tables.</summary>
+    /// <summary>
+    /// Pages the statement reads from the tables, with a plan compiled for their present size. As STATISTICS IO counts them, table by
+    /// table: the counter of the session also contains the pages of a compilation or of new statistics (500-800), and the server
+    /// may do either again at the second execution.
+    /// </summary>
     private async Task<long> ReadsAsync(string statement, Source[] sources)
     {
         await ExecAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
+        Assert.NotEmpty(await ReadAsync(connection, statement, sources));
 
-        async Task<long> SessionAsync()
+        var messages = new List<string>();
+        connection.InfoMessage += (_, e) => messages.Add(e.Message);
+        await using (var on = connection.CreateCommand())
         {
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+            on.CommandText = "SET LANGUAGE us_english; SET STATISTICS IO ON;";
+            await on.ExecuteNonQueryAsync();
         }
 
-        Assert.NotEmpty(await ReadAsync(connection, statement, sources));
-        var before = await SessionAsync();
-        await ReadAsync(connection, statement, sources);
-        return await SessionAsync() - before;
+        messages.Clear();
+        await using var command = connection.CreateCommand();
+        Prepare(command, statement, sources);
+        await command.ExecuteNonQueryAsync(); // the messages come only without a reader
+
+        var tables = System.Text.RegularExpressions.Regex.Matches(string.Join('\n', messages), @"Table '(?<t>[^']+)'\. Scan count \d+, logical reads (?<n>\d+)");
+        Assert.NotEmpty(tables);
+        _lastReads = string.Join(", ", tables.Select(t => $"{t.Groups["t"].Value} {t.Groups["n"].Value}"));
+        return tables.Sum(t => long.Parse(t.Groups["n"].Value, CultureInfo.InvariantCulture));
     }
+
+    /// <summary>The last <see cref="ReadsAsync"/> table by table, for the message of a red test.</summary>
+    private string _lastReads = string.Empty;
 
     private Task<TestDocument> BuildAsync(
         int period, TableLayoutKind layout = TableLayoutKind.PerPeriodInstance, int monthColumns = 0, int rowCount = 4)
