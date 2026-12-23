@@ -50,19 +50,14 @@ public sealed partial class UnlockedMonthRecalculation(
     public async Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct)
         => await MarkCoreAsync(new UnlockedMonths(projectId), changed, addedRows: false, ct).ConfigureAwait(false);
 
-    /// <summary>Finds the months, keeps those that may be recalculated and marks them.</summary>
-    /// <param name="scope">Which months.</param>
-    /// <param name="only">Narrows the months of the scope; <c>null</c> - all of them.</param>
-    /// <param name="addedRows">Journal the rows added since; the running migration has already journalled its own.</param>
-    /// <param name="ct">Cancellation token.</param>
-    private async Task<IReadOnlyList<CalculationTarget>> MarkCoreAsync(
-        UnlockedMonths scope, IReadOnlyCollection<CalculationTarget>? only, bool addedRows, CancellationToken ct)
+    /// <summary>The months of the scope whose template version changed after their last calculation, whatever their state is.</summary>
+    /// <remarks>
+    /// The last calculation of the month is the last full one (<see cref="FullCalculation"/>); see the port for the rest.
+    /// </remarks>
+    internal static async Task<List<MonthRow>> FindMigratedAsync(EcrDbContext db, UnlockedMonths scope, CancellationToken ct)
     {
-        // The last calculation of the month is the last full one (FullCalculation); see the port for the rest.
         var periods = scope.PeriodKeys is null ? null : JsonSerializer.Serialize(scope.PeriodKeys);
-        var returnedSheet = scope.Returned?.SheetDefId;
-        var approvedAt = scope.Returned?.ApprovedAt;
-        var migrated = await db.Database
+        return await db.Database
             .SqlQuery<MonthRow>(FormattableStringFactory.Create($$"""
                 SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey,
                        CONVERT(nvarchar(30), run.CalculatedAt, 126) AS CalculatedAt,
@@ -83,9 +78,23 @@ public sealed partial class UnlockedMonthRecalculation(
                                   AND (run.CalculatedAt IS NULL OR ti.ModifiedAt > run.CalculatedAt
                                        OR (ti.ModifiedAt > {3} AND ti.TableDefId IN
                                              (SELECT t.Id FROM cfg.TableDef AS t WHERE t.SheetDefId = {4}))))
-                """, scope.ProjectId, periods, scope.DocumentId, approvedAt, returnedSheet))
+                OPTION (RECOMPILE)
+                """, scope.ProjectId, periods, scope.DocumentId, scope.Returned?.ApprovedAt, scope.Returned?.SheetDefId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>Finds the months, keeps those that may be recalculated and marks them.</summary>
+    /// <param name="scope">Which months.</param>
+    /// <param name="only">Narrows the months of the scope; <c>null</c> - all of them.</param>
+    /// <param name="addedRows">Journal the rows added since; the running migration has already journalled its own.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<IReadOnlyList<CalculationTarget>> MarkCoreAsync(
+        UnlockedMonths scope, IReadOnlyCollection<CalculationTarget>? only, bool addedRows, CancellationToken ct)
+    {
+        var returnedSheet = scope.Returned?.SheetDefId;
+        var approvedAt = scope.Returned?.ApprovedAt;
+        var migrated = await FindMigratedAsync(db, scope, ct).ConfigureAwait(false);
         if (only is not null)
         {
             var kept = only.Select(t => (t.DocumentId, t.PeriodKey.Value)).ToHashSet();
@@ -186,7 +195,7 @@ public sealed partial class UnlockedMonthRecalculation(
     }
 
     /// <summary>A migrated month; the moments are ISO 8601 text: they only travel back to the second statement.</summary>
-    private sealed record MonthRow(long DocumentId, int PeriodKey, string? CalculatedAt, string? LastRunAt);
+    internal sealed record MonthRow(long DocumentId, int PeriodKey, string? CalculatedAt, string? LastRunAt);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Months opened after a version migration: {Targets}; {Queued} recalculations enqueued.")]
     private static partial void LogQueued(ILogger logger, int targets, int queued);
