@@ -1,9 +1,7 @@
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
-using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
-using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -18,67 +16,28 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </summary>
 public sealed partial class SourceCascadePendingGateUpstreamTests
 {
+    /// <summary>
+    /// A part of a publish that waits for its turn holds however long that takes (<see cref="SourceCascadePendingGatePublishIntentTests"/>).
+    /// One that could not be queued holds like every other stored recalculation: up to the limit, then "Validate" warns.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
-    public async Task Waiting_part_of_a_publish_holds_its_document_and_the_consumers_in_its_year()
+    public async Task Limit_of_a_publish_counts_only_after_a_failure()
     {
         var w = await ArrangeAsync();
+        var part = RecalcIntents.ForMethodologyDocument(new PublishRecalculationPart(w.Source.DocumentId, w.Year, [(w.Year * 100) + 1]));
+        var hourAgo = DateTime.UtcNow.AddHours(-1);
 
+        Assert.Equal(
+            (CascadePendingReason.SourceCascade, CascadePendingReason.SourceCascade, CascadePendingReason.None),
+            await WithIntentAsync(w, part, hourAgo, failed: false));
         Assert.Equal(
             (CascadePendingReason.NotQueued, CascadePendingReason.NotQueued, CascadePendingReason.None),
-            await WithIntentAsync(w, Part(w.Source.DocumentId, w.Year), DateTime.UtcNow));
+            await WithIntentAsync(w, part, DateTime.UtcNow));
         Assert.Equal(
-            (CascadePendingReason.None, CascadePendingReason.None, CascadePendingReason.None),
-            await WithIntentAsync(w, Part(w.Source.DocumentId, w.Year + 1), DateTime.UtcNow));
-
-        // The number of this document is the start of the other number.
-        Assert.Equal(
-            (CascadePendingReason.None, CascadePendingReason.None, CascadePendingReason.None),
-            await WithIntentAsync(w, Part((w.Source.DocumentId * 10) + 2, w.Year), DateTime.UtcNow));
-
-        static RecalcIntent Part(long document, int year)
-            => RecalcIntents.ForMethodologyDocument(new PublishRecalculationPart(document, year, [(year * 100) + 1]));
-    }
-
-    /// <summary>The publish has not been split into documents: found by the binding, also of a methodology that imports the published one.</summary>
-    /// <param name="imported">The published methodology is a library of the bound one.</param>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Card", "integ-recalc-self-heal")]
-    public async Task Waiting_publish_holds_the_documents_bound_to_it_and_their_consumers(bool imported)
-    {
-        var w = await ArrangeAsync();
-        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        var published = await VersionAsync(db, new DateOnly(w.Year, 1, 1));
-        var bound = published;
-        if (imported)
-        {
-            bound = await VersionAsync(db, new DateOnly(w.Year, 1, 1));
-            db.MethodologyImports.Add(new MethodologyImport(bound.Id, published.MethodologyId, bound.MethodologyId));
-        }
-
-        var binding = new CalculationBinding(w.Source.TableDefId, w.Source.ColumnDefIds[0], bound.MethodologyId, "E", "{}");
-        db.CalculationBindings.Add(binding);
-        await db.SaveChangesAsync();
-        try
-        {
-            Assert.Equal(
-                (CascadePendingReason.NotQueued, CascadePendingReason.NotQueued, CascadePendingReason.None),
-                await WithIntentAsync(w, RecalcIntents.ForMethodologyPublish(published.MethodologyId, published.Id), DateTime.UtcNow));
-
-            // In force only from the next year.
-            var later = await VersionAsync(db, new DateOnly(w.Year + 1, 1, 1), published.MethodologyId);
-            Assert.Equal(
-                (CascadePendingReason.None, CascadePendingReason.None, CascadePendingReason.None),
-                await WithIntentAsync(w, RecalcIntents.ForMethodologyPublish(later.MethodologyId, later.Id), DateTime.UtcNow));
-        }
-        finally
-        {
-            await db.CalculationBindings.Where(b => b.Id == binding.Id).ExecuteDeleteAsync();
-        }
+            (CascadePendingReason.NotQueuedOverdue, CascadePendingReason.NotQueuedOverdue, CascadePendingReason.None),
+            await WithIntentAsync(w, part, hourAgo));
     }
 
     /// <summary>The approval of a source sheet holds the consumers that read the source only when approved; a source is of their project.</summary>
@@ -168,36 +127,20 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         }
     }
 
-    private static async Task<MethodologyVersion> VersionAsync(EcrDbContext db, DateOnly from, int? methodologyId = null)
-    {
-        if (methodologyId is null)
-        {
-            var methodology = new Methodology(
-                EcrCode.Create($"WP_{Guid.NewGuid():N}"[..11].ToUpperInvariant()),
-                new LocalizedText(new Dictionary<string, string> { ["en"] = "waiting publish" }));
-            db.Methodologies.Add(methodology);
-            await db.SaveChangesAsync();
-            methodologyId = methodology.Id;
-        }
-
-        var version = new MethodologyVersion(
-            methodologyId.Value, from.ToString("yyyy", System.Globalization.CultureInfo.InvariantCulture), CalculationLevel.Configuration,
-            createdByUserId: 1, DateTime.UtcNow);
-        db.MethodologyVersions.Add(version);
-        await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlAsync(
-            $"UPDATE calc.MethodologyVersion SET Status = {(byte)TemplateVersionStatus.Published}, EffectiveFrom = {from}, PublishedAt = SYSUTCDATETIME(), ChangeReason = N'test' WHERE Id = {version.Id}");
-        return version;
-    }
-
     /// <summary>The answers for the three documents while the intent waits; due far in the future, so no dispatcher takes it.</summary>
+    /// <param name="w">The documents.</param>
+    /// <param name="intent">The intent.</param>
+    /// <param name="createdAt">When its change was made.</param>
+    /// <param name="autoBindings">Edges that follow the cells of the source; <c>null</c> - all.</param>
+    /// <param name="failed">The queue has refused it once.</param>
     private async Task<(CascadePendingReason Source, CascadePendingReason Consumer, CascadePendingReason Other)> WithIntentAsync(
-        World w, RecalcIntent intent, DateTime createdAt, IReadOnlyCollection<int>? autoBindings = null)
+        World w, RecalcIntent intent, DateTime createdAt, IReadOnlyCollection<int>? autoBindings = null, bool failed = true)
     {
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        string? error = failed ? "The queue does not answer." : null;
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
-            VALUES ({intent.Kind}, {intent.DedupKey}, {intent.PayloadJson}, {createdAt}, '2099-01-01', 1)
+            INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, LastError)
+            VALUES ({intent.Kind}, {intent.DedupKey}, {intent.PayloadJson}, {createdAt}, '2099-01-01', 1, {error})
             """);
         try
         {

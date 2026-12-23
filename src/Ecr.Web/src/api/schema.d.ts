@@ -46718,9 +46718,14 @@ export interface components {
         DocumentPermitHistoryDto: {
             /**
              * Format: int32
-             * @description Cells with entered data in a month shared by two permits and not split yet.
+             * @description Cells with entered data in a month shared by two permits and not split yet, hidden ones included.
              */
             cellsNeedingSplit: number;
+            /**
+             * @description The history of a permit cell or a month cell of a listed row is left out: the reader may not see it.
+             * @default false
+             */
+            hasHidden: boolean;
             /** @description Header fields with history. */
             header: components["schemas"]["HeaderPermitHistoryDto"][];
             /** @description Rows with history (only those the reader can see). */

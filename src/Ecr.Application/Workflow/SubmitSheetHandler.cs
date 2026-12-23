@@ -102,7 +102,13 @@ public sealed class SubmitSheetHandler(
 
     // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду для перевірки покриття. `null`
     // (тестові фабрики) — Id як є.
-    IColumnPathMapper? columnMapper = null)
+    IColumnPathMapper? columnMapper = null,
+
+    // Q-17: owner month of a column, for the texts of a refusal; `null` - tests.
+    IMonthColumnRouter? monthRouter = null,
+
+    // Text of the note about warnings outside the submitter's view; `null` - tests, the text is English.
+    IUiStringCatalog? uiStrings = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -685,9 +691,10 @@ public sealed class SubmitSheetHandler(
             // не називаються. Приховані помилки — одним знеособленим
             // зауваженням без числа й адреси (`HiddenValidationIssues`).
             var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-            DocumentReadScope? readable = null;
+            var readable = await Documents.MonthOwnerReadScope
+                .InPeriodAsync(monthRouter, metadata, documentId, key, anyPeriod, ct).ConfigureAwait(false);
             var shown = Validation.HiddenValidationIssues.ForViewer(
-                blocking, m => Validation.HiddenValidationIssues.CanSee(readable ??= anyPeriod.InPeriod(key), m));
+                blocking, m => Validation.HiddenValidationIssues.CanSee(readable, m));
             var onlyHidden = shown.Count == 1 && Validation.HiddenValidationIssues.IsPlaceholder(shown[0]);
 
             // ⚠ Число — лише разом із видимими: `messageCount` рахує рядки
@@ -729,9 +736,10 @@ public sealed class SubmitSheetHandler(
         // забороною читання) підтверджувати нема чого — він його не бачить, а
         // нічого не блокуючи, воно не має й тримати подання (`HiddenValidationIssues`).
         var shownWarnings = new List<Validation.ValidationMessage>();
+        DocumentReadScope? warnScope = null;
         if (warnings.Count > 0)
         {
-            var warnScope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+            warnScope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
             DocumentReadScope? warnReadable = null;
             shownWarnings = OrderAsOnScreen(
                 Validation.HiddenValidationIssues.ForViewer(
@@ -741,14 +749,25 @@ public sealed class SubmitSheetHandler(
 
         if (shownWarnings.Count > 0 && !acknowledgeWarnings)
         {
+            // Q-17: a warning in a column whose owner month is closed to the submitter asks for the confirmation as before; its text and
+            // place stand as one note without them.
+            var listable = await Documents.MonthOwnerReadScope
+                .InPeriodAsync(monthRouter, metadata, documentId, key, warnScope!, ct).ConfigureAwait(false);
+            var listed = shownWarnings.FindAll(m => Validation.HiddenValidationIssues.CanSee(listable, m));
+            if (listed.Count < shownWarnings.Count)
+            {
+                var catalog = uiStrings is null ? null : await uiStrings.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
+                listed.Add(Validation.HiddenValidationIssues.HiddenWarning(catalog));
+            }
+
             throw new BusinessRuleException(
                 ErrorCodes.SubmitBlocked,
-                $"Подання потребує підтвердження: попереджень валідації — {shownWarnings.Count}.",
+                $"Подання потребує підтвердження: попереджень валідації — {listed.Count}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = WarningsNeedConfirmationMessageKey,
-                    ["messages"] = MessageDetails(shownWarnings),
-                    ["messageCount"] = shownWarnings.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["messages"] = MessageDetails(listed),
+                    ["messageCount"] = listed.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
 

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -86,6 +87,7 @@ public sealed partial class SourceImpactApiTests
         }
 
         await FailFirstEnqueue.AssertHealedAsync(plan, outbox: true).ConfigureAwait(true);
+        await AssertDispatchedAsync(s.World.Source.DocumentId).ConfigureAwait(true);
         var target = Assert.Single(plan.Enqueued);
         Assert.Equal(confirmed, target.EndsWith("-appr", StringComparison.Ordinal));
 
@@ -100,6 +102,35 @@ public sealed partial class SourceImpactApiTests
         if (!confirmed)
         {
             Assert.Equal("Act 12", JsonDocument.Parse(events[0]).RootElement.GetProperty("reason").GetString());
+        }
+    }
+
+    /// <summary>
+    /// Waits until the intent of the source document is dispatched: the handler writes the security event after the enqueue, and the mark
+    /// comes after both.
+    /// </summary>
+    private async Task AssertDispatchedAsync(long sourceDocumentId)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+        while (true)
+        {
+            await using var db = sql.CreateContext();
+            var intents = await db.RecalcOutbox.AsNoTracking()
+                .Where(i => i.Kind == RecalcIntents.SourceApproval)
+                .ToListAsync().ConfigureAwait(false);
+            var own = intents
+                .Where(i => RecalcIntents.Read<RecalcIntents.SourceApprovalPayload>(i.PayloadJson).DocumentId == sourceDocumentId)
+                .ToList();
+            if (own.Count > 0 && own.TrueForAll(i => i.DispatchedAt is not null))
+            {
+                return;
+            }
+
+            Assert.True(
+                DateTime.UtcNow < deadline,
+                $"The intent of source document {sourceDocumentId} was enqueued, but not marked as dispatched within a minute: "
+                + (own.Count == 0 ? "there is no such intent" : string.Join("; ", own.Select(i => $"attempts {i.Attempts}, error: {i.LastError ?? "none"}"))));
+            await Task.Delay(100).ConfigureAwait(false);
         }
     }
 

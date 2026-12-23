@@ -44,7 +44,10 @@ public sealed class ApproveSheetHandler(
     ISourceCascadePendingGate? cascadeGate = null,
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the approval transaction; `null` — the old
     // after-commit trigger call.
-    IRecalcOutbox? recalcOutbox = null)
+    IRecalcOutbox? recalcOutbox = null,
+    // Q-17: owner month of a column, for the texts of a refusal; `null` - test factories.
+    IMonthColumnRouter? monthRouter = null,
+    IMetadataCache? metadata = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -322,7 +325,8 @@ public sealed class ApproveSheetHandler(
         CancellationToken ct)
     {
         var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var readable = anyPeriod.InPeriod(key);
+        var readable = await Documents.MonthOwnerReadScope
+            .InPeriodAsync(monthRouter, metadata, documentId, key, anyPeriod, ct).ConfigureAwait(false);
         var shown = Validation.HiddenValidationIssues.ForViewer([.. errors], m => Validation.HiddenValidationIssues.CanSee(readable, m));
         var onlyHidden = shown.Count == 1 && Validation.HiddenValidationIssues.IsPlaceholder(shown[0]);
 

@@ -191,33 +191,39 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// <summary>
     /// Waits until no recalculation job of the stand's document is queued or running — by the same view the test asserts at
     /// its end (calc-status activeJobs: it also lists the debounced per-period cascade jobs of the Quartz queue, whose rows
-    /// carry the target in the job id, not in TargetKey) and by the job rows of the document.
+    /// carry the target in the job id, not in TargetKey) and by the job rows of the document. A publish leaves its parts to the dispatcher
+    /// of <c>itg.RecalcOutbox</c>: they are read before the jobs, so a part that becomes a job meanwhile is seen as one of the two.
     /// </summary>
     private static async Task DrainDocumentJobsAsync(EcrApiFactory app, HttpClient reader, Stand s)
     {
         var prefix = $"IRecalculationJob~doc{s.Document.DocumentId.ToString(CultureInfo.InvariantCulture)}-";
+        var partPrefix = $"doc{s.Document.DocumentId.ToString(CultureInfo.InvariantCulture)}:";
         var until = DateTime.UtcNow + Deadline;
         while (true)
         {
+            await using var db = s.Builder.CreateContext();
+            var parts = await db.RecalcOutbox.AsNoTracking()
+                .Where(i => i.Kind == RecalcIntents.MethodologyDocument && i.DedupKey.StartsWith(partPrefix) && i.DispatchedAt == null)
+                .Select(i => "intent " + i.DedupKey)
+                .ToListAsync().ConfigureAwait(false);
             var status = await JsonAsync(
                 await reader.GetAsync(new Uri(
                     $"/api/v1/documents/{s.Document.DocumentId}/calc-status?periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(false),
                 HttpStatusCode.OK).ConfigureAwait(false);
             var active = status.GetProperty("activeJobs").EnumerateArray().Select(j => j.GetProperty("jobId").GetString()).ToList();
-            await using var db = s.Builder.CreateContext();
             var live = await db.JobProgresses.AsNoTracking()
                 .Where(p => (p.TargetKey!.StartsWith(prefix) || p.JobId.StartsWith(prefix))
                             && (p.State == "Queued" || p.State == "Running"))
                 .Select(p => p.JobId)
                 .ToListAsync().ConfigureAwait(false);
-            if (active.Count == 0 && live.Count == 0)
+            if (parts.Count == 0 && active.Count == 0 && live.Count == 0)
             {
                 return;
             }
 
             Assert.True(
                 DateTime.UtcNow < until,
-                $"Jobs of the document did not finish: {string.Join(", ", active.Concat(live).Distinct())}\n{app.ErrorsText}");
+                $"Jobs of the document did not finish: {string.Join(", ", parts.Concat(active).Concat(live).Distinct())}\n{app.ErrorsText}");
             await Task.Delay(200).ConfigureAwait(false);
         }
     }

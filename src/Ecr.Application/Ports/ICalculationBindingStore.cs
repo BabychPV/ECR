@@ -291,6 +291,21 @@ public interface ICalculationBindingStore
     public Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<BoundDocumentPeriod>>([]);
+
+    /// <summary>The same document periods, read only for some documents.</summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="endFrom">Lower bound of the period end date (inclusive).</param>
+    /// <param name="endBefore">Upper bound of the period end date (exclusive); null - open.</param>
+    /// <param name="documentIds">Documents of interest; <c>null</c> - all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Distinct (document, period) pairs.</returns>
+    /// <remarks>Default - filters the full list (test fakes); the real store narrows its query.</remarks>
+    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+        int methodologyId, DateOnly endFrom, DateOnly? endBefore, IReadOnlyCollection<long>? documentIds, CancellationToken ct)
+    {
+        var all = await ListBoundDocumentPeriodsAsync(methodologyId, endFrom, endBefore, ct).ConfigureAwait(false);
+        return documentIds is null ? all : [.. all.Where(p => documentIds.Contains(p.DocumentId))];
+    }
 }
 
 /// <summary>Receiver column of a binding: everything that needs to be known about it on write.</summary>
@@ -336,7 +351,7 @@ public sealed record ActiveColumnBinding(
 /// <param name="NameL10n">Назва таблиці мовами каталогу.</param>
 public sealed record BoundTableName(string Code, Ecr.Domain.ValueObjects.LocalizedText NameL10n);
 
-/// <summary>A document period bound to a methodology (<see cref="ICalculationBindingStore.ListBoundDocumentPeriodsAsync"/>).</summary>
+/// <summary>A document period bound to a methodology (<see cref="ICalculationBindingStore.ListBoundDocumentPeriodsAsync(int, DateOnly, DateOnly?, CancellationToken)"/>).</summary>
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Period key.</param>
 /// <param name="PeriodEnd">Period end date (the methodology version is resolved on it).</param>

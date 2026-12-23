@@ -51,7 +51,8 @@ public sealed class AddRowPermitHandler(
     IPeriodStore? periods = null,    // ✎ C-10: межі періоду комірки для одиниці поділу (квартал/рік). `null` (тести) — як для місячного.
     ISheetEditGate? sheetGate = null,    // ✎ B79 (Q9): повторна перевірка річного рішення під замками аркушів року.
     IDocumentStore? documents = null,    // ✎ B2 (L5, дефект 2): версія сегментів (чинна) для перекладу цілі запису. `null` (тести) — Id екземпляра.
-    IColumnPathMapper? columnMapper = null)    // ✎ B2 (L5, дефект 2): колонка версії періоду → колонка версії сегментів.
+    IColumnPathMapper? columnMapper = null,    // ✎ B2 (L5, дефект 2): колонка версії періоду → колонка версії сегментів.
+    IMonthColumnRouter? monthRouter = null)    // Q-17: owner month of a column; `null` - tests.
 {
     /// <summary>Adds the permit and returns the row's history.</summary>
     public async Task<RowPermitHistoryDto> HandleAsync(long documentId, AddRowPermitRequest request, CancellationToken ct)
@@ -152,7 +153,11 @@ public sealed class AddRowPermitHandler(
         var bounds = periods is null
             ? null
             : await periods.FindPeriodBoundsAsync(documentId, row.Instance.PeriodKey, ct).ConfigureAwait(false);
-        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, ct, bounds).ConfigureAwait(false);
+        var readable = await MonthOwnerReadScope.InPeriodAsync(
+                monthRouter, metadata, documentId, new PeriodKey(row.Instance.PeriodKey),
+                await access.ReadScopeAsync(row.Profile, documentId, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
+        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, readable, ct, bounds).ConfigureAwait(false);
     }
 }
 
@@ -177,7 +182,8 @@ public sealed class UndoRowPermitHandler(
     IPeriodStore? periods = null,    // ✎ C-10: див. AddRowPermitHandler.
     ISheetEditGate? sheetGate = null,    // ✎ B79 (Q9): див. AddRowPermitHandler.
     IDocumentStore? documents = null,    // ✎ B2 (L5, дефект 2): див. AddRowPermitHandler.
-    IColumnPathMapper? columnMapper = null)
+    IColumnPathMapper? columnMapper = null,
+    IMonthColumnRouter? monthRouter = null)    // Q-17: see AddRowPermitHandler.
 {
     /// <summary>Removes the latest permit and returns the row's history.</summary>
     public async Task<RowPermitHistoryDto> HandleAsync(long documentId, UndoRowPermitRequest request, CancellationToken ct)
@@ -239,7 +245,11 @@ public sealed class UndoRowPermitHandler(
         var bounds = periods is null
             ? null
             : await periods.FindPeriodBoundsAsync(documentId, row.Instance.PeriodKey, ct).ConfigureAwait(false);
-        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, ct, bounds).ConfigureAwait(false);
+        var readable = await MonthOwnerReadScope.InPeriodAsync(
+                monthRouter, metadata, documentId, new PeriodKey(row.Instance.PeriodKey),
+                await access.ReadScopeAsync(row.Profile, documentId, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
+        return await PermitHistoryReader.RowAsync(store, registries, row, currentUser.Language, readable, ct, bounds).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -492,7 +502,8 @@ public sealed class GetPermitHistoryHandler(
     ICurrentUser currentUser,
     IPermitRegistryIndex? permitTargets = null,
     IPeriodStore? periods = null,    // ✎ C-10: межі періоду для одиниці поділу (квартал/рік).
-    IColumnPathMapper? columnMapper = null)    // ✎ B2 L2 (знахідка 6): Id сегментів (чинна версія) → колонки версії періоду.
+    IColumnPathMapper? columnMapper = null,    // ✎ B2 L2 (знахідка 6): Id сегментів (чинна версія) → колонки версії періоду.
+    IMonthColumnRouter? monthRouter = null)    // Q-17: owner month of a column; `null` - tests.
 {
     /// <summary>The history.</summary>
     public async Task<DocumentPermitHistoryDto> HandleAsync(long documentId, int periodKey, CancellationToken ct)
@@ -525,7 +536,9 @@ public sealed class GetPermitHistoryHandler(
             ? await SegmentTranslation.BuildAsync(
                 segments, snapshot, await metadata.GetAsync(currentVersionId, ct).ConfigureAwait(false), columnMapper, ct).ConfigureAwait(false)
             : SegmentTranslation.Identity;
-        var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(period);
+        var readable = await MonthOwnerReadScope.InPeriodAsync(
+                monthRouter, metadata, documentId, period, await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
 
         // Header fields with history.
         var headerValues = await headers.GetValuesForVersionAsync(documentId, periodVersionId, ct).ConfigureAwait(false);
@@ -543,9 +556,12 @@ public sealed class GetPermitHistoryHandler(
 
         // Rows with history, visible to the reader, present in the period.
         var tables = snapshot.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
-        var rowGroups = segments
-            .Where(s => translate.Table(s.Segment) is { } t && tables.ContainsKey(t)
-                        && readable.CanReadTable(t) && readable.CanReadColumn(translate.Column(s.Segment)!.Value))
+        var inTables = segments
+            .Where(s => translate.Table(s.Segment) is { } t && tables.ContainsKey(t) && readable.CanReadTable(t))
+            .ToList();
+        var hasHidden = inTables.Exists(s => !readable.CanReadColumn(translate.Column(s.Segment)!.Value));
+        var rowGroups = inTables
+            .Where(s => readable.CanReadColumn(translate.Column(s.Segment)!.Value))
             .GroupBy(s => (translate.Table(s.Segment)!.Value, s.Segment.SheetCopyId, s.Segment.RowKey!, translate.Column(s.Segment)!.Value))
             .ToList();
 
@@ -655,11 +671,17 @@ public sealed class GetPermitHistoryHandler(
                     [.. h.Segments.Select(s => s.Segment)], h.Segments.ToDictionary(s => s.Segment.Id, s => s.AddedBy), entries, language)))
             .ToList();
 
-        var rowDtos = rowTargets
+        var built = rowTargets
             .OrderBy(r => r.Table.Code, StringComparer.Ordinal).ThenBy(r => r.RowKey, StringComparer.Ordinal)
-            .Select(r => PermitHistoryReader.RowDto(r, entries, parts, language))
+            .Select(r => PermitHistoryReader.RowDto(r, entries, parts, readable, language))
             .ToList();
 
-        return new DocumentPermitHistoryDto(headerDtos, rowDtos, rowDtos.Sum(r => r.SplitMonths.Sum(m => m.ColumnCodes.Count)));
+        // A row is listed under the header permit only because of its month cells: with none of them to show it is left out.
+        var rowDtos = built
+            .Where(r => !r.Hidden || r.Dto.PermitSource != "header" || r.Dto.SplitMonths.Any(m => m.Cells.Count > 0))
+            .Select(r => r.Dto)
+            .ToList();
+
+        return new DocumentPermitHistoryDto(headerDtos, rowDtos, built.Sum(r => r.Pending), hasHidden || built.Exists(r => r.Hidden));
     }
 }

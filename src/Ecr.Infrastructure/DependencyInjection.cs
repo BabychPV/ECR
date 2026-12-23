@@ -160,8 +160,8 @@ public static class DependencyInjection
 
         // Каталог джерела читають перед екраном: межа коротка, 1–60 с (ФВ-13.13).
         services.AddSingleton(new Application.Integration.SourceCatalogPolicy(TimeSpan.FromSeconds(Math.Clamp(
-            ReadInt(configuration, "Integration:CatalogTimeoutSeconds", Application.Integration.SourceCatalogPolicy.DefaultTimeoutSeconds),
-            1, 60))));
+            ReadInt(configuration, Application.Integration.SourceCatalogPolicy.TimeoutSecondsKey, Application.Integration.SourceCatalogPolicy.DefaultTimeoutSeconds),
+            1, Application.Integration.SourceCatalogPolicy.MaxTimeoutSeconds))));
         // no-hardcode-sources AC-1: імена колонок для підказок ролей майстра — з конфігурації, типово стандарт RTQP.
         services.AddSingleton(Application.Integration.SourceColumnHints.From(key => configuration[key]));
         // source-test-hang: дедлайн перевірки з'єднання поверх драйвера, 1–90 с (стеля — клієнт чекає 90 + 15 с).

@@ -89,8 +89,20 @@ public static partial class MethodologyPublishRecalculation
     /// <param name="version">The published version.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Documents and years in order; empty - nothing to recalculate.</returns>
-    public static async Task<IReadOnlyList<PublishRecalculationPart>> PlanAsync(
+    public static Task<IReadOnlyList<PublishRecalculationPart>> PlanAsync(
         ICalculationBindingStore bindings, Methodology methodology, MethodologyVersion version, CancellationToken ct)
+        => PlanAsync(bindings, methodology, version, documentIds: null, ct);
+
+    /// <summary>The same plan, read only for some documents.</summary>
+    /// <param name="bindings">Binding store (candidate periods).</param>
+    /// <param name="methodology">Methodology with all its versions loaded.</param>
+    /// <param name="version">The published version.</param>
+    /// <param name="documentIds">Documents of interest; <c>null</c> - all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Documents and years in order; empty - nothing to recalculate.</returns>
+    public static async Task<IReadOnlyList<PublishRecalculationPart>> PlanAsync(
+        ICalculationBindingStore bindings, Methodology methodology, MethodologyVersion version,
+        IReadOnlyCollection<long>? documentIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(bindings);
         if (RangeOf(methodology, version) is not { } range)
@@ -99,7 +111,7 @@ public static partial class MethodologyPublishRecalculation
         }
 
         var candidates = await bindings
-            .ListBoundDocumentPeriodsAsync(methodology.Id, range.From, range.Before, ct)
+            .ListBoundDocumentPeriodsAsync(methodology.Id, range.From, range.Before, documentIds, ct)
             .ConfigureAwait(false);
         return [.. InRange(methodology, version, candidates)
             .GroupBy(t => (t.DocumentId, t.PeriodKey.Year))

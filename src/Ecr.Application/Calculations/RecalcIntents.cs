@@ -67,6 +67,11 @@ public static class RecalcIntents
         return Create(MethodologyDocument, Invariant($"doc{part.DocumentId}:{string.Join(',', part.PeriodKeys)}"), part);
     }
 
+    /// <summary>How the keys of all parts of one document and year start: their periods are <c>{year}MM</c>.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="year">Year.</param>
+    public static string MethodologyDocumentKeyStart(long documentId, int year) => Invariant($"doc{documentId}:{year:D4}");
+
     /// <summary>A4 intent.</summary>
     /// <param name="documentId">Source document.</param>
     /// <param name="sheetDefId">Sheet.</param>

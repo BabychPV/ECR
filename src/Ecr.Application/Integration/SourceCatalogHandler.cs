@@ -29,8 +29,14 @@ public sealed record SourceCatalogPage(IReadOnlyList<SourceCatalogItem> Items, s
 /// <param name="Timeout">Скільки чекати джерело, перш ніж відповісти 503.</param>
 public sealed record SourceCatalogPolicy(TimeSpan Timeout)
 {
+    /// <summary>Configuration key of the limit; the timeout messages name it (<c>SourceTimeoutTextTests</c>).</summary>
+    public const string TimeoutSecondsKey = "Integration:CatalogTimeoutSeconds";
+
     /// <summary>Типова межа, секунд (<c>Integration:CatalogTimeoutSeconds</c>).</summary>
     public const int DefaultTimeoutSeconds = 10;
+
+    /// <summary>Highest limit, seconds: a higher configured value counts as this one. The timeout messages name it.</summary>
+    public const int MaxTimeoutSeconds = 60;
 
     /// <summary>Годинник межі; типово — системний.</summary>
     /// <remarks>
