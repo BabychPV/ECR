@@ -124,6 +124,7 @@ function open(table: Table, readOnly = false): { readonly rest: () => void; read
     }
     if (url.endsWith('/tables/1/query')) return new Promise<Response>(() => undefined);
     if (url.endsWith('/tables/1/totals')) { await restReady; return json({ columns: { AMOUNT: { sum: '2000', count: Total } }, watermark: 'AAAAAAAAAAk=', ...rowset }); }
+    if (/\/registries\/REG7\/entries\/7999/.test(url)) return json({ id: 7999, code: 'OLD', displayL10n: { values: { en: 'Old field' } }, validFrom: null, validTo: '2020-01-01' });
     if (/\/registries\/REG7\/entries/.test(url)) { await namesReady; return json([entry(7525, 'Atyrau')]); }
     if (/\/registries\/REG8\/entries/.test(url)) { await namesReady; return json([entry(7528, 'Offshore')]); }
     if (/\/units$/.test(url)) { await namesReady; return json([{ id: 41, code: 'kg', dimensionCode: 'M' }]); }
@@ -243,6 +244,17 @@ describe('the first rows of a table that is still loading', () => {
     const entries = table.asked.filter((url) => /\/entries/.test(url));
     expect(entries.length).toBe(new Set(entries).size);
     expect(entries).toHaveLength(2);
+  });
+
+  it('a kept filter by a value that stands in no row read so far: its name is asked for, the mark never shows 7999', async () => {
+    window.sessionStorage.setItem('ecr.tq.1', JSON.stringify({ filters: [{ col: 'REGION', op: 'in', vs: ['7999'] }], sort: [] }));
+    const table = open(Hers);
+    await opened();
+    const mark = (): string => document.querySelector('[data-tq-chip="REGION"]')?.textContent ?? '';
+    await waitFor(() => expect(mark()).toContain('…'));
+    expect(mark()).not.toContain('7999');
+    table.names();
+    await waitFor(() => expect(mark()).toContain('Old field'));
   });
 
   it('sorting by a header asks the server for the order of the whole table and never sorts the rows read so far', async () => {

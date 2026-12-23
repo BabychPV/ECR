@@ -19,6 +19,7 @@ import {
   type TableQuery,
 } from './tableQuery';
 import { FilterButtonFace } from './FilterButtonFace';
+import { NameOnItsWay } from './LookupCellEditor';
 import { SyncRows } from './useTableQueryView';
 import { runSliced } from './slicedWork';
 import './tableQueryBar.css';
@@ -165,11 +166,22 @@ function valueList(values: readonly FacetValue[], chosen: readonly string[], nee
   };
 }
 
+/**
+ * What stands for a value: of a registry or a unit - its name, «…» while it is on its way, or that it is not available; ⛔ never the identifier
+ * (fx-head-preview-raw-codes). Of any other column - the value itself. `unnamed` - the server has answered and gives no name.
+ */
+function nameOf(column: ColumnDto, value: string, context: QueryContext, unnamed = false): string {
+  const name = context.labelOf?.(column, value);
+  if (column.dataType !== 'Lookup' && column.dataType !== 'Unit') return name ?? value;
+
+  return name === undefined || (unnamed && name === NameOnItsWay) ? t('grid.nameUnknown') : name;
+}
+
 function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: QueryContext): string {
   if (filter.op === 'empty' || filter.op === 'notEmpty') return '';
   if (filter.vs !== undefined) {
     return filter.vs
-      .map((value) => (value === '' ? t('grid.query.emptyValue') : column === undefined ? value : (context.labelOf?.(column, value) ?? value)))
+      .map((value) => (value === '' ? t('grid.query.emptyValue') : column === undefined ? value : nameOf(column, value, context)))
       .join(', ');
   }
 
@@ -288,14 +300,14 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   // One list for both sources: values counted here from a table that is loaded whole, or served for a longer one.
   const list = useMemo((): ShownList | null => {
     if (draftColumn === undefined || chosen === undefined || listCode === null) return null;
-    const labelOf = (value: string): string => (value === '' ? t('grid.query.emptyValue') : (context.labelOf?.(draftColumn, value) ?? value));
+    const labelOf = (value: string): string => (value === '' ? t('grid.query.emptyValue') : nameOf(draftColumn, value, context));
     if (loadDistinct === undefined) {
       return facets === null ? null : { ...valueList(facets, chosen, valueSearch, labelOf), searchable: facets.length > ShownValues };
     }
     // What is ticked stays in the list whatever was searched for since: it can be seen and taken off.
     const served = remote?.values ?? [];
     const text = (value: string, label?: string | null): string =>
-      value === '' ? labelOf(value) : (label ?? labels.current.get(`${listCode}:${value}`) ?? labelOf(value));
+      value === '' ? labelOf(value) : (label ?? labels.current.get(`${listCode}:${value}`) ?? nameOf(draftColumn, value, context, label === null));
     const kept = chosen.filter((value) => !served.some((item) => item.value === value));
 
     return {

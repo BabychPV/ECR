@@ -53,7 +53,7 @@ import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
 import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
-import { createLookupCellEditor, lookupCellDisplay, lookupIdOfText } from './LookupCellEditor';
+import { createLookupCellEditor, lookupCellDisplay, lookupIdOfText, NameOnItsWay } from './LookupCellEditor';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
 import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
@@ -1543,8 +1543,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // their name is fetched separately, instead of a raw id in the cell.
   // ⛔ From the WHOLE table, not the filtered view: otherwise every filter gives a new list, and with it the row states for Issues
   // are worked out again (fx-table-filter-freeze-counts); the filter's own value list also names rows that are hidden now.
+  // ✎ Paging: a value chosen in the filter may stand in no row that is read (a kept filter): its name is asked for as well. As text: a filter
+  // that names nothing new gives the same requests.
+  const chosenIds = useMemo(
+    () => JSON.stringify(tableQuery.filters.flatMap((filter) => {
+      const column = filter.vs === undefined ? undefined : fullSlice?.columns.find((candidate) => candidate.code === filter.col);
+
+      return column?.dataType === 'Lookup' ? unlistedIdsOf(filter.vs ?? [], lookupEntriesByRegistryId.get(column.lookupRegistryDefId ?? 0)).map((id) => [column.lookupRegistryDefId, id]) : [];
+    })),
+    [tableQuery.filters, fullSlice, lookupEntriesByRegistryId],
+  );
   const unlistedRequests = useMemo(() => {
     if (fullSlice === undefined) return [];
+    const chosen = JSON.parse(chosenIds) as [number, number][];
 
     return lookupRegistryCodes.flatMap(({ id, code }) => {
       const columnCodes = fullSlice.columns
@@ -1553,13 +1564,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (columnCodes.length === 0) return [];
 
       const ids = unlistedIdsOf(
-        fullSlice.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode])),
+        [...chosen.filter(([registryId]) => registryId === id).map(([, entry]) => entry), ...fullSlice.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode]))],
         lookupEntriesByRegistryId.get(id),
       );
 
       return ids.length === 0 ? [] : [{ registryId: id, code, ids }];
     });
-  }, [fullSlice, lookupRegistryCodes, lookupEntriesByRegistryId]);
+  }, [fullSlice, chosenIds, lookupRegistryCodes, lookupEntriesByRegistryId]);
 
   const unlistedDetailsByRegistryId = useUnlistedLookupDetails(unlistedRequests, accessDocumentId);
   const unlistedLabelsByRegistryId = useMemo(
@@ -1791,7 +1802,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // ✎ integ-table-filter-sort (review #1415): text sorts by the reader's UI alphabet (en / ru / kz).
     locale: language(),
     labelOf: (column, value) =>
-      column.lookupRegistryDefId === null ? value : (lookupLabel(column.lookupRegistryDefId, Number(value)) ?? value),
+      // ⛔ Never the identifier: as the cell shows it - the name, «…» while it is on its way, or that it is not available.
+      column.dataType === 'Unit'
+        ? unitCellDisplay(value, units.data)
+        : column.lookupRegistryDefId === null
+          ? value
+          : (lookupLabel(column.lookupRegistryDefId, Number(value)) ?? unlistedLabelsByRegistryId.get(column.lookupRegistryDefId)?.get(Number(value)) ?? NameOnItsWay),
   };
   const totalsRef = useRef(totals);
   totalsRef.current = totals;
@@ -2209,7 +2225,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   /** Lays the buffer out over the rows of `data` from `anchor` and rejects the whole batch if any are forbidden. */
   const pasteInto = useCallback(
     (data: TableSliceDto, text: string, anchor: { readonly rowIndex: number; readonly columnIndex: number }) => {
-      if (readOnly) return;
+      // The sheet was submitted, or the month closed, while the rows of the paste were being read.
+      if (readOnly) {
+        showWarning(t('grid.pasteReadOnly'));
+        return;
+      }
 
       // ⛔ `anchor.columnIndex` is a grid index (see `dataColumnIndexOf`):
       // on a table with row labels, without this correction the paste landed
@@ -2310,7 +2330,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           if (piece === null) return;
           // The table was closed meanwhile: nothing is pasted unseen (its confirmations could not be shown).
           if (gridContainer.current === null) showWarning(t('grid.pasteNotLoaded'));
-          else apply(piece);
+          // As the table is by now: it may have become read-only.
+          else pasteIntoRef.current(data, text, anchor);
         });
       }
     },
@@ -3328,7 +3349,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const gridContainer = useRef<HTMLDivElement | null>(null);
   // ⛔ fx-head-preview-raw-codes with paging: what is typed for a row that is still loading must not land when the row arrives («851» → «51»).
   useLoadingRowGuard(gridContainer, (kind) => {
-    if (kind !== 'edit') {
+    if (kind === 'copy' || kind === 'cut') {
       const reach = copyReach();
       if (reach === null || copyPiece.now()?.isPutting() === true) return null;
       // ⛔ A cut is refused: it clears the cells right after the copy, and here the person has not seen the values, and the copy may still fail.
@@ -3345,6 +3366,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     }
     const anchor = selection.current?.anchor;
     if (data === undefined || readOnly || totalsSelection.current !== null || anchor === undefined) return null;
+    if (kind === 'fill') return { place: 'fill', why: t('grid.fillDownNotHere') };
 
     return {
       place: `${String(anchor.rowIndex)}:${String(anchor.columnIndex)}`,
@@ -3509,6 +3531,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           };
         })(),
         blockNativePaste(node),
+        blockTypedShortcuts(node),
         // ⛔ T4-02: Ctrl+V after closing the editor, when focus is on `<body>`.
         // Only an armed grid and only with a real selection (without the (0,0) corner).
         installBodyPasteRedirect(
@@ -4382,6 +4405,20 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       )}
     </AsyncBoundary>
   );
+}
+
+/** Shortcuts RevoGrid carries out itself; by the place of the key, as it does. */
+const GridShortcuts: ReadonlySet<string> = new Set(['KeyA', 'KeyC', 'KeyV', 'KeyX']);
+
+/** ⛔ RevoGrid takes the letter of any other shortcut as typed: Ctrl+F or Ctrl+D opened the cell with «f» or «d» instead of its value. */
+function blockTypedShortcuts(node: HTMLElement): () => void {
+  const block = (event: Event): void => {
+    const { original: key } = (event as CustomEvent<{ readonly original: KeyboardEvent }>).detail;
+    if ((key.ctrlKey || key.metaKey) && !key.getModifierState('AltGraph') && key.key.length === 1 && !GridShortcuts.has(key.code)) event.preventDefault();
+  };
+  node.addEventListener('beforekeydown', block);
+
+  return () => node.removeEventListener('beforekeydown', block);
 }
 
 /** ✎ D-6: decision target over a month for the monthly column headers (see `workflow/decisionTarget.ts`). */

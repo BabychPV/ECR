@@ -15,16 +15,11 @@ import { compactSlice } from '../sliceFetch';
  * portions the server allows, and the whole block goes to the clipboard. The browser lets a page write only within the keypress, so the write is
  * started at once and waits for the text. Escape, closing the table and another copy stop the reading; the rows read for it are not kept.
  */
-interface GridProps { readonly source?: readonly { readonly __rowKey?: string }[]; readonly onBeforekeydown?: (event: { readonly detail: { readonly original: unknown }; readonly preventDefault: () => void }) => void }
-let grid: GridProps = {};
+interface GridProps { readonly source?: readonly unknown[] }
 const said = vi.hoisted(() => ({ warning: vi.fn(), done: vi.fn() }));
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/shared/ui/notify')>()), showWarning: said.warning, showDone: said.done }));
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: GridProps) => {
-    grid = props;
-
-    return <div data-testid="revogrid-stub" tabIndex={-1} data-rows={String(props.source?.length ?? 0)} />;
-  },
+  RevoGrid: (props: GridProps) => <div data-testid="revogrid-stub" tabIndex={-1} data-rows={String(props.source?.length ?? 0)} />,
 }));
 
 const [Total, PageRows, MaxRows] = [900, 50, 200];
@@ -126,7 +121,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'clipboard');
   Reflect.deleteProperty(document, 'execCommand');
-  grid = {};
 });
 
 describe('a copy over rows that are not read yet', () => {
@@ -287,15 +281,12 @@ describe('Ctrl+D', () => {
 
   it('no other shortcut types its letter into a cell either; those of the grid and typing itself go on', async () => {
     await open();
-    const typed = (init: KeyboardEventInit): boolean => {
-      const preventDefault = vi.fn();
-      grid.onBeforekeydown?.({ detail: { original: new KeyboardEvent('keydown', init) }, preventDefault });
-
-      return preventDefault.mock.calls.length === 0;
-    };
+    // RevoGrid asks by this event before it acts on a key.
+    const typed = (init: KeyboardEventInit): boolean =>
+      node().dispatchEvent(new CustomEvent('beforekeydown', { bubbles: true, cancelable: true, detail: { original: new KeyboardEvent('keydown', init) } }));
     expect(typed({ key: 'f', code: 'KeyF', ctrlKey: true })).toBe(false);
     expect(typed({ key: 'k', code: 'KeyK', metaKey: true })).toBe(false);
-    for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['Enter', 'Enter'], ['ArrowDown', 'ArrowDown']]) expect(typed({ key, code, ctrlKey: true }), key).toBe(true);
+    for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['Enter', 'Enter'], ['ArrowDown', 'ArrowDown']] as const) expect(typed({ key, code, ctrlKey: true }), key).toBe(true);
     expect(typed({ key: 'f', code: 'KeyF' })).toBe(true);
     expect(typed({ key: '@', code: 'KeyV', ctrlKey: true, altKey: true, modifierAltGraph: true })).toBe(true);
   });

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { isStepping } from './keyCommitGate';
 
 /** The cell takes its keys again only after this pause: a word typed across the moment of arrival must not lose its beginning. */
 export const QuietMs = 500;
@@ -13,8 +14,12 @@ export interface LoadingPlace {
   readonly instead?: () => void;
 }
 
-/** What is about to act: `copy` and `cut` reach the whole selection, everything else the selected cell. */
-export type LoadingAction = 'edit' | 'copy' | 'cut';
+/** What is about to act: `copy` and `cut` reach the whole selection, `fill` is Ctrl+D, everything else the selected cell. */
+export type LoadingAction = 'edit' | 'copy' | 'cut' | 'fill';
+
+/** By the place of the key: the letter is another one on a Russian or Kazakh keyboard. */
+const isFillDown = (event: Event): boolean =>
+  event instanceof KeyboardEvent && event.code === 'KeyD' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey;
 
 /** Keys that change the selected cell. Shortcuts go on: undo and a paste read the rows they need first, saving does not touch the cell. */
 function edits(event: KeyboardEvent): boolean {
@@ -49,14 +54,21 @@ export function useLoadingRowGuard(
       const inside = target instanceof Node && (container.current?.contains(target) === true || (target === document.body && touched));
       // An open field belongs to a row that was here when it opened; its value finds the row by itself.
       if (!inside || (target instanceof Element && target.closest('input,textarea,select,[contenteditable="true"]') !== null)) return;
-      if (event instanceof KeyboardEvent && !edits(event)) return;
-      const cell = now.current.reached(event.type === 'copy' || event.type === 'cut' ? event.type : 'edit');
+      const fill = isFillDown(event);
+      if (event instanceof KeyboardEvent && !fill && !edits(event)) return;
+      const cell = now.current.reached(event.type === 'copy' || event.type === 'cut' ? event.type : fill ? 'fill' : 'edit');
       if (cell === null) return;
       const at = performance.now();
       // The row has just come, and the person is still typing the word that was refused: its rest is refused as well.
       const rest = cell.instead === undefined && cell.place === last.place && at - last.at <= QuietMs;
       const why = cell.why ?? (rest ? last.why : null);
       if (why === null) return;
+      // An arrow is still taking the person off this row: the key goes into the queue and comes here again. ⛔ No step came - the same cell - and it
+      // is refused then, also when the row has arrived meanwhile. Before, a quick «↑ 851» lost the 8 and typed 51.
+      if (cell.why !== null && !fill && event instanceof KeyboardEvent && container.current !== null && isStepping(container.current)) {
+        last = { place: cell.place, at, why };
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
       if (cell.instead !== undefined) {

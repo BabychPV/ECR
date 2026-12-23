@@ -2,6 +2,10 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
+    (N'grid.pasteReadOnly', N'ru', N'Ничего не вставлено: пока загружались строки, лист закрыли для изменений (его отправили или закрыли период). Скопированные данные остались в буфере обмена: когда лист снова откроют для изменений, вставьте их ещё раз.'),
+    (N'grid.pasteReadOnly', N'kz', N'Ештеңе кірістірілмеді: жолдар жүктеліп жатқанда парақ өзгерту үшін жабылды (ол жіберілді немесе кезең жабылды). Көшірілген деректер алмасу буферінде қалды: парақ өзгертуге қайта ашылғанда, оларды тағы бір рет кірістіріңіз.'),
+    (N'grid.fillDownNotHere', N'ru', N'Ничего не изменено: Ctrl+D здесь не заполняет ячейки. Чтобы заполнить вниз, протяните маленький квадрат в углу выделения по загруженным строкам.'),
+    (N'grid.fillDownNotHere', N'kz', N'Ештеңе өзгертілмеді: Ctrl+D мұнда ұяшықтарды толтырмайды. Төмен толтыру үшін таңдау бұрышындағы кішкентай шаршыны жүктелген жолдар бойымен сүйреңіз.'),
     (N'grid.copyLoading', N'ru', N'Загружаются строки для копирования… Нажмите Esc, чтобы остановить.'),
     (N'grid.copyLoading', N'kz', N'Көшіруге арналған жолдар жүктелуде… Тоқтату үшін Esc басыңыз.'),
     (N'grid.copyTotalsLoading', N'ru', N'Итоги ещё загружаются и будут скопированы, когда придут. Нажмите Esc, чтобы остановить.'),
@@ -51,6 +55,8 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
+    (N'grid.pasteReadOnly', N'en', N'Nothing was pasted: while its rows were loading, the sheet was closed for editing (it was submitted or its period was closed). The copied data is still in your clipboard: once the sheet is open for editing again, paste it once more.', 1),
+    (N'grid.fillDownNotHere', N'en', N'Nothing was changed: Ctrl+D does not fill cells here. To fill down, drag the small square in the corner of the selection over rows that are loaded.', 1),
     (N'grid.copyLoading', N'en', N'Reading the rows to copy… Press Esc to stop.', 1),
     (N'grid.copyTotalsLoading', N'en', N'The totals are still loading and will be copied when they arrive. Press Esc to stop.', 1),
     (N'grid.copyDone', N'en', N'Copied to the clipboard. Rows: {count}.', 1),
