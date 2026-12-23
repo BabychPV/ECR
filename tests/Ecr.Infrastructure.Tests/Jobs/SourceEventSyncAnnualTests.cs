@@ -484,7 +484,7 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
             CancellationToken.None);
     }
 
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider(Func<Task>? beforeLocks = null, List<string>? patcherCalls = null)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -503,6 +503,20 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
 
         // ⚠ Черга перерахунку — підробка: Quartz тримає планувальник у глобальному репозиторії процесу.
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+
+        if (beforeLocks is not null)
+        {
+            Hook<ISheetEditGate>(services, name => name.StartsWith("EnterStructure", StringComparison.Ordinal) ? beforeLocks : null);
+        }
+
+        if (patcherCalls is not null)
+        {
+            Hook<ICellPatcher>(services, name =>
+            {
+                patcherCalls.Add(name);
+                return null;
+            });
+        }
 
         return services.BuildServiceProvider();
     }

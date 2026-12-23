@@ -150,6 +150,74 @@ public sealed partial class IntegrationCellBatchTests
         }
     }
 
+    /// <summary>
+    /// A run settles a cell, and before it removes the line another run finds the very same number waiting again: the month was approved
+    /// once more. The line stays: nothing else tells that the number waits.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Line_seen_again_by_another_run_is_not_removed_by_an_older_one()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            _ = await WriteFromSourceAsync(stand);
+            var waits = (await WaitingAsync(stand)).Select(Describe).ToList();
+            Assert.Equal(2, waits.Count);
+            await ReturnAsync(stand);
+
+            var fired = 0;
+            var written = await WriteFromSourceAsync(stand, add: -5m, beforeRelease: async () =>
+            {
+                if (Interlocked.Exchange(ref fired, 1) == 0)
+                {
+                    await ExecuteAsync(
+                        $"UPDATE wf.ApprovalState SET Status = {(byte)DocumentStatus.Approved} WHERE DocumentId = {stand.Chain.DocumentId}");
+                    _ = await WriteFromSourceAsync(stand);
+                }
+            });
+
+            Assert.Equal(1, fired);
+            Assert.Equal(2, written.Written!.Applied);
+            Assert.Equal(waits, (await WaitingAsync(stand)).Select(Describe));
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>
+    /// The states change at every attempt, and the last one finds a month that has just been returned: the cells are neither written nor
+    /// waiting, so they are named as a conflict and the job of the source comes again.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Cells_neither_written_nor_waiting_after_the_last_attempt_are_a_conflict()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var approved = true;
+            var written = await WriteFromSourceAsync(stand, beforeLocks: async () =>
+            {
+                approved = !approved;
+                var status = approved ? DocumentStatus.Approved : DocumentStatus.Draft;
+                await ExecuteAsync($"UPDATE wf.ApprovalState SET Status = {(byte)status} WHERE DocumentId = {stand.Chain.DocumentId}");
+            });
+
+            Assert.Equal(0, written.Written!.Applied);
+            Assert.Equal(2, written.Written.WriteConflicts?.Count);
+            Assert.Empty(await WaitingAsync(stand));
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
     /// <summary>The month was returned and closed before the number came: the value goes on waiting, with the new reason.</summary>
     [Fact]
     [Trait("Requirement", "fx-held-back-values")]
@@ -242,9 +310,9 @@ public sealed partial class IntegrationCellBatchTests
     }
 
     private async Task<IntegrationBatchOutcome> WriteFromSourceAsync(
-        Stand stand, decimal add = 0m, Func<Task>? beforeLocks = null, List<string>? commands = null)
+        Stand stand, decimal add = 0m, Func<Task>? beforeLocks = null, List<string>? commands = null, Func<Task>? beforeRelease = null)
     {
-        await using var provider = BuildProvider(beforeLocks: beforeLocks);
+        await using var provider = BuildProvider(beforeLocks: beforeLocks, beforeRelease: beforeRelease);
         await using var scope = provider.CreateAsyncScope();
         using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
         var flag = new System.Runtime.CompilerServices.StrongBox<bool>(true);
@@ -272,6 +340,34 @@ public sealed partial class IntegrationCellBatchTests
         finally
         {
             Measuring.Value = null;
+        }
+    }
+
+    /// <summary>The store of waiting values with a step before it removes settled ones.</summary>
+#pragma warning disable CA1852 // DispatchProxy derives from this type at run time, so it can't be sealed.
+    private class HookedWaitingStore : System.Reflection.DispatchProxy
+#pragma warning restore CA1852
+    {
+        private IWaitingValueStore _inner = null!;
+        private Func<Task> _before = null!;
+
+        public static IWaitingValueStore Over(IWaitingValueStore inner, Func<Task> before)
+        {
+            var proxy = Create<IWaitingValueStore, HookedWaitingStore>();
+            var hook = (HookedWaitingStore)(object)proxy;
+            hook._inner = inner;
+            hook._before = before;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(IWaitingValueStore.ReleaseAsync))
+            {
+                Task.Run(_before).GetAwaiter().GetResult();
+            }
+
+            return targetMethod.Invoke(_inner, args);
         }
     }
 
