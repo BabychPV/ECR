@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { waitsForRecalculation } from './calcIdle';
 
 /**
  * fx-returned-reason-year-strip: a person whose month was returned sees why and can reply, wherever that month was picked - in the
@@ -21,7 +22,7 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
 async function post(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const response = await request.post(url, { data });
-    if (response.status() !== 422 || !(await response.text()).includes('recalculated')) return void (await ok(response, what));
+    if (response.status() !== 422 || !waitsForRecalculation(await response.text())) return void (await ok(response, what));
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
   throw new Error(`${what}: still being recalculated`);
