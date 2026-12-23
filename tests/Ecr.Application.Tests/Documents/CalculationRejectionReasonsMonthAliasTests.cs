@@ -82,6 +82,18 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         Assert.Equal((code, "Volume (m3) · Oct"), (column.Code, column.NameL10n.Get("en")));
     }
 
+    /// <summary>A header that already is the month does not get the month a second time (as before: no "October · Oct").</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "months-by-data")]
+    public async Task A_header_that_is_the_month_is_not_followed_by_the_month()
+    {
+        var result = await new World { Arguments = ["Land_Volume"], VolumeCode = "October", VolumeHeader = "October" }.Handler()
+            .HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Equal("October", Assert.Single(Assert.Single(result.Items).Columns!).NameL10n.Get("en"));
+    }
+
     /// <summary>Doc 96 рядок 3: обидва входи — колонки жовтня, а вхід, якого в таблиці справді немає, — входом.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -150,6 +162,8 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         /// <summary>Code of an October column linked to <c>Land_Volume</c>; <c>null</c> — no such column.</summary>
         public string? VolumeCode { get; init; }
 
+        public string VolumeHeader { get; init; } = "Volume (m3)";
+
         public GetCalculationIssuesHandler Handler()
         {
             var template = new TemplateBuilder { TemplateVersionId = 11 };
@@ -172,7 +186,7 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
 
             var volume = VolumeCode is null ? null : template.Column(table, VolumeCode);
             volume?.SetMonth(true, 10);
-            volume?.Rename(new LocalizedText(new Dictionary<string, string> { ["en"] = "Volume (m3)" }));
+            volume?.Rename(new LocalizedText(new Dictionary<string, string> { ["en"] = VolumeHeader }));
 
             // Пастка: код «<X>_M10», але прив'язка — травень; жовтнева колонка для `Land_Odd` її не підміняє.
             var odd = template.Column(table, "Land_Odd_M10");
@@ -294,7 +308,8 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
 
             return new GetCalculationIssuesHandler(
                 issues, access, user, rowStore, cells, metadata, periods, methodologies,
-                columnMapper: null, formulaEngine: new RealFormulaEngine(), results: results);
+                columnMapper: null, formulaEngine: new RealFormulaEngine(), results: results,
+                texts: new FakeUiStringCatalog().Add("en", "periods.month.10", "October"));
         }
     }
 }

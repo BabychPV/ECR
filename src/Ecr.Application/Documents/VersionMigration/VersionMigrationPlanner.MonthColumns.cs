@@ -187,11 +187,6 @@ public static partial class VersionMigrationPlanner
 
             if (!byCode.TryGetValue(links.Target.MonthCodes.CodeOf(column.Code, m), out var usual) || !Usable(usual, m))
             {
-                if (entered > 0 && usual is not null && month.ClaimedTargets.TryGetValue(usual.Id, out var claimant))
-                {
-                    AddConflict(links, path, $"{tablePath}.{claimant}", column.Code, m);
-                }
-
                 break;
             }
 
