@@ -12,15 +12,21 @@ namespace Ecr.Application.Audit;
 
 /// <summary>A page of what changed in a sheet since it was submitted.</summary>
 /// <param name="SubmittedAt">Moment of the submission; <c>null</c> — the sheet is not submitted, nothing to show.</param>
-/// <param name="Token">What the reader has seen; goes back with the approval. <c>null</c> — the sheet is not submitted.</param>
-/// <param name="CellCount">Cells whose value differs from the submitted one.</param>
-/// <param name="RowsAdded">Rows added.</param>
-/// <param name="RowsRemoved">Rows removed.</param>
-/// <param name="Items">Removed rows, added rows, then cells; newest first within each.</param>
+/// <param name="Token">What the reader has seen; goes back with the approval. Only on the first page of a submitted sheet.</param>
+/// <param name="Totals">How much changed; only on the first page of a submitted sheet.</param>
+/// <param name="Items">Cells, the submitted value against the present one; newest first.</param>
 /// <param name="NextCursor">Cursor of the next page; <c>null</c> — the end.</param>
 public sealed record ChangesSinceSubmissionPage(
-    DateTime? SubmittedAt, string? Token, int CellCount, int RowsAdded, int RowsRemoved,
-    IReadOnlyList<SheetActivityItem> Items, string? NextCursor);
+    DateTime? SubmittedAt, string? Token, ChangesSinceSubmissionTotals? Totals, IReadOnlyList<SheetActivityItem> Items, string? NextCursor);
+
+/// <summary>How much changed in a sheet since it was submitted.</summary>
+/// <param name="Cells">Cells whose value differs from the submitted one.</param>
+/// <param name="MoreCells">Only the newest changes have been counted: there may be more cells than <paramref name="Cells"/>.</param>
+/// <param name="ResultChanges">Changes of results of methodologies; they are not in the list, only counted.</param>
+/// <param name="RowsWaitToAdd">New rows of the source; they are added when the sheet is returned to work.</param>
+/// <param name="RowsWaitToRemove">Rows the source has no more; they are removed when the sheet is returned to work.</param>
+public sealed record ChangesSinceSubmissionTotals(
+    int Cells, bool MoreCells, int ResultChanges, int RowsWaitToAdd, int RowsWaitToRemove);
 
 /// <summary>
 /// The numbers that changed after the submission, for the person who approves, and the check that the decision belongs to the
@@ -45,9 +51,14 @@ public sealed class SheetChangesSinceSubmission(
     /// <summary>The refusal «numbers have changed since you opened this».</summary>
     public const string ChangedSinceSeenMessageKey = "err.ECR-DOC-0409.changedSinceSeen";
 
+    /// <summary>
+    /// How many records of the journal one page looks at. Measured: about 0.3 s of the server for a page at 10,000 and at 100,000
+    /// records after the submission; 10,000 records per page took over a second. The rest is behind «load more», and the count
+    /// says «at least».
+    /// </summary>
+    public const int RecordsPerPage = 2_000;
+
     private const int CellTag = 0;
-    private const int AddedTag = 1;
-    private const int RemovedTag = 2;
 
     /// <summary>A page of the changes.</summary>
     /// <param name="documentId">Document.</param>
@@ -79,17 +90,27 @@ public sealed class SheetChangesSinceSubmission(
             .FirstOrDefault(s => s.SheetDefId == sheetDefId && s.SheetCopyId == sheetCopyId);
         if (state is not { Status: DocumentStatus.Submitted, SubmittedAt: { } submittedAt })
         {
-            return new ChangesSinceSubmissionPage(null, null, 0, 0, 0, [], null);
+            return new ChangesSinceSubmissionPage(null, null, null, [], null);
         }
 
-        // The totals first: what is written between the two reads makes the token older than the list, so the approval asks to look
-        // again; the other order would vouch for numbers the list doesn't have.
         var scope = bounds with { SubmittedAt = submittedAt };
-        var totals = await store.CountAsync(scope, ct).ConfigureAwait(false);
-        var (items, next) = await ReadPageAsync(scope, size, ActivityCursor.Decode(cursor), ct).ConfigureAwait(false);
+        var at = DateTime.SpecifyKind(submittedAt, DateTimeKind.Utc);
+        if (ActivityCursor.Decode(cursor) is { } after)
+        {
+            var more = await ReadPageAsync(scope, size, (after.At, after.Id), ct).ConfigureAwait(false);
+            return new ChangesSinceSubmissionPage(at, null, null, more.Items, more.Next);
+        }
+
+        // The token first: what is written between the reads makes it older than the list, so the approval asks to look again; the
+        // other order would vouch for numbers the list doesn't have.
+        var mark = await store.ReadMarkAsync(scope, 0, ct).ConfigureAwait(false);
+        var records = await store.CountRecordsAsync(scope, ct).ConfigureAwait(false);
+        var page = await ReadPageAsync(scope, size, null, ct).ConfigureAwait(false);
         return new ChangesSinceSubmissionPage(
-            DateTime.SpecifyKind(submittedAt, DateTimeKind.Utc), TokenOf(submittedAt, totals.Records), totals.Cells, totals.RowsAdded,
-            totals.RowsRemoved, items, next);
+            at, new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote).ToString(),
+            new ChangesSinceSubmissionTotals(
+                page.Count, page.MoreCells, mark.ResultChanges, mark.RowsWaitToAdd, mark.RowsWaitToRemove),
+            page.Items, page.Next);
     }
 
     /// <summary>What the current person may read of the sheet; the moment of the submission is set by the caller.</summary>
@@ -121,9 +142,7 @@ public sealed class SheetChangesSinceSubmission(
             .ConfigureAwait(false);
         (columns, owners) = await GetSheetActivityHandler
             .WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
-        var tables = await GetSheetActivityHandler
-            .WithTableLineageAsync(columnPaths, readable.VisibleTableIdsOfSheet(sheetDefId) ?? [], documentId, ct).ConfigureAwait(false);
-        return new SubmittedSheetScope(documentId, key.Value, sheetCopyId, default, columns, tables, owners);
+        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners);
     }
 
     /// <summary>Refuses the approval when something was written after the person had read the list.</summary>
@@ -142,70 +161,70 @@ public sealed class SheetChangesSinceSubmission(
             return;
         }
 
-        var totals = await store.CountAsync(scope with { SubmittedAt = submittedAt }, ct).ConfigureAwait(false);
-        var current = TokenOf(submittedAt, totals.Records);
-        if (string.Equals(current, seen.Trim(), StringComparison.Ordinal))
+        // A token of another submission (or a broken one) can't be subtracted: everything since this submission is new.
+        var known = Seen.Parse(seen) is { } parsed && parsed.SubmittedTicks == submittedAt.Ticks ? parsed : null;
+        var now = scope with { SubmittedAt = submittedAt };
+        var mark = await store.ReadMarkAsync(now, known?.ResultNote ?? 0, ct).ConfigureAwait(false);
+        var sameResults = known is not null && mark.LastResultNote == known.ResultNote;
+        if (sameResults && mark.DocumentRecords == known!.DocumentRecords)
         {
             return;
         }
 
-        // A token of another submission (or a broken one) can't be subtracted: everything since this submission is new.
-        var prefix = TokenOf(submittedAt, 0)[..^1];
-        var known = seen.StartsWith(prefix, StringComparison.Ordinal)
-                    && long.TryParse(seen.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var n)
-            ? n
-            : 0;
+        // Something was written into the document in these months; whether into this sheet, only its own records tell.
+        var records = await store.CountRecordsAsync(now, ct).ConfigureAwait(false);
+        if (sameResults && records == known!.SheetRecords)
+        {
+            return;
+        }
+
         throw new ConcurrencyConflictException(
             Domain.Errors.ErrorCodes.DocumentSubmitted,
             "Numbers of the sheet changed after the person who approves had read them; the decision is not recorded.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = ChangedSinceSeenMessageKey,
-                ["count"] = Math.Max(1, totals.Records - known).ToString(CultureInfo.InvariantCulture),
-                ["seenChanges"] = current,
+                ["count"] = Math.Max(1, records - (known?.SheetRecords ?? 0) + mark.ResultChanges).ToString(CultureInfo.InvariantCulture),
+                ["seenChanges"] = new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote).ToString(),
             });
     }
 
-    private static string TokenOf(DateTime submittedAt, long records)
-        => string.Create(CultureInfo.InvariantCulture, $"{submittedAt.Ticks:x}-{records}");
-
-    private async Task<(IReadOnlyList<SheetActivityItem> Items, string? Next)> ReadPageAsync(
-        SubmittedSheetScope scope, int size, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
+    /// <summary>What a list was read at; travels to the screen and back as a text.</summary>
+    private sealed record Seen(long SubmittedTicks, long DocumentRecords, long SheetRecords, long ResultNote)
     {
-        var page = new List<(DateTime At, int Tag, long Id, SheetActivityItem Item)>(size + 1);
-        if (after is not { Tag: CellTag })
-        {
-            var rows = await store
-                .ReadRowsAsync(scope, size + 1, after is { } a ? (a.Tag == RemovedTag, a.Id) : null, ct).ConfigureAwait(false);
-            var placed = await CellChangeRowPositions
-                .WithScreenPositionsAsync(
-                    [.. rows.Select(r => (r.Change.TableInstanceId, Item: SheetActivityQuery.ToItem(r.Change) with
-                    {
-                        RemovedValues = r.Values.Count == 0 ? null : r.Values,
-                    }))],
-                    rowStore, metadata, ct)
-                .ConfigureAwait(false);
-            page.AddRange(rows.Select((r, i) => (
-                r.Change.ChangedAt, r.Change.Action == RowChangeAction.Deleted ? RemovedTag : AddedTag, r.Change.Id, placed[i])));
-        }
+        public override string ToString()
+            => string.Create(CultureInfo.InvariantCulture, $"{SubmittedTicks}-{DocumentRecords}-{SheetRecords}-{ResultNote}");
 
-        if (page.Count <= size)
+        public static Seen? Parse(string text)
         {
-            var cells = await store
-                .ReadCellsAsync(
-                    scope, size + 1 - page.Count, after is { Tag: CellTag } a ? (a.At, a.Id) : null, ct)
-                .ConfigureAwait(false);
-            cells = await LookupValueLabels.WithLabelsAsync(cells, registries, ct).ConfigureAwait(false);
-            cells = await CellChangeRowPositions.WithScreenPositionsAsync(cells, rowStore, metadata, ct).ConfigureAwait(false);
-            page.AddRange(cells.Select(c => (c.ChangedAt, CellTag, c.Id, SheetActivityQuery.ToItem(c))));
-        }
+            var parts = text.Trim().Split('-');
+            var numbers = new long[4];
+            if (parts.Length != numbers.Length)
+            {
+                return null;
+            }
 
-        if (page.Count <= size)
-        {
-            return ([.. page.Select(p => p.Item)], null);
-        }
+            for (var i = 0; i < numbers.Length; i++)
+            {
+                if (!long.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i]))
+                {
+                    return null;
+                }
+            }
 
-        var last = page[size - 1];
-        return ([.. page.Take(size).Select(p => p.Item)], ActivityCursor.Encode(last.At, last.Tag, last.Id));
+            return new Seen(numbers[0], numbers[1], numbers[2], numbers[3]);
+        }
+    }
+
+    private async Task<(IReadOnlyList<SheetActivityItem> Items, string? Next, int Count, bool MoreCells)> ReadPageAsync(
+        SubmittedSheetScope scope, int size, (DateTime At, long Id)? after, CancellationToken ct)
+    {
+        var read = await store.ReadCellsAsync(scope, size + 1, RecordsPerPage, after, ct).ConfigureAwait(false);
+        var stopped = read.Cells.Count > size ? (read.Cells[size - 1].ChangedAt, read.Cells[size - 1].Id) : read.ReadUpTo;
+        var cells = await LookupValueLabels.WithLabelsAsync([.. read.Cells.Take(size)], registries, ct).ConfigureAwait(false);
+        cells = await CellChangeRowPositions.WithScreenPositionsAsync(cells, rowStore, metadata, ct).ConfigureAwait(false);
+        return (
+            [.. cells.Select(SheetActivityQuery.ToItem)], stopped is { } s ? ActivityCursor.Encode(s.Item1, CellTag, s.Item2) : null,
+            read.Count, read.ReadUpTo is not null);
     }
 }

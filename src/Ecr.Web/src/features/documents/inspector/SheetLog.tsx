@@ -180,13 +180,6 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
       <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }} data-inspector-row-where="">
         {where}
       </Text>
-      {(item.removedValues ?? []).length > 0 && (
-        <Text size="xs" style={{ overflowWrap: 'anywhere' }} data-inspector-removed-values="">
-          {(item.removedValues ?? [])
-            .map((v) => `${localized(v.columnHeaderL10n) || (v.columnCode ?? '')}: ${auditValueText(v.value, null, null, null)}`)
-            .join(' · ')}
-        </Text>
-      )}
       <Group gap="xs">
         <Badge size="xs" variant="default" radius="sm" tt="none">
           {`${t('audit.origin')}: ${item.origin ?? ''}`}

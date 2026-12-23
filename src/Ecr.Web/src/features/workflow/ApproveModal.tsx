@@ -21,7 +21,7 @@ interface ApproveModalProps
 }
 
 /**
- * The approval of a sheet: which numbers changed after its submission, rows that came and went first, then the decision.
+ * The approval of a sheet: which numbers changed after its submission, then the decision.
  *
  * ⛔ Until the list is on the screen there is nothing to approve: the decision belongs to the numbers the person saw, so the
  * button waits for the list, and a list that failed to load offers to load it again.
@@ -42,6 +42,8 @@ export function ApproveModal({
   // The oldest token: whatever came between two pages has not been on the screen as a whole.
   const first = pages[0];
   const items = pages.flatMap((page) => (Array.isArray(page.items) ? page.items : []));
+  const totals = first?.totals;
+  const waiting = totals ? totals.rowsWaitToAdd + totals.rowsWaitToRemove > 0 : false;
   const reading = list.isFetching && !list.isFetchingNextPage;
 
   return (
@@ -65,18 +67,26 @@ export function ApproveModal({
             {t('inspector.loading')}
           </Text>
         )}
-        {first !== undefined && items.length === 0 && (
+        {totals && totals.resultChanges > 0 && (
+          <Text size="sm" fw={500} data-approve-results="">
+            {t('workflow.resultsSinceSubmission', { count: String(totals.resultChanges) })}
+          </Text>
+        )}
+        {totals && waiting && (
+          <Text size="sm" data-approve-waiting-rows="">
+            {t('workflow.rowsWaitForReturn', { added: String(totals.rowsWaitToAdd), removed: String(totals.rowsWaitToRemove) })}
+          </Text>
+        )}
+        {first !== undefined && items.length === 0 && !list.hasNextPage && totals?.resultChanges === 0 && (
           <Text size="sm" c="dimmed">
             {t('workflow.noChangesSinceSubmission')}
           </Text>
         )}
-        {first !== undefined && items.length > 0 && (
+        {totals && (items.length > 0 || list.hasNextPage) && (
           <>
             <Text size="sm" fw={500} data-approve-totals="">
-              {t('workflow.changesSinceSubmission', {
-                cells: String(first.cellCount),
-                added: String(first.rowsAdded),
-                removed: String(first.rowsRemoved),
+              {t(totals.moreCells ? 'workflow.changesSinceSubmissionAtLeast' : 'workflow.changesSinceSubmission', {
+                cells: String(totals.cells),
               })}
             </Text>
             <Box

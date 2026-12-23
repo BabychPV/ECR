@@ -45,7 +45,6 @@ namespace Ecr.Application.Audit;
 /// доданий користувачем», а не технічний ключ (<see cref="Ports.CellChangeView.RowAddedByUser"/>).
 /// </param>
 /// <param name="Source">Code of the source a value came from; <c>null</c> — not a value of a source.</param>
-/// <param name="RemovedValues">Only a removed row in the list of changes since the submission: its last values.</param>
 public sealed record SheetActivityItem(
     string Kind,
     DateTime At,
@@ -71,8 +70,7 @@ public sealed record SheetActivityItem(
     LocalizedText? OldValueLabelL10n = null,
     LocalizedText? NewValueLabelL10n = null,
     bool RowAddedByUser = false,
-    string? Source = null,
-    IReadOnlyList<RemovedRowValue>? RemovedValues = null);
+    string? Source = null);
 
 /// <summary>Сторінка журналу дій аркуша.</summary>
 /// <param name="Items">Рядки, найновіші перші.</param>

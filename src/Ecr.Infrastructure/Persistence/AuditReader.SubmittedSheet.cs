@@ -1,10 +1,10 @@
 // src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs
 using System.Data;
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,203 +17,193 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed partial class AuditReader : ISubmittedSheetChangeStore
 {
-    /// <summary>A row of the sheet (or of its copy) that is still there: the cells of a removed row go with the row.</summary>
-    private const string RowIsThere = """
-        EXISTS (SELECT 1 FROM doc.TableRow AS lr
-                  JOIN doc.TableInstance AS li ON li.PeriodKey = lr.PeriodKey AND li.Id = lr.TableInstanceId
-                 WHERE lr.PeriodKey = aud.CellChange.PeriodKey AND lr.Id = aud.CellChange.TableRowId AND lr.IsDeleted = 0
-                   AND (li.SheetCopyId = @copy OR (li.SheetCopyId IS NULL AND @copy IS NULL)))
+    /// <summary>Columns of the sheet by the month their values are kept in; parsed once per command.</summary>
+    private const string ScopePrelude = """
+        DECLARE @scope TABLE (PeriodKey int NOT NULL, ColumnDefId int NOT NULL, PRIMARY KEY (PeriodKey, ColumnDefId));
+        INSERT INTO @scope (PeriodKey, ColumnDefId)
+        SELECT DISTINCT p, c FROM OPENJSON(@columns) WITH (p int, c int);
+
         """;
 
-    /// <summary>Calculation errors are not numbers of the sheet.</summary>
-    private const string ValuesOnly = "Origin NOT IN (N'CalcError', N'CalcErrorResolved')";
-
-    /// <summary>The recalculation of the submission itself is part of what was submitted, not a change after it.</summary>
-    private const string NotTheSubmissionItself =
-        "(CorrelationId IS NULL OR CorrelationId <> N'" + CellChangeOrigins.SubmitRecalculationCorrelation + "')";
+    /// <summary>A record that counts: of this sheet, of a value, after the submission.</summary>
+    private static string OfTheSheet(string c) => $"""
+        {c}.DocumentId = @documentId AND {c}.ChangedAt > @since
+               AND {c}.Origin NOT IN (N'CalcError', N'CalcErrorResolved')
+               AND ({c}.CorrelationId IS NULL OR {c}.CorrelationId <> N'{CellChangeOrigins.SubmitRecalculationCorrelation}')
+        """;
 
     /// <summary>
-    /// Rows of the sheet added or removed since the submission: was the row there before the first record, is it there after the
-    /// last one. One that came and went in between, or was removed and restored, is neither.
+    /// The newest records of the sheet (<c>@window</c> of them, from the cursor on), one per cell, against the submitted value: the
+    /// old one of the first record of the cell. The seeks go only to the records of the window (<c>IX_CellChange_Cell</c>), so a
+    /// page has the same price whatever has changed since the submission. ⚠ The hints are measured: without them the optimizer asked
+    /// for the newer record and the first one of EVERY change of the month before it took the page.
     /// </summary>
-    private const string RowsSource = """
-        SELECT w.*, CAST(CASE WHEN w.Action = 2 THEN 1 ELSE 0 END AS bit) AS Removed
-          FROM (SELECT c.Id, c.ChangedAt, c.PeriodKey, c.RowKey, c.Action, c.ChangedByUserId, c.Origin, c.TableDefId,
-                       c.TableInstanceId, c.TableRowId,
-                       FIRST_VALUE(c.Action) OVER (PARTITION BY c.TableRowId ORDER BY c.ChangedAt, c.Id ROWS UNBOUNDED PRECEDING) AS FirstAction,
-                       ROW_NUMBER() OVER (PARTITION BY c.TableRowId ORDER BY c.ChangedAt DESC, c.Id DESC) AS Latest
-                  FROM aud.RowChange AS c
-                 WHERE c.ChangedAt > @since AND c.DocumentId = @documentId AND c.PeriodKey = @periodKey
-                   AND c.TableDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@tables))
-                   AND EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                                WHERE i.PeriodKey = c.PeriodKey AND i.Id = c.TableInstanceId
-                                  AND (i.SheetCopyId = @copy OR (i.SheetCopyId IS NULL AND @copy IS NULL)))) AS w
-         WHERE w.Latest = 1
-           AND ((w.Action = 2 AND w.FirstAction = 2) OR (w.Action <> 2 AND w.FirstAction <> 2))
+    private static string NetCells(string position, string newerThanTheWindow) => $"""
+        DECLARE @w TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, PeriodKey int NOT NULL, TableRowId bigint NOT NULL,
+                          ColumnDefId int NOT NULL, PRIMARY KEY (ChangedAt, Id));
+        INSERT INTO @w (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId)
+        SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId
+          FROM aud.CellChange AS c
+         WHERE {OfTheSheet("c")}
+           AND c.PeriodKey IN (SELECT PeriodKey FROM @scope){position}
+           AND EXISTS (SELECT 1 FROM @scope AS s WHERE s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId)
+         ORDER BY c.ChangedAt DESC, c.Id DESC;
+        SET @read = @@ROWCOUNT;
+        SELECT TOP (1) @endAt = ChangedAt, @endId = Id FROM @w ORDER BY ChangedAt, Id;
+
+        DECLARE @parts TABLE (P int NOT NULL PRIMARY KEY);
+        DECLARE @lastPart int = (SELECT $PARTITION.pf_AuditByMonth(MAX(ChangedAt)) FROM @w);
+        WITH parts AS (
+            SELECT $PARTITION.pf_AuditByMonth(@since) AS P
+            UNION ALL
+            SELECT P + 1 FROM parts WHERE P < @lastPart)
+        INSERT INTO @parts (P) SELECT P FROM parts OPTION (MAXRECURSION 0);
+
+        DECLARE @net TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, FirstOld nvarchar(max) NULL, PRIMARY KEY (ChangedAt, Id));
+        INSERT INTO @net (Id, ChangedAt, FirstOld)
+        SELECT c.Id, c.ChangedAt, f.OldValue
+          FROM (SELECT w.*, ROW_NUMBER() OVER (PARTITION BY PeriodKey, TableRowId, ColumnDefId ORDER BY ChangedAt DESC, Id DESC) AS Latest
+                  FROM @w AS w) AS w
+         INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = w.ChangedAt AND c.Id = w.Id
+         -- The moment first, by one seek into each month since the submission, then the first record of that moment: the index is
+         -- in the order of the moments only within a month, and otherwise all the records of the cell would be read.
+         CROSS APPLY (SELECT TOP (1) b.ChangedAt
+                        FROM @parts AS p
+                       CROSS APPLY (SELECT TOP (1) o.ChangedAt
+                                      FROM aud.CellChange AS o WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                     WHERE {OfTheSheet("o")} AND $PARTITION.pf_AuditByMonth(o.ChangedAt) = p.P
+                                       AND o.ChangedAt <= w.ChangedAt AND o.PeriodKey = w.PeriodKey AND o.TableRowId = w.TableRowId AND o.ColumnDefId = w.ColumnDefId
+                                     ORDER BY o.ChangedAt) AS b
+                       ORDER BY b.ChangedAt) AS m
+         CROSS APPLY (SELECT TOP (1) o.OldValue
+                        FROM aud.CellChange AS o WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                       WHERE {OfTheSheet("o")}
+                         AND o.ChangedAt = m.ChangedAt AND o.PeriodKey = w.PeriodKey AND o.TableRowId = w.TableRowId AND o.ColumnDefId = w.ColumnDefId
+                       ORDER BY o.Id) AS f
+         WHERE w.Latest = 1 AND ISNULL(f.OldValue, N'') <> ISNULL(c.NewValue, N''){newerThanTheWindow}
+           AND EXISTS (SELECT 1 FROM doc.TableRow AS lr
+                         JOIN doc.TableInstance AS li ON li.PeriodKey = lr.PeriodKey AND li.Id = lr.TableInstanceId
+                        WHERE lr.PeriodKey = w.PeriodKey AND lr.Id = w.TableRowId AND lr.IsDeleted = 0
+                          AND (li.SheetCopyId = @copy OR (li.SheetCopyId IS NULL AND @copy IS NULL)))
+        OPTION (LOOP JOIN, MAXDOP 1);
+        SET @cells = @@ROWCOUNT;
+
         """;
 
     /// <inheritdoc />
-    public async Task<SubmittedSheetTotals> CountAsync(SubmittedSheetScope scope, CancellationToken ct)
+    public async Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        var where = CellsWhere(scope, command);
-        AddRowParameters(scope, command);
-
-        // One pass over the changes of the sheet: the records of all, the net difference per cell of the rows that are there.
-        command.CommandText = WithVisiblePrelude(where, $"""
-            SELECT (SELECT COUNT(*) FROM ({NetCells(where + "\n AND " + RowIsThere)}) AS n) AS Cells,
-                   (SELECT COUNT(*) FROM ({RowsSource}) AS r WHERE r.Removed = 0) AS Added,
-                   (SELECT COUNT(*) FROM ({RowsSource}) AS r WHERE r.Removed = 1) AS Removed,
-                   (SELECT COUNT_BIG(*) FROM aud.CellChange WHERE {where})
-                   + (SELECT COUNT_BIG(*) FROM aud.RowChange AS a
-                       WHERE a.ChangedAt > @since AND a.DocumentId = @documentId AND a.PeriodKey = @periodKey
-                         AND a.TableDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@tables))) AS Records;
-            """);
+        AddScope(scope, command);
+        command.Parameters.Add("@sheet", SqlDbType.Int).Value = scope.SheetDefId;
+        command.Parameters.Add("@period", SqlDbType.Int).Value = scope.PeriodKey;
+        command.Parameters.Add("@known", SqlDbType.BigInt).Value = knownResultNote;
+        command.Parameters.Add("@action", SqlDbType.TinyInt).Value = (byte)ApprovalAction.SourceRefreshed;
+        command.Parameters.Add("@periods", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(PeriodsOf(scope));
+        command.CommandText = $"""
+            SELECT (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
+                     WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
+                       AND c.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON(@periods))),
+                   ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' THEN w.Id END), 0),
+                   ISNULL(SUM(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' AND w.Id > @known THEN w.N END), 0),
+                   ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToAdd}' THEN w.N END), 0),
+                   ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToRemove}' THEN w.N END), 0)
+              FROM (SELECT e.Id, LEFT(e.Reason, CHARINDEX(N'=', e.Reason + N'=') - 1) AS Word,
+                           TRY_CAST(SUBSTRING(e.Reason, CHARINDEX(N'=', e.Reason + N'=') + 1, 20) AS int) AS N
+                      FROM wf.ApprovalEvent AS e
+                     WHERE e.DocumentId = @documentId AND e.PeriodKey = @period AND e.[At] >= @since AND e.SheetDefId = @sheet
+                       AND e.Action = @action AND (e.SheetCopyId = @copy OR (e.SheetCopyId IS NULL AND @copy IS NULL))) AS w;
+            """;
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
-        return new SubmittedSheetTotals(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt64(3));
+        return new SubmittedSheetMark(
+            reader.GetInt64(0), reader.GetInt64(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4));
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<CellChangeView>> ReadCellsAsync(
-        SubmittedSheetScope scope, int take, (DateTime At, long Id)? after, CancellationToken ct)
+    public Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct)
+        => ScalarAsync(
+            scope,
+            $"""
+            SELECT COUNT_BIG(*)
+              FROM aud.CellChange AS c
+             WHERE {OfTheSheet("c")}
+               AND c.PeriodKey IN (SELECT PeriodKey FROM @scope)
+               AND EXISTS (SELECT 1 FROM @scope AS s WHERE s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId);
+            """,
+            ct);
+
+    /// <inheritdoc />
+    public async Task<SubmittedSheetCells> ReadCellsAsync(
+        SubmittedSheetScope scope, int take, int window, (DateTime At, long Id)? after, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        var where = CellsWhere(scope, command);
-        command.Parameters.AddWithValue("@take", take);
-        var position = string.Empty;
+        AddScope(scope, command);
+        AddColumns(scope, command);
+        command.Parameters.Add("@take", SqlDbType.Int).Value = take;
+        command.Parameters.Add("@window", SqlDbType.Int).Value = window;
+        var read = Output("@read", SqlDbType.Int);
+        var cells = Output("@cells", SqlDbType.Int);
+        var endAt = Output("@endAt", SqlDbType.DateTime2);
+        endAt.Scale = 3;
+        var endId = Output("@endId", SqlDbType.BigInt);
+        var (position, newer) = (string.Empty, string.Empty);
         if (after is { } a)
         {
-            position = "\n WHERE (n.ChangedAt < @afterAt OR (n.ChangedAt = @afterAt AND n.Id < @afterId))";
+            position = "\n           AND c.ChangedAt <= @afterAt AND (c.ChangedAt < @afterAt OR c.Id < @afterId)";
+            newer = $"""
+
+                   AND NOT EXISTS (SELECT 1
+                                     FROM aud.CellChange AS n WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                    WHERE {OfTheSheet("n")}
+                                      AND n.PeriodKey = w.PeriodKey AND n.TableRowId = w.TableRowId AND n.ColumnDefId = w.ColumnDefId
+                                      AND n.ChangedAt >= w.ChangedAt AND (n.ChangedAt > w.ChangedAt OR n.Id > w.Id))
+                """;
             AddMoment(command, "@afterAt", a.At);
             command.Parameters.Add("@afterId", SqlDbType.BigInt).Value = a.Id;
         }
 
-        command.CommandText = WithVisiblePrelude(where, PageWithNames(
-            $"SELECT TOP (@take) n.* FROM ({NetCells(where + "\n AND " + RowIsThere)}) AS n{position}\n ORDER BY n.ChangedAt DESC, n.Id DESC",
+        command.CommandText = ScopePrelude + NetCells(position, newer) + PageWithNames(
+            $"""
+            SELECT {string.Join(", ", CellChangeColumns.Split(',', StringSplitOptions.TrimEntries).Select(c => c == "OldValue" ? "t.FirstOld AS OldValue" : "c." + c))}
+              FROM (SELECT TOP (@take) * FROM @net ORDER BY ChangedAt DESC, Id DESC) AS t
+             INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = t.ChangedAt AND c.Id = t.Id
+            """,
             fromArchive: "CAST(0 AS bit)",
-            outerOrder: "a.ChangedAt DESC, a.Id DESC"));
-        return [.. (await ReadCellRowsAsync(command, ct).ConfigureAwait(false)).Select(r => r.View)];
+            outerOrder: "a.ChangedAt DESC, a.Id DESC");
+        var page = (await ReadCellRowsAsync(command, ct).ConfigureAwait(false)).Select(r => r.View).ToList();
+        return new SubmittedSheetCells(
+            page, (int)cells.Value,
+            (int)read.Value < window ? null : (DateTime.SpecifyKind((DateTime)endAt.Value, DateTimeKind.Utc), (long)endId.Value));
+
+        SqlParameter Output(string name, SqlDbType type)
+        {
+            var parameter = command.Parameters.Add(name, type);
+            parameter.Direction = ParameterDirection.Output;
+            return parameter;
+        }
     }
 
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<SubmittedSheetRow>> ReadRowsAsync(
-        SubmittedSheetScope scope, int take, (bool Removed, long Id)? after, CancellationToken ct)
+    private async Task<long> ScalarAsync(SubmittedSheetScope scope, string text, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        if (scope.TableDefIds.Count == 0)
-        {
-            return [];
-        }
-
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         AddScope(scope, command);
-        AddRowParameters(scope, command);
-        command.Parameters.AddWithValue("@take", take);
-        command.Parameters.Add("@columns", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(scope.ColumnDefIds);
-        var position = string.Empty;
-        if (after is { } a)
-        {
-            position = " WHERE (s.Removed < @afterRemoved OR (s.Removed = @afterRemoved AND s.Id < @afterId))";
-            command.Parameters.Add("@afterRemoved", SqlDbType.Bit).Value = a.Removed;
-            command.Parameters.Add("@afterId", SqlDbType.BigInt).Value = a.Id;
-        }
-
-        // The removal itself journals only the row; the values are the last ones of its cells in the journal of changes
-        // (IX_CellChange_Cell: document, row, column, time).
-        command.CommandText = $"""
-            SELECT r.Id, r.ChangedAt, r.PeriodKey, r.RowKey, r.Action, r.ChangedByUserId, u.DisplayName, r.Origin,
-                   td.Code, td.NameL10n, r.TableInstanceId, v.[Values]
-              FROM (SELECT TOP (@take) s.* FROM ({RowsSource}) AS s{position} ORDER BY s.Removed DESC, s.Id DESC) AS r
-              LEFT JOIN sec.[User] AS u ON u.Id = r.ChangedByUserId
-              LEFT JOIN cfg.TableDef AS td ON td.Id = r.TableDefId
-             OUTER APPLY (SELECT (SELECT cd.Code AS c, JSON_QUERY(cd.HeaderL10n) AS h, l.NewValue AS v
-                                    FROM (SELECT c.ColumnDefId, c.NewValue,
-                                                 ROW_NUMBER() OVER (PARTITION BY c.ColumnDefId ORDER BY c.ChangedAt DESC, c.Id DESC) AS rn
-                                            FROM aud.CellChange AS c
-                                           WHERE c.DocumentId = @documentId AND c.TableRowId = r.TableRowId AND c.ChangedAt <= r.ChangedAt
-                                             AND c.ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@columns))
-                                             AND c.{ValuesOnly}) AS l
-                                    JOIN cfg.ColumnDef AS cd ON cd.Id = l.ColumnDefId
-                                   WHERE l.rn = 1 AND l.NewValue > N''
-                                   ORDER BY cd.Ordinal, cd.Id
-                                     FOR JSON PATH) AS [Values]
-                           WHERE r.Removed = 1) AS v
-             ORDER BY r.Removed DESC, r.Id DESC;
-            """;
-
-        var rows = new List<SubmittedSheetRow>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            rows.Add(new SubmittedSheetRow(
-                new RowChangeView(
-                    reader.GetInt64(0),
-                    DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc),
-                    reader.GetInt32(2),
-                    reader.GetString(3),
-                    (RowChangeAction)reader.GetByte(4),
-                    reader.GetInt32(5),
-                    StringOrNull(reader, 6),
-                    reader.GetString(7),
-                    StringOrNull(reader, 8),
-                    LocalizedOrNull(reader, 9),
-                    reader.GetInt64(10)),
-                ValuesOf(StringOrNull(reader, 11))));
-        }
-
-        return rows;
+        AddColumns(scope, command);
+        command.CommandText = ScopePrelude + text;
+        return (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 
-    private static List<RemovedRowValue> ValuesOf(string? json)
-    {
-        if (json is null)
-        {
-            return [];
-        }
-
-        using var parsed = JsonDocument.Parse(json);
-        return [.. parsed.RootElement.EnumerateArray().Select(v => new RemovedRowValue(
-            v.TryGetProperty("c", out var code) ? code.GetString() : null,
-            v.TryGetProperty("h", out var header)
-                ? new Ecr.Domain.ValueObjects.LocalizedText(
-                    header.Deserialize<Dictionary<string, string>>() ?? [])
-                : null,
-            v.GetProperty("v").GetString()!))];
-    }
-
-    /// <summary>One entry per cell: the value it had when the sheet was submitted against the present one.</summary>
-    private static string NetCells(string where)
-        => $"""
-            SELECT {CellChangeColumns.Replace("OldValue", "FirstOld AS OldValue", StringComparison.Ordinal)}
-              FROM (SELECT {CellChangeColumns},
-                           FIRST_VALUE(OldValue) OVER (PARTITION BY PeriodKey, TableRowId, ColumnDefId
-                                                       ORDER BY ChangedAt, Id ROWS UNBOUNDED PRECEDING) AS FirstOld,
-                           ROW_NUMBER() OVER (PARTITION BY PeriodKey, TableRowId, ColumnDefId ORDER BY ChangedAt DESC, Id DESC) AS Latest
-                      FROM aud.CellChange
-                     WHERE {where}) AS w
-             WHERE w.Latest = 1 AND ISNULL(w.FirstOld, N'') <> ISNULL(w.NewValue, N'')
-            """;
-
-    private static string CellsWhere(SubmittedSheetScope scope, SqlCommand command)
-    {
-        var filter = new CellChangeFilter(
-            scope.SubmittedAt, scope.SubmittedAt.AddYears(100), VisibleColumnIds: scope.ColumnDefIds, PeriodKey: scope.PeriodKey,
-            OwnerPeriodColumns: scope.SharedColumns);
-        var where = new StringBuilder(BuildCellChangeWhere(filter, command, after: null).ToString());
-        AddScope(scope, command);
-        where.Append("\n AND DocumentId = @documentId AND ChangedAt > @since AND ").Append(ValuesOnly)
-            .Append("\n AND ").Append(NotTheSubmissionItself);
-        return where.ToString();
-    }
+    private static IEnumerable<int> PeriodsOf(SubmittedSheetScope scope)
+        => (scope.SharedColumns ?? []).Select(o => o.PeriodKey).Prepend(scope.PeriodKey).Distinct();
 
     private static void AddScope(SubmittedSheetScope scope, SqlCommand command)
     {
@@ -222,14 +212,13 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         command.Parameters.Add("@copy", SqlDbType.BigInt).Value = (object?)scope.SheetCopyId ?? DBNull.Value;
     }
 
-    private static void AddRowParameters(SubmittedSheetScope scope, SqlCommand command)
+    private static void AddColumns(SubmittedSheetScope scope, SqlCommand command)
     {
-        if (!command.Parameters.Contains("@periodKey"))
-        {
-            command.Parameters.Add("@periodKey", SqlDbType.Int).Value = scope.PeriodKey;
-        }
-
-        command.Parameters.Add("@tables", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(scope.TableDefIds);
+        var visible = scope.ColumnDefIds.ToHashSet();
+        command.Parameters.Add("@columns", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(
+            visible.Select(c => new { p = scope.PeriodKey, c })
+                .Concat((scope.SharedColumns ?? [])
+                    .SelectMany(o => o.ColumnDefIds.Where(visible.Contains).Select(c => new { p = o.PeriodKey, c }))));
     }
 
     /// <summary>The width of <c>ChangedAt</c>: another one would stop the partitions from being cut off.</summary>

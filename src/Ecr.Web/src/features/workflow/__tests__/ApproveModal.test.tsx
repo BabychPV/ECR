@@ -22,10 +22,6 @@ const cell = (newValue: string) => ({
   tableCode: 'T1', tableNameL10n: null, oldValue: '4', newValue, action: null, fromState: null, toState: null, reason: null,
   columnScale: null, rowOrdinal: 1, source: 'METER-A',
 });
-const removed = {
-  ...cell('0'), kind: 'RowChange', action: 'RowDeleted', columnDefId: null, columnCode: null, oldValue: null, newValue: null, source: null,
-  removedValues: [{ columnCode: 'VOLUME', columnHeaderL10n: null, value: '31.5' }],
-};
 
 const posts: Record<string, unknown>[] = [];
 
@@ -38,8 +34,8 @@ function show(options: { refuseFirst?: boolean; list?: () => Response | Promise<
       const url = String(input);
       if (url.includes('/changes-since-submission')) {
         return options.list?.() ?? json({
-          ...NothingChangedSinceSubmission, token: `t-${String(version)}`, cellCount: 1, rowsRemoved: 1,
-          items: [removed, cell(version === 1 ? '8' : '9')],
+          ...NothingChangedSinceSubmission, token: `t-${String(version)}`, items: [cell(version === 1 ? '8' : '9')],
+          totals: { cells: 1, moreCells: true, resultChanges: 6, rowsWaitToAdd: 2, rowsWaitToRemove: 1 },
         });
       }
       if (url.includes('/source-impact')) return json({ policy: 'None', required: false, blocked: false, dependentCount: 0, consumers: [] });
@@ -93,15 +89,17 @@ afterEach(() => {
 });
 
 describe('ApproveModal: the decision belongs to the numbers the person saw', () => {
-  it('a) shows removed rows with their values, then cells with the source; the approval carries the token of the list', async () => {
+  it('a) shows the cells with the source, the changed results and the rows that wait; the approval carries the token of the list', async () => {
     show();
     const dialog = await changesAreRead(await openDialog());
 
     const lines = [...dialog.querySelectorAll('[role="listitem"]')].map((line) => line.textContent ?? '');
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain('31.5');
-    expect(lines[1]).toContain('METER-A');
-    expect(lines[1]).toContain('8');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('METER-A');
+    expect(lines[0]).toContain('8');
+    expect(dialog.querySelector('[data-approve-totals]')?.textContent).toContain('changesSinceSubmissionAtLeast');
+    expect(dialog.querySelector('[data-approve-results]')).not.toBeNull();
+    expect(dialog.querySelector('[data-approve-waiting-rows]')).not.toBeNull();
 
     fireEvent.click(verb(dialog));
     await waitFor(() => expect(posts).toHaveLength(1));
@@ -137,7 +135,9 @@ describe('ApproveModal: the decision belongs to the numbers the person saw', () 
 
   it('d) the history row names what came; an unknown word is shown as it is', () => {
     expect(sourceRefreshText('cells=12')).toContain('workflow.sourceRefreshed.cells');
-    expect(sourceRefreshText('rowsRemoved=1')).toContain('workflow.sourceRefreshed.rowsRemoved');
+    expect(sourceRefreshText('results=3')).toContain('workflow.sourceRefreshed.results');
+    expect(sourceRefreshText('rowsWaitToAdd=1')).toContain('workflow.sourceRefreshed.rowsWaitToAdd');
+    expect(sourceRefreshText('rowsWaitToRemove=1')).toContain('workflow.sourceRefreshed.rowsWaitToRemove');
     expect(sourceRefreshText('permitCells=2')).toContain('workflow.sourceRefreshed.permitCells');
     expect(sourceRefreshText('later=5')).toBe('later=5');
   });

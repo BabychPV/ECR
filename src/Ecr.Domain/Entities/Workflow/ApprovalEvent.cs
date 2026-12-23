@@ -38,6 +38,9 @@ public static class SourceRefreshWords
     /// <summary>Cells changed by a collection or by the events of a source.</summary>
     public const string Cells = "cells";
 
+    /// <summary>Results of methodologies changed by a recalculation.</summary>
+    public const string Results = "results";
+
     /// <summary>New rows of the source that wait until the sheet is returned to work.</summary>
     public const string RowsWaitToAdd = "rowsWaitToAdd";
 

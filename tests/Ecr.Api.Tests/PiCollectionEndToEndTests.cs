@@ -204,13 +204,13 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
 
             // The history says what came and when, the journal of changes from which source.
             var (reason, by, sources) = await stand.SourceTraceAsync();
-            Assert.Equal(["cells=1"], reason);
-            Assert.Equal([null], by);
+            Assert.Equal(["cells=1", "results=1"], reason);
+            Assert.Equal([null, null], by);
             Assert.Equal([stand.SourceCode], sources);
 
             // Nothing new in the source: no new row in the history.
             await stand.CollectAsync(From, To);
-            Assert.Single((await stand.SourceTraceAsync()).Reasons);
+            Assert.Equal(2, (await stand.SourceTraceAsync()).Reasons.Count);
 
             // A person still cannot edit the submitted sheet (P-1201-SUBMIT-LOCK).
             var human = await stand.HumanPatchAsync(stand.ColumnACode, 100m);
@@ -224,7 +224,8 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             var change = seen.Items.Single(i => i.ColumnDefId == stand.ColumnA);
             Assert.Equal((4m, 8m), (decimal.Parse(change.OldValue!, CultureInfo.InvariantCulture), decimal.Parse(change.NewValue!, CultureInfo.InvariantCulture)));
             Assert.Equal(stand.SourceCode, change.Source);
-            Assert.Equal(seen.CellCount, seen.Items.Count);
+            Assert.Equal((seen.Items.Count, false), (seen.Totals!.Cells, seen.Totals.MoreCells));
+            Assert.Equal(1, seen.Totals.ResultChanges);
 
             // Another value arrives between the list and the click: refused, with how many, and the sheet stays submitted.
             pi.Set(Flow, Mid.AddHours(6), 7.5m);
@@ -238,6 +239,13 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             // Read again: approved. From then on frozen - a new PI value does not reach the cell, no new run.
             var again = await stand.ChangesSinceSubmissionAsync();
             Assert.NotEqual(seen.Token, again.Token);
+
+            // Only results of methodologies have changed since then, no cell of the sheet: refused too, with how many.
+            await stand.NoteChangedResultsAsync(3);
+            var unseen = await stand.ApproveAsync(again.Token);
+            Assert.Equal(HttpStatusCode.Conflict, unseen.StatusCode);
+            Assert.Contains("\"count\":\"3\"", await unseen.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            again = await stand.ChangesSinceSubmissionAsync();
             var approved = await stand.ApproveAsync(again.Token);
             Assert.True(approved.IsSuccessStatusCode, await approved.Content.ReadAsStringAsync());
             var last = await stand.EmissionAsync();
@@ -1095,6 +1103,19 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 .Where(s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId && s.PeriodKey == doc.PeriodKey.Value)
                 .Select(s => s.Status)
                 .SingleAsync();
+        }
+
+        /// <summary>The history row a recalculation writes when it switches to other results.</summary>
+        public async Task NoteChangedResultsAsync(int numbers)
+        {
+            await using var db = builder.CreateContext();
+            var reason = $"{Ecr.Domain.Entities.Workflow.SourceRefreshWords.Results}={numbers}";
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, [At], Reason)
+                SELECT DocumentId, SheetDefId, PeriodKey, Status, Status, 7, DATEADD(SECOND, 1, SubmittedAt), {reason}
+                  FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId} AND SheetDefId = {doc.SheetDefId}
+                """);
         }
 
         /// <summary>The list the person who approves reads.</summary>

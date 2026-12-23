@@ -9,8 +9,12 @@ export function sourceRefreshText(reason: string | null | undefined): string {
   switch (what) {
     case 'cells':
       return t('workflow.sourceRefreshed.cells', { count });
-    case 'rowsRemoved':
-      return t('workflow.sourceRefreshed.rowsRemoved', { count });
+    case 'results':
+      return t('workflow.sourceRefreshed.results', { count });
+    case 'rowsWaitToAdd':
+      return t('workflow.sourceRefreshed.rowsWaitToAdd', { count });
+    case 'rowsWaitToRemove':
+      return t('workflow.sourceRefreshed.rowsWaitToRemove', { count });
     case 'permitCells':
       return t('workflow.sourceRefreshed.permitCells', { count });
     default:

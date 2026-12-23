@@ -110,8 +110,8 @@ public sealed class DocumentWorkflowHistoryController(
         => Ok(await sheetActivity.HandleAsync(id, sheetDefId, periodKey, author, includeSystem, limit, cursor, ct, year).ConfigureAwait(false));
 
     /// <summary>
-    /// What changed in a submitted sheet since its submission: totals, rows added and removed (removed ones first, with their
-    /// values), then one entry per cell, the submitted value against the present one. A sheet that is not submitted — an empty list.
+    /// What changed in a submitted sheet since its submission: totals (first page), then one entry per cell, the submitted value
+    /// against the present one, newest first. A sheet that is not submitted — an empty list.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="sheetDefId">Sheet.</param>

@@ -4,9 +4,7 @@ import { waitFor } from '@testing-library/react';
 export const NothingChangedSinceSubmission = {
   submittedAt: '2026-01-05T08:00:00Z',
   token: 'token-0',
-  cellCount: 0,
-  rowsAdded: 0,
-  rowsRemoved: 0,
+  totals: { cells: 0, moreCells: false, resultChanges: 0, rowsWaitToAdd: 0, rowsWaitToRemove: 0 },
   items: [],
   nextCursor: null,
 };

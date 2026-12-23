@@ -12090,8 +12090,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What changed in a submitted sheet since its submission: totals, rows added and removed (removed ones first, with their
-         *     values), then one entry per cell, the submitted value against the present one. A sheet that is not submitted — an empty list.
+         * What changed in a submitted sheet since its submission: totals (first page), then one entry per cell, the submitted value
+         *     against the present one, newest first. A sheet that is not submitted — an empty list.
          */
         get: {
             parameters: {
@@ -44357,32 +44357,43 @@ export interface components {
         };
         /** @description A page of what changed in a sheet since it was submitted. */
         ChangesSinceSubmissionPage: {
-            /**
-             * Format: int32
-             * @description Cells whose value differs from the submitted one.
-             */
-            cellCount: number;
-            /** @description Removed rows, added rows, then cells; newest first within each. */
+            /** @description Cells, the submitted value against the present one; newest first. */
             items: components["schemas"]["SheetActivityItem"][];
             /** @description Cursor of the next page; `null` — the end. */
             nextCursor: null | string;
-            /**
-             * Format: int32
-             * @description Rows added.
-             */
-            rowsAdded: number;
-            /**
-             * Format: int32
-             * @description Rows removed.
-             */
-            rowsRemoved: number;
             /**
              * Format: date-time
              * @description Moment of the submission; `null` — the sheet is not submitted, nothing to show.
              */
             submittedAt: null | string;
-            /** @description What the reader has seen; goes back with the approval. `null` — the sheet is not submitted. */
+            /** @description What the reader has seen; goes back with the approval. Only on the first page of a submitted sheet. */
             token: null | string;
+            totals: null | components["schemas"]["ChangesSinceSubmissionTotals"];
+        };
+        /** @description How much changed in a sheet since it was submitted. */
+        ChangesSinceSubmissionTotals: {
+            /**
+             * Format: int32
+             * @description Cells whose value differs from the submitted one.
+             */
+            cells: number;
+            /** @description Only the newest changes have been counted: there may be more cells than Cells. */
+            moreCells: boolean;
+            /**
+             * Format: int32
+             * @description Changes of results of methodologies; they are not in the list, only counted.
+             */
+            resultChanges: number;
+            /**
+             * Format: int32
+             * @description New rows of the source; they are added when the sheet is returned to work.
+             */
+            rowsWaitToAdd: number;
+            /**
+             * Format: int32
+             * @description Rows the source has no more; they are removed when the sheet is returned to work.
+             */
+            rowsWaitToRemove: number;
         };
         /** @description Запит кратності приєднання. */
         CheckReportDatasetJoinRequest: {
@@ -56712,14 +56723,6 @@ export interface components {
             /** @description Причина видалення; обов'язкова, іде в журнал. */
             reason: null | string;
         };
-        /** @description Value of a row at the moment it was removed. */
-        RemovedRowValue: {
-            /** @description Column. */
-            columnCode: null | string;
-            columnHeaderL10n: null | components["schemas"]["LocalizedText"];
-            /** @description The value, as in the journal of changes. */
-            value: string;
-        };
         /** @description Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename). */
         RenameMethodologyRequest: {
             /** @description Нова назва; порожня чи `null` — назвою стає код. */
@@ -59215,8 +59218,6 @@ export interface components {
             periodKey: number;
             /** @description Лише процес: коментар (причина відхилення, повернення, відкликання); звичайний текст. */
             reason: null | string;
-            /** @description Only a removed row in the list of changes since the submission: its last values. */
-            removedValues?: null | components["schemas"]["RemovedRowValue"][];
             /**
              * @description ✎ Борги 27.11 (п. 5): рядок правки додала людина (ключ поза рядками шаблону) — без мітки й номера клієнт показує «рядок,
              *     доданий користувачем», а не технічний ключ (bool CellChangeView.RowAddedByUser).

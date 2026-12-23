@@ -7542,13 +7542,8 @@
       "ChangesSinceSubmissionPage": {
         "description": "A page of what changed in a sheet since it was submitted.",
         "properties": {
-          "cellCount": {
-            "description": "Cells whose value differs from the submitted one.",
-            "format": "int32",
-            "type": "integer"
-          },
           "items": {
-            "description": "Removed rows, added rows, then cells; newest first within each.",
+            "description": "Cells, the submitted value against the present one; newest first.",
             "items": {
               "$ref": "#/components/schemas/SheetActivityItem"
             },
@@ -7561,16 +7556,6 @@
               "string"
             ]
           },
-          "rowsAdded": {
-            "description": "Rows added.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "rowsRemoved": {
-            "description": "Rows removed.",
-            "format": "int32",
-            "type": "integer"
-          },
           "submittedAt": {
             "description": "Moment of the submission; `null` — the sheet is not submitted, nothing to show.",
             "format": "date-time",
@@ -7580,21 +7565,67 @@
             ]
           },
           "token": {
-            "description": "What the reader has seen; goes back with the approval. `null` — the sheet is not submitted.",
+            "description": "What the reader has seen; goes back with the approval. Only on the first page of a submitted sheet.",
             "type": [
               "null",
               "string"
+            ]
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChangesSinceSubmissionTotals",
+                "description": "How much changed; only on the first page of a submitted sheet."
+              }
             ]
           }
         },
         "required": [
           "submittedAt",
           "token",
-          "cellCount",
-          "rowsAdded",
-          "rowsRemoved",
+          "totals",
           "items",
           "nextCursor"
+        ],
+        "type": "object"
+      },
+      "ChangesSinceSubmissionTotals": {
+        "description": "How much changed in a sheet since it was submitted.",
+        "properties": {
+          "cells": {
+            "description": "Cells whose value differs from the submitted one.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "moreCells": {
+            "description": "Only the newest changes have been counted: there may be more cells than Cells.",
+            "type": "boolean"
+          },
+          "resultChanges": {
+            "description": "Changes of results of methodologies; they are not in the list, only counted.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowsWaitToAdd": {
+            "description": "New rows of the source; they are added when the sheet is returned to work.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowsWaitToRemove": {
+            "description": "Rows the source has no more; they are removed when the sheet is returned to work.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cells",
+          "moreCells",
+          "resultChanges",
+          "rowsWaitToAdd",
+          "rowsWaitToRemove"
         ],
         "type": "object"
       },
@@ -33146,39 +33177,6 @@
         ],
         "type": "object"
       },
-      "RemovedRowValue": {
-        "description": "Value of a row at the moment it was removed.",
-        "properties": {
-          "columnCode": {
-            "description": "Column.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "columnHeaderL10n": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LocalizedText",
-                "description": "Its title."
-              }
-            ]
-          },
-          "value": {
-            "description": "The value, as in the journal of changes.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "columnCode",
-          "columnHeaderL10n",
-          "value"
-        ],
-        "type": "object"
-      },
       "RenameMethodologyRequest": {
         "description": "Тіло `PUT /api/v1/methodologies/{id}/name` (ms-rename).",
         "properties": {
@@ -38860,16 +38858,6 @@
             "type": [
               "null",
               "string"
-            ]
-          },
-          "removedValues": {
-            "description": "Only a removed row in the list of changes since the submission: its last values.",
-            "items": {
-              "$ref": "#/components/schemas/RemovedRowValue"
-            },
-            "type": [
-              "null",
-              "array"
             ]
           },
           "rowAddedByUser": {
@@ -67317,7 +67305,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "What changed in a submitted sheet since its submission: totals, rows added and removed (removed ones first, with their\nvalues), then one entry per cell, the submitted value against the present one. A sheet that is not submitted — an empty list.",
+        "summary": "What changed in a submitted sheet since its submission: totals (first page), then one entry per cell, the submitted value\nagainst the present one, newest first. A sheet that is not submitted — an empty list.",
         "tags": [
           "DocumentWorkflowHistory"
         ]
