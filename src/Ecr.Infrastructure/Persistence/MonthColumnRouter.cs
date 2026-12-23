@@ -198,6 +198,42 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     }
 
     /// <inheritdoc />
+    public async Task PrimeDocumentsAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+
+        var missing = Enabled ? periodKeys.Where(p => !_periodDocuments.ContainsKey((documentId, p))).Distinct().ToList() : [];
+        if (missing.Count < 2)
+        {
+            return;
+        }
+
+        var rows = await (
+                from d in _db.Documents.AsNoTracking()
+                where d.Id == documentId
+                join p in _db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                where p.PeriodKind == PeriodKind.Monthly
+                join period in _db.Periods.AsNoTracking() on p.Id equals period.ProjectId
+                where missing.Contains(period.PeriodKeyValue)
+                select new
+                {
+                    ProjectId = p.Id,
+                    period.PeriodKeyValue,
+                    TemplateVersionId = d.TemplateId == null
+                        ? EcrDbContext.VersionOf(d.ProjectId, period.PeriodKeyValue)
+                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period.PeriodKeyValue),
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var row in rows)
+        {
+            _periodDocuments[(documentId, row.PeriodKeyValue)] = RoutesVersion(row.TemplateVersionId)
+                ? new MonthRoutingDocument(documentId, row.ProjectId, row.TemplateVersionId)
+                : null;
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, MonthRoutingInstance>> ResolveInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey? periodKey, CancellationToken ct)
     {

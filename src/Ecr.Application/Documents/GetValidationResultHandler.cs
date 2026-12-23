@@ -155,6 +155,12 @@ public sealed class GetValidationResultHandler(
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
         months = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, months, ct).ConfigureAwait(false);
 
+        // The limits of each month ask for the version of that month: one query for all of them.
+        if (monthRouter is not null)
+        {
+            await monthRouter.PrimeDocumentsAsync(documentId, months, ct).ConfigureAwait(false);
+        }
+
         var runs = new List<(int Period, StoredValidationResult Stored)>(months.Count);
         foreach (var month in months)
         {

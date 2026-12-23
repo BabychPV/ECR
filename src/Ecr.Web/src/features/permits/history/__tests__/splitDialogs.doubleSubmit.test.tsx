@@ -103,6 +103,7 @@ describe('B149: HeaderSplitDialog — один PUT на збереження', (
       header: [{ fieldCode: 'PermitNo', permits: seaWaterRow().permits }],
       rows: [airRow('SO2', '7.3'), airRow('NO2', '26.7')],
       cellsNeedingSplit: 2,
+      hasHidden: false,
     };
     const tables = [
       { tableDefId: 801, sheetCopyId: null, tableInstanceId: 51, tableCode: 'AIR', tableNameL10n: { values: { en: 'Air emissions' } } },

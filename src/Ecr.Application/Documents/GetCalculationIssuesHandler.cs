@@ -272,6 +272,12 @@ public sealed class GetCalculationIssuesHandler(
             return;
         }
 
+        // The limits of each month ask for the version of that month: one query for all of them.
+        if (monthRouter is not null)
+        {
+            await monthRouter.PrimeDocumentsAsync(documentId, months, ct).ConfigureAwait(false);
+        }
+
         // Профілі прогонів кроків проблем StepError — один запит на всі місяці (TraceFactsAsync бере з пам'яті).
         var runIds = prefetched.Issues.Values
             .SelectMany(v => v)
