@@ -154,6 +154,7 @@ public static class DependencyInjection
         services.AddScoped<ITableFillStore, TableFillStore>();
         services.AddScoped<IDocumentListSummaryStore, DocumentListSummaryStore>();
         services.AddScoped<ICampaignSummaryStore, CampaignSummaryStore>();
+        services.AddScoped<IProjectRecalculationFailures, Jobs.ProjectRecalculationFailures>();
         services.AddScoped<ICampaignDocumentStore, CampaignDocumentStore>(); // ✎ campaign-attention (B1/B2)
         services.AddSingleton(new Application.Reporting.CampaignProgressPolicy(Math.Max(0,
             ReadInt(configuration, "Campaign:AtRiskDays", Application.Reporting.CampaignProgressPolicy.DefaultAtRiskDays))));
