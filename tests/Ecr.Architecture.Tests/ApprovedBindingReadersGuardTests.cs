@@ -46,7 +46,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Planning, 3, "What an edit has to recalculate; an approved month is not edited."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (Use.Result, 2, "Pairs table and methodology: also what an approved sheet carries over to the next run."),
-        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 10, "The only text that writes the sets."),
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 11, "The only text that writes the sets; the counts for the health card."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedContentMigrationSql.cs"] = (Use.Approval, 8, "Copies for the way back of the migration."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs"] = (Use.Result, 1, "Bindings of an archived month, from the archive's copy."),
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] = (Use.Definition, 12, "Editor of the bindings and what a methodology change touches."),
