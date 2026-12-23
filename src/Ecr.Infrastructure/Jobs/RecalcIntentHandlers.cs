@@ -64,10 +64,12 @@ public sealed class OpenedPeriodIntentHandler(EcrDbContext db, OpenedPeriodRecal
 }
 
 /// <summary>
-/// Handler of <see cref="RecalcIntents.DocumentPeriods"/> (integ-recalc-self-heal): the batch trigger for the given pairs. It skips
-/// what may not be recalculated now (closed outside the window, fully approved, deleted document), as at the change itself.
+/// Handler of <see cref="RecalcIntents.DocumentPeriods"/> (integ-recalc-self-heal): one job of the project that asks for the given pairs
+/// (<see cref="MigrationRecalculation.EnqueueProjectMonthsAsync"/>), so the transaction of the dispatcher does not grow with the
+/// documents; with the in-memory queue the jobs themselves. What may not be recalculated now (closed outside the window, fully
+/// approved, deleted document) is skipped by the trigger, as at the change itself.
 /// </summary>
-public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTrigger trigger) : IRecalcIntentHandler
+public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, IBackgroundJobScheduler jobs, ICalculationTrigger trigger) : IRecalcIntentHandler
 {
     /// <inheritdoc />
     public string Kind => RecalcIntents.DocumentPeriods;
@@ -87,12 +89,12 @@ public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTr
         }
 
         var live = target.LivePeriods.ToHashSet();
-        var queued = await trigger
-            .RequestManyAsync(
-                [.. from d in p.Documents from key in d.PeriodKeys where live.Contains(key) select new CalculationTarget(d.DocumentId, new PeriodKey(key))],
-                CascadeOrigins.SettingsChanged, ct)
-            .ConfigureAwait(false);
-        return new RecalcIntentOutcome(true, queued.Count);
+        List<CalculationTarget> targets =
+            [.. from d in p.Documents from key in d.PeriodKeys where live.Contains(key) select new CalculationTarget(d.DocumentId, new PeriodKey(key))];
+        var queued = jobs.EnlistsInCallerTransaction
+            ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, p.ProjectId, targets, ct).ConfigureAwait(false)
+            : await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+        return new RecalcIntentOutcome(true, queued);
     }
 }
 
