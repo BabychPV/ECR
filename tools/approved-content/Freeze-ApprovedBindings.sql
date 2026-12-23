@@ -4,13 +4,13 @@
   stored nowhere, therefore what such a month shows does not change now.
 
   1. DryRun writes nothing. It prints the list and its token. The owner of the data reads the list.
-  2. Apply needs that token. If the approvals or the bindings changed since the list was made, the token differs and nothing
+  2. Apply needs that token (the dry run takes any word: sqlcmd refuses an empty value). If the approvals or the bindings changed since the list was made, the token differs and nothing
      is written: make the list again. Everything is written in one transaction, so an interrupted run leaves nothing half done
      and is simply started again. A second Apply finds nothing to do.
 
   Run Apply while the application is still stopped for the update. The dry run locks nothing and may run at any time.
 
-    sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Database="<database>" Mode="DryRun" Token="" -i Freeze-ApprovedBindings.sql -o list.txt
+    sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Database="<database>" Mode="DryRun" Token="none" -i Freeze-ApprovedBindings.sql -o list.txt
     sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Database="<database>" Mode="Apply" Token="<token of the list>" -i Freeze-ApprovedBindings.sql
 
   Database must be the name of the database the connection is in: so nobody writes into another one by mistake. Any name is
