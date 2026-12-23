@@ -25,7 +25,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <c>UpstreamPends</c> без перевірки шаблону-споживача (усі ребра графа) — червоний парний «не-споживач».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
+public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
 {
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -481,7 +481,7 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
         var bindings = autoBindings ?? [w.EdgeKey];
-        var gate = new SourceCascadePendingGate(db, gateCache: null, graph)
+        var gate = new SourceCascadePendingGate(db, gateCache: null, graph, clock: new TestClock(DateTime.UtcNow))
         {
             AutoBindingsProbe = _ => Task.FromResult(bindings),
             ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(

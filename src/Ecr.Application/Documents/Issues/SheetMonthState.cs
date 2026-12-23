@@ -273,6 +273,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             .ToList();
         result.AddRange(liveStale);
         result.AddRange(liveGates ?? []);
+        DropCoveredOverdueWarning(result);
         if (cache.Outdated)
         {
             result.Add(OutdatedNote(cache, revealChangedAt));
@@ -341,9 +342,17 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.NotQueuedMessageKey,
+        Workflow.SourceCascadePendingCheck.OverdueMessageKey,
         Workflow.SourceCascadePendingCheck.SourceDataChangedMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
         Workflow.SourceMonthApprovalCheck.ProjectMissingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
     };
 
     /// <summary>Чи це тимчасові ворота подання (<see cref="TransientGateKeys"/>).</summary>
@@ -358,12 +367,15 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// The transient gates that end by themselves in seconds or minutes (a recalculation or a source cascade is running): left out
     /// of the stored validation counts, because nothing recounts those when the job ends. The other <see cref="TransientGateKeys"/>
     /// (source month not approved, no source document) last until a person acts, often for weeks, so they are counted: otherwise the
-    /// document list shows 0 errors while Issues shows one and submit refuses.
+    /// document list shows 0 errors while Issues shows one and submit refuses. A publish whose recalculation cannot be started, and any
+    /// other recalculation that waits over the limit, are counted too: that may last for hours.
     /// </summary>
     public static readonly IReadOnlySet<string> ShortLivedGateKeys = new HashSet<string>(StringComparer.Ordinal)
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.NotQueuedMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
     };
 
     /// <summary>Whether the message is a short-lived gate (<see cref="ShortLivedGateKeys"/>).</summary>
@@ -383,9 +395,12 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
+    /// <param name="maySeeSource">Whether the reader may open the source document of that text (its id); <c>null</c> - no.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
-        CancellationToken ct)
+        CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null,
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {
@@ -401,13 +416,32 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
         var outdated = await Workflow.SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId: null, sheetCopyId: null, ct).ConfigureAwait(false);
-        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct).ConfigureAwait(false)
+        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate, maySeeSource).ConfigureAwait(false)
             is { } cascade)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
         }
+        else if (await Workflow.SourceCascadePendingCheck.FindOverdueAsync(cascadeGate, documentId, periodKey, ct).ConfigureAwait(false)
+                 is { } overdue)
+        {
+            gates.Add(overdue);
+        }
 
         return gates;
+    }
+
+    /// <summary>
+    /// Leaves out the warning "the recalculation is not queued" where the refusal "the results are out of date" is already there: it
+    /// says the same about the numbers and stops the submission.
+    /// </summary>
+    /// <param name="messages">Findings of one month.</param>
+    public static void DropCoveredOverdueWarning(List<ValidationMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (messages.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey))
+        {
+            messages.RemoveAll(m => m.MessageKey == Workflow.SourceCascadePendingCheck.OverdueMessageKey);
+        }
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

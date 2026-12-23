@@ -25,6 +25,40 @@ public static class SourceCascadePendingCheck
     /// </summary>
     public const string OwnRecalculationMessageKey = "err.ECR-SUB-4221.ownRecalculationPending";
 
+    /// <summary>Catalog key: the recalculation is stored but not queued yet, the system does it by itself (<see cref="CascadePendingReason.NotQueued"/>).</summary>
+    public const string NotQueuedMessageKey = "err.ECR-SUB-4221.recalculationNotQueued";
+
+    /// <summary>
+    /// Catalog key of a WARNING, not of a refusal: the recalculation has not been queued for longer than the limit
+    /// (<see cref="CascadePendingReason.NotQueuedOverdue"/>).
+    /// </summary>
+    public const string OverdueMessageKey = "err.ECR-SUB-4221.recalculationOverdue";
+
+    /// <summary>integ-recalc-self-heal: a methodology was published and the recalculation starts in a moment; nothing to do.</summary>
+    public const string PublishWaitingMessageKey = "err.ECR-SUB-4221.publishWaiting";
+
+    /// <summary>The recalculation of the document after a publish cannot be queued; the reader may recalculate it by hand.</summary>
+    public const string PublishFailingMessageKey = "err.ECR-SUB-4221.publishFailing";
+
+    /// <summary>The same for a reader who may not recalculate: the text names who may.</summary>
+    public const string PublishFailingNoRightMessageKey = "err.ECR-SUB-4221.publishFailingNoRight";
+
+    /// <summary>The same for a source document: that one has to be recalculated.</summary>
+    public const string PublishSourceFailingMessageKey = "err.ECR-SUB-4221.publishSourceFailing";
+
+    /// <summary>The same for a reader who may not open the source document: it is not named, as in Issues.</summary>
+    public const string PublishSourceFailingHiddenMessageKey = "err.ECR-SUB-4221.publishSourceFailingHidden";
+
+    /// <summary>The publish could not even be divided into documents: a recalculation by hand does not help.</summary>
+    public const string PublishNotPreparedMessageKey = "err.ECR-SUB-4221.publishNotPrepared";
+
+    /// <summary>All texts about a published methodology.</summary>
+    public static IReadOnlyList<string> PublishMessageKeys { get; } =
+    [
+        PublishWaitingMessageKey, PublishFailingMessageKey, PublishFailingNoRightMessageKey, PublishSourceFailingMessageKey,
+        PublishSourceFailingHiddenMessageKey, PublishNotPreparedMessageKey,
+    ];
+
     /// <summary>
     /// Catalog key: nothing is queued, but the month was calculated from source data that has changed since. Submission would fix
     /// the old numbers; the person recalculates the document first.
@@ -57,10 +91,13 @@ public static class SourceCascadePendingCheck
     /// <param name="outdated">Answer of <see cref="IsOutdatedAsync"/>.</param>
     /// <param name="action">Name of the action for the log text.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="mayRecalculate">Whether the reader may recalculate the whole document; asked only when a publish keeps failing.</param>
+    /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     public static async Task<BusinessRuleException?> FindForSubmissionAsync(
-        ISourceCascadePendingGate? gate, long documentId, int periodKey, bool outdated, string action, CancellationToken ct)
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, bool outdated, string action, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
-        var pending = await FindAsync(gate, documentId, periodKey, action, ct).ConfigureAwait(false);
+        var pending = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource).ConfigureAwait(false);
         if (pending is not null || !outdated)
         {
             return pending;
@@ -84,10 +121,15 @@ public static class SourceCascadePendingCheck
     /// <param name="periodKey">Період аркуша.</param>
     /// <param name="action">Назва дії для тексту в журналі («Подання», «Затвердження»).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="mayRecalculate">
+    /// Whether the reader may recalculate the whole document; asked only when a publish keeps failing. <c>null</c> - no.
+    /// </param>
+    /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     public static async Task EnsureNotPendingAsync(
-        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
-        var refusal = await FindAsync(gate, documentId, periodKey, action, ct).ConfigureAwait(false);
+        var refusal = await FindAsync(gate, documentId, periodKey, action, ct, mayRecalculate, maySeeSource).ConfigureAwait(false);
         if (refusal is not null)
         {
             throw refusal;
@@ -99,7 +141,8 @@ public static class SourceCascadePendingCheck
     /// показує її знахідкою. <c>null</c> — ворота немає або перерахунок не йде.
     /// </summary>
     public static async Task<BusinessRuleException?> FindAsync(
-        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? mayRecalculate = null, Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
         if (gate is null)
         {
@@ -107,9 +150,31 @@ public static class SourceCascadePendingCheck
         }
 
         var reason = await gate.GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        if (reason == CascadePendingReason.None)
+        if (reason is CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue)
         {
             return null;
+        }
+
+        if (reason == CascadePendingReason.NotQueued)
+        {
+            var waiting = await gate.GetWaitingAsync(documentId, periodKey, ct).ConfigureAwait(false);
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Refused: the recalculation of period {periodKey} of document {documentId} is stored but not queued yet."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = NotQueuedMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    ["minutes"] = Math.Max(1, waiting?.HeldMinutes ?? 1).ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        if (reason == CascadePendingReason.PublishedMethodology
+            && await gate.GetPublishHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } hold)
+        {
+            return await PublishRefusalAsync(hold, documentId, periodKey, action, mayRecalculate, maySeeSource, ct).ConfigureAwait(false);
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
@@ -128,5 +193,83 @@ public static class SourceCascadePendingCheck
                 ["messageKey"] = own ? OwnRecalculationMessageKey : MessageKey,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
             });
+    }
+
+    /// <summary>
+    /// The warning of "Validate" after <see cref="FindAsync"/> found no refusal: a stored recalculation waits longer than it may hold
+    /// the month, so nothing stops the submission although the numbers may be old.
+    /// </summary>
+    /// <param name="gate">The gate; <c>null</c> - no check.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The warning; <c>null</c> - nothing waits, or it still holds.</returns>
+    public static async Task<Validation.ValidationMessage?> FindOverdueAsync(
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, CancellationToken ct)
+    {
+        if (gate is null
+            || await gate.GetWaitingAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { HeldMinutes: 0 } waiting)
+        {
+            return null;
+        }
+
+        return new Validation.ValidationMessage(
+            Domain.Enums.ValidationSeverity.Warning,
+            ErrorCodes.SubmitBlocked,
+            "The recalculation of this document is stored and still waits to be queued; the numbers may be out of date.",
+            TableDefId: 0,
+            RowKey: null,
+            ColumnCode: null,
+            BlocksSave: false,
+            MessageKey: OverdueMessageKey,
+            Params: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                ["minutes"] = waiting.WaitingMinutes.ToString(CultureInfo.InvariantCulture),
+            });
+    }
+
+    private static async Task<BusinessRuleException> PublishRefusalAsync(
+        PublishHold hold, long documentId, int periodKey, string action, Func<CancellationToken, Task<bool>>? mayRecalculate,
+        Func<long, CancellationToken, Task<bool>>? maySeeSource, CancellationToken ct)
+    {
+        // The rule of the Issues panel (GetCalculationIssuesHandler): a source document is named only to a reader who may open it.
+        var named = hold is { FailedAttempts: > 0, SourceDocumentId: { } sourceId } && maySeeSource is not null
+                    && await maySeeSource(sourceId, ct).ConfigureAwait(false);
+        var key = hold switch
+        {
+            { FailedAttempts: 0 } => PublishWaitingMessageKey,
+            { PeriodKeys.Count: 0 } => PublishNotPreparedMessageKey,
+            { SourceDocument: not null } => named ? PublishSourceFailingMessageKey : PublishSourceFailingHiddenMessageKey,
+            _ => mayRecalculate is not null && await mayRecalculate(ct).ConfigureAwait(false)
+                ? PublishFailingMessageKey
+                : PublishFailingNoRightMessageKey,
+        };
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = key,
+            ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            ["methodology"] = hold.Methodology,
+        };
+        if (hold.FailedAttempts > 0)
+        {
+            details["attempts"] = hold.FailedAttempts.ToString(CultureInfo.InvariantCulture);
+            details["minutes"] = hold.RetryInMinutes.ToString(CultureInfo.InvariantCulture);
+            details["nextAttemptAt"] = hold.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+            details["intentId"] = hold.IntentId.ToString(CultureInfo.InvariantCulture);
+            details["months"] = string.Join(
+                ", ", hold.PeriodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
+            if (named && hold.SourceDocument is { } source)
+            {
+                details["sourceDocument"] = source;
+            }
+        }
+
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{action}: period {periodKey} of document {documentId} waits for the recalculation after the publish of '{hold.Methodology}' (intent {hold.IntentId}, failed attempts: {hold.FailedAttempts})."),
+            details);
     }
 }

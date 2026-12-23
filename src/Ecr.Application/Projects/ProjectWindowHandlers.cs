@@ -277,7 +277,10 @@ public sealed class ChangeProjectWindowHandler(
     IProjectWindowDefaults? windowDefaults = null,
     IProjectWindowResolver? windowResolver = null,
     // fx-reopen-after-version-migration: closed months a longer window makes recalculable again.
-    IUnlockedMonthRecalculation? unlocked = null)
+    IUnlockedMonthRecalculation? unlocked = null,
+
+    // integ-recalc-self-heal (A2): the opened-period recalculation as an intent in the change's transaction.
+    IRecalcOutbox? recalcOutbox = null)
 {
     /// <summary>Право.</summary>
     public const string Permission = "Project.Manage";
@@ -313,7 +316,8 @@ public sealed class ChangeProjectWindowHandler(
         ProjectWindowChangeResult? result = null;
         IReadOnlyList<int> toMaterialize = [];
         IReadOnlyList<int> toRecalculate = [];
-        IReadOnlyList<CalculationTarget> migrated = [];
+        RecalcIntentRef? migrated = null;
+        RecalcIntentRef? openedIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             var now = clock.UtcNow;
@@ -381,8 +385,16 @@ public sealed class ChangeProjectWindowHandler(
             var (after, _) = await RecalculationWritePolicy
                 .WindowOfAsync(project, windowResolver, windowDefaults, now, innerCt).ConfigureAwait(false);
             migrated = unlocked is null || locked.Count == 0 || after != RecalculationWindowState.Open
-                ? []
+                ? null
                 : await unlocked.MarkAsync(new UnlockedMonths(projectId, PeriodKeys: locked), innerCt).ConfigureAwait(false);
+
+            openedIntent = await recalcOutbox
+                .TryAddAsync(
+                    openedRecalculation is null || toRecalculate.Count == 0
+                        ? null
+                        : Calculations.RecalcIntents.ForOpenedPeriods(projectId, toRecalculate),
+                    innerCt)
+                .ConfigureAwait(false);
 
             result = new ProjectWindowChangeResult(
                 plan.Proposed,
@@ -403,7 +415,9 @@ public sealed class ChangeProjectWindowHandler(
 
         if (openedRecalculation is not null && toRecalculate.Count > 0)
         {
-            await openedRecalculation.RequestAsync(projectId, toRecalculate, ct).ConfigureAwait(false);
+            await recalcOutbox
+                .AfterCommitAsync(openedIntent, () => openedRecalculation.RequestAsync(projectId, toRecalculate, ct), ct)
+                .ConfigureAwait(false);
         }
 
         return result!;

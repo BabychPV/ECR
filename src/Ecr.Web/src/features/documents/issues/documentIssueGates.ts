@@ -6,12 +6,14 @@ import type { ValidationFindingDto } from '@/api/types';
  *
  * - `sourceMonth` / `sourceProject` — the source month (HSE400) is not approved / the project has no source document;
  * - `sourceOutdated` — the month was calculated from source data that has changed since; recalculating the sheet clears it;
- * - `recalcPending` — a document recalculation or a cascade from the source is running (passes by itself);
+ * - `recalcPending` — a document recalculation or a cascade from the source is running or about to be queued (passes by itself);
+ * - `recalcOverdue` — a warning: the recalculation could not be queued for a long time; it does not stop the submission;
  * - `orphans` — rows with a lost reference to a registry;
  * - `hidden` — the depersonalized «there are remarks outside your visibility» (S6): no place by design;
  * - `other` — an unknown (new) gate key: shown with the server text, without guesses about the reason.
  */
-export type GateKind = 'sourceMonth' | 'sourceProject' | 'sourceOutdated' | 'recalcPending' | 'orphans' | 'hidden' | 'other';
+export type GateKind =
+  | 'sourceMonth' | 'sourceProject' | 'sourceOutdated' | 'recalcPending' | 'recalcOverdue' | 'orphans' | 'hidden' | 'other';
 
 /** The final submission refusal (`ErrorCodes.SubmitBlocked`) — the code of all gates and of the «results are out of date» refusal. */
 export const SubmitBlockedRule = 'ECR-SUB-4221';
@@ -23,6 +25,11 @@ export const GateKeys = {
   sourceOutdated: 'err.ECR-SUB-4221.sourceDataChanged',
   cascadePending: 'err.ECR-SUB-4221.sourceCascadePending',
   ownRecalculation: 'err.ECR-SUB-4221.ownRecalculationPending',
+  notQueued: 'err.ECR-SUB-4221.recalculationNotQueued',
+  overdue: 'err.ECR-SUB-4221.recalculationOverdue',
+  // A methodology was published and its recalculation starts in a moment. When it keeps failing, the server sends other keys
+  // (`publishFailing…`): those do not pass by themselves, so they are shown with the server text (`other`).
+  publishWaiting: 'err.ECR-SUB-4221.publishWaiting',
   orphans: 'err.ECR-SUB-4221.orphanedRows',
   hidden: 'err.ECR-SUB-4221.hiddenIssues',
   staleResults: 'err.ECR-SUB-4221.staleMethodologyResults',
@@ -43,7 +50,11 @@ export function gateOf(finding: ValidationFindingDto): GateKind | null {
       return 'sourceOutdated';
     case GateKeys.cascadePending:
     case GateKeys.ownRecalculation:
+    case GateKeys.notQueued:
+    case GateKeys.publishWaiting:
       return 'recalcPending';
+    case GateKeys.overdue:
+      return 'recalcOverdue';
     case GateKeys.orphans:
       return 'orphans';
     default:

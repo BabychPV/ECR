@@ -638,6 +638,66 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// integ-recalc-self-heal (review of #1514): «approved too» was confirmed at a moment. A sheet approved after it, while the job
+    /// waited, keeps its numbers, and the sheet log says that it was skipped; the draft sheet is recalculated.
+    /// </summary>
+    /// <param name="minutesAfterApproval">When the override was confirmed; <c>null</c> - a job queued before the moment was kept.</param>
+    /// <param name="rewritten">Whether the approved sheet is recalculated.</param>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(-1, false)]
+    [InlineData(null, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Override_rewrites_only_a_sheet_approved_before_the_confirmation(int? minutesAfterApproval, bool rewritten)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await SubmitSecondSheetAsync(arranged);
+
+        await using (var auditDb = arranged.Builder.CreateContext())
+        {
+            await RunJobAsync(
+                arranged,
+                OverrideRequest(arranged, minutesAfterApproval is { } minutes ? Now.AddMinutes(minutes) : null),
+                label: 2_000m, audit: new AuditWriter(auditDb));
+        }
+
+        Assert.Equal(["A|2001", rewritten ? "B|2001" : "B|1001"], await ShapeAsync(arranged));
+        Assert.Equal(
+            rewritten ? 1 : 0, await SheetLogCountAsync(arranged, arranged.SecondSheetId, RecalculationSkips.AuditRecalculatedApproved));
+        Assert.Equal(
+            rewritten ? 0 : 1, await SheetLogCountAsync(arranged, arranged.SecondSheetId, RecalculationSkips.AuditSkippedApproved));
+    }
+
+    /// <summary>The same when the sheet is approved while the job calculates: the switch is refused, the retry skips the sheet.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Sheet_approved_while_the_override_runs_keeps_its_results()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        var request = OverrideRequest(arranged, Now.AddMinutes(-1));
+
+        var thrown = await Record.ExceptionAsync(() => RunJobAsync(
+            arranged, request, label: 2_000m, during: () => SubmitSecondSheetAsync(arranged)));
+
+        var error = Assert.IsType<ConcurrencyConflictException>(thrown);
+        Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", error.Details?["messageKey"]);
+        Assert.Equal(["A|1001", "B|1001"], await ShapeAsync(arranged));
+
+        await RunJobAsync(arranged, request, label: 3_000m);
+        Assert.Equal(["A|3001", "B|1001"], await ShapeAsync(arranged));
+    }
+
+    private static RecalculationRequest OverrideRequest(Arranged arranged, DateTime? confirmedAt)
+        => SheetRequest(arranged, sheetDefId: null) with
+        {
+            TriggeredByUserId = null, IncludeApproved = true, OverrideUserId = 9, OverrideReason = "Act 12", OverrideConfirmedAt = confirmedAt,
+        };
+
+    /// <summary>
     /// ✎ B79 (слово людини 16.11: «якщо документ поданий або інші статуси окрім погоджений ми маємо перераховувати його
     /// якщо вхідні дані для нього змінилися»): НІЧНИЙ розклад (без людини й без <c>RecalculateSubmitted</c>) перераховує
     /// поданий аркуш; числа змінились — запис журналу й позначка. Чернетковий аркуш перераховано без позначки.

@@ -13,9 +13,6 @@ namespace Ecr.Application.Calculations;
 /// </remarks>
 internal static class DocumentYearRecalculation
 {
-    /// <summary>Hop of the queued jobs: the first link, like a registry change (<c>RegistryImpactRecalculationJob</c>).</summary>
-    private const int SourceHop = 1;
-
     /// <summary>Queues the months; a document that fails to enqueue (race, transient database error) does not stop the rest.</summary>
     /// <param name="trigger">Calculation trigger.</param>
     /// <param name="targets">Documents and months.</param>
@@ -37,7 +34,7 @@ internal static class DocumentYearRecalculation
             {
                 var queued = await trigger
                     .RequestSourceCascadeAsync(
-                        group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey.Value)], SourceHop,
+                        group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey.Value)], MethodologyPublishRecalculation.SourceHop,
                         CascadeOrigins.SettingsChanged, ct)
                     .ConfigureAwait(false);
                 if (queued.JobId is not null)

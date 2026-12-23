@@ -142,6 +142,41 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal(0, _saved!.ErrorCount);
     }
 
+    /// <summary>
+    /// The recalculation is stored but not queued: a refusal while it may hold the month, only a warning after the limit, and no
+    /// warning where the refusal "the results are out of date" says the same. The warning may last for hours, so the saved check counts it.
+    /// </summary>
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Stored_recalculation_is_a_refusal_up_to_the_limit_and_a_warning_after_it(int heldMinutes, bool stale)
+    {
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(heldMinutes > 0 ? CascadePendingReason.NotQueued : CascadePendingReason.NotQueuedOverdue);
+        _cascadeGate.GetWaitingAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(new WaitingRecalculation(7, heldMinutes));
+        if (stale)
+        {
+            _methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyList<int>>([5]));
+            _methodologies.GetCalculationFreshnessAsync(DocumentId, Period, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+                .Returns(new CalculationFreshness(new DateTime(2026, 1, 5, 10, 0, 0, DateTimeKind.Utc), new DateTime(2026, 1, 5, 11, 0, 0, DateTimeKind.Utc)));
+        }
+
+        var message = Assert.Single(await RunAsync());
+
+        var (key, severity, minutes) = (heldMinutes, stale) switch
+        {
+            (_, true) => (SubmitBlockChecks.StaleMethodologyMessageKey, ValidationSeverity.Error, null),
+            (0, _) => (SourceCascadePendingCheck.OverdueMessageKey, ValidationSeverity.Warning, "7"),
+            _ => (SourceCascadePendingCheck.NotQueuedMessageKey, ValidationSeverity.Error, "4"),
+        };
+        Assert.Equal((key, severity, minutes), (message.MessageKey, message.Severity, message.Params!.GetValueOrDefault("minutes")));
+        Assert.Equal((stale ? 1 : 0, heldMinutes == 0 && !stale ? 1 : 0), (_saved!.ErrorCount, _saved.WarningCount));
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait("Finding", "fx-source-state-misses-computed-cell")]
