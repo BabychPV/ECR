@@ -22,6 +22,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
 {
     private static readonly DateTime FailedAt = new(2031, 5, 6, 7, 0, 0, DateTimeKind.Utc);
+    private static readonly int[] January = [203101];
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -152,7 +153,7 @@ public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
     {
         var target = ProjectMonthsJobs.TargetPrefixOf(projectId) + print;
         var payload = JsonSerializer.Serialize(
-            new { projectId, documents = documents.Select(d => new { document = d, months = new[] { 203101 } }) });
+            new { projectId, documents = documents.Select(d => new { document = d, months = January }) });
         return db.Database.ExecuteSqlAsync($"""
             INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, CreatedAt, TargetKey, ErrorCode, Payload)
             VALUES ({"IProjectMonthsRecalculationJob-failtest" + Guid.NewGuid().ToString("N")}, {ProjectMonthsJobs.Code}, 'Failed', 0, {at}, {at}, {at}, {target}, 'ECR-JOB-0409', {payload})
