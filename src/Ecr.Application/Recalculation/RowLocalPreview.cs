@@ -240,7 +240,7 @@ public sealed class RowLocalPreview(
             return NoOwners;
         }
 
-        var foreign = await monthRouter.ForeignColumnsAsync(projectId.Value, table, period, ct).ConfigureAwait(false);
+        var foreign = await monthRouter.ForeignColumnsOfTableAsync(projectId.Value, table, period, ct).ConfigureAwait(false);
         return foreign.ToDictionary(f => f.Column.Id, f => f.OwnerPeriod.Value);
     }
 

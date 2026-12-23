@@ -344,7 +344,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ForeignColumn>> ForeignColumnsAsync(
+    public async Task<IReadOnlyList<ForeignColumn>> ForeignColumnsOfTableAsync(
         int projectId, TableDef table, PeriodKey viewPeriod, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(table);

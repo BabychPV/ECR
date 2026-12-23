@@ -167,7 +167,7 @@ public interface IMonthColumnRouter
     /// <param name="ct">Cancellation.</param>
     /// <returns>Empty when the table is not routed or the project does not go by months.</returns>
     /// <remarks>No command but the calendar of the year, which the router reads once per request.</remarks>
-    public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsAsync(int projectId, TableDef table, PeriodKey viewPeriod, CancellationToken ct)
+    public Task<IReadOnlyList<ForeignColumn>> ForeignColumnsOfTableAsync(int projectId, TableDef table, PeriodKey viewPeriod, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<ForeignColumn>>([]);
 }
 

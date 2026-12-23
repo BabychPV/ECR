@@ -692,7 +692,8 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         var (s, _) = await ArrangeFormulaAsync(Shape.Year, Replaced.MonthColumn).ConfigureAwait(true);
         try
         {
-            using var app = Boot(Shape.Year);
+            // The template revision is asked for again once per window: a clock effect, not a cost of the save.
+            using var app = Boot(Shape.Year, TimeSpan.FromMinutes(30));
             using var client = await SignInAsync(app, s).ConfigureAwait(true);
             List<Command> commands = [];
             for (var round = 1; round <= 3; round++)
