@@ -573,6 +573,17 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     SET @existing = JSON_MODIFY(@existing, '$.personEdit', CAST(1 AS bit));
                     SET @rewrite = 1;
                 END
+                IF ISNULL(JSON_VALUE(@existing, '$.includeApproved'), N'false') = N'true'
+                   AND TRY_CONVERT(datetime2(7), JSON_VALUE(@payload, '$.overrideConfirmedAt'), 127)
+                       > ISNULL(TRY_CONVERT(datetime2(7), JSON_VALUE(@existing, '$.overrideConfirmedAt'), 127), '0001-01-01')
+                BEGIN
+                    -- integ-recalc-self-heal: confirmed again while the job waits - the later moment holds, with its author and reason.
+                    SET @existing = JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(@existing,
+                        '$.overrideConfirmedAt', JSON_VALUE(@payload, '$.overrideConfirmedAt')),
+                        '$.overrideUserId', CAST(JSON_VALUE(@payload, '$.overrideUserId') AS int)),
+                        '$.overrideReason', JSON_VALUE(@payload, '$.overrideReason'));
+                    SET @rewrite = 1;
+                END
                 IF ISNULL(JSON_VALUE(@payload, '$.settingsChanged'), N'false') = N'true'
                    AND ISNULL(JSON_VALUE(@existing, '$.settingsChanged'), N'false') <> N'true'
                 BEGIN

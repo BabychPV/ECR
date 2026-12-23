@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects;
 using Ecr.Domain.Abstractions;
@@ -46,7 +47,9 @@ public sealed partial class PeriodStateJob(
     ICalculationResultStore? results = null,
     // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; без них (тести) — 45 і вбудований.
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null) : IBackgroundJob
+    IProjectWindowResolver? windowResolver = null,
+    // integ-recalc-self-heal (A2): the opened-period recalculation as an intent in the transition's transaction.
+    IRecalcOutbox? recalcOutbox = null) : IBackgroundJob
 {
     /// <summary>Ціль витісняючої постановки пошуку осиротілих після системного Reopen.</summary>
     /// <remarks>
@@ -399,6 +402,7 @@ public sealed partial class PeriodStateJob(
         var toMaterialize = new List<int>();
         var opened = new List<Period>();
         var leftScheduled = new List<int>();
+        RecalcIntentRef? openedIntent = null;
         var stillScheduled = new List<int>();
         var graceStarted = new List<Period>();
         var skipped = new List<SkippedPeriodTransition>();
@@ -587,6 +591,15 @@ public sealed partial class PeriodStateJob(
                     .EnqueueAfterTransitionAsync(project.Id, toMaterialize, innerCt)
                     .ConfigureAwait(false);
             }
+
+            // integ-recalc-self-heal (A2): the recalculation of the opened periods commits with the transition.
+            openedIntent = await recalcOutbox
+                .TryAddAsync(
+                    openedRecalculation is null || leftScheduled.Count == 0
+                        ? null
+                        : RecalcIntents.ForOpenedPeriods(project.Id, leftScheduled),
+                    innerCt)
+                .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         // Лише закомічені: відкочена транзакція нічого не відкривала.
@@ -606,7 +619,9 @@ public sealed partial class PeriodStateJob(
         // ✎ D-575: відкритий період — перерахунок його документів (формули там досі не обчислювались); після коміту.
         if (openedRecalculation is not null && leftScheduled.Count > 0)
         {
-            await openedRecalculation.RequestAsync(project.Id, leftScheduled, ct).ConfigureAwait(false);
+            await recalcOutbox
+                .AfterCommitAsync(openedIntent, () => openedRecalculation.RequestAsync(project.Id, leftScheduled, ct), ct)
+                .ConfigureAwait(false);
         }
 
         await SweepAwaitingOpenAsync(project, stillScheduled, ct).ConfigureAwait(false);

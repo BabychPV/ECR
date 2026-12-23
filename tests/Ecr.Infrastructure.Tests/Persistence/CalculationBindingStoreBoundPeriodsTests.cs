@@ -63,6 +63,43 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
         Assert.Empty(none);
     }
 
+    /// <summary>integ-recalc-self-heal: the read for some documents is the full read without the others.</summary>
+    /// <remarks>Mutation: ignore the documents - both are returned (red).</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Read_for_some_documents_is_the_full_read_without_the_others()
+    {
+        var one = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: 202601);
+        var two = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: 202601);
+        int methodologyId;
+        await using (var db = _builder.CreateContext())
+        {
+            var methodology = NewMethodology("SD");
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            foreach (var doc in new[] { one, two })
+            {
+                await _builder.AddPeriodInstanceAsync(doc, new PeriodKey(202602));
+                db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[1], methodology.Id, "Y", "{}"));
+                await AddRunsAsync(doc, 202601, 202602);
+            }
+
+            await db.SaveChangesAsync();
+            methodologyId = methodology.Id;
+        }
+
+        await using var read = _builder.CreateContext();
+        var store = new CalculationBindingStore(read);
+        var from = new DateOnly(2026, 1, 1);
+        var all = await store.ListBoundDocumentPeriodsAsync(methodologyId, from, null, CancellationToken.None);
+        var some = await store.ListBoundDocumentPeriodsAsync(methodologyId, from, null, [two.DocumentId], CancellationToken.None);
+
+        Assert.Equal(4, all.Count);
+        Assert.Equal(2, some.Count);
+        Assert.Equal(all.Where(p => p.DocumentId == two.DocumentId), some);
+    }
+
     /// <summary>Review HIGH: a library reaches the documents through its importers, transitively (L2 ← L1 ← M → binding).</summary>
     /// <remarks>Mutation: walk no import hops — the library ids return nothing (red).</remarks>
     [Fact]
@@ -211,7 +248,8 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
         await using var db = _builder.CreateContext();
         foreach (var key in periodKeys)
         {
-            db.CalculationRuns.Add(Finished(new CalculationRun(doc.ProjectId, key, null, DateTime.UtcNow, doc.DocumentId), "Succeeded"));
+            db.CalculationRuns.Add(
+                Finished(new CalculationRun(doc.ProjectId, key, null, DateTime.UtcNow, doc.DocumentId), CalculationRun.CurrentStatus));
         }
 
         await db.SaveChangesAsync();

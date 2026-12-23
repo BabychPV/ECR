@@ -402,7 +402,10 @@ public sealed class ValidateDocumentHandler(
     {
         // ✎ P-1204-ISSUES-ONE-SOURCE (live b39 A): тимчасові ворота — та сама функція, що перераховує їх при читанні Issues.
         messages.AddRange(await Issues.SheetMonthState
-            .LiveGatesAsync(sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct).ConfigureAwait(false) ?? []);
+            .LiveGatesAsync(
+                sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
+                token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
+                async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed).ConfigureAwait(false) ?? []);
 
         var orphans = await Workflow.SubmitBlockChecks
             .FindOrphanedRowsAsync(rowStore, access, profile, documentId, periodKey, ct).ConfigureAwait(false);

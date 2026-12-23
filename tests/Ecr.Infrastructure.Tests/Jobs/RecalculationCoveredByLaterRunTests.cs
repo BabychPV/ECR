@@ -87,6 +87,13 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
         var approved = new RecalculationRequest(1, Doc, 202603, null, IncludeApproved: true, OverrideUserId: 9);
         Assert.True(RecalculationJob.Covers(approvedCoverer, 202603, approved));
         Assert.False(RecalculationJob.Covers(approvedCoverer, 202603, approved with { OverrideUserId = 10 }));
+
+        // integ-recalc-self-heal: an earlier confirmation does not cover a later one - a month approved between them would be left out.
+        var at = new DateTime(2026, 4, 1, 9, 0, 0, DateTimeKind.Utc);
+        var confirmed = approvedCoverer with { OverrideConfirmedAt = at };
+        Assert.True(RecalculationJob.Covers(confirmed, 202603, approved with { OverrideConfirmedAt = at }));
+        Assert.False(RecalculationJob.Covers(confirmed, 202603, approved with { OverrideConfirmedAt = at.AddMinutes(1) }));
+        Assert.False(RecalculationJob.Covers(confirmed, 202603, approved));
     }
 
     /// <summary>

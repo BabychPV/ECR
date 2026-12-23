@@ -66,16 +66,49 @@ public static class CalcSubjectWindowGuard
         // ✎ sync-months-outside-project: the same months the sync does not queue; a subject without a stream has no links.
         if (subject.SourceEntityId is not null && StreamOwner.OutsideProjects(periodKey, all))
         {
-            throw new BusinessRuleException(
-                ErrorCodes.MethodologyConflict,
-                $"Month {periodKey} of calculation {subject.Code} belongs to no linked project: it is not calculated.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = RunOutsideProjectsKey,
-                    ["code"] = subject.Code,
-                    ["periodKey"] = Text(periodKey),
-                });
+            throw OutsideProjectsRefused(subject, periodKey);
         }
+    }
+
+    private static BusinessRuleException OutsideProjectsRefused(CalcSubjectInfo subject, int periodKey)
+        => new(
+            ErrorCodes.MethodologyConflict,
+            $"Month {periodKey} of calculation {subject.Code} belongs to no linked project: it is not calculated.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = RunOutsideProjectsKey,
+                ["code"] = subject.Code,
+                ["periodKey"] = Text(periodKey),
+            });
+
+    /// <summary>Detail of a refusal: the run whose results were not written (absent — no run was started).</summary>
+    public const string RefusedRunDetail = "runId";
+
+    /// <summary>
+    /// ✎ integ-recalc-self-heal: the same refusal for a run during which the window closed
+    /// (<see cref="CalcSubjectCompleteOutcome.WindowClosed"/>), with the run in <see cref="RefusedRunDetail"/>.
+    /// </summary>
+    /// <param name="links">Links of streams to projects.</param>
+    /// <param name="subject">Subject.</param>
+    /// <param name="periodKey">Month YYYYMM.</param>
+    /// <param name="runId">The run whose results were not written.</param>
+    /// <param name="ct">Cancellation.</param>
+    public static async Task<BusinessRuleException> ResultsRefusedAsync(
+        ICalcSubjectSyncStore links, CalcSubjectInfo subject, int periodKey, long runId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        ArgumentNullException.ThrowIfNull(subject);
+
+        // The owner, not «the closed owner»: the window may have been extended again since the write was refused.
+        var all = await links.ProjectsAsync(subject.Id, ct).ConfigureAwait(false);
+        var ownerId = StreamOwner.OwnerOf(periodKey, all);
+        var refusal = all.FirstOrDefault(l => l.ProjectId == ownerId) is { } owner
+            ? RunRefused(subject, periodKey, owner)
+            : OutsideProjectsRefused(subject, periodKey);
+        return new BusinessRuleException(
+            refusal.ErrorCode,
+            refusal.Message,
+            new Dictionary<string, object?>(refusal.Details!) { [RefusedRunDetail] = runId.ToString(CultureInfo.InvariantCulture) });
     }
 
     /// <summary>Відмова «вікно проєкту-власника місяця закрите — розрахунок не запускається».</summary>
