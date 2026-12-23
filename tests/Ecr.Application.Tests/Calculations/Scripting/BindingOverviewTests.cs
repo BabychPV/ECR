@@ -222,7 +222,9 @@ public sealed class BindingOverviewTests
     public async Task Without_a_script_nothing_is_called_automatic()
     {
         var empty = await SummaryAsync();
-        Assert.Equal((null, 0, 0), (empty.ScriptVersion, empty.Total, empty.TemplateVersions.Count));
+        Assert.Null(empty.ScriptVersion);
+        Assert.Equal(0, empty.Total);
+        Assert.Empty(empty.TemplateVersions);
 
         AddLive(100, "T1", Column(1, "OUT_A"));
         Bind(100, 1, "OUT_A");
@@ -268,7 +270,9 @@ public sealed class BindingOverviewTests
         var second = await ListAsync(new BindingListFilter(), new CursorRequest(4, first.NextCursor));
 
         Assert.Equal([1, 2, 3, 4, 5, 80], first.Items.Concat(second.Items).Select(r => r.Binding.ColumnDefId));
-        Assert.Equal((6, 6, null), (first.TotalCount, second.TotalCount, second.NextCursor));
+        Assert.Equal(6, first.TotalCount);
+        Assert.Equal(6, second.TotalCount);
+        Assert.Null(second.NextCursor);
         Assert.Equal([true, false], second.Items.Select(r => r.IsCurrentVersion));
 
         Assert.Equal(5, Assert.Single((await ListAsync(new BindingListFilter(" c_5 "), new CursorRequest(1))).Items).Binding.ColumnDefId);

@@ -114,7 +114,7 @@ public sealed class ListCalculationBindingsHandler(
                         || b.Fact.OutputCode.Contains(search, StringComparison.OrdinalIgnoreCase)
                         || b.Fact.MatchJson.Contains(search, StringComparison.OrdinalIgnoreCase))
             .ToList();
-        var next = skip + page.Limit;
+        var next = (long)skip + page.Limit;
 
         return new PagedResult<BindingRowDto>(
             [
