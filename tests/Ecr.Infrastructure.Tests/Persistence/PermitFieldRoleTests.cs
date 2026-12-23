@@ -6,6 +6,7 @@ using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Permits.Dto;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -129,6 +130,8 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
                 """);
         }
 
+        Assert.Equal("consistency.finding.PERMIT_FIELD_ROLE_MISSING", await FindingKeyAsync(PermitFieldRoles.Location));
+
         await using var refused = await h.NextRequestAsync();
         var error = await Assert.ThrowsAsync<BusinessRuleException>(() => refused.CreatePermit.HandleAsync(
             new CreatePermitRequest(TypeCode, "R-1", "North", null, From, To, null), default));
@@ -144,9 +147,20 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
         await using var publish = await h.NextRequestAsync();
         await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("give the role back to the field", draft.RowVersion), default);
 
+        Assert.Null(await FindingKeyAsync(PermitFieldRoles.Location));
         await using var create = await h.NextRequestAsync();
         Assert.Equal("North", (await create.CreatePermit.HandleAsync(
             new CreatePermitRequest(TypeCode, "R-3", "North", null, From, To, null), default)).Location);
+    }
+
+    /// <summary>Message key of the nightly finding about this type naming the role; <c>null</c> - no such finding.</summary>
+    private async Task<string?> FindingKeyAsync(string role)
+    {
+        await using var db = sql.CreateContext();
+        var outcomes = await new DataIntegrityInvariantChecks(db, DateTime.UtcNow).RunAllAsync(1000, default);
+        var finding = outcomes.SelectMany(o => o.Findings).SingleOrDefault(f =>
+            f.RuleCode == DataIntegrityInvariantChecks.PermitFieldRoleMissingRule && f.Message.Contains($"\"{TypeCode}\"", StringComparison.Ordinal));
+        return finding is null ? null : finding.Message.Contains($"\"{role}\"", StringComparison.Ordinal) ? "consistency.finding." + finding.RuleCode : finding.Message;
     }
 
     /// <summary>Publishes the usual test type, then renames every header field to a code unknown to the application.</summary>

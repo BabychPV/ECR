@@ -302,3 +302,16 @@ SELECT TOP (@Limit + 1)
  GROUP BY x.Id, x.PeriodKey, x.DocumentId, x.SheetCode
  ORDER BY x.Id
 OPTION (RECOMPILE);
+
+-- @rule PERMIT_FIELD_ROLE_MISSING
+-- Not about numbers of one project or subject: skipped when the pass has such a scope.
+SELECT TOP (@Limit + 1)
+       CAST(t.Id AS bigint) AS EntityId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS bigint) AS DocumentId, CAST(NULL AS bigint) AS RunId,
+       CAST(CONCAT(t.Code, N': ', STRING_AGG(v.Role, N', ') WITHIN GROUP (ORDER BY v.Role)) AS nvarchar(400)) AS Info,
+       COUNT(*) AS Cnt
+  FROM cfg.PermitTypeDef AS t
+ CROSS JOIN (VALUES (N'permit.number'), (N'permit.location'), (N'permit.issueDate'), (N'permit.actualEnd')) AS v (Role)
+ WHERE t.Status = 1 AND @ProjectId IS NULL AND @CalcSubjectId IS NULL
+   AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS f WHERE f.RegistryDefId = t.HeaderRegistryDefId AND f.SystemRole = v.Role)
+ GROUP BY t.Id, t.Code
+ ORDER BY t.Id;

@@ -52,6 +52,9 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
     /// <summary>G: a write into an approved month made after the approval, whatever made it.</summary>
     public const string ApprovedMonthChangedRule = "APPROVED_MONTH_CHANGED";
 
+    /// <summary>H: a published permit type without a field of a role the application reads (integ-permit-field-roles).</summary>
+    public const string PermitFieldRoleMissingRule = "PERMIT_FIELD_ROLE_MISSING";
+
     /// <summary>Input changes younger than this are still being recalculated (the queue delays and coalesces recalculation).</summary>
     public static readonly TimeSpan InputGrace = TimeSpan.FromMinutes(30);
 
@@ -69,6 +72,7 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
         DuplicateSourceRowRule,
         SubjectFailedAfterCurrentRule,
         ApprovedMonthChangedRule,
+        PermitFieldRoleMissingRule,
     ];
 
     private static readonly Lazy<IReadOnlyDictionary<string, string>> Sections = new(LoadSections);
@@ -82,6 +86,7 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
         UnmarkedInputChangeRule => "aud.RowChange",
         DuplicateSourceRowRule or SubjectFailedAfterCurrentRule => "calc.CalcSubject",
         ApprovedMonthChangedRule => StaleApprovedDependentCheck.EntityType,
+        PermitFieldRoleMissingRule => "cfg.PermitTypeDef",
         _ => throw new ArgumentOutOfRangeException(nameof(ruleCode), ruleCode, "Unknown integrity rule."),
     };
 
@@ -135,7 +140,8 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
 
     private static CalcFinding ToFinding(string rule, IntegrityRow row)
     {
-        var severity = rule is UnmarkedInputChangeRule or DuplicateSourceRowRule or SubjectFailedAfterCurrentRule ? (byte)2 : (byte)3;
+        var severity = rule is UnmarkedInputChangeRule or DuplicateSourceRowRule or SubjectFailedAfterCurrentRule
+            or PermitFieldRoleMissingRule ? (byte)2 : (byte)3;
         var text = rule switch
         {
             DuplicateSourceRowRule =>
@@ -143,6 +149,9 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
             SubjectFailedAfterCurrentRule => ConsistencyCheckJob.FindingText(
                 rule, ("subjectId", row.EntityId), ("period", (object?)row.PeriodKey ?? "-"), ("runId", (object?)row.RunId ?? "-"),
                 ("detail", row.Info ?? "-")),
+            // Info: "<type code>: <role>, <role>" (a code holds no colon).
+            PermitFieldRoleMissingRule => ConsistencyCheckJob.FindingText(
+                rule, ("typeCode", (row.Info ?? "-").Split(": ")[0]), ("roles", (row.Info ?? "-").Split(": ")[^1])),
             _ => ConsistencyCheckJob.FindingText(
                 rule,
                 ("documentId", (object?)row.DocumentId ?? "-"),
