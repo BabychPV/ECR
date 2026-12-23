@@ -169,7 +169,7 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     let scale = 1;
     let held: Promise<void> = Promise.resolve();
     let release: () => void = () => undefined;
-    server({ scale: () => scale, hold: () => held });
+    server({ scale: () => scale, hold: (from) => (from === 500 ? held : Promise.resolve()) });
     const { result, c } = mount();
     await waitFor(() => expect(result.current.data).toBeDefined());
     act(() => result.current.onViewport(550, 560));
@@ -183,9 +183,13 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     expect(result.current.data?.rows[555]?.cells.amount).toBe('555');
     expect(result.current.outdated).toBe(true);
 
-    // Rows out of view do not count, the same rows scrolled back do.
+    // The first page is behind its table too (a long table is read again without its rows), until its own read. After it the rows out of
+    // view do not count, the same rows scrolled back do.
     act(() => result.current.onViewport(0, 40));
-    expect(result.current.outdated).toBe(false);
+    expect(result.current.outdated).toBe(true);
+    await waitFor(() => expect(result.current.outdated).toBe(false));
+    expect(result.current.data?.rows[1]?.cells.amount).toBe('10');
+    expect(result.current.data?.rows[555]?.cells.amount).toBe('555');
     act(() => result.current.onViewport(550, 560));
     expect(result.current.outdated).toBe(true);
 
