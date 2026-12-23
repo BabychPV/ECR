@@ -70,18 +70,12 @@ public sealed class PermitListStoreTopEntriesTests(SqlServerFixture sql)
         var store = new PermitListStore(read);
         await store.ListTopActiveEntriesAsync([bigId], 4, CancellationToken.None); // прогрів EF
 
-        // Pages, not seconds: the work is the same on a busy machine. (The server names them in the language of the session.)
-        var pages = 0L;
+        // Pages, not seconds: the work is the same on a busy machine. The server counts them for the session of `read`.
         await read.Database.OpenConnectionAsync();
-        await read.Database.ExecuteSqlRawAsync("SET LANGUAGE us_english; SET STATISTICS IO ON;");
-        ((Microsoft.Data.SqlClient.SqlConnection)read.Database.GetDbConnection()).InfoMessage += (_, e) =>
-        {
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(e.Message, "logical reads (\\d+)"))
-            {
-                pages += long.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-        };
+        var session = (await read.Database.SqlQueryRaw<int>("SELECT CAST(@@SPID AS int) AS Value").ToListAsync()).Single();
+        var before = await PagesReadAsync(session);
         var top = await store.ListTopActiveEntriesAsync([bigId, smallId, emptyId], 4, CancellationToken.None);
+        var pages = await PagesReadAsync(session) - before;
 
         Assert.Equal(2, top.Count);
         Assert.False(top.ContainsKey(emptyId));
@@ -94,5 +88,14 @@ public sealed class PermitListStoreTopEntriesTests(SqlServerFixture sql)
         Assert.Equal(["S1", "S2", "S3"], top[smallId].Select(e => e.Code));
 
         Assert.True(pages is > 0 and < 20_000, $"TOP-N of 20 000 entries read {pages} pages.");
+    }
+
+    /// <summary>Pages the session has read so far, asked on a connection of its own.</summary>
+    private async Task<long> PagesReadAsync(int session)
+    {
+        await using var other = sql.CreateContext();
+        return (await other.Database
+            .SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = {session}")
+            .ToListAsync()).Single();
     }
 }
