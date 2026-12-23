@@ -29,6 +29,16 @@ public sealed class ApprovedBindingSetSqlTests
         }
     }
 
+    /// <summary>EF reads a brace in raw SQL as a parameter: one in the text fails every version migration, not only those with approvals.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [InlineData(ApprovedBindingSetSql.Capture)]
+    [InlineData(ApprovedBindingSetSql.CountMissing)]
+    [InlineData(ApprovedBindingSetSql.Translate)]
+    public void The_statements_have_no_brace(string statement)
+        => Assert.DoesNotContain(statement, c => c is '{' or '}');
+
     private static List<string> Lines(string text)
         => [.. text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0)];
 
