@@ -186,6 +186,9 @@ public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
         await AddCommittedAsync(db, outbox, "pending");
 
         clock.Advance(RecalcOutbox.Retention + TimeSpan.FromMinutes(1));
+
+        // Jobs:RecalcOutbox:RetentionDays: a longer retention keeps what the default would delete.
+        Assert.Equal(0, await outbox.PurgeAsync(RecalcOutbox.Retention * 2, CancellationToken.None));
         Assert.Equal(1, await outbox.PurgeAsync(CancellationToken.None));
         Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
         Assert.Equal(0, await CountAsync("DispatchedAt IS NOT NULL"));
