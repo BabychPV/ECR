@@ -150,13 +150,11 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// fx-recalc-owner-readers-cut (review M2), a record of TODAY's display, not a requirement: a reader month whose pass
-    /// did not run keeps the old number and is NOT listed as out of date - the check looks at the month's own edits only.
-    /// The display is fixed by a separate card; that card turns the last assertion around.
+    /// A reader month whose pass did not run (lost, cancelled, failed) keeps the old number and is shown as out of date, until its pass runs.
     /// </summary>
     [Fact]
-    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
-    public async Task A_reader_month_whose_pass_did_not_run_looks_current_with_the_old_number()
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task A_reader_month_whose_pass_did_not_run_is_out_of_date_until_it_runs()
     {
         var world = await ArrangeAsync();
         await using var harness = NewHarness();
@@ -186,6 +184,62 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal("Z|60", await ReaderValueAsync(world, 2));
         Assert.Equal("Z|20", await ReaderValueAsync(world, 1));
         Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        Assert.Equal([Period(1), Period(3)], await StaleMonthsAsync(world));
+
+        await later.RunPassesAsync(world);
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
+        Assert.Empty(await StaleMonthsAsync(world));
+    }
+
+    /// <summary>
+    /// An approved month reads a number of a month that was calculated anew: nothing recalculates it, its number stays, and it is shown as
+    /// out of date.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task An_approved_reader_month_keeps_its_number_and_is_out_of_date()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3));
+            state.Submit(userId: 5, Now);
+            state.Approve(userId: 6, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        await SetInputAsync(world, month: 2, 30m);
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await later.RefreshRegistryAsync();
+        await later.RunAsync(world, periodKey: Period(2));
+        await later.RunPassesAsync(world);
+
+        Assert.Equal(["Z|60", "Z|60", "Z|20"], [await ReaderValueAsync(world, 1), await ReaderValueAsync(world, 2), await ReaderValueAsync(world, 3)]);
+        Assert.Equal([Period(3)], await StaleMonthsAsync(world));
+    }
+
+    /// <summary>A run of the owner that gives the same numbers marks nothing.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task An_owner_calculated_anew_with_the_same_numbers_marks_no_reader()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await later.RefreshRegistryAsync();
+        await later.RunAsync(world, periodKey: Period(2));
+
         Assert.Empty(await StaleMonthsAsync(world));
     }
 
