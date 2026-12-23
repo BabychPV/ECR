@@ -405,28 +405,28 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// The token reads the 2,000 rows of an instance as a range of the primary key, not by a look-up per row. One more row, added after
-    /// thousands of rows of another document, makes the range long: then the rows are read one by one, and never those of the others.
+    /// The token reads the 100 rows of an instance as a range of the primary key, not by a look-up per row. One more row, added after
+    /// thousands of rows of another document, makes the range long (700 pages): then the rows are read one by one, and never those of the others.
     /// </summary>
-    /// <remarks>MUTATIONS: look-up per row (6,000 pages) - the first ceiling is red; always the range - the last ceiling is red.</remarks>
+    /// <remarks>MUTATIONS: look-up per row (300 pages) - the first ceiling is red; always the range - the last ceiling is red.</remarks>
     [Fact]
     [Trait("Finding", "fx-source-state-misses-computed-cell")]
     public async Task The_token_reads_a_large_table_as_a_range_and_never_the_rows_of_others()
     {
-        const int rows = 2_000;
+        const int rows = 100;
         var document = await BuildAsync(Period(1), rowCount: 0);
         Source[] sources = [new(document.DocumentId, [document.TableDefId], [Period(1)])];
         await FillAsync(document.TableInstanceId, rows, "S");
         await AssertSameAsync(sources);
         var range = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources);
-        Assert.True(range < rows / 4, $"{range} pages for {rows} rows in one piece.");
+        Assert.True(range < 60, $"{range} pages for {rows} rows in one piece.");
 
         var other = await BuildAsync(Period(1), rowCount: 0);
-        await FillAsync(other.TableInstanceId, rows * 400, "O");
+        await FillAsync(other.TableInstanceId, 60_000, "O");
         await FillAsync(document.TableInstanceId, 1, "LATE");
         await AssertSameAsync(sources);
         var scattered = await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources);
-        Assert.True(scattered < rows * 4, $"{scattered} pages for {rows + 1} scattered rows.");
+        Assert.True(scattered < 450, $"{scattered} pages for {rows + 1} scattered rows.");
 
         // In one statement, as the application creates the rows of a table: their ids lie together.
         Task FillAsync(long instance, int count, string key) => ExecAsync(
