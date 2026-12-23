@@ -11,9 +11,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class UnitCatalog(EcrDbContext db) : IUnitCatalog
 {
-    /// <summary>Стеля вибірки: одиниць у системі десятки, не тисячі.</summary>
-    private const int MaxUnits = 5_000;
-
     private UnitCatalogSnapshot? _cached;
 
     /// <inheritdoc />
@@ -27,7 +24,6 @@ public sealed class UnitCatalog(EcrDbContext db) : IUnitCatalog
         var units = await db.Units
             .AsNoTracking()
             .OrderBy(u => u.Code)
-            .Take(MaxUnits)
             .Select(u => new UnitRow(
                 u.Id, u.Code, u.DimensionId, u.FactorToBase, u.OffsetToBase,
                 u.NumeratorUnitId, u.DenominatorUnitId, u.IsBase, u.SymbolL10n, u.NameL10n))

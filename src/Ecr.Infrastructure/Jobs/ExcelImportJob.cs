@@ -62,8 +62,12 @@ public sealed class ExcelImportJob(
         await progress.ReportKeyAsync(10, "jobs.importApplyingDiff", ct).ConfigureAwait(false);
 
         PatchCellsResponse result;
+        IReadOnlyList<ImportSplitCell> left;
         try
         {
+            // Before the apply: it spends the preview, and nothing else knows which cells of the workbook stay out.
+            left = await importer
+                .SplitCellsLeftAsync(task.DocumentId, task.PreviewToken, task.OverwriteRows, ct).ConfigureAwait(false);
             result = await importer
                 .ApplyAsync(task.DocumentId, task.PreviewToken, task.OverwriteRows, ct).ConfigureAwait(false);
         }
@@ -79,18 +83,35 @@ public sealed class ExcelImportJob(
         // ⚠ Клієнт не забирає окремий файл (на відміну від експорту) — сам
         // результат застосування невеликий, і повідомлення прогресу досить,
         // щоб показати підсумок без другого запиту.
+        var counts = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["cells"] = result.AppliedCells.ToString(CultureInfo.InvariantCulture),
+            ["validationCount"] = result.Validation.Count.ToString(CultureInfo.InvariantCulture),
+        };
+        if (left.Count == 0)
+        {
+            await progress.ReportKeyAsync(100, "jobs.importApplied", counts, ct).ConfigureAwait(false);
+            return;
+        }
+
+        // The list in the browser is gone after a reload: the task itself says that the workbook did not go in whole. As many cells
+        // are named as the message can hold.
+        counts["left"] = left.Count.ToString(CultureInfo.InvariantCulture);
+        counts[FirstLeft] = string.Join(
+            ", ", left.Take(JobProgressMessageCodec.MaxEncodedLength).Select(c => PlaceOf(c, currentUser.Language)));
         await progress
-            .ReportKeyAsync(
+            .ReportAsync(
                 100,
-                "jobs.importApplied",
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["cells"] = result.AppliedCells.ToString(CultureInfo.InvariantCulture),
-                    ["validationCount"] = result.Validation.Count.ToString(CultureInfo.InvariantCulture),
-                },
+                JobProgressMessageCodec.EncodeWithinLimit(new JobProgressMessageEnvelope("jobs.importAppliedPartly", counts), FirstLeft),
                 ct)
             .ConfigureAwait(false);
     }
+
+    /// <summary>Parameter of the partial result: the first cells that were not written.</summary>
+    private const string FirstLeft = "first";
+
+    private static string PlaceOf(ImportSplitCell cell, string? language)
+        => $"{(cell.SheetNameL10n ?? cell.TableNameL10n)?.Get(language ?? "en") ?? cell.TableCode} {cell.ExcelCell ?? cell.ColumnCode}";
 
     /// <summary>Ключ каталогу відмови «аркуш подається» (<c>ECR-DOC-4091</c>).</summary>
     private const string SheetBeingSubmittedKey = "err.ECR-DOC-4091.sheetBeingSubmitted";

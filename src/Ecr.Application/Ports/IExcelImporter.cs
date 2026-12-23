@@ -45,6 +45,17 @@ public interface IExcelImporter
     /// </para>
     public Task<int> CountPendingChangesAsync(
         long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct);
+
+    /// <summary>
+    /// Cells of the previewed workbook that the apply will not write, because they are divided between permits. Asked before the
+    /// apply: it spends the preview.
+    /// </summary>
+    /// <param name="documentId">Document of the request.</param>
+    /// <param name="previewToken">Preview.</param>
+    /// <param name="overwriteRows">Marks of the person.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<ImportSplitCell>> SplitCellsLeftAsync(
+        long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct);
 }
 
 /// <summary>
@@ -59,12 +70,16 @@ public interface IExcelImporter
 /// позначка одного рядка перезаписувала всі копії. <c>null</c> — клієнт до B27: колишня поведінка (усі екземпляри
 /// з цими таблицею й рядком), щоб застосування не ламалося посеред оновлення.
 /// </param>
+/// <param name="ColumnCode">
+/// fx-import-split-month: the mark is about ONE cell whose value is divided between permits (<c>ImportPreview.SplitCells</c>):
+/// replace it together with its parts. <c>null</c> — the mark of a row changed after the export, which never touches a divided cell.
+/// </param>
 /// <remarks>
 /// ⚠ Перелік рядків, а не прапорець на весь імпорт: згода дається на ТЕ, що
 /// людина бачила й позначила, а не «на все, що там буде». Рядок, а не комірка:
 /// конфлікт визначає версія рядка, тож усі його змінені комірки — один конфлікт.
 /// </remarks>
-public sealed record ImportOverwriteRow(string TableCode, string RowKey, long? TableInstanceId = null);
+public sealed record ImportOverwriteRow(string TableCode, string RowKey, long? TableInstanceId = null, string? ColumnCode = null);
 
 /// <summary>Результат попереднього перегляду імпорту.</summary>
 /// <param name="PreviewToken">Токен для застосування; діє обмежений час.</param>
@@ -88,13 +103,20 @@ public sealed record ImportOverwriteRow(string TableCode, string RowKey, long? T
 /// нести версії рядків і відбитки комірок, тож значення, яких у ній не
 /// чіпали, можуть повернути новіші чужі. <c>null</c> — попереджень немає.
 /// </param>
+/// <param name="SplitCells">
+/// fx-import-split-month: cells divided between permits that the workbook would write: over the parts already entered, or with one
+/// number for a month, quarter or year two permits share. They are in neither
+/// <paramref name="Changes"/> nor <paramref name="Overwritable"/>: without the person's mark the import does not write them.
+/// <c>null</c> — there are none.
+/// </param>
 public sealed record ImportPreview(
     string PreviewToken,
     IReadOnlyList<ImportChange> Changes,
     IReadOnlyList<ImportRejection> Rejected,
     IReadOnlyList<CellConflictDto> Conflicts,
     IReadOnlyList<ImportChange> Overwritable,
-    IReadOnlyList<string>? Warnings = null);
+    IReadOnlyList<string>? Warnings = null,
+    IReadOnlyList<ImportSplitCell>? SplitCells = null);
 
 /// <summary>Зміна, яку принесе імпорт.</summary>
 /// <param name="RowKey">Рядок.</param>
@@ -127,6 +149,10 @@ public sealed record ImportChange(
     /// такій комірці — повернення формули.
     /// </summary>
     public bool ReplacesFormula { get; init; }
+
+    /// <summary>The cell is empty in the workbook: the stored value goes. For the code only, not part of the answer.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsEmptied => NewValue is null or "";
 
     /// <summary>
     /// ✎ B20 (F13 #829, C-3): показувана назва аркуша-копії мовами каталогу («Vessel 1», «Vessel 2» —
@@ -183,3 +209,48 @@ public sealed record ImportRejection(
     /// </summary>
     public long? TableInstanceId { get; init; }
 }
+
+/// <summary>A cell of the workbook over a value divided between permits (fx-import-split-month).</summary>
+/// <param name="RowKey">Row.</param>
+/// <param name="ColumnCode">Column.</param>
+/// <param name="OldValue">The stored value, the sum of the parts.</param>
+/// <param name="NewValue">The value from the workbook; <c>null</c> — the cell is empty there.</param>
+/// <param name="CanReplace">
+/// <c>true</c> — the person may mark the cell, and its value goes with the parts. <c>false</c> — the workbook has one number, which
+/// does not say which permit it belongs to: a part for each permit is entered in the split window.
+/// </param>
+/// <param name="Parts">The parts stored now, in date order.</param>
+/// <param name="TableCode">Table.</param>
+/// <param name="TableNameL10n">Name of the table.</param>
+/// <param name="SheetNameL10n">Name of the sheet copy; <c>null</c> — a sheet without copies.</param>
+/// <param name="TableInstanceId">Instance of the table; goes back in the mark.</param>
+/// <param name="TableDefId">Table, for the split window.</param>
+/// <param name="SheetCopyId">Sheet copy, for the split window; <c>null</c> — a sheet without copies.</param>
+/// <param name="PartsHidden">
+/// The person may not see the permits of this table: <paramref name="Parts"/> is empty and the cell can't be marked; somebody who
+/// sees the permits has to decide.
+/// </param>
+/// <param name="ExcelCell">Address of the cell in the workbook: rows that people added have no name of their own.</param>
+public sealed record ImportSplitCell(
+    string RowKey,
+    string ColumnCode,
+    object? OldValue,
+    object? NewValue,
+    bool CanReplace,
+    IReadOnlyList<ImportSplitPart> Parts,
+    string? TableCode = null,
+    Ecr.Domain.ValueObjects.LocalizedText? TableNameL10n = null,
+    Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n = null,
+    long? TableInstanceId = null,
+    int TableDefId = 0,
+    long? SheetCopyId = null,
+    bool PartsHidden = false,
+    string? ExcelCell = null);
+
+/// <summary>One part of a divided value.</summary>
+/// <param name="PartNo">1 = part A, 2 = part B, … in date order.</param>
+/// <param name="Permit">The permit as people know it; <c>null</c> — its record is gone.</param>
+/// <param name="DayFrom">First day.</param>
+/// <param name="DayTo">Last day (inclusive).</param>
+/// <param name="Value">The value; <c>null</c> — not entered yet.</param>
+public sealed record ImportSplitPart(int PartNo, string? Permit, DateOnly DayFrom, DateOnly DayTo, decimal? Value);

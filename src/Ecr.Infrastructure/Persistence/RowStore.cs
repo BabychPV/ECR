@@ -333,8 +333,8 @@ public sealed class RowStore(
         // Гарячий запит порожній для ВСІХ переданих екземплярів — типовий
         // слід заархівованого періоду (F-13). Батч тут не найгарячіший шлях
         // (перегляд/експорт заархівованого документа, не PATCH), а його
-        // розмір обмежений кількістю таблиць одного документа (~90,
-        // `RowStore.MaxTableInstances`), тому цикл по екземплярах прийнятний
+        // розмір обмежений кількістю таблиць одного документа (~90),
+        // тому цикл по екземплярах прийнятний
         // — і не дублює SQL, уже написаний у ReadArchivedRowIdsAsync.
         var result = new Dictionary<long, IReadOnlyDictionary<string, long>>();
         foreach (var tableInstanceId in tableInstanceIds)
@@ -828,7 +828,6 @@ public sealed class RowStore(
                       db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
                       x.ProjectId,
                       x.CreatedByUserId))
-            .Take(MaxTableInstances)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -878,7 +877,7 @@ public sealed class RowStore(
 
         foreach (var key in keys)
         {
-            var own = hot.Where(r => r.PeriodKey == key).Take(MaxTableInstances).ToList();
+            var own = hot.Where(r => r.PeriodKey == key).ToList();
             result[key] = own.Count > 0 || archive is null
                 ? own
                 : await GetTableInstancesAsync(documentId, new PeriodKey(key), ct).ConfigureAwait(false);
@@ -1942,13 +1941,6 @@ public sealed class RowStore(
             .Join(TableInstancesQuery(db, documentId, periodKey),
                   r => r.TableInstanceId, t => t.Id, (r, _) => r.Id);
     }
-
-    /// <summary>Стеля кількості екземплярів таблиць в одному документі.</summary>
-    /// <remarks>
-    /// Аркушів у шаблоні 24, таблиць на аркуші — одиниці. Тисяча — межа з
-    /// величезним запасом; вона тут не для економії, а щоб запит мав межу.
-    /// </remarks>
-    private const int MaxTableInstances = 1000;
 
     /// <summary>
     /// Скільки осиротілих рядків показувати.

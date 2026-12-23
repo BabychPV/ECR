@@ -21,6 +21,10 @@ namespace Ecr.Application.Workflow;
 /// <param name="PeriodKey">
 /// ✎ LAND-YEAR L6: лише <c>year=true</c> — період (місяць року) події; <c>null</c> — відповідь одного періоду.
 /// </param>
+/// <param name="OlderOmitted">
+/// Only <c>year=true</c>, on the last (oldest) event of an answer that was cut: <c>true</c> - the year has older events that did not
+/// fit; <c>null</c> - nothing is missing. The client asks for a month by itself only then.
+/// </param>
 public sealed record WorkflowEventDto(
     string SheetCode,
     string FromState,
@@ -32,7 +36,8 @@ public sealed record WorkflowEventDto(
     int? StepOrdinal,
     bool ApprovedBySubmitter,
     long? SheetCopyId = null,
-    int? PeriodKey = null);
+    int? PeriodKey = null,
+    bool? OlderOmitted = null);
 
 /// <summary>
 /// Журнал переходів документа за період. Право <c>Document.View</c>.
@@ -143,10 +148,13 @@ public sealed class GetWorkflowHistoryHandler(
         long documentId, int projectId, IReadOnlyList<int> months, long? sheetCopyId, CancellationToken ct)
     {
         var all = new List<(int Period, ApprovalEventRecord Event)>();
+        // One more than the answer holds: that is how it is known, not guessed, that something did not fit.
+        var monthCut = false;
         foreach (var month in months)
         {
-            var events = await workflow.GetHistoryAsync(documentId, new PeriodKey(month), MaxEvents, ct, sheetCopyId)
+            var events = await workflow.GetHistoryAsync(documentId, new PeriodKey(month), MaxEvents + 1, ct, sheetCopyId)
                 .ConfigureAwait(false);
+            monthCut |= events.Count > MaxEvents;
             all.AddRange(events.Select(e => (month, e)));
         }
 
@@ -163,7 +171,7 @@ public sealed class GetWorkflowHistoryHandler(
         var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var scopes = new Dictionary<int, Security.DocumentReadScope>();
 
-        return [.. all
+        List<WorkflowEventDto> newest = [.. all
             .Where(x =>
             {
                 if (!scopes.TryGetValue(x.Period, out var readable))
@@ -175,7 +183,7 @@ public sealed class GetWorkflowHistoryHandler(
             })
             .OrderByDescending(x => x.Event.At)
             .ThenByDescending(x => x.Event.Id)
-            .Take(MaxEvents)
+            .Take(MaxEvents + 1)
             .Select(x => new WorkflowEventDto(
                 x.Event.SheetCode,
                 x.Event.FromStatus.ToString(),
@@ -188,6 +196,18 @@ public sealed class GetWorkflowHistoryHandler(
                 x.Event.ApprovedBySubmitter,
                 x.Event.SheetCopyId,
                 x.Period))];
+        var cut = monthCut || newest.Count > MaxEvents;
+        if (newest.Count > MaxEvents)
+        {
+            newest.RemoveAt(MaxEvents);
+        }
+
+        if (cut && newest.Count > 0)
+        {
+            newest[^1] = newest[^1] with { OlderOmitted = true };
+        }
+
+        return newest;
     }
 
     /// <remarks>

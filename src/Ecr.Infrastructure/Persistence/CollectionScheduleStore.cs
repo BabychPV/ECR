@@ -8,17 +8,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Implementation of <see cref="ICollectionScheduleStore"/> over <see cref="EcrDbContext"/>.</summary>
 public sealed class CollectionScheduleStore(EcrDbContext db) : ICollectionScheduleStore
 {
-    /// <summary>
-    /// The list ceiling is the same as at startup (<c>MaxCollectionSchedules</c>).
-    /// </summary>
-    /// <remarks>
-    /// ⚠ The number is repeated, not borrowed: <c>Ecr.Api</c> references
-    /// <c>Ecr.Infrastructure</c>, not the other way round. A mismatch is not silent:
-    /// a screen that shows more than startup sets is immediately visible by
-    /// <c>lastError</c> in the rows above the ceiling.
-    /// </remarks>
-    public const int MaxSchedules = 1_000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<ScheduledSourceEntity>> ListAsync(string? dataSourceCode, CancellationToken ct)
         => await (from s in db.CollectionSchedules.AsNoTracking()
@@ -27,7 +16,6 @@ public sealed class CollectionScheduleStore(EcrDbContext db) : ICollectionSchedu
                   where dataSourceCode == null || d.Code == dataSourceCode
                   orderby e.Code
                   select new ScheduledSourceEntity(s, e.Code, e.DisplayName, d.Id, d.Code, e.SourceKind, e.Kind, e.IsActive))
-            .Take(MaxSchedules)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

@@ -7,22 +7,16 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IPermitGroupStore"/> над <see cref="EcrDbContext"/> (Permits, PRMG).</summary>
 public sealed class PermitGroupStore(EcrDbContext db) : IPermitGroupStore
 {
-    // Груп десятки; стеля захищає від вибірки без меж.
-    private const int MaxRows = 5_000;
-
-    // Записів-дозволів у складі групи (усі типи разом).
-    private const int MaxMemberEntries = 200_000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermitGroup>> ListAsync(CancellationToken ct)
         => await db.PermitGroups.AsNoTracking().Include(g => g.Members)
-            .OrderBy(g => g.Code).Take(MaxRows)
+            .OrderBy(g => g.Code)
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermitGroupBrief>> ListBriefAsync(CancellationToken ct)
         => await db.PermitGroups.AsNoTracking()
-            .OrderBy(g => g.Id).Take(MaxRows)
+            .OrderBy(g => g.Id)
             .Select(g => new PermitGroupBrief(g.RegistryDefId, g.IsActive, g.DescriptionL10n))
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -73,9 +67,8 @@ public sealed class PermitGroupStore(EcrDbContext db) : IPermitGroupStore
         var revision = await GetSnapshotRevisionAsync(ct).ConfigureAwait(false);
 
         var groups = await db.PermitGroups.AsNoTracking()
-            .OrderBy(g => g.Id).Take(MaxRows)
+            .OrderBy(g => g.Id)
             .Select(g => new { g.Id, g.RegistryDefId, g.IsActive })
-            .Take(MaxRows)
             .ToListAsync(ct).ConfigureAwait(false);
 
         // Реєстри шапок типів складу - одним запитом (join складу з типами), порядок - за позицією у складі.
@@ -84,7 +77,6 @@ public sealed class PermitGroupStore(EcrDbContext db) : IPermitGroupStore
                 join t in db.PermitTypeDefs.AsNoTracking() on m.PermitTypeDefId equals t.Id
                 orderby m.PermitGroupId, m.Ordinal
                 select new { m.PermitGroupId, t.HeaderRegistryDefId })
-            .Take(MaxRows * 100)
             .ToListAsync(ct).ConfigureAwait(false);
 
         var byGroup = members.GroupBy(m => m.PermitGroupId)
@@ -105,14 +97,13 @@ public sealed class PermitGroupStore(EcrDbContext db) : IPermitGroupStore
             return [];
         }
 
-        // Дозволи типів складу (десятки-сотні на тип): стеля захищає від вибірки без меж. Дата відсікається в SQL:
+        // Дозволи типів складу (десятки-сотні на тип). Дата відсікається в SQL:
         // запис [ValidFrom, ValidTo) перетинає вікно [windowStart, windowEndInclusive], коли ValidFrom <= кінця і ValidTo > початку.
         return await db.RegistryEntries.AsNoTracking()
             .Where(e => registryDefIds.Contains(e.RegistryDefId) && !e.IsDeleted && e.IsActive
                         && (e.ValidFrom == null || e.ValidFrom <= windowEndInclusive)
                         && (e.ValidTo == null || e.ValidTo > windowStart))
             .OrderBy(e => e.RegistryDefId).ThenBy(e => e.Code)
-            .Take(MaxMemberEntries)
             .ToListAsync(ct).ConfigureAwait(false);
     }
 
@@ -128,7 +119,6 @@ public sealed class PermitGroupStore(EcrDbContext db) : IPermitGroupStore
             .Where(d => registryDefIds.Contains(d.Id))
             .OrderBy(d => d.Id)
             .Select(d => new { d.Id, d.DataRevision })
-            .Take(MaxRows)
             .ToDictionaryAsync(x => x.Id, x => x.DataRevision, ct).ConfigureAwait(false);
     }
 
@@ -140,7 +130,6 @@ public sealed class PermitGroupStore(EcrDbContext db) : IPermitGroupStore
         var rows = await db.PermitGroups.AsNoTracking()
             .Join(db.RegistryDefs.AsNoTracking(), g => g.RegistryDefId, d => d.Id, (g, d) => new { g.Id, d.DataRevision })
             .OrderBy(x => x.Id)
-            .Take(MaxRows)
             .ToListAsync(ct).ConfigureAwait(false);
 
         var hash = 17L;
