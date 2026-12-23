@@ -107,7 +107,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
                 VALUES ({document}, {arranged.SecondSheetId}, {period}, 1, 2, 2, 6, {Now}),
                        ({document}, {arranged.SecondSheetId}, {period}, 2, 0, 6, 6, {Now.AddMinutes(3)}),
                        ({document}, {arranged.SecondSheetId}, {period}, 1, 2, 2, 6, {Now.AddMinutes(4)});
-                UPDATE wf.ApprovalState SET ApprovedAt = {Now.AddMinutes(4)}, ReopenedAt = {Now.AddMinutes(3)}
+                UPDATE wf.ApprovalState SET ApprovedAt = {Now.AddMinutes(4)}, ReopenedAt = {Now.AddMinutes(3)}, ReopenedByUserId = 6, ReopenReason = N'correction'
                  WHERE DocumentId = {document} AND SheetDefId = {arranged.SecondSheetId} AND PeriodKey = {period};
                 """);
         }

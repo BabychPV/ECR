@@ -115,7 +115,7 @@ public static class TemplateRegistryUses
                    new[]
                    {
                        sheet.Code, table.Code,
-                       table.Rows.FirstOrDefault(r => r.Id == formula.RowDefId)?.RowKey,
+                       table.Rows.FirstOrDefault(r => r.Id == formula.RowDefId)?.RowKeyValue,
                        table.Columns.FirstOrDefault(c => c.Id == formula.ColumnDefId)?.Code,
                    }.Where(part => part is not null)),
         ];
