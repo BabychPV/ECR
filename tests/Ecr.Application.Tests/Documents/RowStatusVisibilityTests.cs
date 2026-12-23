@@ -145,7 +145,7 @@ public sealed class RowStatusVisibilityTests
             AccessBuilder.ProjectId, snapshot);
         var closed = DocumentReadScope.For(new AccessBuilder { UserId = 9 }.Build(), AccessBuilder.ProjectId, snapshot);
         var required = new Dictionary<int, RowStatusColumns> { [table.Id] = new(new HashSet<int>(), new HashSet<int> { status.Id }) };
-        RowStatusYearLine[] lines = [.. new[] { 202601, 202602, 202603 }
+        RowStatusYearLine[] lines = [.. Enumerable.Range(202601, 3)
             .Select(p => new RowStatusYearLine(p, table.Id, null, "S", "T", "R1", "M", RowCalculationReason.Counted))];
 
         var kept = RowStatusVisibility.Filter(
