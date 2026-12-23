@@ -611,6 +611,12 @@ CREATE TABLE cfg.FormulaDef
 );
 GO
 
+-- До якої таблиці належить формула, без її тексту: позначки застарілості
+-- питають це для кожної формули, що читає довідник.
+CREATE INDEX IX_FormulaDef_Table
+    ON cfg.FormulaDef (TableDefId) INCLUDE (IsDeleted);
+GO
+
 -- Розкритий граф залежностей. Діапазонів у рантаймі не існує: вони
 -- матеріалізуються у список RowKey на момент Publish (B03 §4).
 CREATE TABLE cfg.FormulaDependency

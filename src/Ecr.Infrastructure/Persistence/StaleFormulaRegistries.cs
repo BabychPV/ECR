@@ -31,6 +31,26 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>
+    /// The same lines for a set of documents that is not narrowed later: the map of a month (<paramref name="month"/>) or named documents.
+    /// </summary>
+    /// <param name="documents">As in <see cref="Branch"/>.</param>
+    /// <param name="period">As in <see cref="Branch"/>.</param>
+    /// <param name="month">All documents of the month: the registries come first, so that a table of the month is read once.</param>
+    /// <remarks>
+    /// ⛔ <c>TOP (2147483647)</c> cuts nothing, it is a barrier for the optimizer: the moment of a run is looked up once per document. Without
+    /// it the run was looked up once per document and registry (a month of 202 documents: 9,900 pages of runs instead of 500).
+    /// </remarks>
+    public static string BranchOfSet(string documents, string period, bool month) => $"""
+        SELECT x.DocumentId AS DocumentId, {(month ? "reads.At" : "rd.DataChangedAt")} AS At
+          FROM (SELECT TOP (2147483647) n.DocumentId AS DocumentId, {FullCalculation.SinceOrAssumed("r")} AS Since
+                  FROM {NewestRuns(documents, period)} AS n
+                  JOIN calc.CalculationRun AS r ON r.Id = n.RunId) AS x
+          {(month
+              ? ChangedReadsOf(period)
+              : ReadsOf(period, document: null) + " JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > x.Since")}
+        """;
+
+    /// <summary>
     /// The changed registries of one document as one value (JSON of <c>MethodologyStore.RegistryChangeRow</c>, at most 50): it is a column
     /// of a statement that runs anyway.
     /// </summary>
@@ -46,6 +66,14 @@ internal static class StaleFormulaRegistries
         """;
 
     private static string Changed(string documents, string period, string reads) => $"""
+        {NewestRuns(documents, period)} AS x
+          JOIN calc.CalculationRun AS r ON r.Id = x.RunId
+          {reads}
+          JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}
+        """;
+
+    /// <summary>The newest current run of each document, its own or of the whole project.</summary>
+    private static string NewestRuns(string documents, string period) => $"""
         (SELECT fr.DocumentId AS DocumentId, MAX(fr.RunId) AS RunId
                   FROM (SELECT dd.Id AS DocumentId, r1.Id AS RunId
                           FROM {documents}
@@ -58,10 +86,18 @@ internal static class StaleFormulaRegistries
                           JOIN calc.CalculationRun AS r1
                             ON r1.DocumentId IS NULL AND r1.ProjectId = dd.ProjectId
                            AND r1.PeriodKey = {period} AND r1.Status = N'Current') AS fr
-                 GROUP BY fr.DocumentId) AS x
-          JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-          {reads}
-          JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}
+                 GROUP BY fr.DocumentId)
+        """;
+
+    /// <summary>The registries of a month with the moment of their change, only if it is after the run.</summary>
+    private static string ChangedReadsOf(string period) => $"""
+        JOIN (SELECT ti.DocumentId AS DocumentId, tr.RegistryDefId AS RegistryDefId, tr.At AS At
+                  FROM (SELECT reads.TableDefId AS TableDefId, reads.RegistryDefId AS RegistryDefId, rd.DataChangedAt AS At
+                          FROM {TableReads} AS reads
+                          JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId
+                         WHERE rd.DataChangedAt IS NOT NULL) AS tr
+                  JOIN doc.TableInstance AS ti ON ti.TableDefId = tr.TableDefId AND ti.PeriodKey = {period}
+                 GROUP BY ti.DocumentId, tr.RegistryDefId, tr.At) AS reads ON reads.DocumentId = x.DocumentId AND reads.At > x.Since
         """;
 
     /// <summary>Joins <c>reads</c> to <c>x</c>: one line per document and registry.</summary>
