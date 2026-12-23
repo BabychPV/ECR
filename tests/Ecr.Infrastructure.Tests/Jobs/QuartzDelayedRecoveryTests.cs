@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quartz;
 using Quartz.Impl;
+using Quartz.Impl.Matchers;
 using Quartz.Spi;
 using Xunit;
 
@@ -118,7 +119,7 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             Assert.False(await db.PendingDelayedJobs.AnyAsync(p => p.JobId == first));
         }
 
-        await Task.Delay(500);
+        await NothingLeftToRunAsync();
         Assert.Equal(1, job.Runs);
     }
 
@@ -136,10 +137,15 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             done = await jobs(db).EnqueueCoalescedDelayedAsync<IRecalculationJob>(
                 CalculationTrigger.AutoTargetOf(document, new PeriodKey(202610)),
                 new { DocumentId = document, PeriodKey = 202610 },
-                TimeSpan.FromMilliseconds(200),
+                TimeSpan.FromHours(1),
                 CancellationToken.None);
             Assert.True(await db.PendingDelayedJobs.AnyAsync(p => p.JobId == done));
         }
+
+        // The test, not the clock, decides when the job is due: with 200 ms a busy machine ran it before the check above.
+        var quartz = schedulers[^1];
+        var trigger = Assert.Single(await quartz.GetTriggersOfJob(new JobKey(done)));
+        Assert.NotNull(await quartz.RescheduleJob(trigger.Key, TriggerBuilder.Create().ForJob(done).StartNow().Build()));
 
         await job.First.Task.WaitAsync(Safety);
         await using (var db = Context())
@@ -184,11 +190,30 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             await store.DeleteAsync(alive, CancellationToken.None);
         }
 
-        await Task.Delay(500);
+        await NothingLeftToRunAsync();
         Assert.Equal(1, job.Runs);
     }
 
     // ───────────────────────────── допоміжне ─────────────────────────────
+
+    /// <summary>
+    /// Every job of the running scheduler has run: no trigger waits and nothing executes. A job placed a second time would run
+    /// before this returns (or wait until the time is up), so no pause is needed to see that there was none.
+    /// </summary>
+    private async Task NothingLeftToRunAsync()
+    {
+        var quartz = schedulers[^1];
+        for (var until = DateTime.UtcNow + Safety; ; await Task.Delay(20))
+        {
+            var waiting = await quartz.GetTriggerKeys(GroupMatcher<TriggerKey>.AnyGroup());
+            if (waiting.Count == 0 && (await quartz.GetCurrentlyExecutingJobs()).Count == 0)
+            {
+                return;
+            }
+
+            Assert.True(DateTime.UtcNow < until, "Still waiting to run: " + string.Join(", ", waiting));
+        }
+    }
 
     /// <summary>Те, що лишає прибирання на старті для черги процесу, що зник: <c>Failed</c>, спроби не було.</summary>
     private async Task SweepAsync(string jobId)
