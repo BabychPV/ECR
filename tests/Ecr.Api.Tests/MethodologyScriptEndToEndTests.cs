@@ -434,12 +434,12 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
         => row.GetProperty("values").EnumerateArray()
             .First(v => v.GetProperty("name").GetString() == name).GetProperty("text").GetString();
 
-    private async Task RecalculateAsync(EcrApiFactory app, HttpClient client, Stand s)
+    private async Task RecalculateAsync(EcrApiFactory app, HttpClient client, Stand s, int? sheetDefId = null)
     {
         var accepted = await JsonAsync(
             await client.PostAsJsonAsync(
                 new Uri($"/api/v1/documents/{s.Document.DocumentId}/recalculate", UriKind.Relative),
-                new { periodKey = s.PeriodKey.ToString(CultureInfo.InvariantCulture) }).ConfigureAwait(false),
+                new { periodKey = s.PeriodKey.ToString(CultureInfo.InvariantCulture), sheetDefId }).ConfigureAwait(false),
             HttpStatusCode.Accepted).ConfigureAwait(false);
         var jobId = accepted.GetProperty("jobId").GetString()!;
 
@@ -508,7 +508,7 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
         };
     }
 
-    private static async Task PatchCellAsync(EcrApiFactory app, HttpClient client, Stand s, int rowIndex, decimal value)
+    private static async Task PatchCellAsync(EcrApiFactory app, HttpClient client, Stand s, int rowIndex, decimal value, string? kind = null)
     {
         var table = await JsonAsync(
             await client.GetAsync(new Uri(
@@ -531,7 +531,9 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
                     {
                         rowKey = key,
                         baseVersion = version,
-                        cells = new object[] { new { columnCode = s.ValueColumn, value = value.ToString(CultureInfo.InvariantCulture) } },
+                        cells = new object[] { kind is null
+                                ? new { columnCode = s.ValueColumn, value = value.ToString(CultureInfo.InvariantCulture) }
+                                : new { columnCode = s.KindColumn, value = kind } },
                     },
                 },
             }).ConfigureAwait(false);

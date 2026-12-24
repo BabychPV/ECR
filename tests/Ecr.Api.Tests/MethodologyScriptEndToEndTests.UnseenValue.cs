@@ -85,6 +85,106 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 
+    /// <summary>What the last calculation did not see although it was made.</summary>
+    public enum Overlooked
+    {
+        /// <summary>It took no row of the sheet; then a row became one it takes.</summary>
+        RowTakenAfterACalculationWithoutNumbers,
+
+        /// <summary>It was asked for another sheet only; this one was never calculated.</summary>
+        CalculatedForAnotherSheetOnly,
+
+        /// <summary>This sheet was calculated, then changed; the last calculation was asked for the other sheet only.</summary>
+        ChangedBeforeACalculationOfAnotherSheet,
+    }
+
+    /// <summary>A calculation of the month is not yet a calculation of what the sheet holds.</summary>
+    /// <param name="overlooked">What it did not see.</param>
+    [Theory]
+    [InlineData(Overlooked.RowTakenAfterACalculationWithoutNumbers)]
+    [InlineData(Overlooked.CalculatedForAnotherSheetOnly)]
+    [InlineData(Overlooked.ChangedBeforeACalculationOfAnotherSheet)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task What_the_last_calculation_overlooked_stops_the_submission(Overlooked overlooked)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, u) = await UnseenStandAsync(
+            app, calculate: overlooked == Overlooked.ChangedBeforeACalculationOfAnotherSheet,
+            noNumbers: overlooked == Overlooked.RowTakenAfterACalculationWithoutNumbers).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        switch (overlooked)
+        {
+            case Overlooked.RowTakenAfterACalculationWithoutNumbers:
+                await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+                Assert.Empty(await ResultsAsync(u.Worker, s).ConfigureAwait(true));
+                await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 0m, kind: "gas").ConfigureAwait(true);
+                break;
+            case Overlooked.ChangedBeforeACalculationOfAnotherSheet:
+                await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 20m).ConfigureAwait(true);
+                goto default;
+            default:
+                var unread = await AddSheetToDocumentAsync(s, value: 1m).ConfigureAwait(true);
+                await RecalculateAsync(app, u.Worker, s, unread.Document.SheetDefId).ConfigureAwait(true);
+                break;
+        }
+
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+        var numbers = string.Join(", ", await ResultsAsync(u.Worker, s).ConfigureAwait(true));
+
+        var check = await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
+        var (status, body) = await WorkflowAsync(
+            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+
+        var key = overlooked == Overlooked.CalculatedForAnotherSheetOnly
+            ? SubmitBlockChecks.NeverCalculatedMessageKey
+            : SubmitBlockChecks.StaleMethodologyMessageKey;
+        Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}; the numbers: {numbers}");
+        Assert.Contains(key, body, StringComparison.Ordinal);
+        Assert.Contains(key, check.Body, StringComparison.Ordinal);
+
+        await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
+        var again = await WorkflowAsync(
+            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
+    }
+
+    /// <summary>A calculation asked for a sheet the methodology reads calculates this sheet too: nothing is overlooked, nothing refused.</summary>
+    [Theory]
+    [InlineData(false, 40)]
+    [InlineData(true, 80)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_calculation_of_a_sheet_the_methodology_reads_counts_for_this_one(bool changedBefore, int number)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await UnseenStandAsync(app, calculate: changedBefore).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        if (changedBefore)
+        {
+            await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 20m).ConfigureAwait(true);
+        }
+
+        await RecalculateAsync(app, u.Worker, s, b.Document.SheetDefId).ConfigureAwait(true);
+
+        Assert.Equal(number, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
+        var submitted = await WorkflowAsync(
+            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
+    private async Task<Stand> AddSheetToDocumentAsync(Stand s, decimal value)
+    {
+        var added = await AddSecondSheetAsync(s, value).ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == s.Document.DocumentId).ConfigureAwait(false);
+        document.IncludeSheet(added.Document.SheetDefId);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return added;
+    }
+
     /// <summary>A person who may submit and not recalculate is told whom to ask, not to press a button that refuses them.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
