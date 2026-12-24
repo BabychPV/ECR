@@ -31,6 +31,9 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
     /// <summary>Pages for one more document in the compressed month: measured one, a lookup per cell would take thousands in all.</summary>
     private const int PagesPerDocument = 3;
 
+    /// <summary>Pages for the document alone: about 60 measured, 4,391 with a lookup per cell.</summary>
+    private const int PagesAlone = 200;
+
     private const int SetUpSeconds = 300;
 
     [Theory]
@@ -51,7 +54,7 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
             var beside = await FillAsync(documents, which);
 
             output.WriteLine($"{which}: alone {alone}\nbeside {Others} others {beside}");
-            Assert.True(alone.Pages > 0, "the pages were not seen");
+            Assert.True(alone.Pages is > 0 and <= PagesAlone, $"{which}: alone {alone}");
             Assert.True(beside.Pages <= alone.Pages + (Others * PagesPerDocument), $"{which}: alone {alone}\nbeside {Others} others {beside}");
         }
         finally

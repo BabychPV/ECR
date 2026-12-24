@@ -10,6 +10,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// (<see cref="RowStore.GetTableInstancesAsync"/>). The cells are compressed by column and a scan of the
 /// month reads three columns of them. The index by row (IX_arc_CellValue_Row) does not have <c>IsCalculated</c>, so a seek per row looks every
 /// cell up in the compressed table: measured on 6 million cells of a month, 250 ms of CPU and 125,000 pages instead of 31 ms and 1,200.
+/// ⛔ The server sometimes takes the seek by itself (4,391 pages for one document of 1,000 entered cells instead of 53), so the scan is
+/// named: <c>INDEX(1)</c> is the compressed table. The hash join fixes the order of the joins as it is written.
 /// </remarks>
 public sealed partial class TableFillStore
 {
@@ -36,7 +38,7 @@ public sealed partial class TableFillStore
                 SELECT t.TableDefId, c.ColumnDefId, COUNT(*) AS FilledCells
                 FROM arc.TableInstance t
                 JOIN arc.TableRow r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
-                JOIN arc.CellValue c ON c.PeriodKey = {key} AND c.TableRowId = r.Id AND c.IsCalculated = 0
+                INNER HASH JOIN arc.CellValue c WITH (INDEX(1)) ON c.PeriodKey = {key} AND c.TableRowId = r.Id AND c.IsCalculated = 0
                 WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
                   AND NOT EXISTS (SELECT 1 FROM OPENJSON({lateJson}) x WHERE CAST(x.[value] AS bigint) = r.Id)
                 GROUP BY t.TableDefId, c.ColumnDefId
@@ -62,7 +64,7 @@ public sealed partial class TableFillStore
                 JOIN arc.TableRow v ON v.PeriodKey = {key} AND v.TableInstanceId = i.Id AND v.IsDeleted = 0
                 JOIN arc.TableInstance o ON o.PeriodKey = m.PeriodKey AND o.DocumentId = {documentId} AND o.TableDefId = m.TableDefId AND o.SheetCopyId IS NULL
                 JOIN arc.TableRow r ON r.PeriodKey = o.PeriodKey AND r.TableInstanceId = o.Id AND r.IsDeleted = 0 AND r.RowKey = v.RowKey
-                JOIN arc.CellValue c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0
+                INNER HASH JOIN arc.CellValue c WITH (INDEX(1)) ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0
                 WHERE NOT EXISTS (SELECT 1 FROM OPENJSON({lateJson}) x WHERE CAST(x.[value] AS bigint) = v.Id)
                 GROUP BY o.TableDefId, c.ColumnDefId, c.PeriodKey
                 OPTION (RECOMPILE)
