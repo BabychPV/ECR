@@ -415,7 +415,7 @@ public sealed class CollectionJob(
     /// дедуплікації однієї події. <c>#</c> перед числом не дає <c>#12</c> збігтися з <c>#112</c>.
     /// </remarks>
     public static string ConnectionTag(int dataSourceId)
-        => "[з'єднання #" + dataSourceId.ToString(CultureInfo.InvariantCulture) + "]";
+        => "[connection #" + dataSourceId.ToString(CultureInfo.InvariantCulture) + "]";
 
     /// <summary>
     /// Кладе алерт з'єднання в чергу, якщо в межах <see cref="AuthAlertQuietPeriod"/> його ще
@@ -439,9 +439,9 @@ public sealed class CollectionJob(
     {
         var tag = ConnectionTag(dataSourceId);
         var body = message
-            + "\n\nПовторні відмови цього з'єднання протягом "
+            + "\n\nRepeated failures of this connection within "
             + ((int)AuthAlertQuietPeriod.TotalHours).ToString(CultureInfo.InvariantCulture)
-            + " год окремих листів не дають — їх видно в погодинному зведенні.\n"
+            + " h send no separate mails; they appear in the hourly digest.\n"
             + tag;
 
         var strategy = db.Database.CreateExecutionStrategy();
