@@ -1,0 +1,91 @@
+using System.Globalization;
+using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// Sheet B is marked as out of date, then something is calculated that is not the whole month: a reader pass or another sheet. Such a run takes
+/// over since when the month is calculated in full (<see cref="PartialRunInheritance"/>), and that moment is older than the mark. A run of
+/// sheet A must still be widened to the month, or it is newer than the mark and the old number of B counts as current.
+/// </summary>
+/// <remarks>Mutation proof: ask only whether the run knows a full moment, not whether it is after the mark - the partial cases are red.</remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "fx-registry-use-complete")]
+public sealed class OtherSheetMarkAfterPartialRunTests(SqlServerFixture sql)
+{
+    private readonly TestDocumentBuilder _builder = new(sql.ConnectionString);
+
+    [Theory]
+    [InlineData("reader pass", null, true)]
+    [InlineData("other sheet", "sheet:1", true)]
+    [InlineData("whole month", ModuleProfile.DocumentInputsScope, false)]
+    public async Task Only_a_full_run_after_the_mark_serves_it(string run, string? scope, bool widened)
+    {
+        var document = await _builder.BuildAsync();
+        var sheetB = await SecondSheetAsync(document);
+        var start = DateTime.UtcNow.AddHours(-3);
+        var before = await RunAsync(document, start, ModuleProfile.DocumentInputsScope, previous: null);
+        await using var db = _builder.CreateContext();
+        Assert.Equal(1, await OutOfDateMarks.MarkAsync(
+            db, new TestClock(start.AddHours(1)), document.ProjectId,
+            [new OutOfDateMarks.SheetMonth(document.DocumentId, document.PeriodKey.Value, sheetB)], CellChangeOrigins.MethodologyPublished, default));
+        Assert.True(await WidenedAsync(db, document));
+
+        await RunAsync(document, start.AddHours(2), scope, before);
+
+        Assert.True(widened == await WidenedAsync(db, document), run);
+    }
+
+    private static Task<bool> WidenedAsync(EcrDbContext db, TestDocument document)
+        => RecalculationJob.OtherSheetIsMarkedAsync(
+            db, document.ProjectId,
+            new RecalculationRequest(document.ProjectId, document.DocumentId, document.PeriodKey.Value, TriggeredByUserId: 1, document.SheetDefId),
+            document.SheetDefId, CancellationToken.None);
+
+    private async Task<long> RunAsync(TestDocument document, DateTime start, string? scope, long? previous)
+    {
+        await using var db = _builder.CreateContext();
+        await db.CalculationRuns.Where(r => r.Id == previous)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
+        var profile = scope is null ? null : string.Create(CultureInfo.InvariantCulture, $$"""{"modules":[],"inputsScope":"{{scope}}"}""");
+        var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, start, document.DocumentId);
+        run.Complete("Succeeded", start.AddMinutes(1), profile, null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+        await PartialRunInheritance.ApplyAsync(
+            db, run.Id, previous, partial: scope != ModuleProfile.DocumentInputsScope, inputsWatermark: null, sourceState: null, default);
+        return run.Id;
+    }
+
+    private async Task<int> SecondSheetAsync(TestDocument document)
+    {
+        await using var db = _builder.CreateContext();
+        var sheet = new SheetDef(document.TemplateVersionId, EcrCode.Create("SB"), Text("Sheet B"), 2);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        var table = new TableDef(sheet.Id, EcrCode.Create("TB"), Text("Table B"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        var instance = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, default);
+        db.TableInstances.Add(new TableInstance(document.PeriodKey, instance, document.DocumentId, table.Id, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+        return sheet.Id;
+    }
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+}

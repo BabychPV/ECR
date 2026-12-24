@@ -2245,7 +2245,7 @@
   "src/Ecr.Infrastructure/Persistence/Configurations/TemplateStructureConfiguration.cs|comment": 63,
   "src/Ecr.Infrastructure/Persistence/Configurations/TemplateVersionConfiguration.cs|comment": 18,
   "src/Ecr.Infrastructure/Persistence/Configurations/UserPreferenceConfiguration.cs|comment": 3,
-  "src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs|comment": 49,
+  "src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs|comment": 48,
   "src/Ecr.Infrastructure/Persistence/CurrentRunSelection.cs|comment": 30,
   "src/Ecr.Infrastructure/Persistence/Cursor.cs|comment": 25,
   "src/Ecr.Infrastructure/Persistence/D148ScalePrecheck.cs|comment": 39,

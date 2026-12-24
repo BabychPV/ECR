@@ -48,7 +48,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "PSS-15")]
-public sealed class NightlyRecalculationTests(SqlServerFixture sql)
+public sealed partial class NightlyRecalculationTests(SqlServerFixture sql)
 {
     private const int Year = 2026;
 

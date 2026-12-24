@@ -328,6 +328,13 @@ export function calculationResults(
   );
 }
 
+/** Codes of the registries changed after the calculation - for a month without numbers (template formulas only). */
+export function changedRegistriesWithoutNumbers(documentId: number, periodKey: number): Promise<string[]> {
+  return apiFetch<string[]>(
+    `/api/v1/documents/${String(documentId)}/calculation-results/changed-registries?periodKey=${String(periodKey)}`,
+  );
+}
+
 /** Coverage of a version (`BE-25`): output → columns, and columns waiting for an output the version does not declare. */
 export type MethodologyCoverageDto = components['schemas']['MethodologyCoverageDto'];
 

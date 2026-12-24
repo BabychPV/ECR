@@ -2194,6 +2194,9 @@ public interface ICalculationBindingStore
     /// <summary>Таблиця колонки; <c>TableDefId</c> прив'язки виводиться, а не приймається.</summary>
     public Task<int?> FindTableOfColumnAsync(int columnDefId, CancellationToken ct);
 
+    /// <summary>Every lookup column of the tables with its registry, and whether it has a default value (fx-registry-use-complete).</summary>
+    public Task<IReadOnlyList<LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>Ставить прив'язку в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
     public void Add(CalculationBinding binding);
 }
@@ -3778,6 +3781,10 @@ FEATURE-REGISTRY-TABLES §5.8): публікація версії перепис
 версії й ставить у чергу нові; зберігає `IUnitOfWork` публікації тим самим `SaveChanges`.
 Правила довідника (`SourceKind = 2`) — `IRegistryStore.ReplaceRuleUsesAsync`.
 
+Versions published before the rule was complete get their uses at the start of the application (`RegistryUseCompletionBackfill`, once per
+revision of the rule). Its progress is the row `Registry.UseCompletion` of `sys_ecr.SystemSetting` (JSON: revision, last version id and
+failed ids per kind); deleting the row makes the next start read all published versions again.
+
 ```csharp
 public interface IRegistryUseStore
 {
@@ -3786,6 +3793,13 @@ public interface IRegistryUseStore
 
     // The row activity filter belongs to the methodology and changes without a publication: its uses are replaced in all published versions.
     public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct);
+
+    // fx-registry-use-complete: a new library version is used by the published versions that import it; only adds the missing uses.
+    public Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct);
+
+    // fx-registry-use-complete: uses of the formulas of a template version (SourceKind = 0); its publication replaces them.
+    public Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
 }
 ```
 
@@ -3931,6 +3945,18 @@ public interface IReportViewStatus
 ```csharp
 public interface IReportViewsJob : IBackgroundJob;
 public sealed record ReportViewsTask(int TemplateId);
+```
+
+#### `IRegistryUseCompletionJob`
+
+fx-registry-use-complete: одна фонова задача після старту дописує, які довідники читають версії, опубліковані до цього правила
+(`cfg.RegistryUse`). Старт ставить її, лише поки щось лишилось (`Registry.UseCompletion` у `sys_ecr.SystemSetting`); перервана - продовжує
+з того самого місця після наступного старту. Чисел не змінює й нічого не ставить у чергу. Доки вона не завершилась, зміна довідника може не
+позначити всі місяці.
+
+```csharp
+public interface IRegistryUseCompletionJob : IBackgroundJob; // Target = "registry-uses"
+public sealed record RegistryUseTask(int TemplateVersionId); // публікація версії чи прив'язка в опублікованій версії: прочитати її методології знову
 ```
 
 #### `IResourceNameResolver`
@@ -5880,6 +5906,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/methodologies/{id}/bindings/{columnDefId}/{outputCode}` | `Calculation.EditRule` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/publications` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results` | `Calculation.View` | 7 |
+| `GET` | `/api/v1/documents/{id}/calculation-results/changed-registries` | `Calculation.View` | 8 |
 | `GET` | `/api/v1/documents/{id}/calculation-results/year/summary` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results/year/rows` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/documents/{id}/calculation-results/year/export` | `Document.Export` (PT-6: той самий кошик `document-export`, 429 `tooManyExports`) | 7 |

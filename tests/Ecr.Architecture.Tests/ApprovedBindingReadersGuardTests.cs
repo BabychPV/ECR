@@ -68,6 +68,8 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Definition, 6, "Lists for a template, a methodology or a run; results go through GetResultBindingsAsync."),
         ["src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
+        ["src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.Bound.cs"] = (Use.Definition, 1, "Which methodologies a template version uses, to record the registries they read."),
+        ["src/Ecr.Infrastructure/Persistence/RegistryUseStore.cs"] = (Use.Definition, 1, "Lookup columns the importers of a library are bound to, to record the registries they read."),
         ["src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs"] = (Use.Planning, 1, "Tables of the methodologies a script reads."),
         ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Result, 13, "The archive of a month copies its bindings; the restore writes the sets of approved sheets."),
         ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Result, 14, "Report views; the last two are the lists of methodologies and outputs."),
