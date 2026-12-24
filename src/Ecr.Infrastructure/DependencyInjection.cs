@@ -846,6 +846,7 @@ public static class DependencyInjection
         // ✎ P-4b (D-479): вʼюхи SSRS після публікації — фоновою задачею злиття на шаблон (лейн Default, процес Api:
         // стан картки `reportviews` — singleton у тому самому процесі).
         services.AddScoped<IReportViewsJob, Jobs.ReportViewsJob>();
+        services.AddScoped<IRegistryUseCompletionJob, Jobs.RegistryUseCompletionJob>();
         services.AddSingleton<ISecretProvider, ConfigurationSecretProvider>();
         services.AddSingleton<Ecr.Application.Ports.IEndpointNetwork, Integration.EndpointNetwork>();
 

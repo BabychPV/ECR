@@ -174,12 +174,6 @@ public static partial class StartupSequence
         app.Services.GetRequiredService<OverrideMarkRepairStatus>().Set(
             await new OverrideMarkOwnerRepair(db, logger).TryMoveAsync(CancellationToken.None).ConfigureAwait(false));
 
-        // 4h) fx-registry-use-complete: every registry the versions published before this rule read. Once per revision of the rule, one
-        //     instance at a time, a stopped start goes on from the same place; never throws.
-        await RegistryUseCompletionBackfill.RunAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
-
-        Lap(logger, lap, "4h registry uses of published versions");
-
         // 4b) ✎ P-4b P3: вʼюхи rpt.v_* — тепер ПІСЛЯ кроку 5 (покинуті задачі), див. нижче.
 
         // 4a) Bootstrap-адміністратор. ⛔ Крок був ОГОЛОШЕНИЙ (обробник є,
@@ -349,6 +343,10 @@ public static partial class StartupSequence
             // просить повтору; задачі, що повторила б, тут немає. Не зупиняє старт: збій уже на картці `reportviews`.
             LogReportViewsFailed(logger, ex.Message);
         }
+
+        // 5c) fx-registry-use-complete: which registries the versions published before this rule read. Too long for the start (42 s for 210
+        //     versions): one job, only while something is left. After step 5, so that the new job isn't taken for an abandoned one.
+        await RegistryUseCompletionBackfill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
 
         Lap(logger, lap, "4b вʼюхи rpt.v_* (постановка)");
 

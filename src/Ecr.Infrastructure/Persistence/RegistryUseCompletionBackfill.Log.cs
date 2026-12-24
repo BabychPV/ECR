@@ -23,6 +23,11 @@ public sealed partial class RegistryUseCompletionBackfill
                   + "read does not mark their months out of date. Correct them in a new version of the template: {Formulas}.")]
     private static partial void LogUnreadable(ILogger logger, int versionId, int count, string formulas);
 
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Registry uses of published versions are recorded in the background now (jobs page). Until that job has ended, a change of a "
+                  + "registry may leave months unmarked, as before this version.")]
+    private static partial void LogQueued(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Registry uses of published versions: another instance records them now.")]
     private static partial void LogElsewhere(ILogger logger);
 

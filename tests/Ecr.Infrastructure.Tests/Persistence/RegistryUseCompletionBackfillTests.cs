@@ -237,7 +237,46 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
     {
         await using var services = new ServiceCollection().BuildServiceProvider();
 
-        Assert.Equal(0, await RegistryUseCompletionBackfill.RunAtStartAsync(services, NullLogger.Instance, CancellationToken.None));
+        Assert.False(await RegistryUseCompletionBackfill.QueueAtStartAsync(services, NullLogger.Instance, CancellationToken.None));
+    }
+
+    /// <summary>The start queues the job while something is left: nothing read yet, a new revision, a stopped run, a failed version.</summary>
+    /// <param name="state">What was saved.</param>
+    /// <param name="left">Something is left.</param>
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("stopped", true)]
+    [InlineData("failed", true)]
+    [InlineData("older rule", true)]
+    [InlineData("done", false)]
+    public void Start_queues_the_job_only_while_something_is_left(string state, bool left)
+    {
+        var saved = state == "none" ? null : new RegistryUseCompletionState { Revision = 2, Done = state != "stopped" };
+        if (state == "failed")
+        {
+            saved!.Libraries.Failed.Add(7);
+        }
+
+        Assert.Equal(left, RegistryUseCompletionBackfill.HasWork(saved, state == "older rule" ? 3 : 2));
+    }
+
+    /// <summary>The progress starts at 0, never goes back and never says 100 before the end.</summary>
+    [Fact]
+    public async Task Progress_grows_with_the_versions()
+    {
+        var registry = await RegistryAsync("P");
+        var first = await MethodologyAsync("P1", $"REGCOUNT('{registry.Code}')", document: null);
+        var second = await MethodologyAsync("P2", $"REGCOUNT('{registry.Code}')", document: null);
+        var told = new List<int>();
+        await using var db = _builder.CreateContext();
+
+        await Backfill(db, [], [first, second], report: (percent, _) => { told.Add(percent); return Task.CompletedTask; })
+            .RunAsync(CancellationToken.None);
+
+        Assert.Equal(2, told.Count);
+        Assert.Equal(0, told[0]);
+        Assert.Equal(told.Order(), told);
+        Assert.All(told, percent => Assert.InRange(percent, 0, 99));
     }
 
     private async Task<int> RunAsync(
@@ -250,7 +289,7 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
 
     private RegistryUseCompletionBackfill Backfill(
         EcrDbContext db, IReadOnlyCollection<int> templates, IReadOnlyCollection<int> methodologies, Func<Task>? afterRead = null,
-        int? revision = null, Microsoft.Extensions.Logging.ILogger? logger = null)
+        int? revision = null, Microsoft.Extensions.Logging.ILogger? logger = null, Func<int, CancellationToken, Task>? report = null)
     {
         var store = new MethodologyStore(db);
         var reader = new PublishedRegistryUseReader(
@@ -263,6 +302,7 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
             OnlyTemplates = templates,
             OnlyMethodologies = methodologies,
             AfterRead = afterRead,
+            Report = report,
         };
     }
 

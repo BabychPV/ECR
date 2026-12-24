@@ -12,7 +12,7 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// fx-registry-use-complete: records the uses of template and methodology versions that were published before the publication recorded all
-/// of them. Runs at the start of the application, once per <see cref="CurrentRevision"/> of the rule; the state is
+/// of them. Runs as a job that the start of the application queues, once per <see cref="CurrentRevision"/> of the rule; the state is
 /// <see cref="RegistryUseCompletionState"/>.
 /// </summary>
 /// <remarks>
@@ -65,36 +65,50 @@ public sealed partial class RegistryUseCompletionBackfill(
     /// <summary>Name of the lock: one instance does the work, another one that starts at the same time skips it.</summary>
     internal string LockResource => "ecr:" + StateKey;
 
+    /// <summary>Told after every version how much is done, in percent (0-99).</summary>
+    internal Func<int, CancellationToken, Task>? Report { get; init; }
+
     /// <summary>
-    /// The step of the start: in a scope of its own, because the change tracker is cleared after every version. ⛔ No failure stops the start.
+    /// The step of the start: one read of the state, and the work goes to a job (<see cref="IRegistryUseCompletionJob"/>) if something is left:
+    /// on 210 versions it takes more than 40 seconds, and nobody has to wait for it. ⛔ No failure stops the start.
     /// </summary>
     /// <param name="services">Root services.</param>
     /// <param name="logger">Log of the start.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>How many uses were added.</returns>
-    public static async Task<int> RunAtStartAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
+    /// <returns>Whether a job was queued.</returns>
+    public static async Task<bool> QueueAtStartAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
     {
         try
         {
             await using var scope = services.CreateAsyncScope();
-            return await new RegistryUseCompletionBackfill(
-                    scope.ServiceProvider.GetRequiredService<EcrDbContext>(),
-                    scope.ServiceProvider.GetRequiredService<PublishedRegistryUseReader>(),
-                    scope.ServiceProvider.GetRequiredService<IRegistryUseStore>(),
-                    logger)
-                .RunAsync(ct)
-                .ConfigureAwait(false);
+            var state = await RegistryUseCompletionState
+                .ReadAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), RegistryUseCompletionState.Key, ct).ConfigureAwait(false);
+            if (!HasWork(state, CurrentRevision))
+            {
+                return false;
+            }
+
+            await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>()
+                .EnqueueCoalescedAsync<IRegistryUseCompletionJob>(IRegistryUseCompletionJob.Target, payload: null, ct).ConfigureAwait(false);
+            LogQueued(logger);
+            return true;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             LogStopped(logger, ex.GetType().Name, ex.Message);
-            return 0;
+            return false;
         }
     }
+
+    /// <summary>Something is left: a new revision, versions not read yet, or versions that failed.</summary>
+    internal static bool HasWork(RegistryUseCompletionState? state, int revision)
+        => state is not { Done: true } || state.Revision != revision
+           || state.Templates.Failed.Count + state.Methodologies.Failed.Count + state.Libraries.Failed.Count > 0;
 
     /// <summary>Does what is left of the current revision.</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>How many uses were added.</returns>
+    /// <remarks>A failure of the whole work is thrown: the job ends as failed, and the state keeps the place to go on from.</remarks>
     public async Task<int> RunAsync(CancellationToken ct)
     {
         try
@@ -116,7 +130,7 @@ public sealed partial class RegistryUseCompletionBackfill(
         {
             db.ChangeTracker.Clear();
             Log(l => LogStopped(l, ex.GetType().Name, ex.Message));
-            return 0;
+            throw;
         }
     }
 
@@ -129,7 +143,7 @@ public sealed partial class RegistryUseCompletionBackfill(
         }
 
         var wasDone = state.Done;
-        var run = new Progress();
+        var run = new Progress { Total = Report is null || wasDone ? 0 : await CountAsync(state, ct).ConfigureAwait(false) };
         RegistryUseCompletionPart[] parts = [state.Templates, state.Methodologies, state.Libraries];
         foreach (var part in parts)
         {
@@ -210,10 +224,28 @@ public sealed partial class RegistryUseCompletionBackfill(
         return await versions.OrderBy(v => v.Id).Select(v => v.Id).Take(PageSize).ToListAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>How many versions are left: only for the progress.</summary>
+    private async Task<int> CountAsync(RegistryUseCompletionState state, CancellationToken ct)
+    {
+        var (templates, methodologies, libraries) = (state.Templates.LastId, state.Methodologies.LastId, state.Libraries.LastId);
+        return await db.TemplateVersions.CountAsync(
+                   v => v.Id > templates && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated), ct)
+                   .ConfigureAwait(false)
+               + await db.MethodologyVersions.CountAsync(
+                   v => (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
+                        && v.Id > (db.Methodologies.Any(m => m.Id == v.MethodologyId && m.Kind == MethodologyKind.Library) ? libraries : methodologies),
+                   ct).ConfigureAwait(false);
+    }
+
     /// <summary>One version. Its failure is kept in the state; only a failure to save the state stops the work.</summary>
     private async Task OneAsync(
         RegistryUseCompletionState state, RegistryUseCompletionPart part, int id, Progress run, CancellationToken ct)
     {
+        if (Report is { } report && run.Total > 0)
+        {
+            await report(Math.Min(99, run.Versions * 100 / run.Total), ct).ConfigureAwait(false);
+        }
+
         run.Versions++;
         part.LastId = Math.Max(part.LastId, id);
         part.Failed.Remove(id);
@@ -390,6 +422,8 @@ public sealed partial class RegistryUseCompletionBackfill(
 
     private sealed class Progress
     {
+        public int Total { get; init; }
+
         public int Versions { get; set; }
 
         public int Uses { get; set; }
