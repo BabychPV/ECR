@@ -85,12 +85,15 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
             "JOIN cfg.ColumnDef c2 ON c2.TableDefId = r.TableDefId AND c2.Ordinal = 2 " +
             "JOIN cfg.ColumnDef cp ON cp.TableDefId = r.TableDefId AND cp.Ordinal = CASE WHEN c.Ordinal = 3 THEN 1 ELSE c.Ordinal - 1 END " +
             $"WHERE r.TableDefId IN ({tableIds});");
+
+        // The formulas were added just now, so the statistics know nothing of them: the server expected 146 rows, joined every pair by a loop,
+        // and read 88 million pages in 30 s. The joins are therefore named.
         await ExecuteAsync(
             "INSERT INTO cfg.FormulaDependency (SourceKind, FormulaDefId, BindingId, DependsOnKind, TableDefId, RowKey, ColumnDefId, FilterJson, PeriodOffset, SortOrder) " +
             "SELECT 0, f.Id, NULL, 0, f.TableDefId, r.RowKey, d.Id, NULL, NULL, 0 " +
-            "FROM cfg.FormulaDef f JOIN cfg.RowDef r ON r.Id = f.RowDefId " +
-            "JOIN cfg.ColumnDef c ON c.Id = f.ColumnDefId " +
-            "JOIN cfg.ColumnDef d ON d.TableDefId = f.TableDefId AND (d.Ordinal = 1 AND c.Ordinal = 3 OR d.Ordinal = 2 AND c.Ordinal = 3 OR c.Ordinal > 3 AND d.Ordinal = c.Ordinal - 1) " +
+            "FROM cfg.FormulaDef f INNER HASH JOIN cfg.RowDef r ON r.Id = f.RowDefId " +
+            "INNER HASH JOIN cfg.ColumnDef c ON c.Id = f.ColumnDefId " +
+            "INNER HASH JOIN cfg.ColumnDef d ON d.TableDefId = f.TableDefId AND (d.Ordinal = 1 AND c.Ordinal = 3 OR d.Ordinal = 2 AND c.Ordinal = 3 OR c.Ordinal > 3 AND d.Ordinal = c.Ordinal - 1) " +
             $"WHERE f.TableDefId IN ({tableIds});");
 
         var first = extra[0];
