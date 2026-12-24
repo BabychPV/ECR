@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentTableDto } from '@/api/types';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
 import { countByTable } from '@/features/calculationIssues/calculationIssuesModel';
+import { readSeedEnCatalog } from '@/test/seedSql';
 import { heldMonthsOf } from '../../unmatchedRowsModel';
 import type { UnmatchedRows } from '../../useUnmatchedRows';
 import { buildDocumentIssues, issueTotals, type IssueSources } from '../documentIssuesModel';
@@ -74,8 +75,8 @@ describe('a value of the whole year kept by an approved month', () => {
   it('says when a new number comes once every month is returned', () => {
     const [item] = buildDocumentIssues(sources([held('Z1', '000000000000')])).items;
 
-    expect(item?.why).toContain('first month');
-    expect(item?.why).not.toContain('Approved:');
+    expect(item?.why).toContain('yearHeld.whyReleased');
+    expect(readSeedEnCatalog()).toMatch(/yearHeld\.whyReleased', N'en', N'[^']*first month/);
   });
 
   it('is not counted as a row without a rule at the table', () => {
