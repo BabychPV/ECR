@@ -661,8 +661,15 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
 
         public Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
-            => refuses ? throw Refusal() : Task.FromResult(new SourceEventResult([Event("E1", 9, 3m), Event("E2", 11, 4m)], false, null));
+        /// <summary>What the answer to a question for events waits for.</summary>
+        public Func<SourceEventQuery, Task>? BeforeEvents { get; init; }
+
+        public async Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
+        {
+            await (BeforeEvents?.Invoke(query) ?? Task.CompletedTask).WaitAsync(ct);
+            SourceEvent[] events = [Event("E1", 9, 3m), Event("E2", 11, 4m)];
+            return refuses ? throw Refusal() : new SourceEventResult([.. events.Where(e => e.StartUtc < query.ToUtc && e.StartUtc >= query.FromUtc)], false, null);
+        }
 
         /// <summary>How many times a value of a time window was asked for.</summary>
         public int Windows => Volatile.Read(ref _windows);
