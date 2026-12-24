@@ -32,6 +32,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
 {
     private const int Year = 2099;
     private const int Months = 5;
+    private static readonly int[] MonthsOfReaders = [1, 5];
     private const string Password = "Year-Result-Approved-1!";
     private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
     private static readonly DateTime Now = new(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc);
@@ -249,6 +250,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     // -- arrange ------------------------------------------------------------
 
+    /// <param name="place">Where the column of the whole year is.</param>
     /// <param name="withReader">Another methodology reads the shared result: in the run of January and in the run of May.</param>
     /// <param name="rowMode">Whether people add rows.</param>
     private async Task<World> ArrangeAsync(SharedColumn place, bool withReader = false, TableRowMode rowMode = TableRowMode.Fixed)
@@ -282,7 +284,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
         var ofMay = new ColumnDef(doc.TableDefId, EcrCode.Create("X_M05"), Name("X"), 35, CellDataType.Calculated);
         ofMay.SetMonth(true, 5);
         var shared = new ColumnDef(home.TableDefId, EcrCode.Create("ZRES"), Name("ZRES"), 99, CellDataType.Calculated);
-        var readers = new[] { 1, 5 }.Select(m =>
+        var readers = MonthsOfReaders.Select(m =>
         {
             var column = new ColumnDef(home.TableDefId, EcrCode.Create($"Y_M0{m}"), Name("Y"), 50 + m, CellDataType.Calculated);
             column.SetMonth(true, (byte)m);
