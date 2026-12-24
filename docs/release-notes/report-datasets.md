@@ -146,8 +146,12 @@ GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
   views `rpt.v_*` do not change either. The views `rpt.ds_*` are rebuilt by themselves.
 - Each month column of the year row comes from its own month and the shared columns from the month that keeps them. `_RecalculatedAfterSubmission`
   is 1 when any month with a value was recalculated; a permit "in force at the end of the period" is that of the last month with a value.
-- `_Status` of the year row is the lowest status of the months that have a value among the columns of the data set: approved (2) only when all
-  of them are.
+- `_Status` of the year row is the lowest status of all months that give it a value: approved (2) only when all of them are. A value entered for
+  a month without a table counts for the month whose row keeps it, a calculated total of the year for every month of the table with a value, and
+  a column from another table of the document for the months of that table.
+- A month whose table was not opened yet has its entered values, if there are any, but no calculated ones.
+- A published data set whose bounds lie inside a year keeps its old view when its template becomes a year sheet, and the state of the view says
+  to set the bounds from January to December. Without this the year would have disappeared from the report.
 - A filter by period (`_PeriodKey BETWEEN 202601 AND 202612`) or by year is applied before the tables are read, also without a project: the
   other years cost nothing.
 - ⚠ A report that filters such a data set by one month finds nothing for the other months. Take "Rows by month" for it, if that form splits the months of the table. The check of a data
