@@ -126,10 +126,14 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         return (recorder.Commands.Count, reads.Sum(r => r.Pages), string.Join(", ", reads.Select(r => $"{r.Table} {r.Pages}")));
     }
 
+    /// <summary>Thousands of rows next to another test run: once more than the usual 30 seconds. What is measured are pages, not time.</summary>
+    private const int SetUpSeconds = 300;
+
     /// <summary>Documents of another template, each with one table in the month.</summary>
     private async Task OtherDocumentsAsync(TestDocument other, int count)
     {
         await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
         var prefix = $"BC{Guid.NewGuid():N}"[..12];
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
@@ -150,6 +154,7 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
     private async Task RemoveOthersAsync(TestDocument other)
     {
         await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM doc.TableInstance
              WHERE PeriodKey = {other.PeriodKey.Value} AND TableDefId = {other.TableDefId} AND DocumentId <> {other.DocumentId};
