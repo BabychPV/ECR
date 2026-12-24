@@ -43,7 +43,7 @@ public sealed partial class TableFillStore
             .ToListAsync(ct);
 
     /// <summary>Q-17: entered cells in the archived months that own a column, of the rows of the viewed month.</summary>
-    private Task<List<ForeignFillRow>> ArchivedForeignFillAsync(
+    internal Task<List<ForeignFillRow>> ArchivedForeignFillAsync(
         long documentId,
         int key,
         IReadOnlyCollection<(int TableDefId, int PeriodKey)> owners,
