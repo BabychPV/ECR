@@ -126,7 +126,7 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     private static async Task RecalculateAsync(EcrApiFactory app, HttpClient client, World w)
     {
-        using var response = await client.PostAsJsonAsync(Uri(w, "recalculate"), new { periodKey = Period(5), full = true });
+        using var response = await client.PostAsJsonAsync(Uri(w, "recalculate"), new { periodKey = Period(5) });
         await AssertOkAsync(app, "recalculate", response);
         var job = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
         await DrainAsync(app, w);
