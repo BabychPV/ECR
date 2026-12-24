@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { CompactRowsPageDto, RowDto, TableSliceDto } from '@/api/types';
-import { askRows, storeKeyed } from './byKeys';
+import { askRows, settledRead, storeKeyed } from './byKeys';
 import { loadedSliceOf, MaxRowsPerRequest, syncFrame, type SliceAddress } from './pageCache';
 import { fetchRowsPage, pageOf, type SliceFrame } from './pageFetch';
 import { isPlaceholderRow } from './pagedSource';
@@ -33,14 +33,14 @@ async function readMissing(
   if (order !== null) {
     for (const i of missing) keys.set(i, order[i] ?? '');
     const wanted = [...keys.values()];
-    for (let i = 0; i < wanted.length; i += chunk) take(await askRows(documentId, at, wanted.slice(i, i + chunk), signal), frame);
+    for (let i = 0; i < wanted.length; i += chunk) take(await settledRead(client, at, () => askRows(documentId, at, wanted.slice(i, i + chunk), signal)), frame);
 
     return keys;
   }
   const from = missing[0] ?? first;
   const to = missing.at(-1) ?? last;
   for (let start = from; start <= to; start += chunk) {
-    const dto = await fetchRowsPage(documentId, at.tableInstanceId, start, Math.min(chunk, to - start + 1), frame.rowsetToken, signal);
+    const dto = await settledRead(client, at, () => fetchRowsPage(documentId, at.tableInstanceId, start, Math.min(chunk, to - start + 1), frame.rowsetToken, signal));
     if (dto.rowsetChanged || dto.rowsetToken !== frame.rowsetToken) {
       // The grid takes the new order at once (R7), so that the next attempt is made over the rows as they stand now.
       syncFrame(client, at, dto);
