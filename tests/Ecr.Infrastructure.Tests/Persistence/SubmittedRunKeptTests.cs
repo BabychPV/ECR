@@ -90,6 +90,30 @@ public sealed class SubmittedRunKeptTests(SqlServerFixture sql)
         Assert.Equal([last], await RunsAsync(f));
     }
 
+    /// <summary>A run of the whole project was in force: it is the one that is kept, the older run of the document isn't.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_run_of_the_whole_project_in_force_at_the_submission_is_kept_until_the_decision()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202611);
+        await using var db = f.Builder.CreateContext();
+        var early = await PurgeKit.AddRunAsync(db, f, CalculationRun.SupersededStatus, T0.AddHours(-1), documentScoped: false);
+        var older = await PurgeKit.AddRunAsync(db, f, CalculationRun.SupersededStatus, T0);
+        var project = await PurgeKit.AddRunAsync(db, f, CalculationRun.SupersededStatus, T0.AddHours(1), documentScoped: false);
+        await PurgeKit.InsertRowsAsync(db, f, project, results: 2, steps: 1, inputs: 1, "PROJECT");
+        await SubmitAsync(f, T0.AddHours(2));
+        await PurgeKit.AddRunAsync(db, f, "Current", T0.AddHours(3));
+
+        Assert.Equal([early, older], await EligibleOfProjectAsync(f));
+        await PurgeAsync(f, project);
+        Assert.Equal((2, 1, 1), await PurgeKit.CountsAsync(db, project));
+
+        await ChangeAsync(f, state => state.Reject(1, "again", T0.AddHours(4)));
+        Assert.Equal([early, older, project], await EligibleOfProjectAsync(f));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -153,6 +177,15 @@ public sealed class SubmittedRunKeptTests(SqlServerFixture sql)
         var purger = new SupersededResultsPurger(db, PurgeKit.On(), new TestClock(T0.AddDays(2)), NullLogger.Instance);
         var all = (await purger.ListEligibleRunsAsync(CancellationToken.None)).Select(r => r.RunId).ToHashSet();
         return [.. (await RunsAsync(f)).Where(all.Contains)];
+    }
+
+    private static async Task<List<long>> EligibleOfProjectAsync(PurgeStand f)
+    {
+        await using var db = f.Builder.CreateContext();
+        var purger = new SupersededResultsPurger(db, PurgeKit.On(), new TestClock(T0.AddDays(2)), NullLogger.Instance);
+        var all = (await purger.ListEligibleRunsAsync(CancellationToken.None)).Select(r => r.RunId).ToHashSet();
+        var own = await db.CalculationRuns.AsNoTracking().Where(r => r.ProjectId == f.Document.ProjectId).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync();
+        return [.. own.Where(all.Contains)];
     }
 
     private static async Task<List<long>> RunsAsync(PurgeStand f)

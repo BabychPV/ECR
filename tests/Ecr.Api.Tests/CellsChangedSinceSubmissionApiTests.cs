@@ -28,7 +28,7 @@ namespace Ecr.Api.Tests;
 /// compared with the submission of ITS month. The real path: HTTP, access, journal, runs.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
+public sealed partial class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
 {
     private const string Password = "Changed-Since-Submission-1!";
     private const string Output = "OUT_CSS";
@@ -99,10 +99,7 @@ public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
         }
         finally
         {
-            await using var db = s.Builder.CreateContext();
-            await YearLayoutCleanup.ResetAsync(db, [s.Doc.TemplateVersionId]);
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE calc.CalculationRun SET Status = 'Superseded' WHERE ProjectId = {s.Doc.ProjectId} AND Status <> 'Superseded'");
+            await CleanAsync(s);
         }
     }
 
@@ -146,7 +143,21 @@ public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
         Assert.Equal(expected, Cells(seen).Count);
     }
 
-    private sealed record Scenario(TestDocumentBuilder Builder, TestDocument Doc, IReadOnlyList<string> Rows, Dictionary<string, string> Codes);
+    private sealed record Scenario(TestDocumentBuilder Builder, TestDocument Doc, IReadOnlyList<string> Rows, Dictionary<string, string> Codes)
+    {
+        public int VersionId { get; init; }
+
+        public IReadOnlyDictionary<int, long> Instances { get; init; } = new Dictionary<int, long>();
+    }
+
+    /// <summary>A year layout switches the routing on for every host that starts later.</summary>
+    private static async Task CleanAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        await YearLayoutCleanup.ResetAsync(db, [s.Doc.TemplateVersionId]);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE calc.CalculationRun SET Status = 'Superseded' WHERE ProjectId = {s.Doc.ProjectId} AND Status <> 'Superseded'");
+    }
 
     private EcrApiFactory Boot()
     {
@@ -171,14 +182,15 @@ public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
             decimal.Parse(c.GetProperty("submittedValue").GetString()!, CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture),
             c.GetProperty("isResult").GetBoolean() ? "result" : c.GetProperty("source").GetString()))];
 
-    private static async Task<JsonElement> ReadAsync(EcrApiFactory app, Scenario s, string userName)
+    private static async Task<JsonElement> ReadAsync(EcrApiFactory app, Scenario s, string userName, long? copy = null)
     {
         using var client = app.CreateClient();
         var login = await client.PostAsJsonAsync(new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password });
         Assert.True(login.IsSuccessStatusCode, $"login {userName}: {login.StatusCode}: {app.ErrorsText}");
 
         using var response = await client.GetAsync(new Uri(
-            $"/api/v1/documents/{s.Doc.DocumentId}/sheets/{s.Doc.SheetDefId}/cells-changed-since-submission?periodKey={s.Doc.PeriodKey.Value}",
+            $"/api/v1/documents/{s.Doc.DocumentId}/sheets/{s.Doc.SheetDefId}/cells-changed-since-submission?periodKey={s.Doc.PeriodKey.Value}"
+            + (copy is { } id ? $"&sheetCopyId={id}" : string.Empty),
             UriKind.Relative));
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}\n{text}\n{app.ErrorsText}");
@@ -201,7 +213,7 @@ public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
             var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, Now);
             db.MethodologyVersions.Add(version);
-            foreach (var m in new[] { 1, 11 })
+            foreach (var m in new[] { 1, 5, 11 })
             {
                 var column = new ColumnDef(
                     doc.TableDefId, EcrCode.Create($"CC{m}_{doc.TableDefId}"), Name($"CC{m}"), 100 + m, CellDataType.Calculated);
@@ -266,18 +278,35 @@ public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
         await RunAsync(builder, doc, versionId, Jan, JanSubmitted.AddDays(3), current: true, (doc.TableInstanceId, rows[0], 120m), (doc.TableInstanceId, rows[1], 7m));
         await RunAsync(builder, doc, versionId, Nov, NovSubmitted.AddDays(3), current: true, (nov.TableInstanceId, rows[0], 55m));
 
-        return new Scenario(builder, doc, rows, codes);
+        return new Scenario(builder, doc, rows, codes)
+        {
+            VersionId = versionId,
+            Instances = new Dictionary<int, long> { [Jan] = doc.TableInstanceId, [May] = may.TableInstanceId, [Nov] = nov.TableInstanceId },
+        };
     }
 
     private static async Task RunAsync(
         TestDocumentBuilder builder, TestDocument doc, int versionId, int period, DateTime finished, bool current,
         params (long Instance, string Row, decimal Value)[] numbers)
+        => await RunAsync(
+            builder, doc, period, finished, current, wholeProject: false,
+            [.. numbers.Select(n => new Number(versionId, n.Instance, n.Row, Output, n.Value))]);
+
+    private sealed record Number(int VersionId, long Instance, string Row, string Code, decimal Value);
+
+    private static async Task RunAsync(
+        TestDocumentBuilder builder, TestDocument doc, int period, DateTime finished, bool current, bool wholeProject, params Number[] numbers)
     {
         await using var db = builder.CreateContext();
-        var run = new CalculationRun(doc.ProjectId, period, triggeredByUserId: null, finished.AddMinutes(-1), doc.DocumentId);
+        var run = new CalculationRun(
+            doc.ProjectId, period, triggeredByUserId: null, finished.AddMinutes(-1), wholeProject ? null : doc.DocumentId);
         run.Complete("Succeeded", finished, "{}", errorMessage: null);
         if (current)
         {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE calc.CalculationRun SET Status = {CalculationRun.SupersededStatus}
+                 WHERE ProjectId = {doc.ProjectId} AND PeriodKey = {period} AND DocumentId = {doc.DocumentId} AND Status = {CalculationRun.CurrentStatus}
+                """);
             run.MakeCurrent();
         }
 
@@ -290,13 +319,13 @@ public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
         }
 
         var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
-        foreach (var (instance, row, value) in numbers)
+        foreach (var n in numbers)
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO calc.CalculationResult
                     (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
-                VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {versionId}, {period}, {doc.DocumentId},
-                        {row}, {Output}, {value}, {unit}, {instance})
+                VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {n.VersionId}, {period}, {doc.DocumentId},
+                        {n.Row}, {n.Code}, {n.Value}, {unit}, {n.Instance})
                 """);
         }
     }

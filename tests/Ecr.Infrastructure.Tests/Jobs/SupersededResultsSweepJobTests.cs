@@ -918,16 +918,18 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
     }
 
     /// <summary>The run of a submission that waits for its decision is kept on purpose: no finding until the sheet is returned.</summary>
-    [Fact]
+    [Theory]
+    [InlineData(202707, true)]
+    [InlineData(202806, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
-    public async Task The_kept_run_of_a_submission_is_not_a_finding()
+    public async Task The_kept_run_of_a_submission_is_not_a_finding(int period, bool ofDocument)
     {
-        var stand = await PurgeKit.ArrangeAsync(database.ConnectionString, 202707);
+        var stand = await PurgeKit.ArrangeAsync(database.ConnectionString, period);
         await using (var db = stand.Builder.CreateContext())
         {
-            var kept = await PurgeKit.AddRunAsync(db, stand, "Superseded", T0);
+            var kept = await PurgeKit.AddRunAsync(db, stand, "Superseded", T0, documentScoped: ofDocument);
             await PurgeKit.InsertRowsAsync(db, stand, kept, results: 2, steps: 1, inputs: 1, "KEPT");
             var state = new Ecr.Domain.Entities.Workflow.ApprovalState(stand.Document.DocumentId, stand.Document.SheetDefId, stand.Period);
             state.Submit(1, T0.AddMinutes(10));
