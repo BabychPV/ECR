@@ -647,7 +647,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   for (const [id, acc] of calc) {
     const { cause, sheet } = acc;
     // The entry belongs to the first month of the year only because the value is worked out there; every month shows it.
-    const ofYear = cause.kind === 'yearHeld';
+    const ofYear = cause.kind === 'yearHeld' || cause.kind === 'yearHeldMethodology';
     const months = ofYear ? '' : monthsLabel(acc.months);
     const severity: IssueSeverity =
       cause.kind === 'formula' ||
@@ -1077,12 +1077,15 @@ function calcText(
     case 'stepError':
       return { problem: t('inspector.issues.calc.stepError.problem'), why: t('inspector.issues.calc.stepError.why') };
     case 'yearHeld':
+    case 'yearHeldMethodology':
       return {
         problem: t('inspector.issues.calc.yearHeld.problem', { columns: params.indicators }),
         why:
-          params.heldMonths.length > 0
-            ? t('inspector.issues.calc.yearHeld.why', { months: params.heldMonths })
-            : t('inspector.issues.calc.yearHeld.whyReleased'),
+          params.heldMonths.length === 0
+            ? t('inspector.issues.calc.yearHeld.whyReleased')
+            : kind === 'yearHeldMethodology'
+              ? t('inspector.issues.calc.yearHeld.whyMethodology', { months: params.heldMonths })
+              : t('inspector.issues.calc.yearHeld.why', { months: params.heldMonths }),
       };
     case 'inactive':
       return { problem: '', why: '' };

@@ -1371,11 +1371,11 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return new ResultBindings([], []);
         }
 
-        var (live, approved) = await ApprovedBindingReads
+        var (live, approved, ofYear) = await ApprovedBindingReads
             .ReadAsync(db, _approvedSets, documentId, periodKeys, tableDefIds, present, ct)
             .ConfigureAwait(false);
         List<int> methodologyIds =
-            [.. live.Concat(approved.SelectMany(a => a.Items)).Select(b => b.MethodologyId).Distinct()];
+            [.. live.Concat(approved.SelectMany(a => a.Items)).Concat(ofYear.SelectMany(y => y.Items)).Select(b => b.MethodologyId).Distinct()];
         if (methodologyIds.Count == 0)
         {
             return new ResultBindings([], [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, []))]);
@@ -1393,7 +1393,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
         return new ResultBindings(
             [.. live.Select(Full)],
-            [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, [.. a.Items.Select(Full)]))]);
+            [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, [.. a.Items.Select(Full)]))],
+            [.. ofYear.Select(y => new YearTableBindings(y.Year, y.TableDefId, y.ColumnDefIds, [.. y.Items.Select(Full)]))]);
     }
 
     /// <summary>All versions of the methodologies: a withdrawn one is still the one that calculated its months.</summary>

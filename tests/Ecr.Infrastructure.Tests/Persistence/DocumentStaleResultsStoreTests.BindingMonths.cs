@@ -85,6 +85,44 @@ public sealed partial class DocumentStaleResultsStoreTests
     }
 
     /// <summary>
+    /// A column of the whole year shows the number of the first month in every month: an approval of September that does not know its
+    /// bindings counts, although September itself has no result. A month column does not ask the first month.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-year-result-held-binding")]
+    public async Task Approved_month_counts_with_the_number_of_the_year(bool monthColumn, int expected)
+    {
+        var (db, chain) = await YearChainAsync(TemplateLayout.YearWithMonthColumns);
+        await using var _ = db;
+        try
+        {
+            var version = await BoundVersionAsync(db, chain, OutputWithResults);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE cfg.ColumnDef SET IsMonthColumn = {monthColumn}, MonthNumber = {(monthColumn ? 9 : (int?)null)}
+                 WHERE Id = {chain.ColumnDefIds[1]};
+                UPDATE cfg.TableDef SET LayoutKind = {(int)TableLayoutKind.MonthsInColumns} WHERE Id = {chain.TableDefId};
+                """);
+            await MonthRunAsync(db, chain, version.VersionId, YearAnchor, Now);
+            await ApprovedAsync(db, chain, Now.AddHours(1));
+
+            var signed = await new BindingMonthStore(db).ListApprovedWithNumbersAsync(
+                new BindingNumbersQuestion(chain.TableDefId, chain.ColumnDefIds[1], version.MethodologyId, OutputWithResults, false),
+                CancellationToken.None);
+
+            Assert.Equal(expected, signed.Count);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE ProjectId = {chain.ProjectId} AND Status = N'Current';");
+        }
+    }
+
+    /// <summary>
     /// A run that started at the moment of the change or later counts, current or still running; an older one only when it is still running
     /// and the caller asks for it. A run of a whole year counts only when it is of a project that has the table.
     /// </summary>

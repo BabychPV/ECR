@@ -47,22 +47,40 @@ public interface IApprovedResultBindings
 public sealed record ApprovedTableBindings(
     int PeriodKey, long? SheetCopyId, int TableDefId, IReadOnlyList<ColumnResultBinding> Bindings);
 
+/// <summary>
+/// What the approved months of a year hold for the columns of the whole year of one table (<c>cfg.v_YearResultBinding</c>): the number
+/// lives in the first month, so the approval of any month decides about it.
+/// </summary>
+/// <param name="Year">Year.</param>
+/// <param name="TableDefId">Table of an original sheet.</param>
+/// <param name="ColumnDefIds">The columns the approvals decide, also those they hold with nothing.</param>
+/// <param name="Bindings">Held bindings.</param>
+public sealed record YearTableBindings(
+    int Year, int TableDefId, IReadOnlySet<int> ColumnDefIds, IReadOnlyList<ColumnResultBinding> Bindings);
+
 /// <summary>Result bindings per month and table; what an approval holds wins over the present ones.</summary>
 public sealed class ResultBindings
 {
     private readonly IReadOnlyList<ApprovedTableBindings> _approved;
     private readonly ILookup<int, ColumnResultBinding> _present;
     private readonly Dictionary<(int Period, long Copy, int Table), IReadOnlyList<ColumnResultBinding>> _held;
+    private readonly IReadOnlyList<YearTableBindings> _ofYear;
+    private readonly Dictionary<(int Year, int Table), YearTableBindings> _heldOfYear;
 
     /// <param name="present">Present bindings, in the order of their id.</param>
     /// <param name="approved">What the approvals hold.</param>
-    public ResultBindings(IReadOnlyList<ColumnResultBinding> present, IReadOnlyList<ApprovedTableBindings> approved)
+    /// <param name="ofYear">What the approvals hold for the columns of the whole year.</param>
+    public ResultBindings(
+        IReadOnlyList<ColumnResultBinding> present, IReadOnlyList<ApprovedTableBindings> approved,
+        IReadOnlyList<YearTableBindings>? ofYear = null)
     {
         ArgumentNullException.ThrowIfNull(present);
         ArgumentNullException.ThrowIfNull(approved);
         _approved = approved;
         _present = present.ToLookup(b => b.TableDefId);
         _held = approved.ToDictionary(a => (a.PeriodKey, a.SheetCopyId ?? 0, a.TableDefId), a => a.Bindings);
+        _ofYear = ofYear ?? [];
+        _heldOfYear = _ofYear.ToDictionary(y => (y.Year, y.TableDefId));
     }
 
     /// <summary>Reads the bindings; a store that knows no approvals (a test double) gives the present ones for every month.</summary>
@@ -122,14 +140,26 @@ public sealed class ResultBindings
 
     /// <summary>The same approvals over other bindings (an archived month of a year).</summary>
     /// <param name="present">Bindings where no approval holds its own.</param>
-    public ResultBindings WithPresent(IReadOnlyList<ColumnResultBinding> present) => new(present, _approved);
+    public ResultBindings WithPresent(IReadOnlyList<ColumnResultBinding> present) => new(present, _approved, _ofYear);
 
-    /// <summary>Bindings of one table in one month, in the order of their id.</summary>
+    /// <summary>
+    /// Bindings of one table in one month, in the order of their id: of several with a number in the same cell the last one gives it.
+    /// A column of the whole year that an approved month holds goes by what is held alone, so an approved blank cell stays blank.
+    /// </summary>
     /// <param name="periodKey">Month (for a month column - the month that owns it).</param>
     /// <param name="sheetCopyId">Sheet copy; <c>null</c> - the original.</param>
     /// <param name="tableDefId">Table.</param>
     public IReadOnlyList<ColumnResultBinding> Of(int periodKey, long? sheetCopyId, int tableDefId)
-        => _held.TryGetValue((periodKey, sheetCopyId ?? 0, tableDefId), out var held) ? held : [.. _present[tableDefId]];
+    {
+        IReadOnlyList<ColumnResultBinding> own =
+            _held.TryGetValue((periodKey, sheetCopyId ?? 0, tableDefId), out var held) ? held : [.. _present[tableDefId]];
+        if (sheetCopyId is not null || !_heldOfYear.TryGetValue((periodKey / 100, tableDefId), out var ofYear))
+        {
+            return own;
+        }
+
+        return [.. own.Where(b => !ofYear.ColumnDefIds.Contains(b.ColumnDefId)), .. ofYear.Bindings];
+    }
 
     /// <summary>Methodologies bound to one table in one month, in ascending order.</summary>
     /// <param name="periodKey">Month.</param>
@@ -146,7 +176,9 @@ public sealed class ResultBindings
     /// <summary>Every binding of the table that applies in any of the months read.</summary>
     /// <param name="tableDefId">Table.</param>
     public IReadOnlyList<ColumnResultBinding> OfAnyMonth(int tableDefId)
-        => [.. _present[tableDefId].Concat(_approved.Where(a => a.TableDefId == tableDefId).SelectMany(a => a.Bindings))];
+        => [.. _present[tableDefId].Concat(_approved.Where(a => a.TableDefId == tableDefId).SelectMany(a => a.Bindings))
+            .Concat(_ofYear.Where(y => y.TableDefId == tableDefId).SelectMany(y => y.Bindings))];
 
-    private IEnumerable<int> Tables() => _present.Select(g => g.Key).Concat(_approved.Select(a => a.TableDefId)).Distinct();
+    private IEnumerable<int> Tables()
+        => _present.Select(g => g.Key).Concat(_approved.Select(a => a.TableDefId)).Concat(_ofYear.Select(y => y.TableDefId)).Distinct();
 }
