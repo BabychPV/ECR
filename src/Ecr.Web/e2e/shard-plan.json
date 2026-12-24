@@ -7,6 +7,9 @@
   "pinnedToShard1": [
     "zz-walkthrough.spec.ts"
   ],
+  "splittable": [
+    "enterThenTypeLive.spec.ts"
+  ],
   "claims": {
     "2": [
       "rowColor.spec.ts",
@@ -46,7 +49,8 @@
       "staleCalculations.spec.ts",
       "numberFormat.spec.ts",
       "templateLayout.spec.ts",
-      "docHeadDiscussionPlace.spec.ts"
+      "docHeadDiscussionPlace.spec.ts",
+      "enterThenTypeLive.spec.ts::enterThenType: in a page that is not on the screen \\(one frame a second\\)(?: |$)"
     ],
     "3": [
       "uiMinorP3.spec.ts",
@@ -84,7 +88,9 @@
       "periodsReopenedDoc.spec.ts",
       "piEventsLive.spec.ts",
       "consistencyChecks.spec.ts",
-      "clickAfterEnterLive.spec.ts"
+      "clickAfterEnterLive.spec.ts",
+      "enterThenTypeLive.spec.ts::enterThenType: a large table that is still drawing(?: |$)",
+      "enterThenTypeLive.spec.ts::enterThenType: a small table(?: |$)"
     ],
     "4": [
       "cellColorLive.spec.ts",
@@ -123,7 +129,9 @@
       "permitNumberFit.spec.ts",
       "documentsOwnerFilter.spec.ts",
       "documentsNoApproval.spec.ts",
-      "docHeadGeometry.spec.ts"
+      "docHeadGeometry.spec.ts",
+      "pasteAfterKeyLive.spec.ts",
+      "enterThenTypeLive.spec.ts::enterThenType: right after a save in another row(?: |$)"
     ],
     "5": [
       "screenshots.spec.ts",
@@ -165,7 +173,9 @@
       "dependencyGraph.spec.ts",
       "idleReload.spec.ts",
       "uxB48Meds.spec.ts",
-      "docNoPageScroll.spec.ts"
+      "docNoPageScroll.spec.ts",
+      "tableStaysPut.spec.ts",
+      "enterThenTypeLive.spec.ts::enterThenType: while the refresh after a recalculation arrives(?: |$)"
     ],
     "6": [
       "tableChatLiveRefresh.spec.ts",
@@ -197,7 +207,8 @@
       "inspectorLockedRows.spec.ts",
       "securityExpiredRole.spec.ts",
       "idlePolling.spec.ts",
-      "gridToolbarStatuses.spec.ts"
+      "gridToolbarStatuses.spec.ts",
+      "enterThenTypeLive.spec.ts::enterThenType: on a machine four times slower(?: |$)"
     ]
   }
 }

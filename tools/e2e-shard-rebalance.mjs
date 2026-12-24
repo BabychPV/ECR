@@ -10,6 +10,9 @@
 // не чіпає (сусіди тестів змінюються якнайменше). У шарді 1 лишаються файли з `pinnedToShard1` плану та все,
 // чого не було в прогоні, - він навмисно найлегший: це запас під нові файли.
 //
+// A file of `splittable` in the plan is moved test by test (`file::regex` claims): a file as heavy as half a part would only make another
+// part the longest one. List a file there only when its tests need nothing from each other. A new test of it goes to part 1.
+//
 // Використання (потрібен `gh` з доступом до репозиторію):
 //   node tools/e2e-shard-rebalance.mjs <run-id>            - показати розклад «було / стане»
 //   node tools/e2e-shard-rebalance.mjs <run-id> --write    - і переписати план
@@ -39,11 +42,17 @@ const planText = readFileSync(planPath, 'utf8');
 const plan = JSON.parse(planText);
 const shards = Object.keys(plan.claims).map(Number).sort((a, b) => a - b);
 const pinned = new Set(plan.pinnedToShard1 ?? []);
+const splittable = new Set(plan.splittable ?? []);
+/**
+ * The claim of one test: `tools/e2e-stand.ps1` puts what follows `::` into a regular expression over the whole title, where the names of the
+ * groups are joined by a space. A repeated test is the same test.
+ */
+const claimOf = (file, title) => `${file}::${title.replace(/ \(retry #\d+\)$/, '').replaceAll(' › ', ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: |$)`;
 
 // Рядок репортера list: «✓  12 [chromium] › e2e/file.spec.ts:10:3 › назва (1.2s)».
-const row = /[✓✘]\s+\d+ \[chromium\] › e2e[\\/]([^:]+):\d+:\d+ › .* \(([0-9.]+)(ms|s|m)\)\s*$/u;
+const row = /[✓✘]\s+\d+ \[chromium\] › e2e[\\/]([^:]+):\d+:\d+ › (.*) \(([0-9.]+)(ms|s|m)\)\s*$/u;
 const seconds = { ms: 0.001, s: 1, m: 60 };
-/** shard -> file -> seconds of a green run. */
+/** shard -> file (of a splittable file: the claim of the test) -> seconds of a green run. */
 function timesOf(id) {
   const result = new Map();
   for (const job of JSON.parse(gh('api', `repos/${repo}/actions/runs/${id}/jobs?per_page=100`)).jobs) {
@@ -57,7 +66,9 @@ function timesOf(id) {
     const log = gh('api', `repos/${repo}/actions/jobs/${job.id}/logs`, '--allow-escape-sequences');
     for (const line of log.split('\n')) {
       const hit = row.exec(line.replace(/\x1b\[[0-9;]*m/g, '').trimEnd());
-      if (hit) files.set(hit[1], (files.get(hit[1]) ?? 0) + Number(hit[2]) * seconds[hit[3]]);
+      if (!hit) continue;
+      const unit = splittable.has(hit[1]) ? claimOf(hit[1], hit[2]) : hit[1];
+      files.set(unit, (files.get(unit) ?? 0) + Number(hit[3]) * seconds[hit[4]]);
     }
     result.set(shard, files);
   }
@@ -80,7 +91,7 @@ const load = new Map(shards.map((k) => [k, sum(byShard.get(k))]));
 const before = [sum(byShard.get(1)), ...shards.map((k) => load.get(k))];
 
 // Файл, поділений між шардами за назвами тестів (`файл::регекс`), у шарді 1 лишається своєю рештою.
-const split = new Set(shards.flatMap((k) => plan.claims[k]).filter((e) => e.includes('::')).map((e) => e.split('::')[0]));
+const split = new Set(shards.flatMap((k) => plan.claims[k]).filter((e) => e.includes('::')).map((e) => e.split('::')[0]).filter((file) => !splittable.has(file)));
 const movable = [...byShard.get(1)].filter(([file]) => !pinned.has(file) && !split.has(file)).sort((a, b) => b[1] - a[1]);
 let rest = before[0];
 const moved = [];
