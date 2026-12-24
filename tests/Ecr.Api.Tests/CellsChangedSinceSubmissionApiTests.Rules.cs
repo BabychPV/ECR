@@ -36,15 +36,9 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
             var type = s.Doc.ColumnDefIds[0];
             await using (var db = s.Builder.CreateContext())
             {
-                foreach (var (row, value) in new[] { (s.Doc.RowIds[0], "A"), (s.Doc.RowIds[1], "B") })
-                {
-                    await db.Database.ExecuteSqlInterpolatedAsync($"""
-                        INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, IsCalculated, IsEmpty)
-                        VALUES ({Jan}, {row}, {type}, {s.Doc.TableDefId}, {value}, 0, 0)
-                        """);
-                }
-
-                var older = await BindAsync(db, s, 11, Newer, $"{{\"{type.ToString(CultureInfo.InvariantCulture)}\":\"A\"}}");
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE doc.CellValue SET ValueString = {"B"} WHERE PeriodKey = {Jan} AND TableRowId = {s.Doc.RowIds[1]} AND ColumnDefId = {type}");
+                var older = await BindAsync(db, s, 11, Newer, RuleOf(s.Doc, "A"));
                 older.Update("{}", olderBindingForEveryRow);
                 await db.SaveChangesAsync();
             }
@@ -83,7 +77,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
         {
             await using (var db = s.Builder.CreateContext())
             {
-                await BindAsync(db, s, 11, Newer, "{}");
+                await BindAsync(db, s, 11, Newer, RuleOf(s.Doc, "A"));
             }
 
             var nov = s.Instances[Nov];
@@ -201,45 +195,59 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
         var s = await ArrangeAsync();
         try
         {
-            int foreign;
+            int foreign, second;
             await using (var db = s.Builder.CreateContext())
             {
                 var id = s.Doc.RowDefIds[0];
                 (await db.RowDefs.SingleAsync(r => r.Id == id)).SetCalculationRole(RowCalculationRole.Calculated);
-                var other = new Methodology(EcrCode.Create($"CSX{Guid.NewGuid():N}"[..11].ToUpperInvariant()), Name("Bound to nothing"));
-                db.Methodologies.Add(other);
+                (_, foreign) = await AddMethodologyAsync(db, "Bound to nothing");
+                (var bound, second) = await AddMethodologyAsync(db, "Bound to the table too");
+                var code = s.Codes["CC11"];
+                var column = await db.ColumnDefs.SingleAsync(c => c.TableDefId == s.Doc.TableDefId && c.Code == code);
+                db.CalculationBindings.Add(new CalculationBinding(s.Doc.TableDefId, column.Id, bound, Newer, "{}"));
                 await db.SaveChangesAsync();
-                var version = new MethodologyVersion(other.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, Now);
-                db.MethodologyVersions.Add(version);
-                await db.SaveChangesAsync();
-                foreign = version.Id;
             }
 
             var (jan, nov, m1, m11) = (s.Instances[Jan], s.Instances[Nov], s.Codes["M1"], s.Codes["M11"]);
 
-            // November: the calculated row, one number written twice (shown once), and the entered row.
+            // November: the calculated row, one number written twice (shown once) and one of a methodology the table isn't bound to
+            // (doesn't count), and the entered row.
             await RunAsync(
                 s.Builder, s.Doc, Nov, NovSubmitted.AddHours(-1), current: false, wholeProject: false,
-                Of(s, nov, 0, m11, 30m), Of(s, nov, 0, m11, 30m), Of(s, nov, 1, m11, 40m));
+                Of(s, nov, 0, m11, 30m), Of(s, nov, 0, m11, 30m), Of(s, nov, 0, m11, 50m) with { VersionId = foreign }, Of(s, nov, 1, m11, 40m));
             await RunAsync(
-                s.Builder, s.Doc, Nov, NovSubmitted.AddDays(4), current: true, wholeProject: false, Of(s, nov, 0, m11, 31m), Of(s, nov, 1, m11, 41m));
+                s.Builder, s.Doc, Nov, NovSubmitted.AddDays(4), current: true, wholeProject: false,
+                Of(s, nov, 0, m11, 31m), Of(s, nov, 0, m11, 51m) with { VersionId = foreign }, Of(s, nov, 1, m11, 41m));
 
-            // January: a methodology the table isn't bound to.
+            // January: two methodologies of the table disagreed at the submission, the cell was empty; now they agree.
             await RunAsync(
-                s.Builder, s.Doc, Jan, JanSubmitted.AddMinutes(-1), current: false, wholeProject: false, Of(s, jan, 0, m1, 50m) with { VersionId = foreign });
+                s.Builder, s.Doc, Jan, JanSubmitted.AddMinutes(-1), current: false, wholeProject: false,
+                Of(s, jan, 0, m1, 60m), Of(s, jan, 0, m1, 61m) with { VersionId = second });
             await RunAsync(
-                s.Builder, s.Doc, Jan, JanSubmitted.AddDays(4), current: true, wholeProject: false, Of(s, jan, 0, m1, 51m) with { VersionId = foreign });
+                s.Builder, s.Doc, Jan, JanSubmitted.AddDays(4), current: true, wholeProject: false,
+                Of(s, jan, 0, m1, 60m), Of(s, jan, 0, m1, 60m) with { VersionId = second });
 
             using var app = Boot();
             var seen = await ReadAsync(app, s, await AddUserAsync(s, Jan, Nov));
 
             Assert.Equal([$"{Nov} {s.Rows[0]} {m11} 30 result"], Results(seen, Nov));
-            Assert.Empty(Results(seen, Jan));
+            Assert.Equal([$"{Jan} {s.Rows[0]} {m1} - result"], Results(seen, Jan));
         }
         finally
         {
             await CleanAsync(s);
         }
+    }
+
+    private static async Task<(int Id, int VersionId)> AddMethodologyAsync(EcrDbContext db, string name)
+    {
+        var methodology = new Methodology(EcrCode.Create($"CSX{Guid.NewGuid():N}"[..11].ToUpperInvariant()), Name(name));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, Now);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        return (methodology.Id, version.Id);
     }
 
     private static Number Of(Scenario s, long instance, int row, string code, decimal value) => new(s.VersionId, instance, s.Rows[row], code, value);

@@ -147,7 +147,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests(SqlServerFixture
     {
         public int VersionId { get; init; }
 
-        public IReadOnlyDictionary<int, long> Instances { get; init; } = new Dictionary<int, long>();
+        public Dictionary<int, long> Instances { get; init; } = [];
     }
 
     /// <summary>A year layout switches the routing on for every host that starts later.</summary>
@@ -179,7 +179,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests(SqlServerFixture
             c.GetProperty("periodKey").GetInt32().ToString(CultureInfo.InvariantCulture),
             c.GetProperty("rowKey").GetString(),
             c.GetProperty("columnCode").GetString(),
-            decimal.Parse(c.GetProperty("submittedValue").GetString()!, CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture),
+            c.GetProperty("submittedValue").GetString() is { } number ? decimal.Parse(number, CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture) : "-",
             c.GetProperty("isResult").GetBoolean() ? "result" : c.GetProperty("source").GetString()))];
 
     private static async Task<JsonElement> ReadAsync(EcrApiFactory app, Scenario s, string userName, long? copy = null)
@@ -221,7 +221,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests(SqlServerFixture
                 db.ColumnDefs.Add(column);
                 await db.SaveChangesAsync();
                 codes[$"CC{m}"] = column.Code;
-                db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, column.Id, methodology.Id, Output, "{}"));
+                db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, column.Id, methodology.Id, Output, m == 5 ? "{}" : RuleOf(doc, "A")));
             }
 
             var template = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
@@ -240,6 +240,15 @@ public sealed partial class CellsChangedSinceSubmissionApiTests(SqlServerFixture
 
             await db.SaveChangesAsync();
             versionId = version.Id;
+
+            // The rule of the bindings asks for an entered column that isn't a month column: the year keeps it in January alone.
+            foreach (var row in doc.RowIds)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, IsCalculated, IsEmpty)
+                    VALUES ({Jan}, {row}, {doc.ColumnDefIds[0]}, {doc.TableDefId}, {"A"}, 0, 0)
+                    """);
+            }
 
             foreach (var m in new[] { 1, 5, 11 })
             {
@@ -291,6 +300,9 @@ public sealed partial class CellsChangedSinceSubmissionApiTests(SqlServerFixture
         => await RunAsync(
             builder, doc, period, finished, current, wholeProject: false,
             [.. numbers.Select(n => new Number(versionId, n.Instance, n.Row, Output, n.Value))]);
+
+    private static string RuleOf(TestDocument doc, string text)
+        => $"{{\"{doc.ColumnDefIds[0].ToString(CultureInfo.InvariantCulture)}\":\"{text}\"}}";
 
     private sealed record Number(int VersionId, long Instance, string Row, string Code, decimal Value);
 
