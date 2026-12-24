@@ -193,6 +193,10 @@ public sealed class ValidateDocumentHandler(
         var rowIdsByInstance = await rowStore
             .GetRowIdsBatchAsync(instanceIds, periodKey, ct).ConfigureAwait(false);
 
+        // R4: an approved month is not checked for the rows added after its approval.
+        (rowIdsByInstance, cellsByInstance) = await Security.LateRows
+            .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, rowIdsByInstance, cellsByInstance, ct).ConfigureAwait(false);
+
         // ⛔ Шапка документа читається РЕАЛЬНО (раніше HDR.X у правилах
         // валідації завжди давав Null). Один запит на весь документ: шапка
         // та сама для кожної з до ~90 таблиць, повторювати запит у циклі
@@ -265,6 +269,8 @@ public sealed class ValidateDocumentHandler(
             IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> extraRows = unread.Count == 0
                 ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
                 : await rowStore.GetRowIdsBatchAsync(unread, periodKey, ct).ConfigureAwait(false);
+            (extraRows, extraCells) = await Security.LateRows
+                .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, extraRows, extraCells, ct).ConfigureAwait(false);
 
             // ✎ Огляд H4: не більше MaxRequiredInputMessages знахідок входів у результаті; решта — одним зауваженням з числом.
             var listed = 0;

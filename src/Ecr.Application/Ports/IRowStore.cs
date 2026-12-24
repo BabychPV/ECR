@@ -437,6 +437,20 @@ public interface IRowStore
         => Task.FromResult<IReadOnlySet<int>>(new HashSet<int>());
 
     /// <summary>
+    /// R4: the rows of the table instances that were added after their month was approved (<c>LateRowRule</c>). Whoever shows or counts
+    /// the rows of a month leaves them out; the store itself does not, as the first month holds the rows of the whole year. One command,
+    /// none where no late row is possible.
+    /// </summary>
+    /// <param name="tableInstanceIds">Table instances of the month.</param>
+    /// <param name="periodKey">The month.</param>
+    /// <param name="view">What the rows are read for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles without month columns) knows of none; the real one is <c>RowStore</c>.</remarks>
+    public Task<IReadOnlySet<long>> GetLateRowIdsAsync(
+        IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, Security.LateRowsOf view, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<long>>(new HashSet<long>());
+
+    /// <summary>
     /// R4: gives the tables of a month the rows of the year they lack: those added while the month was approved. A row deleted in the
     /// month is not brought back. The added rows are journalled, so the results of the month count as out of date.
     /// </summary>

@@ -83,6 +83,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs"] = (Use.Writer, 1, "Rows collected values are written to."),
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = (Use.Writer, 1, "Period of validity of the rows that data is collected for."),
         ["src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs"] = (Use.Writer, 12, "Adds and removes rows from source events."),
+        ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] = (Use.Known, 4, "Rows of the template that a new version added: they belong to every month and are never late."),
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] = (Use.Store, 6, "Cells and rows of an instance, archived or not; the caller asks the rule."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.Lineage.cs"] = (Use.Known, 1, "Cells of the rows of an audit record."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.PermitLabels.cs"] = (Use.Known, 2, "Label of the row of an audit record."),

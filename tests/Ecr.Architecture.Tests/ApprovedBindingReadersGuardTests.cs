@@ -60,6 +60,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/DataLineageReader.cs"] = (Use.Definition, 2, "Where the data of a methodology comes from."),
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 2, "Which sources the results of a document use: present bindings and those of the approvals."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Definition, 3, "Compares the bindings of two versions."),
+        ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = (Use.Approval, 1, "The row mark of the approval; it reads no bindings."),
         ["src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs"] = (Use.Definition, 1, "Which columns a mapping may not target."),
         ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Definition, 6, "Lists for a template, a methodology or a run; results go through GetResultBindingsAsync."),
         ["src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
