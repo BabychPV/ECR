@@ -62,6 +62,15 @@ public sealed partial class DocumentStaleResultsStoreTests
         var chain = await builder.BuildAsync(periodKey: period, ct: CancellationToken.None);
         await CalculatedMonthAsync(db, chain, period, documents, oldRuns);
         var version = await BoundVersionAsync(db, chain, OutputWithResults);
+
+        // Documents of somebody else: the database is shared, and what other tests leave in it is not the cost of these changes.
+        var foreign = await builder.BuildAsync(periodKey: PlansSmallMonth, ct: CancellationToken.None);
+        await using var cleanup = new ForeignDocuments(builder, foreign.ProjectId);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedByUserId, CreatedAt, ModifiedByUserId, ModifiedAt)
+            SELECT TOP (6000) {foreign.ProjectId}, CONCAT(N'BF-', ROW_NUMBER() OVER (ORDER BY (SELECT NULL))), 1, {Now}, 1, {Now}
+              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            """);
         await RefreshMarkStatisticsAsync(db);
 
         var statements = await PlanStatementsAsync(chain, period);
@@ -295,6 +304,16 @@ public sealed partial class DocumentStaleResultsStoreTests
               FROM doc.Document AS d
              WHERE d.ProjectId = {{chain.ProjectId}};
             """);
+
+    /// <summary>Removes the foreign documents of the cost test, also after a failure.</summary>
+    private sealed class ForeignDocuments(TestDocumentBuilder builder, int projectId) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await using var db = builder.CreateContext();
+            _ = await db.Documents.Where(d => d.ProjectId == projectId && d.BusinessKey.StartsWith("BF-")).ExecuteDeleteAsync();
+        }
+    }
 
     private static Task<int> RefreshMarkStatisticsAsync(EcrDbContext db)
         => db.Database.ExecuteSqlRawAsync("""
