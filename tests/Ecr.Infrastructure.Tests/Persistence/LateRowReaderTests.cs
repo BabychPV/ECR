@@ -1,5 +1,8 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/LateRowReaderTests.cs
+using System.Data;
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
@@ -9,6 +12,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
@@ -80,6 +84,11 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
         Assert.Single(await LateAsync(w, LateRowsOf.Month, allVersions: false));
     }
 
+    /// <summary>
+    /// The price: a seek per table and the row itself for each row later than the mark (no index holds <c>RowDefId</c>). The rows from
+    /// before the approval cost nothing, and no other table is read once per row. The bounds come from the depth of the indexes and the
+    /// pages of the tables, so what neighbour classes left behind is counted and not guessed.
+    /// </summary>
     [Theory]
     [InlineData(150)]
     [InlineData(160)]
@@ -94,13 +103,30 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
         Assert.Equal(1, (await MeasureAsync(async () => Assert.Single(await LateAsync(small, LateRowsOf.Month)))).Total);
         Assert.Equal(1, (await MeasureAsync(async () => Assert.Equal(240, (await LateAsync(large, LateRowsOf.Month)).Count))).Total);
 
-        foreach (var w in new[] { small, large })
+        var problems = new List<string>();
+        foreach (var (w, late) in new[] { (small, 1), (large, 40) })
         {
-            var reads = await ReadsAsync(w, store => store.GetLateRowIdsAsync(
-                [.. w.Tables.Select(t => t.TableInstanceId)], new PeriodKey(Jan), LateRowsOf.Month, default));
-            output.WriteLine($"level {level}: late rows, {w.Tables.Count} table(s): {reads} logical reads");
-            Assert.InRange(reads, 1, 400);
+            var tables = w.Tables.Count;
+            var read = await TableReadsAsync(w);
+            output.WriteLine($"level {level}: {tables} table(s): {string.Join(", ", read.Select(t => $"{t.Key} {t.Value}"))}");
+            Assert.True(read.GetValueOrDefault("TableRow") > 0, "the reads of the rows were not seen");
+            foreach (var (table, reads) in read)
+            {
+                var (depth, pages) = await SizeAsync(table);
+
+                // The rows after the mark: the late ones and the later row of the template, which the statement has to look at and leave out.
+                var limit = table == "TableRow"
+                    ? (tables * (depth + 2)) + (tables * (late + 1) * depth)
+                    : (tables * 2 * depth) + pages;
+                output.WriteLine($"  {table}: {reads} of {limit} (depth {depth}, {pages} pages)");
+                if (reads > limit)
+                {
+                    problems.Add($"{tables} table(s), {table}: {reads} reads, allowed {limit}");
+                }
+            }
         }
+
+        Assert.Empty(problems);
     }
 
     /// <summary>The rows a returned month lacks: the number of commands and the reads.</summary>
@@ -284,6 +310,70 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
             .Build();
         return new RowStore(
             db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(Now), monthRouter: new MonthColumnRouter(db, settings, registry));
+    }
+
+    /// <summary>Logical reads per table of the statement that finds the late rows: the statement the store sends, sent again.</summary>
+    private async Task<Dictionary<string, long>> TableReadsAsync(World w)
+    {
+        var sent = new List<(string Text, List<SqlParameter> Parameters)>();
+        using (new SqlClientCommandCounter(new CommandTally(), c =>
+        {
+            if (Measuring.Value is { Value: true })
+            {
+                sent.Add((c.CommandText, [.. c.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+            }
+
+            return true;
+        }))
+        {
+            Measuring.Value = new StrongBox<bool>(true);
+            try
+            {
+                await LateAsync(w, LateRowsOf.Month);
+            }
+            finally
+            {
+                Measuring.Value = null;
+            }
+        }
+
+        var (text, parameters) = Assert.Single(sent);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var messages = new List<string>();
+        connection.InfoMessage += (_, args) => messages.Add(args.Message);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SET LANGUAGE us_english; SET STATISTICS IO ON;\n{text};\nSET STATISTICS IO OFF;";
+        command.Parameters.AddRange([.. parameters]);
+
+        // ExecuteNonQuery: the messages of STATISTICS IO do not reach an asynchronous reader.
+        await command.ExecuteNonQueryAsync();
+        return messages
+            .SelectMany(m => Regex.Matches(m, @"Table '(\w+)'\. Scan count \d+, logical reads (\d+)", RegexOptions.None, TimeSpan.FromSeconds(5)))
+            .GroupBy(m => m.Groups[1].Value)
+            .ToDictionary(g => g.Key, g => g.Sum(m => long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>The depth of the deepest index of a table and the pages of its largest one; a work table has neither.</summary>
+    private async Task<(long Depth, long Pages)> SizeAsync(string table)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @id int = (SELECT t.object_id FROM sys.tables t
+                               WHERE t.name = @name AND t.schema_id IN (SCHEMA_ID(N'doc'), SCHEMA_ID(N'cfg'), SCHEMA_ID(N'wf')));
+            IF @id IS NULL
+                SELECT CAST(1 AS bigint), CAST(0 AS bigint);
+            ELSE
+                SELECT CAST((SELECT MAX(index_depth) FROM sys.dm_db_index_physical_stats(DB_ID(), @id, NULL, NULL, 'LIMITED')) AS bigint),
+                       CAST((SELECT TOP (1) SUM(used_page_count) FROM sys.dm_db_partition_stats
+                             WHERE object_id = @id GROUP BY index_id ORDER BY SUM(used_page_count) DESC) AS bigint);
+            """;
+        command.Parameters.Add("@name", SqlDbType.NVarChar, 128).Value = table;
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        return (reader.GetInt64(0), reader.GetInt64(1));
     }
 
     /// <summary>Logical reads of the session, with what the session itself costs in between.</summary>
