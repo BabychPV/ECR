@@ -253,6 +253,90 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Equal(dates, await ModifyDatesAsync(views));
     }
 
+    /// <summary>
+    /// The worker stops while the views are being changed (here: the connection is cut when the LAST view of the set is written). Every
+    /// view is then whole, old or new; the stable set of a template is all old; and the next run builds what is missing instead of
+    /// taking the set for finished.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "ФВ-10.2")]
+    [InlineData("usp_GenerateTemplateViews")]
+    [InlineData("usp_GenerateStableViews")]
+    public async Task A_build_cut_off_halfway_leaves_whole_views_and_is_done_again(string procedure)
+    {
+        var stable = procedure == "usp_GenerateStableViews";
+        var a = await CreateTemplateAsync("UX", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, MixedColumns(withMonthCalc: false)),
+        ], extraYearTable: true);
+        await RunAllAsync();
+        var prefix = $"v_{a.TemplateCode}_";
+        var old = await SnapshotAsync([prefix]);
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+
+        await ExecAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Code IN (N'C2', N'Y2') AND TableDefId IN ({string.Join(',', a.TableIds)})");
+        if (stable)
+        {
+            await ActionsAsync("EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = NULL, @OnlyIfChanged = 1", 2);
+        }
+
+        var before = await SnapshotAsync([prefix]);
+        var last = $"{prefix}SH_YT" + (stable ? "" : "_v1_0");
+        Assert.True(old.Views.ContainsKey(last), $"{last} is not among: {string.Join(", ", old.Views.Keys)}");
+
+        // The trigger holds the build at the last view; it is a part of the build's own transaction, like the ALTER VIEW itself.
+        await ExecAsync($"""
+            CREATE TRIGGER tr_test_hold_view ON DATABASE FOR CREATE_VIEW, ALTER_VIEW AS
+            IF EVENTDATA().value(N'(/EVENT_INSTANCE/ObjectName)[1]', N'sysname') = N'{last}'
+                WAITFOR DELAY '00:05:00';
+            """);
+        try
+        {
+            await using var connection = new SqlConnection(_sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            command.CommandText = $"EXEC rpt.{procedure} @TemplateVersionId = NULL, @OnlyIfChanged = 1";
+            var build = command.ExecuteNonQueryAsync();
+
+            // Cut the connection once the build stands inside the trigger, not after a guessed time.
+            var held = $"SELECT COUNT(*) FROM sys.dm_exec_requests WHERE session_id = {connection.ServerProcessId} AND wait_type = N'WAITFOR'";
+            for (var i = 0; i < 600 && !build.IsCompleted && (int)(await ScalarAsync(held))! == 0; i++)
+            {
+                await Task.Delay(200);
+            }
+
+            Assert.False(build.IsCompleted, "the build ended before it reached the last view");
+            Assert.Equal(1, await ScalarAsync(held));
+            await ExecAsync($"KILL {connection.ServerProcessId}");
+            await Assert.ThrowsAnyAsync<SqlException>(() => build);
+        }
+        finally
+        {
+            await ExecAsync("DROP TRIGGER tr_test_hold_view ON DATABASE");
+        }
+
+        var cut = await SnapshotAsync([prefix]);
+        Assert.Equal(before.Views[last], cut.Views[last]);
+        if (stable)
+        {
+            Assert.Equal(before.Views, cut.Views);
+            Assert.Equal(before.Slots, cut.Slots);
+        }
+
+        // The next run finishes the work: the same views as a build that nobody asked to skip anything.
+        var again = await RunAllAsync();
+        Assert.NotEqual(["Skipped"], again.Template);
+        Assert.Contains(again.Stable, x => x.View == $"{prefix}SH_YT" && x.Action == "Altered");
+        var finished = await SnapshotAsync([prefix]);
+        Assert.NotEqual(before.Views[last], finished.Views[last]);
+        await ActionsAsync("EXEC rpt.usp_GenerateTemplateViews", 2);
+        await ActionsAsync("EXEC rpt.usp_GenerateStableViews", 1);
+        var forced = await SnapshotAsync([prefix]);
+        Assert.Equal(forced.Views, finished.Views);
+        Assert.Equal(forced.Slots, finished.Slots);
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+    }
+
     /// <summary>Runs the script of the report views as an update does.</summary>
     private async Task RunViewScriptAsync(Func<string, string> edit)
     {
