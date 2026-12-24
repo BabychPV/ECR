@@ -41,6 +41,22 @@ public sealed class FormulaErrorStore(EcrDbContext db) : IFormulaErrorStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<FormulaErrorRow>> ReadTableAsync(
+        long documentId, int tableDefId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var periods = periodKeys.Distinct().ToList();
+        return await db.FormulaErrors
+            .AsNoTracking()
+            .Where(e => e.DocumentId == documentId && periods.Contains(e.PeriodKey) && e.SheetCopyId == null && e.TableDefId == tableDefId)
+            .Select(e => new FormulaErrorRow(
+                e.DocumentId, e.PeriodKey, e.TableInstanceId, e.TableDefId, e.SheetCopyId, e.TableRowId, e.RowKey,
+                e.ColumnDefId, e.FormulaDefId, e.Kind, e.ErrorCode, e.InputsJson, e.SourcePeriodKey, e.SourceTableDefId,
+                e.SourceRowKey, e.SourceColumnDefId, e.Since))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task ApplyAsync(
         IReadOnlyCollection<FormulaErrorRow> upserts, IReadOnlyCollection<CellAddress> deletes, CancellationToken ct)
     {
