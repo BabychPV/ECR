@@ -78,6 +78,50 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"approved with {(int)status} {body}; the numbers: {string.Join(", ", shown)}");
     }
 
+    /// <summary>
+    /// What clears the mark of a submitted sheet: a recalculation, and it stays submitted. The return alone doesn't; after it the
+    /// sheet waits for a recalculation too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task The_mark_of_a_submitted_sheet_is_cleared_by_a_recalculation_not_by_the_return(bool returned)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, ["Document.View"], s, GrantLevel.Approve).ConfigureAwait(true);
+        var sheet = new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true };
+        Assert.Equal(HttpStatusCode.NoContent, (await WorkflowAsync(author, s, "submit", sheet).ConfigureAwait(true)).Status);
+        await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 30m).ConfigureAwait(true);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+        if (returned)
+        {
+            var back = await WorkflowAsync(
+                approver, s, "approve", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, approved = false, reason = "Recalculate it" })
+                .ConfigureAwait(true);
+            Assert.True(back.Status == HttpStatusCode.NoContent, back.Body);
+            await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await WorkflowAsync(author, s, "submit", sheet).ConfigureAwait(true)).Status);
+        }
+
+        var before = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true));
+        Assert.Equal((40m, true), (before.Value, before.Stale));
+
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+
+        var after = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true));
+        Assert.Equal((300m, false), (after.Value, after.Stale));
+        await using var db = s.Builder.CreateContext();
+        Assert.Equal(
+            returned ? DocumentStatus.Rejected : DocumentStatus.Submitted,
+            await db.ApprovalStates.Where(x => x.DocumentId == s.Document.DocumentId && x.SheetDefId == s.Document.SheetDefId)
+                .Select(x => x.Status).SingleAsync().ConfigureAwait(true));
+    }
+
     private EcrApiFactory AppWithoutAutomaticRecalculation()
         => new(sql) { Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = "false" } };
 
