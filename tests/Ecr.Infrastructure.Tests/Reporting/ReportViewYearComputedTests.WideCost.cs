@@ -74,21 +74,21 @@ public sealed partial class ReportViewWideTableTests
     }
 
     [Theory]
-    [InlineData(380)]
-    [InlineData(480)]
-    [InlineData(600)]
-    [InlineData(800)]
-    [InlineData(960)]
+    [InlineData(200)]
+    [InlineData(300)]
+    [InlineData(400)]
+    [InlineData(500)]
+    [InlineData(700)]
     public async Task Wide_dates(int count)
     {
         var report = new StringBuilder().AppendLine().AppendLine(CultureInfo.InvariantCulture, $"### {count} dates");
-            var columns = Codes("D", count, CellDataType.Date);
+            var columns = Codes("D", count, CellDataType.Date).Concat(Codes("K", 20, CellDataType.Calculated)).ToList();
             var (templateId, tpl) = await NewTemplateAsync();
             var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
             await SetLayoutAsync(v.VersionId, 1);
             var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
             var values = columns.ToDictionary(c => c.Code, MixedValue, StringComparer.Ordinal);
-            await SeedPeriodAsync(doc, v, null, 209901, columns, values);
+            await SeedPeriodAsync(doc, v, await BindAsync(v, columns), 209901, columns, values);
             await GenerateAsync(v.VersionId, routing: false);
             var (revision, dataset) = await PublishColumnsAsync(tpl, ReportDatasetSourceShape.Wide, columns);
             var project = await ProjectOfAsync(doc);
@@ -106,6 +106,19 @@ public sealed partial class ReportViewWideTableTests
         Assert.Fail(report.ToString());
     }
 
+    private async Task ExecuteReadAsync(string query)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 240;
+        command.CommandText = query;
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+        }
+    }
+
     private async Task<string> CostAsync(string query)
     {
         await using var connection = new SqlConnection(_sql.ConnectionString);
@@ -115,7 +128,9 @@ public sealed partial class ReportViewWideTableTests
         command.CommandText = "SET STATISTICS XML ON; " + query + " OPTION (RECOMPILE);";
         try
         {
-            var watch = Stopwatch.StartNew();
+            var plain = Stopwatch.StartNew();
+            await ExecuteReadAsync(query);
+            plain.Stop();
             var plan = string.Empty;
             await using var reader = await command.ExecuteReaderAsync();
             do
@@ -130,7 +145,7 @@ public sealed partial class ReportViewWideTableTests
 
             string Of(string attribute) => Regex.Match(plan, $" {attribute}=\"([^\"]+)\"").Groups[1].Value;
             var pages = Regex.Matches(plan, "ActualLogicalReads=\"([0-9]+)\"").Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
-            return string.Create(CultureInfo.InvariantCulture, $"{watch.ElapsedMilliseconds} ms, compile {Of("CompileTime")} ms, CPU {Of("CpuTime")} ms, {pages} pages");
+            return string.Create(CultureInfo.InvariantCulture, $"{plain.ElapsedMilliseconds} ms, compile {Of("CompileTime")} ms, CPU {Of("CpuTime")} ms, {pages} pages");
         }
         catch (SqlException ex)
         {
