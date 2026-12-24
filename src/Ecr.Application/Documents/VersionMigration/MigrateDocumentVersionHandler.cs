@@ -1923,7 +1923,9 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
-        var changes = await FindLockedMonthChangesAsync(scope, plan, anchorFill, source, target, to, range.PeriodKeys, ct).ConfigureAwait(false);
+        var (changes, lateReaders) = await FindLockedMonthChangesAsync(scope, plan, anchorFill, source, target, to, range.PeriodKeys, ct)
+            .ConfigureAwait(false);
+        plan = plan with { LateColumnReaders = lateReaders };
         var locked = ClassifyLocked(
             scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to),
             changes?.Months ?? new HashSet<LockedMonth>());
@@ -2348,14 +2350,15 @@ public sealed class MigrateDocumentVersionHandler(
     /// <summary>
     /// The months of <see cref="LockedMonthsChangeRefusal"/>. Without a submitted or approved sheet nothing is read.
     /// </summary>
-    private async Task<LockedMonthChanges?> FindLockedMonthChangesAsync(
+    /// <returns>The changes, and the sheets that read a late column (<see cref="VersionMigrationPlan.LateColumnReaders"/>).</returns>
+    private async Task<(LockedMonthChanges? Changes, IReadOnlyList<(int ColumnDefId, int SheetDefId)> LateReaders)> FindLockedMonthChangesAsync(
         VersionMigrationScope scope, VersionMigrationPlan plan, VersionMigrationAnchorFill fill, TemplateVersion source, TemplateVersion target,
         TemplateVersionSnapshot to, IReadOnlyList<int> periodKeys, CancellationToken ct)
     {
         // A version without submission and approval has only old states: they hold nothing, and nobody could return such a month to work.
         if (scope.LockedSheetRefs is not { Count: > 0 } states || source.WorkflowMode == WorkflowMode.None)
         {
-            return null;
+            return (null, []);
         }
 
         var bindings = await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false);
@@ -2373,7 +2376,7 @@ public sealed class MigrateDocumentVersionHandler(
 
         // The graph is needed only where the recalculation or the first month can change a shared value.
         var yearTarget = target.Layout == TemplateLayout.YearWithMonthColumns;
-        var needsGraph = yearTarget && (plan.SharedFormulaColumnIds.Count > 0 || fill.LockedChanges.Count > 0);
+        var needsGraph = yearTarget && (plan.SharedFormulaColumnIds.Count > 0 || fill.LockedChanges.Count > 0 || plan.LateColumns.Count > 0);
         IReadOnlyList<FormulaDependency> dependencies = [];
         SharedColumnMethodologies? methodologies = null;
         if (needsGraph)
@@ -2398,9 +2401,12 @@ public sealed class MigrateDocumentVersionHandler(
                 [.. states.Where(s => string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal)).Select(s => s.DocumentId).Distinct()],
                 plan.HiddenColumns, plan.AddedColumns, plan.FromPeriodKey, ct).ConfigureAwait(false);
 
-        return LockedMonthChanges.Find(
-            states, plan, new SharedColumnGraph(to, dependencies, methodologies), fill.LockedChanges, yearTarget, otherBindings, hidden,
+        var graph = new SharedColumnGraph(to, dependencies, methodologies);
+        var changes = LockedMonthChanges.Find(
+            states, plan, graph, fill.LockedChanges, yearTarget, otherBindings, hidden,
             yearSource: source.Layout == TemplateLayout.YearWithMonthColumns, periodKeys);
+        return (changes,
+            [.. plan.LateColumns.SelectMany(c => graph.ReaderSheets(c.ColumnDefId).Where(s => s != c.SheetDefId).Order().Select(s => (c.ColumnDefId, s)))]);
     }
 
     /// <summary>
@@ -2687,6 +2693,17 @@ public sealed class MigrateDocumentVersionHandler(
         return DependentMonthsRule.Describe([.. items.Select(i => (i.SheetCode, i.PeriodKey))], labels);
     }
 
+    /// <summary>
+    /// Whether every value a month would show anew stands in a column the version adds. An entered one refuses nothing, so all of them are
+    /// calculated: the person is told what to do about that.
+    /// </summary>
+    private static bool OnlyNewColumns(IReadOnlyList<VersionMigrationItem> items)
+    {
+        var added = items.Where(i => string.Equals(i.Kind, "Added", StringComparison.Ordinal)).Select(i => i.Path).ToHashSet(StringComparer.Ordinal);
+        var shown = items.Where(i => string.Equals(i.Kind, LockedMonthValueKind, StringComparison.Ordinal)).ToList();
+        return shown.Count > 0 && shown.All(i => added.Contains(i.Path));
+    }
+
     private static void ThrowIfRefused(
         DocumentVersionMigrationDto dto, IReadOnlyList<string> foreignKeys, IReadOnlyList<string>? renameConflicts = null,
         bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0,
@@ -2711,7 +2728,7 @@ public sealed class MigrateDocumentVersionHandler(
                 : dto.Refusals.Contains("sheetsLocked")
                     ? "err.ECR-DOC-0409.migrateSheetsLocked"
                     : dto.Refusals.Contains(LockedMonthsChangeRefusal)
-                        ? "err.ECR-DOC-0409.migrateLockedMonths"
+                        ? OnlyNewColumns(dto.Items) ? "err.ECR-DOC-0409.migrateLockedNewCalculated" : "err.ECR-DOC-0409.migrateLockedMonths"
                         : "err.ECR-DOC-0409.migrateLockedOverrides";
             throw new ConcurrencyConflictException(
                 ErrorCodes.DocumentSubmitted,
@@ -2722,6 +2739,8 @@ public sealed class MigrateDocumentVersionHandler(
                         $"Перенос зачепив би подані або затверджені аркуші: {dto.LockedSheetsAffected}. Спершу поверніть їх у роботу.",
                     "err.ECR-DOC-0409.migrateLockedMonths" =>
                         $"The move would change values that submitted or approved months show: {DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)))}. Return them to work first.",
+                    "err.ECR-DOC-0409.migrateLockedNewCalculated" =>
+                        $"The new version adds calculated columns approved months would show with a number: {DescribeColumns(dto.Items)}. Add them as entered columns or from the next year on, or return the months to work first.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
                          + $"{dto.LockedOverridesLost}, аркушів {dto.LockedOverrideItems?.Count ?? 0}. Спершу поверніть їх у роботу.",
                 },

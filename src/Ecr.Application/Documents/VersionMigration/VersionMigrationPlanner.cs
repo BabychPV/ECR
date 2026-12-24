@@ -49,6 +49,15 @@ public sealed record VersionMigrationItem(
 /// <param name="SourceTableDefId">Its table in the SOURCE version.</param>
 public sealed record VersionMigrationAddedColumn(int ColumnDefId, int SourceTableDefId);
 
+/// <summary>
+/// fx-common-column-added-mid-year: an entered non-month column the target version adds to a table both versions have. The approvals
+/// made before the move don't cover it (<see cref="Security.LateColumnRule"/>).
+/// </summary>
+/// <param name="ColumnDefId">The column of the target version.</param>
+/// <param name="SheetDefId">Its sheet in the target version.</param>
+/// <param name="Path"><c>SHEET.TABLE.COLUMN</c>.</param>
+public sealed record VersionMigrationLateColumn(int ColumnDefId, int SheetDefId, string Path);
+
 /// <summary>Колонка вихідної версії → колонка й таблиця цільової.</summary>
 public sealed record VersionMigrationColumn(int SourceColumnDefId, int TargetColumnDefId, int TargetTableDefId);
 
@@ -78,7 +87,7 @@ public sealed partial record VersionMigrationPlan(
     /// <summary>
     /// LP-32: аркуші вихідної версії, які план ЗАЧІПАЄ так, що подане/затверджене на них переносити не можна: втрата чи
     /// видалення (аркуш, таблиця, колонка, рядок), зміна тлумачення (клас Guarded і вище), перейменування таблиці чи
-    /// колонки, нові рядки фіксованої таблиці. Додані колонки/таблиці/аркуші (крім тих, що показують значення за замовчуванням), розширення Precision/Scale, презентація
+    /// колонки, нові рядки фіксованої таблиці. Додані колонки/таблиці/аркуші (крім тих, що показують значення за замовчуванням і не є LateColumns), розширення Precision/Scale, презентація
     /// й формули не зачіпають. <c>null</c> — не обчислювалось (як порожній).
     /// </summary>
     public IReadOnlySet<int> TouchedSheets => TouchedSourceSheetIds ?? new HashSet<int>();
@@ -88,6 +97,18 @@ public sealed partial record VersionMigrationPlan(
     /// of the column names an output that has results already.
     /// </summary>
     public IReadOnlyList<VersionMigrationAddedColumn> AddedColumns { get; init; } = [];
+
+    /// <summary>
+    /// Added columns the approvals made before the move don't cover: the store writes them down for every approved month, and neither
+    /// the column nor its default value changes such a month. Not a column of a month, a calculated one or one a formula writes.
+    /// </summary>
+    public IReadOnlyList<VersionMigrationLateColumn> LateColumns { get; init; } = [];
+
+    /// <summary>
+    /// The other sheets of the target version (<c>SheetDefId</c>) with a formula that reads a late column (<c>ColumnDefId</c>): the
+    /// approvals of these sheets don't protect the column either. Only for a year template, where a shared value is protected so.
+    /// </summary>
+    public IReadOnlyList<(int ColumnDefId, int SheetDefId)> LateColumnReaders { get; init; } = [];
 
     /// <summary>
     /// RPT-STABLE Part B: ефективний початок переносу «з місяця» (<c>Рік*100+№</c>); <c>0</c> — увесь проєкт.
@@ -303,6 +324,7 @@ public static partial class VersionMigrationPlanner
 
         var touched = new HashSet<int>();
         var addedColumns = new List<VersionMigrationAddedColumn>();
+        var lateColumns = new List<VersionMigrationLateColumn>();
         // ✎ P-1124-2: колонки Formula -> Calculated (обидві обчислювані): похідні значення відтворить методологія, не перенос.
         var derived = new HashSet<int>();
 
@@ -373,7 +395,9 @@ public static partial class VersionMigrationPlanner
                 PresentationDiff(items, tablePath, "Name", table.NameL10n, otherTable.NameL10n);
                 CompareTableShape(items, tablePath, table, otherTable, valuesByColumn);
                 CompareColumns(items, columns, conflicts, tablePath, table, otherTable, valuesByColumn, columnRenames, month, links, addedColumns, unitRelabels, derived);
-                CompareRows(items, rows, newRows, tablePath, table, otherTable, valuesByRow);
+                List<VersionMigrationLateColumn> late = [.. LateColumns(table, otherTable, columns, otherSheet.Id, tablePath)];
+                lateColumns.AddRange(late);
+                CompareRows(items, rows, newRows, tablePath, table, otherTable, valuesByRow, late);
                 CompareFormulas(formulaChanges, tablePath, table, otherTable, columns, rows);
                 sharedFormulas.UnionWith(ChangedSharedFormulas(table, otherTable, columns, rows));
                 CompareCellFormulas(items, overwrites, sheet.Code.ToString(), table.Code.ToString(), tablePath, table, otherTable, valuesByCell);
@@ -403,7 +427,10 @@ public static partial class VersionMigrationPlanner
             }
 
             // LP-32: усе, що додано до списку під час розбору цього аркуша, належить йому.
-            if (newRows.Count > newRowsBefore || items.Skip(itemsBefore).Any(TouchesLockedSheet))
+            // The default of a late column is no part of an approved month: that month leaves the column out.
+            var latePaths = lateColumns.Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
+            if (newRows.Count > newRowsBefore
+                || items.Skip(itemsBefore).Any(i => TouchesLockedSheet(i) && !(IsAdded(i) && latePaths.Contains(i.Path))))
             {
                 touched.Add(sheet.Id);
             }
@@ -473,6 +500,7 @@ public static partial class VersionMigrationPlanner
             SharedFormulaColumnIds = sharedFormulas,
             HiddenColumns = HiddenColumns(source, target, columns),
             AddedColumns = addedColumns,
+            LateColumns = lateColumns,
             UnseenColumnIds = UnseenColumns(source, target, columns),
             LookupRemaps = lookupOutcome.Rows,
             LookupRemappedValues = lookupOutcome.Remapped,
@@ -598,7 +626,9 @@ public static partial class VersionMigrationPlanner
            || string.Equals(item.Kind, "Renamed", StringComparison.Ordinal)
            || string.Equals(item.Kind, MonthColumnsKind, StringComparison.Ordinal)
            || string.Equals(item.Kind, DefaultValueKind, StringComparison.Ordinal)
-           || (string.Equals(item.Kind, "Added", StringComparison.Ordinal) && string.Equals(item.Field, nameof(ColumnDef.DefaultValue), StringComparison.Ordinal));
+           || (IsAdded(item) && string.Equals(item.Field, nameof(ColumnDef.DefaultValue), StringComparison.Ordinal));
+
+    private static bool IsAdded(VersionMigrationItem item) => string.Equals(item.Kind, "Added", StringComparison.Ordinal);
 
     /// <summary>A default value the rows of an added table show at once; <c>null</c> - it has no such value or no rows of its own.</summary>
     private static string? ShownDefault(TableDef table)
@@ -809,6 +839,23 @@ public static partial class VersionMigrationPlanner
         }
     }
 
+    /// <summary>
+    /// The added columns of a table both versions have that <see cref="VersionMigrationPlan.LateColumns"/> names. A hidden one counts: a
+    /// formula or a check can read its default.
+    /// </summary>
+    private static IEnumerable<VersionMigrationLateColumn> LateColumns(
+        TableDef from, TableDef to, IReadOnlyList<VersionMigrationColumn> map, int sheetDefId, string tablePath)
+    {
+        var known = map.Select(c => c.TargetColumnDefId).ToHashSet();
+        var codes = Live(from.Columns).Select(c => c.Code).ToHashSet();
+        var targetColumns = Live(to.Columns).ToDictionary(c => c.Id);
+        var written = to.Formulas.Where(f => !f.IsDeleted).SelectMany(f => TargetColumnsOf(f, targetColumns)).Select(c => c.Id).ToHashSet();
+        return targetColumns.Values
+            .Where(c => !known.Contains(c.Id) && !codes.Contains(c.Code) && !c.IsMonthColumn && !c.IsComputed && !written.Contains(c.Id))
+            .OrderBy(c => c.Ordinal)
+            .Select(c => new VersionMigrationLateColumn(c.Id, sheetDefId, $"{tablePath}.{c.Code}"));
+    }
+
     private static List<VersionMigrationColumn> HiddenColumns(
         TemplateVersionSnapshot source, TemplateVersionSnapshot target, IReadOnlyList<VersionMigrationColumn> columns)
     {
@@ -837,10 +884,21 @@ public static partial class VersionMigrationPlanner
         }
     }
 
+    /// <summary>Whether the defaults of a row are equal except for those of <paramref name="lateCodes"/>.</summary>
+    private static bool SameDefaults(
+        IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after, HashSet<string> lateCodes)
+    {
+        var kept = after.Where(d => !lateCodes.Contains(d.Key)).ToList();
+        return kept.Count == before.Count
+               && kept.All(d => before.TryGetValue(d.Key, out var value) && string.Equals(value, d.Value, StringComparison.Ordinal));
+    }
+
     private static void CompareRows(
         List<VersionMigrationItem> items, Dictionary<int, int> map, List<VersionMigrationNewRow> newRows,
-        string tablePath, TableDef from, TableDef to, IReadOnlyDictionary<int, long> valuesByRow)
+        string tablePath, TableDef from, TableDef to, IReadOnlyDictionary<int, long> valuesByRow,
+        IReadOnlyList<VersionMigrationLateColumn> late)
     {
+        var lateCodes = Live(to.Columns).Where(c => late.Any(l => l.ColumnDefId == c.Id)).Select(c => c.Code.ToString()).ToHashSet(StringComparer.Ordinal);
         var targetRows = Live(to.Rows).ToDictionary(r => r.RowKeyValue, StringComparer.Ordinal);
         var sourceKeys = Live(from.Rows).Select(r => r.RowKeyValue).ToHashSet(StringComparer.Ordinal);
 
@@ -854,7 +912,16 @@ public static partial class VersionMigrationPlanner
             }
 
             map[row.Id] = other.Id;
-            DefaultValueDiff(items, path, row.CellDefaultsJson, other.CellDefaultsJson);
+            if (SameDefaults(row.CellDefaults, other.CellDefaults, lateCodes))
+            {
+                // Only the late columns got a default here: the report says so, an approved month doesn't show it.
+                PresentationDiff(items, path, nameof(ColumnDef.DefaultValue), row.CellDefaultsJson, other.CellDefaultsJson);
+            }
+            else
+            {
+                DefaultValueDiff(items, path, row.CellDefaultsJson, other.CellDefaultsJson);
+            }
+
             PresentationDiff(items, path, nameof(RowDef.LabelL10n), row.LabelL10n, other.LabelL10n);
             PresentationDiff(items, path, nameof(RowDef.Ordinal), row.Ordinal, other.Ordinal);
 

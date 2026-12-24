@@ -38,7 +38,13 @@ internal sealed class LockedMonthChanges
     /// <summary>Kind of a report item: a total of the year with another formula; approved months show the new number.</summary>
     internal const string YearTotalKind = "YearTotalFormula";
 
-    /// <summary>What changes in the months without a refusal: empty rows, and totals of the year calculated by another formula.</summary>
+    /// <summary>
+    /// Kind of a report item: a new column the approved months don't have, with these months. They show it empty until they are returned
+    /// to work; nothing in them changes.
+    /// </summary>
+    internal const string ColumnAfterApprovalKind = "ColumnAfterApproval";
+
+    /// <summary>What changes in the months without a refusal: empty rows, new columns the months don't have, and totals of the year calculated by another formula.</summary>
     public IEnumerable<VersionMigrationItem> Notices
         => _notices.OrderBy(n => n.Key.Path, StringComparer.Ordinal).ThenBy(n => n.Key.Kind, StringComparer.Ordinal)
             .Select(n => new VersionMigrationItem(
@@ -98,6 +104,14 @@ internal sealed class LockedMonthChanges
         foreach (var column in bindingColumns.Where(c => !plan.UnseenColumnIds.Contains(c)))
         {
             result.Add(graph, column, bySheet[graph.Find(column)?.SheetDefId ?? 0]);
+        }
+
+        foreach (var column in plan.LateColumns)
+        {
+            foreach (var month in all.Where(l => l.IsApproved && l.TargetSheetDefId == column.SheetDefId))
+            {
+                result.Notice(column.Path, ColumnAfterApprovalKind, 0, month.PeriodKey);
+            }
         }
 
         if (!yearTarget)
