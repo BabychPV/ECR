@@ -11,6 +11,7 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.Infrastructure.Tests.Persistence;
@@ -42,14 +43,18 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
     /// <summary>The rows are written first and not committed yet: the approval waits for them and is refused.</summary>
     /// <param name="seen">The request says what the approver has seen (the window of the approval does); otherwise it does not.</param>
     /// <param name="withValues">The rows bring values; otherwise they are empty and the journal of cells does not know them.</param>
+    /// <param name="from">What writes the rows.</param>
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task Month_is_not_approved_over_permit_rows_that_came_meanwhile(bool seen, bool withValues)
+    [InlineData(true, true, RowsFrom.ReturnedMonth)]
+    [InlineData(true, false, RowsFrom.ReturnedMonth)]
+    [InlineData(false, true, RowsFrom.ReturnedMonth)]
+    [InlineData(false, false, RowsFrom.ReturnedMonth)]
+    [InlineData(true, true, RowsFrom.FirstOpening)]
+    [InlineData(true, true, RowsFrom.Collection)]
+    [InlineData(false, true, RowsFrom.Collection)]
+    public async Task Month_is_not_approved_over_rows_that_came_meanwhile(bool seen, bool withValues, RowsFrom from)
     {
-        var s = await ArrangeAsync(withValues).ConfigureAwait(true);
+        var s = await ArrangeAsync(withValues, opened: from != RowsFrom.FirstOpening).ConfigureAwait(true);
         try
         {
             var gate = new CommitGate();
@@ -58,9 +63,11 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
             var token = seen ? await SeenAsync(approver, s).ConfigureAwait(true) : null;
 
             await using var scope = app.Services.CreateAsyncScope();
+            using var author = from == RowsFrom.Collection
+                ? await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(true)
+                : null;
             gate.HoldFirstCommitOf(scope.ServiceProvider.GetRequiredService<EcrDbContext>());
-            var creating = scope.ServiceProvider.GetRequiredService<IMaterializationScheduler>()
-                .CreatePermitRowsAfterSheetReturnAsync(s.Doc.DocumentId, s.Doc.SheetDefId, January, CancellationToken.None);
+            var creating = CreateRowsAsync(scope.ServiceProvider, s, from);
             bool waited;
             HttpResponseMessage answer;
             try
@@ -83,7 +90,7 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
                        + await answer.Content.ReadAsStringAsync().ConfigureAwait(true);
             output.WriteLine(text);
 
-            Assert.True(rows.Count == 3, $"The permit gave no rows, so nothing is proven. {text}\n{app.ErrorsText}");
+            Assert.True(rows.Count == (from == RowsFrom.Collection ? 1 : 3), $"There are no new rows, so nothing is proven. {text}\n{app.ErrorsText}");
             Assert.True(status != DocumentStatus.Approved || rows.TrueForAll(id => id > mark), $"March was approved over rows nobody saw: {text}");
             Assert.True(waited, $"The approval did not wait for the rows: {text}");
             Assert.True(answer.StatusCode == HttpStatusCode.Conflict && status == DocumentStatus.Submitted, text);
@@ -103,9 +110,8 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
         try
         {
             var gate = new CommitGate();
-            using var approvingApp = AppWith(gate);
-            using var app = new EcrApiFactory(sql);
-            using var approver = await SignInAsync(approvingApp, s.UserName).ConfigureAwait(true);
+            using var app = AppWith(gate);
+            using var approver = await SignInAsync(app, s.UserName).ConfigureAwait(true);
             var token = await SeenAsync(approver, s).ConfigureAwait(true);
 
             gate.HoldWhen(db => db.ChangeTracker.Entries<ApprovalState>()
@@ -128,10 +134,10 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
             using var answer = await approval.ConfigureAwait(true);
             await creating.ConfigureAwait(true);
             var (status, mark, rows) = await StateAsync(s).ConfigureAwait(true);
-            var text = $"approval {(int)answer.StatusCode}; March {status}, row mark {mark}; rows {string.Join(",", rows)}";
+            var text = $"approval {(int)answer.StatusCode}; March {status}, row mark {mark}; rows {string.Join(",", rows)}\n{app.ErrorsText}";
             output.WriteLine(text);
             Assert.True(answer.IsSuccessStatusCode && status == DocumentStatus.Approved, text);
-            Assert.Equal(3, rows.Count);
+            Assert.True(rows.Count == 3, text);
             Assert.True(rows.TrueForAll(id => id > mark), text);
         }
         finally
@@ -143,6 +149,48 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
     // -- helpers ----------------------------------------------------------
 
     private sealed record Scenario(TestDocument Doc, string UserName);
+
+    /// <summary>What writes new rows into January while March is being approved.</summary>
+    public enum RowsFrom
+    {
+        /// <summary>The permit, after January was returned to work.</summary>
+        ReturnedMonth,
+
+        /// <summary>The permit, with the first opening of January.</summary>
+        FirstOpening,
+
+        /// <summary>The collection from a source: one row it did not have.</summary>
+        Collection,
+    }
+
+    private async Task CreateRowsAsync(IServiceProvider services, Scenario s, RowsFrom from)
+    {
+        switch (from)
+        {
+            case RowsFrom.FirstOpening:
+                await services.GetRequiredService<IRowStore>()
+                    .EnsureTableInstancesAsync(s.Doc.DocumentId, new PeriodKey(January), CancellationToken.None).ConfigureAwait(false);
+                break;
+            case RowsFrom.Collection:
+                await using (var db = Context())
+                {
+                    var instance = await db.TableInstances.AsNoTracking()
+                        .Where(i => i.DocumentId == s.Doc.DocumentId && i.PeriodKeyValue == January).Select(i => i.Id).SingleAsync().ConfigureAwait(false);
+                    await services.GetRequiredService<ICellPatcher>()
+                        .ApplyIntegrationRowsAsync(
+                            s.Doc.DocumentId, instance, new PeriodKey(January),
+                            [new IntegrationRowUpsert("EF-1", [new IntegrationRowCell(s.Doc.ColumnDefIds[0], IntegrationValue.Text("NEW"))])],
+                            CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+
+                break;
+            default:
+                await services.GetRequiredService<IMaterializationScheduler>()
+                    .CreatePermitRowsAfterSheetReturnAsync(s.Doc.DocumentId, s.Doc.SheetDefId, January, CancellationToken.None).ConfigureAwait(false);
+                break;
+        }
+    }
 
     private EcrDbContext Context() => new TestDocumentBuilder(sql.ConnectionString).CreateContext();
 
@@ -212,7 +260,7 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
     }
 
     /// <summary>A year document: January is open without rows of the permit, nobody has opened March, March is submitted.</summary>
-    private async Task<Scenario> ArrangeAsync(bool withValues)
+    private async Task<Scenario> ArrangeAsync(bool withValues, bool opened = true)
     {
         var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var type = $"AIR{tag}";
@@ -223,10 +271,9 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
             type, $"N1{tag}", "Site A", new DateOnly(2026, 1, 1), null, true, ("S1", 12.5m, null), ("S2", 3m, null), ("S3", 7.25m, null))
             .ConfigureAwait(false);
 
-        // The notes are empty: a binding of the notes alone gives rows without a single value.
         PermitBindingColumnRequest[] columns = withValues
             ? [new("RowKey", "Substance", sheet.Doc.ColumnDefIds[0]), new("Limit", "Limit", sheet.Doc.ColumnDefIds[1])]
-            : [new("Info", "Note", sheet.NoteColumnId)];
+            : [new("RowKey", "Substance", sheet.Doc.ColumnDefIds[0])];
         await using (var save = await h.NextRequestAsync().ConfigureAwait(false))
         {
             await save.Save.HandleAsync(
@@ -243,6 +290,13 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
             var column = new ColumnDef(table.Id, EcrCode.Create($"M{month}_{tag}"), Name($"M{month}"), 10 + month, CellDataType.Decimal);
             column.SetMonth(true, month);
             db.ColumnDefs.Add(column);
+        }
+
+        if (!withValues)
+        {
+            // The column does not take the text of the permit: the rows come without a single value.
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Bool} WHERE Id = {sheet.Doc.ColumnDefIds[0]}").ConfigureAwait(false);
         }
 
         var version = await db.TemplateVersions.SingleAsync(v => v.Id == sheet.Doc.TemplateVersionId).ConfigureAwait(false);
@@ -282,8 +336,9 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
 
         // January was opened while the permit gave no rows.
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.PermitSheetBinding SET IsActive = 0 WHERE SheetTableDefId = {table.Id}").ConfigureAwait(false);
-        using (var app = new EcrApiFactory(sql))
+        if (opened)
         {
+            using var app = new EcrApiFactory(sql);
             await using var scope = app.Services.CreateAsyncScope();
             Assert.Equal(
                 1,
