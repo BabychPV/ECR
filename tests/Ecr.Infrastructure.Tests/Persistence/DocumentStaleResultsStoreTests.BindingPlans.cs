@@ -66,6 +66,8 @@ public sealed partial class DocumentStaleResultsStoreTests
 
         var statements = await PlanStatementsAsync(chain, period);
         var before = await CostsAsync(statements);
+        var marksBefore = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM aud.StructureChange WHERE Operation LIKE N'%Published'");
+        var planBefore = OperatorsOf(await ActualPlanAsync(statements["list, RECOMPILE"]));
 
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             WITH n AS (SELECT TOP ({changes}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b)
@@ -141,6 +143,15 @@ public sealed partial class DocumentStaleResultsStoreTests
                 // Every change passes through a fixed number of operators, every document and every old run too.
                 var passed = cost[AllOperators].Rows - before[key][AllOperators].Rows;
                 var passLimit = (40L * changes) + (100L * documents) + (10L * oldRuns * documents);
+                if (key == "list, RECOMPILE")
+                {
+                    var marks = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM aud.StructureChange WHERE Operation LIKE N'%Published'");
+                    var version = await db.Database.SqlQueryRaw<string>("SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(50)) AS Value").SingleAsync();
+                    red.Add($"DIAG {version} period {period} docs {documents} changes {changes} marksBefore {marksBefore} marksNow {marks} passed {passed} {state}");
+                    red.Add("DIAG BEFORE " + planBefore);
+                    red.Add("DIAG AFTER " + OperatorsOf(await ActualPlanAsync(statements[key])));
+                }
+
                 if (passed > passLimit)
                 {
                     red.Add($"{state}, {key}, {AllOperators}: {passed} rows (limit {passLimit})");
@@ -303,6 +314,19 @@ public sealed partial class DocumentStaleResultsStoreTests
             UPDATE STATISTICS calc.CalculationRun;
             UPDATE STATISTICS doc.Document;
             """);
+
+    private static string OperatorsOf(string plan)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        return string.Join(" | ", XDocument.Parse(plan).Descendants(ns + "RelOp")
+            .Select(op => (
+                Op: (string?)op.Attribute("PhysicalOp"), Id: (string?)op.Attribute("NodeId"),
+                Table: (string?)op.Elements().Elements(ns + "Object").FirstOrDefault()?.Attribute("Index"),
+                Rows: op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").Sum(t => long.Parse((string?)t.Attribute("ActualRows") ?? "0", CultureInfo.InvariantCulture)),
+                Runs: op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").Sum(t => long.Parse((string?)t.Attribute("ActualExecutions") ?? "0", CultureInfo.InvariantCulture))))
+            .Where(x => x.Rows >= 100)
+            .Select(x => $"{x.Id} {x.Op} {x.Table} rows {x.Rows} runs {x.Runs}"));
+    }
 
     private static Task<long> CountAsync(EcrDbContext db, string statement) => db.Database.SqlQueryRaw<long>(statement).SingleAsync();
 
