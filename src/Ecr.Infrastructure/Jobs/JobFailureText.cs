@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/JobFailureText.cs
+using System.Globalization;
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -89,14 +90,43 @@ internal static class JobFailureText
             var parameters = Ecr.Application.Localization.MessageNames.ForStorage(details);
             parameters.Remove("messageKey");
 
-            return JobProgressMessageCodec.Encode(
-                new JobProgressMessageEnvelope(messageKey, parameters.Count == 0 ? null : parameters));
+            return EncodeWhole(messageKey, parameters);
         }
 
         return For(error, correlationId);
     }
 
     /// <summary>Порушення обмеження бази — повтор нічого не змінить.</summary>
+    /// <summary>
+    /// The envelope within <see cref="IJobProgressStore.MaxErrorLength"/>: cutting the finished JSON would show the reader a
+    /// piece of it. Lists (<c>A: …; B: …</c>) keep as many whole entries as fit, then <c>… (+N)</c>, the same number in every
+    /// language.
+    /// </summary>
+    private static string EncodeWhole(string key, Dictionary<string, string> parameters)
+    {
+        var encoded = Encode(key, parameters);
+        if (encoded.Length <= IJobProgressStore.MaxErrorLength)
+        {
+            return encoded;
+        }
+
+        var lists = parameters.ToDictionary(p => p.Key, p => p.Value.Split("; "), StringComparer.Ordinal);
+        for (var keep = lists.Values.Max(l => l.Length) - 1; keep > 0 && encoded.Length > IJobProgressStore.MaxErrorLength; keep--)
+        {
+            encoded = Encode(key, lists.ToDictionary(
+                l => l.Key,
+                l => l.Value.Length <= keep
+                    ? parameters[l.Key]
+                    : string.Create(CultureInfo.InvariantCulture, $"{string.Join("; ", l.Value.Take(keep))}; … (+{l.Value.Length - keep})"),
+                StringComparer.Ordinal));
+        }
+
+        return encoded;
+
+        static string Encode(string key, Dictionary<string, string> parameters)
+            => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(key, parameters.Count == 0 ? null : parameters));
+    }
+
     public static bool IsConstraintViolation(Exception error)
         => Chain(error).OfType<SqlException>().Any(e => ConstraintViolations.Contains(e.Number));
 

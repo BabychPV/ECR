@@ -297,6 +297,9 @@ public sealed partial class RecurringScheduleService(
             await quartz.KeepAliveLocalJobsAsync(ct).ConfigureAwait(false);
         }
 
+        // ✎ fx-startup-air-types-retry: the deployment a start could not finish.
+        await AirTypeStartupStep.RetryAsync(provider, ct).ConfigureAwait(false);
+
         if (provider.GetService<IJobProgressStore>() is not { } progress)
         {
             return new Infrastructure.Jobs.SweepOutcome(0, 0, 0, 0);
