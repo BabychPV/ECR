@@ -237,10 +237,40 @@ public sealed partial class PermitImportMapHttpTests(SqlServerFixture sql)
         Assert.Equal("err.ECR-REG-0422.fieldRoleMissing", problem.GetProperty("messageKey").GetString());
         Assert.Contains(world.NaeRegistry, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.Contains(RegistryFieldRoles.NaeCode, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+    }
 
-        // A column of another registry doesn't need it.
-        var region = await LookupsAsync(client, table, new { columns = new[] { new { column = "REGION", values = new[] { $"RATY{_tag}" } } }, derive = false });
-        Assert.Equal(world.RegionAty, Values(region, "REGION")[$"RATY{_tag}"].EntryId);
+    /// <summary>
+    /// The same tree without the role, a file without an NAE column: mapping, sheet and region/area values work as before. Mutation: ask
+    /// for the role before the columns are looked at - 422 for a file that never reads the tree.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-registry-field-roles")]
+    public async Task File_without_an_nae_column_doesnt_need_the_role_of_the_number()
+    {
+        var world = await SeedAsync(withRole: false);
+        using var app = App(world);
+        using var client = await SystemHealthControllerTests.SignedInAsync(sql, app, AllRights);
+        var table = await PublishAsync(client, world);
+
+        using var mapping = await client.GetAsync(new Uri($"/api/v1/permit-tables/{table}/import-mapping", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, mapping.StatusCode);
+        using var sheet = await Upload(client, table, Workbook(), "Sources");
+        Assert.Equal(HttpStatusCode.OK, sheet.StatusCode);
+
+        // The dialog always asks to derive; without sources there is nothing to derive.
+        var result = await LookupsAsync(client, table, new
+        {
+            columns = new[]
+            {
+                new { column = "REGION", values = new[] { $"RATY{_tag}" } },
+                new { column = "AREA", values = new[] { $"AOFF{_tag}" } },
+            },
+            derive = true,
+        });
+        Assert.Equal(world.RegionAty, Values(result, "REGION")[$"RATY{_tag}"].EntryId);
+        Assert.Equal(world.AreaOff, Values(result, "AREA")[$"AOFF{_tag}"].EntryId);
+        Assert.Empty(result.GetProperty("derived").EnumerateArray());
     }
 
     [Fact]
