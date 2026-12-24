@@ -210,7 +210,7 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
     }
 
     /// <summary>How the plans of the cell write reach the rows and the cells, for the message of a failure.</summary>
-    internal static async Task<string> PlansOfTheCellWriteAsync(SqlConnection connection)
+    private static async Task<string> PlansOfTheCellWriteAsync(SqlConnection connection)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -232,13 +232,11 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
     /// A person's edit, a formula write and a cascade meet on rows whose cells do not exist yet, 20 times. No command loses a deadlock,
     /// each address has one cell, and the last number of every writer is there.
     /// </summary>
-    [Theory]
-    [MemberData(nameof(Repeats))]
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task An_edit_and_two_first_calculations_of_the_same_rows_do_not_deadlock(int repeat)
+    public async Task An_edit_and_two_first_calculations_of_the_same_rows_do_not_deadlock()
     {
-        Assert.InRange(repeat, 1, 20);
         const int rounds = 20;
         const int batches = 3;
         var fx = await BuildAsync();
@@ -306,18 +304,6 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
                 }
             },
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
-    }
-
-    /// <summary>Temporary: 20 runs in a row.</summary>
-    public static TheoryData<int> Repeats()
-    {
-        var data = new TheoryData<int>();
-        for (var i = 1; i <= 20; i++)
-        {
-            data.Add(i);
-        }
-
-        return data;
     }
 
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
