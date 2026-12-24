@@ -31,6 +31,33 @@ function useSheetNames(documentId: number, periodKey: number): SheetNameOf {
     )?.name ?? event.sheetCode;
 }
 
+/**
+ * What was done, in words. Every key is written out so the catalogue guard sees it; an action a newer server adds is shown by
+ * its code.
+ */
+function actionLabel(action: string): string {
+  switch (action) {
+    case 'Submit':
+      return t('workflow.historyAction.Submit');
+    case 'Approve':
+      return t('workflow.historyAction.Approve');
+    case 'ApproveStep':
+      return t('workflow.historyAction.ApproveStep');
+    case 'Reject':
+      return t('workflow.historyAction.Reject');
+    case 'Reopen':
+      return t('workflow.historyAction.Reopen');
+    case 'Recall':
+      return t('workflow.historyAction.Recall');
+    case 'SourceRefreshed':
+      return t('workflow.historyAction.SourceRefreshed');
+    case 'WaitingValuesDecided':
+      return t('workflow.historyAction.WaitingValuesDecided');
+    default:
+      return action;
+  }
+}
+
 /** One row of the transition log. */
 function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: SheetNameOf }): JSX.Element {
   return (
@@ -43,7 +70,7 @@ function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: Sheet
       </Text>
       {/* The states alone don't say what was done: a return to work reads as "Approved, then Draft". */}
       <Text size="sm" data-testid="workflow-history-action">
-        {t(`workflow.historyAction.${event.action}`)}
+        {actionLabel(event.action)}
       </Text>
       <StatusBadge kind="sheet" state={event.fromState} quiet />
       <StatusBadge kind="sheet" state={event.toState} />
