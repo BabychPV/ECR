@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request, type Response } from '@playwright/test';
 import { firstDataCell } from './gridCells';
 import { signIn } from './multiSheet';
 import { arrange, createEditor, Editor, editorContext, ok } from './missingInputsFixture';
@@ -57,6 +57,45 @@ const frames = (page: Page): Promise<Frame[]> =>
     return store.__frames;
   });
 
+/** What a recalculation and its re-reads may take at most, and how long the table is watched after the last edit. */
+const RecalculationMs = 9_000;
+
+/**
+ * Notes what the page asks from here on. The answer waits until the recalculation of the edit has ended (`…/settle` says so) and the page has
+ * asked nothing for a second, at most as long as before: the watch goes on during the next edit, so what comes later is still measured.
+ */
+function followRecalculation(page: Page): () => Promise<void> {
+  const open = new Set<Request>();
+  let ended = false;
+  let quietSince = Date.now();
+  const began = (request: Request): void => {
+    if (request.url().includes('/api/')) open.add(request);
+  };
+  const over = (request: Request): void => {
+    if (open.delete(request)) quietSince = Date.now();
+  };
+  const answered = async (response: Response): Promise<void> => {
+    if (!response.url().includes('/settle?')) return;
+    const answer = (await response.json().catch(() => null)) as { job?: { state?: string }; calcStatus?: { activeJobs?: unknown[] } | null } | null;
+    const state = answer?.job?.state;
+    if (state !== undefined && state !== 'Queued' && state !== 'Running') ended = (answer?.calcStatus?.activeJobs ?? []).length === 0;
+  };
+  const onResponse = (response: Response): void => void answered(response);
+  page.on('request', began);
+  page.on('requestfinished', over);
+  page.on('requestfailed', over);
+  page.on('response', onResponse);
+
+  return async () => {
+    const until = Date.now() + RecalculationMs;
+    while (Date.now() < until && !(ended && open.size === 0 && Date.now() - quietSince >= 1_000)) await page.waitForTimeout(100);
+    page.off('request', began);
+    page.off('requestfinished', over);
+    page.off('requestfailed', over);
+    page.off('response', onResponse);
+  };
+}
+
 /** Only what differs between two states of the parts above the table. */
 function changed(before: string, now: string): string {
   const [a, b] = [before.split(', '), now.split(', ')];
@@ -88,13 +127,15 @@ test('tableStaysPut: a cell is at the same place before, during and after a save
         await watch(page);
         for (let edit = 0; edit < 2; edit += 1) {
           value += 1;
+          const recalculated = edit === 0 ? followRecalculation(page) : null;
           const saved = page.waitForResponse((answer) => answer.request().method() === 'PATCH' && answer.url().endsWith('/cells'), { timeout: 20_000 });
           await target.click();
           await page.keyboard.type(String(value));
           await page.keyboard.press('Enter');
           await saved;
           if (edit === 0) await page.screenshot({ path: `${Shots}/${language}-${String(width)}-2-saved.png` });
-          await page.waitForTimeout(9_000); // the recalculation of the edit and its re-reads
+          if (recalculated !== null) await recalculated();
+          else await page.waitForTimeout(RecalculationMs); // the whole time after the last edit: whatever comes late, of both edits
         }
         await page.screenshot({ path: `${Shots}/${language}-${String(width)}-3-after.png` });
         const all = await frames(page);
