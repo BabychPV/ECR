@@ -10,7 +10,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Reporting;
 
 /// <summary>Diagnostics: cost before and after. Prints numbers and fails on purpose. Evidence only, never merged.</summary>
-public sealed partial class ReportViewYearComputedTests
+public sealed partial class ReportViewWideTableTests
 {
     [Theory]
     [InlineData(10)]
@@ -20,8 +20,6 @@ public sealed partial class ReportViewYearComputedTests
     public async Task Wide_cost(int groups)
     {
         var report = new StringBuilder().AppendLine().AppendLine(CultureInfo.InvariantCulture, $"### {groups * 12} columns");
-        try
-        {
             var columns = Enumerable.Range(1, groups).SelectMany(g => Enumerable.Range(1, 12)
                 .Select(m => new WideColumn(YearCode(g, m), GroupType(g), (byte)m))).ToList();
             var (templateId, tpl) = await NewTemplateAsync();
@@ -68,14 +66,9 @@ public sealed partial class ReportViewYearComputedTests
                     ("all columns by month", $"SELECT * FROM rpt.[{stable}_m] WHERE _DocumentId = {doc}"),
                 })
                 {
-                    report.AppendLine($"  {what}: {await CostAsync(query)}");
+                    report.AppendLine(CultureInfo.InvariantCulture, $"  {what}: {await CostAsync(query)}");
                 }
             }
-        }
-        finally
-        {
-            await CleanupAsync();
-        }
 
         Assert.Fail(report.ToString());
     }
@@ -89,8 +82,6 @@ public sealed partial class ReportViewYearComputedTests
     public async Task Wide_dates(int count)
     {
         var report = new StringBuilder().AppendLine().AppendLine(CultureInfo.InvariantCulture, $"### {count} dates");
-        try
-        {
             var columns = Codes("D", count, CellDataType.Date);
             var (templateId, tpl) = await NewTemplateAsync();
             var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
@@ -111,11 +102,6 @@ public sealed partial class ReportViewYearComputedTests
             {
                 report.AppendLine("  preview: " + ex.Message);
             }
-        }
-        finally
-        {
-            await CleanupAsync();
-        }
 
         Assert.Fail(report.ToString());
     }

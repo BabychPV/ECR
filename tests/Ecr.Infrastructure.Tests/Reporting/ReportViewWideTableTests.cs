@@ -35,7 +35,7 @@ public sealed class WideTableDatabase : IAsyncLifetime
 /// </summary>
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
-public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClassFixture<WideTableDatabase>
+public sealed partial class ReportViewWideTableTests(WideTableDatabase database) : IClassFixture<WideTableDatabase>
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 
