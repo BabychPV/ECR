@@ -1084,6 +1084,9 @@ public sealed partial class PatchCellsHandler(
         /// <summary>The same: months that share a value an integration writes.</summary>
         public SortedSet<int> IntegrationSharedMonths { get; } = [];
 
+        /// <summary>Months that would show the new rows of an integration (<see cref="EditDecision.NewRowMonths"/>): locked, not refused.</summary>
+        public SortedSet<int> IntegrationNewRowMonths { get; } = [];
+
         /// <summary>
         /// The shared values an integration writes, by what protects them: the sheets that read the column and the approvals that
         /// are older than the row. Kept apart, not merged: an old row and a row added after an approval may be in one write.
@@ -1905,6 +1908,12 @@ public sealed partial class PatchCellsHandler(
     /// </summary>
     private static void NoteGoverningPeriod(RequestContext context, EditDecision decision)
     {
+        if (decision.NewRowMonths is { } newRowMonths)
+        {
+            context.IntegrationNewRowMonths.UnionWith(newRowMonths);
+            context.DependentReaderSheets.UnionWith(decision.DependentReaderSheets ?? []);
+        }
+
         if (decision.IntegrationMonths is { } months)
         {
             (months.Shared ? context.IntegrationSharedMonths : context.IntegrationOwnerMonths).UnionWith(months.Periods);
@@ -4003,7 +4012,7 @@ public sealed partial class PatchCellsHandler(
         // правки в каноничному порядку (аркуш ↑, копія ↑, період ↑); власні кроки — як були, у своєму місці порядку.
         var plan = DependentReaderLocks.Plan(
             context.Table.SheetDefId, context.Instance.SheetCopyId, AllInvolvedPeriods(context),
-            context.DependentReaderSheets, context.AnnualPeriods.Concat(context.IntegrationSharedMonths));
+            context.DependentReaderSheets, context.AnnualPeriods.Concat(context.IntegrationSharedMonths).Concat(context.IntegrationNewRowMonths));
         var together = await EnterIntegrationSheetsAsync(context, plan, ct).ConfigureAwait(false);
         foreach (var (step, locked) in together.Where(s => !s.Key.Reader))
         {
@@ -4071,7 +4080,8 @@ public sealed partial class PatchCellsHandler(
     private async Task<IReadOnlyDictionary<DependentReaderLocks.Step, DocumentStatus>> EnterIntegrationSheetsAsync(
         RequestContext context, IReadOnlyList<DependentReaderLocks.Step> plan, CancellationToken ct)
     {
-        if ((context.IntegrationSharedMonths.Count == 0 && context.IntegrationOwnerMonths.Count == 0)
+        if ((context.IntegrationSharedMonths.Count == 0 && context.IntegrationOwnerMonths.Count == 0
+             && context.IntegrationNewRowMonths.Count == 0)
             || CreatesRowsUnderCeiling(context) || context.MirrorInstances is { Count: > 0 })
         {
             return new Dictionary<DependentReaderLocks.Step, DocumentStatus>();
@@ -4132,6 +4142,7 @@ public sealed partial class PatchCellsHandler(
         all.UnionWith(context.AnnualPeriods);
         all.UnionWith(context.IntegrationOwnerMonths);
         all.UnionWith(context.IntegrationSharedMonths);
+        all.UnionWith(context.IntegrationNewRowMonths);
         all.Add(context.PeriodKey.Value);
         if (context.MirrorInstances is { } mirror)
         {

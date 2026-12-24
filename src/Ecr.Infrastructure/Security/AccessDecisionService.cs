@@ -2514,6 +2514,16 @@ public sealed class AccessDecisionService(
             {
                 decision = decision with { IntegrationMonths = new IntegrationMonths([(integrationYear * 100) + ownerMonth], Shared: false) };
             }
+
+            // fx-permit-rows-year-locks: every month shows the new row, also one being approved now.
+            if (newRow)
+            {
+                decision = decision with
+                {
+                    NewRowMonths = slice.IntegrationLockMonths,
+                    DependentReaderSheets = slice.OtherReaderSheets(column.Id),
+                };
+            }
         }
 
         // Прапорець «через передачу» переживає правила періоду, що замінили
