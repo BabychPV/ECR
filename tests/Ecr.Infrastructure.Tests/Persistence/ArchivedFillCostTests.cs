@@ -83,13 +83,8 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
             SELECT p.PeriodKey, {rows} + (p.Shift + d.N) * {Rows} + r.N, c.N + 1, {TableDefId}, r.N, IIF(c.N < {EnteredColumns}, 0, 1), 0
               FROM #p p CROSS JOIN #d d CROSS JOIN #r r CROSS JOIN (SELECT N FROM #r WHERE N < {2 * EnteredColumns}) c;
 
-            DECLARE @s nvarchar(max) = N'';
-            SELECT @s += N'ALTER INDEX ' + QUOTENAME(i.name) + N' ON arc.' + QUOTENAME(OBJECT_NAME(i.object_id))
-                       + N' REORGANIZE PARTITION = ' + CAST(p.partition_number AS nvarchar(10)) + N' WITH (COMPRESS_ALL_ROW_GROUPS = ON);'
-              FROM sys.indexes i
-              JOIN sys.partitions p ON p.object_id = i.object_id AND p.index_id = i.index_id AND p.rows > 0
-             WHERE i.type = 5 AND i.object_id IN (OBJECT_ID(N'arc.TableRow'), OBJECT_ID(N'arc.CellValue'));
-            EXEC (@s);
+            ALTER INDEX CCI_arc_TableRow ON arc.TableRow REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
+            ALTER INDEX CCI_arc_CellValue ON arc.CellValue REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             UPDATE STATISTICS arc.CellValue; UPDATE STATISTICS arc.TableRow;
             """);
 
