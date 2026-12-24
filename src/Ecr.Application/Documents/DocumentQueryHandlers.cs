@@ -942,9 +942,16 @@ public sealed class GetDocumentHandler(
             }
         }
 
+        // fx-year-card: in the year layout "stale" is about all months, so the limits of the reader are asked for each of them.
+        var staleYear = staleMonths is not null && periodKey is { } cardPeriod && CardPeriod(cardPeriod).IsValid
+                        && (document.ResultsStale == true
+                            || (document.ResultsStale is not null && DocumentSheetVisibility.HasRestrictions(profile)))
+            ? await StaleYearOfAsync(document, cardPeriod, ct).ConfigureAwait(false)
+            : null;
+
         // ⛔ Приховані від читача аркуші не потрапляють у склад, стан і лічильники картки.
         var narrowed = (await DocumentSheetVisibility
-            .ApplyAsync(access, profile, [document], periodKey, known: null, ct).ConfigureAwait(false))[0];
+            .ApplyAsync(access, profile, [document], periodKey, known: null, ct, staleYear: staleYear).ConfigureAwait(false))[0];
 
         // ⛔ R-7: позначка пізніх правок — лише по тому, що читач бачить.
         // ✎ D-446: для документа-надання `ReadScopeAsync` дає ВЛАСНІ межі учасника — ті самі, з якими перелік рахує
@@ -1015,18 +1022,9 @@ public sealed class GetDocumentHandler(
         // після успішного «Перерахувати» річного документа банер лишався назавжди. Запити — лише коли картка застаріла.
         if (staleMonths is not null && result.ResultsStale == true && periodKey is { } stalePeriod)
         {
-            // ✎ Огляд L3: річна розкладка — за версією ПЕРІОДУ (як «Перерахувати», RecalculateDocumentHandler): документ, що
-            // перейшов на нову версію, у старих періодах лишається на старій розкладці.
-            var yearLayout = layouts is { HasAny: true } && timeline is not null
-                ? layouts.IsYearVersion(
-                    await timeline.VersionOfAsync(document.ProjectId, document.TemplateId, stalePeriod, ct).ConfigureAwait(false))
-                : string.Equals(result.TemplateLayout, nameof(TemplateLayout.YearWithMonthColumns), StringComparison.Ordinal);
-            var year = yearLayout && string.Equals(result.PeriodKind, nameof(PeriodKind.Monthly), StringComparison.Ordinal)
-                ? stalePeriod / 100
-                : (int?)null;
             var recalculable = (await staleMonths
                     .CalcStaleMonthsAsync(
-                        document.Id, stalePeriod, year,
+                        document.Id, stalePeriod, staleYear,
                         profile.AdministersAll, ct, profile)
                     .ConfigureAwait(false))
                 .Where(m => m.Recalculable)
@@ -1060,6 +1058,22 @@ public sealed class GetDocumentHandler(
         var (names, truncated) = await stepApprovers.ResolveAsync(document.Id, period, ct).ConfigureAwait(false);
 
         return result with { StepApproverNames = names, StepApproverNamesTruncated = truncated };
+    }
+
+    /// <summary>
+    /// The year the stale results of the card are about; <c>null</c> - only its month. The layout is that of the version of the PERIOD, as
+    /// in "Recalculate" (<see cref="RecalculateDocumentHandler"/>): a document moved to a new version keeps the old layout in old periods.
+    /// </summary>
+    private async Task<int?> StaleYearOfAsync(DocumentSummary document, int periodKey, CancellationToken ct)
+    {
+        var yearLayout = layouts is { HasAny: true } && timeline is not null
+            ? layouts.IsYearVersion(
+                await timeline.VersionOfAsync(document.ProjectId, document.TemplateId, periodKey, ct).ConfigureAwait(false))
+            : string.Equals(document.TemplateLayout, nameof(TemplateLayout.YearWithMonthColumns), StringComparison.Ordinal);
+
+        return yearLayout && string.Equals(document.PeriodKind, nameof(PeriodKind.Monthly), StringComparison.Ordinal)
+            ? periodKey / 100
+            : null;
     }
 
     /// <summary>

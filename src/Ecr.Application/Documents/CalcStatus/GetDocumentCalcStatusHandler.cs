@@ -81,8 +81,7 @@ public sealed class GetDocumentCalcStatusHandler(
         {
             var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
             hidden = DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(key))
-                     || (year is { } y && Enumerable.Range(1, 12)
-                         .Any(m => DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(y, m)))));
+                     || (year is { } y && DocumentSheetVisibility.NarrowedInYear(scope, y));
         }
 
         var me = currentUser.UserId;
