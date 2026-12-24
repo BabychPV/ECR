@@ -40,6 +40,11 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
     private const string ArchivePartBefore = "AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)";
 
+    /// <summary>The bindings of the owner months are joined by hash (rpt-wide-view-row-size): the same rows, golden leaves the kind of join open.</summary>
+    private const string BindingsByHash = "INNER HASH JOIN (SELECT bb.Id, ";
+
+    private const string BindingsBefore = "JOIN (SELECT bb.Id, ";
+
     private const string GoldenProcedure = "rpt.usp_GenerateTemplateViews_GoldenMain1221";
 
     private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_viewwork");
@@ -112,11 +117,13 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
             var withLateRows = 0;
             foreach (var (name, text) in golden.Views)
             {
-                // Three meant differences: where a month lies follows the log of transfers; the rows by month of a monthly version take each month only from its own sheet, and the first
-                // month leaves out the rows added after its approval. Golden knows no such conditions; without them the texts are the same.
+                // Four meant differences: where a month lies follows the log of transfers; the bindings of the owner months are joined by hash;
+                // the rows by month of a monthly version take each month only from its own sheet; the first month leaves out the rows added
+                // after its approval. Golden knows none of them; without them the texts are the same.
                 var followsLog = current.Views[name];
                 var bare = string.Join('\n', followsLog.Split('\n').Where(l => !ArchivedMonthLines.Any(x => l.Contains(x, StringComparison.Ordinal))))
-                    .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal);
+                    .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal)
+                    .Replace(BindingsByHash, BindingsBefore, StringComparison.Ordinal);
                 Assert.True(name.EndsWith("_m", StringComparison.Ordinal) || bare.Length < followsLog.Length, $"view {name} does not ask where a month lies");
                 var lines = bare.Split('\n');
                 var now = string.Join('\n', lines.Where(l => !l.Contains(LateRowRule, StringComparison.Ordinal)));
