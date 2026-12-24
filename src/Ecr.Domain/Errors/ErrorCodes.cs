@@ -610,6 +610,7 @@ public static class ErrorCodes
     /// <item><c>err.ECR-SUB-4221.orphanedRows</c> — рядки <c>IsOrphaned</c> (ФВ-8.13);</item>
     /// <item><c>err.ECR-SUB-4221.staleMethodologyResults</c> — застарілі
     /// результати прив'язаних методологій (F-05);</item>
+    /// <item><c>err.ECR-SUB-4221.neverCalculated</c>, <c>….neverCalculatedNoRight</c>: the month was never calculated;</item>
     /// <item><c>err.ECR-SUB-4221.validationBlocked</c> — незакриті блокувальні
     /// помилки валідації аркуша;</item>
     /// <item><c>err.ECR-SUB-4221.hiddenIssues</c> — блокувальні помилки лише в

@@ -1463,7 +1463,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                   JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                           JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                          WHERE rd.DataChangedAt > m.InputsAsOf) END AS ChangedRegistries,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson
+                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson,
+                       CAST(CASE WHEN m.RunId IS NULL AND NOT EXISTS (
+                            SELECT 1
+                              FROM doc.Document AS nd
+                              JOIN calc.CalculationRun AS nr WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                                ON nr.ProjectId = nd.ProjectId
+                               AND (nr.DocumentId IS NULL OR nr.DocumentId = nd.Id)
+                             WHERE nd.Id = {0}
+                               AND nr.Status = N'Current'
+                               AND nr.PeriodKey = {1}) THEN 1 ELSE 0 END AS bit) AS NeverCalculated
                   FROM (SELECT 1 AS One) AS o
                  OUTER APPLY (
                       SELECT TOP (1)
@@ -1513,7 +1522,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var ofFormulas = FormulaRegistries(rows[0].FormulaRegistriesJson);
         if (rows[0].RunId is not { } runId)
         {
-            return Freshness(null, null, ofFormulas);
+            return Freshness(null, null, ofFormulas) with { NeverCalculated = rows[0].NeverCalculated };
         }
 
         // RT-25 (ФВ-9.19): правка ДОВІДНИКА, який читає методологія цього документа, теж робить
@@ -1585,7 +1594,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                   JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                           JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                          WHERE rd.DataChangedAt > x.InputsAsOf) END AS ChangedRegistries,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson
+                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson,
+                       CAST(CASE WHEN x.RunId IS NULL AND NOT EXISTS (
+                            SELECT 1
+                              FROM doc.Document AS nd
+                              JOIN calc.CalculationRun AS nr WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                                ON nr.ProjectId = nd.ProjectId
+                               AND (nr.DocumentId IS NULL OR nr.DocumentId = nd.Id)
+                             WHERE nd.Id = {0}
+                               AND nr.Status = N'Current'
+                               AND nr.PeriodKey = p.PeriodKey) THEN 1 ELSE 0 END AS bit) AS NeverCalculated
                   FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
                        SELECT TOP (1)
@@ -1681,7 +1699,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         {
             result[row.PeriodKey] = Freshness(
                 row.CalculatedAt, row.InputsChangedAt,
-                [.. registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], .. FormulaRegistries(row.FormulaRegistriesJson)]);
+                [.. registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], .. FormulaRegistries(row.FormulaRegistriesJson)])
+                with { NeverCalculated = row.NeverCalculated };
         }
 
         return result;
@@ -1704,7 +1723,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>
     public sealed record PeriodFreshnessRow(
         int PeriodKey, long? RunId, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
-        int ChangedRegistries, string? FormulaRegistriesJson);
+        int ChangedRegistries, string? FormulaRegistriesJson, bool NeverCalculated);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
     public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
@@ -1773,7 +1792,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// </remarks>
     public sealed record FreshnessRow(
         long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
-        int ChangedRegistries, string? FormulaRegistriesJson);
+        int ChangedRegistries, string? FormulaRegistriesJson, bool NeverCalculated);
 
     /// <summary>Довідник, змінений після прогону (RT-25).</summary>
     public sealed record RegistryChangeRow(string Code, DateTime ChangedAt);

@@ -519,6 +519,11 @@ public sealed class RecalculateDocumentHandler(
             || (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(periodKey).HiddenSheetIds().Count == 0;
     }
 
+    /// <summary>Whether the person may recalculate one sheet they can open: what the button of the sheet asks for.</summary>
+    internal static async Task<bool> MayRecalculateSheetAsync(
+        Security.IAccessDecisionService access, Security.AccessProfile profile, long documentId, CancellationToken ct)
+        => HasUnnarrowedRead(profile, await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false));
+
     private static bool HasUnnarrowedRead(Security.AccessProfile profile, int? projectId) => HasUnnarrowed(profile, projectId, Permission);
 
     private static bool HasUnnarrowed(Security.AccessProfile profile, int? projectId, string permission)

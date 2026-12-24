@@ -268,7 +268,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         ArgumentNullException.ThrowIfNull(cache);
 
         var result = stored
-            .Where(m => m.MessageKey != Workflow.SubmitBlockChecks.StaleMethodologyMessageKey && !IsOutdatedNote(m)
+            .Where(m => !Workflow.SubmitBlockChecks.IsAboutFreshness(m.MessageKey) && !IsOutdatedNote(m)
                         && !(liveGates is not null && IsTransientGate(m)))
             .ToList();
         result.AddRange(liveStale);
@@ -452,7 +452,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     public static void DropCoveredOverdueWarning(List<ValidationMessage> messages)
     {
         ArgumentNullException.ThrowIfNull(messages);
-        if (messages.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey))
+        if (messages.Exists(m => Workflow.SubmitBlockChecks.IsAboutFreshness(m.MessageKey)))
         {
             messages.RemoveAll(m => m.MessageKey == Workflow.SourceCascadePendingCheck.OverdueMessageKey);
         }

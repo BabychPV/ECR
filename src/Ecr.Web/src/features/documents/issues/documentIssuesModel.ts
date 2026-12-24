@@ -13,7 +13,7 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
-import { gateOf, isStaleResults, SubmitBlockedRule, type GateKind } from './documentIssueGates';
+import { gateOf, isNeverCalculated, isStaleResults, SubmitBlockedRule, type GateKind } from './documentIssueGates';
 import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
@@ -463,7 +463,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           : joinWhere([tableName(table), column, sources.yearLayout ? monthsLabel(periodsOf(group.findings)) : null]),
       why:
         first.ruleCode === SubmitBlockedRule
-          ? submitBlockedWhy(staleResults, t)
+          ? submitBlockedWhy(staleResults, t, isNeverCalculated(first))
           : required
             ? requiredWhy(first)
             : severity === 'error'
@@ -937,7 +937,8 @@ function requiredWhy(finding: ValidationFindingDto): string {
  * ✎ P-1204-ISSUES-FINAL: the kind — by the response `messageKey` (`isStaleResults`); for a result saved before the fix (no key),
  * the refusal shape remains (on a table, no row and column).
  */
-export function submitBlockedWhy(isStaleResults: boolean, translate: (key: string) => string = t): string {
+export function submitBlockedWhy(isStaleResults: boolean, translate: (key: string) => string = t, neverCalculated = false): string {
+  if (neverCalculated) return translate('inspector.issues.why.neverCalculated');
   return translate(isStaleResults ? 'inspector.issues.why.staleResults' : 'inspector.issues.why.hidden');
 }
 

@@ -12,7 +12,7 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// A value no calculation has seen, with the automatic recalculation after an edit switched off: nothing is queued, so nothing but the
-/// submission and the approval themselves can tell the person that the numbers don't hold the value.
+/// submission itself can tell the person that the numbers don't hold the value.
 /// </summary>
 public sealed partial class MethodologyScriptEndToEndTests
 {
@@ -49,19 +49,81 @@ public sealed partial class MethodologyScriptEndToEndTests
             .ConfigureAwait(true);
 
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"{value}: submitted with {(int)status} {body}");
-        Assert.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, body, StringComparison.Ordinal);
+        Assert.Contains(
+            value == Unseen.NeverCalculated ? SubmitBlockChecks.NeverCalculatedMessageKey : SubmitBlockChecks.StaleMethodologyMessageKey,
+            body, StringComparison.Ordinal);
     }
+
+    /// <summary>"Check" shows the same refusal; the recalculation it asks for clears it, and the sheet is submitted.</summary>
+    /// <param name="noNumbers">
+    /// The methodology takes no row of the sheet: the run ends without a number for the document. That is a calculation too, otherwise
+    /// such a sheet could never be submitted.
+    /// </param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_month_never_calculated_is_shown_by_the_check_until_it_is_calculated(bool noNumbers)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, u) = await UnseenStandAsync(app, calculate: false, noNumbers).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        var sheet = new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true };
+
+        var check = await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
+        Assert.Contains(SubmitBlockChecks.NeverCalculatedMessageKey, check.Body, StringComparison.Ordinal);
+        Assert.Contains(SubmitBlockChecks.NeverCalculatedMessageKey, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
+
+        await RecalculateAsync(app, author, s).ConfigureAwait(true);
+        Assert.Equal(noNumbers ? 0 : 1, (await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Count);
+
+        // The stored check was made before the calculation; the refusal in it is gone without a new check.
+        Assert.DoesNotContain(SubmitBlockChecks.NeverCalculatedMessageKey, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
+        var submitted = await WorkflowAsync(author, s, "submit", sheet).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
+    /// <summary>A sheet no methodology writes to asks for no calculation.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_sheet_without_a_methodology_is_submitted_in_a_month_never_calculated()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, _) = await UnseenStandAsync(app, calculate: false).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+
+        var submitted = await WorkflowAsync(author, s, "submit", new { sheetDefId = b.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true })
+            .ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
+    private static async Task<string> StoredCheckAsync(HttpClient client, Stand s)
+        => (await JsonAsync(
+            await client.GetAsync(new Uri(
+                $"/api/v1/documents/{s.Document.DocumentId}/validation?periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(false),
+            HttpStatusCode.OK).ConfigureAwait(false)).GetRawText();
 
     private EcrApiFactory AppWithoutAutomaticRecalculation()
         => new(sql) { Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = "false" } };
 
     /// <summary>Two sheets; the methodology writes to the first and reads both: value times the sum of the second.</summary>
-    private async Task<(Stand First, Stand Second, Users Users)> UnseenStandAsync(EcrApiFactory app, bool calculate)
+    private async Task<(Stand First, Stand Second, Users Users)> UnseenStandAsync(
+        EcrApiFactory app, bool calculate, bool noNumbers = false)
     {
         var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(false);
         var b = await AddSecondSheetAsync(s, value: 4m).ConfigureAwait(false);
         await using (var db = s.Builder.CreateContext())
         {
+            if (noNumbers)
+            {
+                await db.CellValues.Where(c => c.TableRowId == s.Document.RowIds[0] && c.ValueString == "gas")
+                    .ExecuteUpdateAsync(x => x.SetProperty(c => c.ValueString, "oil")).ConfigureAwait(false);
+            }
+
             var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == s.Document.DocumentId).ConfigureAwait(false);
             document.IncludeSheet(s.Document.SheetDefId);
             document.IncludeSheet(b.Document.SheetDefId);
@@ -72,7 +134,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var m = await CreateScriptVersionAsync(u.Author, "U").ConfigureAwait(false);
         await SaveTextAsync(
             u.Author, m,
-            $"rows from {s.TableCode};\ntable Src = {b.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * Sum(Src.{b.ValueColumn});").ConfigureAwait(false);
+            $"rows from {s.TableCode} where row.{s.KindColumn} == \"gas\";\ntable Src = {b.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * Sum(Src.{b.ValueColumn});").ConfigureAwait(false);
         await AddGoldenAsync(u.Author, m, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":40}""").ConfigureAwait(false);
         await PublishAsync(u.Publisher, m).ConfigureAwait(false);
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(false);
