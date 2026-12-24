@@ -13,6 +13,7 @@ public sealed partial class MaterializeCollectedDataJob
     public async Task<bool> WriteAsync(object payload, IJobProgress progress, CancellationToken ct)
     {
         _busy.Clear();
+        _refused.Clear();
         await ExecuteAsync(payload, progress, ct).ConfigureAwait(false);
         return payload is MaterializeTask task && _busy.Contains(task.TableInstanceId);
     }

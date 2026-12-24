@@ -93,7 +93,7 @@ public sealed partial class SourceEventSyncJob(
     private readonly List<long> _droppedLinkIds = [];
 
     // Of ONE run: a row was changed at every attempt, and the values of its event are not written.
-    private bool _conflicts;
+    private readonly HashSet<SourceEventBusyRows> _busy = [];
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "source-event-sync";
@@ -128,7 +128,7 @@ public sealed partial class SourceEventSyncJob(
 
         // Прогін, його автор і підтвердження масового видалення — для журналу складу видалених (Б1) і ліміту (Б3).
         _runId = Guid.NewGuid().ToString("N");
-        _conflicts = false;
+        _busy.Clear();
         _confirmedRemovals = request.ConfirmRemoval && request.ConfirmedRemovals is { } confirmed
             ? confirmed.Where(c => c.MapId > 0 && c.Candidates > 0)
                 .GroupBy(c => c.MapId)
@@ -298,14 +298,15 @@ public sealed partial class SourceEventSyncJob(
 
         await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
 
-        // Queued before this job ends: whoever waits for the events of the source (a refresh) sees a live job all the time. A repeat never
-        // removes in bulk: what a person has confirmed was for this run.
-        if (_conflicts && jobs is not null)
+        // Queued before this job ends: whoever waits for the events of these documents (a refresh) sees a live job all the time. It has the target
+        // of the ordinary run, so that two runs never write the same links, and it names the documents, so that the others do not wait for it. A
+        // repeat never removes in bulk: what a person has confirmed was for this run.
+        if (_busy.Count > 0 && jobs is not null)
         {
             _ = await jobs
                 .EnqueueCoalescedDelayedAsync<ISourceEventSyncJob>(
                     SourceEventSyncTarget.Of(entity.Id),
-                    request with { ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1 },
+                    request with { ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy] },
                     MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct, createdByUserId: null)
                 .ConfigureAwait(false);
         }
@@ -2116,7 +2117,11 @@ public sealed partial class SourceEventSyncJob(
         outcome ??= new RowOutcome();
         var periodKey = new PeriodKey(item.Target!.PeriodKey);
 
-        _conflicts |= outcome.WriteConflict;
+        if (outcome.WriteConflict)
+        {
+            _busy.Add(new SourceEventBusyRows(map.DocumentId, periodKey.Value));
+        }
+
         if (outcome.WriteConflict || outcome.Awaiting || outcome.Failure is not null)
         {
             events.Add(new CoverageEvent(

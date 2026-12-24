@@ -468,6 +468,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Ports.ICellPatcher, Integration.IntegrationCellPatcher>();
         services.AddScoped<Application.Ports.ICoverageJournal, Integration.CoverageJournal>();
         services.AddScoped<Application.Ports.IMaterializeCollectedDataJob, Jobs.MaterializeCollectedDataJob>();
+        services.AddSingleton<Jobs.SourceFoldMarks>();
 
         // HSE301:A4 — автоперерахунок після запису без людини (V-5 → D-174).
         // Без цього рядка `MaterializeCollectedDataJob` отримав би `null` у

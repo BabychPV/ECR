@@ -62,7 +62,10 @@ public sealed partial class MaterializeCollectedDataJob(
     IMonthColumnRouter? monthRouter = null,
 
     // The same job again after a conflict at every attempt. `null` (a direct constructor in tests) — only the journal tells.
-    IBackgroundJobScheduler? jobs = null) : IMaterializeCollectedDataJob
+    IBackgroundJobScheduler? jobs = null,
+
+    // What the newest folds came to. `null` (a direct constructor in tests) - a refresh folds each time.
+    SourceFoldMarks? marks = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -1009,4 +1012,11 @@ public sealed record MaterializeTask(
     /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int Repeat { get; init; }
+
+    /// <summary>
+    /// The bound cells are folded only when they are not done with a reading that ended then; <c>null</c> - always. For a refresh: the job after
+    /// a collection has new values and always folds.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public DateTime? SettledSince { get; init; }
 }

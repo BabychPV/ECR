@@ -195,20 +195,30 @@ public sealed class SourceRefreshJob(
         {
             await SortAsync<ISourceEventSyncJob>(
                     source, SourceEventSyncTarget.Of(source), new SourceEventSyncRequest(source),
-                    job => job.State == "Succeeded" ? Ended.Well : Ended.Badly)
+                    job => job.State == "Succeeded" ? Ended.Well : Ended.Badly, IsOfOthers)
                 .ConfigureAwait(false);
         }
 
         return reading;
 
-        async Task SortAsync<TJob>(int source, string target, object work, Func<SourceJobLookup.Seen, Ended> endOf)
+        // One run writes the events of all documents of the source. Its repeat after a row that was being changed is for the documents it names: a
+        // person who edits a row there holds nobody else.
+        bool IsOfOthers(SourceJobLookup.Seen job)
+            => BusyOf(job) is { Count: > 0 } busy
+               && !busy.Any(b => b.DocumentId == request.DocumentId && b.PeriodKey == request.PeriodKey);
+
+        async Task SortAsync<TJob>(
+            int source, string target, object work, Func<SourceJobLookup.Seen, Ended> endOf, Func<SourceJobLookup.Seen, bool>? others = null)
             where TJob : IBackgroundJob
         {
             var key = DbBackgroundJobScheduler.TargetKeyOf<TJob>(target);
-            var job = await lookup.FindAsync(key, request.Awaited?.GetValueOrDefault(key), ct).ConfigureAwait(false);
+            var job = await lookup.FindAsync(key, request.Awaited?.GetValueOrDefault(key), ct, others).ConfigureAwait(false);
             if (job is { IsLive: true })
             {
-                reading.Awaited[key] = job.JobId;
+                // A repeat put off before this press comes now: the person waits for it.
+                reading.Awaited[key] = job.State == "Queued" && job.StartedAt < request.RequestedAt && BusyOf(job) is not null
+                    ? await JoinOrStartAsync<TJob>(key, target, work, lookup, ct).ConfigureAwait(false)
+                    : job.JobId;
                 (job.State == "Running" && clock.UtcNow - job.StartedAt > settings.MaxReading ? reading.Failed : reading.Waiting).Add(source);
                 return;
             }
@@ -249,12 +259,19 @@ public sealed class SourceRefreshJob(
                     """,
                     ct)
                 .ConfigureAwait(false);
+
+            // A repeat that is put off is joined through the queue: that brings it forward to now.
             var job = await lookup.FindAsync(key, knownJobId: null, ct).ConfigureAwait(false) is { IsLive: true } live
+                      && (live.State == "Running" || BusyOf(live) is null)
                 ? live.JobId
                 : await jobs.EnqueueCoalescedAsync<TJob>(target, work, ct, createdByUserId: null).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
             return job;
         });
+
+    /// <summary>The documents a repeat of the events of a source is for; <c>null</c> - it is not a repeat, or the queue does not tell.</summary>
+    private static IReadOnlyList<SourceEventBusyRows>? BusyOf(SourceJobLookup.Seen job)
+        => job.Payload is { } payload && payload.Contains("\"busy\"", StringComparison.Ordinal) ? SourceEventSyncRequest.Parse(payload).Busy : null;
 
     /// <summary>What an ended job of a source means for this refresh.</summary>
     private enum Ended
@@ -319,11 +336,13 @@ public sealed class SourceRefreshJob(
         var busy = new HashSet<int>();
         foreach (var target in feeds.Targets.Where(t => reading.ReadAt.ContainsKey(t.SourceEntityId)))
         {
-            // The bindings of a table are folded for all documents of the project at once: somebody may have done it for this reading already.
-            var fold = target.HasBindings && !await FoldedAsync(target, reading.ReadAt[target.SourceEntityId], ct).ConfigureAwait(false);
             var task = new MaterializeTask(
                 target.SourceEntityId, target.ProjectId, target.DocumentId, target.TableInstanceId, target.PeriodKey, bounds.StartUtc, bounds.EndUtc,
-                CellBindings: fold);
+                CellBindings: target.HasBindings)
+            {
+                // The bindings of a table are folded for all documents of the project at once: somebody may have done it for this reading already.
+                SettledSince = reading.ReadAt[target.SourceEntityId],
+            };
             if (await materialize.WriteAsync(task, Silent.Instance, ct).ConfigureAwait(false))
             {
                 busy.Add(target.SourceEntityId);
@@ -333,41 +352,6 @@ public sealed class SourceRefreshJob(
         }
 
         return busy;
-    }
-
-    /// <summary>
-    /// Whether the bound cells of the table have the values of this reading. That they are folded is not enough: the fold is stored before the
-    /// cells are written, and that write may still go on, or have met a row that was being changed. A cell that a person holds counts as it is.
-    /// </summary>
-    private async Task<bool> FoldedAsync(MaterializationTarget target, DateTime readAt, CancellationToken ct)
-    {
-        var cells = await (
-                from v in db.CellSourceValues.AsNoTracking()
-                where v.TableInstanceId == target.TableInstanceId && v.PeriodKey == target.PeriodKey
-                join b in db.CellSourceBindings.AsNoTracking() on v.BindingId equals b.Id
-                join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
-                where m.SourceEntityId == target.SourceEntityId
-                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
-                select new
-                {
-                    v.FoldedAt,
-                    v.Value,
-                    c.DataType,
-                    c.Scale,
-                    Held = db.TableRows.Any(r => r.PeriodKeyValue == v.PeriodKey && r.TableInstanceId == v.TableInstanceId
-                                                 && r.RowKeyValue == b.RowKey && !r.IsDeleted
-                                                 && db.CellFormulaOverrides.Any(o => o.PeriodKeyValue == v.PeriodKey && o.TableRowId == r.Id
-                                                                                     && o.ColumnDefId == b.ColumnDefId)),
-                    Cell = (from r in db.TableRows
-                            where r.PeriodKeyValue == v.PeriodKey && r.TableInstanceId == v.TableInstanceId && r.RowKeyValue == b.RowKey && !r.IsDeleted
-                            join x in db.CellValues on new { r.PeriodKeyValue, r.Id } equals new { x.PeriodKeyValue, Id = x.TableRowId }
-                            where x.ColumnDefId == b.ColumnDefId && !x.IsEmpty && !x.IsCalculated
-                            select x.ValueNumeric).FirstOrDefault(),
-                })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        return cells.Count > 0 && cells.TrueForAll(c => c.FoldedAt >= readAt
-            && (c.Held || (c.Value is { } value && c.Cell == IntegrationValueScale.Round(value, c.DataType, c.Scale))));
     }
 
     private async Task<string> NamesAsync(List<int> sources, CancellationToken ct)
