@@ -96,6 +96,31 @@ SELECT added.Late
                     WHERE f.ProjectId = @ProjectId AND f.PeriodKey > (@PeriodKey / 100) * 100 AND f.PeriodKey < @PeriodKey);
 GO
 
+-- fx-archive-return-cut-off: the months whose data lie in the archive by the run log: the last COMPLETED run that covers the month moved it
+-- there (the same rule as ArchiveAwareCellReader.IsArchivedAsync). While a year is being returned, or after its return was cut off, doc.*
+-- holds a part of it, so a row found there proves nothing: such a month is read from arc.* only. The return clears the archive in ONE
+-- transaction and closes its run after it; between the two (or if it stops there) nothing is left in arc.*, and the month is in doc.*.
+-- A table that is filled once per read, on purpose: written into the views, the log would be searched for every sheet or row. Without
+-- an archived year it is empty.
+CREATE OR ALTER FUNCTION rpt.fn_ArchivedMonths ()
+RETURNS @months TABLE (ProjectId int NOT NULL, PeriodKey int NOT NULL,
+                       INDEX IX_ArchivedMonths UNIQUE CLUSTERED (ProjectId, PeriodKey))   -- its own name, see rpt.fn_HiddenRows
+AS
+BEGIN
+    INSERT @months (ProjectId, PeriodKey)
+    SELECT p.ProjectId, p.PeriodKey
+      FROM itg.ArchiveRun AS moved
+      JOIN doc.Period     AS p ON p.ProjectId = moved.ProjectId AND p.PeriodKey BETWEEN moved.FromPeriodKey AND moved.ToPeriodKey
+     WHERE moved.Direction = N'ToArchive' AND moved.[Status] = N'Completed'
+       AND NOT EXISTS (SELECT 1 FROM itg.ArchiveRun AS later
+                        WHERE later.ProjectId = moved.ProjectId AND later.[Status] = N'Completed'
+                          AND p.PeriodKey BETWEEN later.FromPeriodKey AND later.ToPeriodKey
+                          AND (later.StartedAt > moved.StartedAt OR (later.StartedAt = moved.StartedAt AND later.Id > moved.Id)))
+       AND p.PeriodKey IN (SELECT kept.PeriodKey FROM arc.TableInstance AS kept);
+    RETURN;
+END;
+GO
+
 -- ══ Шар СИРИХ даних документів для SSRS ════════════════════════════════════
 -- Рішення людини 2026-09-30: «для SSRS ми маємо просто підготувати сирі дані
 -- на основі яких він буде формувати звіти сам». Отже тут — лише дані
@@ -112,7 +137,8 @@ GO
 -- «фільтр у вʼюсі» (ФВ-10.11), яке стосувалося зрізів звітності (прибрані P-1124-3, D-NEW).
 --
 -- ✎ R-1 (рішення PO 11.11, D-498): гаряча гілка (`doc.*`, IsArchived = 0) UNION ALL архівна (`arc.*`, IsArchived = 1) —
--- лише екземпляри, яких немає в `doc.*` (проміжні стани архівації/повернення: гаряча копія має перевагу, як F-13).
+-- лише екземпляри, яких немає в `doc.*`. ✎ 2026-12-25 (fx-archive-return-cut-off): місяць, який останній завершений перенос поклав
+-- в архів (rpt.fn_ArchivedMonths), читається лише з `arc.*`, навіть коли повернення вже скопіювало частину в `doc.*`.
 -- Архівна гілка — ДОСЛІВНО гаряча із заміною `doc.CellValue`/`doc.TableRow`/`doc.TableInstance` на `arc.*` (сторож
 -- ReportArchiveBranchTests). Колонка IsArchived — останньою.
 -- ✎ B138 (B75, D-537): _WorkflowMode — режим погодження версії шаблону РЯДКА (cfg.TemplateVersion.WorkflowMode: 0 SubmitApprove,
@@ -152,6 +178,7 @@ JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.Ta
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -173,6 +200,7 @@ WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
+  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
@@ -201,6 +229,7 @@ JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.Ta
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -222,7 +251,7 @@ WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL)
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
@@ -256,6 +285,7 @@ JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.Ta
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -284,6 +314,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
   AND cv.IsEmpty = 0
+  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
@@ -317,6 +348,7 @@ JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.Ta
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -345,7 +377,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
   AND cv.IsEmpty = 0
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL);
 GO
 
 -- Q-17.slotmap (P3, ON <= 1,2x OFF): READ MODEL слотів вʼюх із маршрутизацією місяців (@MonthRouting = 1). Рядок = (вʼюха,
@@ -1467,7 +1499,8 @@ BEGIN
         SET @stateJoin = CONCAT(N'
 LEFT JOIN wf.ApprovalState AS a ON a.DocumentId = d.Id AND a.SheetDefId = ', CAST(@sheet AS nvarchar(10)),
 N' AND a.PeriodKey = ti.PeriodKey
-                               AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))');
+                               AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
+LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey');
         SET @ownerState = CONCAT(N'
                                                           LEFT JOIN wf.ApprovalState AS oa ON oa.DocumentId = oi.DocumentId AND oa.SheetDefId = ',
                                  CAST(@sheet AS nvarchar(10)), N' AND oa.PeriodKey = oi.PeriodKey AND oa.SheetCopyId IS NULL');
@@ -2034,9 +2067,10 @@ N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
 ', @marker, N': ', @header, N'. Не редагувати руками.
 ', REPLACE(rpt.fn_ViewBranchSources(@body, 0), N'{ISARC}', N'0'), N'
+  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
 UNION ALL
 ', REPLACE(rpt.fn_ViewBranchSources(@pcBody, 1), N'{ISARC}', N'1'), N'
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);');
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL);');
 
         -- ⚠ Порівнюється текст від позначки, а не весь: заголовок
         -- `CREATE OR ALTER VIEW` сервер не зобов'язаний зберігати дослівно.
@@ -2860,7 +2894,8 @@ BEGIN
         SET @stateJoin = CONCAT(N'
 LEFT JOIN wf.ApprovalState AS a ON a.DocumentId = d.Id AND a.SheetDefId = ', @sheetCase,
 N' AND a.PeriodKey = ti.PeriodKey
-                               AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))');
+                               AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
+LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey');
         SET @ownerState = CONCAT(N'
                                                           LEFT JOIN wf.ApprovalState AS oa ON oa.DocumentId = oi.DocumentId AND oa.SheetDefId = ',
                                  REPLACE(@sheetCase, N'ti.TableDefId', N'oi.TableDefId'), N' AND oa.PeriodKey = oi.PeriodKey AND oa.SheetCopyId IS NULL');
@@ -3496,7 +3531,8 @@ WHERE ti.TableDefId IN (', @tids, N')',
         -- R-1 (D-498): the replacement touches the tail only (FROM/JOIN/APPLY/WHERE). It holds no literals with names (view names
         -- in @vnLit are sanitised to [A-Za-z0-9_]), so REPLACE changes table names only. doc.Document, doc.Project, doc.Period,
         -- doc.DocumentSheet, wf.*, calc.*, cfg.*, rpt.ViewSlot are not archived (03-archive-proc.sql). The archive branch takes
-        -- only the instances absent from doc.* (intermediate archive/restore states: the hot copy wins, like F-13).
+        -- only the instances absent from doc.*, and all of a month that lies in the archive (rpt.fn_ArchivedMonths): there the hot
+        -- branch gives nothing, because a return under way or cut off leaves a part of the year in doc.*.
         -- AN-163 seeks doc.CellValue through its clustered B-tree (FORCESEEK); arc.CellValue is a clustered columnstore, where
         -- that hint is an error ("cannot be used with the column store index"), so the archive tail drops it.
         -- ✎ P5 (project-window §10.4): the calculation fragment carries {CR}/{RUN}/{BND} placeholders - the hot tail gets the
@@ -3504,8 +3540,9 @@ WHERE ti.TableDefId IN (', @tids, N')',
         -- with a marker: a binding changed after the transfer does not change archived numbers) - rpt.fn_ViewBranchSources.
         SET @tailArc = rpt.fn_ViewBranchSources(@tail, 1)
                      + N'
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)';
-        SET @tail = rpt.fn_ViewBranchSources(@tail, 0);
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL)';
+        SET @tail = rpt.fn_ViewBranchSources(@tail, 0) + N'
+  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey';
         SET @sql = CONCAT(
 N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
@@ -3971,6 +4008,7 @@ JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.Ta
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -4069,6 +4107,7 @@ LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.Re
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
+  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        d.Id AS DocumentId, d.BusinessKey AS DocumentKey,
@@ -4093,6 +4132,7 @@ JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.Ta
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -4191,7 +4231,7 @@ LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.Re
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL);
 GO
 
 -- R-4 (аудит 2026-11): розшифрування Id для SSRS (rpt_reader бачить лише rpt.*): записи довідників, одиниці, підписи
@@ -4604,6 +4644,7 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
   JOIN doc.Document              AS d   ON d.Id = g.DocumentId
   JOIN doc.Project               AS pr  ON pr.Id = d.ProjectId
   JOIN doc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
+  LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
   JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
   JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
   LEFT JOIN doc.DocumentSheet    AS dsh ON dsh.Id = ti.SheetCopyId
@@ -4615,6 +4656,7 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
   -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
   AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
                    WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
+  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
 UNION ALL
 SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
        g.PeriodKey / 100 AS [Year], CAST(g.PeriodKey % 100 AS tinyint) AS [Month],
@@ -4649,6 +4691,7 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
   JOIN doc.Document              AS d   ON d.Id = g.DocumentId
   JOIN doc.Project               AS pr  ON pr.Id = d.ProjectId
   JOIN arc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
+  LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
   JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
   JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
   LEFT JOIN doc.DocumentSheet    AS dsh ON dsh.Id = ti.SheetCopyId
@@ -4660,7 +4703,7 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
   -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
   AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
                    WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL);
 GO
 
 -- ⛔ Право читання для ОБЛІКОВОГО ЗАПИСУ SSRS — роль бази `rpt_reader`:

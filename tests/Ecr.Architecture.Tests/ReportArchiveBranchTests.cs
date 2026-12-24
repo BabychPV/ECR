@@ -19,7 +19,10 @@ public sealed class ReportArchiveBranchTests
     private const string RptFile = "src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql";
 
     private const string NotInHot =
-        "\n  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)";
+        "\n  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL)";
+
+    // fx-archive-return-cut-off: a month that the last completed transfer put into the archive gives nothing from doc.*.
+    private const string NotArchived = "\n  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey";
 
     private static string Sql() => File.ReadAllText(
             Path.Combine(SourceTree.Root, RptFile.Replace('/', Path.DirectorySeparatorChar)))
@@ -68,7 +71,10 @@ public sealed class ReportArchiveBranchTests
     {
         Assert.Contains("CAST(0 AS bit) AS IsArchived", hot, StringComparison.Ordinal);
 
-        var expected = hot;
+        Assert.EndsWith(NotArchived, hot, StringComparison.Ordinal);
+        Assert.Contains("LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey\n", hot, StringComparison.Ordinal);
+
+        var expected = hot[..^NotArchived.Length];
         foreach (var (from, to) in archivedTables.Select(Mapping))
         {
             Assert.Contains(from, hot, StringComparison.Ordinal);
@@ -126,6 +132,8 @@ public sealed class ReportArchiveBranchTests
         Assert.Matches(@"rpt\.fn_ViewBranchSources\(@\w+, 1\)", body);
         Assert.Contains("\nUNION ALL\n", body, StringComparison.Ordinal);
         Assert.Contains(NotInHot.TrimStart('\n'), body, StringComparison.Ordinal);
+        Assert.Contains(NotArchived.TrimStart('\n'), body, StringComparison.Ordinal);
+        Assert.Contains("LEFT JOIN rpt.fn_ArchivedMonths() AS am ON", body, StringComparison.Ordinal);
     }
 
     [Fact]
