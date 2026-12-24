@@ -19,6 +19,7 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
     private const int TableStructure = 50006;
     private const int SheetStructure = 50007;
     private const int ColumnStructure = 50001;
+    private const int RowStructure = 50002;
     private const int Dependency = 50008;
 
     /// <summary>{0} - table, {1} - sheet, {2} - sheet of a draft, {3} - draft version. Published and deprecated versions alike.</summary>
@@ -57,6 +58,21 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
             () => ExecuteAsync($"UPDATE cfg.ColumnDef SET {change} WHERE Id = {frozen.ColumnDefIds[1]}"));
 
         Assert.Equal(ColumnStructure, error.Number);
+        Assert.Contains("structurallyFrozen", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A row is removed from a draft only, like a column, a table and a sheet.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Removal_of_a_row_of_a_frozen_version_is_refused(int status)
+    {
+        var frozen = await VersionAsync(status);
+
+        var error = await Assert.ThrowsAsync<SqlException>(
+            () => ExecuteAsync($"UPDATE cfg.RowDef SET IsDeleted = 1, DeletedAt = SYSUTCDATETIME() WHERE TableDefId = {frozen.TableDefId}"));
+
+        Assert.Equal(RowStructure, error.Number);
         Assert.Contains("structurallyFrozen", error.Message, StringComparison.Ordinal);
     }
 
