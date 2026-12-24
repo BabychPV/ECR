@@ -10,7 +10,8 @@ import { focusSoon } from '@/shared/a11y/focus';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { useUrlState } from '@/shared/ui/useUrlState';
-import { GridHScroll } from './GridHScroll';
+import './gridHScroll.css';
+import type { GridHScrollProps } from './GridHScroll';
 import { GridKeyHint } from './GridKeyHint';
 import { useAnyMonthSubmitted } from './monthColumnStatus';
 import { useSheetLiveRefresh } from './liveRefresh/SheetLiveRefresh';
@@ -19,6 +20,23 @@ import { Icon, TableNavigator, tableName } from './TableNavigator';
 import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlKey } from './tableTreeModel';
 import type { DocumentTableDto } from '@/api/types';
 import { publishShownTable } from './shownTable';
+
+// ⛔ Budget of the grid chunk: the scroll of the bottom row comes a moment later, its track stands in its place at once.
+const LazyHScroll = lazy(async () => ({ default: (await import('./GridHScroll')).GridHScroll }));
+
+function GridHScroll(props: GridHScrollProps): JSX.Element {
+  return (
+    <Suspense
+      fallback={
+        <div className="ecr-hscroll-wrap">
+          <div className="ecr-hscroll-rail" data-scrollable="false" />
+        </div>
+      }
+    >
+      <LazyHScroll {...props} />
+    </Suspense>
+  );
+}
 
 // Only a sheet with something submitted needs it.
 const SinceSubmission = lazy(() => import('./SinceSubmission'));

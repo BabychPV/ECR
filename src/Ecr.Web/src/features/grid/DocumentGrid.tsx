@@ -141,6 +141,9 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
 const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }));
 const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
 // ⛔ Grid chunk budget: rarely used dialogs and the "View ▾" menu content go into separate chunks.
+// Both stand in lines of a fixed height, held by a blank one until they come: nothing moves.
+const GridFormulaBar = lazy(async () => ({ default: (await import('./GridFormulaBar')).GridFormulaBar }));
+const GridStatusBar = lazy(async () => ({ default: (await import('./GridStatusBar')).GridStatusBar }));
 const GridDialogs = lazy(() => import('./GridDialogs'));
 const GridViewMenu = lazy(() => import('./GridViewMenu'));
 const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }));
@@ -273,9 +276,7 @@ import {
   requestCellNavigation,
   type CellNavigationRequest,
 } from './cellNavigation';
-import { GridFormulaBar } from './GridFormulaBar';
 import { useFirstRowsGuard } from './firstRowsGuard';
-import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
   isTotalableColumn,
@@ -3943,18 +3944,20 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         </Group>
       )}
       {data !== undefined && (
-        <GridFormulaBar
-          tableInstanceId={tableInstanceId}
-          periodKey={periodKey}
-          slice={data}
-          columns={columns}
-          rows={rows}
-          labelProp={RowLabelProp}
-          pending={pending}
-          columnMonths={columnMonths}
-          displayOf={displayOf}
-          changedSince={changedSince}
-        />
+        <Suspense fallback={<Text size="xs" aria-hidden="true">{'\u00a0'}</Text>}>
+          <GridFormulaBar
+            tableInstanceId={tableInstanceId}
+            periodKey={periodKey}
+            slice={data}
+            columns={columns}
+            rows={rows}
+            labelProp={RowLabelProp}
+            pending={pending}
+            columnMonths={columnMonths}
+            displayOf={displayOf}
+            changedSince={changedSince}
+          />
+        </Suspense>
       )}
 
       {/* ✎ fx-grid-toolbar-gap: the status row — UNDER the "Select a cell…" hint (constant height, buttons and grid do not move), not between the panel and the hint: there it left an empty ~60 px strip. */}
@@ -4244,15 +4247,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       )}
       {/* ✎ UI-23: the status row under the grid — Count/Sum/Average of the selection. */}
       {data !== undefined && (
-        <GridStatusBar
-          tableInstanceId={tableInstanceId}
-          periodKey={periodKey}
-          slice={data}
-          columns={columns}
-          rows={rows}
-          pending={pending}
-          shownSum={shownSum}
-        />
+        <Suspense fallback={<Text size="xs" aria-hidden="true">{'\u00a0'}</Text>}>
+          <GridStatusBar
+            tableInstanceId={tableInstanceId}
+            periodKey={periodKey}
+            slice={data}
+            columns={columns}
+            rows={rows}
+            pending={pending}
+            shownSum={shownSum}
+          />
+        </Suspense>
       )}
 
       {/* Rare grid dialogs — a lazy module (`GridDialogs.tsx`): mounted from the first opening onward. */}
