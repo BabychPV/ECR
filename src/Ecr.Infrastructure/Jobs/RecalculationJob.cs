@@ -270,7 +270,7 @@ public sealed partial class RecalculationJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
-        _claimBoundary = null;
+        _claimBoundary = default;
         if (queue is not { SupportsContinuation: true } || lease?.Current is null)
         {
             await ExecuteInProcessChainAsync(payload, progress, ct).ConfigureAwait(false);
@@ -357,18 +357,8 @@ public sealed partial class RecalculationJob(
     /// <summary>Steps this instance ran in place (<see cref="ExecuteAsync"/>, PR5) — for tests and the progress log.</summary>
     internal int InPlaceSteps { get; private set; }
 
-    /// <summary>
-    /// How long the months of one claim share the boundary of their inputs. An older one is still true but claims less: a document
-    /// approved later could be shown as out of date for an edit it holds. A claim of one document ends well within a minute
-    /// (<see cref="StepBudgetMs"/>), so the age only matters for a step that runs long.
-    /// </summary>
-    internal static readonly TimeSpan DefaultBoundaryMaxAge = TimeSpan.FromMinutes(1);
-
-    /// <summary>See <see cref="DefaultBoundaryMaxAge"/>; other values in tests only.</summary>
-    internal TimeSpan BoundaryMaxAge { get; init; } = DefaultBoundaryMaxAge;
-
-    /// <summary>The boundary this claim took and when (<see cref="Stopwatch.GetTimestamp"/>); <c>null</c>: none yet.</summary>
-    private (long? Value, long TakenAt)? _claimBoundary;
+    /// <summary>The boundary this claim took (its value may be unknown); not taken yet, or dropped by a parked job.</summary>
+    private (bool Taken, long? Value) _claimBoundary;
 
     /// <summary>
     /// perf-journal-boundary: the boundary of the inputs, taken once a claim. It costs a shared lock on the whole cell journal: it waits
@@ -377,18 +367,18 @@ public sealed partial class RecalculationJob(
     /// it brings its own recalculation or, with that off, leaves a mark that the next press removes. Unknown is shared as well: asking
     /// again would make people wait again behind the same import.
     /// </summary>
+    /// <remarks>
+    /// ⛔ No renewal by age: a boundary later than what the claim has cached of other documents would say an edit was seen that was not.
+    /// It is taken anew only together with those data, after a parked job (<see cref="ParkAsync"/>).
+    /// </remarks>
     private async Task<long?> ClaimBoundaryAsync(CancellationToken ct)
     {
-        if (_claimBoundary is { } taken && Stopwatch.GetElapsedTime(taken.TakenAt) < BoundaryMaxAge)
+        if (!_claimBoundary.Taken)
         {
-            return taken.Value;
+            _claimBoundary = (true, await CellChangeWatermarks.CommittedAsync(db, ct).ConfigureAwait(false));
         }
 
-        // The age counts from before the lock: the boundary is never younger than it says.
-        var asked = Stopwatch.GetTimestamp();
-        var boundary = await CellChangeWatermarks.CommittedAsync(db, ct).ConfigureAwait(false);
-        _claimBoundary = (boundary, asked);
-        return boundary;
+        return _claimBoundary.Value;
     }
 
     /// <summary>
@@ -1074,6 +1064,12 @@ public sealed partial class RecalculationJob(
                     {
                         // PR5 AC-5: the in-place step took the source states from the press memo (month 1); the parked job brings a
                         // newer source write (ForgetForeignData) - the step records the states it calculates with, read again.
+                        if (request.DocumentId > 0)
+                        {
+                            // Before the states and everything else read anew: the boundary must not be later than they are.
+                            inputsWatermark = await ClaimBoundaryAsync(ct).ConfigureAwait(false);
+                        }
+
                         if (shared is not null && request.DocumentId > 0)
                         {
                             sourceStates = await SourceStatesAsync(request, ct).ConfigureAwait(false);
@@ -2213,6 +2209,10 @@ public sealed partial class RecalculationJob(
             if (parked.Count > 0)
             {
                 CalculationJobCache.Current?.ForgetForeignData();
+
+                // perf-journal-boundary: and with a boundary that holds that write. The parked job is closed as done, so nothing
+                // would raise an older one: an approval right after would leave a mark no recalculation removes.
+                _claimBoundary = default;
             }
 
             if (parked.Count > 0 && logger is not null && logger.IsEnabled(LogLevel.Information))
