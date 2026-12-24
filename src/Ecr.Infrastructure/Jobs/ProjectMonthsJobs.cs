@@ -66,6 +66,13 @@ internal static class ProjectMonthsJobs
         LiveKeysPart("Queued", ProjectPrefix), LiveKeysPart("Running", ProjectPrefix));
 
     /// <summary>
+    /// Whether the target belongs to the project. The range is what the index is sought by: SQL Server 2019 cannot seek by a pattern put
+    /// together in the statement, and refuses the forced seek (error 8622). The pattern keeps the project 12 out of the range of 1.
+    /// </summary>
+    private static string OfProject(string target, string prefix, string project)
+        => $"{target} >= CONCAT(N'{prefix}', {project}, N'-') AND {target} < CONCAT(N'{prefix}', {project}, N'-Z') AND {target} LIKE CONCAT(N'{prefix}', {project}, N'-%')";
+
+    /// <summary>
     /// Whether a recalculation of a project covers the year: its month from the payload or from the end of the target, without a month every
     /// year. A payload that cannot be read counts only for <see cref="UnreadableHoldMinutes"/>.
     /// </summary>
@@ -158,7 +165,7 @@ internal static class ProjectMonthsJobs
         SELECT q.TargetKey, q.[State]
           FROM doc.Document AS owner
           JOIN itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
-            ON q.TargetKey LIKE CONCAT(N'{ProjectPrefix}', owner.ProjectId, N'-%')
+            ON {OfProject("q.TargetKey", ProjectPrefix, "owner.ProjectId")}
          WHERE owner.Id = @doc AND q.[State] = '{state}' AND q.TargetKey IS NOT NULL AND {CoversYear("q", "q.TargetKey", "@period / 100")}
         """;
 
@@ -166,7 +173,7 @@ internal static class ProjectMonthsJobs
         SELECT q.JobId, q.TargetKey, q.[State]
           FROM OPENJSON(@projects) WITH (Id int '$') AS p
           JOIN itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
-            ON q.TargetKey LIKE CONCAT(N'{prefix}', p.Id, N'-%')
+            ON {OfProject("q.TargetKey", prefix, "p.Id")}
          WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL
         """;
 }
