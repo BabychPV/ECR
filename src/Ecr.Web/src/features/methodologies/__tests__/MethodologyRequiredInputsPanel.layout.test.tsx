@@ -96,6 +96,20 @@ describe.each([
     }
   });
 
+  // The right pane of the script page is about 500 px at 1366 (seen on pictures): a wider lower bound of a table puts its last
+  // column ("Where the data comes from", the row's buttons) past the edge of the panel.
+  it('no table asks for more width than the pane of the script page has at 1366', async () => {
+    await show();
+    const containers = document.querySelectorAll('.mantine-TableScrollContainer-scrollContainer');
+    expect(containers.length).toBe(2);
+    for (const container of Array.from(containers)) {
+      const style = container.getAttribute('style') ?? '';
+      const rem = /--table-min-width:\s*calc\(([\d.]+)rem/.exec(style)?.[1];
+      expect(rem, style).toBeDefined();
+      expect(Number(rem) * 16).toBeLessThanOrEqual(460);
+    }
+  });
+
   it('підпис колонки з чипом UNATTACHED переноситься, а не обрізається', async () => {
     await show();
     const badge = screen.getByText('unattached');
