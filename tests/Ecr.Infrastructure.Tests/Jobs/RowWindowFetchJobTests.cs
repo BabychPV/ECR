@@ -22,6 +22,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
@@ -43,7 +44,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </list>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
+public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 1, 28, 12, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime LocalStart = new(2026, 1, 28, 14, 9, 20);
