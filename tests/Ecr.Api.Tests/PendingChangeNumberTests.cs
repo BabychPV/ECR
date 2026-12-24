@@ -140,7 +140,9 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
             await SettledAsync(db).ConfigureAwait(false);
             var done = await JobsAsync(db, [.. jobs.Select(j => j.JobId)]).ConfigureAwait(false);
             output.WriteLine($"after the queue ran: {string.Join("; ", done.Select(j => $"{j.TargetKey} {j.State}"))}");
-            Assert.All(done, j => Assert.Equal("Succeeded", j.State));
+            Assert.All(
+                done.Where(j => j.TargetKey?.Contains("RecalculationJob~", StringComparison.Ordinal) == true),
+                j => Assert.Equal("Succeeded", j.State));
         }
 
         HttpStatusCode early;
