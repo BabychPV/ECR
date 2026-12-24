@@ -214,7 +214,12 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             records.Add(Cell(doc, row, 1, (80 * day) + at, "hidden", "changed"));
         }
 
-        await WriteAsync(db, doc, [.. records]);
+        // One statement per record: within one, the server is free to number the records of a moment in any order.
+        foreach (var record in records)
+        {
+            await WriteAsync(db, doc, record);
+        }
+
         var store = new AuditReader(db);
         var scope = Scope(doc) with { ColumnDefIds = [doc.ColumnDefIds[0]], SubmittedAt = since };
         var seen = new List<string>();
@@ -272,8 +277,8 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         var full = await store.ReadCellsAsync(scope, take, cells, null, CancellationToken.None);
         var asked = await JournalAccessAsync() - before;
         Assert.Equal((cells, cells), (whole.Count, full.Count));
-        Assert.Equal(0, fits.Seeks);
         Assert.Multiple(
+            () => Assert.Equal(0, fits.Seeks),
             () => Assert.InRange(page.Seeks, take, 2 * take * (page.Months + 1)),
             () => Assert.InRange(asked.Seeks, 1, cells),
             () => Assert.InRange(asked.Lookups - fits.Lookups, 0, take));
