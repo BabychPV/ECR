@@ -254,9 +254,11 @@ public sealed class CompiledScript
     /// <summary>Коди таблиць усіх <c>table</c> (для перерахунку й застарілості).</summary>
     public IReadOnlyList<string> ReadTables { get; internal init; } = [];
 
-    /// <summary>Псевдонім → колонки, які читаються з таблиці.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> TableColumns { get; internal init; }
-        = new Dictionary<string, IReadOnlyList<string>>();
+    /// <summary>
+    /// Alias → the columns read from the table. <c>T.X</c> and <c>T.X[m]</c> are two entries: a value of a month is another value.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<RowFieldInfo>> TableColumns { get; internal init; }
+        = new Dictionary<string, IReadOnlyList<RowFieldInfo>>();
 
     /// <summary>Описи агрегатів; <c>$agg(i)</c> посилається на <c>Aggregates[i]</c>.</summary>
     public IReadOnlyList<AggregateInfo> Aggregates { get; internal init; } = [];
