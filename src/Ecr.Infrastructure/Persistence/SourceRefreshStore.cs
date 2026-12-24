@@ -20,11 +20,19 @@ public sealed class SourceRefreshStore(EcrDbContext db, SourceRefreshSettings se
 
         var feeds = await SourceFeeds.OfAsync(db, projectId.Value, documentId, periodKey, ct).ConfigureAwait(false);
         var points = feeds.PointSources.ToList();
-        var last = points.Count == 0
-            ? null
-            : await db.CollectionRuns.AsNoTracking()
-                .Where(r => points.Contains(r.SourceEntityId) && r.Status == "Succeeded")
-                .MaxAsync(r => r.FinishedAt, ct).ConfigureAwait(false);
+
+        // The newest run of each source from the end of its journal, not all runs it ever had.
+        var newest = points.Count == 0
+            ? []
+            : await db.SourceEntities.AsNoTracking()
+                .Where(e => points.Contains(e.Id))
+                .Select(e => db.CollectionRuns
+                    .Where(r => r.SourceEntityId == e.Id && r.Status == "Succeeded")
+                    .OrderByDescending(r => r.Id)
+                    .Select(r => r.FinishedAt)
+                    .FirstOrDefault())
+                .ToListAsync(ct).ConfigureAwait(false);
+        var last = newest.Max();
         return new SourceFeedFacts(feeds.Any, last is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null);
     }
 

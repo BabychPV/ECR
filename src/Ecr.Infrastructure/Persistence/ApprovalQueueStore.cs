@@ -272,7 +272,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
     /// <list type="bullet">
     /// <item><c>Rejected</c> — rejection by the approver: who/when — <c>ApprovedByUserId</c>/<c>ApprovedAt</c> (set by
     /// <c>ApprovalState.Reject</c>), the reason — <c>RejectedReason</c>;</item>
-    /// <item><c>Draft</c> whose LAST journal event (<c>wf.ApprovalEvent</c> of the sheet and period) is <c>Reopen</c>: who/when/
+    /// <item><c>Draft</c> whose LAST decision in the journal (<c>wf.ApprovalEvent</c> of the sheet and period) is <c>Reopen</c>: who/when/
     /// reason — <c>ReopenedByUserId</c>/<c>ReopenedAt</c>/<c>ReopenReason</c> of the state. These are the same values as in that
     /// last event: <c>ReopenDocumentHandler</c> writes both with one call in one transaction; the state fields give
     /// a keyset without a subquery in the ordering. A recall by the author (<c>Recall</c>) also leads to <c>Draft</c>, but the last event
@@ -311,7 +311,8 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
                       && a.ReopenedAt != null
                       && db.ApprovalEvents
                           .Where(e => e.DocumentId == a.DocumentId && e.SheetDefId == a.SheetDefId && e.PeriodKey == a.PeriodKey
-                                      && e.SheetCopyId == a.SheetCopyId) // RS: the journal of the same copy
+                                      && e.SheetCopyId == a.SheetCopyId // RS: the journal of the same copy
+                                      && e.Action != ApprovalAction.SourceRefreshed) // not a decision (ApprovalEvent.IsDecision)
                           .OrderByDescending(e => e.At)
                           .ThenByDescending(e => e.Id)
                           .Select(e => (ApprovalAction?)e.Action)

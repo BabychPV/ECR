@@ -52,6 +52,9 @@ public sealed class SourceRefreshJob(
     /// <summary>The shortest pause before the job looks again.</summary>
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(3);
 
+    /// <summary>How many of the newest runs of a source are looked at; a good one that is older is read again, never missed.</summary>
+    private const int NewestRuns = 50;
+
     /// <summary>How many waiting refreshes may look again in one second, in the whole installation.</summary>
     private const int LooksPerSecond = 20;
 
@@ -77,8 +80,11 @@ public sealed class SourceRefreshJob(
         var feeds = await SourceFeeds.OfAsync(db, period.ProjectId, request.DocumentId, request.PeriodKey, ct).ConfigureAwait(false);
         var bounds = Period.UtcBounds(period.PeriodStart, period.PeriodEnd, SiteTimeZone.Create(period.TimeZoneId).ToTimeZoneInfo());
 
-        var reading = await ReadAsync(feeds, request, bounds, ct).ConfigureAwait(false);
-        if (clock.UtcNow - request.RequestedAt > settings.MaxHold)
+        var lookup = new SourceJobLookup(db, inDatabase: queue is { SupportsContinuation: true });
+        var reading = await ReadAsync(feeds, request, bounds, lookup, ct).ConfigureAwait(false);
+        request = request with { Awaited = reading.Awaited };
+        var nobodyWaits = clock.UtcNow - request.RequestedAt > settings.MaxHold;
+        if (nobodyWaits)
         {
             // Nobody waits for this refresh any more: it writes what came and names what did not.
             reading.Failed.AddRange(reading.Waiting);
@@ -93,11 +99,24 @@ public sealed class SourceRefreshJob(
                     5 + ((ReadPercent - 5) * (all - reading.Waiting.Count) / all), ReadingKey,
                     new Dictionary<string, string>(StringComparer.Ordinal) { ["sources"] = await NamesAsync(reading.Waiting, ct).ConfigureAwait(false) }, ct)
                 .ConfigureAwait(false);
-            throw await LaterAsync(request, ct).ConfigureAwait(false);
+            throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
         }
 
+        // Row windows are read in portions, one in a step: the refresh is not over while a row has not been asked for.
+        var unread = await WindowsAsync(feeds, request, ct).ConfigureAwait(false);
+        if (unread.Count > 0 && !nobodyWaits)
+        {
+            await progress
+                .ReportKeyAsync(
+                    ReadPercent, ReadingKey,
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["sources"] = await NamesAsync(unread, ct).ConfigureAwait(false) }, ct)
+                .ConfigureAwait(false);
+            throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
+        }
+
+        reading.Failed.AddRange(unread.Except(reading.Failed));
         await progress.ReportKeyAsync(ReadPercent, WritingKey, ct).ConfigureAwait(false);
-        await WriteAsync(feeds, reading, request.PeriodKey, bounds, ct).ConfigureAwait(false);
+        await WriteAsync(feeds, reading, bounds, ct).ConfigureAwait(false);
 
         // A row window that the source refused ends its own job well: the refusal is only in the record of the window. The other codes there
         // are of the write into the cell, not of the source.
@@ -132,77 +151,115 @@ public sealed class SourceRefreshJob(
     /// <param name="ReadAt">Point sources whose reading ended well, and when.</param>
     /// <param name="Waiting">Sources that are being read or wait for it.</param>
     /// <param name="Failed">Sources whose reading ended without values, or takes too long.</param>
-    private sealed record Reading(Dictionary<int, DateTime> ReadAt, List<int> Waiting, List<int> Failed);
+    /// <param name="Awaited">Jobs of the sources, for the next step.</param>
+    private sealed record Reading(Dictionary<int, DateTime> ReadAt, List<int> Waiting, List<int> Failed, Dictionary<string, string> Awaited);
 
-    private async Task<Reading> ReadAsync(SourceFeeds feeds, SourceRefreshRequest request, Period.UtcRange bounds, CancellationToken ct)
+    private async Task<Reading> ReadAsync(
+        SourceFeeds feeds, SourceRefreshRequest request, Period.UtcRange bounds, SourceJobLookup lookup, CancellationToken ct)
     {
         var since = request.RequestedAt - settings.Reuse;
         var until = bounds.EndUtc < request.RequestedAt ? bounds.EndUtc : request.RequestedAt;
         var enough = until < bounds.EndUtc ? until - settings.Reuse : until;
-        var points = feeds.PointSources.ToList();
         var from = bounds.StartUtc;
-        var readAt = await db.CollectionRuns.AsNoTracking()
-            .Where(r => points.Contains(r.SourceEntityId) && r.Status == "Succeeded" && r.FinishedAt >= since
-                        && r.RangeFrom <= from && r.RangeTo >= enough)
-            .GroupBy(r => r.SourceEntityId)
-            .Select(g => new { g.Key, At = g.Max(r => r.FinishedAt) })
-            .ToDictionaryAsync(g => g.Key, g => g.At!.Value, ct)
-            .ConfigureAwait(false);
-
-        var reading = new Reading(readAt, [], []);
-        foreach (var source in points.Where(s => !readAt.ContainsKey(s)))
+        var reading = new Reading([], [], [], new Dictionary<string, string>(StringComparer.Ordinal));
+        foreach (var source in feeds.PointSources)
         {
+            var runs = await db.CollectionRuns.AsNoTracking()
+                .Where(r => r.SourceEntityId == source)
+                .OrderByDescending(r => r.Id)
+                .Take(NewestRuns)
+                .Select(r => new { r.Status, r.RangeFrom, r.RangeTo, r.StartedAt, r.FinishedAt })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            var good = runs
+                .Where(r => r.Status == "Succeeded" && r.FinishedAt >= since && r.RangeFrom <= from && r.RangeTo >= enough)
+                .Max(r => r.FinishedAt);
+            if (good is { } at)
+            {
+                reading.ReadAt[source] = at;
+                continue;
+            }
+
             // A collection that ended without a good reading of the month has failed, whatever the job says: the source may be unavailable.
+            // But one that somebody asked for earlier may have answered well, only not up to the time of this press: that is asked again.
             await SortAsync<ICollectionJob>(
-                    source, SourceRefreshTarget.OfCollection(source, from), new CollectionJobRequest(source, from, until, Manual: true), succeeded: false)
+                    source, SourceRefreshTarget.OfCollection(source, from), new CollectionJobRequest(source, from, until, Manual: true),
+                    job => runs.FirstOrDefault() is { Status: "Succeeded" } run && run.StartedAt >= job.StartedAt && run.RangeTo < enough
+                        ? Ended.TooEarly
+                        : Ended.Badly)
                 .ConfigureAwait(false);
         }
 
         foreach (var source in feeds.EventSources)
         {
-            await SortAsync<ISourceEventSyncJob>(source, SourceEventSyncTarget.Of(source), new SourceEventSyncRequest(source), succeeded: true)
+            await SortAsync<ISourceEventSyncJob>(
+                    source, SourceEventSyncTarget.Of(source), new SourceEventSyncRequest(source),
+                    job => job.State == "Succeeded" ? Ended.Well : Ended.Badly)
                 .ConfigureAwait(false);
         }
 
         return reading;
 
-        async Task SortAsync<TJob>(int source, string target, object work, bool succeeded)
+        async Task SortAsync<TJob>(int source, string target, object work, Func<SourceJobLookup.Seen, Ended> endOf)
             where TJob : IBackgroundJob
         {
-            // The queue in the database keeps the target; the one in memory has it at the start of the id.
             var key = DbBackgroundJobScheduler.TargetKeyOf<TJob>(target);
-            var live = await db.JobProgresses.AsNoTracking()
-                .Where(j => (j.State == "Queued" || j.State == "Running") && (j.TargetKey == key || j.JobId.StartsWith(key + "~")))
-                .OrderBy(j => j.State == "Running" ? 0 : 1)
-                .Select(j => new { j.State, j.StartedAt })
-                .FirstOrDefaultAsync(ct)
-                .ConfigureAwait(false);
-            if (live is not null)
+            var job = await lookup.FindAsync(key, request.Awaited?.GetValueOrDefault(key), ct).ConfigureAwait(false);
+            if (job is { IsLive: true })
             {
-                (live.State == "Running" && clock.UtcNow - live.StartedAt > settings.MaxReading ? reading.Failed : reading.Waiting).Add(source);
+                reading.Awaited[key] = job.JobId;
+                (job.State == "Running" && clock.UtcNow - job.StartedAt > settings.MaxReading ? reading.Failed : reading.Waiting).Add(source);
                 return;
             }
 
-            var ended = await db.JobProgresses.AsNoTracking()
-                .Where(j => j.UpdatedAt >= since && (j.State == "Succeeded" || j.State == "Failed" || j.State == "Cancelled") && j.StartedAt >= since
-                            && (j.TargetKey == key || j.JobId.StartsWith(key + "~")))
-                .OrderByDescending(j => j.StartedAt)
-                .Select(j => j.State)
-                .FirstOrDefaultAsync(ct)
-                .ConfigureAwait(false);
-            if (ended is null)
+            var end = job is null || job.StartedAt < since ? Ended.TooEarly : endOf(job);
+            if (end == Ended.TooEarly)
             {
-                await jobs.EnqueueCoalescedAsync<TJob>(target, work, ct, createdByUserId: null).ConfigureAwait(false);
+                reading.Awaited[key] = await jobs.EnqueueCoalescedAsync<TJob>(target, work, ct, createdByUserId: null).ConfigureAwait(false);
                 reading.Waiting.Add(source);
+                return;
             }
-            else if (!succeeded || ended != "Succeeded")
+
+            reading.Awaited[key] = job!.JobId;
+            if (end == Ended.Badly)
             {
                 reading.Failed.Add(source);
             }
         }
     }
 
-    private async Task WriteAsync(SourceFeeds feeds, Reading reading, int periodKey, Period.UtcRange bounds, CancellationToken ct)
+    /// <summary>What an ended job of a source means for this refresh.</summary>
+    private enum Ended
+    {
+        /// <summary>The source is read.</summary>
+        Well = 0,
+
+        /// <summary>The source did not answer.</summary>
+        Badly = 1,
+
+        /// <summary>It answered somebody who had asked earlier: ask again.</summary>
+        TooEarly = 2,
+    }
+
+    /// <summary>Reads the next portion of the rows with a time window; returns the sources of the rows that are still to be read.</summary>
+    private async Task<List<int>> WindowsAsync(SourceFeeds feeds, SourceRefreshRequest request, CancellationToken ct)
+    {
+        foreach (var table in feeds.WindowTables)
+        {
+            var left = await windows
+                .FetchPortionAsync(new RowWindowFetchRequest(table, request.PeriodKey), request.RequestedAt, Silent.Instance, ct)
+                .ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+            if (left.Count > 0)
+            {
+                return [.. left];
+            }
+        }
+
+        return [];
+    }
+
+    private async Task WriteAsync(SourceFeeds feeds, Reading reading, Period.UtcRange bounds, CancellationToken ct)
     {
         foreach (var target in feeds.Targets.Where(t => reading.ReadAt.ContainsKey(t.SourceEntityId)))
         {
@@ -215,12 +272,6 @@ public sealed class SourceRefreshJob(
                         bounds.EndUtc, CellBindings: fold),
                     Silent.Instance, ct)
                 .ConfigureAwait(false);
-            db.ChangeTracker.Clear();
-        }
-
-        foreach (var table in feeds.WindowTables)
-        {
-            await windows.ExecuteAsync(new RowWindowFetchRequest(table, periodKey), Silent.Instance, ct).ConfigureAwait(false);
             db.ChangeTracker.Clear();
         }
     }
@@ -249,10 +300,9 @@ public sealed class SourceRefreshJob(
     /// Back to the queue without a worker. With the queue in the database the waiting has no limit of its own (only the reading has); the one in
     /// memory stops a job after <see cref="JobDeferral.MaxDeferral"/>.
     /// </summary>
-    private async Task<Exception> LaterAsync(SourceRefreshRequest request, CancellationToken ct)
+    private async Task<Exception> LaterAsync(SourceRefreshRequest request, SourceJobLookup lookup, CancellationToken ct)
     {
-        var code = typeof(ISourceRefreshJob).FullName;
-        var others = await db.JobProgresses.AsNoTracking().CountAsync(j => j.State == "Queued" && j.JobCode == code, ct).ConfigureAwait(false);
+        var others = await lookup.WaitingRefreshesAsync(ct).ConfigureAwait(false);
         var pause = TimeSpan.FromSeconds(Math.Max(Pause.TotalSeconds, (double)others / LooksPerSecond));
         return queue is { SupportsContinuation: true } && lease?.Current is not null
             ? new JobContinuedException(request.ToJson(), pause, settleThrough: 0)

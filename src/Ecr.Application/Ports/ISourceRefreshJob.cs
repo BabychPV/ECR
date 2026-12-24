@@ -15,7 +15,11 @@ public interface ISourceRefreshJob : IBackgroundJob;
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Month.</param>
 /// <param name="RequestedAt">When the person asked (UTC): what a source gave before that, less the reuse time, is not new enough.</param>
-public sealed record SourceRefreshRequest(long DocumentId, int PeriodKey, DateTime RequestedAt)
+/// <param name="Awaited">
+/// Jobs this refresh waits for, by the target of the queue: kept from step to step, so that a job that has ended is found by its id.
+/// </param>
+public sealed record SourceRefreshRequest(
+    long DocumentId, int PeriodKey, DateTime RequestedAt, IReadOnlyDictionary<string, string>? Awaited = null)
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 

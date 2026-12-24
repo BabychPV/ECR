@@ -31,7 +31,7 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-source-refresh")]
-public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, Xunit.Abstractions.ITestOutputHelper output)
+public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, Xunit.Abstractions.ITestOutputHelper output)
     : IClassFixture<SourceRefreshTests.OwnDatabase>
 {
     private const string Password = "Source-Refresh-1!";
@@ -630,6 +630,8 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
     /// <summary>A source of events and of values of a time window.</summary>
     private sealed class RowsSource(string code, bool refuses) : IExternalDataSource
     {
+        private int _windows;
+
         public ExternalTransport Transport => ExternalTransport.PiWebApi;
 
         public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct) => throw new NotSupportedException();
@@ -639,8 +641,18 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
         public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
             => refuses ? throw Refusal() : Task.FromResult(new SourceEventResult([Event("E1", 9, 3m), Event("E2", 11, 4m)], false, null));
 
-        public Task<WindowResult> ReadWindowAsync(WindowRequest request, CancellationToken ct)
-            => refuses ? throw Refusal() : Task.FromResult(new WindowResult(28_800m, null, 4, 100m, WindowComputedBy.Local, [], null));
+        /// <summary>How many times a value of a time window was asked for.</summary>
+        public int Windows => Volatile.Read(ref _windows);
+
+        /// <summary>What the answer to a window waits for, by the number of the question.</summary>
+        public Func<int, Task>? BeforeWindow { get; init; }
+
+        public async Task<WindowResult> ReadWindowAsync(WindowRequest request, CancellationToken ct)
+        {
+            var number = Interlocked.Increment(ref _windows);
+            await (BeforeWindow?.Invoke(number) ?? Task.CompletedTask).WaitAsync(ct);
+            return refuses ? throw Refusal() : new WindowResult(28_800m, null, 4, 100m, WindowComputedBy.Local, [], null);
+        }
 
         private static BusinessRuleException Refusal() => new(ErrorCodes.SourceUnavailable, "The source does not answer.");
 
