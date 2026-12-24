@@ -23,6 +23,7 @@
   -DryRun    : prints every step; runs only the read-only ones (Guard, migration plan, Stop checks); writes nothing.
   -Rollback  : back to the previous build of LIVE-SHA (app + worker) on the same database, no down-migration and no
                database restore. Refused when the database has a migration the previous build does not know.
+               Run it with the scripts of the NEW SHA: older ones cannot start a self-contained (-Package) build.
   A database restore is NEVER done by this script: only by the human's separate word, by hand.
 
 .EXAMPLE
@@ -327,10 +328,10 @@ function Step-Publish {
 function Install-Package {
     if (-not (Test-Path $Package)) { throw "REFUSED: package $Package not found" }
     if (-not (Test-Path "$Package.sha256")) { throw "REFUSED: $Package.sha256 not found" }
-    if (Test-Path $W.AppDir) { throw "REFUSED: $($W.AppDir) exists (never overwrite; rerun without -Package to use it)" }
-    if (Test-Path $W.WorkerDir) { throw "REFUSED: $($W.WorkerDir) exists (never overwrite)" }
+    foreach ($d in $W.AppDir, $W.WorkerDir) { if (Test-Path $d) { throw "REFUSED: $d exists (never overwrite). If both app and worker folders are there, rerun without -Package; if only one, remove it by hand, else the other is built here" } }
     $expected = Get-Content "$Package.sha256" -TotalCount 1
     $actual = (Get-FileHash $Package -Algorithm SHA256).Hash
+    Assert-DeployPackageHash $expected $actual $script:full    # before msiexec opens the file
     $unpack = Join-Path $W.Out "package-$((Get-Date).ToString('HHmmss'))"
     New-Item -ItemType Directory -Force $unpack | Out-Null
     # administrative install: files only, no services and no registration
@@ -350,6 +351,7 @@ function Install-Package {
     Rename-Item $tmpApp (Split-Path $W.AppDir -Leaf)
     Rename-Item $tmpWorker (Split-Path $W.WorkerDir -Leaf)
     "$actual  $(Split-Path $Package -Leaf)  $($script:full)" | Set-Content "$($W.Out)\app-hash.txt"
+    Remove-Item $unpack -Recurse -Force    # our own unpacked copy, made above
     Log "published from package $Package (sha256 $actual, built from $($script:full)) -> $($W.AppDir), $($W.WorkerDir)"
 }
 function MigScript { "$($W.Out)\migrate-idempotent.sql" }
@@ -379,9 +381,12 @@ function Step-Counters([string]$Tag) {
 function Step-Backup { if ($DryRun) { Log "backup: would BACKUP [$($W.Db)] COPY_ONLY, CHECKSUM, COMPRESSION to $($W.BackupDir) + VERIFYONLY"; return }; $null = New-Backup }
 # After the stop only finished files are used: the published build and, with pending migrations, their checked script.
 function Assert-ReadyToStop {
+    # Start-App refuses a path with a space; here it is refused while the stand is still up.
+    if (@($W.AppDir, $W.PidsFile, $W.Out, $W.ApiLogDir, $W.KeyDir | Where-Object { "$_" -match '\s' }).Count) { throw 'REFUSED: a path with a space cannot go through the detached start; the stand is not stopped' }
     Assert-Worktree
     if (-not (Select-String -Path (Join-Path $Worktree 'tools\setup-dev-db.ps1') -SimpleMatch '$PrebuiltApp' -Quiet)) { throw 'REFUSED: setup-dev-db.ps1 of this SHA has no -PrebuiltApp (it would compile while the stand is down); the stand is not stopped' }
     foreach ($f in "$($W.AppDir)\api\Ecr.Api.dll", "$($W.AppDir)\web\index.html", "$($W.WorkerDir)\Ecr.Worker.exe") { if (-not (Test-Path $f)) { throw "REFUSED: $f missing - run -From Publish; the stand is not stopped" } }
+    foreach ($f in "$($W.AppDir)\api\Ecr.Api.dll", "$($W.WorkerDir)\Ecr.Worker.exe") { $v = Get-Version $f; if ($v -notlike "*+$($script:full)") { throw "REFUSED: $f is '$v', not built from $($script:full); the stand is not stopped" } }
     if ($script:plan.Mode -ne 'verify') {
         $sp = MigScript; if (-not (Test-Path $sp)) { throw "REFUSED: migration script $sp missing - run -From MigGen; the stand is not stopped" }
         Test-MigScript $sp
@@ -426,7 +431,8 @@ function Invoke-Setup([int]$n) {
     # fx-recalc-queue-mode-fail-closed (MED-1): the seed start states its queue mode explicitly - Quartz, so this short
     # process never takes jobs from the database queue of the target (live itself is started with Database by Start-LiveApp).
     $env:ECR_Jobs__Queue__Mode = 'Quartz'
-    Invoke-Heavy { $t = Get-Date; Push-Location $Worktree; try { & $Shell -NoProfile -ExecutionPolicy Bypass -File tools\setup-dev-db.ps1 -Server $W.Server -Database $W.Db -Upgrade -PrebuiltApp "$($W.AppDir)\api" -AppPort $W.SetupPort -StartupTimeoutSec 300 2>&1 | Out-File "$($W.Out)\setup-upgrade-$n.txt" -Encoding utf8; $rc = $LASTEXITCODE } finally { Pop-Location }
+    # No Invoke-Heavy: it waits (up to 90 min) for a build slot and free memory, and nothing is built here - the stand is down.
+    & { $t = Get-Date; Push-Location $Worktree; try { & $Shell -NoProfile -ExecutionPolicy Bypass -File tools\setup-dev-db.ps1 -Server $W.Server -Database $W.Db -Upgrade -PrebuiltApp "$($W.AppDir)\api" -AppPort $W.SetupPort -StartupTimeoutSec 300 2>&1 | Out-File "$($W.Out)\setup-upgrade-$n.txt" -Encoding utf8; $rc = $LASTEXITCODE } finally { Pop-Location }
         Log "setup -Upgrade #$n rc $rc $([int]((Get-Date)-$t).TotalSeconds) s"; if ($rc) { throw "setup -Upgrade failed (see $($W.Out)\setup-upgrade-$n.txt)" } }
     if (Test-PortListen $W.SetupPort) { throw 'setup left an app running' }
 }

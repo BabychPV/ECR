@@ -286,11 +286,14 @@ function Get-DeploySweepVerdict([int]$CalcSubjectRuns, [int]$SystemRecalcs, [int
 # What a CI package must be before it is laid out. $HashLine is the line of <msi>.sha256; $Files are paths relative to the
 # folder of Ecr.Api.exe; $Versions maps each Ecr binary to its ProductVersion (<version>+<commit>). Fails closed: the FULL
 # commit, so a package of a pull-request merge commit is refused.
-function Assert-DeployPackage([string]$HashLine, [string]$ActualHash, [string]$FullSha, [string[]]$Files, [hashtable]$Versions) {
-    $problems = New-Object Collections.Generic.List[string]
-    if ($FullSha -cnotmatch '^[0-9a-f]{40}$') { $problems.Add("not a full commit SHA: '$FullSha'") }
+function Assert-DeployPackageHash([string]$HashLine, [string]$ActualHash, [string]$FullSha) {
+    if ($FullSha -cnotmatch '^[0-9a-f]{40}$') { throw "REFUSED: package: not a full commit SHA: '$FullSha'" }
     $expected = ("$HashLine".Trim() -split '\s+')[0]
-    if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $expected -ine $ActualHash) { $problems.Add('the MSI does not match its .sha256') }
+    if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $expected -ine $ActualHash) { throw 'REFUSED: package: the MSI does not match its .sha256' }
+}
+function Assert-DeployPackage([string]$HashLine, [string]$ActualHash, [string]$FullSha, [string[]]$Files, [hashtable]$Versions) {
+    Assert-DeployPackageHash $HashLine $ActualHash $FullSha
+    $problems = New-Object Collections.Generic.List[string]
     foreach ($f in 'Ecr.Api.exe', 'Ecr.Api.dll', 'Ecr.Worker.exe', 'Ecr.Worker.dll', 'worker.settings.json', 'appsettings.json', 'wwwroot\index.html') {
         if ($Files -notcontains $f) { $problems.Add("missing $f") }
     }

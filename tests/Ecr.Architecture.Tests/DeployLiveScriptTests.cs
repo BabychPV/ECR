@@ -323,15 +323,6 @@ public sealed class DeployLiveScriptTests
         Assert.DoesNotContain("B74 True", output, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Усі випадки DL_01 і DL_09 (зі своїх <c>InlineData</c>) — в ОДНОМУ процесі PowerShell; кожен випадок читає свій рядок.
-    /// </summary>
-    /// <remarks>
-    /// CI 50871617965 (21.12): <c>DL_09("01:29", 1800)</c> упав з «PowerShell не завершився за 1 хв» о 19:22 UTC — поза
-    /// вікнами; час доби тут ні до чого (усі дати фіксовані). На Linux <see cref="DeployScriptHarness.FindPowerShell"/>
-    /// пускає не більше двох pwsh одночасно на всі класи, тож межа рахує й чергу, і холодний старт (що саме з'їло хвилину,
-    /// лог не показує). Один запуск на таблицю замість запуску на випадок.
-    /// </remarks>
     [Fact]
     public void DL_20_пакет_CI_лише_з_повним_SHA_цілим_хешем_і_без_секретів()
     {
@@ -385,7 +376,9 @@ public sealed class DeployLiveScriptTests
               if (-not $funcs[$name]) { "UNKNOWN $name"; continue }
               foreach ($c in $funcs[$name].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
                 $cmd = $c.GetCommandName()
-                if ($cmd -in 'dotnet', 'npm') { "COMPILES $name $($c.Extent.Text)" }
+                $tool = if ($cmd) { $cmd } else { $c.CommandElements[0].Extent.Text }
+                if ($cmd -in 'dotnet', 'npm', 'dotnet.exe', 'npm.cmd', 'npx', 'npx.cmd', 'msbuild', 'msbuild.exe' -or (-not $cmd -and $tool -match 'dotnet|msbuild')) { "COMPILES $name $($c.Extent.Text)" }
+                elseif ($cmd -in 'Invoke-Heavy', 'Enter-HeavySlot') { "WAITS $name $($c.Extent.Text)" }
                 elseif ($cmd -and $funcs[$cmd]) { $queue.Enqueue($cmd) }
                 if ($c.Extent.Text -like '*-File tools\setup-dev-db.ps1*') { "SETUP prebuilt=$($c.Extent.Text -like '*-PrebuiltApp*')" }
               }
@@ -407,6 +400,7 @@ public sealed class DeployLiveScriptTests
             }
             """);
         Assert.DoesNotContain("COMPILES", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("WAITS", output, StringComparison.Ordinal);
         Assert.DoesNotContain("UNKNOWN", output, StringComparison.Ordinal);
         Assert.DoesNotContain("UNGUARDED", output, StringComparison.Ordinal);
         Assert.Contains("SETUP prebuilt=True", output, StringComparison.Ordinal);
@@ -416,6 +410,85 @@ public sealed class DeployLiveScriptTests
         Assert.Contains("Assert-ReadyToStop", output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The order that makes the checks count: the package hash before <c>msiexec</c>, the whole package before its folders
+    /// appear, and <c>Assert-ReadyToStop</c> before the stop. Mutation: drop or move one of these calls.
+    /// </summary>
+    [Fact]
+    public void DL_22_перевірки_стоять_перед_дією_яку_вони_боронять()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            function Calls($fn) {
+              $f = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true)
+              ($f.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | Sort-Object { $_.Extent.StartOffset } |
+                Where-Object { $_.Extent.Text -notlike '* -Check' } | ForEach-Object { if ($_.GetCommandName() -eq 'Start-Process' -and $_.Extent.Text -like '*msiexec*') { 'msiexec' } else { $_.GetCommandName() } }) -join ' ' }
+            "PACKAGE $(Calls 'Install-Package')"
+            "STOP $(Calls 'Step-Stop')"
+            """);
+        Assert.Matches("PACKAGE .*Assert-DeployPackageHash .*msiexec .*Assert-DeployPackage .*Rename-Item", output);
+        Assert.Matches("STOP .*Assert-ReadyToStop .*Stop-App", output);
+    }
+
+    /// <summary>With -PrebuiltApp no migration script is made, so a database that lacks a migration of the tree is refused.</summary>
+    [Fact]
+    public void DL_23_setup_з_PrebuiltApp_відмовляє_за_незастосованої_міграції()
+    {
+        var setup = Path.Combine(SourceTree.Root, "tools", "setup-dev-db.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{setup}}', [ref]$null, [ref]$null)
+            $if = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -eq '$PrebuiltApp' -and $n.Extent.Text -like '*__EFMigrationsHistory*' }, $true)
+            $root = Join-Path $PSScriptRoot 'tree'; $PrebuiltApp = Join-Path $PSScriptRoot 'app'
+            $m = Join-Path $root 'src/Ecr.Infrastructure/Persistence/Migrations'
+            New-Item -ItemType Directory -Force $m, $PrebuiltApp | Out-Null
+            foreach ($f in '20261201000000_A.cs', '20261201000000_A.Designer.cs', '20261202000000_B.cs') { Set-Content (Join-Path $m $f) '' }
+            Set-Content (Join-Path $PrebuiltApp 'Ecr.Api.dll') ''
+            $Upgrade = $true; $Server = 'none'; $Database = 'none'; $sqlAuth = @()
+            foreach ($case in 'ALL', 'ONE') {
+              $script:rows = @('20261201000000_A'); if ($case -eq 'ALL') { $script:rows += '20261202000000_B' }
+              function sqlcmd { $global:LASTEXITCODE = 0; $script:rows }
+              try { & ([scriptblock]::Create($if.Extent.Text)); "$case OK" } catch { "$case NO $($_.Exception.Message)" } }
+            """);
+        Assert.Contains("ALL OK", output, StringComparison.Ordinal);
+        Assert.Contains("ONE NO", output, StringComparison.Ordinal);
+        Assert.Contains("pending: 20261202000000_B", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>A self-contained build is started by its exe, a framework-dependent one through dotnet: all three starters.</summary>
+    [Theory]
+    [InlineData("tools/setup-dev-db.ps1")]
+    [InlineData("tools/live/Start-LiveApp.ps1")]
+    [InlineData("tools/heavy/Invoke-HeavyNightly.ps1")]
+    public void DL_24_самодостатня_збірка_запускається_exe(string file)
+    {
+        var script = Path.Combine(SourceTree.Root, file).Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{script}}', [ref]$null, [ref]$null)
+            $if = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -like '*includedFrameworks*' }, $true)
+            foreach ($case in 'SELF', 'SHARED') {
+              $AppDir = Join-Path $PSScriptRoot $case; $PrebuiltApp = Join-Path $AppDir 'api'
+              New-Item -ItemType Directory -Force $PrebuiltApp | Out-Null
+              $rc = $runtimeConfig = Join-Path $PrebuiltApp 'Ecr.Api.runtimeconfig.json'
+              Set-Content $rc $(if ($case -eq 'SELF') { '{"runtimeOptions":{"includedFrameworks":[]}}' } else { '{"runtimeOptions":{"framework":{}}}' })
+              $exe = Join-Path $PrebuiltApp 'Ecr.Api.exe'; $startArgs = @{}; $run = @{ FilePath = 'dotnet' }
+              . ([scriptblock]::Create($if.Extent.Text))
+              $file = if ($startArgs.FilePath) { $startArgs.FilePath } else { $run.FilePath }
+              "$case $(Split-Path $file -Leaf)" }
+            """);
+        Assert.Contains("SELF Ecr.Api.exe", output, StringComparison.Ordinal);
+        Assert.Contains("SHARED dotnet", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Усі випадки DL_01 і DL_09 (зі своїх <c>InlineData</c>) — в ОДНОМУ процесі PowerShell; кожен випадок читає свій рядок.
+    /// </summary>
+    /// <remarks>
+    /// CI 50871617965 (21.12): <c>DL_09("01:29", 1800)</c> упав з «PowerShell не завершився за 1 хв» о 19:22 UTC — поза
+    /// вікнами; час доби тут ні до чого (усі дати фіксовані). На Linux <see cref="DeployScriptHarness.FindPowerShell"/>
+    /// пускає не більше двох pwsh одночасно на всі класи, тож межа рахує й чергу, і холодний старт (що саме з'їло хвилину,
+    /// лог не показує). Один запуск на таблицю замість запуску на випадок.
+    /// </remarks>
     private static readonly Lazy<string[]> TimeTable = new(() =>
     {
         static IEnumerable<object[]> Cases(string test)
