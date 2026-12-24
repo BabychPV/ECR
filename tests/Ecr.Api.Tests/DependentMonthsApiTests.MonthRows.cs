@@ -370,6 +370,17 @@ public sealed partial class DependentMonthsApiTests
     /// <summary>A table of a version made before rows could have a month: twelve rows named by the months, a copy in October and in November.</summary>
     private async Task<(Scenario S, TestPeriodInstance November)> OldTableAsync()
     {
+        // The first start on a database fills the versions it finds: it has to be over before this version exists.
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            if (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys_ecr.SystemSetting WHERE [Key] = {RowMonthFill.DoneKey}")
+                    .SingleAsync().ConfigureAwait(false) == 0)
+            {
+                using var first = Boot();
+                _ = first.Services;
+            }
+        }
+
         var s = await ArrangeAsync(rows: 12).ConfigureAwait(false);
         var november = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November)).ConfigureAwait(false);
         await MakeYearTableAsync(s, TableLayoutKind.Static, []).ConfigureAwait(false);
