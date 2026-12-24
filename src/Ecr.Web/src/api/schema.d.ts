@@ -51066,6 +51066,8 @@ export interface components {
              */
             previousVersionId: null | number;
             recalculation?: null | components["schemas"]["PublishRecalculationOutcome"];
+            /** @description Bindings added switched off because they would alter approved months; `null` - none. */
+            switchedOffBindings?: null | components["schemas"]["SwitchedOffBinding"][];
             /**
              * @description Попередження публікації — те, що не валить її, але має бути
              *     показане (№05 §7): оголошений і невжитий аргумент.
@@ -61259,6 +61261,37 @@ export interface components {
             registryCodes: string[];
             /** @description Нове джерело для всіх перелічених. */
             sourceKind: components["schemas"]["RegistrySourceKind"];
+        };
+        /** @description A binding that a publication added switched off. */
+        SwitchedOffBinding: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description The first three as text; "(+)" marks a copy of a sheet. */
+            examples: string;
+            /**
+             * Format: int32
+             * @description How many months of documents are the reason.
+             */
+            monthCount: number;
+            /** @description The first of them. */
+            months: components["schemas"]["SwitchedOffBindingMonth"][];
+            /** @description Output. */
+            outputCode: string;
+            /** @description Table. */
+            tableCode: string;
+        };
+        /** @description A month of a document. */
+        SwitchedOffBindingMonth: {
+            /**
+             * Format: int64
+             * @description Document.
+             */
+            documentId: number;
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
         };
         /** @description Версія, перемкнена групою. */
         SwitchedVersionDto: {

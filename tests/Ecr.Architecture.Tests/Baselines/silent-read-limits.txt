@@ -46,12 +46,14 @@ told|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|break at MaxCatalogRows|1|the l
 told|src/Ecr.Adapters.PiAf/PiSqlClientViews.cs|ReadEntityRowsAsync(MaxCatalogRows)|1|the answer has a mark or the total
 told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
+told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(UnmatchedKeysKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/MethodologyCategoryRuleChecks.cs|Take(ListedCodes)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/MethodologySubstanceHandlers.cs|Take(5)|2|the count stands beside the examples
+told|src/Ecr.Application/Calculations/PublicationApprovedBindings.cs|Take(MaxListedMonths)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Calculations/RecalculationSkips.cs|Take(MaxListed)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Calculations/RuleCoverageHandler.cs|ReadAsync(MaxCombinations)|4|the answer has a mark or the total
 told|src/Ecr.Application/Calculations/RuleCoverageHandler.cs|Take(MaxCombinations)|1|the answer has a mark or the total
@@ -202,6 +204,7 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.SharedJob.cs|TOP(MostAhead)|1|jobs waiting ahead, named in a refusal; the refusal itself does not depend on the number
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
 bounded|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|at most 100 rows are accepted when the list is saved
+bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs|TOP(2147483647)|6|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs|TOP(9223372036854775807)|1|cannot be reached; it only fixes the order of the moments, the window above it stops the read

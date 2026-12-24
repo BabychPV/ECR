@@ -21316,6 +21316,16 @@
               }
             ]
           },
+          "switchedOffBindings": {
+            "description": "Bindings added switched off because they would alter approved months; `null` - none.",
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffBinding"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "warnings": {
             "description": "Попередження публікації — те, що не валить її, але має бути\nпоказане (№05 §7): оголошений і невжитий аргумент.",
             "items": {
@@ -43159,6 +43169,68 @@
           "registryCodes",
           "sourceKind",
           "reason"
+        ],
+        "type": "object"
+      },
+      "SwitchedOffBinding": {
+        "description": "A binding that a publication added switched off.",
+        "properties": {
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "examples": {
+            "description": "The first three as text; \"(+)\" marks a copy of a sheet.",
+            "type": "string"
+          },
+          "monthCount": {
+            "description": "How many months of documents are the reason.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "months": {
+            "description": "The first of them.",
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffBindingMonth"
+            },
+            "type": "array"
+          },
+          "outputCode": {
+            "description": "Output.",
+            "type": "string"
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outputCode",
+          "tableCode",
+          "columnCode",
+          "monthCount",
+          "months",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "SwitchedOffBindingMonth": {
+        "description": "A month of a document.",
+        "properties": {
+          "documentId": {
+            "description": "Document.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periodKey": {
+            "description": "Month.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documentId",
+          "periodKey"
         ],
         "type": "object"
       },
