@@ -367,7 +367,8 @@ public sealed partial class RecalculationJob
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
     /// The states of all locked sheets, read after the last lock. No sheet is submitted, approved or rejected until the switch ends; a month
-    /// may still be reopened or recalled meanwhile, its own recalculation brings the number then.
+    /// may still be reopened or recalled meanwhile. A reopening commits a recalculation of the first month with itself
+    /// (<see cref="UnlockedMonthRecalculation.MarkAsync"/>); a recalled month held no number and shows no mark until it is submitted again.
     /// </returns>
     private async Task<HeldSheetStates> GuardYearResultsAsync(
         int period, IReadOnlyList<SheetGuard> guards, List<YearResultHold> holds, RecalculationRequest request, CancellationToken ct)
