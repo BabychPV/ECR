@@ -336,19 +336,24 @@ public sealed class ScriptEnvironmentChecker(
 
             foreach (var column in columns)
             {
-                var r = Resolve(table, column, monthly: false);
-                if (!r.Found)
+                var r = Resolve(table, column.Name, column.IsMonthly);
+                if (r.Found)
                 {
-                    r = Resolve(table, column, monthly: true);
+                    if (r.Calculated is not null)
+                    {
+                        used.Add(new UsedCalculated(table, r.Calculated, column.Span, IsOptional: false));
+                    }
                 }
-
-                if (!r.Found)
+                else if (r.NeedsMonth)
                 {
-                    diagnostics.Add(UnknownColumn(reference.Span, column, reference.ToString()));
+                    diagnostics.Add(ScriptDiagnostic.At(
+                        ScriptEnvironmentCodes.AliasReadByMonth, column.Span,
+                        $"'{column.Name}' of {reference} is kept by month: write {alias}.{column.Name}[month], for example {alias}.{column.Name}[period.Month].",
+                        ("column", column.Name), ("table", reference.ToString()), ("alias", alias)));
                 }
-                else if (r.Calculated is not null)
+                else
                 {
-                    used.Add(new UsedCalculated(table, r.Calculated, reference.Span, IsOptional: false));
+                    diagnostics.Add(UnknownColumn(column.Span, column.Name, reference.ToString()));
                 }
             }
         }

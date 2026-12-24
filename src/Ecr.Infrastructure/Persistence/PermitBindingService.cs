@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/PermitBindingService.cs
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
@@ -46,7 +47,10 @@ public sealed partial class PermitBindingService(
     IRowChangeAudit rowAudit,
     ISheetEditGate sheetGate,
     IClock clock,
-    ILogger<PermitBindingService>? log = null)
+    ILogger<PermitBindingService>? log = null,
+
+    // The intent to recalculate, in the caller's transaction; `null` - a direct constructor in tests.
+    IRecalcOutbox? outbox = null)
     : IPermitBindingService
 {
     /// <summary>Системний користувач як автор змін від дозволу (як у перерахунку).</summary>
@@ -173,7 +177,25 @@ public sealed partial class PermitBindingService(
             }
         }
 
-        return Finish(documentId, created, warnings, changed, entryInstanceId);
+        var materialized = Finish(documentId, created, warnings, changed, entryInstanceId);
+        if (outbox is null || materialized is not { ChangedCells.Count: > 0, EntryTableInstanceId: not 0 })
+        {
+            return materialized;
+        }
+
+        var projectId = await db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).SingleAsync(ct).ConfigureAwait(false);
+        return materialized with
+        {
+            Recalculation = await outbox
+                .AddDocumentsForCallerAsync([(projectId, new CalculationTarget(documentId, periodKey))], [], ct).ConfigureAwait(false),
+        };
+    }
+
+    /// <inheritdoc />
+    public Task RecalculationQueuedAsync(PermitMaterialization materialized, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(materialized);
+        return outbox is null ? Task.CompletedTask : outbox.DoneByCallerAsync(materialized.Recalculation, ct);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Permit binding {Code} of document {DocumentId} could not be planned.")]
@@ -213,7 +235,7 @@ public sealed partial class PermitBindingService(
             .First(t => t.Id == view.Binding.PermitTypeTableId);
 
         var (facilityNames, headerEntryId) = await PermitDocumentSource
-            .ReadAsync(headers, registries, documentId, view.Binding.SelectionRule, view.HeaderFieldCode, ct)
+            .ReadAsync(headers, registries, documentId, view.Binding.SelectionRule, view.HeaderFieldCode, view.FacilityFieldCode, ct)
             .ConfigureAwait(false);
 
         return await PermitPlanBuilder

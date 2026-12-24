@@ -113,7 +113,7 @@ internal sealed class PermitReader(
             .OrderBy(e => e.Id)
             .ToList();
 
-        var fieldId = view.Header.Fields.ToDictionary(f => f.Code, f => f.Id, StringComparer.Ordinal);
+        var roles = PermitHeaderRoles.Of(view.Header);
         var result = new List<PermitHeader>(entries.Count);
         foreach (var chunk in entries.Chunk(Chunk))
         {
@@ -122,19 +122,20 @@ internal sealed class PermitReader(
 
             foreach (var entry in chunk)
             {
-                RegistryRowValue? Of(string code)
-                    => fieldId.TryGetValue(code, out var id) ? values[entry.Id].FirstOrDefault(v => v.RegistryFieldDefId == id) : null;
+                RegistryRowValue? Of(string role)
+                    => roles.Find(role) is { } field ? values[entry.Id].FirstOrDefault(v => v.RegistryFieldDefId == field.Id) : null;
 
-                bool Flag(string code) => Of(code)?.Bool == true;
-                DateOnly? Date(string code) => Of(code)?.Date is { } d ? DateOnly.FromDateTime(d) : null;
+                bool Flag(string role) => Of(role)?.Bool == true;
+                DateOnly? Date(string role) => Of(role)?.Date is { } d ? DateOnly.FromDateTime(d) : null;
 
                 result.Add(new PermitHeader(
                     entry,
-                    Of("Permit_Number")?.Text ?? entry.Code,
-                    Of("Location")?.Text,
-                    Date("Issue_Date"),
-                    Date("Actual_End_Date"),
-                    new PermitReportingFlags(Flag("Form_300"), Flag("Form_301"), Flag("Form_302"), Flag("TOx")),
+                    Of(PermitFieldRoles.Number)?.Text ?? entry.Code,
+                    Of(PermitFieldRoles.Location)?.Text,
+                    Date(PermitFieldRoles.IssueDate),
+                    Date(PermitFieldRoles.ActualEnd),
+                    new PermitReportingFlags(
+                        Flag(PermitFieldRoles.Form300), Flag(PermitFieldRoles.Form301), Flag(PermitFieldRoles.Form302), Flag(PermitFieldRoles.Tox)),
                     slice.Versions.TryGetValue(entry.Id, out var version) ? version : null));
             }
         }

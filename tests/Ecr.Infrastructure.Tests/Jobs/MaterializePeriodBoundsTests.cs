@@ -156,8 +156,8 @@ public sealed class MaterializePeriodBoundsTests(SqlServerFixture sql)
             CancellationToken.None);
 
         var tasks = jobs.ReceivedCalls()
-            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueAsync))
-            .Select(c => (MaterializeTask)c.GetArguments()[0]!)
+            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+            .Select(c => (MaterializeTask)c.GetArguments()[1]!)
             .ToList();
 
         // ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати фільтр перетину періоду з вікном у
@@ -232,8 +232,8 @@ public sealed class MaterializePeriodBoundsTests(SqlServerFixture sql)
         Assert.Equal("db went away", failure.Message);
 
         var tasks = jobs.ReceivedCalls()
-            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueAsync))
-            .Select(c => (MaterializeTask)c.GetArguments()[0]!)
+            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+            .Select(c => (MaterializeTask)c.GetArguments()[1]!)
             .ToList();
         Assert.Equal([chain.TableInstanceId], tasks.Select(t => t.TableInstanceId));
     }

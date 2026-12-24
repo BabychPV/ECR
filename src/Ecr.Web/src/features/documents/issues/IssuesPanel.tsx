@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, memo, useId, useState, type JSX } from 'react';
+import { Fragment, Suspense, lazy, memo, useId, useMemo, useState, type JSX } from 'react';
 import { Badge, Button, Group, SegmentedControl, Text } from '@mantine/core';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { formatDateTime } from '@/shared/format/datetime';
@@ -7,6 +7,9 @@ import { t } from '@/shared/i18n';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import type { IssueRecalcAction } from './issueRecalcAction';
 import { issueOnSheet, type DocumentIssues, type IssueItem, type IssueKind, type IssueTarget, type IssueTotals } from './documentIssuesModel';
+import type { IssueReopenAction } from './issueReopenAction';
+import { waitingSheetKeys, waitingSheetName } from './waitingIssues';
+import { LeftAsApproved, WaitingIssueRow, type WaitingContext } from './WaitingIssueRow';
 import './issues.css';
 
 /** Technical calculation-cause panels (formulas, codes, steps) — only in "Details" and only on request (`D-132`). */
@@ -40,6 +43,10 @@ export interface IssuesPanelProps {
    * no button (as in the action bar).
    */
   readonly recalc?: IssueRecalcAction | null | undefined;
+  /** Reopening of the sheet on the screen, for values that wait for its approved month; null/absent — no such action. */
+  readonly reopen?: IssueReopenAction | null | undefined;
+  /** What the values that wait need; absent — they are not drawn. */
+  readonly waiting?: Omit<WaitingContext, 'names' | 'onGo'> | undefined;
   /** "Check document" — check the document now; absent — no button. */
   readonly onValidate?: (() => void) | undefined;
   readonly checkedPeriod: string;
@@ -71,6 +78,8 @@ function kindTitle(kind: IssueKind): string {
       return t('inspector.issues.kind.gate');
     case 'source':
       return t('inspector.issues.kind.source');
+    case 'waiting':
+      return t('inspector.issues.kind.waiting');
     case 'required':
       return t('inspector.issues.kind.required');
     case 'rule':
@@ -115,6 +124,8 @@ export const IssuesPanel = memo(function IssuesPanel({
   onGoSheet,
   onSplit,
   recalc = null,
+  reopen = null,
+  waiting,
   onValidate,
   checkedPeriod,
   checkedAt,
@@ -126,6 +137,10 @@ export const IssuesPanel = memo(function IssuesPanel({
   const scope: IssuesScope = chosen ?? (totals.sheet === 0 && totals.document > 0 ? 'document' : 'sheet');
   const shown = issues.items.filter((item) => scope === 'document' || issueOnSheet(item, activeSheet));
   const single = totals.sheet === totals.document && issues.items.every((item) => issueOnSheet(item, activeSheet));
+
+  const names = issues.names;
+  const context = useMemo(() => (waiting === undefined || names === undefined ? null : { ...waiting, names, onGo }), [waiting, names, onGo]);
+  const left = (issues.left ?? []).filter((issue) => scope === 'document' || (activeSheet !== null && waitingSheetKeys(issue).includes(activeSheet)));
 
   return (
     <div data-inspector-issues-list="" data-issues-scope={scope}>
@@ -181,8 +196,10 @@ export const IssuesPanel = memo(function IssuesPanel({
           onShowDocument={() => setChosen('document')}
         />
       ) : (
-        <Sections items={shown} bySheet={scope === 'document'} activeSheet={activeSheet} onGo={onGo} onGoSheet={onGoSheet} onSplit={onSplit} recalc={recalc} technical={technical} />
+        <Sections items={shown} bySheet={scope === 'document'} activeSheet={activeSheet} onGo={onGo} onGoSheet={onGoSheet} onSplit={onSplit} recalc={recalc} technical={technical} reopen={reopen} waiting={context} />
       )}
+
+      {context !== null && <LeftAsApproved left={left} sheetNameOf={(issue) => waitingSheetName(issue, context.tables)} {...context} />}
     </div>
   );
 });
@@ -286,6 +303,8 @@ function Sections({
   onSplit,
   recalc,
   technical,
+  reopen,
+  waiting,
 }: {
   items: readonly IssueItem[];
   bySheet: boolean;
@@ -295,6 +314,8 @@ function Sections({
   onSplit: (finding: ValidationFindingDto) => void;
   recalc: IssueRecalcAction | null;
   technical: IssuesPanelProps['technical'];
+  reopen: IssueReopenAction | null;
+  waiting: WaitingContext | null;
 }): JSX.Element {
   const [limits, setLimits] = useState<Readonly<Record<string, number>>>({});
 
@@ -314,20 +335,39 @@ function Sections({
             return (
               <Fragment key={kind}>
                 <h4 className="ecr-insp-group" data-issues-kind={kind}>
-                  <span>{kindTitle(kind)}</span>
-                  <span>{list.reduce((sum, item) => sum + item.count, 0)}</span>
+                  {/* After the reopening no month holds the values back any more; values that are being written are not counted. */}
+                  <span>{kind === 'waiting' && list.every((item) => item.waiting?.state !== 'Waiting') ? t('issues.waiting.kindReopened') : kindTitle(kind)}</span>
+                  <span>{list.reduce((sum, item) => sum + item.count, 0) || null}</span>
                 </h4>
-                {list.slice(0, limit).map((item) => (
+                {list.slice(0, limit).map((item) => {
+                  const other = item.sheetKey !== null && item.sheetKey !== activeSheet;
+                  if (item.waiting !== undefined) {
+                    return waiting === null ? null : (
+                      <WaitingIssueRow
+                        key={item.id}
+                        issue={item.waiting}
+                        problem={item.problem}
+                        sheetName={item.sheetName}
+                        activeSheet={activeSheet}
+                        reopen={reopen}
+                        onGoSheet={other && onGoSheet !== undefined ? () => onGoSheet(item.sheetKey!) : undefined}
+                        {...waiting}
+                      />
+                    );
+                  }
+
+                  return (
                   <IssueRow
                     key={item.id}
                     item={item}
                     onGo={onGo}
-                    onGoSheet={item.sheetKey !== null && item.sheetKey !== activeSheet ? onGoSheet : undefined}
+                    onGoSheet={other ? onGoSheet : undefined}
                     onSplit={onSplit}
                     recalc={issueOnSheet(item, activeSheet) ? recalc : null}
                     technical={technical}
                   />
-                ))}
+                  );
+                })}
                 {list.length > limit && (
                   <Button
                     size="xs"

@@ -29,6 +29,8 @@ import {
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
 import { gateOf } from './documentIssueGates';
+import { distinctWaiting, waitingMarksOf } from './waitingIssues';
+import { publishWaitingMarks } from '@/features/grid/waitingMarks';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 
@@ -106,6 +108,14 @@ export function useDocumentIssues({
     return extra.length === 0 ? calc : [...calc, ...extra];
   }, [calc, copies, copyIds, periodKey, yearLayout]);
 
+  // The lists of the page (originals and the open copy) are already read by it: here only their cache.
+  const original = useCachedIssues(documentId, periodKey, null, yearLayout);
+  const activeCopy = useCachedIssues(documentId, periodKey, activeCopyId, yearLayout);
+  const waiting = useMemo(
+    () => distinctWaiting([original, activeCopy, ...copies].map((data) => data?.waitingValues)),
+    [original, activeCopy, copies],
+  );
+
   const edited = useMemo(() => {
     const keys = new Set<string>();
     for (const cell of saved.cells) {
@@ -132,13 +142,19 @@ export function useDocumentIssues({
         calcSaved,
         lockedMonths,
         submittedTables,
+        waiting,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,
       }),
     // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting],
   );
+
+  // The same list marks the cells and the months; a document without such values publishes nothing.
+  const marks = useMemo(() => waitingMarksOf(issues.items), [issues.items]);
+  useEffect(() => publishWaitingMarks(marks), [marks]);
+  useEffect(() => () => publishWaitingMarks(null), []);
 
   // ✎ fx-issues-counters-1215: sheets whose page month is SUBMITTED or APPROVED (`lockedMonths`) — the empty "This sheet"
   // explains why empty inputs are not counted (the person saw empty "*" next to "Nothing to fix").
@@ -219,6 +235,14 @@ function useRefreshAfterRecalculation(
   }, [queryClient, documentId, periodKey, signal, running]);
 
   return data;
+}
+
+function useCachedIssues(documentId: number, periodKey: number, copyId: number | null, yearLayout: boolean): CalculationIssues | undefined {
+  return useQuery({
+    queryKey: yearLayout ? calculationIssuesYearKey(documentId, periodKey, copyId) : calculationIssuesKey(documentId, periodKey, copyId),
+    queryFn: () => getCalculationIssues(documentId, periodKey, copyId, yearLayout),
+    enabled: false,
+  }).data;
 }
 
 /** Template tables of the ORIGINAL sheets submitted or approved in the page month (a validation finding is about the original). */

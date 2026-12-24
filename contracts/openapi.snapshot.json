@@ -798,29 +798,6 @@
         ],
         "type": "object"
       },
-      "AirLimitsSchemaDto": {
-        "description": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them\n(«Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).",
-        "properties": {
-          "sourcesTable": {
-            "description": "Table of sources (one row per NAE in the permit).",
-            "type": "string"
-          },
-          "substancesTable": {
-            "description": "Table of substances (one row per NAE and substance).",
-            "type": "string"
-          },
-          "typeCode": {
-            "description": "Permit type code.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "typeCode",
-          "sourcesTable",
-          "substancesTable"
-        ],
-        "type": "object"
-      },
       "AirRegionCodeDto": {
         "description": "One region.",
         "properties": {
@@ -2973,7 +2950,7 @@
             ]
           },
           "outdatedReason": {
-            "description": "✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in\nno linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.",
+            "description": "✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in\nno linked project), `LastRunFailed` or `ChangeNotCalculated`; `null` — they are not. While it is set, approval is refused.",
             "type": [
               "null",
               "string"
@@ -4191,6 +4168,16 @@
             "description": "Що приймають правила методологій кожної таблиці з проблемами (UAT 08.11 b3): колонки, які згадують правила, і\nдопустимі комбінації значень. Таблиці немає — підказки немає (правил з колонками цієї таблиці немає, чинної версії\nнемає або хоч одна колонка прихована від читача).",
             "items": {
               "$ref": "#/components/schemas/CalculationIssueTableHintDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "waitingValues": {
+            "description": "Values of sources that wait for an approved period, with what to do about them; `null` — none.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingIssueDto"
             },
             "type": [
               "null",
@@ -13693,7 +13680,7 @@
             "type": "integer"
           },
           "issuesAtLeast": {
-            "description": "The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is\nempty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.",
+            "description": "The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the\nsource changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.",
             "type": [
               "null",
               "boolean"
@@ -17539,6 +17526,12 @@
           "ordinal": {
             "format": "int32",
             "type": "integer"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -19921,6 +19914,44 @@
         ],
         "type": "object"
       },
+      "LeaveAsApprovedRequest": {
+        "description": "The decision about values that wait for approved periods: one of these periods, by whose right it is made.",
+        "properties": {
+          "left": {
+            "description": "`true` — leave the approved values; `false` — take that decision back.",
+            "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Period.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCopyId": {
+            "description": "Copy of the sheet; `null` — the original.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetDefId": {
+            "description": "Sheet.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "stamp": {
+            "description": "The stamp of the issue the person has seen.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheetDefId",
+          "periodKey",
+          "stamp",
+          "left"
+        ],
+        "type": "object"
+      },
       "LocalLoginRequest": {
         "description": "Запит локального входу.",
         "properties": {
@@ -21314,6 +21345,16 @@
                 "$ref": "#/components/schemas/PublishRecalculationOutcome",
                 "description": "What the publish queued for recalculation (fx-publish-failed-run-counts); `null` — no recalculation trigger\n(manual assembly, tests)."
               }
+            ]
+          },
+          "switchedOffBindings": {
+            "description": "Bindings added switched off because they would alter approved months; `null` - none.",
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffBinding"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "warnings": {
@@ -24869,6 +24910,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "recalculationFailure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectRecalculationFailureDto",
+                "description": "integ-recalc-self-heal: documents of the project whose recalculation could not be queued; `null` - none, not asked for, or\nthe reader sees only single documents of the project."
+              }
+            ]
+          },
           "timeZoneId": {
             "description": "Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані\nмежі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на\nмомент відповіді і збрехав би на межі переходу на літній час.",
             "type": "string"
@@ -25559,6 +25611,61 @@
           "nameL10n",
           "category",
           "headerRegistryCode"
+        ],
+        "type": "object"
+      },
+      "PermitHeaderFieldUsageDto": {
+        "description": "A published header field and how many permits have a value in it.",
+        "properties": {
+          "code": {
+            "description": "Code of the field.",
+            "type": "string"
+          },
+          "valueCount": {
+            "description": "Permits with a value.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "valueCount"
+        ],
+        "type": "object"
+      },
+      "PermitHeaderRoleDto": {
+        "description": "A role the application or the reports look for in the header of a permit type.",
+        "properties": {
+          "code": {
+            "description": "Role as it stands in `systemRole` of a header field.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Data type of a field that can hold the role.",
+            "type": "string"
+          },
+          "publishedField": {
+            "description": "Code of the field that holds the role in the published version; `null` - none, or never published.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportColumn": {
+            "description": "The role is a fixed flag column of the permit report.",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "A type without this role is not published.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "dataType",
+          "required",
+          "reportColumn",
+          "publishedField"
         ],
         "type": "object"
       },
@@ -26649,6 +26756,13 @@
               "string"
             ]
           },
+          "systemRole": {
+            "description": "Role of the column for the application (`air.quantity`); `null` - an ordinary column.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitId": {
             "description": "Одиниця виміру; `null` — безрозмірне.",
             "format": "int32",
@@ -26700,9 +26814,16 @@
             "type": "boolean"
           },
           "headerFields": {
-            "description": "Поля шапки дозволу (фіксовані системою).",
+            "description": "Fields of the permit header with their roles.",
             "items": {
               "$ref": "#/components/schemas/PermitTypeColumnDto"
+            },
+            "type": "array"
+          },
+          "headerRoles": {
+            "description": "What the application and the reports look for in the header, and the field that holds each role in the published version.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderRoleDto"
             },
             "type": "array"
           },
@@ -26770,7 +26891,8 @@
           "tables",
           "rules",
           "publishedAt",
-          "updatedAt"
+          "updatedAt",
+          "headerRoles"
         ],
         "type": "object"
       },
@@ -26923,6 +27045,13 @@
               "$ref": "#/components/schemas/PermitTypeRuleDto"
             },
             "type": "array"
+          },
+          "systemRole": {
+            "description": "Role of the table for the application (`air.sources`); `null` - an ordinary table.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -26983,6 +27112,13 @@
       "PermitTypeUsageDto": {
         "description": "Використання типу дозволу даними: скільки дозволів (екземплярів) і скільки рядків у кожній опублікованій таблиці.\nЛише кількості - жодних значень чи ідентифікаторів записів.",
         "properties": {
+          "headerFields": {
+            "description": "Published header fields and how many permits have a value in each; a field only in the draft is not here.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderFieldUsageDto"
+            },
+            "type": "array"
+          },
           "instanceCount": {
             "description": "Скільки живих дозволів цього типу (чернетки теж: їхні дані втратилися б так само).",
             "format": "int32",
@@ -26996,7 +27132,6 @@
             "type": "array"
           },
           "usedInDocumentCount": {
-            "default": 0,
             "description": "У скількох документах (проєктів, документи яких читач бачить) обрано значенням шапки чи комірки або стоїть в історії\nдозволів бодай один дозвіл типу (B56: документи, не сегменти); 0 — ніде (або читач не бачить жодного проєкту).",
             "format": "int32",
             "type": "integer"
@@ -27004,7 +27139,9 @@
         },
         "required": [
           "instanceCount",
-          "tables"
+          "tables",
+          "usedInDocumentCount",
+          "headerFields"
         ],
         "type": "object"
       },
@@ -28453,6 +28590,34 @@
           "skipped",
           "skippedTruncated",
           "nothingToRecalculate"
+        ],
+        "type": "object"
+      },
+      "ProjectRecalculationFailureDto": {
+        "description": "Documents of a project that a failed job left without a recalculation.",
+        "properties": {
+          "documents": {
+            "description": "How many documents still have no later recalculation.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "errorCode": {
+            "description": "Code of the error; the client shows its text from the catalog.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failedAt": {
+            "description": "When it failed last (UTC).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "failedAt",
+          "documents",
+          "errorCode"
         ],
         "type": "object"
       },
@@ -32193,6 +32358,13 @@
             "$ref": "#/components/schemas/LocalizedText",
             "description": "Підпис мовами каталогу."
           },
+          "systemRole": {
+            "description": "Role of the field for the application; `null` - an ordinary field (or an answer that gives no roles).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitId": {
             "description": "Одиниця для числових полів; `null` — безрозмірне.",
             "format": "int32",
@@ -32285,6 +32457,13 @@
                 "$ref": "#/components/schemas/RegistryRelationKind",
                 "description": "Посилання чи композиція (`D-155`) — лише для нового поля `Lookup`; `null` —\nпосилання (для наявного поля — без змін). У наявного не змінюється."
               }
+            ]
+          },
+          "systemRole": {
+            "description": "Role of the field for the application (`substance.code`, `nae.code`): the field is found by it, whatever its code. Empty string -\nremove the role; `null` - unchanged. One role - one field of a registry.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "unitId": {
@@ -33771,6 +33950,16 @@
           "category": {
             "description": "Категорія.",
             "type": "string"
+          },
+          "headerFields": {
+            "description": "All header fields with their roles; `null` - the header is left as it is.",
+            "items": {
+              "$ref": "#/components/schemas/PermitTypeColumnDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "nameL10n": {
             "additionalProperties": {
@@ -35420,6 +35609,13 @@
           "labelL10n": {
             "$ref": "#/components/schemas/LocalizedText"
           },
+          "monthNumber": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "ordinal": {
             "format": "int32",
             "type": "integer"
@@ -36483,6 +36679,13 @@
               "null",
               "integer"
             ]
+          },
+          "systemRole": {
+            "description": "Role of the field for the application (`document.facility`); empty string - remove, `null` - unchanged.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -37154,6 +37357,14 @@
             },
             "description": "Підпис рядка мовами каталогу.",
             "type": "object"
+          },
+          "monthNumber": {
+            "description": "Month of the row in a year table with months in rows (1-12); 0 - remove; `null` - keep.",
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "ordinal": {
             "description": "`null` — новий рядок стає останнім за порядком.",
@@ -43123,6 +43334,68 @@
         ],
         "type": "object"
       },
+      "SwitchedOffBinding": {
+        "description": "A binding that a publication added switched off.",
+        "properties": {
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "examples": {
+            "description": "The first three as text; \"(+)\" marks a copy of a sheet.",
+            "type": "string"
+          },
+          "monthCount": {
+            "description": "How many months of documents are the reason.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "months": {
+            "description": "The first of them.",
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffBindingMonth"
+            },
+            "type": "array"
+          },
+          "outputCode": {
+            "description": "Output.",
+            "type": "string"
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outputCode",
+          "tableCode",
+          "columnCode",
+          "monthCount",
+          "months",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "SwitchedOffBindingMonth": {
+        "description": "A month of a document.",
+        "properties": {
+          "documentId": {
+            "description": "Document.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periodKey": {
+            "description": "Month.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documentId",
+          "periodKey"
+        ],
+        "type": "object"
+      },
       "SwitchedVersionDto": {
         "description": "Версія, перемкнена групою.",
         "properties": {
@@ -45707,6 +45980,12 @@
           "ordinal": {
             "format": "int32",
             "type": "integer"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -45935,6 +46214,12 @@
           },
           "registry": {
             "type": "string"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -46177,6 +46462,12 @@
           },
           "relationKind": {
             "$ref": "#/components/schemas/RegistryRelationKind"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "unit": {
             "type": [
@@ -46461,6 +46752,13 @@
           },
           "labelL10n": {
             "$ref": "#/components/schemas/LocalizedText"
+          },
+          "monthNumber": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "ordinal": {
             "format": "int32",
@@ -47070,6 +47368,14 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "monthNumber": {
+            "description": "Month of the row in a year table with months in rows; `null` - that of the row above it, or every month.",
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "ordinal": {
@@ -49655,6 +49961,220 @@
         ],
         "type": "object"
       },
+      "WaitingBlockingPeriodDto": {
+        "description": "An approved period that holds values back.",
+        "properties": {
+          "canDecide": {
+            "description": "The reader has the right to reopen it, and so may also leave the approved values.",
+            "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Period to reopen.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCode": {
+            "description": "Sheet to reopen.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sheetCopyId": {
+            "description": "Its copy.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetDefId": {
+            "description": "The same sheet, for the action.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sheetCode",
+          "sheetDefId",
+          "sheetCopyId",
+          "periodKey",
+          "canDecide"
+        ],
+        "type": "object"
+      },
+      "WaitingIssueDto": {
+        "description": "Values of sources that the same approved periods hold back, as one issue of the document.",
+        "properties": {
+          "blocking": {
+            "description": "All periods that hold the values back: they are written when all of them are reopened; empty — none the reader may see.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingBlockingPeriodDto"
+            },
+            "type": "array"
+          },
+          "count": {
+            "description": "How many values.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "left": {
+            "description": "A person has decided to leave the approved values: not counted, only to be found again.",
+            "type": "boolean"
+          },
+          "leftAt": {
+            "description": "When it was decided (UTC).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "leftBy": {
+            "description": "Who decided.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherSheet": {
+            "description": "A sheet or period the reader may not see holds them back too.",
+            "type": "boolean"
+          },
+          "since": {
+            "description": "Since when the oldest of them waits (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "stamp": {
+            "description": "What the reader sees; sent back with the decision.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`Waiting`, `BeingWritten` or `Stuck`.",
+            "type": "string"
+          },
+          "values": {
+            "description": "The first of them, a hundred at most.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingIssueValueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocking",
+          "otherSheet",
+          "state",
+          "left",
+          "count",
+          "since",
+          "stamp",
+          "leftAt",
+          "leftBy",
+          "values"
+        ],
+        "type": "object"
+      },
+      "WaitingIssueValueDto": {
+        "description": "One cell of an issue about waiting values.",
+        "properties": {
+          "approved": {
+            "description": "What stands in the cell; `null` — it is empty.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Type of the column: how to show the two values.",
+            "type": "string"
+          },
+          "periodKey": {
+            "description": "Period of the cell.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why the last run did not write it.",
+            "type": "string"
+          },
+          "rowExists": {
+            "description": "Whether the row is in the table; `false` — the source brings a new one.",
+            "type": "boolean"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          },
+          "scale": {
+            "description": "Digits after the point the table shows; `null` — not a number.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "shared": {
+            "description": "The value belongs to every period of the year.",
+            "type": "boolean"
+          },
+          "sheetCode": {
+            "description": "Sheet of the cell; not always the one to reopen.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sheetCopyId": {
+            "description": "Copy of the sheet of the cell.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "source": {
+            "description": "What the source has; `null` — it clears the cell.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceName": {
+            "description": "Name of the source.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheetCode",
+          "tableCode",
+          "sheetCopyId",
+          "periodKey",
+          "shared",
+          "rowKey",
+          "columnCode",
+          "dataType",
+          "scale",
+          "rowExists",
+          "approved",
+          "source",
+          "sourceName",
+          "reason"
+        ],
+        "type": "object"
+      },
       "WorkflowEventDto": {
         "description": "Подія журналу переходів стану аркуша (`BE-11b`).",
         "properties": {
@@ -50258,36 +50778,6 @@
         ]
       }
     },
-    "/api/v1/air-limits/schema": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes\nreveal no permit data.",
-        "tags": [
-          "AirLimits"
-        ]
-      }
-    },
     "/api/v1/air-limits/scope-codes": {
       "get": {
         "responses": {
@@ -50341,6 +50831,16 @@
     "/api/v1/air-limits/scope-fields": {
       "get": {
         "description": "A missing registry is not created: `registryFound = false`, no options (empty state).",
+        "parameters": [
+          {
+            "description": "Permit type; without it - the first type with emission tables.",
+            "in": "query",
+            "name": "typeCode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -64908,6 +65408,66 @@
         ]
       }
     },
+    "/api/v1/documents/{id}/calculation-results/changed-registries": {
+      "get": {
+        "description": "Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in `calculation-results`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Registries changed after the calculation of the month, for a month without methodology numbers. Right `Calculation.View`.",
+        "tags": [
+          "Documents"
+        ]
+      }
+    },
     "/api/v1/documents/{id}/calculation-results/year/export": {
       "post": {
         "parameters": [
@@ -68906,6 +69466,112 @@
         "summary": "Зрізи подання документа за період, найновіші перші, не більше 200. Право `Document.View`.",
         "tags": [
           "DocumentVersions"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/waiting-values/decision": {
+      "post": {
+        "description": "`409` — the values that wait are others than those the person has seen.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveAsApprovedRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveAsApprovedRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveAsApprovedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Leaves the approved values of a sheet and period, or takes that decision back. No value and no state is changed. The right is the\none that reopening the period asks for.",
+        "tags": [
+          "DocumentWaitingValues"
         ]
       }
     },
@@ -82997,6 +83663,15 @@
             "in": "query",
             "name": "withSheetCounts",
             "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Add `recalculationFailure`: documents of the project whose recalculation could not be queued.",
+            "in": "query",
+            "name": "withRecalculationFailure",
+            "schema": {
+              "default": false,
               "type": "boolean"
             }
           }
@@ -107531,6 +108206,9 @@
     },
     {
       "name": "DocumentVersions"
+    },
+    {
+      "name": "DocumentWaitingValues"
     },
     {
       "name": "DocumentWorkflowHistory"

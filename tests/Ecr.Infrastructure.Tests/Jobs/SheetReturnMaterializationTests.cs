@@ -46,9 +46,11 @@ public sealed partial class SheetReturnMaterializationTests(SqlServerFixture sql
         await new MaterializationScheduler(db, jobs).EnqueueAfterSheetReturnAsync(
             chain.DocumentId, chain.SheetDefId, chain.PeriodKey.Value, CancellationToken.None);
 
-        var call = Assert.Single(jobs.ReceivedCalls());
+        var call = Assert.Single(
+            jobs.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync));
         Assert.Equal(typeof(IMaterializeCollectedDataJob), call.GetMethodInfo().GetGenericArguments()[0]);
-        var task = Assert.IsType<MaterializeTask>(call.GetArguments()[0]);
+        var task = Assert.IsType<MaterializeTask>(call.GetArguments()[1]);
+        Assert.Null(task.TableDefId); // the returned sheet only, not every document of the table
         Assert.Equal(chain.TableInstanceId, task.TableInstanceId);
 
         // Увесь рік у поясі проєкту (+05:00), а не вікно збору.

@@ -81,6 +81,8 @@ function render(key: string, params: Record<string, string>): string | null {
     // (`reason`: `notApproved` | `reapproved`) — "no longer approved or approved again later".
     case 'consistency.finding.STALE_APPROVED_DEPENDENT':
       return t('consistency.finding.STALE_APPROVED_DEPENDENT', params);
+    case 'consistency.finding.RECALCULATION_UNREADABLE':
+      return t('consistency.finding.RECALCULATION_UNREADABLE', params);
     // ✎ 24.11 (audit "Consistency issues"): rules of calculation results and methodologies.
     case 'consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE':
       return t('consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE', params);
@@ -116,6 +118,8 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.CALC_SUBJECT_FAILED_AFTER_CURRENT', params);
     case 'consistency.finding.APPROVED_MONTH_CHANGED':
       return t('consistency.finding.APPROVED_MONTH_CHANGED', params);
+    case 'consistency.finding.FIELD_ROLE_MISSING':
+      return t('consistency.finding.FIELD_ROLE_MISSING', params);
     default:
       return null;
   }

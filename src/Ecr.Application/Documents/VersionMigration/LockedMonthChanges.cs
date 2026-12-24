@@ -67,7 +67,7 @@ internal sealed class LockedMonthChanges
             .Where(s => plan.Sheets.ContainsKey(s.SheetDefId))
             .Select(s => new Locked(
                 new LockedMonth(s.DocumentId, s.SheetDefId, s.SheetCopyId, s.PeriodKey), plan.Sheets[s.SheetDefId],
-                string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal)))
+                string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal), s.HoldsBindings))
             .ToList();
         var firstOfYear = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
 
@@ -92,8 +92,9 @@ internal sealed class LockedMonthChanges
                 .Where(l => shared ? l.PeriodKey / 100 == year : l.PeriodKey == value.PeriodKey));
         }
 
-        // The number comes from the binding of the version at once, in every layout, also in the first month and in a copy.
-        var bySheet = all.ToLookup(l => l.TargetSheetDefId);
+        // The number comes from the binding of the version at once, in every layout, also in the first month and in a copy. Only for an
+        // approval from before the update: a later one holds its bindings (R4), and a submitted month is calculated again by the move.
+        var bySheet = all.Where(l => l.IsApproved && !l.HoldsBindings).ToLookup(l => l.TargetSheetDefId);
         foreach (var column in bindingColumns.Where(c => !plan.UnseenColumnIds.Contains(c)))
         {
             result.Add(graph, column, bySheet[graph.Find(column)?.SheetDefId ?? 0]);
@@ -197,7 +198,7 @@ internal sealed class LockedMonthChanges
         }
     }
 
-    private sealed record Locked(LockedMonth Month, int TargetSheetDefId, bool IsApproved)
+    private sealed record Locked(LockedMonth Month, int TargetSheetDefId, bool IsApproved, bool HoldsBindings)
     {
         public int PeriodKey => Month.PeriodKey;
     }
@@ -215,10 +216,10 @@ internal readonly record struct LockedMonth(long DocumentId, int SheetDefId, lon
 /// through the binding of the version, so another set changes it without any recalculation, in every layout.
 /// </summary>
 /// <remarks>
-/// R4: an approval that holds its bindings (<c>cfg.ApprovedBindingSet</c>) keeps its number, so for such a month the refusal through
-/// <c>bindingColumns</c> of <see cref="LockedMonthChanges.Find"/> is stricter than needed. It is still right for a submitted month and
-/// for an approval from before the update: both read the present bindings. The formulas that read the column are stored in the first
-/// month and change in any case.
+/// R4: an approval that holds its bindings (<c>cfg.ApprovedBindingSet</c>) keeps its number, so the refusal through
+/// <c>bindingColumns</c> of <see cref="LockedMonthChanges.Find"/> is only for an approval from before the update, which reads the present
+/// bindings. A submitted month is calculated again by the move, like one that is not signed. The formulas that read the column are stored
+/// in the first month and change in any case.
 /// </remarks>
 internal static class VersionMigrationBindings
 {

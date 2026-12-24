@@ -5,15 +5,15 @@ import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
+import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import type { Permit } from '@/features/permits/api/types';
+import { airSchemaOf } from '@/features/permits/air/airSchema';
 import { AirImportWizard } from '@/features/permits/air/import/AirImportWizard';
 import { useMayEditPermits } from '@/features/permits/permit/permitDataRights';
-import { usePermit } from '@/features/permits/permit/permitQueries';
+import { usePermit, usePermitTypeDefinition } from '@/features/permits/permit/permitQueries';
 import { PermitEditorHead } from '@/features/permits/shell/PermitEditorHead';
 import { PermitsPaths } from '@/features/permits/shell/permitPaths';
 
-// AIR-ON-AIR (human 02.11: "not as a separate type"): parameter tables belong to the AIR type.
-const AirTypeCode = 'AIR';
 const EditDefinition = 'Registry.EditDefinition';
 const EditType = 'Permit.EditType';
 const PublishType = 'Permit.PublishType';
@@ -23,7 +23,10 @@ function ImportScreen({ permit }: { readonly permit: Permit }): JSX.Element {
   const session = useSession();
   const mayEditProfile = can(session.data, EditDefinition) && session.data?.isSimulation !== true;
   const expired = permit.status === 'Expired';
-  const supported = permit.typeCode === AirTypeCode;
+  // The type decides by the role of its tables, not by its code; until it is read, nothing is said about support.
+  const type = usePermitTypeDefinition(permit.typeCode);
+  const supported = type.data !== undefined && airSchemaOf(type.data) !== null;
+  const unsupported = type.data !== undefined && !supported;
   const mayImport = mayEdit && !expired && supported;
   // «Add as new column» changes the permit TYPE (new version + publish): both rights, never in a simulation.
   const mayAddColumn =
@@ -36,10 +39,11 @@ function ImportScreen({ permit }: { readonly permit: Permit }): JSX.Element {
         title={t('permits.air.import.title')}
         subtitle={permit.number}
       />
-      {!supported && <Banner tone="warning" title={t('permits.air.import.unsupported.title')} text={t('permits.air.import.unsupported.text')} />}
+      {type.error !== null && <ErrorAlert error={type.error} onRetry={() => void type.refetch()} />}
+      {unsupported && <Banner tone="warning" title={t('permits.air.import.unsupported.title')} text={t('permits.air.import.unsupported.text')} />}
       {supported && expired && <Banner tone="info" title={t('permits.air.import.expired.title')} text={t('permits.air.import.expired.text')} />}
       {supported && !mayEdit && <Banner tone="info" title={t('permits.air.import.readOnly.title')} text={t('permits.air.import.readOnly.text')} />}
-      {supported && <AirImportWizard permitId={permit.id} permitNumber={permit.number} mayImport={mayImport} mayEditProfile={mayEditProfile} mayAddColumn={mayAddColumn} />}
+      {supported && <AirImportWizard permitId={permit.id} typeCode={permit.typeCode} permitNumber={permit.number} mayImport={mayImport} mayEditProfile={mayEditProfile} mayAddColumn={mayAddColumn} />}
     </>
   );
 }

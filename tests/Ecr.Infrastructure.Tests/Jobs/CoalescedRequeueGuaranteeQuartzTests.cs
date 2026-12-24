@@ -63,7 +63,7 @@ public sealed class CoalescedRequeueGuaranteeQuartzTests : IAsyncLifetime
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Три_запити_під_час_виконання_дають_рівно_одне_повторне_виконання_з_останнім_payload()
+    public async Task Three_requests_during_a_run_give_exactly_one_more_run_that_starts_from_the_first()
     {
         var job = new GatedRecalculationJob();
         var (jobs, quartz) = await SchedulerAsync(job);
@@ -81,7 +81,7 @@ public sealed class CoalescedRequeueGuaranteeQuartzTests : IAsyncLifetime
         await job.WaitForCountAsync(2);
         await WaitIdleAsync(quartz);
 
-        Assert.Equal(["{\"n\":1}", "{\"n\":4}"], job.Payloads);
+        Assert.Equal(["{\"n\":1}", "{\"n\":2}"], job.Payloads);
     }
 
     [Fact]

@@ -7,7 +7,7 @@ using Xunit;
 namespace Ecr.Application.Tests.Permits;
 
 /// <summary>Перевірка складу типу дозволу до збереження чернетки: кожен випадок має свій <c>messageKey</c> (PM-03).</summary>
-public sealed class PermitTypeDefinitionValidatorTests
+public sealed partial class PermitTypeDefinitionValidatorTests
 {
     [Fact]
     public void Коректний_склад_проходить()
@@ -45,6 +45,15 @@ public sealed class PermitTypeDefinitionValidatorTests
     [Fact]
     public void Невідомий_тип_стовпця_відхиляється()
         => Refused("columnTypeUnknown", Content(Table("T", Key("A"), Col("B", "Formula"))));
+
+    /// <summary>A column of a permit table is a registry field: a registry role is allowed, but only on its own data types.</summary>
+    [Fact]
+    public void Registry_role_is_accepted_on_its_data_type_only()
+    {
+        PermitTypeDefinitionValidator.Validate("T1", Content(Table("T", Key("A"), Col("B", "Int") with { SystemRole = "substance.code" })), null);
+        Refused("roleType", Content(Table("T", Key("A"), Col("B", "Date") with { SystemRole = "substance.code" })));
+        Refused("roleUnknown", Content(Table("T", Key("A"), Col("B", "String") with { SystemRole = "no.such.role" })));
+    }
 
     [Theory]
     [InlineData("String", (byte)10, null)]

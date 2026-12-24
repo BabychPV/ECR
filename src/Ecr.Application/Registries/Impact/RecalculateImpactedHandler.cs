@@ -94,11 +94,14 @@ public sealed class RecalculateImpactedHandler(
         // яка підтверджувала б його існування. Видимий без права — 403 з причиною, як і було.
         var visible = Documents.ListDocumentsHandler.VisibleProjects(profile);
 
-        // ⛔ All of them: with the limit of the screen list (rows of document x month x methodology) the documents beyond a thousand
-        // rows were neither recalculated nor named, and one asked for by its number was refused as not affected.
-        var rows = await impact
-            .ListImpactedAsync(definition.Id, visible, int.MaxValue, ct)
-            .ConfigureAwait(false);
+        // ⛔ All of them: with the limit of the screen list the documents beyond a thousand rows were neither recalculated nor
+        // named, and one asked for by its number was refused as not affected.
+        // Documents asked for by number are read by their numbers, not together with every other affected one,
+        // and by the rule of the list: a document whose months are all approved or cannot be recalculated is refused, not accepted for nothing.
+        var rows = request.DocumentIds is { } asked
+            ? [.. (await impact.ListOfferedForDocumentsAsync(definition.Id, [.. asked.Distinct()], ct).ConfigureAwait(false))
+                .Where(r => visible.Contains(r.ProjectId))]
+            : await impact.ListImpactedAsync(definition.Id, visible, int.MaxValue, ct).ConfigureAwait(false);
 
         // ⛔ Документ зі схованим для читача аркушем/колонкою/періодом поза набором (як у `GET …/impact`): інакше
         // 202 проти 422 розкривав би, що методологія зі схованим виходом порахована і довідник змінено після неї.

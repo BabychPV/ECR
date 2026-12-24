@@ -611,6 +611,12 @@ CREATE TABLE cfg.FormulaDef
 );
 GO
 
+-- До якої таблиці належить формула, без її тексту: позначки застарілості
+-- питають це для кожної формули, що читає довідник.
+CREATE INDEX IX_FormulaDef_Table
+    ON cfg.FormulaDef (TableDefId) INCLUDE (IsDeleted);
+GO
+
 -- Розкритий граф залежностей. Діапазонів у рантаймі не існує: вони
 -- матеріалізуються у список RowKey на момент Publish (B03 §4).
 CREATE TABLE cfg.FormulaDependency
@@ -1985,6 +1991,9 @@ CREATE TABLE calc.CalculationRun
     -- прогону, усі довідники прогону читаються FOR SYSTEM_TIME AS OF нього.
     -- NULL — прогін до RK04: відтворюється на поточних даних із попередженням.
     RegistryAsOfUtc   datetime2(3)  NULL,
+    -- Since when the month stands calculated in full: a full run - its StartedAt, a partial run - the value of the previous
+    -- current run, NULL - unknown (runs from before the column).
+    FullAsOfUtc       datetime2(3)  NULL,
     CONSTRAINT PK_CalculationRun PRIMARY KEY (Id),
     CONSTRAINT FK_CR_Project FOREIGN KEY (ProjectId) REFERENCES doc.Project (Id)
 );
@@ -2619,6 +2628,41 @@ CREATE TABLE ext.LegacyColumnMapping
     CONSTRAINT FK_LCM_Column FOREIGN KEY (ColumnDefId) REFERENCES cfg.ColumnDef (Id)
 );
 GO
+```
+
+### `ext.WaitingCellValue` — значення джерела, що чекають повернення погодженого місяця
+
+Міграція `WV01WaitingCellValue`. Один рядок на комірку й вид джерела; зникає, коли значення записано або воно вже не чекає.
+Без зовнішніх ключів на `doc.*` (архівація). Нових прав БД не потрібно.
+
+```sql
+CREATE TABLE ext.WaitingCellValue
+(
+    PeriodKey       int           NOT NULL,   -- період екземпляра-власника комірки
+    TableInstanceId bigint        NOT NULL,
+    RowKey          nvarchar(100) NOT NULL,
+    ColumnDefId     int           NOT NULL,
+    Origin          tinyint       NOT NULL,   -- 1 збір, 2 подія, 3 вікно рядка, 4 дозвіл
+    DocumentId      bigint        NOT NULL,
+    TableDefId      int           NOT NULL,
+    Value           nvarchar(max) NULL,       -- як текст; NULL = джерело очищує комірку
+    Reason          tinyint       NOT NULL,   -- 1 погоджений місяць, 2 конфлікт, 3 місяць закрито, 4 потрібне підтвердження, 5 відхилено
+    BlockersJson    nvarchar(max) NOT NULL,   -- аркуші, копії й місяці, що блокують
+    SourceEntityId  int           NULL,
+    MapId           int           NULL,
+    Since           datetime2(3)  NOT NULL,   -- з якого часу чекає саме це значення
+    LastSeenAt      datetime2(3)  NOT NULL,
+    LeftAt          datetime2(3)  NULL,       -- людина вирішила лишити погоджене; стосується Value, інше число стирає
+    LeftByUserId    int           NULL,
+    LeftApproved    nvarchar(max) NULL,       -- що стояло в комірці тоді; інше погоджене число робить рішення недійсним
+    RowVersion      rowversion    NOT NULL,   -- росте на кожне «ще чекає»: старіший прохід рядка не прибере
+    CONSTRAINT PK_WaitingCellValue PRIMARY KEY (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin),
+    CONSTRAINT CK_WCV_Kinds CHECK (Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5),
+    CONSTRAINT CK_WCV_Blockers CHECK (ISJSON(BlockersJson) = 1),
+    CONSTRAINT CK_WCV_Left CHECK ((LeftAt IS NULL AND LeftByUserId IS NULL) OR (LeftAt IS NOT NULL AND LeftByUserId IS NOT NULL))
+);
+CREATE INDEX IX_WaitingCellValue_Document ON ext.WaitingCellValue (DocumentId, TableDefId, PeriodKey);
+CREATE INDEX IX_WaitingCellValue_Source ON ext.WaitingCellValue (SourceEntityId, MapId);
 ```
 
 ---

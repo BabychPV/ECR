@@ -25,4 +25,11 @@ public interface IApprovedContentStore
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     public Task<int> CountMissingAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Approved sheet months without a row mark: a row added to the year later counts as theirs. The same months are left out as in
+    /// <see cref="CountMissingAsync"/>.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<int> CountWithoutRowMarkAsync(CancellationToken ct);
 }

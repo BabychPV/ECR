@@ -262,7 +262,11 @@ public sealed class RowDefConfiguration : IEntityTypeConfiguration<RowDef>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("RowDef", "cfg", t => t.HasTrigger("TR_RowDef_Immutable"));
+        builder.ToTable("RowDef", "cfg", t =>
+        {
+            t.HasTrigger("TR_RowDef_Immutable");
+            t.HasCheckConstraint("CK_RowDef_Month", "MonthNumber BETWEEN 1 AND 12");
+        });
         builder.HasKey(x => x.Id);
 
         // RowKeyValue ↔ колонка RowKey: властивість несе обгортку значеннєвого

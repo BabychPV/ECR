@@ -20,6 +20,8 @@ import { requestCompareVersions, useRequiredHeader } from './header/headSignals'
 import { headSlotRef, useHeadSlot } from './header/headSlots';
 import { requestIssuesTab } from './notices/useOpenStatus';
 import { useStaleResultsReminder, type StaleReminderState } from './useStaleResultsReminder';
+import { useWaitingMonths } from '@/features/grid/waitingMarks';
+import { publishIssueReopenAction } from './issues/issueReopenAction';
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
 import { t } from '@/shared/i18n';
 
@@ -169,7 +171,17 @@ export function DocumentActionBar({
         : { loading: recalculate.loading, running: recalculate.running, blockedReason: recalculate.blockedReason, run: recalculate.run },
     );
   });
-  useEffect(() => () => publishIssueRecalcAction(null), []);
+  useEffect(() => {
+    const reopen = actions.reopen;
+    publishIssueReopenAction(reopen === null ? null : { months: reopen.periodKey === null ? [periodKey] : reopen.options, ask: reopen.askFor });
+  });
+  useEffect(
+    () => () => {
+      publishIssueRecalcAction(null);
+      publishIssueReopenAction(null);
+    },
+    [],
+  );
   // ✎ D-441 CLS: until the server answers WHETHER and WHICH period to submit, the final shape of the actions row is unknown
   // (a «Submit: <period>» button, ▾, «Next to submit: …» or nothing) — a skeleton instead of the actions (`DocumentToolbar`,
   // `ActionsPlaceholder`). The decision lives in the model (`useSheetActions().submitPending`):
@@ -183,6 +195,7 @@ export function DocumentActionBar({
   // ✎ LIVE-STATUS: a foreign transition, the new state is on the way — process buttons are in place but unavailable (focus stays).
   const staleProps = actions.stale ? { 'data-disabled': true, 'aria-disabled': true } : {};
   const queryClient = useQueryClient();
+  const sourceValues = useWaitingMonths();
   const month = useActionMonth(documentId, sheetDefId, actions, decideMonth, monthInAddress);
   // ✎ P-1204-ACTION-BAR-A: a yearly document — actions only of the SELECTED month and without its name; the rest — as before.
   const eff = month.active
@@ -517,7 +530,7 @@ export function DocumentActionBar({
   // A locked month (`Submittable` in the DTO ignores period state) — a CHECK row without an action.
   const earlierSubmittable = earlierPeriod !== null && acceptsSubmit(earlierPeriod);
   const strip = month.active ? (
-    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} reasons={returnReasons} />
+    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} reasons={returnReasons} sourceValues={sourceValues} />
   ) : null;
 
   return (

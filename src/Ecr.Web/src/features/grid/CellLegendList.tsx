@@ -36,6 +36,7 @@ export function legendEntries(): LegendEntry[] {
     { classes: 'ecr-cell ecr-cell--orphaned', sample: 'KZ-1', what: t('grid.legend.orphaned') },
     { classes: 'ecr-cell ecr-cell--read-only', sample: '7', what: t('grid.legend.readOnly') },
     { classes: 'ecr-cell ecr-cell-out-of-window', sample: '9', what: t('grid.legend.outOfWindow') },
+    { classes: 'ecr-cell ecr-cell--read-only ecr-cell-source-waits', sample: '7', what: t('grid.legend.sourceWaits') },
   ];
 }
 

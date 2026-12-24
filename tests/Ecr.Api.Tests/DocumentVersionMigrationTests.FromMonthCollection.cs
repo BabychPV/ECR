@@ -214,10 +214,10 @@ public sealed partial class DocumentVersionMigrationTests
     {
         var tasks = new List<MaterializeTask>();
         var jobs = Substitute.For<IBackgroundJobScheduler>();
-        jobs.EnqueueAsync<IMaterializeCollectedDataJob>(default, default, default)
+        jobs.EnqueueCoalescedAsync<IMaterializeCollectedDataJob>(default!, default, default, default)
             .ReturnsForAnyArgs(call =>
             {
-                tasks.Add((MaterializeTask)call[0]!);
+                tasks.Add((MaterializeTask)call[1]!);
                 return Task.FromResult("job");
             });
 

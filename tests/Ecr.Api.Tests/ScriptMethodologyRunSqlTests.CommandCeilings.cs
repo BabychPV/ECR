@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -72,6 +73,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
     {
         const int methodologies = 4;
         var f = await ArrangeAsync(209909);
+        await AddOtherMonthsAsync(f, 209909);
         await InsertValuesAsync(f, ("gas", 10m), ("gas", 5m));
         for (var i = 1; i <= methodologies; i++)
         {
@@ -94,6 +96,25 @@ public sealed partial class ScriptMethodologyRunSqlTests
             second <= SmallRunCommandCeiling,
             $"SQL-команд на прогін малого документа: {second} (перший прогін {first}), стеля {SmallRunCommandCeiling} "
             + "(заміряне +10 %). Зросло — знайдіть нове звернення; зменшилось — опустіть стелю.\n" + Listed(texts));
+    }
+
+    /// <summary>
+    /// The project gets all months of the year, as in the product. As soon as any template of the database reads another document
+    /// (the neighbours of this class leave such ones behind), the months of the year are asked for in one statement, but a month
+    /// that doesn't exist by one of its own: eleven statements that no real document has.
+    /// </summary>
+    private static async Task AddOtherMonthsAsync(Fixture f, int periodKey)
+    {
+        await using var db = f.Builder.CreateContext();
+        var year = periodKey / 100;
+        foreach (var month in Enumerable.Range(1, 12).Where(m => m != periodKey % 100))
+        {
+            var start = new DateOnly(year, month, 1);
+            db.Periods.Add(new Period(
+                f.Document.ProjectId, new PeriodKey((year * 100) + month), (byte)month, start, start.AddMonths(1).AddDays(-1)));
+        }
+
+        await db.SaveChangesAsync();
     }
 
     /// <summary>The counted statements, equal ones together: a red run names what was asked, not only how often.</summary>

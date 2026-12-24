@@ -50,6 +50,10 @@ const KindKeys: Record<string, string> = {
   ICalcSubjectCompositionJob: 'jobs.kind.calcSubjectComposition',
   // ✎ P-4b (D-479): SSRS views after publishing a template version — in the background.
   IReportViewsJob: 'jobs.kind.reportViews',
+  // Once after an update: which registries the published versions read.
+  IRegistryUseCompletionJob: 'jobs.kind.registryUseCompletion',
+  // Once after an update: the months of the rows of year tables.
+  IRowMonthFillJob: 'jobs.kind.rowMonthFill',
   // ✎ integ-archive-test-trigger: manual start of the transfer conductor (test stands only) — the same job kind.
   IArchiveTransferJob: 'jobs.kind.archiveTransfer',
   // ⛔ FP-7 (pass "from the first face" 2026-10-11): recurring jobs are registered by a CONCRETE

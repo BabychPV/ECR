@@ -30,4 +30,9 @@ describe('тексти попереджень прив’язки (CL-30)', () =
     expect(warningText('approvedMonths', null)).toBe('permits.sheetBinding.warning.approvedMonths');
     expect(Catalog['permits.sheetBinding.warning.approvedMonthsNamed']).toContain('{months}');
   });
+
+  it('approved months: the sheet is named in the language of the reader when the server sent that name', () => {
+    const args = { count: '2', months: 'Pumps: 02.2026', 'months@en': 'Pumps (language of the reader): 02.2026' };
+    expect(warningText('approvedMonths', args)).toContain('Pumps (language of the reader): 02.2026');
+  });
 });

@@ -230,6 +230,8 @@ describe('шапка-форма', () => {
     await open();
     fireEvent.change(screen.getByRole('textbox', { name: /^Location/ }), { target: { value: 'X' } });
 
+    // The table tabs come with the permit type: until it is read nobody knows which tables another tab shows.
+    await screen.findByRole('tab', { name: /Limits/ });
     const tabs = within(screen.getByRole('tablist', { name: 'Permit sections' })).getAllByRole('tab');
     fireEvent.click(tabs[1]!);
     expect(await screen.findByText('Outfall A')).toBeTruthy();
@@ -261,6 +263,8 @@ describe('шапка-форма', () => {
 describe('вкладки', () => {
   it('Overview, по вкладці на таблицю з лічильником; перемикання міняє ?tab=', async () => {
     await open();
+    // The table tabs come with the permit type: until it is read nobody knows which tables another tab shows.
+    await screen.findByRole('tab', { name: /Limits/ });
     const tabs = within(screen.getByRole('tablist', { name: 'Permit sections' })).getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Limits2', 'Places1', 'Used in']);
     expect(url()).toBe('/admin/permits/5');

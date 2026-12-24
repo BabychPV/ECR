@@ -16,7 +16,8 @@ internal static class PermitTypeAssembler
     /// <summary>Повне визначення: чернетка, якщо вона є, інакше опубліковане.</summary>
     /// <param name="type">Тип.</param>
     /// <param name="content">Показаний склад.</param>
-    internal static PermitTypeDto ToDto(PermitTypeDef type, PermitTypeContent content)
+    /// <param name="header">Header registry: who holds the roles in the published version; <c>null</c> - never published.</param>
+    internal static PermitTypeDto ToDto(PermitTypeDef type, PermitTypeContent content, RegistryDef? header)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(content);
@@ -35,11 +36,12 @@ internal static class PermitTypeAssembler
             draftVersion,
             type.HasDraft,
             Convert.ToBase64String(type.RowVersion),
-            PermitHeaderFields.All,
+            content.HeaderFields ?? PermitHeaderFields.Initial,
             content.Tables,
             content.Rules,
             type.PublishedAt,
-            type.UpdatedAt);
+            type.UpdatedAt,
+            PermitHeaderFields.Roles(header));
     }
 
     /// <summary>
@@ -55,16 +57,37 @@ internal static class PermitTypeAssembler
             .Select((t, tableIndex) => t with
             {
                 Order = tableIndex + 1,
-                Columns = [.. t.Columns.Select((c, index) => c with
-                {
-                    Order = index + 1,
-                    Required = c.Required || c.Key,
-                    ListRegistryCode = c.ListScope == nameof(PermitListScope.TypeOnly) ? null : c.ListRegistryCode,
-                })],
+                Columns = Ordered(t.Columns),
             })
             .ToList();
 
-        return content with { Tables = tables };
+        return content with { Tables = tables, HeaderFields = content.HeaderFields is { } fields ? Ordered(fields) : null };
+    }
+
+    private static List<PermitTypeColumnDto> Ordered(IReadOnlyList<PermitTypeColumnDto> columns)
+        =>
+        [
+            .. columns.Select((c, index) => c with
+            {
+                Order = index + 1,
+                Required = c.Required || c.Key,
+                ListRegistryCode = c.ListScope == nameof(PermitListScope.TypeOnly) ? null : c.ListRegistryCode,
+            }),
+        ];
+
+    /// <summary>The content with its header fields filled in (<see cref="PermitTypeContent.HeaderFields"/> may be silent).</summary>
+    /// <param name="type">Type.</param>
+    /// <param name="content">Content.</param>
+    /// <param name="header">Header registry of the type.</param>
+    /// <param name="reader">Reader of the published content.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<PermitTypeContent> WithHeaderAsync(
+        PermitTypeDef type, PermitTypeContent content, RegistryDef? header, PermitTypeReader reader, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return content.HeaderFields is not null
+            ? content
+            : content with { HeaderFields = await reader.HeaderFieldsAsync(type, header, ct).ConfigureAwait(false) };
     }
 
     /// <summary>Склад, який бачить читач: чернетка або опублікований.</summary>
@@ -215,9 +238,12 @@ public sealed class GetPermitTypeHandler(
             throw PermitTypeErrors.NotFound(code);
         }
 
+        var reader = new PermitTypeReader(registries, permits);
+        var header = await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
         var content = await PermitTypeAssembler
-            .ShownAsync(type, new PermitTypeReader(registries, permits), ct).ConfigureAwait(false);
+            .WithHeaderAsync(type, await PermitTypeAssembler.ShownAsync(type, reader, ct).ConfigureAwait(false), header, reader, ct)
+            .ConfigureAwait(false);
 
-        return PermitTypeAssembler.ToDto(type, content);
+        return PermitTypeAssembler.ToDto(type, content, header);
     }
 }

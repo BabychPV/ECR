@@ -39,7 +39,10 @@ public sealed partial class ReportViewYearComputedTests : IAsyncLifetime
     private readonly List<long> _documents = [];
     private readonly List<int> _versions = [];
 
-    private sealed record Version(int VersionId, int TableId, Dictionary<string, int> Cols);
+    private sealed record Version(int VersionId, int TableId, Dictionary<string, int> Cols)
+    {
+        public int OtherTableId { get; init; }
+    }
 
     private sealed record Row(int Period, string RowKey, decimal? CM03, decimal? CM09, string? CM09Text, decimal? CY, decimal? KM09);
 
@@ -532,23 +535,23 @@ public sealed partial class ReportViewYearComputedTests : IAsyncLifetime
             .Select(r => new Row((int)r[0]!, (string)r[1]!, (decimal?)r[2], (decimal?)r[3], (string?)r[4], (decimal?)r[5], (decimal?)r[6]))];
 
     /// <summary>Свої дані (документи 2099, Layout версій) прибираються після кожного тесту.</summary>
-    private async Task CleanupAsync()
+    private async Task CleanupAsync(int firstPeriod = 209901)
     {
         if (_documents.Count > 0)
         {
             var docs = string.Join(",", _documents);
             await ExecuteAsync($"""
-                DELETE FROM calc.CalculationResult WHERE DocumentId IN ({docs}) AND PeriodKey BETWEEN 209901 AND 209912;
+                DELETE FROM calc.CalculationResult WHERE DocumentId IN ({docs}) AND PeriodKey BETWEEN {firstPeriod} AND 209912;
                 DELETE FROM calc.CalculationIssue WHERE CalculationRunId IN (SELECT Id FROM calc.CalculationRun WHERE DocumentId IN ({docs}));
                 DELETE FROM calc.CalculationRun WHERE DocumentId IN ({docs});
                 DELETE cv FROM doc.CellValue AS cv
                   JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId
                   JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-                 WHERE ti.DocumentId IN ({docs}) AND ti.PeriodKey BETWEEN 209901 AND 209912;
+                 WHERE ti.DocumentId IN ({docs}) AND ti.PeriodKey BETWEEN {firstPeriod} AND 209912;
                 DELETE r FROM doc.TableRow AS r
                   JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-                 WHERE ti.DocumentId IN ({docs}) AND ti.PeriodKey BETWEEN 209901 AND 209912;
-                DELETE FROM doc.TableInstance WHERE DocumentId IN ({docs}) AND PeriodKey BETWEEN 209901 AND 209912;
+                 WHERE ti.DocumentId IN ({docs}) AND ti.PeriodKey BETWEEN {firstPeriod} AND 209912;
+                DELETE FROM doc.TableInstance WHERE DocumentId IN ({docs}) AND PeriodKey BETWEEN {firstPeriod} AND 209912;
                 DELETE FROM doc.DocumentSheet WHERE DocumentId IN ({docs}) AND CopyOfId IS NOT NULL;
                 DELETE FROM doc.DocumentSheet WHERE DocumentId IN ({docs});
                 """);

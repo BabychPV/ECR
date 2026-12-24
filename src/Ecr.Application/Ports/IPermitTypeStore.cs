@@ -76,6 +76,11 @@ public interface IPermitTypeStore
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyDictionary<int, int>> CountPermitsAsync(IReadOnlyCollection<int> headerRegistryDefIds, CancellationToken ct);
 
+    /// <summary>Published header fields in display order and how many permits (not deleted) have a value in each.</summary>
+    /// <param name="headerRegistryDefId">Header registry of the type.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<Permits.Dto.PermitHeaderFieldUsageDto>> CountHeaderValuesAsync(int headerRegistryDefId, CancellationToken ct);
+
     /// <summary>
     /// Прибирає ніколи не опублікований тип разом із реєстром шапки й порожніми реєстрами таблиць і списків.
     /// </summary>

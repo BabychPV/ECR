@@ -211,11 +211,13 @@ public sealed class GetRegistryEntriesHandler(
         //
         // asOf теж у ключі: той самий довідник на різні дати — різні списки, і
         // спільний запис віддавав би березневий перелік у жовтневому документі.
-        var parents = string.Concat(chain.Select(link =>
-            $":c{link.Parent.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
-            + $"r{link.Parent.DataRevision.ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
+        var scope = $"{definition.Code}" + string.Concat(chain.Select(link =>
+            $":c{link.Parent.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
         var when = window is { } w0 ? $"w{w0.Start:yyyy-MM-dd}_{w0.End:yyyy-MM-dd}" : $"{asOf:yyyy-MM-dd}";
-        var key = $"reg:{definition.Code}:r{definition.DataRevision}{parents}:{when}:p{parentEntryId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}";
+        var key = new RegistryEntryListKey(
+            scope,
+            definition.DataRevision + chain.Sum(link => (long)link.Parent.DataRevision),
+            $"{when}:p{parentEntryId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}");
 
         var selected = await cache.GetOrAddAsync(
             key,
@@ -315,10 +317,11 @@ public sealed class GetRegistryEntriesHandler(
 
         var revisions = await groupStore!.GetDataRevisionsAsync(members, ct).ConfigureAwait(false);
         var when = window is { } w ? $"w{w.Start:yyyy-MM-dd}_{w.End:yyyy-MM-dd}" : $"{asOf:yyyy-MM-dd}";
-        var key = $"reg:{group.Code}:r{group.DataRevision}:m"
-            + string.Join(',', members.Select(m =>
-                $"{m.ToString(System.Globalization.CultureInfo.InvariantCulture)}.{revisions.GetValueOrDefault(m).ToString(System.Globalization.CultureInfo.InvariantCulture)}"))
-            + $":{when}";
+        var key = new RegistryEntryListKey(
+            $"{group.Code}:m"
+            + string.Join(',', members.Select(m => m.ToString(System.Globalization.CultureInfo.InvariantCulture))),
+            group.DataRevision + members.Sum(m => (long)revisions.GetValueOrDefault(m)),
+            when);
 
         var selected = await cache.GetOrAddAsync(
             key,

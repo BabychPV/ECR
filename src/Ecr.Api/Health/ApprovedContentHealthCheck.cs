@@ -7,12 +7,13 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Check <c>approvedcontent</c>: approved sheet months that hold no result bindings (R4) - the step after the update was forgotten,
-/// or a year came back from the archive without a usable copy. A changed binding still reaches such a month.
+/// Check <c>approvedcontent</c>: approved sheet months that hold no result bindings or no row mark (R4) - the step after the update was forgotten,
+/// or a year came back from the archive without a usable copy. A changed binding or a row added to
+/// the year later still reaches such a month.
 /// </summary>
 /// <remarks>
 /// ⛔ Only <c>Degraded</c>: everything works, and what the months show now is right. ⚠ The page is open to anonymous callers, so the
-/// answer is kept for <see cref="Lifetime"/> and carries the number only; which months - the script the text names.
+/// answer is kept for <see cref="Lifetime"/> and carries the two numbers only; which months - the script the text names.
 /// </remarks>
 public sealed class ApprovedContentHealthCheck(
     IApprovedContentStore content, IMemoryCache memory, IUiStringCatalog catalog, ICurrentUser currentUser) : IHealthCheck
@@ -25,11 +26,12 @@ public sealed class ApprovedContentHealthCheck(
     /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
-        if (!memory.TryGetValue(CacheKey, out int? missing))
+        if (!memory.TryGetValue(CacheKey, out (int Bindings, int RowMarks)? missing))
         {
             try
             {
-                missing = await content.CountMissingAsync(cancellationToken).ConfigureAwait(false);
+                missing = (await content.CountMissingAsync(cancellationToken).ConfigureAwait(false),
+                    await content.CountWithoutRowMarkAsync(cancellationToken).ConfigureAwait(false));
             }
             catch (System.Data.Common.DbException)
             {
@@ -39,7 +41,7 @@ public sealed class ApprovedContentHealthCheck(
             memory.Set(CacheKey, missing, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = Lifetime, Size = 1 });
         }
 
-        if (missing == 0)
+        if (missing is { Bindings: 0, RowMarks: 0 })
         {
             return HealthCheckResult.Healthy(await Text(
                 "health.approvedcontent.ok", "Every approved sheet keeps the result bindings it was approved with.", null, cancellationToken)
@@ -54,15 +56,32 @@ public sealed class ApprovedContentHealthCheck(
                 cancellationToken).ConfigureAwait(false));
         }
 
-        var count = missing.Value.ToString(CultureInfo.InvariantCulture);
-        return HealthCheckResult.Degraded(
-            await Text(
+        var bindings = missing.Value.Bindings.ToString(CultureInfo.InvariantCulture);
+        var marks = missing.Value.RowMarks.ToString(CultureInfo.InvariantCulture);
+        var texts = new List<string>(2);
+        if (missing.Value.Bindings > 0)
+        {
+            texts.Add(await Text(
                 "health.approvedcontent.missing",
                 "Approved sheets without stored result bindings: {count}. If a binding is changed, their results change too. Run "
                 + "tools/approved-content/Freeze-ApprovedBindings.sql: first with Mode=DryRun for the list, then with Mode=Apply.",
-                new Dictionary<string, string>(StringComparer.Ordinal) { ["count"] = count },
-                cancellationToken).ConfigureAwait(false),
-            data: new Dictionary<string, object>(StringComparer.Ordinal) { ["missing"] = count });
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["count"] = bindings },
+                cancellationToken).ConfigureAwait(false));
+        }
+
+        if (missing.Value.RowMarks > 0)
+        {
+            texts.Add(await Text(
+                "health.approvedcontent.rowmark",
+                "Approved sheets without a row mark: {count}. A row added to the year later counts as theirs. Run "
+                + "tools/approved-content/Freeze-ApprovedBindings.sql: first with Mode=DryRun for the list, then with Mode=Apply.",
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["count"] = marks },
+                cancellationToken).ConfigureAwait(false));
+        }
+
+        return HealthCheckResult.Degraded(
+            string.Join(' ', texts),
+            data: new Dictionary<string, object>(StringComparer.Ordinal) { ["missing"] = bindings, ["withoutRowMark"] = marks });
     }
 
     private Task<string> Text(

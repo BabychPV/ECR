@@ -904,6 +904,10 @@ public sealed class PreviewReportDatasetHandler(
         var top = Math.Clamp(request.Top ?? DefaultTop, 1, MaxTop);
         var preview = await views.PreviewAsync(
             revision.RevisionId, projectId, request.PeriodFrom, request.PeriodTo, request.SourceOrdinal, top, ct).ConfigureAwait(false);
+        if (preview.Rows.Count == 0 && DatasetSourceSchema.CutsYear(request.PeriodFrom, request.PeriodTo))
+        {
+            await RequireNoYearRowAsync(revision.Spec, request.SourceOrdinal, ct).ConfigureAwait(false);
+        }
 
         await audit.WriteSecurityEventAsync(
             new SecurityEventRecord(
@@ -926,5 +930,31 @@ public sealed class PreviewReportDatasetHandler(
             ct).ConfigureAwait(false);
 
         return preview;
+    }
+
+    /// <summary>Nothing was found for some months: a table that keeps a whole year in one row says so, instead of an empty list.</summary>
+    private async Task RequireNoYearRowAsync(ReportDatasetSpec spec, int? sourceOrdinal, CancellationToken ct)
+    {
+        for (var i = 0; i < (spec.Sources?.Count ?? 0); i++)
+        {
+            var source = spec.Sources![i];
+            if (source.Shape != ReportDatasetSourceShape.Wide || (sourceOrdinal is { } only && only != i + 1))
+            {
+                continue;
+            }
+
+            var schema = await views
+                .DescribeSourceAsync(source.TemplateCode, source.SheetCode, source.TableCode, source.Shape, ct).ConfigureAwait(false);
+            if (schema.OneRowAYear)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.ReportDatasetInvalid,
+                    "The source keeps a whole year in one row, so there is nothing to show for some of its months.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = schema.MonthRowsSplit ? "err.ECR-RDS-0422.yearRowMonths" : "err.ECR-RDS-0422.yearRowWhole",
+                    });
+            }
+        }
     }
 }

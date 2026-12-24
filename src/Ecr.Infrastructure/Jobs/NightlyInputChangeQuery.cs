@@ -87,7 +87,7 @@ internal static class NightlyInputChangeQuery
 
     /// <summary>
     /// ✎ Огляд M2(a): ГЛОБАЛЬНИЙ журнал структури (<c>TemplateVersionId = 0</c>) будить документи лише цими типами — тими, що
-    /// змінюють розрахунок: прив'язки методологій до колонок, імпорт пакета методологій, опис і записи довідників (правила,
+    /// змінюють розрахунок: прив'язки методологій до колонок, фільтр активності рядків методології, імпорт пакета методологій, опис і записи довідників (правила,
     /// ієрархія, зовнішні ключі синку).
     /// </summary>
     /// <remarks>
@@ -100,6 +100,7 @@ internal static class NightlyInputChangeQuery
     internal static readonly string[] GlobalStructureEntityTypes =
     [
         "cfg.CalculationBinding",
+        Ecr.Application.Calculations.CalculationBindingChange.RowFilterEntityType,
         "calc.MethodologyPackage",
         "cfg.RegistryDef",
         "dic.RegistryEntry",
@@ -144,13 +145,14 @@ internal static class NightlyInputChangeQuery
         var versions = JsonSerializer.Serialize(probe.TemplateVersionIds);
         var sources = JsonSerializer.Serialize(probe.SourceDocumentIds);
         var approved = (byte)DocumentStatus.Approved;
+        var changesNothing = (byte)Ecr.Domain.Entities.Workflow.ApprovalEvent.ChangesNothing;
 
         // ⚠ Переліки рядків — окремими параметрами, а не OPENJSON: значення OPENJSON мають колацію бази, і порівняння з
         // колонкою іншої колації дало б 468 замість відповіді.
         var (ignored0, ignored1) = (IgnoredStructureEntityTypes[0], IgnoredStructureEntityTypes[1]);
-        var (global0, global1, global2, global3, global4) = (
+        var (global0, global1, global2, global3, global4, global5) = (
             GlobalStructureEntityTypes[0], GlobalStructureEntityTypes[1], GlobalStructureEntityTypes[2],
-            GlobalStructureEntityTypes[3], GlobalStructureEntityTypes[4]);
+            GlobalStructureEntityTypes[3], GlobalStructureEntityTypes[4], GlobalStructureEntityTypes[5]);
         var (published0, published1) = (PublicationEntityTypes[0], PublicationEntityTypes[1]);
         var (recalc, calcError, calcResolved) =
             (CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved);
@@ -179,7 +181,7 @@ internal static class NightlyInputChangeQuery
                   WHEN EXISTS (SELECT 1 FROM aud.StructureChange AS sc
                                 WHERE sc.ChangedAt >= {since}
                                   AND ((sc.TemplateVersionId = 0
-                                        AND sc.EntityType IN ({global0}, {global1}, {global2}, {global3}, {global4}))
+                                        AND sc.EntityType IN ({global0}, {global1}, {global2}, {global3}, {global4}, {global5}))
                                        OR (sc.TemplateVersionId IN (SELECT CAST([value] AS int) FROM OPENJSON({versions}))
                                            AND sc.EntityType NOT IN ({ignored0}, {ignored1}))))
                     THEN 5
@@ -190,7 +192,8 @@ internal static class NightlyInputChangeQuery
                                   AND (dr.OpenedAt >= {since} OR dr.ClosedAt >= {since}))
                     THEN 6
                   WHEN EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e
-                                WHERE e.DocumentId = {probe.DocumentId} AND e.At >= {since} AND e.FromStatus = {approved})
+                                WHERE e.DocumentId = {probe.DocumentId} AND e.At >= {since} AND e.FromStatus = {approved}
+                                  AND e.Action <> {changesNothing})
                     THEN 7
                   WHEN EXISTS (SELECT 1
                                  FROM OPENJSON({sources}) AS s
@@ -202,7 +205,7 @@ internal static class NightlyInputChangeQuery
                                                WHERE sr.ProjectId = sd.ProjectId AND sr.DocumentId = sd.Id
                                                  AND sr.Status = N'Current' AND COALESCE(sr.FinishedAt, sr.StartedAt) >= {since})
                                    OR EXISTS (SELECT 1 FROM wf.ApprovalEvent AS se
-                                               WHERE se.DocumentId = sd.Id AND se.At >= {since}))
+                                               WHERE se.DocumentId = sd.Id AND se.At >= {since} AND se.Action <> {changesNothing}))
                     THEN 8
                   WHEN EXISTS (SELECT 1 FROM doc.Document AS dm
                                 WHERE dm.Id = {probe.DocumentId} AND dm.ModifiedAt >= {since})

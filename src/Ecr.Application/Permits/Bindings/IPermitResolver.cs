@@ -8,7 +8,7 @@ namespace Ecr.Application.Permits.Bindings;
 /// <param name="Rule">Правило вибору.</param>
 /// <param name="PeriodEnd">Останній день періоду документа: на нього перевіряється чинність.</param>
 /// <param name="FacilityNames">
-/// Назви об'єкта документа (поле шапки <see cref="PermitBindingFacility.HeaderFieldCode"/>): для тексту - одна, для
+/// Назви об'єкта документа (поле шапки <see cref="Registries.DocumentHeaderRoles.Facility"/>): для тексту - одна, для
 /// посилання - код і назви запису довідника; збіг з розташуванням дозволу - за будь-якою. Для <c>ByFacilityPeriodEnd</c>.
 /// </param>
 /// <param name="HeaderEntryId">Запис шапки дозволу, обраний у полі шапки. Для <c>FromHeaderLookup</c>.</param>

@@ -8,6 +8,7 @@ import {
   type FieldDataType,
   type FieldDraft,
 } from './definition';
+import { registryRoleOptions } from './fieldRoles';
 import { CompositionFieldOptions } from './rc816/CompositionFieldOptions';
 
 /** What the value type means — as literals, so the catalog guard sees every key. */
@@ -129,6 +130,8 @@ export function RegistryFieldForm({
                 dataType,
                 lookupRegistryDefId: dataType === 'Lookup' ? draft.lookupRegistryDefId : null,
                 unitId: NumericFieldTypes.includes(dataType) ? draft.unitId : null,
+                // A role that does not fit the new type is dropped at once: the form no longer offers it.
+                systemRole: registryRoleOptions(dataType, '').some((option) => option.value === draft.systemRole) ? draft.systemRole : '',
               });
             }}
           />
@@ -193,6 +196,18 @@ export function RegistryFieldForm({
             value={draft.levelCode}
             data={[{ value: '', label: t('registries.fieldForm.levelAll') }, ...levelOptions]}
             onChange={(next) => { if (next !== null) onChange({ ...draft, levelCode: next }); }}
+          />
+        )}
+
+        {!linkOnly && registryRoleOptions(draft.dataType, draft.systemRole).length > 1 && (
+          <Select
+            allowDeselect={false}
+            label={t('fieldRoles.label')}
+            description={t('fieldRoles.hint')}
+            disabled={!canEdit}
+            value={draft.systemRole}
+            data={registryRoleOptions(draft.dataType, draft.systemRole)}
+            onChange={(next) => { if (next !== null) onChange({ ...draft, systemRole: next }); }}
           />
         )}
 

@@ -89,7 +89,7 @@ async function toMapping(file: File = xlsx()): Promise<void> {
     <TestProviders>
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <AirImportWizard permitId={5} permitNumber="KZ09TST00000009" mayImport mayEditProfile />
+          <AirImportWizard permitId={5} typeCode="AIR" permitNumber="KZ09TST00000009" mayImport mayEditProfile />
         </MemoryRouter>
       </QueryClientProvider>
     </TestProviders>,
@@ -216,7 +216,7 @@ describe('після збереження', () => {
     expect(button('permits.air.import.toPreview').disabled).toBe(true);
     fireEvent.click(button('permits.air.import.map.reanalyse'));
     await waitFor(() => expect(api.analyseAirImport).toHaveBeenCalledTimes(2));
-    expect(api.analyseAirImport.mock.calls[1]![1]).toEqual({ profileCode: 'TEST_1172026' });
+    expect(api.analyseAirImport.mock.calls[1]![1]).toEqual({ profileCode: 'TEST_1172026', typeCode: 'AIR' });
     await waitFor(() => expect(button('permits.air.import.toPreview').disabled).toBe(false));
   });
 });

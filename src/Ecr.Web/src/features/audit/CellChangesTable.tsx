@@ -86,6 +86,7 @@ const OriginIcons: Readonly<Record<string, string>> = {
   // Row journal only: why the results of a sheet are out of date after it, or its project, was opened again.
   SheetReturned: 'M18 7V5H6l7 7-7 7h12v-2',
   MethodologyPublished: 'M18 7V5H6l7 7-7 7h12v-2',
+  CalculationSettings: 'M18 7V5H6l7 7-7 7h12v-2',
   // ✎ D-461: a manual value instead of a formula — the human edit pencil (the reason stands next to it in words);
   // restoring the formula — the recalculation sign. The catalog name says the rest.
   FormulaOverride: 'M4 20l4-1L19 8l-3-3L5 16z',

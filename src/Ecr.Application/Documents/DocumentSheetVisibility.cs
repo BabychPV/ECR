@@ -385,7 +385,40 @@ public static class DocumentSheetVisibility
                && !profile.IsIntegrationWriter
                && profile.Scoped.TryGetValue(scope.ProjectId, out var scoped)
                && scoped.Narrowed.Any(l => l.PeriodFrom is not null || l.PeriodTo is not null)
-               && Enumerable.Range(1, 12).Any(m => IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(y, m))));
+               && NarrowedInYear(scope, y);
+    }
+
+    /// <summary>
+    /// Whether the reader does not see something in at least one month of the year. The one rule for an answer about the whole year of a
+    /// year-layout document: the calculation chip and the card (fx-year-card).
+    /// </summary>
+    /// <param name="scope">Limits of the reader; of any period, the months are asked here.</param>
+    /// <param name="year">Year.</param>
+    public static bool NarrowedInYear(DocumentReadScope scope, int year)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        return Enumerable.Range(1, 12).Any(m => IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(year, m))));
+    }
+
+    /// <summary>
+    /// Whether the reader sees anything of the document in the month: the one rule for naming a month (opened for the document, its state,
+    /// a job or a failure of it) in an answer about more than one. Asked of the limits, whatever kind of role they come from.
+    /// </summary>
+    /// <param name="scope">Limits of the reader; of any period.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetCodes">Sheets of the document; none known - any sheet of the template.</param>
+    public static bool SeesMonth(DocumentReadScope scope, int periodKey, IReadOnlyCollection<string>? sheetCodes = null)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var period = new PeriodKey(periodKey);
+        if (!period.IsValid)
+        {
+            return false;
+        }
+
+        var month = scope.InPeriod(period);
+        return sheetCodes is { Count: > 0 } ? sheetCodes.Any(month.CanReadSheetCode) : month.SeesAnySheet();
     }
 
     /// <summary>Межі читача як фільтр «що схованo» для одного документа (позначка пізніх правок картки).</summary>
@@ -474,8 +507,12 @@ public static class DocumentSheetVisibility
     /// <param name="hidesInSomeMonth">
     /// <see cref="HidesInSomeMonth"/>: the numbers of a whole year (issues, stale results) are not given.
     /// </param>
+    /// <param name="staleOfHiddenMonths">
+    /// Stale results are those of a whole year with a month the reader may not see (<see cref="NarrowedInYear"/>): only they are not given.
+    /// </param>
     public static DocumentSummary For(
-        DocumentSummary document, DocumentReadScope scope, int readerUserId, bool hidesInSomeMonth = false)
+        DocumentSummary document, DocumentReadScope scope, int readerUserId, bool hidesInSomeMonth = false,
+        bool staleOfHiddenMonths = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(scope);
@@ -486,7 +523,7 @@ public static class DocumentSheetVisibility
             .ToList();
         var visibleCodes = included.Count(scope.CanReadSheetCode);
         var narrowed = IsNarrowed(scope, included);
-        var staleHidden = narrowed || hidesInSomeMonth || IsProjectNarrowed(scope);
+        var staleHidden = narrowed || hidesInSomeMonth || staleOfHiddenMonths || IsProjectNarrowed(scope);
         var ownerHidden = narrowed && document.OwnerUserId != readerUserId;
 
         return document with
@@ -509,6 +546,12 @@ public static class DocumentSheetVisibility
             // ⛔ Застарілість рахується по ВСІХ входах документа, а видимий вихід може від схованого не залежати:
             // для читача зі звуженням у проєкті - null (і поза фільтром/лічильником), а не здогад «за видимим».
             ResultsStale = staleHidden ? null : document.ResultsStale,
+            PeriodStates = document.PeriodStates is null
+                ? null
+                : [.. document.PeriodStates.Where(s => SeesMonth(scope, s.PeriodKey, included))],
+            ReopenedPeriods = document.ReopenedPeriods is null
+                ? null
+                : [.. document.ReopenedPeriods.Where(r => SeesMonth(scope, r.PeriodKey, included))],
             ResultsStaleSince = staleHidden ? null : document.ResultsStaleSince,
 
             // ✎ D-446: причина того самого null — щоб клієнт пояснив «частину документа вам не відкрито», а не мовчав.
@@ -531,9 +574,11 @@ public static class DocumentSheetVisibility
     /// </param>
     /// <param name="ct">Скасування.</param>
     /// <param name="year">Year of a request without a period (<see cref="HidesInSomeMonth"/>).</param>
+    /// <param name="staleYear">Year the stale results of the documents are about, when it is more than <paramref name="periodKey"/>.</param>
     public static async Task<List<DocumentSummary>> ApplyAsync(
         IAccessDecisionService access, AccessProfile profile, IReadOnlyList<DocumentSummary> documents,
-        int? periodKey, IReadOnlyDictionary<DocumentSlice, DocumentReadScope>? known, CancellationToken ct, int? year = null)
+        int? periodKey, IReadOnlyDictionary<DocumentSlice, DocumentReadScope>? known, CancellationToken ct, int? year = null,
+        int? staleYear = null)
     {
         ArgumentNullException.ThrowIfNull(documents);
 
@@ -544,7 +589,9 @@ public static class DocumentSheetVisibility
 
         var wholeYear = periodKey is null ? year : null;
         DocumentSummary Limited(DocumentSummary document, DocumentReadScope scope)
-            => For(document, scope, profile.UserId, HidesInSomeMonth(profile, scope, wholeYear));
+            => For(
+                document, scope, profile.UserId, HidesInSomeMonth(profile, scope, wholeYear),
+                staleYear is { } months && NarrowedInYear(scope, months));
 
         // ⛔ D-443: у профілю-учасника межі — ПО ДОКУМЕНТУ (надання діє в одному документі), одним викликом на сторінку.
         if (profile.HasDocumentParticipations)

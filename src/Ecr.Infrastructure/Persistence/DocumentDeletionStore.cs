@@ -14,9 +14,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvider? dependencyGraph = null) : IDocumentDeletionStore
 {
-    /// <summary>Стеля станів на документ: 500 аркушів × 12 періодів із запасом.</summary>
-    private const int MaxStates = 10_000;
-
     /// <inheritdoc />
     public async Task<DocumentWorkflowFacts> LockWorkflowFactsAsync(long documentId, CancellationToken ct)
     {
@@ -25,8 +22,8 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         var states = await db.ApprovalStates
             .FromSql($"SELECT * FROM wf.ApprovalState WITH (UPDLOCK, HOLDLOCK) WHERE DocumentId = {documentId}")
             .AsNoTracking()
+            .Where(s => s.DocumentId == documentId)
             .OrderBy(s => s.Id)
-            .Take(MaxStates)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -399,6 +396,11 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
 
         // ✎ D-603: значення PI комірок за прив'язкою — так само ключуються екземпляром без зовнішнього ключа.
         await db.CellSourceValues
+            .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
+        // Values that wait for the return of an approved month: no foreign key either.
+        await db.WaitingCellValues
             .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 

@@ -67,11 +67,17 @@ public sealed partial class SourceEventSyncJob(
     SourceEventSyncOptions? options = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : ISourceEventSyncJob
+    IMonthColumnRouter? monthRouter = null,
+
+    // Values held back by an approved month: those of events the source has no longer are settled here.
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
     private readonly SourceEventSyncOptions _options = options ?? SourceEventSyncOptions.Default;
+
+    // Of ONE run, as the state below: null - the source had nothing waiting when the run began.
+    private long? _mark;
 
     // Стан ОДНОГО прогону (екземпляр задачі — scoped, на прогін новий).
     private string _runId = string.Empty;
@@ -207,6 +213,9 @@ public sealed partial class SourceEventSyncJob(
         // ⛔ Одне читання на сутність: мапінги (документи ділянок) ділять відповідь, а Truncated —
         // ознака саме цього читання. Відмова джерела — виняток адаптера, задача стає Failed.
         // D-464: читання — одним запитом на вікно або помісячно (`PiSqlClient:EventQueryChunk`).
+        // Before the reading: what another run finds waiting from now on, this run does not remove.
+        _mark = waiting is null ? null : await waiting.BeginIfWaitingAsync(entity.Id, ct).ConfigureAwait(false);
+
         SourceEventResult read;
         EventsTruncation? truncatedAfterPaging;
         // ✎ integ-pi-source-wizard lane 3: сутність з ролями колонок читається за ролями; дельта — лише з межею від розкладу.
@@ -943,7 +952,10 @@ public sealed partial class SourceEventSyncJob(
 
         // ── Етап 1: запис рядків.
         var appliedPeriods = new HashSet<int>();
-        var writes = await WriteRowsAsync(map, plan, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
+        var waitingRows = await SettleGoneEventsAsync(map, plan, periods, (from, to), now, dayCopyOnlyIds, linkByEventId, ct).ConfigureAwait(false);
+        var writes = await WriteRowsAsync(
+                map, [.. plan.Items.Where(i => i.Action == SourceEventAction.Write)], hold: false, fields, foreign, tz, units, appliedPeriods, ct)
+            .ConfigureAwait(false);
 
         // ⛔ L3-03: патчер ділить із задачею scoped-контекст і на гонці за рядок робить
         // ChangeTracker.Clear() — зв'язки відчеплено, і зміни етапу 2 (Written, Missing, Rekey…)
@@ -1086,6 +1098,10 @@ public sealed partial class SourceEventSyncJob(
             // D-465: значення атрибутів за цим прочитанням — лише змінене, одним MERGE на сторінку зв'язків (після
             // збереження: новий зв'язок уже має Id). Зняті без рядка зв'язки забирають свої значення тим самим кроком.
             await WriteAttributeValuesAsync(plan, linkByEventId, now, ct).ConfigureAwait(false);
+
+            // Events of an approved month: which of their values wait for its return. After the attributes are stored: they tell which
+            // events have changed since they were written, also when this step fails and the next run has to do it.
+            await HoldLockedEventsAsync(map, plan, linkByEventId, waitingRows, fields, foreign, tz, units, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1097,6 +1113,11 @@ public sealed partial class SourceEventSyncJob(
             try
             {
                 await RequestRecalculationAsync(map.DocumentId, appliedPeriods, requestedInTransaction, ct).ConfigureAwait(false);
+                if (initial is null && recalculation is not null)
+                {
+                    // After a failure some written month may be missing in appliedPeriods: its intent stays for the dispatcher.
+                    await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
+                }
             }
             catch (Exception ex) when (initial is not null)
             {
@@ -1857,9 +1878,13 @@ public sealed partial class SourceEventSyncJob(
             audit.Parameters.Add("@cc", System.Data.SqlDbType.TinyInt).Value = (byte)Ecr.Domain.Enums.ChangeClass.Guarded;
             audit.Parameters.Add("@old", System.Data.SqlDbType.NVarChar, -1).Value = oldJson;
             audit.Parameters.Add("@reason", System.Data.SqlDbType.NVarChar, -1).Value =
-                $"Повна звірка подій: подію «{state.SourceEventId}» (мапінг {map.Id.ToString(CultureInfo.InvariantCulture)}) "
-                + $"немає в джерелі; рядок «{rowKey}» періоду {periodKey.ToString(CultureInfo.InvariantCulture)} видалено разом зі зв'язком. "
-                + $"Прогін {_runId}.";
+                Ecr.Application.Sources.IntegrationAuditReason.Encode(
+                    "integrationAudit.sourceEventReconcileRemoved",
+                    ("event", state.SourceEventId),
+                    ("map", map.Id),
+                    ("row", rowKey),
+                    ("period", periodKey),
+                    ("run", _runId));
             audit.Parameters.Add("@user", System.Data.SqlDbType.Int).Value = _actorUserId;
             audit.Parameters.Add("@run", System.Data.SqlDbType.NVarChar, 64).Value = _runId;
             await audit.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -2192,7 +2217,8 @@ public sealed partial class SourceEventSyncJob(
     /// <summary>Етап 1: пише рядки подій по екземплярах таблиць і збирає наслідок на кожен ключ рядка.</summary>
     private async Task<Dictionary<string, RowOutcome>> WriteRowsAsync(
         SourceEventMap map,
-        SourceEventSyncPlan plan,
+        IReadOnlyList<SourceEventPlanItem> items,
+        bool hold,
         IReadOnlyList<SourceEventFieldPlan> fields,
         Dictionary<long, (int TableDefId, int SheetDefId, int Period)> foreign,
         TimeZoneInfo tz,
@@ -2204,8 +2230,7 @@ public sealed partial class SourceEventSyncJob(
         var ownColumnIds = fields.ToDictionary(f => f.ColumnCode, f => f.ColumnDefId, StringComparer.Ordinal);
         MappingTargetResolver? resolver = null;
 
-        var groups = plan.Items
-            .Where(i => i.Action == SourceEventAction.Write)
+        var groups = items
             .GroupBy(i => (Instance: i.Target!.TableInstanceId!.Value, i.Target.PeriodKey));
 
         foreach (var group in groups)
@@ -2243,12 +2268,33 @@ public sealed partial class SourceEventSyncJob(
 
                 if (built.Cells.Count > 0)
                 {
-                    rows.Add(new IntegrationRowUpsert(item.RowKey, built.Cells) { Source = _sourceCode });
+                    rows.Add(new IntegrationRowUpsert(item.RowKey, built.Cells)
+                    {
+                        Waiting = new WaitingValueSource(WaitingValueOrigin.Event, map.SourceEntityId, map.Id, _mark),
+                        Source = _sourceCode,
+                    });
                 }
             }
 
             if (rows.Count == 0)
             {
+                continue;
+            }
+
+            if (hold)
+            {
+                try
+                {
+                    await patcher
+                        .HoldRowsAsync(map.DocumentId, group.Key.Instance, new PeriodKey(group.Key.PeriodKey), rows, ct)
+                        .ConfigureAwait(false);
+                }
+                catch (EcrException refusal)
+                {
+                    // Busy, or the project moves to another version: the sync itself is done, and the next one records these events.
+                    LogWaitingNotRecorded(_logger, refusal, map.DocumentId, group.Key.Instance, group.Key.PeriodKey);
+                }
+
                 continue;
             }
 

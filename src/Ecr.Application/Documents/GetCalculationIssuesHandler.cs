@@ -42,6 +42,8 @@ public sealed class GetCalculationIssuesHandler(
     // ✎ D-565: факт прогону «чиї кроки записано» для StepError; `null` (старі тести) — поля немає.
     ICalculationTraceReader? traces = null,
 
+    // Values of sources that wait for an approved period; `null` - factories of tests.
+    Waiting.WaitingIssues? waiting = null,
     // months-by-data: names of the months for the messages; `null` (old tests) - no months by the name in a column code.
     IUiStringCatalog? texts = null)
 {
@@ -112,6 +114,9 @@ public sealed class GetCalculationIssuesHandler(
                 SourceIssues = view.IsValid
                     ? await SourceIssuesAsync(profile, documentId, [periodKey], ct).ConfigureAwait(false)
                     : null,
+                WaitingValues = view.IsValid && waiting is not null
+                    ? await waiting.ListAsync(profile, documentId, [periodKey], sheetCopyId, ct).ConfigureAwait(false)
+                    : null,
             };
         }
 
@@ -142,7 +147,8 @@ public sealed class GetCalculationIssuesHandler(
             tables.Count == 0 ? null : tables,
             errors.Count == 0 ? null : [.. errors.Take(CalculationIssuesDto.MaxFormulaErrors)],
             errors.Count == 0 ? null : parts.Sum(p => p.FormulaErrorTotal ?? 0),
-            await SourceIssuesAsync(profile, documentId, months, ct).ConfigureAwait(false));
+            await SourceIssuesAsync(profile, documentId, months, ct).ConfigureAwait(false),
+            waiting is null ? null : await waiting.ListAsync(profile, documentId, months, sheetCopyId, ct).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -166,6 +172,7 @@ public sealed class GetCalculationIssuesHandler(
             .. await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false),
             .. await sourceIssues.ListOutdatedMonthsAsync(documentId, periodKeys, ct).ConfigureAwait(false),
         ];
+        rows = await OfSeenMonthsAsync(profile, documentId, rows, ct).ConfigureAwait(false);
         var empty = await VisibleEmptyMonthsAsync(profile, documentId, periodKeys, ct).ConfigureAwait(false);
         if (rows.Count == 0 && empty.Count == 0)
         {
@@ -208,6 +215,26 @@ public sealed class GetCalculationIssuesHandler(
                     Rows: [.. r.Rows.Select(x => new SourceIssueRowDto(x.TableCode, x.SheetCopyId, x.RowKey))]);
             }),
         ];
+    }
+
+    /// <summary>Only months in which the reader sees at least one table of the document: other months are not named here.</summary>
+    private async Task<IReadOnlyList<SourceIssueRow>> OfSeenMonthsAsync(
+        AccessProfile profile, long documentId, IReadOnlyList<SourceIssueRow> rows, CancellationToken ct)
+    {
+        if (rows.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return rows;
+        }
+
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var seen = rows.Select(r => r.PeriodKey).Distinct()
+            .Where(k =>
+            {
+                var month = scope.InPeriod(new PeriodKey(k));
+                return month.TableIds().Any(month.CanReadTable);
+            })
+            .ToHashSet();
+        return [.. rows.Where(r => seen.Contains(r.PeriodKey))];
     }
 
     /// <summary>

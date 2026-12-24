@@ -31,6 +31,7 @@ internal static partial class PermitMaterializationRecalculation
         long documentId,
         PeriodKey periodKey,
         PermitMaterialization? materialized,
+        IPermitBindingService? permits,
         CancellationToken ct)
     {
         if (jobs is null || materialized is not { ChangedCells: { Count: > 0 } cells, EntryTableInstanceId: not 0 })
@@ -54,6 +55,10 @@ internal static partial class PermitMaterializationRecalculation
                     },
                     ct)
                 .ConfigureAwait(false);
+            if (permits is not null)
+            {
+                await permits.RecalculationQueuedAsync(materialized, ct).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -66,6 +71,6 @@ internal static partial class PermitMaterializationRecalculation
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "Recalculation after permit rows of document {DocumentId} was not enqueued; dependants stay stale until the next recalculation.")]
+        Message = "Recalculation after permit rows of document {DocumentId} was not enqueued; the intent stored with the rows recalculates the month.")]
     private static partial void LogEnqueueFailed(ILogger logger, Exception exception, long documentId);
 }

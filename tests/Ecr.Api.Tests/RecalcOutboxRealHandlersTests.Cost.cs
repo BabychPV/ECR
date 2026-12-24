@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -83,6 +85,32 @@ public sealed partial class RecalcOutboxRealHandlersTests
 
         output.WriteLine($"A2: 1 document {costs[1]}, 20 documents {costs[20]} statements");
         Assert.Equal(costs[1], costs[20]);
+    }
+
+    /// <summary>AC-P: statements of one intent with given documents and months: one job of the project, the same for 1 and 10 documents.</summary>
+    [Fact]
+    [Trait("AC", "AC-P")]
+    public async Task Document_periods_intent_cost_by_documents()
+    {
+        var costs = new Dictionary<int, int>();
+        foreach (var documents in new[] { 1, 10 })
+        {
+            var target = await ArrangeAsync("A1 rows");
+            await CopyDocumentAsync(target.Document, documents - 1);
+            await using var db = _builder.CreateContext();
+            var ids = await db.Documents.Where(d => d.ProjectId == target.ProjectId).Select(d => d.Id).ToListAsync();
+            Assert.Equal(documents, ids.Count);
+            target = target with { Intent = RecalcIntents.ForDocumentPeriods(target.ProjectId, [.. ids.Select(id => new CalculationTarget(id, target.Document.PeriodKey))])! };
+            var clock = new TestClock(Now);
+            await using var app = Provider(clock);
+            await MeasureAsync(app, clock, target, 1);
+            await ExecuteAsync($"DELETE FROM itg.JobProgress WHERE Lane IS NOT NULL");
+            costs[documents] = await MeasureAsync(app, clock, target, 1);
+            Assert.Single(await JobsAsync(target));
+        }
+
+        output.WriteLine($"A1 rows: 1 document {costs[1]}, 10 documents {costs[10]} statements");
+        Assert.Equal(costs[1], costs[10]);
     }
 
     private static async Task<int> MeasureAsync(ServiceProvider app, TestClock clock, Target target, int intents)

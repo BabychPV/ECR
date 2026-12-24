@@ -353,29 +353,57 @@ public sealed class CalcSubjectSyncState
         DeferredPeriods = Format(deferred);
     }
 
-    /// <summary>Знімає з брудних періоди, для яких прогін поставлено.</summary>
+    /// <summary>
+    /// Puts a month on the dirty list whose change nobody calculates now (its run was refused). A month already there is written a
+    /// second time, never a third: the sync that has just queued it still takes one entry off, and the change must outlive that.
+    /// Readers see each month once (<see cref="Dirty"/>).
+    /// </summary>
+    /// <param name="periodKey">Month YYYYMM.</param>
+    public void MarkDirty(int periodKey)
+    {
+        var entries = Entries(DirtyPeriods);
+        if (entries.Count(p => p == periodKey) < 2)
+        {
+            DirtyPeriods = Join(entries.Append(periodKey));
+        }
+    }
+
+    /// <summary>Знімає з брудних періоди, для яких прогін поставлено: по одному запису місяця (<see cref="MarkDirty"/>).</summary>
     /// <param name="enqueued">Поставлені.</param>
     public void ClearDirty(IEnumerable<int> enqueued)
     {
         ArgumentNullException.ThrowIfNull(enqueued);
-        var done = enqueued.ToHashSet();
-        DirtyPeriods = Format(Dirty().Where(p => !done.Contains(p)));
+        var entries = Entries(DirtyPeriods);
+        foreach (var period in enqueued.Distinct())
+        {
+            entries.Remove(period);
+        }
+
+        DirtyPeriods = Join(entries);
     }
 
     /// <summary>Розбирає перелік періодів.</summary>
     /// <param name="text">Текст <c>yyyyMM,…</c>.</param>
     public static IReadOnlyList<int> Parse(string? text)
+        => [.. Entries(text).Distinct()];
+
+    /// <summary>Every entry of the list, ascending.</summary>
+    private static List<int> Entries(string? text)
         => string.IsNullOrWhiteSpace(text)
             ? []
             : [.. text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(x => int.Parse(x, System.Globalization.CultureInfo.InvariantCulture))
-                .Distinct()
                 .Order()];
 
     private static string? Format(IEnumerable<int> periods)
     {
         ArgumentNullException.ThrowIfNull(periods);
-        var text = string.Join(',', periods.Distinct().Order().Select(p => p.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return Join(periods.Distinct());
+    }
+
+    private static string? Join(IEnumerable<int> entries)
+    {
+        var text = string.Join(',', entries.Order().Select(p => p.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         if (text.Length > MaxPeriodsLength)
         {
             throw new InvalidOperationException($"Перелік періодів довший за {MaxPeriodsLength} символів.");

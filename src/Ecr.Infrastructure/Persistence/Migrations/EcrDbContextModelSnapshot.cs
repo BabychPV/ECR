@@ -826,6 +826,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("FinishedAt")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<DateTime?>("FullAsOfUtc")
+                        .HasColumnType("datetime2(3)");
+
                     b.Property<DateTime?>("InputsAsOfUtc")
                         .HasColumnType("datetime2(3)");
 
@@ -2197,6 +2200,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TableDefId")
+                        .HasDatabaseName("IX_FormulaDef_Table");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId"), new[] { "IsDeleted" });
+
                     b.ToTable("FormulaDef", "cfg", t =>
                         {
                             t.HasTrigger("TR_FormulaDef_Immutable");
@@ -2335,6 +2343,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("Ordinal")
                         .HasColumnType("int");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<int>("TemplateVersionId")
                         .HasColumnType("int");
 
@@ -2346,6 +2358,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("TemplateVersionId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_HeaderFieldDef");
+
+                    b.HasIndex("TemplateVersionId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_HeaderFieldDef_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL AND [IsDeleted] = 0");
 
                     b.ToTable("HeaderFieldDef", "cfg", t =>
                         {
@@ -2770,6 +2787,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("RegistryDefId")
                         .HasColumnType("int");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.HasKey("Id")
                         .HasName("PK_PermitTypeTable");
 
@@ -2780,6 +2801,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("PermitTypeDefId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_PermitTypeTable");
+
+                    b.HasIndex("PermitTypeDefId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PermitTypeTable_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL");
 
                     b.ToTable("PermitTypeTable", "cfg");
                 });
@@ -2953,6 +2979,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("0", "DF_RegField_Rel");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<int?>("UnitId")
                         .HasColumnType("int");
 
@@ -2965,6 +2995,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("RegistryDefId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_RegistryFieldDef");
+
+                    b.HasIndex("RegistryDefId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RegistryFieldDef_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL");
 
                     b.ToTable("RegistryFieldDef", "cfg", t =>
                         {
@@ -3289,6 +3324,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<byte?>("MonthNumber")
+                        .HasColumnType("tinyint");
+
                     b.Property<int>("Ordinal")
                         .HasColumnType("int");
 
@@ -3319,6 +3357,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("RowDef", "cfg", t =>
                         {
                             t.HasTrigger("TR_RowDef_Immutable");
+
+                            t.HasCheckConstraint("CK_RowDef_Month", "MonthNumber BETWEEN 1 AND 12");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
@@ -6956,6 +6996,86 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UQ_SEVM_Value");
 
                     b.ToTable("SourceEventValueMap", "ext");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.External.WaitingCellValue", b =>
+                {
+                    b.Property<int>("PeriodKey")
+                        .HasColumnType("int");
+
+                    b.Property<long>("TableInstanceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RowKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("ColumnDefId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Origin")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("BlockersJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("LeftApproved")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("LeftAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("LeftByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MapId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Reason")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime>("Since")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("SourceEntityId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TableDefId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Value")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("PeriodKey", "TableInstanceId", "RowKey", "ColumnDefId", "Origin")
+                        .HasName("PK_WaitingCellValue");
+
+                    b.HasIndex("SourceEntityId", "MapId")
+                        .HasDatabaseName("IX_WaitingCellValue_Source");
+
+                    b.HasIndex("DocumentId", "TableDefId", "PeriodKey")
+                        .HasDatabaseName("IX_WaitingCellValue_Document");
+
+                    b.ToTable("WaitingCellValue", "ext", t =>
+                        {
+                            t.HasCheckConstraint("CK_WCV_Blockers", "ISJSON(BlockersJson) = 1");
+
+                            t.HasCheckConstraint("CK_WCV_Kinds", "Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_WCV_Left", "(LeftAt IS NULL AND LeftByUserId IS NULL) OR (LeftAt IS NOT NULL AND LeftByUserId IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.ArchiveRun", b =>

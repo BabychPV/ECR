@@ -6,6 +6,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -285,6 +286,100 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             () => Assert.InRange(asked.Lookups - fits.Lookups, 0, take));
     }
 
+    /// <summary>
+    /// The window goes by the index of the document's moments, whatever the statistics say: that the journal is empty, or huge. By the
+    /// index of a cell it costs a seek for every column of the sheet in every month of the journal, and by the journal itself it reads
+    /// the records of all documents.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 202505)]
+    [InlineData(100_000_000, 202506)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task The_window_costs_the_same_for_one_column_and_for_sixty_whatever_the_statistics_say(int rowsSaid, int period)
+    {
+        const int cells = 60;
+        const int rounds = 10;
+        const int records = cells * rounds;
+        const int window = 20;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: period, columnCount: 60, rowCount: cells, ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, records).Select(i => Cell(doc, i % cells, 0, 1 + i, $"{i / cells}", $"{1 + (i / cells)}"))]);
+        var store = new AuditReader(db);
+        try
+        {
+            await ExecuteAsync($"UPDATE STATISTICS aud.CellChange WITH ROWCOUNT = {rowsSaid}, PAGECOUNT = {rowsSaid / 50};");
+            foreach (var columns in new[] { 1, 2, 60 })
+            {
+                var scope = Scope(doc) with { ColumnDefIds = [.. doc.ColumnDefIds.Take(columns)] };
+                var before = await JournalAccessAsync();
+                var whole = await store.ReadCellsAsync(scope, 1, records + 1, null, CancellationToken.None);
+                var all = await JournalAccessAsync() - before;
+                before = await JournalAccessAsync();
+                var page = await store.ReadCellsAsync(scope, 1, window, null, CancellationToken.None);
+                var newest = await JournalAccessAsync() - before;
+
+                Assert.Equal((cells, window), (whole.Count, page.Count));
+                Assert.True(all.Months > 12, $"The journal has only {all.Months} months, so the test proves nothing.");
+
+                // Everything is in the window: no seek for a cell. A full one asks for the older records of its cells, and stops early:
+                // the server reads some records ahead, but not the whole journal of the sheet.
+                Assert.Equal((columns, 0L, 0L), (columns, all.Seeks, all.Scans));
+                Assert.Equal((columns, 0L), (columns, newest.Scans));
+                Assert.InRange(newest.Seeks, 1, window * all.Months);
+                Assert.InRange(newest.Lookups, window, records / 2);
+            }
+        }
+        finally
+        {
+            await ExecuteAsync("DBCC UPDATEUSAGE (0, 'aud.CellChange') WITH NO_INFOMSGS; UPDATE STATISTICS aud.CellChange;");
+        }
+    }
+
+    /// <summary>
+    /// A sheet that shows the columns of all months of its year: one seek into each month of the year for each month of the journal,
+    /// and the newest records of all of them together.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task The_window_over_twelve_months_holds_the_newest_records_and_asks_each_month_once()
+    {
+        const int months = 12;
+        const int window = 5;
+        var (doc, db) = await ArrangeAsync(rows: 3, period: 202507);
+        await using var _ = db;
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, 9).Select(i => Cell(doc, i % 3, 0, 1 + i, $"{i / 3}", $"{1 + (i / 3)}"))]);
+        var store = new AuditReader(db);
+        var one = Scope(doc) with { ColumnDefIds = [doc.ColumnDefIds[0]] };
+        var year = one with
+        {
+            SharedColumns = [.. Enumerable.Range(1, months).Where(m => m != 7)
+                .Select(m => new CellChangeOwnerColumns(202500 + m, [doc.ColumnDefIds[0]]))],
+        };
+        await store.ReadCellsAsync(year, 1, window, null, CancellationToken.None);
+
+        var before = await MomentSeeksAsync();
+        var cells = await store.ReadCellsAsync(year, 3, window, null, CancellationToken.None);
+        var seeks = await MomentSeeksAsync() - before;
+        var partitions = (await JournalAccessAsync()).Months;
+
+        Assert.Equal(["0->3", "0->3", "0->3"], cells.Cells.Select(c => $"{c.OldValue}->{c.NewValue}"));
+        Assert.InRange(seeks, 1, months * partitions);
+
+        async Task<long> MomentSeeksAsync()
+            => await db.Database.SqlQueryRaw<long>(
+                """
+                SELECT ISNULL(SUM(s.range_scan_count), 0) AS [Value]
+                  FROM sys.dm_db_index_operational_stats(DB_ID(), OBJECT_ID(N'aud.CellChange'), NULL, NULL) AS s
+                  JOIN sys.indexes AS i ON i.object_id = s.object_id AND i.index_id = s.index_id
+                 WHERE i.name = N'IX_CellChange_DocPeriodChanged'
+                """).SingleAsync();
+    }
+
     private async Task<(TestDocument Doc, EcrDbContext Db)> ArrangeAsync(int rows = 3, int period = 202601)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -314,7 +409,7 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         await command.ExecuteNonQueryAsync();
     }
 
-    /// <summary>Seeks into the index of a cell and records looked up by the key, since the server started.</summary>
+    /// <summary>Seeks into the index of a cell, records looked up by the key, and scans of the journal itself, since the server started.</summary>
     private async Task<JournalAccess> JournalAccessAsync()
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -323,6 +418,7 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             """
             SELECT SUM(CASE WHEN i.name = N'IX_CellChange_Cell' THEN s.range_scan_count ELSE 0 END),
                    SUM(CASE WHEN i.index_id = 1 THEN s.singleton_lookup_count ELSE 0 END),
+                   SUM(CASE WHEN i.index_id = 1 THEN s.range_scan_count ELSE 0 END),
                    (SELECT COUNT(*) FROM sys.partitions WHERE object_id = OBJECT_ID(N'aud.CellChange') AND index_id = 1)
               FROM sys.dm_db_index_operational_stats(DB_ID(), OBJECT_ID(N'aud.CellChange'), NULL, NULL) AS s
               JOIN sys.indexes AS i ON i.object_id = s.object_id AND i.index_id = s.index_id;
@@ -330,11 +426,12 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             connection);
         await using var reader = await command.ExecuteReaderAsync();
         await reader.ReadAsync();
-        return new JournalAccess(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt32(2));
+        return new JournalAccess(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt32(3));
     }
 
-    private readonly record struct JournalAccess(long Seeks, long Lookups, int Months)
+    private readonly record struct JournalAccess(long Seeks, long Lookups, long Scans, int Months)
     {
-        public static JournalAccess operator -(JournalAccess a, JournalAccess b) => new(a.Seeks - b.Seeks, a.Lookups - b.Lookups, a.Months);
+        public static JournalAccess operator -(JournalAccess a, JournalAccess b)
+            => new(a.Seeks - b.Seeks, a.Lookups - b.Lookups, a.Scans - b.Scans, a.Months);
     }
 }

@@ -203,9 +203,9 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             await InTransactionAsync(
                 async () =>
                 {
-                    var approved = Frozen(write, await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false));
+                    var approved = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
                     var state = await StateAsync(write.SubjectId, ct).ConfigureAwait(false);
-                    state.SetPeriods(state.Dirty().Concat(changed).Where(p => !approved.Contains(p)), state.Deferred());
+                    state.SetPeriods(Dirty(state, changed, approved, Frozen(write, approved)), state.Deferred());
                     await db.SaveChangesAsync(ct).ConfigureAwait(false);
                     return 0;
                 },
@@ -232,13 +232,13 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         return await InTransactionAsync(
             async () =>
             {
-                var approved = Frozen(write, await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false));
+                var approved = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
                 var withoutRun = await AddConflictsAsync(write, conflicts, ct).ConfigureAwait(false);
                 await ResolveStreamIssuesAsync(write, ct).ConfigureAwait(false);
                 var state = await StateAsync(write.SubjectId, ct).ConfigureAwait(false);
 
                 // review MED-1: dirty - in the same transaction as the state; cleared only after the run is scheduled.
-                var dirty = state.Dirty().Concat(write.ChangedPeriods ?? []).Where(p => !approved.Contains(p)).Distinct().Order().ToList();
+                var dirty = Dirty(state, write.ChangedPeriods ?? [], approved, Frozen(write, approved));
 
                 // review MED-4: deferred - approved periods with source changes; cleared only when the sync re-read them as open.
                 var resolved = (write.ResolvedDeferred ?? []).ToHashSet();
@@ -279,10 +279,28 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             .ToListAsync(ct)
             .ConfigureAwait(false)).ToHashSet();
 
-    /// <summary>Sync state of the stream (a new one - added to the tracker).</summary>
+    /// <summary>
+    /// Months to be on the dirty list: those already there, plus the changed ones that are not frozen. integ-recalc-self-heal: a month
+    /// frozen by its PROJECT stays on the list - its run was refused, and the change must be calculated once the window is open
+    /// again. An approved month leaves the list as before.
+    /// </summary>
+    private static List<int> Dirty(
+        CalcSubjectSyncState state, IReadOnlyCollection<int> changed, HashSet<int> approved, IReadOnlySet<int> frozen)
+        => [.. state.Dirty().Where(p => !approved.Contains(p))
+            .Concat(changed.Where(p => !frozen.Contains(p)))
+            .Distinct()
+            .Order()];
+
+    /// <summary>
+    /// Sync state of the stream (a new one - added to the tracker). Read under an update lock until the end of the transaction: the sync, a
+    /// refused run and the sweep all rewrite the month list, and none may write over the change of another.
+    /// </summary>
     private async Task<CalcSubjectSyncState> StateAsync(int subjectId, CancellationToken ct)
     {
-        var state = await db.CalcSubjectSyncStates.FirstOrDefaultAsync(s => s.CalcSubjectId == subjectId, ct).ConfigureAwait(false);
+        var state = await db.CalcSubjectSyncStates
+            .FromSql($"SELECT * FROM calc.CalcSubjectSyncState WITH (UPDLOCK, ROWLOCK) WHERE CalcSubjectId = {subjectId}")
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
         if (state is null)
         {
             state = new CalcSubjectSyncState(subjectId);
@@ -389,16 +407,14 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             return Task.CompletedTask;
         }
 
-        return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            db.ChangeTracker.Clear();
-            var state = await db.CalcSubjectSyncStates.FirstOrDefaultAsync(s => s.CalcSubjectId == subjectId, ct).ConfigureAwait(false);
-            if (state is not null)
+        return InTransactionAsync(
+            async () =>
             {
+                var state = await StateAsync(subjectId, ct).ConfigureAwait(false);
                 state.ClearDirty(enqueued);
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            }
-        });
+                return await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            },
+            ct);
     }
 
     /// <inheritdoc />
@@ -407,7 +423,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             async () =>
             {
                 var state = await StateAsync(subjectId, ct).ConfigureAwait(false);
-                state.SetPeriods(state.Dirty().Append(periodKey), state.Deferred());
+                state.MarkDirty(periodKey);
                 return await db.SaveChangesAsync(ct).ConfigureAwait(false);
             },
             ct);

@@ -2194,6 +2194,9 @@ public interface ICalculationBindingStore
     /// <summary>Таблиця колонки; <c>TableDefId</c> прив'язки виводиться, а не приймається.</summary>
     public Task<int?> FindTableOfColumnAsync(int columnDefId, CancellationToken ct);
 
+    /// <summary>Every lookup column of the tables with its registry, and whether it has a default value (fx-registry-use-complete).</summary>
+    public Task<IReadOnlyList<LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>Ставить прив'язку в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
     public void Add(CalculationBinding binding);
 }
@@ -2638,16 +2641,16 @@ public static class PeriodOpenedRecalculationTrigger
 
 #### `IUnlockedMonthRecalculation`
 
-fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it marks every migrated sheet of a month that has a result, whatever the migration changed, and every table that got rows since (one `aud.RowChange` entry without a row per document, table and month: `TableRowId = 0`, empty `RowKey`); the added rows get entries of their own only where the rules of an approved year ask for them by id (a month of the year is approved; the first month of the year, for a sheet copy its own month), one per row and with the time of the row (`ModifiedAt`), so that an approval made after the row was added still protects it, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it queues after the commit (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
+fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it marks every migrated sheet of a month that has a result, whatever the migration changed, and every table that got rows since (one `aud.RowChange` entry without a row per document, table and month: `TableRowId = 0`, empty `RowKey`); the added rows get entries of their own only where the rules of an approved year ask for them by id (a month of the year is approved; the first month of the year, for a sheet copy its own month), one per row and with the time of the row (`ModifiedAt`), so that an approval made after the row was added still protects it, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. For another queue it stores the months as an intent (`IRecalcOutbox`, `DocumentPeriods`) in the same transaction; `EnqueueAsync` dispatches it first after the commit, and a failure is retried by the outbox. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it is about to queue (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
 
 ```csharp
 public interface IUnlockedMonthRecalculation
 {
-    public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+    public Task<RecalcIntentRef?> MarkAsync(UnlockedMonths scope, CancellationToken ct);
 
     public Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct);
 
-    public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+    public Task EnqueueAsync(RecalcIntentRef? stored, CancellationToken ct);
 }
 
 public sealed record UnlockedMonths(
@@ -2670,11 +2673,12 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
 
 #### `IRecalcOutbox`
 
-integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`: readers by a methodology or by a template formula, open and grace months); it queues nothing for these documents after the commit. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
+integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`: readers by a methodology or by a template formula, open and grace months) and of the deletion of a source document of state `Any`; these queue nothing for the documents after the commit. A write by the integration (`ICellPatcher`) and the rows and limits of a permit (`IPermitBindingService.MaterializeAsync`) still queue their recalculation right after the commit, as fast as ever; their intent (`AddForCallerAsync`) only holds submit and approval until then and is closed by `DoneByCallerAsync`. The dispatcher takes it after one minute, when the enqueue failed or the process ended. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
 
 ```csharp
 public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
 public readonly record struct RecalcIntentRef(long Id);
+public sealed record RecalcIntentTicket(long Id, string PayloadJson);
 public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null);
 
 public interface IRecalcIntentHandler
@@ -2686,8 +2690,24 @@ public interface IRecalcIntentHandler
 public interface IRecalcOutbox
 {
     public Task<RecalcIntentRef> AddAsync(RecalcIntent intent, CancellationToken ct);
+    public Task<IReadOnlyList<RecalcIntentTicket>> AddForCallerAsync(
+        string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct);
+    public Task DoneByCallerAsync(IReadOnlyCollection<RecalcIntentTicket> tickets, CancellationToken ct);
     public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct);
 }
+```
+
+#### `IProjectRecalculationFailures`
+
+integ-recalc-self-heal-2: documents of a project that a job of the project could not queue for a recalculation. One statement over the queue, asked only by `GET /projects/{id}/periods?withRecalculationFailure=true`. `null` - no failure, or every document it names has been queued since. The number is counted when it is read; the text of the error comes from the catalog by its code.
+
+```csharp
+public interface IProjectRecalculationFailures
+{
+    public Task<ProjectRecalculationFailure?> LastAsync(int projectId, CancellationToken ct);
+}
+
+public sealed record ProjectRecalculationFailure(DateTime FailedAt, int Documents, string? ErrorCode);
 ```
 
 #### `ICollectionScheduleStore`
@@ -3754,6 +3774,10 @@ FEATURE-REGISTRY-TABLES §5.8): публікація версії перепис
 версії й ставить у чергу нові; зберігає `IUnitOfWork` публікації тим самим `SaveChanges`.
 Правила довідника (`SourceKind = 2`) — `IRegistryStore.ReplaceRuleUsesAsync`.
 
+Versions published before the rule was complete get their uses at the start of the application (`RegistryUseCompletionBackfill`, once per
+revision of the rule). Its progress is the row `Registry.UseCompletion` of `sys_ecr.SystemSetting` (JSON: revision, last version id and
+failed ids per kind); deleting the row makes the next start read all published versions again.
+
 ```csharp
 public interface IRegistryUseStore
 {
@@ -3762,6 +3786,13 @@ public interface IRegistryUseStore
 
     // The row activity filter belongs to the methodology and changes without a publication: its uses are replaced in all published versions.
     public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct);
+
+    // fx-registry-use-complete: a new library version is used by the published versions that import it; only adds the missing uses.
+    public Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct);
+
+    // fx-registry-use-complete: uses of the formulas of a template version (SourceKind = 0); its publication replaces them.
+    public Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
 }
 ```
 
@@ -3909,6 +3940,29 @@ public interface IReportViewsJob : IBackgroundJob;
 public sealed record ReportViewsTask(int TemplateId);
 ```
 
+#### `IRowMonthFillJob`
+
+fx-month-rows-two-numbers: одна фонова задача після оновлення записує місяць верхніх рядків річних таблиць із місяцями в рядках
+(`cfg.RowDef.MonthNumber`), лише де таблиця це доводить (`RowMonthProof`) і де ніхто не вводив значень поза першим місяцем року.
+Такій таблиці ставиться розкладка `PerPeriodInstance` (у річному аркуші - одна копія на рік). Чисел не змінює й перерахунку не
+ставить, лише перегенерацію вʼюх звітів. Стан - `Template.RowMonthsFilled` у `sys_ecr.SystemSetting`.
+
+```csharp
+public interface IRowMonthFillJob : IBackgroundJob; // Target = "row-months"
+```
+
+#### `IRegistryUseCompletionJob`
+
+fx-registry-use-complete: одна фонова задача після старту дописує, які довідники читають версії, опубліковані до цього правила
+(`cfg.RegistryUse`). Старт ставить її, лише поки щось лишилось (`Registry.UseCompletion` у `sys_ecr.SystemSetting`); перервана - продовжує
+з того самого місця після наступного старту. Чисел не змінює й нічого не ставить у чергу. Доки вона не завершилась, зміна довідника може не
+позначити всі місяці.
+
+```csharp
+public interface IRegistryUseCompletionJob : IBackgroundJob; // Target = "registry-uses"
+public sealed record RegistryUseTask(int TemplateVersionId); // публікація версії чи прив'язка в опублікованій версії: прочитати її методології знову
+```
+
 #### `IResourceNameResolver`
 
 Код ресурсу гранта (`Sheet`/`Table`/`Column`/`Project`) за видом і числовим
@@ -3963,6 +4017,24 @@ public interface ICalculationTraceReader
 
     public Task<IReadOnlyDictionary<long, string?>> ReadRunProfilesAsync(
         IReadOnlyCollection<long> calculationRunIds, CancellationToken ct);
+}
+```
+
+#### `IBindingMonthStore`
+
+✎ fx-binding-change-marks-months: which months a change of a calculation binding reaches, and in which of them the numbers are
+approved. A month saved with the archive (`arc.CalcSnapshotPeriod`) is never returned.
+
+```csharp
+public interface IBindingMonthStore
+{
+    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
+    public Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(BindingNumbersQuestion change, CancellationToken ct);
+
+    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+
+    public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
 }
 ```
 
@@ -5321,6 +5393,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-SCHM-0422.migrateTargetNotPublished` | 422 | цільова версія — чернетка (рядок шкали не може вказувати на неопубліковану версію) |
 | `err.ECR-SCHM-0422.migrateResumeMismatch` | 422 | перенос проєкту обірвано (маркер `migratingTo` у `doc.Project.ExternalSettingsJson`); повтор іде з ІНШОЮ мапою (колонки, рядки, таблиці, аркуші, шапка, нові рядки, Lookup), ніж збережена (відбиток `planHash`); нічого не змінено. Ручне зняття маркера — лише DBA, SQL у коміті переносу |
 | `err.ECR-SCHM-0422.migrateBindingsNotMapped` | 422 | D-13: активна прив'язка виходу методології (`cfg.CalculationBinding`) до колонки вихідної версії не має відповідника в цільовій — колонки там немає або на ній нема активної прив'язки тієї ж методології й виходу (`refusals` має `bindingsNotMapped`); клон версії шаблону тепер копіює прив'язки сам |
+| `err.ECR-DOC-0409.migrateBindingsChanged` | 409 | fx-binding-change-marks-months: the bindings of a sheet approved before the update that keeps the bindings of an approval were changed while the data was being moved; the move stays unfinished and goes on when the bindings of both versions are equal again. The same difference found by the plan is the refusal `migrateLockedMonths`; items of the kind `BindingsDiffer` give the bindings before and after |
 | `err.ECR-SCHM-0422.migrateMethodologyKeysNotMapped` | 422 | D1: методологія, прив'язана до цільової версії, має опубліковану версію, чиї правила (`MatchJson`) або обов'язкові входи посилаються на колонки ІНШОЇ версії того самого шаблону (`refusals` має `methodologyKeysNotMapped`); 422 несе `details.methodologyKeys` — до 20 підписів «методологія версія правило\|вхід: аркуш.таблиця.колонка»; сухий прогін дає лише `canApply=false`; публікацію шаблону не блокує |
 | `err.ECR-SCHM-0422.migrateStructural` | 422 | перенос версії в режимі `Presentation` відхилено через структурну зміну |
 | `err.ECR-TMPL-0422.migrateOtherTemplate` | 422 | цільова версія належить іншому шаблону |
@@ -5724,6 +5797,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/compare` | `Document.View` | 3 |
 | `POST` | `/api/v1/documents/{id}/recall` | — | 3 |
+| `POST` | `/api/v1/documents/{id}/waiting-values/decision` | те саме право, що повернення місяця в роботу (✎ fx-held-back-values: «Лишити погоджене» для чисел джерела, що чекають на погоджений місяць; тіло `{ sheetDefId, periodKey, stamp, left, sheetCopyId? }`, `stamp` — із `waitingValues` відповіді `GET …/calculation-issues`, `left: false` — скасувати рішення; чисел і станів не змінює, пише історію аркуша; → 204; побачене вже інше — 409 `ECR-DOC-0409` і що саме: `waitingSourceChanged`, `waitingApprovalChanged`, `waitingAlreadyDecided`, `waitingListChanged`) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
@@ -5834,6 +5908,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/methodologies/{id}/bindings/{columnDefId}/{outputCode}` | `Calculation.EditRule` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/publications` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results` | `Calculation.View` | 7 |
+| `GET` | `/api/v1/documents/{id}/calculation-results/changed-registries` | `Calculation.View` | 8 |
 | `GET` | `/api/v1/documents/{id}/calculation-results/year/summary` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results/year/rows` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/documents/{id}/calculation-results/year/export` | `Document.Export` (PT-6: той самий кошик `document-export`, 429 `tooManyExports`) | 7 |
@@ -6085,7 +6160,6 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/permits/{permitId}/air-limits/import/preview` | `Registry.EditData` + грант `Write` на таблиці дозволу | 8 |
 | `POST` | `/api/v1/permits/{permitId}/air-limits/import/apply` | `Registry.EditData` + грант `Write` на таблиці дозволу | 8 |
 | `GET` | `/api/v1/permits/{permitId}/air-limits` | `Registry.View` або грант `Read` на реєстр шапки | 8 |
-| `GET` | `/api/v1/air-limits/schema` | — (будь-який автентифікований; ✎ no-hardcode PR9c: коди типу AIR і двох його таблиць) | 8 |
 | `GET` | `/api/v1/air-limits/scope-codes` | `Registry.View` | 8 |
 | `GET` | `/api/v1/air-limits/scope-fields` | `Registry.View` | 8 |
 | `GET` | `/api/v1/permit-tables/{code}/import-mapping` | `Registry.View` або грант `Read` на таблицю | 8 |
@@ -6161,6 +6235,8 @@ public sealed class NotFoundException(string errorCode, string message)
 > ✎ 2026-10-19 (Permits PM-10): рантайм прив'язок. Документ отримує рядки таблиці й ЗАБЛОКОВАНІ значення (ліміти, довідкові, ключ) з дозволу при ЗАВЕДЕННІ екземплярів таблиць (`RowStore.EnsureTableInstancesAsync`, під замком `doc-structure`): рядки `P<id запису таблиці дозволу>` (`RowDefId = null`), значення пишуться напряму (`ICellStore.ApplyAsync` + аудит `Origin = Permit`, автор — системний користувач 0; `PATCH …/cells` їх відхиляє `ColumnReadOnly`). `Permit` — МАШИННЕ походження: рядок з останнім значенням від дозволу ручно не видаляється (`ECR-ROW-0409 sourceRowNotDeletable`). Дозволу немає (`noPermit`) або збій ПЛАНУВАННЯ (вибір дозволу, читання довідників; `planFailed`) — екземпляр без рядків, відкриття документа не падає (попередження в журналі); збій ЗАПИСУ рядків/комірок/аудиту виходить назовні й відкочує транзакцію разом із щойно створеними екземплярами. Стеля `MaxDynamicRows` урізає рядки з попередженням. `POST /documents/{documentId}/permit-bindings/{code}/refresh?periodKey=РРРРММ` → `200 {added, updated, removedFromPermit[], warnings[{code,text}]}`: додає рядки `P<id>`, яких ще немає; перезаписує Limit/Info лише там, де остання зміна комірки — `Permit` (чужу правку не чіпає, попередження `cellNotFromPermit`); рядків НЕ видаляє (зниклі з дозволу ключі — у `removedFromPermit`); ставить перерахунок зміненим коміркам. Право і стан — як у `POST …/rows`, ПЛЮС право читати реєстри дозволу (`Registry.View` або грант `Read` на реєстр шапки типу і таблиці; без нього `403 ECR-AUTH-0403` `Registry.View`, явна заборона — `404 ECR-PRM-0404`; перевірка до створення екземпляра і запису), бо відповідь несе дані дозволу: закритий період, поданий і затверджений аркуш — `403 ECR-ACCS-0403` (`addRowDenied`); невідома прив'язка — `404 ECR-PRM-0404`; вимкнена чи формульна — `200` із попередженням `notRowsBinding`. Нових кодів помилок немає. Після переносу документа на нову версію шаблону рядки `P<id>` і журнал `Permit` зберігаються, а «оновити» впізнає свої комірки за КОДОМ колонки (колонка, перейменована при переносі, вважається чужою й не затирається; PM-10c). Імпорт Excel у таблиці з прив'язкою «рядки з дозволу» не приймає значень зіставлених колонок (`deny.ColumnReadOnly`); нових рядків імпорт не створює й так (`ECR-ROW-0404`).
 > ✎ 2026-11-10 (PERMITES §3, «Edit selected…» вкладки Columns): `PATCH /api/v1/template-versions/{id}/presentation` приймає НЕОБОВ'ЯЗКОВИЙ query-параметр `expectedPresentationRevision` (int) — ревізію вигляду, яку бачив клієнт (`TemplateStructureDto.presentationRevision` з `GET …/structure`). Не збігається з поточною — `409 ECR-TMPL-0409` `presentationRevisionConflict` (деталі `expectedRevision`, `actualRevision`), нічого не змінено; перевірка остаточна під блокуванням рядка версії. Без параметра — як раніше (інструменти, діалог однієї колонки). Тіло без змін: масив `{entityType, entityId, field, value}`; масове призначення групи — одна зміна `ColumnDef.HeaderGroupId` на колонку (`value: null` знімає), ВСЕ АБО НІЧОГО (рішення людини 10.11): `ECR-TMPL-4229 notContiguous` відкочує всю пачку; рядок аудиту на кожну колонку, ревізія +1 один раз.
 > ✎ 2026-10-12 (CELL-STYLE L2): стиль рядка і шапки таблиці шаблону. `PUT …/template-versions/{id}/tables/{tableId}/rows/{code}` приймає `styleId` (стиль цієї версії, інакше `422 err.ECR-TMPL-0422.presentationValueInvalid`, field `StyleId`); на відміну від колонки (повний PUT), `null`/відсутній `styleId` стиль рядка НЕ чіпає. Скинути або задати на опублікованій версії — `PATCH …/presentation` з `RowDef.StyleId` / `TableDef.HeaderStyleId` (`value: null` скидає; презентаційні поля, нової версії не потрібно, у т. ч. з документами). Зріз `GET …/tables/{id}` віддає `TableSliceDto.headerStyle` і `RowDto.style` (`CellStyleDto`); схована таблиця не віддає зрізу (404).
+> ✎ 2026-12-23 (R4): `POST /documents/{id}/rows` у таблицю року, коли в запиті екземпляр ЗАТВЕРДЖЕНОГО місяця, — `403 ECR-ACCS-0403`, `messageKey = err.ECR-ACCS-0403.addRowMonthApproved`, `month` (`MM.РРРР`), `reason = DocumentApproved`; рядок не додається ніде. З незатвердженого місяця рядок додається як досі, але в затверджені місяці не потрапляє, доки їх не повернуть у роботу. Новий рядок зі значеннями (`PATCH …/cells`, `baseVersion = null`) - так само: `403 ECR-ACCS-0403`, `messageKey = err.ECR-ACCS-0403.addRowsMonthApproved`, `month`, `count`, `rowKeys` (перші 100, через кому), без `reason`; пакет не записується цілком. Імпорт Excel нових рядків не створює взагалі (`ECR-ROW-0404` на рядок). Повернення місяця в роботу показує сховані рядки (`wf.ApprovedHiddenRow`) з тими самими ключами й значеннями і в тій самій транзакції додає рядки року, яких місяцю бракує. ✎ 2026-12-24: у РІЧНІЙ версії (`YearWithMonthColumns`) обидві відмови за місяцем екрана не діють: рядок додається, доки незатверджений хоч один місяць (усі затверджено - `403`, `addRowDenied`). Значення затвердженого місяця в новому рядку річної версії - `403 ECR-ACCS-0403`, `messageKey = err.ECR-ACCS-0403.newRowApprovedMonthValues`, `months` (`MM.РРРР` через кому), `count`, `rowKeys`; пакет не записується цілком.
+>
 > ✎ 2026-10-12 (D3-A): `DELETE /documents/{id}/tables/{tableInstanceId}/rows/{rowKey}` — м'яке видалення рядка, доданого користувачем (`RowDefId = null`), 200 `{recalculationJobId}`. Відмови — наявні коди: `404 ECR-ROW-0404` (рядка немає або видалено — одне тіло), `409 ECR-ROW-0409` (`templateRowNotDeletable`, `sourceRowNotDeletable`), `403 ECR-ACCS-0403` (`deleteRowDenied`). «Чужий/відсутній/недоступний екземпляр» — одне тіло `404 err.ECR-DOC-0404.document` (так само тепер і в `POST …/rows`; раніше чужий екземпляр давав `tableInstanceNotInDocument`). Правила: аркуш Draft/Rejected; право на рядок (`CanCreateRowsAsync`) І право «стерти» кожну непорожню комірку (`CanClearCellsAsync`: грант на колонку, правила доступу до періоду; ознаки колонки «обчислювана/лише читання» не заважають). Дозвіл «за підтвердженням»/«з позначкою» поза вікном = відмова (каналу підтвердження немає). ⚠ Рядок лише з ПОРОЖНІМИ комірками перевіряє вікно періоду тільки через право на рядок (`CanEdit` із `ColumnDefId = 0`): прийнято свідомо. Рядок, чиє останнє значення від інтеграції (`Origin = Integration`, гарячий і архівний журнал) або чий зв'язок — `SourceEventLink`, не видаляється; імпорт книги — правка людини й не блокує. `aud.StructureChange` (`doc.TableRow`/`RowDeleted`) містить лише склад комірок, без значень.
 > ✎ 2026-10-12 (CELL-STYLE P1-A): `GET …/tables/{id}` віддає `TableSliceDto.styleAccess` — чи може користувач фарбувати комірки зрізу (клієнт вимикає кнопки кольору наперед, а не відкатом після `403`). Поля: `canStyle`; `deniedReason` — ім'я `EditDenyReason` (текст клієнт бере з ключа `deny.{reason}`); `styleDeniedRowKeys`, `styleDeniedColumnCodes` — ключі рядків і коди колонок, у яких фарбувати не можна; `styleDeniedCells` — `{"rowKey:colCode": reason}` для окремих комірок; `truncated` — переліки обрізано (ліміт 500). Рішення приймає той самий `Decide(ignoreColumnFlags: true)`, що й `PATCH …/cell-styles`, тож `readOnly`/обчислювана колонка кнопку не вимикає. Порожній зріз → `canStyle = false` без причини. ⚠ При `truncated = true` відсутність ключа в переліку **не** означає «дозволено»: остаточне рішення — за `403 ECR-ACCS-0403` на `PATCH`. Нерозкриття: переліки містять лише видимі колонки й рядки зрізу. Зміна адитивна, міграції немає.
 > ✎ 2026-10-12 (D14): `GET /documents/{id}/calculation-run?periodKey=` → `CalculationRunStatusDto { runId, finishedAt, unmatchedRows? }` — рядки документа, яким не підійшло жодне правило розрахунку (інформація, не помилка; до 10 ключів + `count`). **Формат `calc.CalculationRun.ModulesProfileJson` змінено**: корінь — об'єкт `{"modules":[{module,ms,rows,calls}],"unmatched":[{documentId,count,rows:[{tableInstanceId,rowNumber,rowKey}]}]}` (`unmatched` — лише коли такі рядки є) замість масиву модулів. Прогони, записані раніше, лишаються масивами; читач (`ModuleProfile.ReadUnmatched`) підтримує обидві форми, а профіль часу назовні не віддається. Міграції немає (стовпець той самий `nvarchar(max)`).
@@ -7591,7 +7667,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`DeleteDocumentHandler`; роки читаються до видалення) ПІСЛЯ коміту ставлять ту саму злиту задачу
   `IRegistryImpactRecalculationJob` на рік — лише коли зв'язка на `approvedOnly` і біт `recalculateDependents` (або ключ)
   увімкнено; лише оригінал аркуша; збій постановки — лише в журнал. Хук завершення перерахунку HSE400 за `approvedOnly`
-  мовчить, за `any` — як доти.
+  мовчить, за `any` — як доти. A deletion under `any` asks for the recalculation of the documents that read the deleted one
+  (`ListReadersInAnyStateAsync`) in its own transaction (`IRecalcOutbox`); submit and approval of them wait for it.
 - ✎ B80 N2b — порт `ISourceMonthApprovalGate` (без нових ендпоінтів, полів і кодів): `POST /documents/{id}/submit` і
   `POST /documents/{id}/approve` (`approved: true`, будь-який крок маршруту, і оригінал, і копія аркуша) відмовляють
   422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceMonthNotApproved`** (деталі `sourceDocumentId`,
@@ -7617,7 +7694,14 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** (перерахунок документа в черзі або йде). Так само тримає
   кожен перерахунок усього проєкту (`project{id}-…`: кнопка, перенос версії), доки не поставить завдань документів, і задача після
   зміни довідника - ті документи, які вона назвала або знайде за довідником і роком. Доки документ не має власної задачі, ключі -
-  **`….projectRecalculationPending`** і **`….registryRecalculationPending`** з `percent`, `ahead` (задач попереду), `minutes`. Каскад залежних
+  **`….projectRecalculationPending`** і **`….registryRecalculationPending`** з `percent`, `ahead` (задач попереду), `minutes`.
+  integ-recalc-self-heal: a stored recalculation of changed rows (`itg.RecalcOutbox`, `DocumentPeriods`) that cannot be read holds every document of its
+  project for `Jobs:RecalcOutbox:SubmitHoldMinutes` (default 5) from the moment it was stored, `messageKey` **`err.ECR-SUB-4221.recalculationNotQueued`**
+  (`minutes`: at most so long, `intentId`). After that it holds nothing; `POST /documents/{id}/validate` returns the warning
+  **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how long it waits, `intentId`), unless the refusal `staleMethodologyResults` is already there. The
+  nightly check names every record that cannot be read: rule **`RECALCULATION_UNREADABLE`** (weight 2, entity `itg.RecalcOutbox`), text
+  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). A part of a publish (`MethodologyDocument`) that
+  cannot be read holds its own document the same way. Stored recalculations that can be read have no limit (see below). Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу
   (`itg.RecalcOutbox`), без обмеження в часі. Той самий 422 `ECR-SUB-4221` (і знахідка `validate`) несе один із ключів

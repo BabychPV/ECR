@@ -20,10 +20,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// збір: різниця лише у фільтрі — «ці періоди проєкту» замість «ця сутність і
 /// вікно збору».
 /// <para>
-/// ⚠ Без стелі <see cref="CollectionJob"/>: там стеля відсікає наслідок
-/// помилки мапінгу на КОЖНОМУ прогоні, а відкриття періоду буває раз, і
-/// відсічений тут адресат лишився б сирим — рівно той дефект, який цей шлях
-/// закриває.
+/// No limit on the targets, here or in <see cref="CollectionJob"/>: a target left out keeps its values raw.
 /// </para>
 /// </remarks>
 public sealed partial class MaterializationScheduler(
@@ -37,9 +34,6 @@ public sealed partial class MaterializationScheduler(
     ILogger<MaterializationScheduler>? logger = null) : IMaterializationScheduler
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
-
-    /// <summary>Стеля пар «документ + період» для заведення екземплярів за один перехід.</summary>
-    private const int MaxEnsured = 1000;
 
     /// <inheritdoc />
     public bool EnlistsInCallerTransaction => jobs.EnlistsInCallerTransaction;
@@ -68,11 +62,11 @@ public sealed partial class MaterializationScheduler(
         // ⛔ RC14B P3-2: екземпляри свіжого документа ще не створені (ліниві) - заводимо, інакше
         // добір нижче не знайде адресата.
         await MaterializationTargets
-            .EnsureInstancesAsync(db, rowStore, sourceEntityId: null, projectId, periodKeys, null, null, MaxEnsured, ct)
+            .EnsureInstancesAsync(db, rowStore, sourceEntityId: null, projectId, periodKeys, null, null, ct)
             .ConfigureAwait(false);
 
         var targets = await MaterializationTargets
-            .FindAsync(db, sourceEntityId: null, projectId, periodKeys, null, null, int.MaxValue, ct)
+            .FindAsync(db, sourceEntityId: null, projectId, periodKeys, null, null, ct)
             .ConfigureAwait(false);
 
         // ⚠ Закритий період без сирих точок задачі не отримує: вона лише
@@ -154,7 +148,7 @@ public sealed partial class MaterializationScheduler(
         await EnqueueRefusedWindowsAsync(months, instances, ct).ConfigureAwait(false);
 
         var targets = await MaterializationTargets
-            .FindAsync(db, sourceEntityId: null, projectId, months, null, null, int.MaxValue, ct)
+            .FindAsync(db, sourceEntityId: null, projectId, months, null, null, ct)
             .ConfigureAwait(false);
         if (targets.Any(t => t.HasBindings && t.DocumentId != documentId))
         {
@@ -180,7 +174,7 @@ public sealed partial class MaterializationScheduler(
 
         targets = await MaterializationTargets.KeepClosedWithRawPointsAsync(db, targets, ct).ConfigureAwait(false);
 
-        await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
+        await MaterializationTargets.EnqueueOfInstancesAsync(jobs, targets, ct).ConfigureAwait(false);
     }
 
     /// <summary>

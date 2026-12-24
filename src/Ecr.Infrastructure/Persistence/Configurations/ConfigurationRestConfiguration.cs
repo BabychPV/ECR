@@ -59,6 +59,12 @@ public sealed class FormulaDefConfiguration : IEntityTypeConfiguration<FormulaDe
         // `RegistryDef.Fields`.
         builder.HasOne<TableDef>().WithMany(t => t.Formulas).HasForeignKey(x => x.TableDefId)
                .HasConstraintName("FK_Formula_Table");
+
+        // Which table a formula belongs to, without its text: the staleness marks ask it for every formula that reads a registry
+        // (StaleFormulaRegistries). 107,000 formulas: 250 pages instead of 8,190.
+        builder.HasIndex(x => x.TableDefId)
+               .HasDatabaseName("IX_FormulaDef_Table")
+               .IncludeProperties(x => new { x.IsDeleted });
     }
 }
 
@@ -419,6 +425,11 @@ public sealed class RegistryFieldDefConfiguration : IEntityTypeConfiguration<Reg
                .OnDelete(DeleteBehavior.Restrict)
                .HasConstraintName("FK_RegField_Level");
         builder.HasIndex(x => x.LevelId).HasDatabaseName("IX_RegistryFieldDef_Level").HasFilter("[LevelId] IS NOT NULL");
+
+        // integ-permit-field-roles: one field per role in a registry.
+        builder.Property(x => x.SystemRole).HasMaxLength(64);
+        builder.HasIndex(x => new { x.RegistryDefId, x.SystemRole }).IsUnique().HasFilter("[SystemRole] IS NOT NULL")
+               .HasDatabaseName("UX_RegistryFieldDef_SystemRole");
     }
 }
 

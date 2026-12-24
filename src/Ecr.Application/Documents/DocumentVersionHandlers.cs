@@ -63,9 +63,6 @@ public sealed class ListDocumentVersionsHandler(
     /// <summary>Право — те саме, що й перегляд документа.</summary>
     public const string Permission = ListDocumentsHandler.Permission;
 
-    /// <summary>Стеля переліку.</summary>
-    public const int MaxVersions = 200;
-
     /// <summary>Зрізи подання, найновіші перші.</summary>
     public async Task<IReadOnlyList<DocumentVersionDto>> HandleAsync(long documentId, int periodKey, CancellationToken ct)
     {
@@ -81,7 +78,7 @@ public sealed class ListDocumentVersionsHandler(
             .RequireInDocumentAsync(access, profile, documentId, document.ProjectId, Permission, ct).ConfigureAwait(false);
         var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
 
-        var list = await versions.ListAsync(documentId, key, MaxVersions, ct).ConfigureAwait(false);
+        var list = await versions.ListAsync(documentId, key, int.MaxValue, ct).ConfigureAwait(false);
 
         // ⛔ V-2 (аудит 2026-11): зріз до переносу проєкту — на аркуші СТАРОЇ версії; межі читання й клієнт знають
         // аркуші поточної. Переклад за кодом аркуша; знімки — з кешу (одна-дві версії на перелік).

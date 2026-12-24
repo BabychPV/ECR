@@ -91,14 +91,15 @@ afterEach(() => {
 });
 
 describe('SheetActions: відмова Submit, поки місяць чекає каскаду джерела (F5)', () => {
-  it('ключ є в каталозі й каже: йде перерахунок після зміни джерела, спробуйте за хвилину', () => {
+  it('ключ є в каталозі й каже: змінився документ-джерело, йде перерахунок, далі повторити', () => {
     const text = catalogText(CascadeKey);
 
     expect(text, `seed/features: немає ключа ${CascadeKey} (en)`).not.toBeNull();
-    expect(text).toContain('change of the source');
+    expect(text).toContain('a source document changed');
     expect(text, 'no name of one source template').not.toContain('HSE400');
     expect(text?.toLowerCase()).toContain('recalculation');
-    expect(text?.toLowerCase()).toContain('minute');
+    expect(text, 'what to do next').toContain('then submit or approve again');
+    expect(text?.toLowerCase(), 'no promise of a time').not.toContain('minute');
   });
 
   it('422 з messageKey sourceCascadePending — тост несе текст ключа, а не загальну назву', async () => {

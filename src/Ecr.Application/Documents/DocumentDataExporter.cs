@@ -166,6 +166,8 @@ public sealed class DocumentDataExporter(
         var ids = instances.Select(i => i.TableInstanceId).ToList();
         var rowIds = await rowStore.GetRowIdsBatchAsync(ids, key, ct).ConfigureAwait(false);
         var slices = await cellStore.ReadSlicesAsync(ids, key, ct).ConfigureAwait(false);
+        (rowIds, slices) = await Security.LateRows
+            .LeaveOutAsync(rowStore, Security.LateRowsOf.Page, key, rowIds, slices, ct).ConfigureAwait(false);
 
         // ⛔ F-02: колонка `Calculated` — числом методології, як у сітці й xlsx
         // (`CalculatedCellOverlay`). Порти необов'язкові лише заради тестів.

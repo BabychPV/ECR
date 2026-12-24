@@ -542,8 +542,8 @@ function Import-LandParityStateSql {
         $tcode = [string]$rec[2]
         if (-not $rec.IsDBNull(4)) { $st.MaxRows[$tcode] = [int]$rec[4] }
     }
-    # Код речовини результату: поле SUBSTANCE_CODE запису довідника (як MethodologyStore.GetSubstanceCodesAsync), інакше код запису.
-    $substanceSql = "COALESCE((SELECT TOP 1 COALESCE(NULLIF(LTRIM(RTRIM(v.ValueString)), ''), FORMAT(v.ValueNumeric, '0.#########')) FROM dic.RegistryValue v JOIN cfg.RegistryFieldDef f ON f.Id = v.RegistryFieldDefId AND f.Code = 'SUBSTANCE_CODE' WHERE v.RegistryEntryId = cr.SubstanceEntryId), se.Code)"
+    # Код речовини результату: поле з роллю substance.code запису довідника (як MethodologyStore.GetSubstanceCodesAsync), інакше код запису.
+    $substanceSql = "COALESCE((SELECT TOP 1 COALESCE(NULLIF(LTRIM(RTRIM(v.ValueString)), ''), FORMAT(v.ValueNumeric, '0.#########')) FROM dic.RegistryValue v JOIN cfg.RegistryFieldDef f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = 'substance.code' WHERE v.RegistryEntryId = cr.SubstanceEntryId), se.Code)"
     & $rd "SELECT JSON_VALUE(d.NameL10n, '$.en'), cr.PeriodKey, m.Code, cr.SourceRowKey, cr.OutputCode, cr.Value, $substanceSql, td.Code FROM calc.CalculationResult cr LEFT JOIN doc.TableInstance cti ON cti.Id = cr.TableInstanceId LEFT JOIN cfg.TableDef td ON td.Id = cti.TableDefId JOIN calc.CalculationRun r ON r.Id = cr.CalculationRunId AND r.Status = 'Current' JOIN calc.MethodologyVersion mv ON mv.Id = cr.MethodologyVersionId JOIN calc.Methodology m ON m.Id = mv.MethodologyId JOIN doc.Document d ON d.Id = cr.DocumentId LEFT JOIN dic.RegistryEntry se ON se.Id = cr.SubstanceEntryId" {
         param($rec)
         Add-LandParityEcrResult $st ([string]$rec[0]) ([int]$rec[1]) ([string]$rec[2]) ([string]$rec[3]) ([string]$rec[4]) ([double]::Parse([string]$rec[5], $inv)) ([string]$rec[6]) ($(if ($rec.IsDBNull(7)) { '' } else { [string]$rec[7] }))

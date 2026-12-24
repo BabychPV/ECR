@@ -23,7 +23,8 @@ public sealed class GetPeriodCalendarHandler(
     ICampaignSummaryStore sheetCounts,
     // ✎ project-window (етап 2, §5.2 п. 9): чинне зміщення вікна проєкту; `null` (тести) — 45 і вбудований резолвер.
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    IProjectRecalculationFailures? recalculationFailures = null)
 {
     /// <summary>Повертає календар проєкту.</summary>
     /// <param name="projectId">Проєкт.</param>
@@ -32,7 +33,11 @@ public sealed class GetPeriodCalendarHandler(
     /// Додати <c>NotSubmittedSheets</c> до кожного періоду (UI-33, D1). За замовчуванням ні: календар читають на
     /// кожній сторінці документів, а агрегат по аркушах потрібен лише сторінці періодів.
     /// </param>
-    public async Task<PeriodCalendarDto> HandleAsync(int projectId, CancellationToken ct, bool withSheetCounts = false)
+    /// <param name="withRecalculationFailure">
+    /// Add <see cref="PeriodCalendarDto.RecalculationFailure"/>: one more statement, so only the project page asks for it.
+    /// </param>
+    public async Task<PeriodCalendarDto> HandleAsync(
+        int projectId, CancellationToken ct, bool withSheetCounts = false, bool withRecalculationFailure = false)
     {
         // ⛔ Право перевіряється ТУТ (`A7-53`). До цього ендпоінт мав лише
         // `[Authorize]`, тобто оголошене контрактом право не перевіряв ніхто.
@@ -125,6 +130,12 @@ public sealed class GetPeriodCalendarHandler(
                 notSubmitted is null ? null : notSubmitted.GetValueOrDefault(p.PeriodKeyValue)))
             .ToList();
 
+        // The number is of the whole project, like the sheets that are not submitted: only for a reader of the whole project.
+        var failure = withRecalculationFailure && recalculationFailures is not null
+                      && profile.SeesDocumentsOf(projectId) && Security.SheetVisibility.SeesAllSheets(profile, projectId)
+            ? await recalculationFailures.LastAsync(projectId, ct).ConfigureAwait(false)
+            : null;
+
         var policyDto = new PeriodPolicyDto(
             policy.Id, policy.Code, policy.OpenOffsetDays, policy.GraceOffsetDays,
             policy.HardCloseOffsetDays, policy.YearGraceOffsetDays);
@@ -137,6 +148,9 @@ public sealed class GetPeriodCalendarHandler(
             WindowOffsetSource = window.Source,
             EffectiveWindowOffsetDays = window.OffsetDays,
             WindowEndsAtUtc = window.EndsAtUtc,
+            RecalculationFailure = failure is null
+                ? null
+                : new ProjectRecalculationFailureDto(failure.FailedAt, failure.Documents, failure.ErrorCode),
         };
     }
 

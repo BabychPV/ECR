@@ -58,4 +58,26 @@ public sealed class ReportViewShapeTests
         Assert.Contains("rpt.fn_ViewBranchSources(@body, 0)", body, StringComparison.Ordinal);
         Assert.Contains("rpt.fn_ViewBranchSources(@pcBody, 1)", body, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// A changed view is locked for its readers until the commit, and the views of a template are committed together. So the loop that
+    /// builds the texts changes no view: the changes come after it, one after another, with nothing slow between them.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Stable_views_are_changed_only_after_every_text_is_built()
+    {
+        var body = Procedure("rpt.usp_GenerateStableViews");
+        var open = body.IndexOf("OPEN cur_views;", StringComparison.Ordinal);
+        var close = body.LastIndexOf("CLOSE cur_views;", StringComparison.Ordinal);
+        Assert.True(open >= 0 && close > open, "the loop that builds the texts was not found");
+        var loop = body[open..close];
+        var after = body[close..];
+
+        Assert.DoesNotContain("EXEC sys.sp_executesql @ddlWrap", loop, StringComparison.Ordinal);
+        Assert.DoesNotContain("@Apply = 1", loop, StringComparison.Ordinal);
+        Assert.DoesNotContain("INTO rpt.ViewSlot", loop, StringComparison.Ordinal);
+        Assert.Contains("EXEC sys.sp_executesql @ddlWrap", after, StringComparison.Ordinal);
+        Assert.Contains("@Apply = 1", after, StringComparison.Ordinal);
+    }
 }

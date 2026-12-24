@@ -38,6 +38,8 @@ const NotData: ReadonlySet<string> = new Set([
   // Workflow, checks and calculation itself.
   'POST /submit', 'POST /approve', 'POST /recall', 'POST /reopen', 'POST /period-reopen', 'DELETE /period-reopen',
   'POST /validate', 'POST /revalidate', 'POST /recalculate', 'POST /source-impact/recalculate-approved',
+  // A decision about values of a source that wait: changes no number.
+  'POST /waiting-values/decision',
   // Handovers of the right to edit («Filled» included).
   'POST /edit-assignments', 'POST /edit-assignments/apply-set', 'POST /edit-assignments/copy', 'DELETE /edit-assignments/{}',
   'POST /edit-assignments/{}/fill', 'POST /edit-assignments/{}/reassign-issuer', 'POST /edit-assignments/{}/recall',
