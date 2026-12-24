@@ -47,6 +47,25 @@ public sealed class ReportDatasetYearRowTests
         Assert.DoesNotContain("Rows by month", refusal.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>"Rows by month" names the columns it does not split, and the second names of a value; the other forms say nothing of it.</summary>
+    [Theory]
+    [InlineData(ReportDatasetSourceShape.MonthRows, true)]
+    [InlineData(ReportDatasetSourceShape.Wide, false)]
+    public void Rows_by_month_name_what_they_do_not_split(ReportDatasetSourceShape shape, bool said)
+    {
+        var schemas = new Dictionary<int, DatasetSourceSchema>
+        {
+            [1] = Schema(oneRowAYear: false) with { MonthColumnsLeft = "A1, A2", MonthNamesOther = "Alpha = Zeta" },
+        };
+        var spec = Spec(null, null);
+        spec = spec with { Sources = [spec.Sources![0] with { Shape = shape }] };
+
+        var found = ReportDatasetValidator.Validate(spec, null, schemas, new ReportDatasetLimits());
+
+        Assert.Equal(said, found.Any(d => d.MessageKey == "rds.check.monthColumnsLeft" && d.Level == DatasetDiagnosticLevel.Warning && d.MessageParams!["columns"] == "A1, A2"));
+        Assert.Equal(said, found.Any(d => d.MessageKey == "rds.check.monthNamesOther" && d.Level == DatasetDiagnosticLevel.Info && d.MessageParams!["names"] == "Alpha = Zeta"));
+    }
+
     [Theory]
     [InlineData(202609, 202609, true, true)]
     [InlineData(202601, 202612, true, false)]

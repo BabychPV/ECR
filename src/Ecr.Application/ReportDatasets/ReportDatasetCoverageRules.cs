@@ -14,18 +14,11 @@ public sealed record DatasetTableKey(string TemplateCode, string SheetCode, stri
 /// <param name="Code">Код колонки.</param>
 /// <param name="DataType">Тип даних.</param>
 /// <param name="Month">Month the column is bound to; <c>null</c> - not a month column.</param>
-public sealed record TemplateTableColumn(string Code, CellDataType DataType, byte? Month = null)
-{
-    /// <summary>
-    /// Name under which a "month is a row" view gives the values of this month column; <c>null</c> - it gives the column as it is.
-    /// </summary>
-    /// <remarks>
-    /// ⚠ The rule of <c>rpt.usp_GenerateMonthView</c>, not of the calculation: the month is the binding of the column, the name is in its
-    /// usual code, and links (<c>cfg.MonthInputAlias</c>) are not asked, because the view does not ask them. When the view does, this
-    /// is the one place to change: a warning must say what the view really gives.
-    /// </remarks>
-    public string? MonthFamily => Month is { } month ? Domain.Services.MonthColumnCodes.Default.NameOf(Code, month) : null;
-}
+/// <param name="MonthFamily">
+/// Name under which a "month is a row" view gives the values of this month column; <c>null</c> - it gives the column as it is. ⚠ The one rule
+/// of the view itself, <c>rpt.fn_MonthFamilies</c>, read from the database: a warning must say what the view really gives.
+/// </param>
+public sealed record TemplateTableColumn(string Code, CellDataType DataType, byte? Month = null, string? MonthFamily = null);
 
 /// <summary>Таблиця в одній версії шаблону.</summary>
 /// <param name="TemplateVersionId">Версія шаблону.</param>

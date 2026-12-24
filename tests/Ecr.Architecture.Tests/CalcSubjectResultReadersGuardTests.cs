@@ -41,6 +41,7 @@ public sealed partial class CalcSubjectResultReadersGuardTests
         ["rpt.usp_DescribeDatasetSource"] = (false, "Column list of a stream view for the dataset editor, no rows."),
         ["rpt.usp_DatasetOutOfRangeRows"] = (false, "Counts rows outside the month limits of a dataset, no numbers."),
         ["rpt.fn_DatasetYearValueMonths"] = (false, "Gives only document and month; joins results by TableInstanceId, which a calc subject's result does not have."),
+        ["rpt.fn_DatasetYearRowValueMonths"] = (false, "Gives only document and month; joins results by TableInstanceId, which a calc subject's result does not have."),
     };
 
     /// <summary>C# files that read the results not bound to a document: how many such places there are and why they need no mark.</summary>

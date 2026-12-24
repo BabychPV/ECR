@@ -132,8 +132,11 @@ RETURN
       FROM cfg.Template AS t
       JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1 AND tv.[Status] IN (1, 2)
       JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
-      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode AND td.LayoutKind = 0
-     WHERE t.Code = @TemplateCode;
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
+     WHERE t.Code = @TemplateCode
+       -- Months in columns, or in rows (rpt.fn_YearRowMonths): both are kept once for the year and shown in every month.
+       AND (td.LayoutKind = 0
+            OR (td.LayoutKind = 3 AND EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)));
 GO
 
 -- Where a row of the wide view stands in its year. IsYear - it is a row of a year sheet and not of a copy of it (a copy has rows and numbers
@@ -197,7 +200,8 @@ RETURN
                      JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId AND sd.Code = @SheetCode
                      JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
                      JOIN cfg.Template AS t ON t.Id = tv.TemplateId AND t.Code = @TemplateCode
-                    WHERE i.PeriodKey = pe.PeriodKey AND (i.SheetCopyId IS NOT NULL OR tv.Layout <> 1 OR td.LayoutKind <> 0));
+                    WHERE i.PeriodKey = pe.PeriodKey AND (i.SheetCopyId IS NOT NULL
+                           OR td.Id NOT IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)));
 GO
 
 -- Months of a year sheet that have a value of their own (a cell in a column of that month or a result of its
@@ -242,6 +246,47 @@ RETURN
        AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t);
 GO
 
+-- The same where a version of the table has its months in rows: also the months whose rows have a value.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetYearRowValueMonths (
+    @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100), @ProjectId int, @Lo int, @Hi int)
+RETURNS TABLE
+AS
+RETURN
+    SELECT c.DocumentId, c.PeriodKey FROM rpt.fn_DatasetYearValueMonths(@TemplateCode, @SheetCode, @TableCode, @ProjectId, @Lo, @Hi) AS c
+    UNION
+    SELECT ti.DocumentId, ti.PeriodKey / 100 * 100 + rm.Mo AS PeriodKey
+      FROM doc.TableInstance AS ti
+      JOIN doc.Document AS d ON d.Id = ti.DocumentId AND d.ProjectId = @ProjectId
+      JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
+      JOIN doc.CellValue AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
+      JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = r.RowKey AND rm.Mo IS NOT NULL
+     WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
+    UNION
+    SELECT ti.DocumentId, ti.PeriodKey / 100 * 100 + rm.Mo AS PeriodKey
+      FROM arc.TableInstance AS ti
+      JOIN doc.Document AS d ON d.Id = ti.DocumentId AND d.ProjectId = @ProjectId
+      JOIN arc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
+      JOIN arc.CellValue AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
+      JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = r.RowKey AND rm.Mo IS NOT NULL
+     WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
+    UNION
+    SELECT ti.DocumentId, ti.PeriodKey / 100 * 100 + rm.Mo AS PeriodKey
+      FROM doc.TableInstance AS ti
+      JOIN doc.Document AS d ON d.Id = ti.DocumentId AND d.ProjectId = @ProjectId
+      JOIN calc.CalculationResult AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.TableInstanceId = ti.Id
+      JOIN calc.CalculationRun AS run ON run.Id = cr.CalculationRunId AND run.[Status] = N'Current'
+      JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = cr.SourceRowKey AND rm.Mo IS NOT NULL
+     WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
+    UNION
+    SELECT ti.DocumentId, ti.PeriodKey / 100 * 100 + rm.Mo AS PeriodKey
+      FROM arc.TableInstance AS ti
+      JOIN doc.Document AS d ON d.Id = ti.DocumentId AND d.ProjectId = @ProjectId
+      JOIN arc.v_CalcResultEff AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.TableInstanceId = ti.Id
+      JOIN arc.v_CalcRunEff AS run ON run.Id = cr.CalculationRunId AND run.[Status] = N'Current'
+      JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = cr.SourceRowKey AND rm.Mo IS NOT NULL
+     WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL;
+GO
+
 -- Text of the wide view with one row a year for its year sheets (in brackets, to stand after FROM or JOIN):
 --   * a month column (cfg.ColumnDef.MonthNumber) - from the row of its own month. The first row alone is not enough: the stable view gives a
 --     month's value in the rows of the other months only when all versions of the table have months in columns. Any other column - from the
@@ -252,6 +297,8 @@ GO
 --     first month; _ValueStatus is NULL then (for a joined table: it gave nothing);
 --   * _RecalculatedAfterSubmission - of any month with a value; _ValuePeriodKey - the last month with a value (a permit "in force at the
 --     end of the period" is asked for its last day);
+--   * a table with its months in rows (rpt.fn_YearRowMonths): a row is taken from its own month, with the status of that month; from the first
+--     one, if its month has no table or the row has none. A computed row without a month is a total of the year;
 --   * rows of monthly versions and of copies of a sheet stay as they are;
 --   * _PeriodKey - the first period of the year, also when the table was opened later; see rpt.fn_DatasetYearList for the filters.
 -- @Used - text that names the columns taken as <alias>.[Column]; only those are in the result. Bounds of the source go inside: they never cut
@@ -361,6 +408,12 @@ BEGIN
                                                        + N' THEN ' + REPLACE(n.Pack, N'{0}', N'w.' + QUOTENAME(n.Name)) + N' END)')
                                           + N' AS ' + QUOTENAME(n.Name)
                                      FROM @col AS n ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+    -- Months in rows: @rowMonths. Any value of such a row can be the total of the year, if a formula of the row or of its column wrote it.
+    DECLARE @rowMonths bit = CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode)) THEN 1 ELSE 0 END;
+    DECLARE @hasAny nvarchar(max) = CASE WHEN @rowMonths = 1 THEN STUFF((SELECT N' OR a.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n
+                                              ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'') END;
+    IF @hasAny IS NOT NULL
+        SET @hasTotal = N'a.[_RowMonth] = 0 AND (' + COALESCE(@hasTotal + N' OR ', N'') + N'(a.[_RowFormula] = 1 AND (' + @hasAny + N')))';
     DECLARE @counts nvarchar(200) = N'CASE WHEN h.HasMonth = 1 OR (h.HasShared = 1 AND p.IsFirst = 1) THEN ';
 
     -- Statuses from the lowest: draft, rejected, submitted, approved.
@@ -378,14 +431,19 @@ BEGIN
         MAX(CASE WHEN p.IsFirst = 1 THEN w.[_Status] END) AS [_FirstStatus],
         CAST(COALESCE(MAX(', @counts, N'w.[_RecalculatedAfterSubmission] END), MAX(CASE WHEN p.IsFirst = 1 THEN w.[_RecalculatedAfterSubmission] END))
              AS tinyint) AS [_ValueRecalculated],
-        COALESCE(MAX(', @counts, N'w.[_PeriodKey] END), MIN(w.[_PeriodKey])) AS [_ValuePeriodKey]', @take, N'
+        COALESCE(MAX(', @counts, N'w.[_PeriodKey] END), MIN(w.[_PeriodKey])) AS [_ValuePeriodKey]',
+        CASE WHEN @rowMonths = 1 THEN N', MAX(p.RowMonth) AS [_RowMonth], MAX(p.RowFormula) AS [_RowFormula]' END, @take, N'
    FROM rpt.', QUOTENAME(OBJECT_NAME(@ObjectId)), N' AS w
-  CROSS APPLY rpt.fn_DatasetYearRow(', @codes, N', w.[_TemplateVersion], w.[_DocumentId], w.[_PeriodKey], w.[_SheetCopyOrdinal]) AS p
+  CROSS APPLY rpt.fn_DatasetYearRow(', @codes, N', w.[_TemplateVersion], w.[_DocumentId], w.[_PeriodKey], w.[_SheetCopyOrdinal]) AS ', CASE WHEN @rowMonths = 0 THEN N'p' ELSE CONCAT(N'y
+   LEFT JOIN rpt.fn_YearRowMonths(', @codes, N') AS rm ON y.IsYear = 1 AND rm.TemplateVersion = w.[_TemplateVersion] AND rm.RowKey = w.[_RowKey]
+  CROSS APPLY (SELECT y.IsYear, y.Takes, y.Present, COALESCE(rm.Mo, 0) AS RowMonth, COALESCE(rm.HasFormula, 0) AS RowFormula,
+                      CASE WHEN rm.Mo > 0 AND y.Present & POWER(2, rm.Mo - 1) <> 0
+                           THEN CASE WHEN w.[_PeriodKey] % 100 = rm.Mo THEN 1 ELSE 0 END ELSE y.IsFirst END AS IsFirst) AS p') END, N'
   CROSS APPLY (SELECT ', COALESCE(N'CASE w.[_PeriodKey] % 100' + @hasMonth + N' ELSE 0 END', N'0'), N' AS HasMonth, ',
         COALESCE(N'CASE WHEN ' + @hasShared + N' THEN 1 ELSE 0 END', N'0'), N' AS HasShared) AS h',
         CASE WHEN @hasTotal IS NULL THEN N''
              ELSE CONCAT(N'
-   LEFT JOIN rpt.fn_DatasetYearValueMonths(', @codes, N', l.ProjectId, l.Lo, l.Hi) AS m
+   LEFT JOIN rpt.', CASE WHEN @rowMonths = 1 THEN N'fn_DatasetYearRowValueMonths' ELSE N'fn_DatasetYearValueMonths' END, N'(', @codes, N', l.ProjectId, l.Lo, l.Hi) AS m
      ON l.IsYear = 1 AND m.DocumentId = w.[_DocumentId] AND m.PeriodKey = w.[_PeriodKey]') END, N'
   WHERE w.[_ProjectId] = l.ProjectId AND w.[_PeriodKey] BETWEEN l.Lo AND l.Hi AND p.IsYear = l.IsYear
   GROUP BY w.[_ProjectId], w.[_ProjectCode], w.[_DocumentId], w.[_DocumentKey], w.[_RowKey], w.[_SheetCopyOrdinal]) AS a
@@ -1313,20 +1371,26 @@ BEGIN
     DECLARE @view sysname = rpt.fn_DatasetSourceView(@TemplateCode, @SheetCode, @TableCode, @Shape);
     DECLARE @oid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
 
+    DECLARE @families TABLE (ColumnDefId int NOT NULL PRIMARY KEY, Code nvarchar(128) NOT NULL, Family nvarchar(128) NULL, OtherName nvarchar(128) NULL, Newest bit NOT NULL);
+    INSERT INTO @families (ColumnDefId, Code, Family, OtherName, Newest)
+    SELECT f.ColumnDefId, f.Code, f.Family, f.OtherName, CASE WHEN y.N = 1 THEN 1 ELSE 0 END
+      FROM (SELECT t.TableDefId, ROW_NUMBER() OVER (ORDER BY t.TableDefId DESC) AS N
+              FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t) AS y
+     CROSS APPLY rpt.fn_MonthFamilies(y.TableDefId) AS f;
+
     -- OneRowAYear: the wide form over a year sheet (rpt-shared-value-once) - bounds and filters by month do not suit it.
     SELECT @view AS ViewName, CAST(CASE WHEN @oid IS NULL THEN 0 ELSE 1 END AS bit) AS ViewExists,
            CAST(CASE WHEN @Shape = 0 AND EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode))
                      THEN 1 ELSE 0 END AS bit) AS OneRowAYear,
-           -- Whether "Rows by month" splits the months of this table (every month column of its year versions has the name
-           -- rpt.usp_GenerateMonthView asks for): only then it is worth advising.
-           CAST(CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnDef AS cd
-                                   WHERE cd.TableDefId IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)
-                                     AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 1)
-                      AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS cd
-                                   WHERE cd.TableDefId IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)
-                                     AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 1
-                                     AND NOT (LEN(cd.Code) > 4 AND RIGHT(cd.Code, 4) = N'_M' + RIGHT(N'0' + CAST(cd.MonthNumber AS nvarchar(3)), 2)))
-                     THEN 1 ELSE 0 END AS bit) AS MonthRowsSplit;
+           -- Whether "Rows by month" splits the months of this table (rpt.fn_YearRowMonths, rpt.fn_MonthFamilies): only then it is advised.
+           CAST(CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode))
+                       OR (EXISTS (SELECT 1 FROM @families) AND NOT EXISTS (SELECT 1 FROM @families WHERE Family IS NULL))
+                     THEN 1 ELSE 0 END AS bit) AS MonthRowsSplit,
+           -- What the form says of the newest version: month columns no rule finds a name for, and second names of the links.
+           STUFF((SELECT N', ' + f.Code FROM @families AS f WHERE f.Newest = 1 AND f.Family IS NULL ORDER BY f.ColumnDefId
+                     FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS MonthColumnsLeft,
+           STUFF((SELECT DISTINCT N', ' + f.Family + N' = ' + f.OtherName FROM @families AS f WHERE f.Newest = 1 AND f.OtherName IS NOT NULL
+                     FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS MonthNamesOther;
 
     SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
       FROM rpt.fn_DatasetViewColumns(@oid, 0) AS c
