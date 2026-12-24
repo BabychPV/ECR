@@ -1,6 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentReaderTests.Archive.cs
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
-using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
