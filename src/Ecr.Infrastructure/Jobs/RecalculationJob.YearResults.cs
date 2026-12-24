@@ -43,10 +43,15 @@ public sealed partial class RecalculationJob
     /// <param name="period">Month of the run.</param>
     /// <param name="bindings">What the run computes in this month.</param>
     /// <param name="request">Request: an administrator may write approved months too.</param>
+    /// <param name="approved">
+    /// Approved sheets by month as the run has read them for all months of the document; <c>null</c> - not read. An approval that came later
+    /// is found under the locks of the switch (<see cref="GuardYearResultsAsync"/>).
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>The number of commands does not depend on rows, columns or months.</remarks>
     private async Task<YearResultHold?> HeldYearResultsAsync(
-        long documentId, int period, IReadOnlyList<CalculationBindingRef> bindings, RecalculationRequest request, CancellationToken ct)
+        long documentId, int period, IReadOnlyList<CalculationBindingRef> bindings, RecalculationRequest request,
+        IReadOnlyDictionary<int, HashSet<int>>? approved, CancellationToken ct)
     {
         var month = new PeriodKey(period);
         if (bindings.Count == 0 || documentId <= 0 || monthRouter is not { Enabled: true } || !month.IsValid
@@ -67,7 +72,8 @@ public sealed partial class RecalculationJob
         var sheets = outputs.Select(o => o.Table.SheetDefId).Distinct().Order().ToList();
         List<SheetPeriod> locks = [.. sheets.SelectMany(s => year.Order().Select(p => new SheetPeriod(s, null, p)))];
 
-        var approvals = await HoldingApprovalsAsync(documentId, sheets, year, request, ct).ConfigureAwait(false);
+        var noneApproved = approved is not null && !year.Exists(p => approved.TryGetValue(p, out var of) && of.Overlaps(sheets));
+        var approvals = noneApproved ? [] : await HoldingApprovalsAsync(documentId, sheets, year, request, ct).ConfigureAwait(false);
         var results = approvals.Count == 0
             ? []
             : await HeldResultsAsync(documentId, period, outputs, approvals, ct).ConfigureAwait(false);
@@ -288,27 +294,19 @@ public sealed partial class RecalculationJob
     /// <param name="period">Month of the run.</param>
     /// <param name="holds">The results of the year of the run's documents.</param>
     /// <param name="request">Request of the run.</param>
+    /// <param name="held">States of the sheets the switch holds.</param>
     /// <param name="changes">Where the changed sheets go.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task YearResultChangesAsync(
-        long runId, int period, List<YearResultHold> holds, RecalculationRequest request, SubmittedSheetChanges changes, CancellationToken ct)
+        long runId, int period, List<YearResultHold> holds, RecalculationRequest request, HeldSheetStates held, SubmittedSheetChanges changes,
+        CancellationToken ct)
     {
         var numbers = new Dictionary<int, Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>>();
         foreach (var hold in holds)
         {
-            var sheets = hold.Sheets.Select(s => s.SheetDefId).Distinct().ToList();
-            var months = hold.Sheets.Select(s => s.PeriodKey).Where(p => p != period).Distinct().ToList();
-            List<DocumentStatus> statuses = request.IncludeApproved
-                ? [DocumentStatus.Submitted, DocumentStatus.Approved]
-                : [DocumentStatus.Submitted];
-            var shown = await db.ApprovalStates
-                .AsNoTracking()
-                .ExceptWorkflowNone(db)
-                .Where(a => a.DocumentId == hold.DocumentId && a.SheetCopyId == null && sheets.Contains(a.SheetDefId)
-                            && months.Contains(a.PeriodKey) && statuses.Contains(a.Status))
-                .Select(a => new { a.SheetDefId, a.PeriodKey, a.Status })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
+            var shown = (await StatesOfYearAsync(hold, held, ct).ConfigureAwait(false))
+                .FindAll(s => s.PeriodKey != period
+                              && (s.Status == DocumentStatus.Submitted || (request.IncludeApproved && s.Status == DocumentStatus.Approved)));
             if (shown.Count == 0)
             {
                 continue;
@@ -367,10 +365,11 @@ public sealed partial class RecalculationJob
     /// <param name="holds">What the documents of the run hold.</param>
     /// <param name="request">Request of the run.</param>
     /// <param name="ct">Cancellation token.</param>
-    private async Task GuardYearResultsAsync(
+    /// <returns>The states of all locked sheets, read after the last lock: they stay as they are until the switch ends.</returns>
+    private async Task<HeldSheetStates> GuardYearResultsAsync(
         int period, IReadOnlyList<SheetGuard> guards, List<YearResultHold> holds, RecalculationRequest request, CancellationToken ct)
     {
-        var holdsAny = false;
+        var held = new HeldSheetStates();
         foreach (var hold in holds.OrderBy(h => h.DocumentId))
         {
             var own = guards
@@ -382,8 +381,16 @@ public sealed partial class RecalculationJob
             ];
             if (sheetGate is not null)
             {
-                await sheetGate.EnterSheetsWaitingForFirstAsync(hold.DocumentId, locks, holdsAny, ct).ConfigureAwait(false);
-                holdsAny = true;
+                var states = await sheetGate.EnterSheetsWaitingForFirstAsync(hold.DocumentId, locks, held.Count > 0, ct).ConfigureAwait(false);
+                foreach (var (sheet, state) in locks.Zip(states))
+                {
+                    held[(hold.DocumentId, sheet)] = state;
+                }
+
+                if (!hold.Sheets.Any(s => held[(hold.DocumentId, s)] == DocumentStatus.Approved))
+                {
+                    continue;
+                }
             }
 
             // Read under the locks. A month reopened meanwhile only keeps the number until its own recalculation; one approved again has
@@ -396,5 +403,34 @@ public sealed partial class RecalculationJob
                 throw StateChanged(hold.DocumentId, approvedMeanwhile.PeriodKey, approvedMeanwhile.SheetDefId);
             }
         }
+
+        return held;
     }
+
+    /// <summary>States of the original sheets that show the results of the year, by month; no command when the switch holds them.</summary>
+    private async Task<List<(int SheetDefId, int PeriodKey, DocumentStatus Status)>> StatesOfYearAsync(
+        YearResultHold hold, HeldSheetStates held, CancellationToken ct)
+    {
+        if (hold.Sheets.All(s => held.ContainsKey((hold.DocumentId, s))))
+        {
+            return [.. hold.Sheets.Select(s => (s.SheetDefId, s.PeriodKey, held[(hold.DocumentId, s)]))];
+        }
+
+        var sheets = hold.Sheets.Select(s => s.SheetDefId).Distinct().ToList();
+        var months = hold.Sheets.Select(s => s.PeriodKey).Distinct().ToList();
+        return
+        [
+            .. (await db.ApprovalStates
+                .AsNoTracking()
+                .ExceptWorkflowNone(db)
+                .Where(a => a.DocumentId == hold.DocumentId && a.SheetCopyId == null && sheets.Contains(a.SheetDefId) && months.Contains(a.PeriodKey))
+                .Select(a => new { a.SheetDefId, a.PeriodKey, a.Status })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+                .Select(a => (a.SheetDefId, a.PeriodKey, a.Status)),
+        ];
+    }
+
+    /// <summary>States of the sheets a switch holds, by document and sheet; empty when it holds none in one pass.</summary>
+    private sealed class HeldSheetStates : Dictionary<(long DocumentId, SheetPeriod Sheet), DocumentStatus>;
 }

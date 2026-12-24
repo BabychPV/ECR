@@ -1347,7 +1347,10 @@ public sealed partial class RecalculationJob(
                     }
 
                     // fx-year-result-approved-month: before the methodologies, so that every one of them reads the numbers that stay.
-                    if (await HeldYearResultsAsync(documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], request, ct)
+                    // The approvals the run has read count only when they are those of all months.
+                    if (await HeldYearResultsAsync(
+                                documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], request,
+                                request is { PeriodKey: null, IncludeApproved: false } ? skippedSheets : null, ct)
                             .ConfigureAwait(false) is { } hold)
                     {
                         if (!yearHolds.TryGetValue(period, out var periodHolds))
@@ -1499,12 +1502,11 @@ public sealed partial class RecalculationJob(
                                     }
 
                                     // All sheets that decide about the results of the year, the run's own among them, in one pass.
-                                    if (yearHolds.TryGetValue(period, out var holds))
-                                    {
-                                        await GuardYearResultsAsync(period, guards, holds, request, token).ConfigureAwait(false);
-                                    }
+                                    var heldSheets = yearHolds.TryGetValue(period, out var holds)
+                                        ? await GuardYearResultsAsync(period, guards, holds, request, token).ConfigureAwait(false)
+                                        : new HeldSheetStates();
 
-                                    await GuardSheetsAsync(period, guards, request, token).ConfigureAwait(false);
+                                    await GuardSheetsAsync(period, guards, request, heldSheets, token).ConfigureAwait(false);
 
                                     // The month: read and held once per switch, after the last sheet that is waited for - the
                                     // formula write calls it between its sheets and its cells, otherwise it runs below.
@@ -1552,7 +1554,7 @@ public sealed partial class RecalculationJob(
                                         .ConfigureAwait(false);
                                     if (yearHolds.TryGetValue(period, out var ofYear))
                                     {
-                                        await YearResultChangesAsync(run.Id, period, ofYear, request, attemptChanges, token)
+                                        await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, token)
                                             .ConfigureAwait(false);
                                     }
 
@@ -4285,6 +4287,7 @@ public sealed partial class RecalculationJob(
     /// <param name="request">
     /// Завдання: ✎ B80 N5 — явне перекриття «й затверджені» (затверджені аркуші скоупу не відмовляють).
     /// </param>
+    /// <param name="held">Sheets the switch has locked already, with their states: not locked and not read again.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="ConcurrencyConflictException">
     /// <c>ECR-CALC-0409</c> <c>recalcStateChanged</c>: аркуш ЗАТВЕРДЖЕНО
@@ -4303,7 +4306,7 @@ public sealed partial class RecalculationJob(
     /// тестах) — той самий стан читається без блокування.
     /// </remarks>
     private async Task GuardSheetsAsync(
-        int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, CancellationToken ct)
+        int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, HeldSheetStates held, CancellationToken ct)
     {
         var includeApproved = request.IncludeApproved;
 
@@ -4312,13 +4315,15 @@ public sealed partial class RecalculationJob(
         // подання тих аркушів і автозбереження їхніх редакторів. Відмова (`ECR-DOC-4091`)
         // відкочує перемикання, як і `recalcStateChanged`; викликач повторює лише цю транзакцію,
         // а вичерпавши повтори — відкладає задачу (Y1-02).
-        var holdsAny = false;
+        var holdsAny = held.Count > 0;
 
         foreach (var guard in guards.OrderBy(g => g.DocumentId))
         {
             foreach (var sheetDefId in guard.Sheets)
             {
-                var status = sheetGate is not null
+                var status = held.TryGetValue((guard.DocumentId, new SheetPeriod(sheetDefId, null, period)), out var known)
+                    ? known
+                    : sheetGate is not null
                     ? await (holdsAny
                             ? sheetGate.EnterEditNoWaitAsync(guard.DocumentId, sheetDefId, new PeriodKey(period), ct)
                             : sheetGate.EnterEditAsync(guard.DocumentId, sheetDefId, new PeriodKey(period), ct))
