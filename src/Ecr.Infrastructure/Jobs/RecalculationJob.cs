@@ -842,7 +842,7 @@ public sealed partial class RecalculationJob(
         // fx-registry-use-complete: the run a partial run inherits from (PartialRunInheritance).
         var previousRunIds = new Dictionary<int, long?>();
         var previousRuns = new Dictionary<int, SheetMoments.PreviousRun?>();
-        var calculatedSheets = new Dictionary<int, IReadOnlyList<int>>();
+        var calculatedSheets = new Dictionary<int, IReadOnlyDictionary<int, bool>>();
 
         // ✎ P-1123-20: стан джерел, які бачить прогін (знято на старті разом із межею), і стан попереднього актуального.
         string? sourceStates = null;
@@ -1307,7 +1307,7 @@ public sealed partial class RecalculationJob(
                             : ModuleProfile.DocumentInputsScope);
                     }
 
-                    calculatedSheets[period] = bindingPlan.CalculatedSheets.GetValueOrDefault(period) ?? [];
+                    calculatedSheets[period] = bindingPlan.CalculatedSheets.GetValueOrDefault(period) ?? ReadOnlyDictionary<int, bool>.Empty;
                     if (!completionGuards.TryGetValue(period, out var periodGuards))
                     {
                         completionGuards[period] = periodGuards = [];
@@ -1426,7 +1426,7 @@ public sealed partial class RecalculationJob(
                     if (partial)
                     {
                         runProfile.RecordSheets(SheetMoments.AfterPartialRun(
-                            previousRuns.GetValueOrDefault(period), calculatedSheets.GetValueOrDefault(period) ?? [], run.StartedAt));
+                            previousRuns.GetValueOrDefault(period), calculatedSheets.GetValueOrDefault(period) ?? ReadOnlyDictionary<int, bool>.Empty, run.StartedAt));
                     }
 
                     var watermark = EffectiveInputsWatermark(
@@ -4080,15 +4080,12 @@ public sealed partial class RecalculationJob(
                 .GroupBy(i => i.PeriodKeyValue)
                 .ToDictionary(
                     g => g.Key,
-                    g => (IReadOnlyList<int>)
-                    [
-                        .. g.GroupBy(i => i.SheetDefId, methodologiesOf)
-                            .Where(sheet => !(skippedSheets.TryGetValue(g.Key, out var approved) && approved.Contains(sheet.Key))
-                                            && sheet.Any(m => m.Count > 0)
-                                            && sheet.All(m => m.TrueForAll(id => touchedByPeriod.GetValueOrDefault(g.Key)?.Contains(id) ?? false)))
-                            .Select(sheet => sheet.Key)
-                            .Order(),
-                    ]),
+                    g => (IReadOnlyDictionary<int, bool>)g.GroupBy(i => i.SheetDefId, methodologiesOf)
+                        .Where(sheet => sheet.Any(m => m.Count > 0))
+                        .ToDictionary(
+                            sheet => sheet.Key,
+                            sheet => !(skippedSheets.TryGetValue(g.Key, out var approved) && approved.Contains(sheet.Key))
+                                     && sheet.All(m => m.TrueForAll(id => touchedByPeriod.GetValueOrDefault(g.Key)?.Contains(id) ?? false)))),
         };
     }
 
@@ -4253,9 +4250,12 @@ public sealed partial class RecalculationJob(
         public IReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>> CarryOverHeld { get; init; }
             = ReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>>.Empty;
 
-        /// <summary>By month: the sheets all of whose methodologies the run calculates, the one asked for and those that only read it.</summary>
-        public IReadOnlyDictionary<int, IReadOnlyList<int>> CalculatedSheets { get; init; }
-            = ReadOnlyDictionary<int, IReadOnlyList<int>>.Empty;
+        /// <summary>
+        /// By month: every sheet with methodologies, and whether the run calculates all of them (the sheet asked for and those that only
+        /// read it; never an approved one).
+        /// </summary>
+        public IReadOnlyDictionary<int, IReadOnlyDictionary<int, bool>> CalculatedSheets { get; init; }
+            = ReadOnlyDictionary<int, IReadOnlyDictionary<int, bool>>.Empty;
 
         /// <summary>Порожній план: нічого не рахується й не переноситься.</summary>
         public static readonly BindingPlan Empty = new(
@@ -5784,7 +5784,11 @@ public sealed partial class RecalculationJob(
         var freshness = await Ecr.Application.Documents.Issues.SheetMonthState
             .FreshnessAsync(new Persistence.MethodologyStore(db), documentId, periodKey, tableDefIds: null, ct)
             .ConfigureAwait(false);
-        return Ecr.Application.Documents.Issues.SheetMonthState.Classify(freshness)
+
+        // ⛔ A run of one sheet is newer than the changes of the others: skipped for it, this run would leave them out of date, and who may
+        // not recalculate has no other.
+        return !freshness.MayHaveSheetBehind
+               && Ecr.Application.Documents.Issues.SheetMonthState.Classify(freshness)
                == Ecr.Application.Documents.Issues.SheetMonthFreshness.Fresh;
     }
 

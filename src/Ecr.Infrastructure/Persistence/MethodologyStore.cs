@@ -1454,7 +1454,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .SqlQuery<FreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT m.RunId AS RunId, m.StartedAt AS StartedAt, m.InputsAsOf AS InputsAsOf, m.CalculatedAt AS CalculatedAt,
                        CASE WHEN m.RunId IS NOT NULL AND m.LastInputAt > m.StartedAt THEN m.LastInputAt END AS InputsChangedAt,
-                       m.LastInputAt AS LastInputAt, m.SheetsJson AS SheetsJson,
+                       m.LastInputAt AS LastInputAt, m.SheetsJson AS SheetsJson, m.ApprovedSheets AS ApprovedSheets,
                        CASE WHEN {2} = CAST(1 AS bit) OR m.RunId IS NULL THEN 0 ELSE
                        (SELECT COUNT(*)
                           FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
@@ -1472,7 +1472,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                       SELECT TOP (1)
                              CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
                              COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS InputsAsOf,
-                             CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson,
+                             CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson, approved.Ids AS ApprovedSheets,
                              (SELECT MAX(v.At) FROM (VALUES
                              {{LastInputChange("{1}", filterTables)}}
                              ) AS v (At)) AS LastInputAt
@@ -1499,7 +1499,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var ofFormulas = FormulaRegistries(rows[0].FormulaRegistriesJson);
         if (rows[0].RunId is not { } runId)
         {
-            return OfRun(Freshness(null, null, ofFormulas), rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson);
+            return OfRun(Freshness(null, null, ofFormulas), rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets);
         }
 
         // RT-25 (ФВ-9.19): правка ДОВІДНИКА, який читає методологія цього документа, теж робить
@@ -1533,7 +1533,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         changed = [.. changed.Select(c => c with { ChangedAt = DateTime.SpecifyKind(c.ChangedAt, DateTimeKind.Utc) })];
         return OfRun(
             Freshness(rows[0].CalculatedAt, rows[0].InputsChangedAt, [.. changed, .. ofFormulas]),
-            rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson);
+            rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets);
     }
 
     /// <inheritdoc />
@@ -1562,7 +1562,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 SELECT p.PeriodKey AS PeriodKey,
                        x.RunId AS RunId, x.InputsAsOf AS InputsAsOf, x.CalculatedAt AS CalculatedAt,
                        CASE WHEN x.RunId IS NOT NULL AND x.LastInputAt > x.StartedAt THEN x.LastInputAt END AS InputsChangedAt,
-                       x.StartedAt AS StartedAt, x.LastInputAt AS LastInputAt, x.SheetsJson AS SheetsJson,
+                       x.StartedAt AS StartedAt, x.LastInputAt AS LastInputAt, x.SheetsJson AS SheetsJson, x.ApprovedSheets AS ApprovedSheets,
                        CASE WHEN {2} = CAST(1 AS bit) OR x.RunId IS NULL THEN 0 ELSE
                        (SELECT COUNT(*)
                           FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
@@ -1580,7 +1580,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                        SELECT TOP (1)
                               CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
                               COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS InputsAsOf,
-                              CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson,
+                              CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson, approved.Ids AS ApprovedSheets,
                               (SELECT MAX(v.At) FROM (VALUES
                               {{LastInputChange("p.PeriodKey", filterTables)}}
                               ) AS v (At)) AS LastInputAt
@@ -1654,7 +1654,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             var freshness = Freshness(
                 row.CalculatedAt, row.InputsChangedAt,
                 [.. registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], .. FormulaRegistries(row.FormulaRegistriesJson)]);
-            result[row.PeriodKey] = OfRun(freshness, row.StartedAt, row.LastInputAt, row.SheetsJson);
+            result[row.PeriodKey] = OfRun(freshness, row.StartedAt, row.LastInputAt, row.SheetsJson, row.ApprovedSheets);
         }
 
         return result;
@@ -1719,30 +1719,40 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             [.. changed.Select(c => c.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(50)]);
 
     /// <summary>What the last run of the month says about single sheets (<see cref="CalculationFreshness.OfSheet"/>); without one it was never calculated.</summary>
-    private static CalculationFreshness OfRun(CalculationFreshness freshness, DateTime? startedAt, DateTime? lastInputAt, string? sheetsJson)
+    private static CalculationFreshness OfRun(CalculationFreshness freshness, DateTime? startedAt, DateTime? lastInputAt, string? sheetsJson, string? approvedSheets)
         => freshness with
         {
             NeverCalculated = startedAt is null,
             RunStartedAt = Utc(startedAt),
             LastInputAt = Utc(lastInputAt),
             Sheets = SheetMoments.ReadEntries(sheetsJson),
+            ApprovedSheets = approvedSheets is null
+                ? []
+                : [.. approvedSheets.Split(',').Select(id => int.Parse(id, System.Globalization.CultureInfo.InvariantCulture))],
         };
 
     /// <summary>
     /// The moments of the sheets a partial run <c>cur</c> has recorded, and <c>r.StartedAt</c>: since when the changes of the inputs are
     /// looked for. It is the start of the run, or the oldest of those moments: the last change is then compared with the sheet asked for.
-    /// The profile of a full run isn't read, it has none.
+    /// The profile of a full run isn't read, it has none. An approved sheet is asked about by nobody, and its moment only gets older: it
+    /// doesn't pull the start back. Approved is what the calculation leaves out: the original, in a version with approvals.
     /// </summary>
     private static readonly string RunOfSheets = $"""
         CROSS APPLY (SELECT CASE WHEN {FullCalculation.IsKnownFull("cur")} OR ISJSON(cur.ModulesProfileJson) = 0 THEN NULL
                                  ELSE JSON_QUERY(cur.ModulesProfileJson, '$.sheets') END AS Json) AS sheets
-        CROSS APPLY (SELECT COALESCE((SELECT MIN(TRY_CAST(e.value AS datetime2(3))) FROM OPENJSON(sheets.Json) AS e), cur.StartedAt) AS StartedAt) AS r
+        CROSS APPLY (SELECT STRING_AGG(CAST(a.SheetDefId AS nvarchar(max)), N',') AS Ids
+                       FROM wf.ApprovalState AS a
+                       JOIN cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
+                       JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0
+                      WHERE a.DocumentId = d.Id AND a.PeriodKey = cur.PeriodKey AND a.SheetCopyId IS NULL AND a.Status = 2) AS approved
+        CROSS APPLY (SELECT COALESCE((SELECT MIN(TRY_CAST(e.value AS datetime2(3))) FROM OPENJSON(sheets.Json) AS e
+                                            WHERE CONCAT(N',', approved.Ids, N',') NOT LIKE CONCAT(N'%,', e.[key], N',%')), cur.StartedAt) AS StartedAt) AS r
         """;
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>
     public sealed record PeriodFreshnessRow(
         int PeriodKey, long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
-        DateTime? LastInputAt, string? SheetsJson, int ChangedRegistries, string? FormulaRegistriesJson);
+        DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, int ChangedRegistries, string? FormulaRegistriesJson);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
     public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
@@ -1811,7 +1821,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// </remarks>
     public sealed record FreshnessRow(
         long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
-        DateTime? LastInputAt, string? SheetsJson, int ChangedRegistries, string? FormulaRegistriesJson);
+        DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, int ChangedRegistries, string? FormulaRegistriesJson);
 
     /// <summary>Довідник, змінений після прогону (RT-25).</summary>
     public sealed record RegistryChangeRow(string Code, DateTime ChangedAt);

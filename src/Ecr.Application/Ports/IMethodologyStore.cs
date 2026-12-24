@@ -706,6 +706,23 @@ public sealed record CalculationFreshness(
     /// <summary>The run was partial: since when the numbers of each sheet hold what was entered.</summary>
     public SheetMoments? Sheets { get; init; }
 
+    /// <summary>Approved sheets of the month: no run calculates them any more, so nothing asked of them could be cleared.</summary>
+    public IReadOnlyCollection<int> ApprovedSheets { get; init; } = [];
+
+    /// <summary>
+    /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of
+    /// the whole document, so it can say yes to a change the sheet doesn't read; "no" is certain.
+    /// </summary>
+    public bool MayHaveSheetBehind
+        => NeverCalculated || IsStale
+           || (Sheets is { } sheets ? sheets.Entries.Keys.Any(IsBehind) : LastInputAt > RunStartedAt);
+
+    /// <summary>A sheet with methodologies that isn't approved and has inputs newer than its numbers, or no numbers at all.</summary>
+    /// <param name="sheetDefId">Sheet; one the last run knows nothing about isn't behind.</param>
+    public bool IsBehind(int sheetDefId)
+        => Sheets is { } sheets && sheets.Entries.TryGetValue(sheetDefId, out var moment) && !ApprovedSheets.Contains(sheetDefId)
+           && (!moment.Calculated || LastInputAt > (moment.At ?? RunStartedAt));
+
     /// <summary>
     /// The same for one sheet with methodologies: the last run answers for it only if it calculated it, and a change after a run without
     /// numbers counts too.
@@ -718,7 +735,7 @@ public sealed record CalculationFreshness(
             return this;
         }
 
-        var (calculated, at) = Sheets?.Of(sheetDefId) ?? (true, null);
+        var (calculated, at) = Sheets?.Of(sheetDefId) ?? new SheetMoments.Moment(true, null);
         if (!calculated)
         {
             return this with { NeverCalculated = true, CalculatedAt = null };

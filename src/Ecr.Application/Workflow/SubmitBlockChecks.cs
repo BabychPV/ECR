@@ -133,7 +133,7 @@ public static class SubmitBlockChecks
         }
 
         // ⛔ Не лише таблиці аркуша, а їхнє ЗАМИКАННЯ за графом формул (див. `FreshnessTablesAsync`).
-        var freshnessTables = await FreshnessTablesAsync(
+        var (freshnessTables, sources) = await FreshnessTablesAsync(
             versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, ct).ConfigureAwait(false);
         // ✎ P-1204-ISSUES-ONE-SOURCE: свіжість — лише через SheetMonthState (одна функція для подання, «Перевірити», Issues, чипа).
         // One sheet asks: the last run may have calculated another one only.
@@ -142,7 +142,20 @@ public static class SubmitBlockChecks
             .ConfigureAwait(false);
         if (snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => sheetTableIds.Contains(t.Id))) is { } sheet)
         {
-            freshness = freshness.OfSheet(sheet.Id);
+            // Nobody can calculate an approved sheet: its numbers stay as they were approved.
+            if (freshness.ApprovedSheets.Contains(sheet.Id))
+            {
+                return null;
+            }
+
+            var ofMonth = freshness;
+            freshness = ofMonth.OfSheet(sheet.Id);
+            if (freshness is { IsStale: false, NeverCalculated: false })
+            {
+                freshness = await OfSourcesAsync(
+                    methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheet.Id, sources, ofMonth, freshness,
+                    documentId, periodKey, ct).ConfigureAwait(false);
+            }
         }
 
         if (!freshness.IsStale)
@@ -172,6 +185,47 @@ public static class SubmitBlockChecks
     }
 
     /// <summary>
+    /// The sheet was calculated after every change, but it reads the results of another sheet that was not: its number is made of an old
+    /// one. A sheet that is not behind by what the month says costs nothing; one that may be is asked with its own inputs.
+    /// </summary>
+    private static async Task<CalculationFreshness> OfSourcesAsync(
+        IMethodologyStore methodologies,
+        ITemplateVersionStore versions,
+        IScriptRuntimeStore? scriptRuntime,
+        TemplateVersionSnapshot snapshot,
+        int templateVersionId,
+        int sheetDefId,
+        (IReadOnlyCollection<int> Methodologies, IReadOnlyCollection<int> Tables) sources,
+        CalculationFreshness ofMonth,
+        CalculationFreshness ofSheet,
+        long documentId,
+        int periodKey,
+        CancellationToken ct)
+    {
+        foreach (var source in snapshot.Sheets.Where(s => s.Id != sheetDefId && ofMonth.IsBehind(s.Id)))
+        {
+            var tables = source.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToList();
+            if (!tables.Exists(sources.Tables.Contains))
+            {
+                continue;
+            }
+
+            var bound = await methodologies.GetMethodologyIdsBoundToTablesAsync(tables, ct).ConfigureAwait(false) ?? [];
+            var (inputs, _) = await FreshnessTablesAsync(
+                versions, scriptRuntime, snapshot, templateVersionId, tables, [.. bound.Intersect(sources.Methodologies)], ct).ConfigureAwait(false);
+            var ofSource = (await Documents.Issues.SheetMonthState
+                .FreshnessAsync(methodologies, documentId, periodKey, inputs, ct)
+                .ConfigureAwait(false)).OfSheet(source.Id);
+            if (ofSource.IsStale || ofSource.NeverCalculated)
+            {
+                return ofSheet with { InputsChangedAt = ofSource.InputsChangedAt ?? ofMonth.LastInputAt ?? ofMonth.RunStartedAt };
+            }
+        }
+
+        return ofSheet;
+    }
+
+    /// <summary>
     /// fx-submit-never-calculated: without a run nothing is "changed after it", so a month nobody calculated went through with empty
     /// numbers whenever no recalculation was queued by itself.
     /// </summary>
@@ -198,7 +252,7 @@ public static class SubmitBlockChecks
     /// каскадного перерахунку, — другого графа тут немає. Граф версії порожній, а формули в замиканні Є — версія без
     /// наповненого графа: перевірка йде по всьому документу (<c>null</c>).
     /// </remarks>
-    private static async Task<IReadOnlyCollection<int>?> FreshnessTablesAsync(
+    private static async Task<(IReadOnlyCollection<int>? Tables, (IReadOnlyCollection<int> Methodologies, IReadOnlyCollection<int> Tables) Sources)> FreshnessTablesAsync(
         ITemplateVersionStore versions,
         IScriptRuntimeStore? scriptRuntime,
         TemplateVersionSnapshot snapshot,
@@ -210,7 +264,7 @@ public static class SubmitBlockChecks
         var scope = new HashSet<int>(sheetTableIds);
 
         // ✎ MS (§13.1, §13.9): методологія-скрипт аркуша читає й ІНШІ таблиці і результати інших методологій.
-        await ScriptFreshnessScope.ExtendAsync(scriptRuntime, snapshot, scope, boundMethodologyIds, ct).ConfigureAwait(false);
+        var sources = await ScriptFreshnessScope.ExtendAsync(scriptRuntime, snapshot, scope, boundMethodologyIds, ct).ConfigureAwait(false);
 
         var tableByFormula = snapshot.Sheets
             .SelectMany(s => s.Tables)
@@ -237,14 +291,14 @@ public static class SubmitBlockChecks
                 .ConfigureAwait(false) ?? [];
             if (dependencies.Count == 0)
             {
-                return null;
+                return (null, sources);
             }
 
             var reads = Recalculation.RecalculationReadScope.Compute(
                 dependencies, targets, tableByFormula, targetsWithUnknownReads: []);
             if (reads.TableDefIds is null)
             {
-                return null;
+                return (null, sources);
             }
 
             var before = scope.Count;
@@ -255,6 +309,6 @@ public static class SubmitBlockChecks
             }
         }
 
-        return [.. scope.Order()];
+        return ([.. scope.Order()], sources);
     }
 }

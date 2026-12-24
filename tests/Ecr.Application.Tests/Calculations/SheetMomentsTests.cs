@@ -23,8 +23,8 @@ public sealed class SheetMomentsTests
         var first = Follow(null, T0, X);
         var second = Follow(Partial(first, T0), T1, X);
 
-        Assert.Equal((true, T1), second.Of(X));
-        Assert.Equal((false, null), second.Of(Y));
+        Assert.Equal(new SheetMoments.Moment(true, T1), second.Of(X));
+        Assert.Equal(new SheetMoments.Moment(false, null), second.Of(Y));
     }
 
     [Fact]
@@ -33,8 +33,8 @@ public sealed class SheetMomentsTests
     {
         var run = Follow(new(T0, Full: true, "{}"), T1, X);
 
-        Assert.Equal((true, T1), run.Of(X));
-        Assert.Equal((true, T0), run.Of(Y));
+        Assert.Equal(new SheetMoments.Moment(true, T1), run.Of(X));
+        Assert.Equal(new SheetMoments.Moment(true, T0), run.Of(Y));
     }
 
     [Fact]
@@ -43,9 +43,9 @@ public sealed class SheetMomentsTests
     {
         var run = Follow(Partial(Follow(Partial(Follow(null, T0, X), T0), T1, Y), T1), T2, Z);
 
-        Assert.Equal((true, T0), run.Of(X));
-        Assert.Equal((true, T1), run.Of(Y));
-        Assert.Equal((true, T2), run.Of(Z));
+        Assert.Equal(new SheetMoments.Moment(true, T0), run.Of(X));
+        Assert.Equal(new SheetMoments.Moment(true, T1), run.Of(Y));
+        Assert.Equal(new SheetMoments.Moment(true, T2), run.Of(Z));
     }
 
     [Theory]
@@ -58,23 +58,50 @@ public sealed class SheetMomentsTests
     {
         var run = Follow(Partial(Follow(new(T0, Full: false, profile), T1, X), T1), T2, Y);
 
-        Assert.Equal((true, T1), run.Of(X));
-        Assert.Equal((true, null), run.Of(Z));
+        Assert.Equal(new SheetMoments.Moment(true, T1), run.Of(X));
+        Assert.Equal(new SheetMoments.Moment(true, null), run.Of(Z));
     }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     public void A_profile_of_thirty_sheets_stays_small()
     {
-        var run = Follow(new(T0, Full: true, null), T1, [.. Enumerable.Range(100_000, 30)]);
+        var run = Follow(new(T0, Full: true, null), T1, [.. Enumerable.Range(100_000, 27)]);
 
         Assert.InRange(Encoding.Unicode.GetByteCount(JsonSerializer.Serialize(run.ToProfile())), 1, 2_400);
     }
 
+    /// <summary>A sheet that got its methodologies after the run is named by none: nothing has calculated it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void A_sheet_the_run_did_not_know_is_not_calculated()
+        => Assert.Equal(SheetMoments.Moment.Never, Follow(new(T0, Full: true, null), T1, X).Of(99));
+
+    /// <summary>The changes of the month against the sheets: an approved one is asked by nobody, a sheet never calculated always.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    public void The_month_says_whether_a_sheet_may_be_behind(bool calculatedBefore, bool approved, bool behind)
+    {
+        var run = Follow(calculatedBefore ? new(T0, Full: true, null) : null, T2, X, Z);
+        var freshness = new Ecr.Application.Ports.CalculationFreshness(T2, null)
+        {
+            RunStartedAt = T2, LastInputAt = calculatedBefore ? null : T1, Sheets = run, ApprovedSheets = approved ? [Y] : [],
+        };
+
+        Assert.Equal(behind, freshness.MayHaveSheetBehind);
+        Assert.Equal(behind, freshness.IsBehind(Y));
+        Assert.True((freshness with { ApprovedSheets = [], Sheets = Follow(new(T0, Full: true, null), T2, X), LastInputAt = T1 }).IsBehind(Y));
+    }
+
+    /// <summary>Every sheet of the month has methodologies; the run calculates the ones named.</summary>
     private static SheetMoments Follow(SheetMoments.PreviousRun? previous, DateTime at, params int[] sheets)
     {
         var profile = new ModuleProfile();
-        profile.RecordSheets(SheetMoments.AfterPartialRun(previous, sheets, at));
+        profile.RecordSheets(SheetMoments.AfterPartialRun(previous, sheets.Union([X, Y, Z]).ToDictionary(id => id, sheets.Contains), at));
         return SheetMoments.Read(profile.ToJson())!;
     }
 

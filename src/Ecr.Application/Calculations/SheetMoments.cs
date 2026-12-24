@@ -17,35 +17,31 @@ public sealed class SheetMoments
     /// <summary>Key in the profile of a run.</summary>
     public const string ProfileKey = "sheets";
 
-    /// <summary>Key of the entry for every sheet not named.</summary>
-    private const string OthersKey = "*";
-
     /// <summary>As exact as the start of a run in the database.</summary>
     private const string Format = "yyyy-MM-ddTHH:mm:ss.fff";
 
-    private readonly SortedDictionary<int, DateTime> _sheets = [];
-    private bool _othersCalculated;
-    private DateTime? _othersAt;
+    private readonly SortedDictionary<int, Moment> _sheets = [];
 
     private SheetMoments()
     {
     }
 
-    /// <summary>What a partial run leaves: the moments of the current run before it, and its own start for what it calculated.</summary>
+    /// <summary>Every sheet that had methodologies in the month when the run was made.</summary>
+    public IReadOnlyDictionary<int, Moment> Entries => _sheets;
+
+    /// <summary>What a partial run leaves: its own start for what it calculated, for the rest what the current run before it knew.</summary>
     /// <param name="previous">Current run of the same document and month before it; <c>null</c> - none.</param>
-    /// <param name="calculated">Sheets all of whose methodologies the run calculated.</param>
+    /// <param name="sheets">Every sheet with methodologies in the month, and whether the run calculated all of them.</param>
     /// <param name="startedAt">Start of the run.</param>
-    public static SheetMoments AfterPartialRun(PreviousRun? previous, IEnumerable<int> calculated, DateTime startedAt)
+    public static SheetMoments AfterPartialRun(PreviousRun? previous, IReadOnlyDictionary<int, bool> sheets, DateTime startedAt)
     {
-        ArgumentNullException.ThrowIfNull(calculated);
-        var result = Read(previous?.ProfileJson) ?? new SheetMoments
+        ArgumentNullException.ThrowIfNull(sheets);
+        var known = Read(previous?.ProfileJson);
+        var unnamed = previous is null ? Moment.Never : new Moment(true, previous.Full ? previous.StartedAt : null);
+        var result = new SheetMoments();
+        foreach (var (sheet, calculated) in sheets)
         {
-            _othersCalculated = previous is not null,
-            _othersAt = previous is { Full: true } ? previous.StartedAt : null,
-        };
-        foreach (var sheet in calculated)
-        {
-            result._sheets[sheet] = startedAt;
+            result._sheets[sheet] = calculated ? new Moment(true, startedAt) : known?.Of(sheet) ?? unnamed;
         }
 
         return result;
@@ -94,48 +90,49 @@ public sealed class SheetMoments
         }
     }
 
-    /// <summary>Whether the sheet was calculated, and since when its numbers hold; <c>At</c> is <c>null</c> when that isn't known.</summary>
+    /// <summary>What is known of the sheet. One not named had no methodologies then: no run has calculated it.</summary>
     /// <param name="sheetDefId">Sheet.</param>
-    public (bool Calculated, DateTime? At) Of(int sheetDefId)
-        => _sheets.TryGetValue(sheetDefId, out var at) ? (true, at) : (_othersCalculated, _othersAt);
+    public Moment Of(int sheetDefId) => _sheets.GetValueOrDefault(sheetDefId, Moment.Never);
 
-    /// <summary>The value for the profile.</summary>
-    public IReadOnlyDictionary<string, string?> ToProfile()
-    {
-        var result = _sheets.ToDictionary(p => p.Key.ToString(CultureInfo.InvariantCulture), p => (string?)Text(p.Value), StringComparer.Ordinal);
-        if (_othersCalculated)
-        {
-            result[OthersKey] = _othersAt is { } at ? Text(at) : null;
-        }
-
-        return result;
-    }
+    /// <summary>The value for the profile: the time, <c>null</c> - calculated, not known when, <c>false</c> - never calculated.</summary>
+    public IReadOnlyDictionary<string, object?> ToProfile()
+        => _sheets.ToDictionary(
+            p => p.Key.ToString(CultureInfo.InvariantCulture),
+            p => p.Value.Calculated ? (object?)(p.Value.At is { } at ? Text(at) : null) : false,
+            StringComparer.Ordinal);
 
     private static SheetMoments Parse(JsonElement sheets)
     {
         var result = new SheetMoments();
         foreach (var entry in sheets.EnumerateObject())
         {
+            if (!int.TryParse(entry.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var sheet))
+            {
+                continue;
+            }
+
             DateTime? at = entry.Value.ValueKind == JsonValueKind.String
                            && DateTime.TryParseExact(
                                entry.Value.GetString(), Format, CultureInfo.InvariantCulture,
                                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
                 ? parsed
                 : null;
-            if (entry.Name == OthersKey)
-            {
-                (result._othersCalculated, result._othersAt) = (true, at);
-            }
-            else if (at is { } known && int.TryParse(entry.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var sheet))
-            {
-                result._sheets[sheet] = known;
-            }
+            result._sheets[sheet] = new Moment(entry.Value.ValueKind != JsonValueKind.False, at);
         }
 
         return result;
     }
 
     private static string Text(DateTime at) => at.ToString(Format, CultureInfo.InvariantCulture);
+
+    /// <summary>What is known of one sheet.</summary>
+    /// <param name="Calculated">A run has calculated it.</param>
+    /// <param name="At">Since when its numbers hold what was entered; <c>null</c> - not known.</param>
+    public readonly record struct Moment(bool Calculated, DateTime? At)
+    {
+        /// <summary>No run has calculated the sheet.</summary>
+        public static readonly Moment Never = new(false, null);
+    }
 
     /// <summary>The current run a partial one follows.</summary>
     /// <param name="StartedAt">Its start.</param>

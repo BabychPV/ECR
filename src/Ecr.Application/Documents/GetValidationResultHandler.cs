@@ -83,7 +83,8 @@ public sealed class GetValidationResultHandler(
             .FreshnessAsync(methodologies, documentId, periodKey.Value, tableDefIds: null, ct)
             .ConfigureAwait(false);
         IReadOnlyList<ValidationMessage> live = [];
-        if (freshness.IsStale || freshness.NeverCalculated)
+        // ⛔ A run of one sheet is newer than the changes of the others: the month as a whole looks up to date then.
+        if (freshness.MayHaveSheetBehind)
         {
             var instances = (await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
                 .Where(i => i.SheetCopyId is null)
