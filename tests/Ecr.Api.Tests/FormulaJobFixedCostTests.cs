@@ -38,8 +38,13 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
 
     private static readonly AsyncLocal<bool> Measuring = new();
 
-    [Fact]
-    public async Task Задача_з_однією_коміркою_на_шаблоні_Land_масштабу_має_стелю_звернень_без_графа_і_без_квадрата()
+    /// <param name="yearTemplateExists">The database holds a year template of another document, so the router of month columns is on.</param>
+    /// <param name="commands">Commands of a warm job.</param>
+    [Theory]
+    [InlineData(false, MaxWarmCommands)]
+    [InlineData(true, WarmCommandsWithYearTemplate)]
+    public async Task Задача_з_однією_коміркою_на_шаблоні_Land_масштабу_має_стелю_звернень_без_графа_і_без_квадрата(
+        bool yearTemplateExists, int commands)
     {
         const int tablesCount = 30;
         const int rowsCount = 100;
@@ -101,7 +106,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
         // reads the document twice and its instances once: 25 commands instead of 22.
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
-            LayoutRegistry = EmptyLayoutRegistry.Instance,
+            LayoutRegistry = yearTemplateExists ? OtherYearTemplateRegistry.Instance : EmptyLayoutRegistry.Instance,
         };
         app.Server.PreserveExecutionContext = true;
 
@@ -159,7 +164,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
             // Теплі раунди: граф залежностей — з кешу версії (0 звернень). Було (до L2b): 21 звернення, з них 1 —
             // читання графа (33 000 рядків у цьому світі).
             Assert.Equal(0, seen["SELECT cfg.FormulaDependency"]);
-            Assert.True(seen.Total <= MaxWarmCommands, $"{seen.Total} звернень, стеля {MaxWarmCommands}.\n{seen.Format()}");
+            Assert.True(seen.Total == commands, $"{seen.Total} commands, expected {commands}.\n{seen.Format()}");
             Assert.Equal(1, seen["UPDATE doc.TableInstance"]);
             warm.Add(watch.Elapsed);
         }
@@ -201,6 +206,12 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     /// row of the document, so the two cannot wait for each other over it.
     /// </remarks>
     private const int MaxWarmCommands = 22;
+
+    /// <summary>
+    /// The same job when the database holds a year template of another document: the router reads the document twice (with and without
+    /// the month) and its table instances once, although the document isn't yearly.
+    /// </summary>
+    private const int WarmCommandsWithYearTemplate = 25;
 
     private async Task ExecuteAsync(string statement)
     {

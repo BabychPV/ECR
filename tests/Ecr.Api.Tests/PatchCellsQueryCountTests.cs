@@ -82,6 +82,12 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     /// </remarks>
     private const int MaxCommands = 24;
 
+    /// <summary>
+    /// The same PATCH when the database holds a year template of another document: the router also reads the table instance, although the
+    /// document isn't yearly.
+    /// </summary>
+    private const int CommandsWithYearTemplate = 25;
+
     private const string Password = "Api-Patch-Ratchet-2026!";
 
     private const int Rows = 10;
@@ -160,17 +166,21 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         }
     }
 
-    [Fact]
+    /// <param name="yearTemplateExists">The database holds a year template of another document, so the router of month columns is on.</param>
+    /// <param name="maxCommands">Most commands of a warm PATCH.</param>
+    [Theory]
+    [InlineData(false, MaxCommands)]
+    [InlineData(true, CommandsWithYearTemplate)]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "WR-04")]
-    public async Task PATCH_100_комірок_у_теплому_стані_не_перевищує_стелю_звернень()
+    public async Task PATCH_100_комірок_у_теплому_стані_не_перевищує_стелю_звернень(bool yearTemplateExists, int maxCommands)
     {
         var scenario = await ArrangeAsync().ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
-            LayoutRegistry = EmptyLayoutRegistry.Instance, // B121: річні версії інших тестів не вмикають роутер
+            LayoutRegistry = yearTemplateExists ? OtherYearTemplateRegistry.Instance : EmptyLayoutRegistry.Instance, // B121
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
@@ -245,9 +255,12 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
             + string.Join("\n", rounds.Select(r => r.Detail)));
 
         Assert.True(
-            worst.Total <= MaxCommands,
-            $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {MaxCommands}. "
+            worst.Total <= maxCommands,
+            $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {maxCommands}. "
             + $"Заміри: {string.Join(", ", rounds.Select(r => r.Total))}.\n{worst.Detail}");
+        Assert.True(
+            !yearTemplateExists || worst.Total == maxCommands,
+            $"With a year template: {worst.Total} commands, expected {maxCommands}.\n{worst.Detail}");
     }
 
     /// <summary>
