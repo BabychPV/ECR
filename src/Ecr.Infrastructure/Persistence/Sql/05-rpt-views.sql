@@ -62,14 +62,15 @@ CREATE OR ALTER FUNCTION rpt.fn_CellOwner (
 RETURNS TABLE
 AS
 RETURN
-SELECT COALESCE(CASE WHEN @IsCalculated = 1 AND @Layout = 1 AND @LayoutKind IN (0, 3) AND @PeriodKind = 0 AND @SheetCopyId IS NULL
-                     THEN (SELECT MIN(o.PeriodKey)
-                             FROM doc.Period AS o
-                            WHERE o.ProjectId = @ProjectId
-                              AND o.PeriodKey BETWEEN CASE WHEN @IsMonthColumn = 1 THEN (@PeriodKey / 100) * 100 + @MonthNumber
-                                                           ELSE (@PeriodKey / 100) * 100 END
-                                                  AND CASE WHEN @IsMonthColumn = 1 THEN (@PeriodKey / 100) * 100 + @MonthNumber
-                                                           ELSE @PeriodKey END) END, @PeriodKey) AS PeriodKey;
+-- One ISNULL, not COALESCE (that runs the subquery twice), and the conditions inside it: for most cells the server then skips doc.Period.
+SELECT ISNULL((SELECT MIN(o.PeriodKey)
+                 FROM doc.Period AS o
+                WHERE @IsCalculated = 1 AND @Layout = 1 AND @LayoutKind IN (0, 3) AND @PeriodKind = 0 AND @SheetCopyId IS NULL
+                  AND (@IsMonthColumn = 0 OR @MonthNumber <> @PeriodKey % 100)
+                  AND o.ProjectId = @ProjectId
+                  AND o.PeriodKey >= (@PeriodKey / 100) * 100 + CASE WHEN @IsMonthColumn = 1 THEN @MonthNumber ELSE 0 END
+                  AND o.PeriodKey <= CASE WHEN @IsMonthColumn = 1 THEN (@PeriodKey / 100) * 100 + @MonthNumber ELSE @PeriodKey END),
+              @PeriodKey) AS PeriodKey;
 GO
 
 -- ══ Шар СИРИХ даних документів для SSRS ════════════════════════════════════
@@ -96,8 +97,108 @@ GO
 -- він лишається 0, і звіт, що читає всі рядки такої версії, відрізняє її за _WorkflowMode, а не за «Approved».
 -- ✎ B138 / B146 (D-536, людина 16.11): _RecalculatedAfterSubmission (tinyint) - 1, якщо аркуш рядка поданий і після подання перерахований
 -- (rpt.fn_RecalculatedAfterSubmission вище), інакше 0; ОСТАННЬОЮ колонкою, після _WorkflowMode.
+-- fx-one-cell-two-numbers: four parts. The first two (doc.*, arc.*) are the cells as they are stored; the last two are only the computed
+-- copies of other months in a year layout, with a look-up of the owner's cell. In one part the look-up made the server join EVERY cell row by row
+-- (all documents of a month: 25 s of CPU instead of 4 s; in four parts 10 s). The conditions of the parts exclude each other: no row is lost or doubled.
 CREATE OR ALTER VIEW rpt.v_DocumentCells
 AS
+SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
+       t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
+       d.Id AS DocumentId, d.BusinessKey AS DocumentKey,
+       cv.PeriodKey,
+       sd.Code AS SheetCode, td.Code AS TableCode,
+       r.Id AS RowId, r.RowKey, r.Ordinal AS RowOrdinal,
+       cd.Code AS ColumnCode, cd.DataType,
+       cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool,
+       cv.ValueRegistryEntryId, cv.ValueUnitId, vu.Code AS ValueUnitCode,
+       cu.Code AS ColumnUnitCode,
+       cv.IsCalculated,
+       CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
+       -- ⛔ RS (копії аркушів, людина 03.11): SheetCopyOrdinal — номер у групі (1 — оригінал, 2… — копія); SheetDisplayName —
+       -- «<Назва> N»: назва групи (в документі або з шаблону, мова en, інакше код аркуша), з номером лише коли в групі є
+       -- копії. Стан подання й дані копії — окремі від оригінала (SheetCopyId на екземплярі й на стані).
+       CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal,
+       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N'$.en'), JSON_VALUE(sd.NameL10n, N'$.en'), sd.Code),
+              CASE WHEN ti.SheetCopyId IS NOT NULL OR COALESCE(gsn.HasCopies, 0) = 1
+                   THEN CONCAT(N' ', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'' END) AS SheetDisplayName,
+       CAST(0 AS bit) AS IsArchived,
+       tv.WorkflowMode AS _WorkflowMode,
+       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission
+FROM doc.CellValue          AS cv
+JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
+JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
+JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId
+JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
+JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
+JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
+JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
+LEFT JOIN uom.Unit          AS vu ON vu.Id = cv.ValueUnitId
+LEFT JOIN uom.Unit          AS cu ON cu.Id = cd.UnitId
+LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.PeriodKey
+                                 AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
+LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id
+LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
+-- b30: назва аркуша групи — набором (раз на пару документ × аркуш), а не підзапитом на кожен рядок значення.
+LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
+                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
+           FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
+       ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
+WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+  AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
+  AND cv.IsEmpty = 0
+UNION ALL
+SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
+       t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
+       d.Id AS DocumentId, d.BusinessKey AS DocumentKey,
+       cv.PeriodKey,
+       sd.Code AS SheetCode, td.Code AS TableCode,
+       r.Id AS RowId, r.RowKey, r.Ordinal AS RowOrdinal,
+       cd.Code AS ColumnCode, cd.DataType,
+       cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool,
+       cv.ValueRegistryEntryId, cv.ValueUnitId, vu.Code AS ValueUnitCode,
+       cu.Code AS ColumnUnitCode,
+       cv.IsCalculated,
+       CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
+       -- ⛔ RS (копії аркушів, людина 03.11): SheetCopyOrdinal — номер у групі (1 — оригінал, 2… — копія); SheetDisplayName —
+       -- «<Назва> N»: назва групи (в документі або з шаблону, мова en, інакше код аркуша), з номером лише коли в групі є
+       -- копії. Стан подання й дані копії — окремі від оригінала (SheetCopyId на екземплярі й на стані).
+       CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal,
+       CONCAT(COALESCE(JSON_VALUE(gsn.NameOverride, N'$.en'), JSON_VALUE(sd.NameL10n, N'$.en'), sd.Code),
+              CASE WHEN ti.SheetCopyId IS NOT NULL OR COALESCE(gsn.HasCopies, 0) = 1
+                   THEN CONCAT(N' ', COALESCE(dsh.CopyOrdinal, 1)) ELSE N'' END) AS SheetDisplayName,
+       CAST(1 AS bit) AS IsArchived,
+       tv.WorkflowMode AS _WorkflowMode,
+       ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission
+FROM arc.CellValue          AS cv
+JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
+JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
+JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId
+JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
+JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
+JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
+JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
+LEFT JOIN uom.Unit          AS vu ON vu.Id = cv.ValueUnitId
+LEFT JOIN uom.Unit          AS cu ON cu.Id = cd.UnitId
+LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.PeriodKey
+                                 AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
+LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id
+LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
+-- b30: назва аркуша групи — набором (раз на пару документ × аркуш), а не підзапитом на кожен рядок значення.
+LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
+                  MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
+                  MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
+           FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
+       ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
+WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+  AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
+  AND cv.IsEmpty = 0
+  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)
+UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
        d.Id AS DocumentId, d.BusinessKey AS DocumentKey,
@@ -155,7 +256,9 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE cv.IsEmpty = 0
+WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+  AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
+  AND cv.IsEmpty = 0
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
@@ -214,7 +317,9 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE cv.IsEmpty = 0
+WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+  AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
+  AND cv.IsEmpty = 0
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
 GO
 
