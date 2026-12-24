@@ -3953,7 +3953,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           <Popover.Dropdown data-grid-view-dropdown="">
             <Suspense fallback={null}>
               <GridViewMenu
-                columnNames={columns.map((column) => String(column.name ?? ''))}
+                columns={columns}
+                titlesOf={baseView}
+                months={columnMonths}
                 frozenOverride={frozenOverride}
                 onFrozenChange={setFrozenOverride}
                 manualFilter={fullSlice?.formulaOverride !== null && fullSlice?.formulaOverride !== undefined}
@@ -4001,6 +4003,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               noMatch={noFilterMatch}
               rowsRef={filterRowsRef}
               early={earlyFilter}
+              months={columnMonths}
             />
           </Suspense>
         )}
