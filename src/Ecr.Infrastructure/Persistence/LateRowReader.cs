@@ -1,5 +1,4 @@
 // src/Ecr.Infrastructure/Persistence/LateRowReader.cs
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -15,7 +14,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="RowId">Row.</param>
 internal sealed record LateRow(long TableInstanceId, long RowId);
 
-/// <summary><see cref="LateRowRule"/> for the rows of table instances, in one command; in two for a year that lies in the archive.</summary>
+/// <summary><see cref="LateRowRule"/> for the rows of table instances, in one command; a year that lies in the archive takes a second one.</summary>
 /// <remarks>
 /// Only the first month of the year can have such rows: it holds the rows of the whole year, any other approved month does not get
 /// them. So the answer for another month is empty by the calendar, and the id of the row is the one the rule asks for.
@@ -39,60 +38,76 @@ internal static class LateRowReader
             return [];
         }
 
-        var ids = JsonSerializer.Serialize(tableInstanceIds);
-        var rows = await RowsAsync(db, inArchive: false, ids, periodKey, view, ct).ConfigureAwait(false);
-
-        // A row 0 says: this instance is not among the live tables, or only a part of it is, left there by a return that stopped.
+        var rows = await SendAsync(LiveSql, tableInstanceIds).ConfigureAwait(false);
         List<long> archived = [.. rows.Where(r => r.RowId == 0).Select(r => r.TableInstanceId)];
         if (archived.Count == 0)
         {
             return rows;
         }
 
+        List<long> live = [.. tableInstanceIds.Except(archived)];
         return
         [
-            .. rows.Where(r => !archived.Contains(r.TableInstanceId)),
-            .. await RowsAsync(db, inArchive: true, JsonSerializer.Serialize(archived), periodKey, view, ct).ConfigureAwait(false),
+            .. await SendAsync(ArchiveSql, archived).ConfigureAwait(false),
+            .. live.Count == 0 ? [] : await OfInstancesAsync(db, router, live, periodKey, view, ct).ConfigureAwait(false),
         ];
+
+        Task<List<LateRow>> SendAsync(string text, IReadOnlyCollection<long> ids)
+            => db.Database
+                .SqlQueryRaw<LateRow>(
+                    text, JsonSerializer.Serialize(ids), periodKey.Value, (byte)WorkflowMode.None, view == LateRowsOf.Month,
+                    (byte)TemplateLayout.YearWithMonthColumns, (byte)DocumentStatus.Approved, periodKey.Year * 100, ArchiveRun.ToArchive)
+                .ToListAsync(ct);
     }
 
-    /// <summary>The late rows among the live tables or in the archive; for the live ones also which instances the archive holds.</summary>
-    private static Task<List<LateRow>> RowsAsync(
-        EcrDbContext db, bool inArchive, string ids, PeriodKey periodKey, LateRowsOf view, CancellationToken ct)
-    {
-        var (instances, tableRows) = inArchive ? ("arc.TableInstance AS ti", "arc.TableRow AS r") : ("doc.TableInstance AS ti", "doc.TableRow AS r");
-        const string ElsewhereSql = """
+    private const string RulesSql = """
+        JOIN   doc.Document d          ON d.Id = ti.DocumentId
+        JOIN   cfg.TableDef td         ON td.Id = ti.TableDefId
+        JOIN   cfg.SheetDef sd         ON sd.Id = td.SheetDefId
+        JOIN   cfg.TemplateVersion v   ON v.Id = sd.TemplateVersionId AND v.WorkflowMode <> {2}
+                                      AND ({3} = 1 OR v.Layout <> {4})
+        JOIN   wf.ApprovalState a      ON a.DocumentId = ti.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = {1}
+                                      AND a.SheetCopyId IS NULL AND a.Status = {5}
+        """;
 
-            UNION ALL
-            SELECT CAST(x.[value] AS bigint), CAST(0 AS bigint)
-            FROM   OPENJSON({0}) x
-            WHERE  NOT EXISTS (SELECT 1 FROM doc.TableInstance li JOIN doc.Document ld ON ld.Id = li.DocumentId
-                               WHERE li.PeriodKey = {1} AND li.Id = CAST(x.[value] AS bigint)
-                                 AND ISNULL((SELECT TOP (1) ar.Direction FROM itg.ArchiveRun ar
-                                             WHERE ar.ProjectId = ld.ProjectId AND ar.Status = 'Completed'
-                                               AND ar.FromPeriodKey <= {1} AND ar.ToPeriodKey >= {1}
-                                             ORDER BY ar.StartedAt DESC, ar.Id DESC), '') <> {7})
-            """;
-        var text = $$"""
-            SELECT r.TableInstanceId, r.Id AS RowId
-            FROM   OPENJSON({0}) x
-            JOIN   {{instances}} ON ti.PeriodKey = {1} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
-            JOIN   doc.Document d          ON d.Id = ti.DocumentId
-            JOIN   cfg.TableDef td         ON td.Id = ti.TableDefId
-            JOIN   cfg.SheetDef sd         ON sd.Id = td.SheetDefId
-            JOIN   cfg.TemplateVersion v   ON v.Id = sd.TemplateVersionId AND v.WorkflowMode <> {2}
-                                          AND ({3} = 1 OR v.Layout <> {4})
-            JOIN   wf.ApprovalState a      ON a.DocumentId = ti.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = {1}
-                                          AND a.SheetCopyId IS NULL AND a.Status = {5}
-            JOIN   {{tableRows}} ON r.PeriodKey = {1} AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
-                                          AND r.RowDefId IS NULL AND r.Id > a.ApprovedRowMark
-            WHERE  NOT EXISTS (SELECT 1 FROM doc.Period p
-                               WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {6} AND p.PeriodKey < {1})
-            """ + (inArchive ? string.Empty : ElsewhereSql);
-        return db.Database
-            .SqlQuery<LateRow>(FormattableStringFactory.Create(
-                text, ids, periodKey.Value, (byte)WorkflowMode.None, view == LateRowsOf.Month, (byte)TemplateLayout.YearWithMonthColumns,
-                (byte)DocumentStatus.Approved, periodKey.Year * 100, ArchiveRun.ToArchive))
-            .ToListAsync(ct);
-    }
+    private const string OfFirstMonthSql = """
+        ON r.PeriodKey = {1} AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
+                                      AND r.RowDefId IS NULL AND r.Id > a.ApprovedRowMark
+        WHERE  NOT EXISTS (SELECT 1 FROM doc.Period p
+                           WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {6} AND p.PeriodKey < {1})
+        """;
+
+    // Not among the live tables, or only a part of it is, left there by a return that stopped.
+    private const string InArchiveSql = """
+        FROM   OPENJSON({0}) x
+        WHERE  NOT EXISTS (SELECT 1 FROM doc.TableInstance li JOIN doc.Document ld ON ld.Id = li.DocumentId
+                           WHERE li.PeriodKey = {1} AND li.Id = CAST(x.[value] AS bigint)
+                             AND ISNULL((SELECT TOP (1) ar.Direction FROM itg.ArchiveRun ar
+                                         WHERE ar.ProjectId = ld.ProjectId AND ar.Status = 'Completed'
+                                           AND ar.FromPeriodKey <= {1} AND ar.ToPeriodKey >= {1}
+                                         ORDER BY ar.StartedAt DESC, ar.Id DESC), '') <> {7})
+        """;
+
+    // When the archive holds some of the instances, these come back instead, each with the row 0. Separate statements, so the one for
+    // the live rows keeps its own plan, and a live year sends no command that names the archive.
+    private const string LiveSql = $$"""
+        IF EXISTS (SELECT 1
+        {{InArchiveSql}})
+        SELECT DISTINCT CAST(x.[value] AS bigint) AS TableInstanceId, CAST(0 AS bigint) AS RowId
+        {{InArchiveSql}};
+        ELSE
+        SELECT r.TableInstanceId, r.Id AS RowId
+        FROM   OPENJSON({0}) x
+        JOIN   doc.TableInstance ti    ON ti.PeriodKey = {1} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
+        {{RulesSql}}
+        JOIN   doc.TableRow r          {{OfFirstMonthSql}};
+        """;
+
+    private const string ArchiveSql = $$"""
+        SELECT r.TableInstanceId, r.Id AS RowId
+        FROM   OPENJSON({0}) x
+        JOIN   arc.TableInstance ti    ON ti.PeriodKey = {1} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
+        {{RulesSql}}
+        JOIN   arc.TableRow r          {{OfFirstMonthSql}}
+        """;
 }
