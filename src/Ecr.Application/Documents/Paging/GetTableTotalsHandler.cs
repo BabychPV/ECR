@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Documents.TableQuery;
@@ -276,7 +275,7 @@ public sealed class GetTableTotalsHandler(
         int i => i,
         long l => l,
         double x => (decimal)x,
-        string s when decimal.TryParse(s.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) => d,
+        string s => NumberText.Read(s),
         _ => null,
     };
 

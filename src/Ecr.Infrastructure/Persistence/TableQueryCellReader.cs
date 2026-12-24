@@ -19,6 +19,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⚠ Seek hints as in <c>CalculationResultStore</c> (CRY01). Measured on the test database, 10 000 x 60 table, 3 columns:
 /// the LINQ join (<c>Contains</c> as OPENJSON, or an OR of parameters) let the optimizer scan the period's cells - 0.9-4.7 s
 /// per Apply, growing with every other document of the period.
+///
+/// ⚠ <c>ValueRegistryEntryId</c> is <c>int</c> in the table and <c>long</c> in the code: the conversions of the EF model do not apply to SQL
+/// text, so it is cast. The other columns have the type of <see cref="CellRow"/>.
 /// </remarks>
 /// <param name="db">Context.</param>
 /// <param name="archive">Archive reader; <c>null</c> - no archive (tests).</param>
@@ -41,7 +44,7 @@ public sealed class TableQueryCellReader(
         var columns = string.Join(",", columnDefIds.Distinct().Order().Select(id => id.ToString(CultureInfo.InvariantCulture)));
         var sql = $"""
             SELECT c.PeriodKey AS PeriodKeyValue, c.TableRowId, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric,
-                   c.ValueDate, c.ValueBool, c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+                   c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
               FROM doc.TableRow AS row WITH (FORCESEEK, INDEX(IX_TableRow_Live))
              INNER LOOP JOIN doc.CellValue AS c WITH (FORCESEEK, INDEX(PK_CellValue))
                 ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id AND c.ColumnDefId IN ({columns})
