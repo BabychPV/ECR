@@ -1781,8 +1781,9 @@ BEGIN
     BEGIN
         SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) WHEN @shape = 1
                          -- One of its sources reads the view with every month column: that one has all the others too.
-                         THEN (SELECT MAX(rpt.fn_DatasetMonthView(s.Id)) FROM cfg.ReportDatasetSource AS s
-                                WHERE s.RevisionId = @rev AND s.TemplateCode = @tpl AND s.SheetCode = @sheet AND s.TableCode = @tbl AND s.Shape = 1)
+                         THEN (SELECT TOP (1) v.Name FROM cfg.ReportDatasetSource AS s CROSS APPLY (SELECT rpt.fn_DatasetMonthView(s.Id) AS Name) AS v
+                                WHERE s.RevisionId = @rev AND s.TemplateCode = @tpl AND s.SheetCode = @sheet AND s.TableCode = @tbl AND s.Shape = 1
+                                ORDER BY CASE WHEN v.Name = rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, 4) THEN 0 ELSE 1 END)
                          ELSE rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape) END;
         SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
         -- Вʼюхи немає або вона без службових колонок періоду — це показує стан вʼюх набору, а не ця перевірка.

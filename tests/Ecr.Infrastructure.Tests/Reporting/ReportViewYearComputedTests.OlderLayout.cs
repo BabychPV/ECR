@@ -63,5 +63,48 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// The other way round: the document stands on a year version, and the newest version of the table has another layout. "Rows by month"
+    /// gives each month of the old document once: 3 of March and 9 of September, 90 and 77 calculated; not once for every opened month.
+    /// A document of the newer version, where every month has numbers of its own, loses none.
+    /// </summary>
+    [Theory]
+    [InlineData(TableLayoutKind.PerPeriodInstance)]
+    [InlineData(TableLayoutKind.MonthsInRows)]
+    [InlineData(TableLayoutKind.MonthsInColumns)]
+    public async Task A_newer_version_with_another_layout_does_not_multiply_the_months_of_a_year_sheet(TableLayoutKind newer)
+    {
+        try
+        {
+            var (templateId, tpl) = await NewTemplateAsync();
+            var year = await AddVersionAsync(templateId, number: "1");
+            await SetLayoutAsync(year.VersionId, 1);
+            var monthly = await AddVersionAsync(templateId, number: "2", layoutKind: newer);
+            var document = await NewDocumentAsync(year.VersionId, PeriodKind.Monthly);
+            await SeedCalcAsync(document, year, await SeedYearAsync(document, year));
+            var monthlyDocument = await NewDocumentAsync(monthly.VersionId, PeriodKind.Monthly);
+            foreach (var (period, value) in new[] { (209901, 100), (209903, 444) })
+            {
+                await InstanceAsync(monthlyDocument, period, monthly.TableId);
+                await AddCellAsync(monthlyDocument, monthly.TableId, period, monthly.Cols["C_M09"], value, calculated: false);
+            }
+
+            await GenerateAsync(year.VersionId, routing: false);
+            await GenerateAsync(monthly.VersionId, routing: false);
+
+            var view = Sanitize($"v_{tpl}_S_T") + "_m";
+            async Task<string> SumsAsync(long id) => string.Join("; ", (await QueryAsync(
+                    $"SELECT _RowKey, SUM([C]), SUM([K]) FROM rpt.[{view}] WHERE _DocumentId = {id} GROUP BY _RowKey ORDER BY _RowKey"))
+                .Select(r => $"{r[0]} {Shown((decimal?)r[1])} / {Shown((decimal?)r[2])}"));
+
+            Assert.Equal("R1 12 / 90; R2 - / 77", await SumsAsync(document));
+            Assert.Equal("R1 544 / -; R2 - / -", await SumsAsync(monthlyDocument));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
     private static string Shown(decimal? value) => value?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "-";
 }
