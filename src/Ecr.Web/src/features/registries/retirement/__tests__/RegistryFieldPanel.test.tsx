@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { configure, render, screen, waitFor } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { RegistryFieldDto } from '@/api/types';
+import { testTheme } from '@/test/render';
+import { RegistryFieldPanel } from '../RegistryFieldPanel';
+
+/**
+ * The panel of a field: the refusal stands where the button is, and a field that nothing blocks can be retired.
+ * Invented registry and field names.
+ */
+configure({ asyncUtilTimeout: 10_000 });
+
+const Field: RegistryFieldDto = {
+  id: 4,
+  code: 'OLD_AREA',
+  nameL10n: { values: { en: 'Old area code' } },
+  dataType: 'Text',
+  isRequired: false,
+  isScopeField: false,
+  lookupRegistryDefId: null,
+  unitId: null,
+};
+
+function serve(refusals: readonly { messageKey: string; params: Record<string, string> }[]): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const body = url.endsWith('/fields/OLD_AREA/usage')
+        ? { fieldCode: 'OLD_AREA', retiredAt: null, entriesWithValue: 48, definitionVersion: 3, uses: [], refusals }
+        : {};
+      return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }));
+    }),
+  );
+}
+
+function show(blocked: string | null = null): void {
+  render(
+    <MantineProvider theme={testTheme}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/?panel=field-OLD_AREA']}>
+          <RegistryFieldPanel code="PUMPS" fields={[Field]} blocked={blocked} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+}
+
+const retireButton = (): HTMLButtonElement =>
+  screen.getByRole('button', { name: '⟦registries.fieldPanel.retire⟧' });
+
+describe('RegistryFieldPanel', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows a refusal and does not offer to retire', async () => {
+    serve([{ messageKey: 'err.ECR-REG-0422.retireRead', params: { fieldCode: 'OLD_AREA', reader: 'PUMPING v4', count: '1' } }]);
+    show();
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(retireButton().disabled).toBe(true);
+  });
+
+  it('offers to retire a field that nothing blocks', async () => {
+    serve([]);
+    show();
+
+    await waitFor(() => expect(retireButton().disabled).toBe(false));
+  });
+
+  it('stays unavailable while the page says why', async () => {
+    serve([]);
+    show('unsaved');
+
+    await screen.findByText(/registries\.fieldPanel\.entries/);
+    expect(retireButton().disabled).toBe(true);
+  });
+});
