@@ -124,7 +124,7 @@ BEGIN
     -- введений не-місячний — в екземплярі-якорі року). @monthMask: біт m — потрібен власник-місяць m.
     DECLARE @limCols int, @limText int;   -- B6 L8 / B170: бюджет 1024 колонок
     DECLARE @layout tinyint, @isMonth bit, @monthNo tinyint, @isInput bit, @monthMask int, @needAnchor bit,
-            @ownerRows nvarchar(max), @ownerCells nvarchar(max), @valueCol nvarchar(128), @extra int, @mi int;
+            @ownerRows nvarchar(max), @ownerCells nvarchar(max), @valueCol nvarchar(256), @extra int, @mi int;
     -- Q-17.fix (B1): умовні агрегації значень власників - по одному OUTER APPLY на власника (OwnerNo: -1 власна копія,
     -- 0 якір року, 1..12 місяць), а не по приєднанню doc.CellValue на колонку.
     DECLARE @routed bit, @raw1 nvarchar(64), @agg nvarchar(max), @aggBody nvarchar(max);
@@ -384,6 +384,12 @@ N' AND a.PeriodKey = ti.PeriodKey
                 BEGIN
                     SET @valueCol = N'COALESCE(sc.cv' + CAST(@n AS nvarchar(10)) + N', '
                                   + N'fam.v' + CAST(@n AS nvarchar(10)) + N', pc.v' + CAST(@n AS nvarchar(10)) + N')';
+                    -- fx-one-cell-two-numbers, changed on purpose 12.2026, here in the old per-column form: in a year layout an entered column shows the
+                    -- number of the month that owns it; a copy of the sheet is never the owner ("OR @rc = 1" at SheetCopyId below).
+                    IF @rc = 1
+                        SET @valueCol = N'CASE WHEN ' + @owner + N' THEN COALESCE(fam.v' + CAST(@n AS nvarchar(10)) + N', CASE WHEN sc.cv'
+                                      + CAST(@n AS nvarchar(10)) + N' IS NULL THEN pc.v' + CAST(@n AS nvarchar(10)) + N' END) ELSE pc.v'
+                                      + CAST(@n AS nvarchar(10)) + N' END';
                     IF @colType = 3
                         SET @valueCol = N'CAST(' + @valueCol + N' AS bit)';
                 END
@@ -531,7 +537,7 @@ LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                                     WHERE oi.TableDefId = ' + CAST(@id AS nvarchar(10))
                 -- ✎ L5: з маршрутизованими обчислюваними власник - лише ОРИГІНАЛ аркуша (MonthRoutedCellStore: OriginalOnly), рядки копії
                 -- з тим самим RowKey не змішуються з ним у MAX. Без них текст як до L5.
-                + CASE WHEN @rcSlots <> N'' THEN N' AND oi.SheetCopyId IS NULL' ELSE N'' END + N') AS c
+                + CASE WHEN @rcSlots <> N'' OR @rc = 1 THEN N' AND oi.SheetCopyId IS NULL' ELSE N'' END + N') AS c
                           ON c.ColumnDefId = fm.ColumnDefId
                          AND ((fm.Mo > 0 AND c.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND c.PeriodKey = c.AnchorKey))
                  WHERE fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL

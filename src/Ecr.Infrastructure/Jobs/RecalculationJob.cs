@@ -2684,10 +2684,12 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// Колонка, число якої період-читач бере в періоду-власника і яку переписує прогін власника: <c>Calculated</c> (результат
-    /// методології) і ✎ F7 <c>Formula</c> (формула шаблону, яку переписує й каскад формул).
+    /// методології) і ✎ F7 <c>Formula</c> (формула шаблону, яку переписує й каскад формул). fx-one-cell-two-numbers: and an entered
+    /// column that a formula writes into; for one foreign column the same rule is <see cref="ForeignColumn.OwnerComputes"/>.
     /// </summary>
-    private static bool OwnerReadColumn(Domain.Enums.CellDataType type)
-        => type is Domain.Enums.CellDataType.Calculated or Domain.Enums.CellDataType.Formula;
+    private static bool HasOwnerReadColumn(Domain.Entities.Configuration.TableDef table)
+        => table.Columns.Any(c => !c.IsDeleted && c.IsComputed)
+           || Application.Recalculation.FormulaOutputs.ColumnsOf(table).Overlaps(table.Columns.Where(c => !c.IsDeleted).Select(c => c.Id));
 
     /// <summary>
     /// ✎ B2 L4: маршрут документа для проходів читачів за РОКОМ — (документ, рік) → маршрут версії періоду цього року, або
@@ -2805,7 +2807,7 @@ public sealed partial class RecalculationJob(
                 var owned = (await monthRouter!
                         .ForeignColumnsAsync(routing, table, new PeriodKey(inPeriod.Key), ct)
                         .ConfigureAwait(false))
-                    .Where(f => OwnerReadColumn(f.Column.DataType) && scope.Contains(f.OwnerPeriod.Value))
+                    .Where(f => f.OwnerComputes && scope.Contains(f.OwnerPeriod.Value))
                     .ToList();
                 if (owned.Count == 0)
                 {
@@ -2950,17 +2952,28 @@ public sealed partial class RecalculationJob(
     /// </summary>
     private Task<List<Domain.Entities.Configuration.TableDef>> VersionTablesAsync(int templateVersionId, CancellationToken ct)
     {
-        Task<List<Domain.Entities.Configuration.TableDef>> LoadAsync(CancellationToken token)
+        async Task<List<Domain.Entities.Configuration.TableDef>> LoadAsync(CancellationToken token)
         {
             VersionTablesLoads++;
-            return db.TableDefs
+
+            // The router needs the formulas of a table (ForeignColumn.WrittenByFormula). The structure in the cache has them: the same
+            // objects, not a second copy of thousands of formula texts.
+            if (metadataCache is not null)
+            {
+                var structure = await metadataCache.GetAsync(templateVersionId, token).ConfigureAwait(false);
+                return [.. structure.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).OrderBy(t => t.Id)];
+            }
+
+            return await db.TableDefs
                 .AsNoTracking()
                 .AsSplitQuery()
                 .Include(t => t.Columns)
+                .Include(t => t.Formulas)
                 .Where(t => !t.IsDeleted
                             && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == templateVersionId))
                 .OrderBy(t => t.Id)
-                .ToListAsync(token);
+                .ToListAsync(token)
+                .ConfigureAwait(false);
         }
 
         return metadataCache is null
@@ -2971,7 +2984,7 @@ public sealed partial class RecalculationJob(
     private async Task<OwnerReaderMetadata?> LoadOwnerReaderMetadataAsync(int templateVersionId, CancellationToken ct)
     {
         var tables = (await VersionTablesAsync(templateVersionId, ct).ConfigureAwait(false))
-            .Where(t => monthRouter!.AppliesToTable(t) && t.Columns.Any(c => !c.IsDeleted && OwnerReadColumn(c.DataType)))
+            .Where(t => monthRouter!.AppliesToTable(t) && HasOwnerReadColumn(t))
             .ToList();
         if (tables.Count == 0)
         {

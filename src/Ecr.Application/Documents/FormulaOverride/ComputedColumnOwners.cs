@@ -34,6 +34,6 @@ public static class ComputedColumnOwners
         }
 
         var foreign = await router.ForeignColumnsOfTableAsync(projectId, table, period, ct).ConfigureAwait(false);
-        return foreign.Where(f => f.Column.IsComputed).ToDictionary(f => f.Column.Id, f => f.OwnerPeriod.Value);
+        return foreign.Where(f => f.OwnerComputes).ToDictionary(f => f.Column.Id, f => f.OwnerPeriod.Value);
     }
 }

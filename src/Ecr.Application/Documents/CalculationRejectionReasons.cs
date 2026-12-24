@@ -775,7 +775,7 @@ internal sealed class CalculationRejectionReasons(
         return new OwnerReadPlan(
             foreign.Select(f => f.Column.Id).ToHashSet(),
             byRow,
-            routesComputed ? foreign.Where(f => f.Column.IsComputed).Select(f => f.Column.Id).ToHashSet() : []);
+            routesComputed ? foreign.Where(f => f.OwnerComputes).Select(f => f.Column.Id).ToHashSet() : []);
     }
 
     /// <summary>
