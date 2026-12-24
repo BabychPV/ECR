@@ -501,6 +501,53 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>
+    /// Whoever reads the version again after the cache is cleared has to find the months: cleared before the commit, the cache would be filled
+    /// with the old layout by the next reader. Out of time the commit may have come through, so the cache is cleared there as well.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task The_fill_clears_the_cache_when_the_months_can_be_read()
+    {
+        var (s, _) = await OldTableAsync().ConfigureAwait(true);
+        using var app = Boot();
+        await using var scope = app.Services.CreateAsyncScope();
+        var cache = new CommittedMonthsCache(s.Builder, s.Doc.TableDefId);
+
+        var late = Fill(scope.ServiceProvider, s, FillKeyOf(s), TimeSpan.Zero, cache: cache);
+        Assert.Equal(0, await late.RunAsync(CancellationToken.None).ConfigureAwait(true));
+        Assert.Equal([0], cache.MonthsSeen);
+
+        var fill = Fill(scope.ServiceProvider, s, FillKeyOf(s), TimeSpan.FromMinutes(1), cache: cache);
+        Assert.Equal(1, await fill.RunAsync(CancellationToken.None).ConfigureAwait(true));
+        Assert.Equal([0, 12], cache.MonthsSeen);
+    }
+
+    /// <summary>Counts, each time it is cleared, the months another connection finds committed.</summary>
+    private sealed class CommittedMonthsCache(TestDocumentBuilder builder, int tableDefId) : IMetadataCache
+    {
+        public List<int> MonthsSeen { get; } = [];
+
+        public async Task InvalidateAsync(int templateVersionId, CancellationToken ct)
+        {
+            await using var db = builder.CreateContext();
+            MonthsSeen.Add(await db.Database
+                .SqlQuery<int>(
+                    $"""
+                     SELECT COUNT(*) AS Value FROM cfg.RowDef WITH (READCOMMITTEDLOCK, READPAST)
+                      WHERE TableDefId = {tableDefId} AND MonthNumber IS NOT NULL
+                     """)
+                .SingleAsync(ct).ConfigureAwait(false));
+        }
+
+        public Task<TemplateVersionSnapshot> GetAsync(int templateVersionId, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<T> GetDerivedAsync<T>(
+            int templateVersionId, string kind, Func<CancellationToken, Task<T>> load, CancellationToken ct, Func<T, bool>? shortLived = null)
+            where T : class => throw new NotSupportedException();
+    }
+
+    /// <summary>
     /// An update stops every process, a later start of one does not. So a build decides once: the first process of it works, the others wait for
     /// it, and a start later leaves the layout alone even when a table still waits. The next build goes on.
     /// </summary>
@@ -639,8 +686,9 @@ public sealed partial class DependentMonthsApiTests
         return await Fill(scope.ServiceProvider, s, key, budget ?? TimeSpan.FromMinutes(1)).RunAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
-    private static RowMonthFill Fill(IServiceProvider services, Scenario s, string key, TimeSpan budget, string build = "test") => new(
-        services.GetRequiredService<EcrDbContext>(), services.GetRequiredService<IMetadataCache>(),
+    private static RowMonthFill Fill(
+        IServiceProvider services, Scenario s, string key, TimeSpan budget, string build = "test", IMetadataCache? cache = null) => new(
+        services.GetRequiredService<EcrDbContext>(), cache ?? services.GetRequiredService<IMetadataCache>(),
         services.GetRequiredService<IBackgroundJobScheduler>(), NullLogger.Instance)
     {
         Key = key,
