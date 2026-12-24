@@ -273,21 +273,18 @@ public static class SubmitBlockChecks
     private static async Task<BusinessRuleException> StaleSourcesAsync(
         IAccessDecisionService access, AccessProfile profile, SheetDef? source, long documentId, PeriodKey periodKey, CancellationToken ct)
     {
-        var details = new Dictionary<string, object?>();
+        Dictionary<string, object?> details;
         if (source is not null
             && (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(periodKey).CanReadSheet(source.Id)
             && await Documents.RecalculateDocumentHandler.MayRecalculateSheetAsync(access, profile, documentId, ct).ConfigureAwait(false))
         {
-            details["messageKey"] = StaleSourceSheetMessageKey;
-            details["sheetCode"] = source.Code;
-            details[Localization.MessageNames.SheetName] = source.NameL10n;
+            details = new() { ["messageKey"] = StaleSourceSheetMessageKey, ["sheetCode"] = source.Code, ["sheetName"] = source.NameL10n };
         }
         else
         {
-            details["messageKey"] = await Documents.RecalculateDocumentHandler
-                .MayRecalculateWholeAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false)
-                ? StaleSourcesMessageKey
-                : StaleSourcesNoRightMessageKey;
+            var mayCalculateAll = await Documents.RecalculateDocumentHandler
+                .MayRecalculateWholeAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false);
+            details = new() { ["messageKey"] = mayCalculateAll ? StaleSourcesMessageKey : StaleSourcesNoRightMessageKey };
         }
 
         return new BusinessRuleException(
