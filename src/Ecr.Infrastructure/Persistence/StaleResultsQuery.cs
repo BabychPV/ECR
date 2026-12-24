@@ -119,6 +119,10 @@ internal static class StaleResultsQuery
                             ON rd.Id = used.RegistryDefId
                            AND rd.DataChangedAt > COALESCE(r.InputsAsOfUtc, r.StartedAt)
                          WHERE {1} = 0
+                        UNION ALL
+                        SELECT f.DocumentId AS DocumentId, f.At AS At
+                          FROM ({{StaleFormulaRegistries.BranchOfMonth("{0}")}}) AS f
+                         WHERE {1} = 0
                        ) AS t
                  GROUP BY t.DocumentId
                 """, periodKey, hasBy, by));

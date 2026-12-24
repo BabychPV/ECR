@@ -213,6 +213,9 @@ public sealed class CompiledScript
     /// <summary>Довідники з <c>REG*</c> і <c>entry()</c>.</summary>
     public IReadOnlyList<string> RegistryCodes { get; internal init; } = [];
 
+    /// <summary>Imported libraries by the name used in a call (<c>LIB.f()</c>); a library carries its own.</summary>
+    public IReadOnlyDictionary<string, CompiledScript> Libraries { get; internal init; } = new Dictionary<string, CompiledScript>();
+
     /// <summary>Потрібен знімок довідників.</summary>
     public bool NeedsRegistries { get; internal init; }
 

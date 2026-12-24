@@ -235,6 +235,13 @@ public interface IRowStore
     public Task<IReadOnlyDictionary<long, bool>> GetOrphanFlagsAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
+    /// <summary>
+    /// doc-server-paging: ids of the live rows of ONE table instance whose saved flag says that their reference is lost. The flag is read,
+    /// not computed (<see cref="GetOrphanFlagsAsync"/>); the archive has none.
+    /// </summary>
+    public async Task<IReadOnlyList<long>> GetOrphanedRowIdsOfTableAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+        => [.. (await GetOrphanFlagsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)).Where(r => r.Value).Select(r => r.Key)];
+
     /// <summary>Екземпляри таблиць документа за період.</summary>
     /// <remarks>
     /// Потрібні валідації і поданню: обидві працюють із ДОКУМЕНТОМ цілком, а
@@ -420,6 +427,54 @@ public interface IRowStore
     /// </remarks>
     public Task<int> MirrorAnchorRowsIntoInstanceAsync(
         TableInstanceRef instance, PeriodKey anchor, IReadOnlyCollection<string> presentRowKeys, int sheetDefId, CancellationToken ct)
+        => Task.FromResult(0);
+
+    /// <summary>
+    /// R4: the months in which a row created now would be later than the approval of the sheet (<c>LateRowRule</c>). One command.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet, the original.</param>
+    /// <param name="periods">Months to ask about.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// The caller holds the locks of the sheet in these months. The default knows no approvals (hand-written doubles in tests).
+    /// </remarks>
+    public Task<IReadOnlySet<int>> MonthsApprovedBeforeNewRowsAsync(
+        long documentId, int sheetDefId, IReadOnlyCollection<int> periods, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<int>>(new HashSet<int>());
+
+    /// <summary>
+    /// R4: the rows of the table instances that were added after their month was approved (<c>LateRowRule</c>). Whoever shows or counts
+    /// the rows of a month leaves them out; the store itself does not, as the first month holds the rows of the whole year. One command,
+    /// none where no late row is possible.
+    /// </summary>
+    /// <param name="tableInstanceIds">Table instances of the month.</param>
+    /// <param name="periodKey">The month.</param>
+    /// <param name="view">What the rows are read for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles without month columns) knows of none; the real one is <c>RowStore</c>.</remarks>
+    public Task<IReadOnlySet<long>> GetLateRowIdsAsync(
+        IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, Security.LateRowsOf view, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<long>>(new HashSet<long>());
+
+    /// <summary>
+    /// R4: gives the tables of a month the rows of the year they lack: those added while the month was approved. A row deleted in the
+    /// month is not brought back. The added rows are journalled, so the results of the month count as out of date.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet, the original.</param>
+    /// <param name="periodKey">The month.</param>
+    /// <param name="userId">Who returned the month.</param>
+    /// <param name="at">When.</param>
+    /// <param name="correlationId">Correlation of the request.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many rows were added.</returns>
+    /// <remarks>
+    /// Inside the caller's transaction, which holds the lock of the sheet for the month. The number of commands does not depend on the
+    /// number of rows. The default (test doubles without month columns) adds nothing; the real one is <c>RowStore</c>.
+    /// </remarks>
+    public Task<int> AddMissingRowsOfYearAsync(
+        long documentId, int sheetDefId, PeriodKey periodKey, int userId, DateTime at, string? correlationId, CancellationToken ct)
         => Task.FromResult(0);
 
     /// <summary>

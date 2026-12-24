@@ -128,6 +128,8 @@ public sealed class SaveTableDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0422.tableCodeTakenByDeleted",
                     ["sheetCode"] = sheetCode,
                     ["tableCode"] = code,
+                    ["sheetName"] = sheet.NameL10n.Labelled(sheet.Code),
+                    ["tableName"] = sheet.Tables.First(t => t.IsDeleted && string.Equals(t.Code, ecrCode.Value, StringComparison.Ordinal)).NameL10n.Labelled(code),
                 });
         }
 
@@ -329,6 +331,8 @@ public sealed class SaveTableRowExclusionHandler(
                     ["messageKey"] = "err.ECR-TMPL-0404.tableByCode",
                     ["tableCode"] = code,
                     ["sheetCode"] = sheetCode,
+                    ["sheetName"] = version.Sheets.Where(s => string.Equals(s.Code, sheetCode, StringComparison.Ordinal))
+                        .Select(s => s.NameL10n.Labelled(sheetCode)).FirstOrDefault() ?? new LocalizedText(),
                 });
 
         var rule = await ValidateAsync(table, command, ct).ConfigureAwait(false);
@@ -499,6 +503,7 @@ public sealed class DeleteTableDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0404.tableByCode",
                     ["tableCode"] = code,
                     ["sheetCode"] = sheetCode,
+                    ["sheetName"] = sheet.NameL10n.Labelled(sheet.Code),
                 });
 
         var hasDocuments = await store.HasDocumentsAsync(templateVersionId, ct).ConfigureAwait(false);

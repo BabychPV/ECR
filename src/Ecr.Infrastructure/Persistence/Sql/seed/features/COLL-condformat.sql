@@ -23,7 +23,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-CFG-0422.condFormatOperator', N'en', N'Conditional format rule {index} (column {columnCode}): unknown operator {operator}.', 1),
     (N'err.ECR-CFG-0422.condFormatOperand', N'en', N'Conditional format rule {index} (column {columnCode}): operator {operator} needs numeric value(s) up to 64 characters.', 1),
     (N'err.ECR-CFG-0422.condFormatColor', N'en', N'Conditional format rule {index} (column {columnCode}): colour must be #rrggbb.', 1),
-    (N'err.ECR-CFG-0422.condFormatColumn', N'en', N'Conditional format rule {index}: column {columnCode} does not exist in this template version.', 1),
+    (N'err.ECR-CFG-0422.condFormatColumn', N'en', N'Conditional format rule {index}: column {columnCode} does not exist in this template version. Pick an existing column or remove the rule.', 1),
     (N'err.ECR-CFG-0422.condFormatLimit', N'en', N'Too many conditional format rules: at most {max} per template version.', 1)
     -- ru/kz — окремою порцією `COLL:condformat` у блоці I18N нижче.
        ) AS v ([Key], Lang, Val, Scope)

@@ -1,11 +1,14 @@
 import type { JSX } from 'react';
 import { Alert, Button, NumberInput, Select, Stack, Switch, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { formatMonthName } from '@/shared/format';
 import { useSearchSelect } from '@/shared/theme/menuDefaults';
 import { DialogFooter } from '@/shared/ui/FormModal';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { rowKindLabel } from './enumLabels';
 import { type RowBlocker, type RowDraft, RowKindOptions, whyCannotSaveRow } from './row';
+
+const MONTHS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 /**
  * The fixed table row form — the third vertical slice of template structure
@@ -20,6 +23,7 @@ export function RowEditor({
   onSubmit,
   onCancel,
   parentRows = [],
+  hasRowMonths = false,
 }: {
   draft: RowDraft;
   disabled: boolean;
@@ -29,6 +33,8 @@ export function RowEditor({
   onCancel: () => void;
   /** Rows of the same table — parent candidates (B-13); the row itself is dropped here. */
   parentRows?: readonly { readonly rowKey: string; readonly label: string | null; readonly parentRowKey?: string | null | undefined }[];
+  /** A year sheet keeps such a table once for the year: only then a row has a month. */
+  hasRowMonths?: boolean;
 }): JSX.Element {
   const blocker = whyCannotSaveRow(draft);
 
@@ -106,6 +112,19 @@ export function RowEditor({
         {...parentSearch}
         onChange={(value) => onChange({ ...draft, parentRowKey: value ?? '' })}
       />
+
+      {hasRowMonths && (
+        <Select
+          label={t('rows.month')}
+          description={t('rows.monthHint')}
+          placeholder={t('rows.monthNone')}
+          data={MONTHS.map((month) => ({ value: String(month), label: formatMonthName(month) }))}
+          value={draft.monthNumber === null ? null : String(draft.monthNumber)}
+          disabled={disabled}
+          clearable
+          onChange={(value) => onChange({ ...draft, monthNumber: value === null ? null : Number(value) })}
+        />
+      )}
 
       <Switch
         label={t('rows.readOnly')}

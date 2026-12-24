@@ -118,6 +118,7 @@ public sealed class RowActivityFilterSource(EcrDbContext db) : IRowActivityFilte
             .AsNoTracking()
             .Where(e => e.RegistryDefId == registryId && e.Code == spec.EntryCode && !e.IsDeleted)
             .Select(e => (long?)e.Id)
+            .TagWith(RegistryReadTags.RowFilter)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         if (entryId is null)

@@ -55,7 +55,7 @@ internal static class PermitSheetBindingGuard
 
         if (held is not null)
         {
-            throw PermitBindingErrors.SheetRowModeHeld(table.Code, held.Binding.Code);
+            throw PermitBindingErrors.SheetRowModeHeld(table.Code, held.Binding.Code, table.NameL10n.Labelled(table.Code));
         }
     }
 
@@ -85,7 +85,7 @@ internal static class PermitSheetBindingGuard
 
         if (held is not null)
         {
-            throw PermitBindingErrors.SheetMaxRowsHeld(table.Code, held.Binding.Code, previous, requested);
+            throw PermitBindingErrors.SheetMaxRowsHeld(table.Code, held.Binding.Code, previous, requested, table.NameL10n.Labelled(table.Code));
         }
     }
 
@@ -103,7 +103,9 @@ internal static class PermitSheetBindingGuard
 
         if (held is not null)
         {
-            throw PermitBindingErrors.SheetHeld(sheet.Code, tablesById[held.SheetTableDefId].Code, held.Code);
+            var table = tablesById[held.SheetTableDefId];
+            throw PermitBindingErrors.SheetHeld(
+                sheet.Code, table.Code, held.Code, sheet.NameL10n.Labelled(sheet.Code), table.NameL10n.Labelled(table.Code));
         }
     }
 
@@ -118,7 +120,7 @@ internal static class PermitSheetBindingGuard
 
         if (held is not null)
         {
-            throw PermitBindingErrors.SheetTableHeld(table.Code, held.Code);
+            throw PermitBindingErrors.SheetTableHeld(table.Code, held.Code, table.NameL10n.Labelled(table.Code));
         }
     }
 
@@ -136,7 +138,7 @@ internal static class PermitSheetBindingGuard
 
         if (held is not null)
         {
-            throw PermitBindingErrors.SheetColumnHeld(column.Code, held.Binding.Code);
+            throw PermitBindingErrors.SheetColumnHeld(column.Code, held.Binding.Code, column.HeaderL10n.Labelled(column.Code));
         }
     }
 }

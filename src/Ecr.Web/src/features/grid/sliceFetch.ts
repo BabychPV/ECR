@@ -114,7 +114,7 @@ export function compactSlice(slice: TableSliceDto): CompactTableSliceDto {
 }
 
 /** Whether the response is the compact form (and not the full `TableSliceDto`, as test stubs of the old route return). */
-function isCompact(body: CompactTableSliceDto | TableSliceDto): body is CompactTableSliceDto {
+export function isCompact(body: CompactTableSliceDto | TableSliceDto): body is CompactTableSliceDto {
   return 'cellColumns' in body && 'slice' in body;
 }
 

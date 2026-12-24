@@ -1,6 +1,9 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
-import { isSliceKey, queryKeys, sliceAddressOf } from '@/api/queryKeys';
+import { isSliceKey, queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
 import type { DocumentTableDto, TableSliceDto } from '@/api/types';
+import { loadedPages, markPagesStale, storeOpened, writeCountOf } from './paging/pagedRows';
+import type { SliceFrame } from './paging/pageFetch';
+import { keepSliceRead } from './sliceReadTime';
 
 /**
  * Targeted slice invalidation (`CL-02`, `DIRECTIVE-14-ARCH.md` §3.5).
@@ -351,39 +354,45 @@ export async function markDocumentPeriodStale(client: QueryClient, documentId: n
 }
 
 /**
- * ✎ fx-cell-commit-3-requests (cell commit ≤ 3 requests): visible mounted slices of the document for the period — those that
+ * ✎ fx-cell-commit-3-requests (cell commit ≤ 3 requests): visible mounted tables of the document for the period — those that
  * invalidation would refetch at the end of the edit job. `settle` reads them on the server together with the job end (`…/settle?tables=`).
+ * Value: the table's write counter (`writeCountOf`) at request time (review #1166 guard).
  *
  * ⚠ Empty (request nothing — re-read at the job end as before) when the tab is hidden, the document's table list
- * has not been read yet, or there are more visible slices than `max` (the server returns no more; some would give separate requests anyway).
+ * has not been read yet, or there are more visible tables than `max` (the server returns no more; some would give separate requests anyway).
+ * ✎ Paging: keyed on the `'frame'` entry (the grid's observer). `settle` returns WHOLE tables, so only tables that fit in one page
+ * can be settled; a visible table bigger than a page empties the set (re-read as before: frame + visible pages, R6).
  */
 export function visibleSlicesOf(client: QueryClient, documentId: number, periodKey: number, max: number): Map<number, number> {
   const found = new Map<number, number>();
   if (isTabHidden()) return found;
   const ids = tablesInScope(client, { documentId, periodKey });
   if (ids === null) return found;
-  for (const query of client.getQueryCache().findAll({ predicate: (candidate) => isSliceKey(candidate.queryKey) })) {
+  for (const query of client.getQueryCache().findAll({ predicate: (candidate) => slicePartOf(candidate.queryKey) === 'frame' })) {
     const address = sliceAddressOf(query.queryKey);
     if (address === null || address.periodKey !== periodKey || !ids.has(address.tableInstanceId)) continue;
     if (!query.isActive() || isHiddenSlice(query)) continue;
-    found.set(address.tableInstanceId, query.state.dataUpdateCount);
+    const frame = query.state.data as SliceFrame | undefined;
+    if (frame === undefined || frame.totalRows > frame.pageRows) return new Map();
+    found.set(address.tableInstanceId, writeCountOf(client, address));
   }
 
   return found.size > max ? new Map() : found;
 }
 
 /**
- * ✎ fx-cell-commit-3-requests: the edit job's end brought slices read by the server AFTER it (`settle`) — they go into the cache
+ * ✎ fx-cell-commit-3-requests: the edit job's end brought tables read by the server AFTER it (`settle`) — they go into the cache
  * instead of a refetch (`invalidateSlicesForPeriods`). Returns `false` (nothing changed — re-read as before) if what was
- * received does NOT cover all visible mounted slices of the written periods or one of them is being read right now (an older read
+ * received does NOT cover all visible mounted tables of the written periods or one of them is being read right now (an older read
  * arriving later would overwrite the fresh one).
  *
- * ⚠ The remaining slices (hidden, unmounted, outside the intent) — as in `runInvalidate`: stale without a request.
+ * ⚠ The remaining entries (hidden, unmounted, outside the intent, other pages and totals — R6) — as in `runInvalidate`: stale
+ * without a request, so a cached off-screen page is re-read on scroll-back.
  *
  * ⛔ Review #1166 (MED, same class as `G1-01` in `applyPatchLocally`): a write WITHOUT a job (AN-142 anchor text, row add /
- * delete) committed between the server read and the response is already in the cache but not in the `settle` response: its slice
- * would erase the value or row and roll back `rowVersion` (the next edit — `409`). So a slice whose cache data changed after the
- * request (`seen` — `dataUpdateCount` at request time) is NOT taken from the response — it is re-read as before.
+ * delete) committed between the server read and the response is already in the cache but not in the `settle` response: its table
+ * would erase the value or row and roll back `rowVersion` (the next edit — `409`). So a table whose cache changed after the
+ * request (`seen` — `writeCountOf` at request time) is NOT taken from the response — it is re-read as before.
  */
 export function applyFreshSlices(
   client: QueryClient,
@@ -395,28 +404,51 @@ export function applyFreshSlices(
   if (isTabHidden()) return false;
   const all = [...new Set(periodKeys)].map((periodKey) => ({ periodKey, ids: tablesInScope(client, { documentId, periodKey }) }));
   // ✎ ux-b48-commit-requests: a period whose table list the page did not read (a "year" document month written by recalculation) has no
-  // mounted slices — the `settle` response need not cover it; those with a visible slice but no list — re-read as before.
+  // mounted tables — the `settle` response need not cover it; those with a visible table but no list — re-read as before.
   const unknown = all.filter((scope) => scope.ids === null);
   const mounted = (periodKey: number): boolean =>
     client.getQueryCache().findAll({ predicate: (query) => sliceAddressOf(query.queryKey)?.periodKey === periodKey && query.isActive() }).length > 0;
   if (unknown.some((scope) => mounted(scope.periodKey))) return false;
   const scopes = all.filter((scope) => scope.ids !== null);
   const byTable = new Map(slices.map((slice) => [slice.tableInstanceId, slice]));
-  const targets: { query: Query; slice: TableSliceDto }[] = [];
-  for (const query of client.getQueryCache().findAll({ predicate: (candidate) => isSliceKey(candidate.queryKey) })) {
+  const targets: { address: { tableInstanceId: number; periodKey: number }; frame: SliceFrame; slice: TableSliceDto }[] = [];
+  for (const query of client.getQueryCache().findAll({ predicate: (candidate) => slicePartOf(candidate.queryKey) === 'frame' })) {
     const address = sliceAddressOf(query.queryKey);
     if (address === null || !scopes.some((scope) => scope.periodKey === address.periodKey && scope.ids?.has(address.tableInstanceId) === true)) continue;
     if (!query.isActive() || isHiddenSlice(query)) continue;
     const slice = byTable.get(address.tableInstanceId);
-    if (slice === undefined || slice.periodKey !== address.periodKey || query.state.fetchStatus === 'fetching') return false;
-    if (seen.get(address.tableInstanceId) !== query.state.dataUpdateCount) return false;
-    targets.push({ query, slice });
+    const frame = query.state.data as SliceFrame | undefined;
+    if (slice === undefined || frame === undefined || slice.periodKey !== address.periodKey || query.state.fetchStatus === 'fetching') return false;
+    if (seen.get(address.tableInstanceId) !== writeCountOf(client, address)) return false;
+    // The whole table in one page only, and in the same order (no rowset token in `settle`: the row keys must match the page).
+    if (slice.rows.length > frame.pageRows || !sameOrder(client, address, frame, slice)) return false;
+    targets.push({ address, frame, slice });
   }
 
-  for (const { query, slice } of targets) client.setQueryData(query.queryKey, slice);
-  const fresh = new Set(targets.map(({ query }) => query));
+  const written = new Set<string>();
+  for (const { address, frame, slice } of targets) {
+    void markPagesStale(client, address);
+    storeOpened(client, address, { ...frame, slice: keepSliceRead(slice, { ...slice, rows: [] }), totalRows: slice.rows.length }, { from: 0, rowsetToken: frame.rowsetToken, slice });
+    written.add(sliceId(address.tableInstanceId, address.periodKey));
+  }
   recordMissedWhileHidden(client);
-  void client.invalidateQueries({ predicate: (query) => isSliceKey(query.queryKey) && !fresh.has(query), refetchType: 'none' });
+  // Written tables: their page 0 and frame are fresh; everything else of theirs was marked stale above (R6).
+  void client.invalidateQueries({
+    predicate: (query) => {
+      const address = sliceAddressOf(query.queryKey);
+      return isSliceKey(query.queryKey) && !written.has(sliceId(address?.tableInstanceId ?? 0, address?.periodKey ?? 0));
+    },
+    refetchType: 'none',
+  });
 
   return true;
+}
+
+/** Whether the settled rows are the cached page 0 in the same order (then the cached `rowsetToken` still names them). */
+function sameOrder(client: QueryClient, at: { tableInstanceId: number; periodKey: number }, frame: SliceFrame, slice: TableSliceDto): boolean {
+  if (slice.rows.length !== frame.totalRows) return false;
+  const page = loadedPages(client, at, frame.rowsetToken).get(0)?.page;
+  if (page === undefined) return frame.totalRows === 0;
+
+  return page.slice.rows.length === slice.rows.length && page.slice.rows.every((row, i) => row.rowKey === slice.rows[i]?.rowKey);
 }

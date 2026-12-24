@@ -55,7 +55,8 @@ const conflict = (): Response =>
   json({ title: 'Permit validity overlaps', status: 409, errorCode: 'ECR-PRM-4092', correlationId: 'c' }, 409);
 
 function Where(): null {
-  (globalThis as { __where?: string }).__where = useLocation().pathname;
+  const { pathname, search } = useLocation();
+  (globalThis as { __where?: string }).__where = pathname + search;
 
   return null;
 }
@@ -184,6 +185,20 @@ describe('PermitLifecycleDialogs: поновлення', () => {
     expect(calls[0]).toEqual({ method: 'POST', url: '/api/v1/permits/5/renew', body: null });
     expect(notify.showDone).toHaveBeenCalledWith('permits.list.done.renewed');
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('PermitLifecycleDialogs: renewal of a permit that lacks a required field', () => {
+  it('opens the same dialog on the page of the permit, where the value is entered', async () => {
+    stub(() =>
+      json({ title: 'Unprocessable', status: 422, errorCode: 'ECR-PRM-0422', correlationId: 'c', messageKey: 'err.ECR-PRM-0422.fieldsRequired', fields: 'Decision number (Decision)' }, 422),
+    );
+    show({ item: active, action: 'renew' });
+    fireEvent.click(await screen.findByRole('button', { name: 'permits.list.renew.verb' }));
+
+    await waitFor(() => expect((globalThis as { __where?: string }).__where).toBe('/admin/permits/5?dialog=renew'));
+    expect(onClose).toHaveBeenCalled();
+    expect(notify.showApiError).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
-import { waitCalcIdle } from './calcIdle';
+import { submitWhenRecalcDone } from './calcIdle';
 
 /**
  * P-1201-SUBMIT-LOCK (людина 01.12; скасовує D-442) проти РЕАЛЬНОГО сервера стенда (`tools/e2e-stand.ps1`, workflow
@@ -122,10 +122,7 @@ test.describe('approverEdit: поданий аркуш замкнений для
       }
       expect(column, 'жодна з перших колонок рядка 0 не прийняла значення (PATCH …/cells)').not.toBe('');
 
-      await waitCalcIdle(admin.request, DocumentId, PeriodKey); // ✎ b48: подання одразу після PATCH — чекаємо кінця тихого перерахунку (422 ECR-SUB-4221)
-      const submit = await admin.request.post(`/api/v1/documents/${DocumentId}/submit`, {
-        data: { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true },
-      });
+      const submit = await submitWhenRecalcDone(admin.request, DocumentId, { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true });
       expect(submit.status(), `submit: ${await submit.text()}`).toBe(204);
 
       // ── 1. Подане не править ніхто: ні оператор (Write), ні погоджувач (Manage) ─

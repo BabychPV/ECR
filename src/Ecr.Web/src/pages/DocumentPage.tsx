@@ -81,7 +81,7 @@ import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
-import { showMonthColumn } from '@/features/workflow/decisionTarget';
+import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decisionTarget';
 
 /**
  * Панелі нижче — за `import()`, а не статичним імпортом (`D-132`).
@@ -275,6 +275,7 @@ interface GridModuleState {
 // Невиконаний запит переходу до комірки не переживає сторінку (ФВ-5.6).
 function useClearCellNavigationOnUnmount(): void {
   useEffect(() => () => {
+    forgetMonthColumn();
     void import('@/features/grid/cellNavigation').then((module) => { module.clearCellNavigation(); });
   }, []);
 }
@@ -1070,6 +1071,9 @@ function DocumentPageBody(): JSX.Element {
       const own = `${String(documentId)}:${String(key)}`;
       if (own === (askedMonth.current ?? linkKey)) return;
       askedMonth.current = own;
+      // The hint names the month of the link: with another one chosen the table no longer goes there.
+      setYearLinkMonth(null);
+      forgetMonthColumn();
       setOwnMonth(own);
       setFocusMonth(key % 100);
     },
@@ -1079,6 +1083,8 @@ function DocumentPageBody(): JSX.Element {
   const chooseShownMonth = useCallback(
     (key: number) => {
       chooseMonth(key);
+      // The jump of the link, if the table for it is not there yet, gives way to the newer choice.
+      void import('@/features/grid/cellNavigation').then((module) => module.clearCellNavigation());
       showMonthColumn(documentId, key);
     },
     [chooseMonth, documentId],

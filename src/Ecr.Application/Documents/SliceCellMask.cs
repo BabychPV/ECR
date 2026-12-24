@@ -36,6 +36,10 @@ internal sealed class SliceCellMask
     /// <param name="columnId">Column.</param>
     public bool Sees(int columnId) => _codeById.ContainsKey(columnId);
 
+    /// <summary>Key of a row of the answer; <c>null</c> - not in it.</summary>
+    /// <param name="rowId">Row.</param>
+    public string? RowKeyOf(long rowId) => _rowKeyById.GetValueOrDefault(rowId);
+
     /// <summary>Address <c>rowKey:columnCode</c> of a cell; <c>null</c> - the reader may not see it or it is not in the answer.</summary>
     /// <param name="rowId">Row.</param>
     /// <param name="columnId">Column.</param>

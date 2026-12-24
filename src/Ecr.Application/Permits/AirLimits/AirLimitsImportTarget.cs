@@ -84,8 +84,8 @@ public sealed class AirLimitsImportTarget(
                                 || plan.Delete.Any(d => d.OwnerKey == s.Parent.OwnerKey && d.Key == s.Parent.Key))
                     .ToList();
                 // Set-based: substances first (a source with substances is referenced), then the sources, one batch each.
-                await deleter.HandleManyAsync(AirLimitsSchema.SubstancesRegistry, [.. doomed.SelectMany(d => d.ChildIds)], token).ConfigureAwait(false);
-                await deleter.HandleManyAsync(AirLimitsSchema.SourcesRegistry, [.. doomed.Select(d => d.SourceId)], token).ConfigureAwait(false);
+                await deleter.HandleManyAsync(tables.Substances.Code, [.. doomed.SelectMany(d => d.ChildIds)], token).ConfigureAwait(false);
+                await deleter.HandleManyAsync(tables.Sources.Code, [.. doomed.Select(d => d.SourceId)], token).ConfigureAwait(false);
                 uow.ReleaseSavedRegistryRows();
                 Data.Invalidate();
 
@@ -252,7 +252,7 @@ public sealed class AirLimitsImportTarget(
                 continue;
             }
 
-            var label = permits.TryGetValue(owner, out var permit) ? permit.Text("Permit_Number") : null;
+            var label = permits.TryGetValue(owner, out var permit) ? tables.PermitNumber(permit) : null;
             var scope = mine && (!air.Holds(row) || naeCode.StartsWith('#')) ? ScopeLabel(row) : null;
 
             var values = new Dictionary<string, object?>(StringComparer.Ordinal) { ["naeCode"] = naeCode };
@@ -293,7 +293,7 @@ public sealed class AirLimitsImportTarget(
 
     /// <summary>An added column's value by its own type (date and bool too, not only number/text) — compared and carried over.</summary>
     private static object? AddedValue(AirRow row, Domain.Entities.Configuration.RegistryDef table, string column)
-        => table.Fields.FirstOrDefault(f => string.Equals(f.Code, column, StringComparison.OrdinalIgnoreCase)) is { } field
+        => AirLimitsSchema.FieldOf(table, column) is { } field
             ? row.Value(field)
             : ColumnValue(row, column);
 
@@ -461,7 +461,7 @@ public sealed class AirLimitsImportTarget(
                 }
             }
 
-            sourceWrites.Add(new RegistryEntryWrite(string.Empty, values) { DisplayName = $"{parent.Key} {parent.Values.GetValueOrDefault("sourceName")}" });
+            sourceWrites.Add(new RegistryEntryWrite(string.Empty, AirTables.Stored(tables.Sources, values)) { DisplayName = $"{parent.Key} {parent.Values.GetValueOrDefault("sourceName")}" });
         }
 
         var sourceIds = new List<long>();
@@ -503,7 +503,7 @@ public sealed class AirLimitsImportTarget(
                     }
                 }
 
-                childWrites.Add(($"{plan.Insert[i].Key}/{child.Key}", new RegistryEntryWrite(string.Empty, values) { DisplayName = child.Key }));
+                childWrites.Add(($"{plan.Insert[i].Key}/{child.Key}", new RegistryEntryWrite(string.Empty, AirTables.Stored(tables.Substances, values)) { DisplayName = child.Key }));
             }
         }
 

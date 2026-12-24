@@ -36,8 +36,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// на період перегляду і 1 запит комірок власників на документ (відбір <c>ColumnDefId IN (…)</c>, ≤ 13 партицій).
 /// </para>
 /// <para>
-/// ⚠ Не маршрутизується: заархівований рік (його екземпляри відсутні в гарячій схемі, роутер їх не резолвить →
-/// читання фізичне, з архіву) і рядок власника без рядка з тим самим <c>RowKey</c> в екземплярі перегляду (дзеркальні
+/// archived-year-owner-month: an archived year follows the same rule, with the rows and the owners read from the archive
+/// (<see cref="ArchivedOwnerCells"/>), outside the session cache.
+/// </para>
+/// <para>
+/// ⚠ Не маршрутизується: рядок власника без рядка з тим самим <c>RowKey</c> в екземплярі перегляду (дзеркальні
 /// рядки — окремий комміт Q-17; до них такі значення у зрізі перегляду не видно).
 /// </para>
 /// </remarks>
@@ -69,6 +72,19 @@ public sealed class MonthRoutedCellStore(
     /// for the rest of the session (the year read stops at the ceiling + 1 row, so it never materialises more).
     /// </summary>
     public int OwnerPrefetchMaxCells { get; init; } = DefaultOwnerPrefetchMaxCells;
+
+    /// <summary>
+    /// fx-owner-read-large-month: from so many rows in a viewed table the read first asks how many entered cells there are and
+    /// chooses the index by that (<see cref="OwnerCellsOfLargeTableSql"/>). Below it the wrong index costs a few tenths of a second at
+    /// most and the question is not asked. It decides only the way of reading, never the result.
+    /// </summary>
+    internal int LargeTableRows { get; init; } = 1_000;
+
+    /// <summary>
+    /// doc-server-paging: reads the stored cells of a page with a pinned plan; <c>null</c> (tests) or no answer from it (empty,
+    /// archived) - the inner store reads them.
+    /// </summary>
+    public PageCellReader? PageCells { get; init; }
 
     /// <summary>Year prefetches made (tests: a plain session never prefetches the year).</summary>
     internal int OwnerYearPrefetches { get; private set; }
@@ -124,7 +140,10 @@ public sealed class MonthRoutedCellStore(
         long tableInstanceId, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rowIds);
-        var physical = await inner.ReadSliceOfRowsAsync(tableInstanceId, periodKey, rowIds, ct).ConfigureAwait(false);
+        var physical = (PageCells is null || rowIds.Count == 0
+                ? null
+                : await PageCells.ReadAsync(tableInstanceId, periodKey, rowIds, ct).ConfigureAwait(false))
+            ?? await inner.ReadSliceOfRowsAsync(tableInstanceId, periodKey, rowIds, ct).ConfigureAwait(false);
         if (!router.Enabled)
         {
             return physical;
@@ -137,6 +156,29 @@ public sealed class MonthRoutedCellStore(
             .ConfigureAwait(false);
         var cells = routed.TryGetValue(tableInstanceId, out var found) ? found : physical;
         return [.. cells.Where(c => rowIds.Contains(c.Address.TableRowId))];
+    }
+
+    /// <summary>
+    /// doc-server-paging PR 4: routes the already read cells of a few columns of one instance (<c>TableQueryCellReader</c>):
+    /// the plan, shadowing and overlay of a slice, restricted to these columns. The result is the logical slice filtered by
+    /// <paramref name="columnDefIds"/>, without reading the rest of the table.
+    /// </summary>
+    /// <param name="tableInstanceId">View instance.</param>
+    /// <param name="periodKey">Its period.</param>
+    /// <param name="physical">Cells of the columns stored in the view instance.</param>
+    /// <param name="columnDefIds">The columns.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Logical cells of the columns.</returns>
+    public async Task<IReadOnlyList<CellRecord>> RouteColumnsAsync(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlyList<CellRecord> physical, IReadOnlySet<int> columnDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(physical);
+        ArgumentNullException.ThrowIfNull(columnDefIds);
+        var routed = await RouteAsync(
+                new Dictionary<long, IReadOnlyList<CellRecord>> { [tableInstanceId] = physical },
+                [tableInstanceId], periodKey, ct, columnFilter: columnDefIds)
+            .ConfigureAwait(false);
+        return routed.TryGetValue(tableInstanceId, out var cells) ? cells : physical;
     }
 
     /// <inheritdoc />
@@ -153,6 +195,17 @@ public sealed class MonthRoutedCellStore(
     {
         var physical = await inner.ReadSlicesAsync(tableInstanceIds, periodKey, ct).ConfigureAwait(false);
         return await RouteAsync(physical, tableInstanceIds, periodKey, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The rows of the owners are read by the keys of these rows, once for all the tables of a document.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesOfRowsAsync(
+        IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        var physical = await inner.ReadSlicesOfRowsAsync(tableInstanceIds, periodKey, rowIds, ct).ConfigureAwait(false);
+        var routed = await RouteAsync(physical, tableInstanceIds, periodKey, ct, rowIds).ConfigureAwait(false);
+        return routed.ToDictionary(t => t.Key, t => (IReadOnlyList<CellRecord>)[.. t.Value.Where(c => rowIds.Contains(c.Address.TableRowId))]);
     }
 
     /// <inheritdoc />
@@ -227,6 +280,7 @@ public sealed class MonthRoutedCellStore(
     /// (календар року може зробити власником сам період перегляду); остаточний відбір — точний, у пам'яті,
     /// за <see cref="ForeignColumn.OwnerPeriod"/> (<c>OverlayDocumentAsync</c>).
     /// </para>
+    /// <para>The product reads by <see cref="OwnerCellsOfDocumentAsync"/> and <see cref="OwnedCellsOfDocumentAsync"/>; the tests compare them with this query.</para>
     /// </remarks>
     public static IQueryable<MonthOwnerCellRow> OwnerCellsQuery(
         EcrDbContext db,
@@ -326,7 +380,7 @@ public sealed class MonthRoutedCellStore(
     /// <c>INNER LOOP JOIN</c> fixes the order instance → rows → cells, each step by an equality on the leading key columns.
     /// </para>
     /// <para>
-    /// The hints name no index on purpose. If an index is renamed or dropped, the statement still runs and still visits one
+    /// The hints of this statement name no index on purpose (that of a large table does, see <see cref="OwnerCellsOfLargeTableSql"/>). If an index is renamed or dropped, the statement still runs and still visits one
     /// instance and one row at a time; it only gets slower (<c>MonthOwnerPrefetchReadsTests</c> fails then). <c>FORCESEEK, INDEX(…)</c> would
     /// fail with an error instead. No <c>ORDER BY</c>: the caller sorts, so <c>TOP</c> has no key order to prefer.
     /// </para>
@@ -343,7 +397,10 @@ public sealed class MonthRoutedCellStore(
     /// <see cref="RecalcQueryHintInterceptor"/> leaves batches alone; a read by keys gains nothing from a parallel plan.
     /// </para>
     /// </remarks>
-    internal const string OwnerCellsSql = """
+    internal const string OwnerCellsSql = OwnerInstancesSql + OwnerCellsSelect;
+
+    /// <summary>The first part of the owner statements: the instances of the document into <c>@i</c>; ends with a line break.</summary>
+    private const string OwnerInstancesSql = """
         DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL, IsAnchor bit NOT NULL,
                           PRIMARY KEY (PeriodKey, Id));
         INSERT @i (PeriodKey, Id, TableDefId, IsAnchor)
@@ -352,6 +409,10 @@ public sealed class MonthRoutedCellStore(
          INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
          WHERE i.TableDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@tables));
 
+        """;
+
+    /// <summary>The second part: the entered cells of the instances in <c>@i</c>.</summary>
+    private const string OwnerCellsSelect = """
         SELECT TOP (@top)
                c.PeriodKey AS [OwnerPeriodKey], r.Id AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric,
                c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsEmpty,
@@ -368,6 +429,71 @@ public sealed class MonthRoutedCellStore(
         """;
 
     /// <summary>
+    /// The statement of <see cref="OwnerCellsOfDocumentAsync"/> for a table of many rows: the same rows, read in the way that is
+    /// cheaper for the number of entered cells.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// fx-owner-read-large-month: <c>IX_CellValue_Fill</c> holds only the entered cells but not their values, so every entered cell
+    /// needs a second lookup. The primary key has the values but also all calculated cells. The number of rows does not decide (317 to
+    /// 6 430 rows of a copy: the same form won at every size), the entered and the calculated cells per row do.
+    /// CPU in ms for 500 rows, least of 20 calls, index / primary key (23.12.2026, a table of its own):
+    /// </para>
+    /// <code>
+    /// entered per row   calculated: 0    30        100       300
+    ///  1                5 / 4       5 / 9     5 / 20    5 / 44
+    ///  2                8 / 5       8 / 10    8 / 19    8 / 43
+    ///  5               17 / 6      19 / 11   18 / 21   18 / 56
+    /// 10               32 / 8      31 / 12   33 / 19   35 / 47
+    /// 22               56 / 9      61 / 17   62 / 28   61 / 54
+    /// </code>
+    /// <para>
+    /// One entered cell costs about as much as 16 calculated ones, so the primary key is taken from one entered cell per row and per 16
+    /// columns of the table. The columns stand for the cells of a row, because counting the cells would cost as much as reading them;
+    /// a table with few stored cells may keep the index for nothing. The entered cells are counted in about 250 rows spread over the
+    /// table, and the count stops at that number: asked of every row it doubled the read where the answer is «few». Deleted rows count too: leaving them out costs a lookup a row. Rows that differ
+    /// from the counted ones can cost the slower way, never another result.
+    /// </para>
+    /// <para>
+    /// Both answers name their index: the server's own choice follows the average of the whole cell table, not this one, and was the
+    /// wrong one in both directions. <c>IsCalculated ^ 1 = 1</c> is <c>IsCalculated = 0</c> written so that the filtered index can't
+    /// answer it; the column is never null. ⚠ Without <c>IX_CellValue_Fill</c> (dropped, disabled or renamed) this statement fails; the
+    /// notes for the DBA in <c>docs/admin/operations-runbook.md</c> (4.2) say so.
+    /// </para>
+    /// </remarks>
+    internal static readonly string OwnerCellsOfLargeTableSql = OwnerInstancesSql + """
+        DECLARE @step bigint, @need bigint, @entered bigint;
+        SELECT @step = COUNT_BIG(*) / 250 + 1
+          FROM @i AS i
+         INNER LOOP JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+        OPTION (MAXDOP 1);
+        DECLARE @s TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL);
+        INSERT @s (PeriodKey, Id, TableDefId)
+        SELECT r.PeriodKey, r.Id, i.TableDefId
+          FROM @i AS i
+         INNER LOOP JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+         WHERE r.Id % @step = 0
+        OPTION (MAXDOP 1);
+        SELECT @need = COALESCE(SUM(t.RowsOfTable * CASE WHEN k.ColumnsOfTable > 16 THEN k.ColumnsOfTable ELSE 16 END) / 16, 0)
+          FROM (SELECT TableDefId, COUNT_BIG(*) AS RowsOfTable FROM @s GROUP BY TableDefId) AS t
+         CROSS APPLY (SELECT COUNT_BIG(*) AS ColumnsOfTable FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = t.TableDefId) AS k
+        OPTION (MAXDOP 1);
+        SELECT @entered = COUNT_BIG(*)
+          FROM (SELECT TOP (@need) c.ColumnDefId
+                  FROM @s AS s
+                 INNER LOOP JOIN doc.CellValue AS c
+                    ON c.PeriodKey = s.PeriodKey AND c.TableRowId = s.Id AND c.IsCalculated = 0) AS e
+        OPTION (MAXDOP 1);
+        IF @entered = @need AND @need > 0
+
+        """ + OwnerCellsSelect.Replace("c.IsCalculated = 0", "c.IsCalculated ^ 1 = 1", StringComparison.Ordinal) + """
+
+        ELSE
+
+        """ + OwnerCellsSelect.Replace(
+            "doc.CellValue AS c", "doc.CellValue AS c WITH (FORCESEEK (IX_CellValue_Fill (PeriodKey, TableRowId)))", StringComparison.Ordinal);
+
+    /// <summary>
     /// The rows of <see cref="OwnerCellsQuery"/> (without row keys), sorted by period, row and column. The read starts from the
     /// table instances of the document, so its cost does not depend on other documents or on the plan the server compiled.
     /// </summary>
@@ -380,6 +506,7 @@ public sealed class MonthRoutedCellStore(
     /// <param name="maxCells">
     /// Stop after so many cells; which ones is not defined, so a caller that gets this many must not use them. Default: all.
     /// </param>
+    /// <param name="largeTable">Choose the index by the number of entered cells (<see cref="OwnerCellsOfLargeTableSql"/>); the result is the same.</param>
     internal static async Task<List<MonthOwnerCellRow>> OwnerCellsOfDocumentAsync(
         EcrDbContext db,
         long documentId,
@@ -387,18 +514,19 @@ public sealed class MonthRoutedCellStore(
         IReadOnlyCollection<int> tableDefIds,
         IReadOnlyCollection<int> anchorPeriods,
         CancellationToken ct,
-        int maxCells = int.MaxValue)
+        int maxCells = int.MaxValue,
+        bool largeTable = false)
     {
         var cells = await db.Database
             .SqlQueryRaw<MonthOwnerCellRow>(
-                OwnerCellsSql,
+                largeTable ? OwnerCellsOfLargeTableSql : OwnerCellsSql,
                 [.. OwnerParameters(documentId, ownerPeriods, tableDefIds, anchorPeriods), new SqlParameter("@top", maxCells)])
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return [.. cells.OrderBy(c => c.OwnerPeriodKey).ThenBy(c => c.RowId).ThenBy(c => c.ColumnDefId)];
     }
 
-    /// <summary>The statement of <see cref="OwnerComputedCellsOfDocumentAsync"/>: one batch, one round trip.</summary>
+    /// <summary>The statement of <see cref="OwnedCellsOfDocumentAsync"/>: one batch, one round trip.</summary>
     /// <remarks>
     /// <para>
     /// The order document -> rows -> cells, the <c>CAST</c> and <c>MAXDOP 1</c> are those of <see cref="OwnerCellsSql"/>, for the same
@@ -414,7 +542,39 @@ public sealed class MonthRoutedCellStore(
     /// A value typed by hand into a calculated column is not calculated, so <c>IsCalculated</c> is returned, not filtered.
     /// </para>
     /// </remarks>
-    internal const string OwnerComputedCellsSql = """
+    internal const string OwnerComputedCellsSql = OwnedInstances + OwnedCells + RowsOfInstance + CellsOfRow + OwnedCellsEnd;
+
+    /// <summary>The same read without the calculated cells.</summary>
+    private const string OwnerEnteredCellsSql = OwnedInstances + OwnedCells + RowsOfInstance + CellsOfRow + EnteredOnly + OwnedCellsEnd;
+
+    private const string OwnerCellsOfRowsSql = OwnerKeys + OwnedInstances + OwnedCells + RowsOfKeys + CellsOfRow + OwnedCellsEnd;
+
+    private const string OwnerEnteredCellsOfRowsSql =
+        OwnerKeys + OwnedInstances + OwnedCells + RowsOfKeys + CellsOfRow + EnteredOnly + OwnedCellsEnd;
+
+    private const string EnteredOnly = " AND c.IsCalculated = 0";
+
+    /// <summary>With <see cref="RowsOfKeys"/>, the same read of a few rows: a seek per owner instance and row key.</summary>
+    private const string OwnerKeys = """
+        DECLARE @k TABLE (RowKey nvarchar(100) NOT NULL PRIMARY KEY);
+        INSERT @k (RowKey) SELECT DISTINCT CAST([value] AS nvarchar(100)) COLLATE DATABASE_DEFAULT FROM OPENJSON(@keys);
+
+        """;
+
+    private const string RowsOfKeys = """
+        @i AS i
+                          CROSS JOIN @k AS x
+                          INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = x.RowKey AND r.IsDeleted = 0
+        """;
+
+    private const string RowsOfInstance = """
+        @i AS i
+                          INNER LOOP JOIN doc.TableRow AS r
+                             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+        """;
+
+    private const string OwnedInstances = """
         DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
         INSERT @i (PeriodKey, Id)
         SELECT i.PeriodKey, i.Id
@@ -424,31 +584,44 @@ public sealed class MonthRoutedCellStore(
             ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.TableDefId = CAST(t.[value] AS int) AND i.SheetCopyId IS NULL
         OPTION (MAXDOP 1);
 
+        """;
+
+    private const string OwnedCells = """
+
         SELECT c.PeriodKey AS [OwnerPeriodKey], CAST(0 AS bigint) AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString,
                c.ValueNumeric, c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId,
                c.IsEmpty, c.IsCalculated
           FROM (SELECT w.p AS PeriodKey, CAST(x.[value] AS int) AS ColumnDefId
                   FROM OPENJSON(@owners) WITH (p int '$.p', c nvarchar(max) '$.c' AS JSON) AS w
                  CROSS APPLY OPENJSON(w.c) AS x) AS k
-         INNER HASH JOIN (@i AS i
-                          INNER LOOP JOIN doc.TableRow AS r
-                             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+         INNER HASH JOIN (
+        """;
+
+    private const string CellsOfRow = """
+
                           INNER LOOP JOIN doc.CellValue AS c
-                             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id)
+                             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+        """;
+
+    private const string OwnedCellsEnd = """
+        )
             ON k.ColumnDefId = c.ColumnDefId AND k.PeriodKey = c.PeriodKey
         OPTION (MAXDOP 1);
         """;
 
     /// <summary>
-    /// The stored cells of the given calculated columns, each in the period that owns it. The read starts from the table instances
+    /// The stored cells of the given columns, each in the period that owns it. The read starts from the table instances
     /// of the document, so its cost does not depend on other documents or on the plan the server compiled.
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document of the owners.</param>
     /// <param name="columns">Columns with their owner periods; repeated pairs count once.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal static Task<List<MonthOwnerCellRow>> OwnerComputedCellsOfDocumentAsync(
-        EcrDbContext db, long documentId, IEnumerable<ForeignColumn> columns, CancellationToken ct)
+    /// <param name="rowKeys">Only rows with these keys (a page of the table); <c>null</c> - all.</param>
+    /// <param name="enteredOnly">Without the calculated cells: the columns are entered ones (<see cref="ForeignColumn.OwnerComputes"/> is not set).</param>
+    internal static Task<List<MonthOwnerCellRow>> OwnedCellsOfDocumentAsync(
+        EcrDbContext db, long documentId, IEnumerable<ForeignColumn> columns, CancellationToken ct,
+        IReadOnlyCollection<string>? rowKeys = null, bool enteredOnly = false)
     {
         var owners = columns
             .GroupBy(f => f.OwnerPeriod.Value)
@@ -458,15 +631,26 @@ public sealed class MonthRoutedCellStore(
                 t = g.Select(f => f.Column.TableDefId).Distinct(),
                 c = g.Select(f => f.Column.Id).Distinct(),
             });
+        var parameters = new List<SqlParameter> { new("@documentId", documentId), Json("@owners", owners) };
+        if (rowKeys is not null)
+        {
+            parameters.Add(Json("@keys", rowKeys));
+        }
+
         return db.Database
             .SqlQueryRaw<MonthOwnerCellRow>(
-                OwnerComputedCellsSql,
-                new SqlParameter("@documentId", documentId),
-                new SqlParameter("@owners", System.Data.SqlDbType.NVarChar, -1)
+                (rowKeys is not null, enteredOnly) switch
                 {
-                    Value = System.Text.Json.JsonSerializer.Serialize(owners),
-                })
+                    (true, true) => OwnerEnteredCellsOfRowsSql,
+                    (true, false) => OwnerCellsOfRowsSql,
+                    (false, true) => OwnerEnteredCellsSql,
+                    (false, false) => OwnerComputedCellsSql,
+                },
+                [.. parameters])
             .ToListAsync(ct);
+
+        static SqlParameter Json(string name, object value)
+            => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = System.Text.Json.JsonSerializer.Serialize(value) };
     }
 
     /// <summary>The document, its owner periods (with the mark of an anchor) and tables, as <see cref="OwnerCellsSql"/> takes them.</summary>
@@ -507,7 +691,8 @@ public sealed class MonthRoutedCellStore(
         IReadOnlyCollection<long> requestedIds,
         PeriodKey? period,
         CancellationToken ct,
-        IReadOnlySet<long>? rowFilter = null)
+        IReadOnlySet<long>? rowFilter = null,
+        IReadOnlySet<int>? columnFilter = null)
     {
         if (!router.Enabled || requestedIds.Count == 0)
         {
@@ -547,6 +732,11 @@ public sealed class MonthRoutedCellStore(
                 var foreign = await router
                     .ForeignColumnsAsync(instance.Document, table, instance.PeriodKey, ct)
                     .ConfigureAwait(false);
+                if (columnFilter is not null)
+                {
+                    foreign = [.. foreign.Where(f => columnFilter.Contains(f.Column.Id))];
+                }
+
                 if (foreign.Count > 0)
                 {
                     // ✎ LAND-YEAR L1: обчислювані колонки бувають чужими лише у версії YearWithMonthColumns
@@ -580,9 +770,9 @@ public sealed class MonthRoutedCellStore(
             ];
         }
 
-        foreach (var byDocument in plan.GroupBy(e => e.Instance.Document.DocumentId))
+        foreach (var byDocument in plan.GroupBy(e => (e.Instance.Document.DocumentId, e.Instance.Archived)))
         {
-            await OverlayDocumentAsync([.. byDocument], result, ct, rowFilter).ConfigureAwait(false);
+            await OverlayDocumentAsync([.. byDocument], result, ct, rowFilter, columnFilter).ConfigureAwait(false);
         }
 
         var merged = new Dictionary<long, IReadOnlyList<CellRecord>>(physical);
@@ -599,19 +789,22 @@ public sealed class MonthRoutedCellStore(
 
     private async Task OverlayDocumentAsync(
         List<Entry> entries, Dictionary<long, List<CellRecord>> result, CancellationToken ct,
-        IReadOnlySet<long>? rowFilter = null)
+        IReadOnlySet<long>? rowFilter = null, IReadOnlySet<int>? columnFilter = null)
     {
         var documentId = entries[0].Instance.Document.DocumentId;
+        var archived = entries[0].Instance.Archived;
 
         // Рядки екземплярів перегляду: RowKey → TableRow.Id — один запит на період перегляду.
         var viewRows = new Dictionary<long, Dictionary<string, long>>();
         foreach (var byPeriod in entries.GroupBy(e => e.Instance.PeriodKey))
         {
             IReadOnlyList<long> ids = [.. byPeriod.Select(e => e.Instance.TableInstanceId)];
-            var rows = await RowStore.RowsBatchQuery(db, ids, byPeriod.Key)
-                .Select(r => new { r.TableInstanceId, r.Id, r.RowKeyValue })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
+            var rows = archived
+                ? await ArchivedOwnerCells.RowsAsync(db, [.. byPeriod.Select(e => e.Instance)], ct).ConfigureAwait(false)
+                : await RowStore.RowsBatchQuery(db, ids, byPeriod.Key)
+                    .Select(r => new OwnerViewRow(r.TableInstanceId, r.Id, r.RowKeyValue))
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
 
             foreach (var row in rows)
             {
@@ -626,19 +819,32 @@ public sealed class MonthRoutedCellStore(
                     viewRows[row.TableInstanceId] = map = new Dictionary<string, long>(StringComparer.Ordinal);
                 }
 
-                map.TryAdd(row.RowKeyValue, row.Id);
+                map.TryAdd(row.RowKey, row.Id);
             }
+        }
+
+        IReadOnlyCollection<string>? rowKeys = rowFilter is null
+            ? null
+            : [.. viewRows.Values.SelectMany(m => m.Keys).Distinct(StringComparer.Ordinal)];
+        if (archived)
+        {
+            var cells = await ArchivedOwnerCells
+                .CellsAsync(db, documentId, [.. entries.SelectMany(e => e.ForeignColumns.Values)], rowKeys, ct)
+                .ConfigureAwait(false);
+            AddComputed(entries, viewRows, result, cells);
+            AddInputs(entries, viewRows, result, cells.Where(c => !c.IsCalculated));
+            return;
         }
 
         // ✎ LAND-YEAR L1: записи без чужих ВВЕДЕНИХ колонок у запит введених комірок не йдуть (у спадковому режимі
         // таких записів немає — набір і запит ті самі, що до L1).
         var inputEntries = entries.Where(e => e.ForeignInputs.Count > 0).ToList();
-        IReadOnlyCollection<string>? rowKeys = rowFilter is null
-            ? null
-            : [.. viewRows.Values.SelectMany(m => m.Keys).Distinct(StringComparer.Ordinal)];
+        // The rows of the viewed months are known here; a table has about as many in its other months.
+        var largeTable = inputEntries.Exists(e =>
+            viewRows.TryGetValue(e.Instance.TableInstanceId, out var rows) && rows.Count >= LargeTableRows);
         var ownerCells = inputEntries.Count == 0
             ? []
-            : await LoadOwnerCellsAsync(documentId, inputEntries, ct, rowKeys).ConfigureAwait(false);
+            : await LoadOwnerCellsAsync(documentId, inputEntries, largeTable, ct, rowKeys, columnFilter).ConfigureAwait(false);
 
         await OverlayComputedAsync(documentId, entries, viewRows, result, ct, rowKeys).ConfigureAwait(false);
 
@@ -647,6 +853,16 @@ public sealed class MonthRoutedCellStore(
             return;
         }
 
+        AddInputs(inputEntries, viewRows, result, ownerCells);
+    }
+
+    /// <summary>Puts the entered cells of the owner months on the rows of the opened month.</summary>
+    private static void AddInputs(
+        IReadOnlyCollection<Entry> inputEntries,
+        Dictionary<long, Dictionary<string, long>> viewRows,
+        Dictionary<long, List<CellRecord>> result,
+        IEnumerable<MonthOwnerCellRow> ownerCells)
+    {
         var byTable = ownerCells.ToLookup(c => c.TableDefId);
         foreach (var entry in inputEntries)
         {
@@ -730,16 +946,9 @@ public sealed class MonthRoutedCellStore(
         OwnerComputedQueryCount++;
         var ownerPeriods = computedEntries.SelectMany(e => e.ForeignComputed.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
         var tableDefIds = computedEntries.Select(e => e.Instance.TableDefId).Distinct().ToList();
-        var anchors = computedEntries.SelectMany(e => e.ForeignComputed.Values.Where(f => !f.Column.IsMonthColumn)
-            .Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
-        var rows = rowKeys is null
-            ? await OwnerComputedCellsOfDocumentAsync(db, documentId, computedEntries.SelectMany(e => e.ForeignComputed.Values), ct)
-                .ConfigureAwait(false)
-            : await OwnerComputedCellsQuery(
-                    db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys,
-                    [.. computedEntries.SelectMany(e => e.ForeignComputed.Keys).Distinct()])
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
+        var rows = await OwnedCellsOfDocumentAsync(
+                db, documentId, computedEntries.SelectMany(e => e.ForeignComputed.Values), ct, rowKeys)
+            .ConfigureAwait(false);
 
         // integ-recalc-atomic-visibility (review MED-4): inside a recalculation step an owner's computed cells may be computed
         // but not written yet - the formula layer takes precedence over the stored values, as in the port's slice reads.
@@ -749,6 +958,16 @@ public sealed class MonthRoutedCellStore(
             rows = await WithPendingOwnerCellsAsync(documentId, rows, pending, rowKeys, ct).ConfigureAwait(false);
         }
 
+        AddComputed(computedEntries, viewRows, result, rows);
+    }
+
+    /// <summary>Puts the cells of the computed columns, as the owner months hold them, on the rows of the opened month.</summary>
+    private static void AddComputed(
+        IReadOnlyCollection<Entry> computedEntries,
+        Dictionary<long, Dictionary<string, long>> viewRows,
+        Dictionary<long, List<CellRecord>> result,
+        IEnumerable<MonthOwnerCellRow> rows)
+    {
         var byTable = rows.ToLookup(c => c.TableDefId);
         foreach (var entry in computedEntries)
         {
@@ -873,6 +1092,7 @@ public sealed class MonthRoutedCellStore(
     /// ⛔ Ключ партиції — у предикаті кожної з трьох таблиць документа (як <see cref="OwnerCellsQuery"/>). Власника
     /// колонки визначає з'єднання за PK <c>cfg.ColumnDef</c>, а не список колонок (див. перф-примітку там). Надмножина
     /// (календар може зробити власником сам перегляд) — остаточний відбір у пам'яті за <see cref="ForeignColumn.OwnerPeriod"/>.
+    /// The product reads by <see cref="OwnedCellsOfDocumentAsync"/>; the tests compare it with this query.
     /// </remarks>
     public static IQueryable<MonthOwnerCellRow> OwnerComputedCellsQuery(
         EcrDbContext db,
@@ -944,22 +1164,28 @@ public sealed class MonthRoutedCellStore(
     /// перерахунку — лише те, чого ще немає в кеші (документ × період-власник × таблиця).
     /// </summary>
     private async Task<IReadOnlyList<MonthOwnerCellRow>> LoadOwnerCellsAsync(
-        long documentId, List<Entry> entries, CancellationToken ct, IReadOnlyCollection<string>? rowKeys = null)
+        long documentId, List<Entry> entries, bool largeTable, CancellationToken ct, IReadOnlyCollection<string>? rowKeys = null,
+        IReadOnlySet<int>? columnFilter = null)
     {
         // ✎ perf-doc93: фільтр рядків — лише без сесії перерахунку (кеш сесії тримає таблиці цілими).
         if (_ownerCache is null)
         {
             OwnerQueryCount++;
+            if (rowKeys is not null || columnFilter is not null)
+            {
+                // A page of rows or a few columns (the plan holds only the wanted ones): the owners are known, nothing else is read.
+                return await OwnedCellsOfDocumentAsync(
+                        db, documentId, entries.SelectMany(e => e.ForeignInputs.Values), ct, rowKeys, enteredOnly: true)
+                    .ConfigureAwait(false);
+            }
+
             var ownerPeriods = entries.SelectMany(e => e.ForeignInputs.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
             var tableDefIds = entries.Select(e => e.Instance.TableDefId).Distinct().ToList();
             var anchors = entries
                 .SelectMany(e => e.ForeignInputs.Values.Where(f => !f.Column.IsMonthColumn).Select(f => f.OwnerPeriod.Value))
                 .Distinct().ToList();
-            return rowKeys is null
-                ? await OwnerCellsOfDocumentAsync(db, documentId, ownerPeriods, tableDefIds, anchors, ct).ConfigureAwait(false)
-                : await OwnerCellsQuery(db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false);
+            return await OwnerCellsOfDocumentAsync(db, documentId, ownerPeriods, tableDefIds, anchors, ct, largeTable: largeTable)
+                .ConfigureAwait(false);
         }
 
         // Що потрібно: (період-власник, таблиця) → колонки з цим власником.
@@ -993,7 +1219,7 @@ public sealed class MonthRoutedCellStore(
 
             OwnerQueryCount++;
             var fetched = await OwnerCellsOfDocumentAsync(
-                    db, documentId, periods, tables, [.. _sessionAnchors], ct, OwnerPrefetchMaxCells + 1)
+                    db, documentId, periods, tables, [.. _sessionAnchors], ct, OwnerPrefetchMaxCells + 1, largeTable)
                 .ConfigureAwait(false);
 
             // Over the ceiling nothing of this read is used: the needed pairs are read below, without a limit.
@@ -1016,7 +1242,8 @@ public sealed class MonthRoutedCellStore(
             List<int> tables = [.. missing.Select(k => k.TableDefId).Distinct()];
 
             OwnerQueryCount++;
-            var fetched = await OwnerCellsOfDocumentAsync(db, documentId, periods, tables, [.. _sessionAnchors], ct)
+            var fetched = await OwnerCellsOfDocumentAsync(
+                    db, documentId, periods, tables, [.. _sessionAnchors], ct, largeTable: largeTable)
                 .ConfigureAwait(false);
             FillSlots(documentId, periods, tables, fetched);
         }

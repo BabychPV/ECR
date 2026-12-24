@@ -995,6 +995,7 @@ public sealed partial class PatchCellsHandler
         foreach (var item in active)
         {
             var context = item.Context;
+            Blamed(item.Id, () => EnsureNewRowsShown(context, statuses[(context.Table.SheetDefId, context.Instance.SheetCopyId)]));
 
             // ✎ P2-A: усі комірки набору — місячні колонки інших місяців: період екземпляра ними не керує.
             if (!context.InstancePeriodGoverns)

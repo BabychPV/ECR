@@ -200,10 +200,11 @@ describe('fx-live-b72-meds AC-4: заголовок вкладки докуме�
     return formatDocumentTitle(buildCrumbChain(matches, qc));
   }
 
-  it('є назва — «Назва · Ключ · …», назви аркуша в заголовку немає', () => {
+  it('є назва — «Назва · ECR»: без ключа й без назви аркуша, доки аркуш не вибрано в адресі (fx-tab-title)', () => {
     const title = titleFor({ nameL10n: { values: { en: 'LAND-TEST-ALL-METHODOLOGIES' } } });
 
-    expect(title).toContain('LAND-TEST-ALL-METHODOLOGIES · P1-V9-0001');
+    expect(title).toBe('LAND-TEST-ALL-METHODOLOGIES · ECR');
+    expect(title).not.toContain('P1-V9-0001');
     expect(title).not.toContain('Stationary Equipment');
   });
 

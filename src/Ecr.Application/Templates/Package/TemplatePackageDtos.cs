@@ -119,7 +119,8 @@ public sealed record TemplatePackageHeaderFieldDto(
     int Ordinal,
     CellDataType DataType,
     bool IsRequired,
-    string? LookupRegistry);
+    string? LookupRegistry,
+    string? SystemRole = null);
 
 /// <summary>Правило складу групи аркушів.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -230,6 +231,7 @@ public sealed record TemplatePackageTableRefDto(string Sheet, string Table);
 // ExportAliases: ✎ no-hardcode-templates — імена, які рядок дає як запасне джерело, → пріоритет.
 // CalculationRole: ✎ no-hardcode PR11 — роль рядка в розрахунку місячних колонок (null — рядок вводу).
 // CalculationTarget: short formula target of a calculated row (null - only the full key addresses it).
+// MonthNumber: month of the row in a year table with months in rows (null - that of the row above it, or every month).
 /// <summary>Рядок таблиці.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRowDto(
@@ -244,7 +246,8 @@ public sealed record TemplatePackageRowDto(
     string? ExportName = null,
     IReadOnlyDictionary<string, int>? ExportAliases = null,
     RowCalculationRole? CalculationRole = null,
-    string? CalculationTarget = null);
+    string? CalculationTarget = null,
+    byte? MonthNumber = null);
 
 // Column: Код колонки-цілі.
 // RowKey: Ключ рядка-цілі.
@@ -369,7 +372,8 @@ public sealed record TemplatePackageRegistryFieldDto(
     string? RefRegistry,
     RegistryRelationKind RelationKind,
     ParentDeletePolicy OnParentDelete,
-    string? Level);
+    string? Level,
+    string? SystemRole = null);
 
 /// <summary>Рівень ієрархічного довідника.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -426,7 +430,8 @@ public sealed record TemplatePackagePermitTypeDto(
 
 /// <summary>Таблиця типу дозволу.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record TemplatePackagePermitTableDto(string Code, LocalizedText NameL10n, int Ordinal, string Registry);
+public sealed record TemplatePackagePermitTableDto(
+    string Code, LocalizedText NameL10n, int Ordinal, string Registry, string? SystemRole = null);
 
 // Registry: Код реєстру поля.
 // Field: Код поля.

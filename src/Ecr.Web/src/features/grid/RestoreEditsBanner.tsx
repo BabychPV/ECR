@@ -2,13 +2,13 @@ import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Stack, Text } from '@mantine/core';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { fetchTableSlice } from './sliceFetch';
-import { queryKeys } from '@/api/queryKeys';
 import type { CellConflictDto, TableSliceDto } from '@/api/types';
 import { Banner } from '@/shared/ui/Banner';
 import { t } from '@/shared/i18n';
 import { cellText } from './cellValue';
 import { ConflictPanel } from './ConflictPanel';
+import { ensureRows, loadedSliceOf, rowPositionIn } from './paging/pagedRows';
+import { rowIndexOf } from './rowIndex';
 import { isOpaqueRowKey } from './rowKeyText';
 import {
   keepLostEdits,
@@ -65,29 +65,30 @@ interface RestoreOutcome {
 }
 
 /**
- * Fresh slice with its row versions; `null` - could not be read.
+ * The edited rows as they are on the server now, with the table's columns; `null` - could not be read.
  *
- * ⛔ `fetchQuery` with `staleTime: 0`, not `getQueryData`. The slice in the cache lives
- * five minutes (`SliceStaleTime`), and on it the version check would become
- * a fiction: we would compare the edit's `baseVersion` with what was in the cache BEFORE
- * the session broke, i.e. with itself. The price is one `GET` per slice, and it is paid
- * exactly when the person pressed "Restore".
+ * ⛔ A read from the SERVER, not the cache. The table in the cache lives five minutes (`SliceStaleTime`), and on it the version
+ * check would become a fiction: we would compare the edit's `baseVersion` with what was in the cache BEFORE the session broke,
+ * i.e. with itself.
  *
- * ⚠ The address is the same as in `DocumentGrid` (`tableInstanceId` already determines
- * the period, the server does not read `?periodKey=`), and the cache key is the same: what is read here
- * is not wasted, but goes to the grid when it mounts.
+ * ✎ Paging (DESIGN §3): only the EDITED rows (`POST …/rows/by-keys`), not the whole table - they may sit on pages never loaded.
+ * A row absent from the result is gone: everything asked for has just been answered. What is read stays in the cache (rows by key),
+ * so the restored edits are then saved with these versions.
  */
 async function loadSlice(
   queryClient: QueryClient,
   documentId: number,
   slice: RestoreSlice,
 ): Promise<TableSliceDto | null> {
+  const at = { tableInstanceId: slice.tableInstanceId, periodKey: slice.periodKey };
+  const keys = [...new Set(slice.edits.map((edit) => edit.rowKey))];
   try {
-    return await queryClient.fetchQuery({
-      queryKey: queryKeys.slices.one(slice.tableInstanceId, slice.periodKey),
-      queryFn: () => fetchTableSlice(documentId, slice.tableInstanceId),
-      staleTime: 0,
-    });
+    await ensureRows(queryClient, documentId, at, keys, { fresh: true });
+    const table = loadedSliceOf(queryClient, at);
+    if (table === undefined) return null;
+    const edited = new Set(keys);
+
+    return { ...table, rows: table.rows.filter((row) => edited.has(row.rowKey)) };
   } catch {
     // Specifically `null`, not an empty map: "we do not know" and "there are no rows" are
     // different statements, and the second would allow applying edits that create
@@ -319,7 +320,7 @@ function outcomeText({ applied, notKept }: RestoreOutcome): string {
 type EditAddress = Pick<RestoreConflict, 'tableInstanceId' | 'periodKey' | 'edit'>;
 
 function cachedSlice(queryClient: QueryClient, item: EditAddress): TableSliceDto | undefined {
-  return queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(item.tableInstanceId, item.periodKey));
+  return loadedSliceOf(queryClient, item);
 }
 
 /** The typed value with its cell. */
@@ -337,15 +338,19 @@ function columnText(queryClient: QueryClient, item: EditAddress): string {
 
 /**
  * ✎ integ-row-label-messages: conflict row for the sentence "Row {rowKey}, column …": a short code - as is; the technical
- * GUID - the row number from the fresh slice (just read by the version check), none - "…", not 32 characters.
+ * GUID - the row number. ✎ Paging: the number is known only for a row on a loaded page; a row read by key is named by its label,
+ * without one - by the end of its key: enough to tell two such rows apart, not 32 characters.
  */
 function rowText(queryClient: QueryClient, item: EditAddress): string {
   const rowKey = item.edit.rowKey;
   if (!isOpaqueRowKey(rowKey)) return rowKey;
 
-  const index = cachedSlice(queryClient, item)?.rows.findIndex((row) => row.rowKey === rowKey) ?? -1;
+  const slice = cachedSlice(queryClient, item);
+  const index = rowPositionIn(slice, rowKey);
+  if (index >= 0) return String(index + 1);
+  const label = (slice === undefined ? undefined : rowIndexOf(slice).get(rowKey))?.label?.trim() ?? '';
 
-  return index >= 0 ? String(index + 1) : '…';
+  return label === '' ? t('grid.rowUnnamed', { mark: rowKey.slice(-4) }) : label;
 }
 
 /**

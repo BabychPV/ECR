@@ -1170,58 +1170,107 @@ public sealed partial class RecalculationJob
         var key = string.Join(',', ids);
         if (!_crossReadRules.TryGetValue(key, out var deps))
         {
-            const Domain.Enums.CellDataType formula = Domain.Enums.CellDataType.Formula;
-            const Domain.Enums.CellDataType calculated = Domain.Enums.CellDataType.Calculated;
-            // ✎ integ-recalc-chain (AC-2): таблиці з місячними колонками — ОДИН згрупований підзапит, з'єднаний двічі, а не
-            // корельований EXISTS на кожен рядок залежності: на копії live b88 (doc 96, 28,6 тис. залежностей версії) EXISTS
-            // давав спули — 771 тис. читань і ~0,85–1 с на кожне натискання; так — ~30 тис. читань, ~0,1 с, ті самі рядки.
-            var routedTables =
-                from x in db.ColumnDefs.AsNoTracking()
-                where !x.IsDeleted && x.IsMonthColumn
-                group x by x.TableDefId into g
-                select new
-                {
-                    TableDefId = (int?)g.Key,
-                    HasComputed = g.Max(x => x.DataType == formula || x.DataType == calculated ? 1 : 0),
-                };
-            var found = await (
-                    from d in db.FormulaDependencies.AsNoTracking()
-                    join f in db.FormulaDefs.AsNoTracking() on d.FormulaDefId equals f.Id
-                    join t in db.TableDefs.AsNoTracking() on f.TableDefId equals t.Id
-                    join sh in db.SheetDefs.AsNoTracking() on t.SheetDefId equals sh.Id
-                    where ids.Contains(sh.TemplateVersionId) && !f.IsDeleted
-                    join c in db.ColumnDefs.AsNoTracking() on d.ColumnDefId equals (int?)c.Id into cs
-                    from c in cs.DefaultIfEmpty()
-                    join rf in routedTables on d.TableDefId equals rf.TableDefId into rfs
-                    from rf in rfs.DefaultIfEmpty()
-                    join rc in routedTables on (int?)c.TableDefId equals rc.TableDefId into rcs
-                    from rc in rcs.DefaultIfEmpty()
-                    select new
-                    {
-                        Kind = d.DependsOnKind,
-                        Offset = d.PeriodOffset,
-                        Column = (int?)c.Id,
-                        Computed = c == null || c.DataType == formula || c.DataType == calculated,
-                        MonthColumn = c != null && c.IsMonthColumn,
-                        Month = c == null ? null : c.MonthNumber,
-                        TableHasComputedMonths = d.TableDefId != null && rf.TableDefId != null && rf.HasComputed == 1,
-                        AnnualOfRoutedTable = c != null && !c.IsMonthColumn && rc.TableDefId != null,
-                    })
-                .Where(x => x.Computed && ((x.Offset != null && x.Offset != 0) || x.MonthColumn || x.AnnualOfRoutedTable
-                                           || (x.Column == null && x.TableHasComputedMonths)))
-                .Distinct()
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-
-            // Понад стелю — перелік неповний: кожен пізніший місяць читає кожен раніший (консервативно; null у кеші).
-            deps = found.Count > MaxCrossReads
-                ? null
-                : [.. found.Select(x => new CrossReadDependency(
-                    x.Kind, x.Offset, x.Column, x.MonthColumn, x.Month, x.TableHasComputedMonths, x.AnnualOfRoutedTable))];
+            deps = metadataCache is null
+                ? await ReadCrossReadRulesAsync(ids, ct).ConfigureAwait(false)
+                : await KeptCrossReadRulesAsync(metadataCache, ids, ct).ConfigureAwait(false);
             _crossReadRules[key] = deps;
         }
 
         return deps;
+    }
+
+    /// <summary>Cache kind of <see cref="KeptCrossReadRulesAsync"/> in <see cref="Application.Ports.IMetadataCache"/>.</summary>
+    internal const string CrossReadRulesCacheKind = "recalc-cross-read-rules";
+
+    /// <summary>The rules of one version; <paramref name="Frozen"/> - it was already published when they were read.</summary>
+    private sealed record VersionCrossReads(bool Frozen, IReadOnlyList<CrossReadDependency>? Rules);
+
+    /// <summary>
+    /// The rules of the versions, version by version: those of a published version are kept (its formulas, columns and dependencies do
+    /// not change), those of a draft are read each time.
+    /// </summary>
+    private async Task<IReadOnlyList<CrossReadDependency>?> KeptCrossReadRulesAsync(
+        Application.Ports.IMetadataCache cache, List<int> versionIds, CancellationToken ct)
+    {
+        var all = new HashSet<CrossReadDependency>();
+        foreach (var id in versionIds)
+        {
+            var kept = await cache.GetDerivedAsync(id, CrossReadRulesCacheKind, LoadAsync, ct).ConfigureAwait(false);
+            var rules = kept.Frozen ? kept.Rules : await ReadCrossReadRulesAsync([id], ct).ConfigureAwait(false);
+            if (rules is null)
+            {
+                return null;
+            }
+
+            all.UnionWith(rules);
+
+            // The status is read BEFORE the rules: a version published in between is taken for a draft and read again, never the
+            // rules of a draft for those of a published version.
+            async Task<VersionCrossReads> LoadAsync(CancellationToken token)
+                => await db.TemplateVersions.AsNoTracking()
+                    .AnyAsync(
+                        v => v.Id == id && (v.Status == Domain.Enums.TemplateVersionStatus.Published
+                                            || v.Status == Domain.Enums.TemplateVersionStatus.Deprecated),
+                        token)
+                    .ConfigureAwait(false)
+                    ? new VersionCrossReads(true, await ReadCrossReadRulesAsync([id], token).ConfigureAwait(false))
+                    : new VersionCrossReads(false, null);
+        }
+
+        return all.Count > MaxCrossReads ? null : [.. all];
+    }
+
+    /// <summary>The rules of the versions from the database; <c>null</c> - more than <see cref="MaxCrossReads"/>.</summary>
+    private async Task<IReadOnlyList<CrossReadDependency>?> ReadCrossReadRulesAsync(List<int> ids, CancellationToken ct)
+    {
+        const Domain.Enums.CellDataType formula = Domain.Enums.CellDataType.Formula;
+        const Domain.Enums.CellDataType calculated = Domain.Enums.CellDataType.Calculated;
+        // ✎ integ-recalc-chain (AC-2): таблиці з місячними колонками — ОДИН згрупований підзапит, з'єднаний двічі, а не
+        // корельований EXISTS на кожен рядок залежності: на копії live b88 (doc 96, 28,6 тис. залежностей версії) EXISTS
+        // давав спули — 771 тис. читань і ~0,85–1 с на кожне натискання; так — ~30 тис. читань, ~0,1 с, ті самі рядки.
+        var routedTables =
+            from x in db.ColumnDefs.AsNoTracking()
+            where !x.IsDeleted && x.IsMonthColumn
+            group x by x.TableDefId into g
+            select new
+            {
+                TableDefId = (int?)g.Key,
+                HasComputed = g.Max(x => x.DataType == formula || x.DataType == calculated ? 1 : 0),
+            };
+        var found = await (
+                from d in db.FormulaDependencies.AsNoTracking()
+                join f in db.FormulaDefs.AsNoTracking() on d.FormulaDefId equals f.Id
+                join t in db.TableDefs.AsNoTracking() on f.TableDefId equals t.Id
+                join sh in db.SheetDefs.AsNoTracking() on t.SheetDefId equals sh.Id
+                where ids.Contains(sh.TemplateVersionId) && !f.IsDeleted
+                join c in db.ColumnDefs.AsNoTracking() on d.ColumnDefId equals (int?)c.Id into cs
+                from c in cs.DefaultIfEmpty()
+                join rf in routedTables on d.TableDefId equals rf.TableDefId into rfs
+                from rf in rfs.DefaultIfEmpty()
+                join rc in routedTables on (int?)c.TableDefId equals rc.TableDefId into rcs
+                from rc in rcs.DefaultIfEmpty()
+                select new
+                {
+                    Kind = d.DependsOnKind,
+                    Offset = d.PeriodOffset,
+                    Column = (int?)c.Id,
+                    Computed = c == null || c.DataType == formula || c.DataType == calculated,
+                    MonthColumn = c != null && c.IsMonthColumn,
+                    Month = c == null ? null : c.MonthNumber,
+                    TableHasComputedMonths = d.TableDefId != null && rf.TableDefId != null && rf.HasComputed == 1,
+                    AnnualOfRoutedTable = c != null && !c.IsMonthColumn && rc.TableDefId != null,
+                })
+            .Where(x => x.Computed && ((x.Offset != null && x.Offset != 0) || x.MonthColumn || x.AnnualOfRoutedTable
+                                       || (x.Column == null && x.TableHasComputedMonths)))
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // Понад стелю — перелік неповний: кожен пізніший місяць читає кожен раніший (консервативно; null у кеші).
+        return found.Count > MaxCrossReads
+            ? null
+            : [.. found.Select(x => new CrossReadDependency(
+                x.Kind, x.Offset, x.Column, x.MonthColumn, x.Month, x.TableHasComputedMonths, x.AnnualOfRoutedTable))];
     }
 
     /// <summary>Вид залежності «абсолютний період» (<c>[Period:#k]</c>), як у <c>CrossPeriodReaders</c>.</summary>

@@ -163,7 +163,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-INT-0409.rowWindowTargetTaken',         N'en', N'Column "{targetColumn}" already has a row-window binding: edit it instead of creating a second one.', 1),
     (N'err.ECR-INT-0409.rowWindowMapHasValues',        N'en', N'{values} values have already been fetched through this binding. Deleting it would leave those numbers unexplained. Pause the binding instead.', 1),
     (N'err.ECR-INT-0409.rowWindowConcurrency',         N'en', N'Row-window binding {rowWindowMapId} was changed after you read it. Reload it and apply your changes again.', 1),
-    (N'err.ECR-INT-0422.rowWindowTargetNotInTable',    N'en', N'Target column "{targetColumn}" does not belong to table {tableDefId}.', 1),
+    (N'err.ECR-INT-0422.rowWindowTargetNotInTable',    N'en', N'Target column "{targetColumn}" does not belong to table {tableDefId}. Pick a target column of that table.', 1),
     (N'err.ECR-REQ-0422.rowWindowSummaryUnknown',      N'en', N'Unknown summary kind for the row window.', 1),
     (N'err.ECR-REQ-0422.rowWindowSourceInvalid',       N'en', N'A source needs an attribute path (up to 200 characters); a selector value is up to 100 characters.', 1),
     (N'rowWindow.title',                               N'en', N'PI row-window bindings', 1),

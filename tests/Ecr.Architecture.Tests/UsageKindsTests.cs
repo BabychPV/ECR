@@ -35,7 +35,8 @@ public sealed class UsageKindsTests
         Assert.Equal(
             [
                 "calculationBinding", "data", "derivedUnit", "dimensionBase", "document", "fieldMap",
-                "methodologyConstant", "methodologyFormula", "methodologyOutput",
+                "methodologyConstant", "methodologyFormula", "methodologyIndirectRead", "methodologyOutput",
+                "methodologyPossibleRead",
                 "methodologyRequiredInput", "methodologyRowFilter", "methodologyRule", "methodologySubstance", "registryField",
                 "registryRule", "rowWindowMap", "sourceEntity", "templateColumn", "templateFormula", "unitConversion",
                 "validationRule",

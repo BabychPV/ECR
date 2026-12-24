@@ -427,6 +427,14 @@ IF @@ROWCOUNT = 0
 | `Database:MaxPoolSize` | ні | `200` | Ціле число, не менше 1. |
 | `Database:RecalcCommandTimeoutSeconds` | ні | `180` | Ціле число, не менше 30. |
 | `Database:SheetLockTimeoutSeconds` | ні | `30` | Ціле число, не менше 0. |
+| `Documents:Paging:CellBudget` | ні | `6000` | Ціле число, не менше 1. |
+| `Documents:Paging:DistinctCap` | ні | `5000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxFilters` | ні | `200` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxFilterValues` | ні | `5000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxRows` | ні | `2000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxSearchLength` | ні | `200` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxSortLevels` | ні | `20` | Ціле число, не менше 1. |
+| `Documents:Paging:MinRows` | ні | `20` | Ціле число, не менше 1. |
 | `Documents:StaleMap:MaxDop` | ні | `4` | Ціле число, не менше 0. Верхня межа паралелізму запитів карти застарілості (OPTION MAXDOP): діє min(значення, MAXDOP бази чи сервера), вище за налаштування сервера НІКОЛИ не піднімає; 0 — без підказки. Стенду з малою пам'яттю SQL Server — 2. |
 | `Documents:StaleMapWarm:Enabled` | ні | `true` | `true` або `false`. |
 | `Documents:StaleMapWarm:HotPeriodLimit` | ні | `2` | Ціле число, не менше 1. |
@@ -487,6 +495,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:YieldToQueuedAfterMs` | ні | `1` | Ціле число, не менше 0. how long a person's work waits before a running chain stops for it; 0 - never |
 | `Jobs:Recalculation:YieldToStartedAfterMs` | ні | `600000` | Ціле число, не менше 0. the same for a system chain between its steps; as short as YieldToSystemAfterMs, chains stop each other every month; 0 - never |
 | `Jobs:Recalculation:YieldToSystemAfterMs` | ні | `30000` | Ціле число, не менше 0. how long a system job waits before a running chain stops for it; shorter - more stops in a batch; 0 - never |
+| `Jobs:RowMonths:CompareSeconds` | ні | `15` | Ціле число, не менше 1. how long the first start of an update compares the months of one table with months in rows (about 0.5 s for a document with 80,000 cells); the application answers only after it |
 | `Jobs:ShutdownTimeoutSeconds` | ні | `120` | Ціле число, не менше 1. |
 | `Localization:ImportMaxBytes` | ні | `1048576` | Ціле число, не менше 1. |
 | `Logging:File:Directory` | ні | `%ProgramData%\ECR\logs` | Значення на старті не перевіряється. |
@@ -619,7 +628,7 @@ HTTP-код: `Healthy` і `Degraded` дають **200**, `Unhealthy` — **503**
 | `worker` | лише коли Api на `Jobs:Queue:Mode=Database` і `Jobs:Recalculation:Executor=Worker`: служби `EcrWorker` немає, вона `Disabled`, задачі перерахунку чекають понад 5 хв без жодної живої оренди, або чергу не вдалося прочитати (п. 10) | — |
 | `reportviews` | вʼюхи `rpt.v_*` не створено для якоїсь опублікованої версії шаблону (п. 12) | ніколи |
 | `tzdata` | база часових поясів ОС не знає, що Казахстан з 2024-03-01 на UTC+5, або перевірка сама не вдалась (п. 13) | ніколи |
-| `approvedcontent` | є затверджені аркуші без запису прив'язок результатів (п. 8.13) | ніколи |
+| `approvedcontent` | є затверджені аркуші без запису прив'язок результатів або без позначки рядків (п. 8.13) | ніколи |
 | `transport` | Production із `Auth:RequireHttps = false` (`-AllowHttp`); сертифікат HTTPS спливає менш ніж за 30 днів або прострочений | ніколи (перевірка не виводить Api з ротації) |
 
 ### 3.2. Логи
@@ -967,7 +976,7 @@ Server Agent немає — завдання обслуговування НЕ �
   точки). `RebuildAfter` без права `ALTER` — пропуск з `rebuildSkipped=true`; перебудову виконує DBA.
 - `MaintenanceRun` `superseded-results-sweep`, `DetailsJson`: `mode` (`delete`/`dryRun`/`disabled`/`aborted`),
   `deleteDeferred`, `statusHistogram`, `runCandidates`, `candidates` (dry-run) / `deleted` (за таблицями й
-  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`),
+  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`/`submissionGoingOn` — один із прогонів саме потрібен поданню, що триває; решту прибрано),
   `elapsedSeconds`, `recoveryModel`, `runIndexes`, `checkpointSkipped`, `rebuildSkipped`. Журнал Api: прогін прибрано
   (Information), підсумок проходу (Warning).
 - `runIndexes=false` — у базі немає індексів `*_Run` (не виконано `07-partition-tables.sql` цієї версії): прохід
@@ -1024,6 +1033,13 @@ ALTER INDEX ALL ON calc.CalculationStep REBUILD PARTITION = <n> WITH (DATA_COMPR
 стискається.
 
 **Обслуговування індексів `calc.CalculationResult/Step/Input`** (✎ 2026-11-21, L1b, `D-561`). На всіх індексах цих трьох таблиць вимкнено сторінкові замки (`ALLOW_PAGE_LOCKS = OFF`: `07-partition-tables.sql` наприкінці і міграція `L1bCalcRowLocksOnly`): гілки перерахунку, що одночасно пишуть результати ТОГО САМОГО періоду, інакше ставали жертвами взаємного блокування (1205) на X-замках сторінок на межах своїх діапазонів (стенд Land: 32 жертви за річний перерахунок). Наслідок для DBA: `ALTER INDEX … REORGANIZE` на цих індексах падає з помилкою 2552. План обслуговування (Maintenance Plan, сторонні скрипти дефрагментації) мусить для них виконувати лише `REBUILD` — по партиції, як і стиснення вище (`ALTER INDEX ALL ON calc.CalculationResult REBUILD PARTITION = <n>`; `ONLINE = ON` — Enterprise/Developer/Azure, на Standard/Express — у вікні), або пропускати ці таблиці на кроці реорганізації. `REBUILD` опцію зберігає; сам продукт реорганізації не виконує (нічний прохід прибирання перебудовує партиції лише `REBUILD`). Сторінкові замки назад не вмикайте: повернуться дедлоки, а наступний прогін `07` однаково їх вимкне.
+
+**Індекс `IX_CellValue_Fill` на `doc.CellValue` не видаляти, не вимикати (`DISABLE`) і не перейменовувати.** Читання великих таблиць
+(від 1 000 рядків) називає його прямо: без нього воно не сповільниться, а впаде з помилкою (Msg 308 або 315). `REBUILD` дозволено.
+
+Те саме стосується **всіх** індексів і первинних ключів баз ECR (наприклад `IX_CellChange_DocPeriodChanged`, `PK_CellChange`,
+`IX_RowChange_Document`, `UQ_TableInstance`, `IX_TableRow_Live`): близько тридцяти з них запити називають прямо. Поради оптимізатора
+«видалити невживаний індекс» для цих баз не виконувати; `REBUILD`, `REORGANIZE` і оновлення статистики - як завжди.
 
 **Вимкнути:** `ECR_Calculations__SupersededPurge__Enabled=false` (і швидкий шлях, і нічна задача) у `EcrApi` і
 `EcrWorker`, перезапуск служб. Лише лічити: `DeleteEnabled=false`.
@@ -3074,19 +3090,35 @@ SELECT COUNT(*) FROM sys.check_constraints
 знімає. Аркуші, затверджені до оновлення, такого запису не мають: зміна прив'язки дійде й до них. Записати їм можна лише
 теперішні прив'язки — давніші ніде не збережені.
 
+Разом із прив'язками затвердження записує позначку рядків: рядок, доданий до року пізніше, до затвердженого місяця не належить.
+Для давніх затверджень скрипт обчислює її з журналу рядків `aud.RowChange`. Рядки, додані після затвердження, він ховає в цьому
+місяці й записує в `wf.ApprovedHiddenRow`: після повернення місяця в роботу вони з'являються знову, з тими самими ключами й
+значеннями. Рядка з введеним у цьому місяці значенням скрипт не ховає ніколи, а в першому місяці року (там рядки всього року) не
+ховає жодного. Значень він не змінює.
+
 Коли: один раз після оновлення, доки `EcrApi` і `EcrWorker` ще зупинені; пізніше — щоразу, коли картка `approvedcontent` жовта.
 
 1. Перелік (нічого не змінює й нікого не блокує):
    `sqlcmd -S <сервер> -E -d <база> -I -b -W -s ";" -v Database="<база>" Mode="DryRun" Token="none" -i tools\approved-content\Freeze-ApprovedBindings.sql -o list.txt`
 2. Перелік переглядає власник даних. Другий набір рядків — місяці, у яких прив'язку змінено вже після затвердження: вони
    залишаться такими, як показані зараз. Окремий місяць виправляють поверненням у роботу.
+   Четвертий набір — рядки річних таблиць у затверджених місяцях, стовпець `Finding`. `Hide` = 1 — запис сховає цей рядок у
+   місяці; скільки їх усього — `HiddenRows` в останньому рядку переліку:
+
+   | `Finding` | Що це | Що буде після запису |
+   |---|---|---|
+   | `addedLater` | рядок додано до року після затвердження | рядок більше не належить до цього місяця; `Hide` = 1 - його сховано |
+   | `hasValues` | те саме, але в цьому рядку місяця є введене значення | рядок лишається й належить до місяця й далі; вирішує власник даних |
+   | `cannotTell` | за журналом не видно, що було раніше - рядок чи затвердження | рядок належить до місяця й далі |
+   | `journalStartsLater` | місяць затверджено до початку журналу або без часу затвердження; один запис на місяць | усі рядки належать до місяця й далі |
+   | `notInMonth` | рядок є в році, а в затвердженому місяці його немає | місяць не змінюється; рядок з'явиться після повернення місяця в роботу |
 3. Запис: та сама команда з `Mode="Apply"` і `Token` з останнього рядка переліку (без `-o`). Усе — однією транзакцією.
 
 | Відмова | Що це | Дія |
 |---|---|---|
 | 51902 | база без цього оновлення або не база ECR | перевірити `-d` і чи завершилось оновлення |
 | 51903 | `Database` не збігається з базою з'єднання | виправити параметр |
-| 51904 | відколи зроблено перелік, змінились затвердження чи прив'язки | зробити перелік ще раз |
+| 51904 | відколи зроблено перелік, змінились затвердження, прив'язки чи рядки | зробити перелік ще раз |
 
 Картка зеленіє не пізніше ніж за хвилину. Рік, повернений з архіву, бере прив'язки з архівної копії; якщо копія не підходить
 (після переходу на нову версію шаблону), запис залишається порожнім, кількість таких аркушів — у примітці прогону

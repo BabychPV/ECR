@@ -83,7 +83,10 @@ public sealed class DocumentDataExporter(
     IArchivedCalculationSnapshot? archivedCalculations = null,
     // ⛔ S-2 (аудит 17.12): період має бути в проєкті документа ДО створення екземплярів. Необов'язковий лише заради
     // тестів, що конструюють експортер вручну; у контейнері розв'язується завжди.
-    IPeriodStore? periods = null)
+    IPeriodStore? periods = null,
+
+    // Which month owns the number of a column. `null` (tests that build the exporter by hand) - the month of the file.
+    IMonthColumnRouter? monthRouter = null)
 {
     private const string RowKeyHeader = "rowKey";
 
@@ -166,16 +169,22 @@ public sealed class DocumentDataExporter(
         var ids = instances.Select(i => i.TableInstanceId).ToList();
         var rowIds = await rowStore.GetRowIdsBatchAsync(ids, key, ct).ConfigureAwait(false);
         var slices = await cellStore.ReadSlicesAsync(ids, key, ct).ConfigureAwait(false);
+        (rowIds, slices) = await Security.LateRows
+            .LeaveOutAsync(rowStore, Security.LateRowsOf.Page, key, rowIds, slices, ct).ConfigureAwait(false);
 
-        // ⛔ F-02: колонка `Calculated` — числом методології, як у сітці й xlsx
-        // (`CalculatedCellOverlay`). Порти необов'язкові лише заради тестів.
+        // ⛔ F-02: колонка `Calculated` і розрахункові рядки — числом методології, як у сітці й xlsx
+        // (`ShownResults`). Порти необов'язкові лише заради тестів.
         // ✎ P6b (§10.4): період із маркером знімка архіву — прив'язки й числа знімка (`archivedCalculations`).
         if (methodologies is not null && results is not null)
         {
-            slices = await new Calculations.CalculatedCellOverlay(methodologies, results, overlayLog, archivedCalculations)
+            slices = await new Calculations.ShownResults(methodologies, results, monthRouter, archivedCalculations, overlayLog)
                 .ApplyAsync(documentId, periodKey, snapshot, instances, rowIds, slices, ct)
                 .ConfigureAwait(false);
         }
+
+        slices = (await new Recalculation.ColumnDefaultValues(metadata, registries)
+                .ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false))
+            .Complete(slices, instances, rowIds, key);
         var lookups = await LookupsAsync(snapshot, ct).ConfigureAwait(false);
 
         var tables = new List<ExportTable>();

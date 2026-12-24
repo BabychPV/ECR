@@ -246,8 +246,28 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             Assert.Equal(HttpStatusCode.Conflict, unseen.StatusCode);
             Assert.Contains("\"count\":\"3\"", await unseen.Content.ReadAsStringAsync(), StringComparison.Ordinal);
             again = await stand.ChangesSinceSubmissionAsync();
-            var approved = await stand.ApproveAsync(again.Token);
+
+            // A change of another sheet of the document has come since: the records of this one are counted again, but not while its lock
+            // is held, where everybody who wants to write into the sheet waits.
+            await stand.NoteChangeOfAnotherSheetAsync();
+            HttpResponseMessage approved;
+            var counted = new List<bool>();
+            using (new SqlClientCommandCounter(new CommandTally(), command =>
+            {
+                if (command.CommandText.Contains("@columns", StringComparison.Ordinal)
+                    && command.CommandText.Contains("SELECT COUNT_BIG(*)", StringComparison.Ordinal))
+                {
+                    counted.Add(stand.SheetIsLocked());
+                }
+
+                return false;
+            }))
+            {
+                approved = await stand.ApproveAsync(again.Token);
+            }
+
             Assert.True(approved.IsSuccessStatusCode, await approved.Content.ReadAsStringAsync());
+            Assert.Equal([false], counted);
             var last = await stand.EmissionAsync();
             pi.Set(Flow, Mid.AddHours(6), 9.5m);
             await stand.CollectAsync(From, To);
@@ -1116,6 +1136,27 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 SELECT DocumentId, SheetDefId, PeriodKey, Status, Status, 7, DATEADD(SECOND, 1, SubmittedAt), {reason}
                   FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId} AND SheetDefId = {doc.SheetDefId}
                 """);
+        }
+
+        /// <summary>A record of the journal in the same month, of a column that isn't of the sheet.</summary>
+        public async Task NoteChangeOfAnotherSheetAsync()
+        {
+            await using var db = builder.CreateContext();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                SELECT TOP (1) c.ChangedAt, c.PeriodKey, c.DocumentId, c.TableRowId, c.RowKey, 2147483000, N'1', N'2', c.ChangedByUserId, c.Origin
+                  FROM aud.CellChange AS c
+                 WHERE c.DocumentId = {doc.DocumentId} AND c.PeriodKey = {doc.PeriodKey.Value} ORDER BY c.ChangedAt DESC, c.Id DESC
+                """);
+        }
+
+        /// <summary>Whether somebody holds the exclusive lock of the sheet right now.</summary>
+        public bool SheetIsLocked()
+        {
+            using var db = builder.CreateContext();
+            var resource = SheetEditGate.ResourceOf(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
+            return db.Database.SqlQuery<int>($"SELECT APPLOCK_TEST('public', {resource}, 'Shared', 'Session') AS Value").AsEnumerable().Single() == 0;
         }
 
         /// <summary>The list the person who approves reads.</summary>

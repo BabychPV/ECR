@@ -199,9 +199,9 @@ SELECT @sql = STRING_AGG(
              -- or could not be initialized», бо шлях уже зайнятий першою.
              -- Це не лише про тести: dev і test на спільному сервері — це
              -- звичайна ситуація (`Q-055`).
-             + N', FILENAME = ' + QUOTENAME(
+             + N', FILENAME = N''' + REPLACE(
                    CASE WHEN f.UseArchivePath = 1 THEN @ArchivePath ELSE @DataPath END
-                   + @db + N'_' + f.LogicalName + N'.ndf', '''')
+                   + @db + N'_' + f.LogicalName + N'.ndf', N'''', N'''''') + N''''
              + N', SIZE = ' + CAST(sz.SizeMb AS nvarchar(10)) + N'MB'
              + N', FILEGROWTH = ' + CAST(sz.GrowthMb AS nvarchar(10)) + N'MB)'
              + N' TO FILEGROUP ' + QUOTENAME(f.FileGroup) + N';'
@@ -609,6 +609,12 @@ CREATE TABLE cfg.FormulaDef
          (Scope = 1 AND RowDefId    IS NOT NULL) OR
          (Scope = 2 AND ColumnDefId IS NOT NULL AND RowDefId IS NOT NULL))
 );
+GO
+
+-- До якої таблиці належить формула, без її тексту: позначки застарілості
+-- питають це для кожної формули, що читає довідник.
+CREATE INDEX IX_FormulaDef_Table
+    ON cfg.FormulaDef (TableDefId) INCLUDE (IsDeleted);
 GO
 
 -- Розкритий граф залежностей. Діапазонів у рантаймі не існує: вони
@@ -1985,6 +1991,9 @@ CREATE TABLE calc.CalculationRun
     -- прогону, усі довідники прогону читаються FOR SYSTEM_TIME AS OF нього.
     -- NULL — прогін до RK04: відтворюється на поточних даних із попередженням.
     RegistryAsOfUtc   datetime2(3)  NULL,
+    -- Since when the month stands calculated in full: a full run - its StartedAt, a partial run - the value of the previous
+    -- current run, NULL - unknown (runs from before the column).
+    FullAsOfUtc       datetime2(3)  NULL,
     CONSTRAINT PK_CalculationRun PRIMARY KEY (Id),
     CONSTRAINT FK_CR_Project FOREIGN KEY (ProjectId) REFERENCES doc.Project (Id)
 );

@@ -48,16 +48,22 @@ public sealed partial class UnlockedMonthRecalculation(
         {
             // The sheets of a month that a new template version marked already are left out: one entry is enough.
             var months = scope.PeriodKeys?.ToHashSet();
-            var marked = targets.Select(t => (t.DocumentId, t.PeriodKey.Value)).ToHashSet();
-            var older = (await FindOlderThanMethodologiesAsync(db, scope, ct).ConfigureAwait(false))
-                .Where(m => (months is null || months.Contains(m.PeriodKey)) && !marked.Contains((m.DocumentId, m.PeriodKey)))
-                .ToLookup(m => new CalculationTarget(m.DocumentId, new PeriodKey(m.PeriodKey)));
-            if (older.Count > 0)
+            foreach (var (find, origin) in new (Func<EcrDbContext, UnlockedMonths, CancellationToken, Task<List<SheetMonth>>>, string)[]
+                     {
+                         (FindOlderThanMethodologiesAsync, CellChangeOrigins.MethodologyPublished),
+                         (FindOlderThanBindingsAsync, CellChangeOrigins.CalculationSettings),
+                     })
             {
-                var added = await trigger.FilterRecalculableAsync([.. older.Select(m => m.Key)], ct).ConfigureAwait(false);
-                await MarkOutOfDateAsync(scope.ProjectId, [.. added.SelectMany(t => older[t])], CellChangeOrigins.MethodologyPublished, ct)
-                    .ConfigureAwait(false);
-                targets = [.. targets, .. added];
+                var marked = targets.Select(t => (t.DocumentId, t.PeriodKey.Value)).ToHashSet();
+                var older = (await find(db, scope, ct).ConfigureAwait(false))
+                    .Where(m => (months is null || months.Contains(m.PeriodKey)) && !marked.Contains((m.DocumentId, m.PeriodKey)))
+                    .ToLookup(m => new CalculationTarget(m.DocumentId, new PeriodKey(m.PeriodKey)));
+                if (older.Count > 0)
+                {
+                    var added = await trigger.FilterRecalculableAsync([.. older.Select(m => m.Key)], ct).ConfigureAwait(false);
+                    await MarkOutOfDateAsync(scope.ProjectId, [.. added.SelectMany(t => older[t])], origin, ct).ConfigureAwait(false);
+                    targets = [.. targets, .. added];
+                }
             }
         }
 

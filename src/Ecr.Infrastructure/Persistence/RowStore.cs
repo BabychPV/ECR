@@ -1,6 +1,7 @@
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -800,6 +801,20 @@ public sealed class RowStore(
 
     /// <inheritdoc />
     /// <remarks>
+    /// Asked from the hot rows first: an answer as long as the table is not needed for a few rows. A table without hot rows may be
+    /// archived, and the archive keeps the flag (audit D4): then the flags are read as the slice reads them.
+    /// </remarks>
+    public async Task<IReadOnlyList<long>> GetOrphanedRowIdsOfTableAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var hot = RowsQuery(db, tableInstanceId, periodKey);
+        var lost = await hot.Where(r => r.IsOrphaned).Select(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+        return lost.Count > 0 || archive is null || await hot.AnyAsync(ct).ConfigureAwait(false)
+            ? lost
+            : [.. (await GetOrphanFlagsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)).Where(r => r.Value).Select(r => r.Key)];
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ⚠ F-13. Якщо гарячий запит повернув порожній список — фолбек на
     /// <c>arc.TableInstance</c>: період міг бути заархівований
     /// (`arc.usp_ArchiveYear` truncate'ить `doc.TableInstance` разом із
@@ -1398,14 +1413,14 @@ public sealed class RowStore(
         // і Id для PATCH (запис маршрутизується в якір за ключем рядка), без них правка з перегляду місяця неможлива.
         // Комірок у дзеркалах немає (власник — якір), тож rpt-в'юхи бачать їх як порожні рядки місяця — винятку для
         // в'юх v_HSE401 у цьому лейні немає (відкрите питання звіту).
-        var monthTables = (await db.TableDefs
+        var sheetOf = (await db.TableDefs
                 .AsNoTracking()
                 .Where(t => createdIds.Contains(t.Id))
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .Where(monthRouter.AppliesToTable)
-            .Select(t => t.Id)
-            .ToList();
+            .ToDictionary(t => t.Id, t => t.SheetDefId);
+        var monthTables = sheetOf.Keys.ToList();
         if (monthTables.Count == 0)
         {
             return;
@@ -1437,7 +1452,7 @@ public sealed class RowStore(
             .Where(r => r.PeriodKeyValue == anchorKey.Value && anchorIds.Contains(r.TableInstanceId) && !r.IsDeleted)
             .OrderBy(r => r.Ordinal)
             .ThenBy(r => r.Id)
-            .Select(r => new { r.TableInstanceId, r.RowKeyValue, r.Ordinal, r.RowDefId })
+            .Select(r => new { r.TableInstanceId, r.Id, r.RowKeyValue, r.Ordinal, r.RowDefId })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1456,6 +1471,30 @@ public sealed class RowStore(
             return;
         }
 
+        // R4: an approved month gets only the rows it was approved with. The locks of the sheets come first: during an approval
+        // it is not known yet which rows it takes in.
+        var sheets = toAdd.Select(x => sheetOf[anchorTableOf[x.Row.TableInstanceId]]).Distinct().Order().ToList();
+        var states = await (structureGate ?? new SheetEditGate(db))
+            .EnterSheetsAsync(documentId, [.. sheets.Select(s => new SheetPeriod(s, null, periodKey.Value))], ct)
+            .ConfigureAwait(false);
+        if (states.Contains(Domain.Enums.DocumentStatus.Approved))
+        {
+            var approvals = (await SheetMonthApprovals
+                    .OfOriginalsAsync(db, documentId, sheets, [periodKey.Value], ct)
+                    .ConfigureAwait(false))
+                .ToDictionary(a => a.SheetDefId);
+            toAdd.RemoveAll(x =>
+            {
+                var sheet = sheetOf[anchorTableOf[x.Row.TableInstanceId]];
+                return approvals.TryGetValue(sheet, out var approval)
+                       && LateRowRule.IsLate(approval, new RowOfYear(sheet, null, x.Row.Id, NoMirrors) { IsTemplateRow = x.Row.RowDefId is not null });
+            });
+            if (toAdd.Count == 0)
+            {
+                return;
+            }
+        }
+
         var firstRowId = await bulk.ReserveIdsAsync("doc.TableRowSeq", toAdd.Count, ct).ConfigureAwait(false);
         for (var i = 0; i < toAdd.Count; i++)
         {
@@ -1463,6 +1502,95 @@ public sealed class RowStore(
             db.TableRows.Add(new TableRow(
                 periodKey, firstRowId + i, newInstanceId, RowKey.Create(row.RowKeyValue), row.Ordinal, utcNow, row.RowDefId));
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The rows of the first month are read under a lock: a deletion that runs at the same time either ends before, or finds the row
+    /// added here.
+    /// </remarks>
+    public async Task<int> AddMissingRowsOfYearAsync(
+        long documentId, int sheetDefId, PeriodKey periodKey, int userId, DateTime at, string? correlationId, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true }
+            || await monthRouter.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { } document
+            || await monthRouter.AnchorOfAsync(document.ProjectId, periodKey.Year, ct).ConfigureAwait(false) is not { } anchor
+            || anchor == periodKey)
+        {
+            return 0;
+        }
+
+        var tables = (await db.TableDefs.AsNoTracking().Where(t => t.SheetDefId == sheetDefId).ToListAsync(ct).ConfigureAwait(false))
+            .Where(monthRouter.AppliesToTable)
+            .Select(t => t.Id)
+            .ToList();
+        if (tables.Count == 0)
+        {
+            return 0;
+        }
+
+        var tableIds = System.Text.Json.JsonSerializer.Serialize(tables);
+        var added = (await db.Database.SqlQuery<int>(
+                $"""
+                SET NOCOUNT ON;
+                DECLARE @period int = {periodKey.Value}, @first int = {anchor.Value}, @document bigint = {documentId};
+                DECLARE @added TABLE (Id bigint NOT NULL PRIMARY KEY, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL);
+
+                INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+                OUTPUT inserted.Id, inserted.TableInstanceId, inserted.RowKey INTO @added (Id, TableInstanceId, RowKey)
+                SELECT @period, NEXT VALUE FOR doc.TableRowSeq, mi.Id, y.RowKey, y.RowDefId, y.Ordinal, 0, 0, {at}
+                FROM   OPENJSON({tableIds}) t
+                JOIN   doc.TableInstance mi ON mi.PeriodKey = @period AND mi.DocumentId = @document
+                                           AND mi.TableDefId = CAST(t.[value] AS int) AND mi.SheetCopyId IS NULL
+                JOIN   doc.TableInstance fi ON fi.PeriodKey = @first AND fi.DocumentId = @document
+                                           AND fi.TableDefId = mi.TableDefId AND fi.SheetCopyId IS NULL
+                JOIN   doc.TableRow y WITH (UPDLOCK) ON y.PeriodKey = @first AND y.TableInstanceId = fi.Id AND y.IsDeleted = 0
+                WHERE  NOT EXISTS (SELECT 1 FROM doc.TableRow m
+                                   WHERE m.PeriodKey = @period AND m.TableInstanceId = mi.Id AND m.RowKey = y.RowKey);
+
+                INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                      Action, ChangedByUserId, Origin, CorrelationId)
+                SELECT {at}, @document, @period, a.TableInstanceId, ti.TableDefId, a.Id, a.RowKey,
+                       {(byte)RowChangeAction.Added}, {userId}, {CellChangeOrigins.UserEdit}, {correlationId}
+                FROM   @added a
+                JOIN   doc.TableInstance ti ON ti.PeriodKey = @period AND ti.Id = a.TableInstanceId;
+
+                SELECT COUNT(*) AS Value FROM @added;
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false)).Single();
+        if (added > 0)
+        {
+            StaleCountsEpoch.Find(db)?.MarkDirty(db, [(periodKey.Value, documentId)]);
+        }
+
+        return added;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<long>> GetLateRowIdsAsync(
+        IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, LateRowsOf view, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+
+        return (await LateRowReader.OfInstancesAsync(db, monthRouter, tableInstanceIds, periodKey, view, ct).ConfigureAwait(false))
+            .Select(r => r.RowId)
+            .ToHashSet();
+    }
+
+    /// <summary>A month opened for the first time has no mirrors yet.</summary>
+    private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<int>> MonthsApprovedBeforeNewRowsAsync(
+        long documentId, int sheetDefId, IReadOnlyCollection<int> periods, CancellationToken ct)
+    {
+        // A new row takes the next id of the sequence the marks come from, so it is above every mark.
+        var newRow = new RowOfYear(sheetDefId, null, long.MaxValue, NoMirrors);
+        return (await SheetMonthApprovals.OfOriginalsAsync(db, documentId, [sheetDefId], periods, ct).ConfigureAwait(false))
+            .Where(a => LateRowRule.IsLate(a, newRow))
+            .Select(a => a.PeriodKey)
+            .ToHashSet();
     }
 
     /// <inheritdoc />
@@ -1547,6 +1675,15 @@ public sealed class RowStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (anchorRows.TrueForAll(r => present.Contains(r.RowKeyValue)))
+        {
+            return 0;
+        }
+
+        // R4: an approved month lacks every row added after its approval, so without this each opening would take the locks below
+        // for nothing. The answer that counts is the one under the lock.
+        if ((await SheetMonthApprovals
+                .OfOriginalsAsync(db, instance.DocumentId, [sheetDefId], [instance.PeriodKey], ct)
+                .ConfigureAwait(false)).Count > 0)
         {
             return 0;
         }

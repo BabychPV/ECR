@@ -30,7 +30,7 @@ public sealed class ApiSqlRetryingExecutionStrategy : SqlServerRetryingExecution
     /// <param name="maxRetryDelay">Maximum delay between retries.</param>
     public ApiSqlRetryingExecutionStrategy(
         ExecutionStrategyDependencies dependencies, int maxRetryCount, TimeSpan maxRetryDelay)
-        : base(dependencies, maxRetryCount, maxRetryDelay, errorNumbersToAdd: null)
+        : base(dependencies, maxRetryCount, maxRetryDelay, errorNumbersToAdd: [SqlStallClassifier.JobTargetNotLockedNumber])
     {
     }
 

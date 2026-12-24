@@ -103,7 +103,7 @@ public static class TemplatePackageFieldMap
 
         [typeof(RowDef)] = Make(
             ["RowKeyValue", "Ordinal", "LabelL10n", "RowKind", "ParentRowDefId", "IsReadOnly", "StyleId",
-             "CellDefaultsJson", "ExportName", "ExportAliasesJson", "CalculationRole", "CalculationTarget"],
+             "CellDefaultsJson", "ExportName", "ExportAliasesJson", "CalculationRole", "CalculationTarget", "MonthNumber"],
             new()
             {
                 ["Id"] = DbId,
@@ -159,7 +159,7 @@ public static class TemplatePackageFieldMap
             }),
 
         [typeof(HeaderFieldDef)] = Make(
-            ["Code", "LabelL10n", "Ordinal", "DataType", "IsRequired", "LookupRegistryDefId"],
+            ["Code", "LabelL10n", "Ordinal", "DataType", "IsRequired", "LookupRegistryDefId", "SystemRole"],
             new()
             {
                 ["Id"] = DbId,

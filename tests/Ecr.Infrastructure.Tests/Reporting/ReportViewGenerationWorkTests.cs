@@ -28,6 +28,10 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 
+    private const string OwnSheetRule = "NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100";
+
+    private const string LateRowRule = "EXISTS (SELECT 1 FROM rpt.fn_LateRow(";
+
     private const string GoldenProcedure = "rpt.usp_GenerateTemplateViews_GoldenMain1221";
 
     private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_viewwork");
@@ -80,20 +84,43 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
             var golden = await SnapshotAsync(prefixes);
             Assert.True(golden.Views.Count >= 8, $"views: {golden.Views.Count}");
 
+            // The first run puts in the condition of the late rows, which golden does not know; the second finds nothing to do.
             var actions = new List<string>();
-            foreach (var v in versions)
+            foreach (var again in new[] { false, true })
             {
-                actions.AddRange(await ActionsAsync(
-                    $"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v}, @MonthRouting = {(routing ? 1 : 0)}", 2));
+                actions.Clear();
+                foreach (var v in versions)
+                {
+                    actions.AddRange(await ActionsAsync(
+                        $"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v}, @MonthRouting = {(routing ? 1 : 0)}", 2));
+                }
+
+                Assert.All(actions, x => Assert.True(x == "Unchanged" || (!again && x == "Altered"), x));
             }
 
             var current = await SnapshotAsync(prefixes);
-            Assert.All(actions, x => Assert.Equal("Unchanged", x));
             Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
+            var withRule = 0;
+            var withLateRows = 0;
             foreach (var (name, text) in golden.Views)
             {
-                Assert.True(string.Equals(text, current.Views[name], StringComparison.Ordinal), $"view {name} differs (routing {routing})");
+                // Two meant differences: the rows by month of a monthly version take each month only from its own sheet, and the first
+                // month leaves out the rows added after its approval. Golden knows no such conditions; without them the texts are the same.
+                var lines = current.Views[name].Split('\n');
+                var now = string.Join('\n', lines.Where(l => !l.Contains(LateRowRule, StringComparison.Ordinal)));
+                withLateRows += now.Length == current.Views[name].Length ? 0 : 1;
+                var rule = name.EndsWith("_m", StringComparison.Ordinal) ? now.IndexOf(OwnSheetRule, StringComparison.Ordinal) : -1;
+                if (rule >= 0)
+                {
+                    withRule++;
+                    now = now[..now.LastIndexOf("WHERE", rule, StringComparison.Ordinal)].TrimEnd() + ";";
+                }
+
+                Assert.True(string.Equals(text, now, StringComparison.Ordinal), $"view {name} differs (routing {routing})");
             }
+
+            Assert.True(withRule > 0, "no view by month of a monthly version");
+            Assert.True(withLateRows > 0, "no view of a monthly version leaves out the late rows");
 
             Assert.Equal(golden.Slots, current.Slots);
         }
@@ -144,7 +171,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
 
         // A column of B's version is dropped (soft delete): only B is regenerated.
-        await ExecAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {b.TableIds[0]} AND Code LIKE N'N2%'");
+        await ExecAsync(FrozenStructure.RemoveColumns($"TableDefId = {b.TableIds[0]} AND Code LIKE N'N2%'"));
         var afterDrop = await RunAllAsync();
         Assert.Contains("Altered", afterDrop.Template);
         Assert.Equal(a.TableIds.Count + 1, afterDrop.Template.Count(x => x == "Skipped"));
@@ -194,6 +221,166 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Contains(after.Stable, x => x.View.StartsWith($"v_{b.TemplateCode}_", StringComparison.Ordinal) && x.Action == "Skipped");
         Assert.Equal(bDates, await ModifyDatesAsync(await ViewsAsync($"v_{b.TemplateCode}_")));
         Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+    }
+
+    /// <summary>
+    /// An update runs the script again and adds migrations. When the views would get the same text, nothing is built: the update
+    /// forgot every fingerprint before, so reports waited for minutes after each of them.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task An_update_that_changes_no_view_builds_none_again()
+    {
+        var a = await CreateTemplateAsync("UA", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, MixedColumns(withMonthCalc: false)),
+        ]);
+        await RunAllAsync();
+        var views = await ViewsAsync($"v_{a.TemplateCode}_");
+        var dates = await ModifyDatesAsync(views);
+
+        await RunViewScriptAsync(script => script);
+        await ExecAsync("INSERT INTO dbo.__EFMigrationsHistory (MigrationId, ProductVersion) VALUES (N'99991231235959_Synthetic', N'0')");
+
+        var after = await RunAllAsync();
+        Assert.Equal(["Skipped"], after.Template);
+        Assert.Equal(["Skipped"], after.Stable.Select(x => x.Action));
+        Assert.Equal(dates, await ModifyDatesAsync(views));
+    }
+
+    /// <summary>
+    /// The other side of the rule above: an update with another text of any generator builds every view again (its answer may differ),
+    /// and a view whose text comes out the same is still not touched.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "ФВ-10.2")]
+    [InlineData("PROCEDURE rpt.usp_GenerateTemplateViews")]
+    [InlineData("PROCEDURE rpt.usp_GenerateStableViews")]
+    [InlineData("PROCEDURE rpt.usp_GenerateMonthView")]
+    [InlineData("FUNCTION rpt.fn_ViewBranchSources")]
+    public async Task An_update_with_another_generator_builds_the_views_again(string generator)
+    {
+        var a = await CreateTemplateAsync("UG", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal)]),
+        ]);
+        await RunAllAsync();
+        var views = await ViewsAsync($"v_{a.TemplateCode}_");
+        var dates = await ModifyDatesAsync(views);
+
+        var created = $"CREATE OR ALTER {generator}";
+        await RunViewScriptAsync(script =>
+        {
+            Assert.Contains(created, script, StringComparison.Ordinal);
+            return script.Replace(created, "-- another generator\n" + created, StringComparison.Ordinal);
+        });
+
+        var after = await RunAllAsync();
+        Assert.DoesNotContain("Skipped", after.Template);
+        Assert.DoesNotContain(after.Stable, x => x.Action == "Skipped");
+        Assert.Contains("Unchanged", after.Template);
+        Assert.Equal(dates, await ModifyDatesAsync(views));
+    }
+
+    /// <summary>
+    /// The worker stops while the views are being changed (here: the connection is cut when the LAST view of the set is written). Every
+    /// view is then whole, old or new; the stable set of a template is all old; and the next run builds what is missing instead of
+    /// taking the set for finished.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "ФВ-10.2")]
+    [InlineData("usp_GenerateTemplateViews")]
+    [InlineData("usp_GenerateStableViews")]
+    public async Task A_build_cut_off_halfway_leaves_whole_views_and_is_done_again(string procedure)
+    {
+        var stable = procedure == "usp_GenerateStableViews";
+        var a = await CreateTemplateAsync("UX", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, MixedColumns(withMonthCalc: false)),
+        ], extraYearTable: true);
+        await RunAllAsync();
+        var prefix = $"v_{a.TemplateCode}_";
+        var old = await SnapshotAsync([prefix]);
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+
+        await ExecAsync(FrozenStructure.RemoveColumns($"Code IN (N'C2', N'Y2') AND TableDefId IN ({string.Join(',', a.TableIds)})"));
+        if (stable)
+        {
+            await ActionsAsync("EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = NULL, @OnlyIfChanged = 1", 2);
+        }
+
+        var before = await SnapshotAsync([prefix]);
+        var last = $"{prefix}SH_YT" + (stable ? "" : "_v1_0");
+        Assert.True(old.Views.ContainsKey(last), $"{last} is not among: {string.Join(", ", old.Views.Keys)}");
+
+        // The trigger holds the build at the last view; it is a part of the build's own transaction, like the ALTER VIEW itself.
+        await ExecAsync($"""
+            CREATE TRIGGER tr_test_hold_view ON DATABASE FOR CREATE_VIEW, ALTER_VIEW AS
+            IF EVENTDATA().value(N'(/EVENT_INSTANCE/ObjectName)[1]', N'sysname') = N'{last}'
+                WAITFOR DELAY '00:05:00';
+            """);
+        try
+        {
+            await using var connection = new SqlConnection(_sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            command.CommandText = $"EXEC rpt.{procedure} @TemplateVersionId = NULL, @OnlyIfChanged = 1";
+            var build = command.ExecuteNonQueryAsync();
+
+            // Cut the connection once the build stands inside the trigger, not after a guessed time.
+            var held = $"SELECT COUNT(*) FROM sys.dm_exec_requests WHERE session_id = {connection.ServerProcessId} AND wait_type = N'WAITFOR'";
+            for (var i = 0; i < 600 && !build.IsCompleted && (int)(await ScalarAsync(held))! == 0; i++)
+            {
+                await Task.Delay(200);
+            }
+
+            Assert.False(build.IsCompleted, "the build ended before it reached the last view");
+            Assert.Equal(1, await ScalarAsync(held));
+            await ExecAsync($"KILL {connection.ServerProcessId}");
+            await Assert.ThrowsAnyAsync<SqlException>(() => build);
+        }
+        finally
+        {
+            await ExecAsync("DROP TRIGGER tr_test_hold_view ON DATABASE");
+        }
+
+        var cut = await SnapshotAsync([prefix]);
+        Assert.Equal(before.Views[last], cut.Views[last]);
+        if (stable)
+        {
+            Assert.Equal(before.Views, cut.Views);
+            Assert.Equal(before.Slots, cut.Slots);
+        }
+
+        // The next run finishes the work: the same views as a build that nobody asked to skip anything.
+        var again = await RunAllAsync();
+        if (stable)
+        {
+            // The views of the versions were finished before the cut: only the stable ones are left to do.
+            Assert.Equal(["Skipped"], again.Template);
+        }
+        else
+        {
+            Assert.NotEqual(["Skipped"], again.Template);
+        }
+
+        Assert.Contains(again.Stable, x => x.View == $"{prefix}SH_YT" && x.Action == "Altered");
+        var finished = await SnapshotAsync([prefix]);
+        Assert.NotEqual(before.Views[last], finished.Views[last]);
+        await ActionsAsync("EXEC rpt.usp_GenerateTemplateViews", 2);
+        await ActionsAsync("EXEC rpt.usp_GenerateStableViews", 1);
+        var forced = await SnapshotAsync([prefix]);
+        Assert.Equal(forced.Views, finished.Views);
+        Assert.Equal(forced.Slots, finished.Slots);
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+    }
+
+    /// <summary>Runs the script of the report views as an update does.</summary>
+    private async Task RunViewScriptAsync(Func<string, string> edit)
+    {
+        var script = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Persistence", "Sql", "05-rpt-views.sql"));
+        foreach (var batch in Ecr.Infrastructure.Persistence.SqlBatches.Split(edit(script)))
+        {
+            await ExecAsync(batch);
+        }
     }
 
     /// <summary>
