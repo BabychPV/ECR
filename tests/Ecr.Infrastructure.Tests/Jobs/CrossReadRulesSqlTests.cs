@@ -20,6 +20,9 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait("Requirement", "cross-read-rules")]
 public sealed class CrossReadRulesSqlTests(SqlServerFixture sql, ITestOutputHelper output)
 {
+    /// <summary>A table that no dependency names itself: only its columns are named, with another table.</summary>
+    private const string ByColumnOnly = "named by its columns only";
+
     /// <summary>
     /// Every table (months calculated, entered, deleted, none) with every column (type, month, deleted), every offset and kind; a column
     /// of another table than the one named, a table without a column, names of nothing. The answers are the ones of the first rule.
@@ -43,6 +46,8 @@ public sealed class CrossReadRulesSqlTests(SqlServerFixture sql, ITestOutputHelp
             ["deleted months"] = [(CellDataType.Formula, true)],
             ["entered months, calculated deleted"] = [(CellDataType.Decimal, false), (CellDataType.Formula, true)],
             ["no months"] = [],
+            // Last, so that its columns lie outside the ones of the tables above.
+            [ByColumnOnly] = [(CellDataType.Calculated, false)],
         };
         var ids = new Dictionary<string, int>();
         var columns = new List<(string Table, int Id)>();
@@ -67,8 +72,8 @@ public sealed class CrossReadRulesSqlTests(SqlServerFixture sql, ITestOutputHelp
         await db.FormulaDefs.Where(f => f.Id == deletedFormula).ExecuteUpdateAsync(x => x.SetProperty(f => f.IsDeleted, true), ct);
 
         var nothing = await db.ColumnDefs.MaxAsync(c => c.Id, ct) + 1_000_000;
-        var named = columns.Select(c => (Table: (int?)ids[c.Table], Column: (int?)c.Id))
-            .Concat(ids.Values.Select(t => ((int?)t, (int?)null)))
+        var named = columns.Where(c => c.Table != ByColumnOnly).Select(c => (Table: (int?)ids[c.Table], Column: (int?)c.Id))
+            .Concat(ids.Where(t => t.Key != ByColumnOnly).Select(t => ((int?)t.Value, (int?)null)))
             .Concat([(null, null), (nothing, null), (null, columns[1].Id), (ids["calculated months"], nothing), (null, nothing)])
             // The column is of another table than the one named: each has its own answer.
             .Concat(columns.Select(c => ((int?)ids[c.Table == "calculated months" ? "no months" : "calculated months"], (int?)c.Id)))
@@ -130,7 +135,10 @@ public sealed class CrossReadRulesSqlTests(SqlServerFixture sql, ITestOutputHelp
         }
     }
 
-    /// <summary>Many dependencies: they are read as ranges, not by a seek for each of them, their formulas or their columns.</summary>
+    /// <summary>
+    /// Many dependencies: they are read as ranges, not by a seek for each of them, their formulas or their columns; deleted formulas
+    /// among the others do not break the ranges.
+    /// </summary>
     [Fact]
     public async Task Many_dependencies_are_read_as_ranges()
     {
@@ -147,6 +155,12 @@ public sealed class CrossReadRulesSqlTests(SqlServerFixture sql, ITestOutputHelp
         output.WriteLine($"{pages} pages for {count} dependencies");
         Assert.True(count > 7000, $"{count} dependencies");
         Assert.True(pages <= count / 5, $"{pages} pages for {count} dependencies");
+
+        await db.FormulaDefs.Where(f => f.Id % 2 == 0 && db.TableDefs.Any(t => t.Id == f.TableDefId && t.SheetDefId == own.SheetDefId))
+            .ExecuteUpdateAsync(x => x.SetProperty(f => f.IsDeleted, true), ct);
+        var half = await PagesAsync(db, own.TemplateVersionId, ct);
+        output.WriteLine($"{half} pages with every second formula deleted");
+        Assert.True(half <= pages + 60, $"{pages} pages, {half} with every second formula deleted");
     }
 
     /// <summary>The lowest of five reads, after one that pays for the plan.</summary>
