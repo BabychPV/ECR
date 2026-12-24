@@ -125,6 +125,42 @@ public sealed partial class PermitFieldRoleTests
         Assert.Equal("2", (await source.GetPermit.HandleAsync(permit.Id, null, default)).Fields[1].Value);
     }
 
+    /// <summary>Reading asks the database the same number of times for 1 field and for 30; a save may only need more batches of rows.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Number_of_fields_does_not_multiply_the_commands()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        var one = await CountAsync(h, 0, 1, "R-1");
+        var thirty = await CountAsync(h, 1, 30, "R-2");
+        Assert.True(thirty.Read == one.Read, $"read: {one.Read} -> {thirty.Read}");
+        Assert.True(thirty.Save <= one.Save + 2, $"save: {one.Save} -> {thirty.Save}");
+    }
+
+    /// <summary>Extends the type to the given number of fields and counts the commands of one save with all of them and of one read.</summary>
+    private async Task<(int Save, int Read)> CountAsync(PermitHarness h, int has, int wanted, string number)
+    {
+        var draft = await DraftWithAsync(h, [.. Enumerable.Range(has, wanted - has).Select(i => HeaderField($"X{i}", "String"))]);
+        await using var publish = await h.NextRequestAsync();
+        await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("more fields for the count", draft.RowVersion), default);
+        await using var create = await h.NextRequestAsync();
+        var created = await create.CreatePermit.HandleAsync(New(number, null), default);
+
+        var counter = new DbCommandCounter();
+        await using var counted = await PermitHarness.CreateAsync(sql, h.Permissions, h.UserId, counter);
+        var fields = Enumerable.Range(0, wanted).ToDictionary(i => $"X{i}", string? (i) => $"v{i}");
+        await counted.UpdatePermit.HandleAsync(
+            created.Id, new UpdatePermitRequest(created.RowVersion, number, "North", null, From, To, null, null, fields), default);
+        var save = counter.Tally.Snapshot().Total;
+
+        counter.Tally.Reset();
+        await using var reading = await PermitHarness.CreateAsync(sql, h.Permissions, h.UserId, counter);
+        Assert.Equal(wanted, (await reading.GetPermit.HandleAsync(created.Id, null, default)).Fields.Count(f => f.Value is not null));
+        return (save, counter.Tally.Snapshot().Total);
+    }
+
     private static async Task RequiresDecisionAsync(PermitHarness h, Func<PermitHarness, Task> action)
     {
         await using var request = await h.NextRequestAsync();
