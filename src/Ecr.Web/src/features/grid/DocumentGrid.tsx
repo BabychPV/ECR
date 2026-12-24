@@ -53,6 +53,7 @@ import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetL
 import { isMissingColumns, isSliceEmpty } from './emptiness';
 import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
 import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
+import { lateColumnMark } from './lateColumn';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
 import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
@@ -4558,6 +4559,9 @@ export function gridColumns(
       : column.isRequiredByMethodology
         ? t('grid.columnRequiredSomeRows')
         : null;
+    // A column added after a month was approved says so in its head, next to what it requires.
+    const late = lateColumnMark(column);
+    const headHint = [requiredHint, late?.hint].filter((part) => part !== null && part !== undefined).join(' ');
     const needsCount = needsHeader?.counts.get(column.code) ?? 0;
     const monthState = monthStatus.get(column.code) ?? null;
     const endsAt = ends.get(column.header);
@@ -4595,12 +4599,12 @@ export function gridColumns(
 
     const headerStyled = headerStyleProps(slice.headerStyle);
     const headerProperties =
-      requiredHint === null && !isNumeric && headerStyled === null && !decisionTarget && !sortDirs.has(column.code)
+      headHint === '' && !isNumeric && headerStyled === null && !decisionTarget && !sortDirs.has(column.code)
         ? null
         : {
             // ✎ fx-issues-counters-1215: `aria-required` — only for a template column (the whole column is required); a methodology column
             // says "for some of the rows" via the tooltip, without a "whole column required" attribute for the screen reader.
-            ...(requiredHint === null ? {} : column.isRequired ? { title: requiredHint, 'aria-required': 'true' } : { title: requiredHint }),
+            ...(headHint === '' ? {} : column.isRequired ? { title: headHint, 'aria-required': 'true' } : { title: headHint }),
             ...(isNumeric || headerStyled !== null || decisionTarget
               ? {
                   class: [
@@ -4663,7 +4667,7 @@ export function gridColumns(
       // hears "Name, Submitted". A column without a mark and without a unit stays an ordinary header.
       // ✎ DOCUX L2 (§4.3): the asterisk is a separate "value needed" colour sign (`aria-hidden`: the requirement is told to the screen reader by
       // the header's `aria-required` and the tooltip), next to it — the number of empty required cells of the column (a button — to the first).
-      ...(column.unitSymbol === null && monthState === null && !isRequired && endsAt === undefined
+      ...(column.unitSymbol === null && monthState === null && !isRequired && endsAt === undefined && late === null
         ? {}
         : {
             columnTemplate: (h) =>
@@ -4717,6 +4721,9 @@ export function gridColumns(
                       h('span', { class: 'ecr-header-sr' }, ', '),
                       h('span', { class: 'ecr-header-unit' }, column.unitSymbol),
                     ]),
+                ...(late === null
+                  ? []
+                  : [h('span', { class: 'ecr-header-sr' }, ', '), h('span', { class: 'ecr-header-late', 'data-late-column': column.code }, late.text)]),
               ]),
           }),
 

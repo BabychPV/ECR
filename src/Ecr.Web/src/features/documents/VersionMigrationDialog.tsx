@@ -106,6 +106,9 @@ export function itemKindText(kind: string): string {
       return t('documents.migrateKindLockedMonthRowsDisappear');
     case 'YearTotalFormula':
       return t('documents.migrateKindYearTotalFormula');
+    // A note: the approved months stay without the new column.
+    case 'ColumnAfterApproval':
+      return t('documents.migrateKindColumnAfterApproval');
     // months-by-data: a note, it stops nobody.
     case 'TakenByCode':
       return t('documents.migrateKindTakenByCode');

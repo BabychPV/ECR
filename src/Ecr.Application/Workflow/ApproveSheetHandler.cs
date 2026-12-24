@@ -370,7 +370,7 @@ public sealed class ApproveSheetHandler(
             Domain.Errors.ErrorCodes.SubmitBlocked,
             onlyHidden
                 ? "Затвердження неможливе: є зауваження поза вашою видимістю."
-                : $"Затвердження неможливе: {problem} — {shown.Count}.",
+                : $"The sheet cannot be approved: {problem}: {shown.Count}.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = onlyHidden ? Validation.HiddenValidationIssues.MessageKey : messageKey,
@@ -505,14 +505,14 @@ public sealed class ApproveSheetHandler(
                     .ConfigureAwait(false);
                 if (errors.Count > 0)
                 {
-                    await ThrowBlockedAsync(FormulaErrorsMessageKey, "помилок формул", errors, profile, documentId, key, ct).ConfigureAwait(false);
+                    await ThrowBlockedAsync(FormulaErrorsMessageKey, "formula errors", errors, profile, documentId, key, ct).ConfigureAwait(false);
                 }
 
                 // The document moved to a version with a new required column after the submission.
                 var added = await snapshotRefresh.RequiredAddedAfterSubmissionAsync(key, currentUser.Language, ct).ConfigureAwait(false);
                 if (added.Count > 0)
                 {
-                    await ThrowBlockedAsync(RequiredAddedMessageKey, "порожніх обов'язкових комірок", added, profile, documentId, key, ct)
+                    await ThrowBlockedAsync(RequiredAddedMessageKey, "empty cells of required columns added after the submission", added, profile, documentId, key, ct)
                         .ConfigureAwait(false);
                 }
             }
