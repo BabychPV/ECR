@@ -228,4 +228,47 @@ public sealed class PatchCellsYearLayoutPreviousTests
             DocumentId, 3, 2026, Arg.Any<CancellationToken>());
         await _rows.Received(1).GetRowIdsAsync(OwnerInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
     }
+
+    /// <summary>
+    /// Two routed tables in one package are two writes of one transaction: the rows of both are named before the first of them,
+    /// so no row is asked for after a cell (deadlock with the first calculation of the same rows).
+    /// </summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Finding", "fx-first-calculation-deadlock-with-edit")]
+    public async Task A_package_of_two_routed_tables_names_the_rows_of_both_before_the_first_write()
+    {
+        const long secondInstance = 501;
+        const long secondRow = 1002;
+        const int secondPeriod = 202602;
+        _rows.ResolveTableInstanceAsync(secondInstance, Arg.Any<CancellationToken>())
+             .Returns(new TableInstanceRef(secondInstance, DocumentId, TableDefId: 3, TemplateVersionId: 2, PeriodKey: secondPeriod));
+        _rows.GetRowsAsync(secondInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+             .Returns(new List<RowState> { new(RowKeyValue, secondRow, "0x0B", IsOrphaned: false) });
+        _rows.GetRowIdsAsync(secondInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+             .Returns(new Dictionary<string, long> { [RowKeyValue] = secondRow });
+        _periods.FindPeriodBoundsAsync(DocumentId, secondPeriod, Arg.Any<CancellationToken>())
+                .Returns(new PeriodBounds(new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28)));
+        _access.CanEditCellsAsync(
+                   Arg.Any<AccessProfile>(), secondInstance, Arg.Any<PeriodKey>(),
+                   Arg.Any<IReadOnlyCollection<CellAddress>>(), Arg.Any<CancellationToken>())
+               .Returns(call => call.ArgAt<IReadOnlyCollection<CellAddress>>(3).ToDictionary(a => a, _ => EditDecision.Allow()));
+        var router = Router(yearLayout: true);
+        router.ForeignColumnsAsync(
+                  Arg.Any<MonthRoutingDocument>(), Arg.Any<TableDef>(), PeriodKey.Parse(secondPeriod), Arg.Any<CancellationToken>())
+              .Returns((IReadOnlyList<ForeignColumn>)[new ForeignColumn(_lookup, PeriodKey.Parse(OwnerPeriod))]);
+
+        var steps = new List<string>();
+        _cells.When(c => c.PlanRows(Arg.Any<IEnumerable<(int, long)>>(), true))
+              .Do(call => steps.Add("rows " + string.Join(' ', call.ArgAt<IEnumerable<(int, long)>>(0).Select(r => r.Item2).Distinct().Order())));
+        _cells.When(c => c.ApplyBatchAsync(Arg.Any<IReadOnlyCollection<CellChangeSet>>(), Arg.Any<CancellationToken>()))
+              .Do(_ => steps.Add("write"));
+
+        PatchCellsRequest Request(long instance, int period, string version) => new(instance, period, "UserEdit",
+            [new PatchRow(RowKeyValue, version, [new PatchCell("Permit_M09", EntryId, Expected: new ExpectedCellValue(EntryId))])]);
+        var outcomes = await Handler(router).HandleManyAsync(
+            [Request(ViewInstance, ViewPeriod, "0x0A"), Request(secondInstance, secondPeriod, "0x0B")], CancellationToken.None);
+
+        Assert.All(outcomes, o => Assert.Null(o.Failure));
+        Assert.Equal([$"rows {ViewRow} {secondRow} {OwnerRow}", "write", "write"], steps);
+    }
 }
