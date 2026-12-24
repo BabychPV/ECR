@@ -314,10 +314,10 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.Equal(kept, warning is not null);
         if (warning is not null)
         {
-            // How many cells, which months and on which sheet: without them nobody knows what to return for editing.
+            // How many cells, which months and on which sheet (by its name): without them nobody knows what to return for editing.
             await using var db = scene.NewContext();
-            var code = await db.SheetDefs.Where(s => s.Id == approvedSheet).Select(s => s.Code).SingleAsync();
-            Assert.Equal(("1", $"{code}: 02.2026"), (warning.Args?["count"], warning.Args?["months"]));
+            var sheetName = await db.SheetDefs.Where(s => s.Id == approvedSheet).Select(s => s.NameL10n).SingleAsync();
+            Assert.Equal(("1", $"{sheetName.Get("en")}: 02.2026"), (warning.Args?["count"], warning.Args?["months"]));
         }
     }
 
@@ -411,7 +411,7 @@ public sealed partial class PermitRuntimeRowsTests
     }
 
     /// <summary>Користувач із записом у проєкт; період відкрито, а рядки з дозволу вже заведені відкриттям документа.</summary>
-    private async Task<AccessProfile> OpenPeriodProfileAsync(Scene scene)
+    private async Task<AccessProfile> OpenPeriodProfileAsync(Scene scene, params int[] hiddenSheets)
     {
         await using (var db = scene.NewContext())
         {
@@ -426,7 +426,13 @@ public sealed partial class PermitRuntimeRowsTests
         setup.Users.Add(user);
         await setup.SaveChangesAsync();
 
-        return new AccessBuilder { UserId = user.Id }
+        var access = new AccessBuilder { UserId = user.Id };
+        foreach (var sheetDefId in hiddenSheets)
+        {
+            access.Deny(ResourceKind.Sheet, sheetDefId);
+        }
+
+        return access
             .Grant(ResourceKind.Project, scene.ProjectId, GrantLevel.Write)
             .Permission("Registry.View")
             .Permission("Document.View") // PT-8: оновлення з дозволу — запис у документ

@@ -111,7 +111,86 @@ public sealed class GetConsistencyIssuesHandler(
             .ReadIssuesAsync(rule, openOnly, (byte?)severity, text, page, ct)
             .ConfigureAwait(false);
 
-        return await WithVisibleWhereAsync(result, ct).ConfigureAwait(false);
+        var located = await WithVisibleWhereAsync(result, ct).ConfigureAwait(false);
+
+        return await WithVisibleDocumentNamesAsync(located, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Names of the parameters of a finding text that hold the number of a document.</summary>
+    private static readonly string[] DocumentParameters = ["documentId", "sourceDocumentId"];
+
+    /// <summary>What stands in the text instead of the number of a document the reader may not open.</summary>
+    public const string HiddenDocument = "—";
+
+    /// <summary>
+    /// Takes the numbers of documents out of the text of a finding for a reader who may not open them.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ A finding is stored once for all readers, so the text keeps the numbers and is cleaned when it is GIVEN OUT. The question
+    /// to the access service is ONE for the whole page (<see cref="Documents.SourceDocumentNames.OfAsync"/>), not one per finding. A
+    /// text that is not an envelope (an old row) names nothing and stays as it is. The mail of the nightly check carries only the
+    /// counts of the rules, never the text of a finding.
+    /// </remarks>
+    private async Task<ConsistencyIssuePage> WithVisibleDocumentNamesAsync(ConsistencyIssuePage result, CancellationToken ct)
+    {
+        var decoded = new Dictionary<long, JobProgressMessageEnvelope>();
+        var ids = new HashSet<long>();
+        foreach (var item in result.Items)
+        {
+            if (!JobProgressMessageCodec.TryDecode(item.Message, out var envelope) || envelope.Params is null)
+            {
+                continue;
+            }
+
+            var found = false;
+            foreach (var name in DocumentParameters)
+            {
+                if (envelope.Params.TryGetValue(name, out var raw)
+                    && long.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
+                {
+                    ids.Add(id);
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                decoded[item.Id] = envelope;
+            }
+        }
+
+        if (ids.Count == 0 || currentUser.UserId is not { } userId)
+        {
+            return result;
+        }
+
+        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        var open = await Documents.SourceDocumentNames.OfAsync(access, profile, ids, ct).ConfigureAwait(false);
+
+        var items = new List<ConsistencyIssueView>(result.Items.Count);
+        foreach (var item in result.Items)
+        {
+            if (!decoded.TryGetValue(item.Id, out var envelope))
+            {
+                items.Add(item);
+                continue;
+            }
+
+            var values = new Dictionary<string, string>(envelope.Params!, StringComparer.Ordinal);
+            foreach (var name in DocumentParameters)
+            {
+                if (values.TryGetValue(name, out var raw)
+                    && !(long.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)
+                         && open.Contains(id)))
+                {
+                    values[name] = HiddenDocument;
+                }
+            }
+
+            items.Add(item with { Message = JobProgressMessageCodec.Encode(envelope with { Params = values }) });
+        }
+
+        return result with { Items = items };
     }
 
     /// <summary>Типи сутностей, місце яких можна безпечно вивести (див. <c>ResolveLocationsAsync</c>).</summary>
