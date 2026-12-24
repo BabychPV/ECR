@@ -806,12 +806,24 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// <remarks>
     /// The lock of the target makes the look sure: without it a row that another request has just put there is found only in the index, that
     /// is entry first and row after it, while a third request already goes the right way. It is held until the end of the transaction, like
-    /// the entry in the index before. A deadlock on it is only a return code; the request then goes on without it.
+    /// the entry in the index before, and stands in the same place: after the locks of documents, months and their journal, because a change
+    /// queues its jobs with its last statement.
+    /// <para>
+    /// ⛔ A deadlock on it is no error for the server, only a return code. Nobody goes on without the lock: the number
+    /// <see cref="SqlStallClassifier.JobTargetNotLockedNumber"/> is treated like a deadlock everywhere (repeated, else "database busy").
+    /// </para>
     /// </remarks>
     internal const string LockWaitingOfTargetSql = """
-            DECLARE @first nvarchar(100) = NULL, @targetLock nvarchar(255) = N'ecr.job-target.' + UPPER(@target);
+            DECLARE @first nvarchar(100) = NULL, @targetLock nvarchar(255) = N'ecr.job-target.' + UPPER(@target), @locked int = 0;
             IF @target IS NOT NULL
-                EXEC sys.sp_getapplock @Resource = @targetLock, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = -1;
+                EXEC @locked = sys.sp_getapplock @Resource = @targetLock, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = -1;
+            IF @locked < 0
+            BEGIN
+                -- Ends what this statement began; the transaction of a caller is the caller's to end.
+                IF @@TRANCOUNT > 1 COMMIT TRANSACTION;
+                ELSE ROLLBACK TRANSACTION;
+                THROW 51205, N'The lock of a job target was not granted.', 1;
+            END;
             IF @target IS NOT NULL
                 SELECT @first = p.JobId
                 FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
@@ -952,6 +964,20 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             FROM OPENJSON(@batch) WITH (o int, i nvarchar(100), c nvarchar(64), l varchar({{JobLanes.MaxLength}}),
                 p nvarchar(max), t nvarchar({{JobProgress.MaxTargetKeyLength}}), u int, r nvarchar({{JobProgress.MaxCorrelationIdLength}}),
                 d bigint, w bigint, s bit, m nvarchar(100)) AS r;
+            -- Several targets in one transaction: all their locks first, in one order for everybody.
+            DECLARE @locks TABLE (Place int NOT NULL PRIMARY KEY, Name nvarchar(255) NOT NULL);
+            IF @targets IS NOT NULL
+                INSERT INTO @locks (Place, Name)
+                SELECT CAST([key] AS int), N'ecr.job-target.' + UPPER([value] COLLATE DATABASE_DEFAULT) FROM OPENJSON(@targets);
+            DECLARE @place int = -1, @next nvarchar(255), @granted int;
+            WHILE @targets IS NOT NULL
+            BEGIN
+                SET @next = NULL;
+                SELECT TOP (1) @place = Place, @next = Name FROM @locks WHERE Place > @place ORDER BY Place;
+                IF @next IS NULL BREAK;
+                EXEC @granted = sys.sp_getapplock @Resource = @next, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = -1;
+                IF @granted < 0 THROW 51205, N'The lock of a job target was not granted.', 1;
+            END;
             DECLARE @out TABLE (Ord int NOT NULL PRIMARY KEY, JobId nvarchar(100) NULL, Outcome int NOT NULL);
             DECLARE @ord int = -1, @tranAtStart int = @@TRANCOUNT, @newId nvarchar(100), @code nvarchar(64),
                 @lane varchar({{JobLanes.MaxLength}}), @payload nvarchar(max), @target nvarchar({{JobProgress.MaxTargetKeyLength}}), @user int,
@@ -1053,14 +1079,12 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 }, ct).ConfigureAwait(false);
             }
             catch (SqlException ex) when (attempt < 3
-                && (IsDuplicateKey(ex) || (ex.Number == DeadlockVictim && db.Database.CurrentTransaction is null)))
+                && (IsDuplicateKey(ex) || (SqlStallClassifier.IsDeadlock(ex) && db.Database.CurrentTransaction is null)))
             {
                 // A deadlock has rolled back this statement and nothing else: there is no transaction of a caller to be told about it.
             }
         }
     }
-
-    private const int DeadlockVictim = 1205;
 
     /// <inheritdoc />
     /// <remarks>
@@ -1079,6 +1103,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             m = JobPayloadMerge.ArrayPathOf(request.JobCode),
         }).ToList();
 
+        // Without a transaction of the caller every row has one of its own and holds one target at a time. The order is that of the text,
+        // the same for every process.
+        var targets = db.Database.CurrentTransaction is null
+            ? null
+            : JsonSerializer.Serialize(requests.Select(r => r.TargetKey?.ToUpperInvariant()).OfType<string>()
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+
         var results = new JobEnqueueResult?[requests.Count];
         var start = 0;
         while (start < rows.Count)
@@ -1088,6 +1119,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             await RunAsync(EnqueueBatchSql, p =>
             {
                 p.Add("@batch", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(chunk);
+                p.Add("@targets", SqlDbType.NVarChar, -1).Value = Db(start == 0 ? targets : null);
                 p.Add("@maxPayload", SqlDbType.Int).Value = JobQueueLimits.MaxPayloadLength;
                 BindDeferral(p);
                 AddShown(p);

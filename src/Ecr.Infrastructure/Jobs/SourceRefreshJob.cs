@@ -238,10 +238,14 @@ public sealed class SourceRefreshJob(
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-            // Without the lock after ten seconds the source is asked twice at worst.
+            // Nobody goes on without the lock: the number is repeated by the strategy, else the answer is "database busy, try again".
             await db.Database
                 .ExecuteSqlAsync(
-                    $"EXEC sp_getapplock @Resource = {"ecr.source-refresh." + key}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000;",
+                    $"""
+                    DECLARE @granted int;
+                    EXEC @granted = sys.sp_getapplock @Resource = {"ecr.source-refresh." + key}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000;
+                    IF @granted < 0 THROW 51205, N'The lock of a source was not granted.', 1;
+                    """,
                     ct)
                 .ConfigureAwait(false);
             var job = await lookup.FindAsync(key, knownJobId: null, ct).ConfigureAwait(false) is { IsLive: true } live
