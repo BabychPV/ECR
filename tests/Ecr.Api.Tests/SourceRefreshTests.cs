@@ -296,7 +296,8 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
         await Task.WhenAny(presses);
         if (presses.IsFaulted)
         {
-            output.WriteLine(app.ErrorsText);
+            // "Database busy" is a warning of the server, not an error.
+            output.WriteLine(string.Join("\n", app.ServerLog.Where(l => l.Contains("SqlException", StringComparison.Ordinal)).Append(app.ErrorsText)));
         }
 
         var answers = await presses;

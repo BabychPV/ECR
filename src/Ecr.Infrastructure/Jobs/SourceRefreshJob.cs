@@ -215,7 +215,7 @@ public sealed class SourceRefreshJob(
             var end = job is null || job.StartedAt < since ? Ended.TooEarly : endOf(job);
             if (end == Ended.TooEarly)
             {
-                reading.Awaited[key] = await jobs.EnqueueCoalescedAsync<TJob>(target, work, ct, createdByUserId: null).ConfigureAwait(false);
+                reading.Awaited[key] = await JoinOrStartAsync<TJob>(key, target, work, lookup, ct).ConfigureAwait(false);
                 reading.Waiting.Add(source);
                 return;
             }
@@ -227,6 +227,29 @@ public sealed class SourceRefreshJob(
             }
         }
     }
+
+    /// <summary>
+    /// Several refreshes find at the same moment that nobody reads the source. One of them starts the reading, the others look once more and
+    /// join it: by then it may already run, and the queue joins only what still waits.
+    /// </summary>
+    private Task<string> JoinOrStartAsync<TJob>(string key, string target, object work, SourceJobLookup lookup, CancellationToken ct)
+        where TJob : IBackgroundJob
+        => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+            // Without the lock after ten seconds the source is asked twice at worst.
+            await db.Database
+                .ExecuteSqlAsync(
+                    $"EXEC sp_getapplock @Resource = {"ecr.source-refresh." + key}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000;",
+                    ct)
+                .ConfigureAwait(false);
+            var job = await lookup.FindAsync(key, knownJobId: null, ct).ConfigureAwait(false) is { IsLive: true } live
+                ? live.JobId
+                : await jobs.EnqueueCoalescedAsync<TJob>(target, work, ct, createdByUserId: null).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return job;
+        });
 
     /// <summary>What an ended job of a source means for this refresh.</summary>
     private enum Ended
