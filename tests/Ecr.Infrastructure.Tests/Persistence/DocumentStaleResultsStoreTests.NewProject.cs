@@ -16,11 +16,21 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <remarks>
 /// SQL Server has no rows of such a project in its statistics and estimates one, also with <c>RECOMPILE</c>. Then it takes nested loops, and
 /// what is written as one read of the month can be repeated for every document. So the statistics are refreshed BEFORE the project is
-/// arranged and kept from being refreshed by themselves until the end of the test. The limit is on rows, not on time.
+/// arranged and kept from being refreshed by themselves until the end of the test.
+/// <para>
+/// The limit is on every operator that reads a table: its index once, or a few rows and pages per document that has a run in the month. So
+/// it doesn't depend on what other tests left in the database. Documents and runs of other months are added on purpose: a reader that
+/// looks each of them up, or scans all runs ever made, is over the limit also in an empty database.
+/// </para>
 /// </remarks>
 public sealed partial class DocumentStaleResultsStoreTests
 {
     private const int NewProjectDocuments = 200;
+
+    /// <summary>Documents without a run in the month; each has a current run in <see cref="OtherMonths"/> other months.</summary>
+    private const int OtherDocuments = 3_000;
+
+    private const int OtherMonths = 4;
 
     /// <summary>The tables the branch reads; their statistics are fixed for the time of the test.</summary>
     private static readonly string[] FormulaBranchTables =
@@ -42,6 +52,7 @@ public sealed partial class DocumentStaleResultsStoreTests
         const int Period = 202508;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         await using var db = builder.CreateContext();
+        await OtherDocumentsAsync(builder, db);
         await StatisticsAsync("WITH FULLSCAN, NORECOMPUTE");
         try
         {
@@ -58,15 +69,13 @@ public sealed partial class DocumentStaleResultsStoreTests
             var expected = reader == "page" ? page : documents;
             Assert.Equal(expected.Order(), rows.Select(r => r.DocumentId).Where(documents.Contains).Distinct().Order());
 
-            // Everything the branch can read once (it is there up to four times in a statement), and a few rows per document. Repeated for
-            // every document, the instances of the month alone are documents x documents.
-            var once = await db.RegistryUses.CountAsync() + await db.FormulaDefs.CountAsync()
-                       + await db.TableInstances.CountAsync(t => t.PeriodKeyValue == Period)
-                       + await db.CalculationRuns.CountAsync(r => r.PeriodKey == Period);
-            var limit = (4L * once) + (20L * NewProjectDocuments);
             var command = Assert.Single(capture.Commands);
-            var read = await FormulaBranchRowsAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" });
-            Assert.True(read.Values.All(r => r <= limit), $"limit {limit}: {string.Join(", ", read.Select(r => $"{r.Key} {r.Value}"))}\n{_operators}");
+            var months = await db.CalculationRuns.Where(r => r.PeriodKey == Period && r.Status == "Current")
+                .Select(r => new { r.ProjectId, r.DocumentId }).ToListAsync();
+            var projects = months.Where(r => r.DocumentId == null).Select(r => r.ProjectId).ToList();
+            var withRun = months.Count + await db.Documents.CountAsync(d => projects.Contains(d.ProjectId));
+            var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, withRun);
+            Assert.True(over.Count == 0, $"{withRun} documents, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
         }
         finally
         {
@@ -106,6 +115,27 @@ public sealed partial class DocumentStaleResultsStoreTests
         return documents;
     }
 
+    /// <summary>Documents of another project with current, old runs in other months only; once for the database, it is shared.</summary>
+    private static async Task OtherDocumentsAsync(TestDocumentBuilder builder, EcrDbContext db)
+    {
+        if (await db.Documents.AnyAsync(d => d.BusinessKey.StartsWith("NPO-")))
+        {
+            return;
+        }
+
+        var other = await builder.BuildAsync(periodKey: 202401, ct: CancellationToken.None);
+        var longAgo = Now.AddYears(-1);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId)
+            SELECT TOP ({OtherDocuments}) {other.ProjectId}, CONCAT(N'NPO-', NEWID()), {Now}, 1, {Now}, 1
+              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            SELECT d.ProjectId, 202401 + m.value, d.Id, N'Current', {longAgo}, {longAgo}
+              FROM doc.Document AS d CROSS JOIN (SELECT TOP ({OtherMonths}) ROW_NUMBER() OVER (ORDER BY object_id) AS value FROM sys.all_objects) AS m
+             WHERE d.ProjectId = {other.ProjectId};
+            """);
+    }
+
     private async Task StatisticsAsync(string options)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -140,21 +170,42 @@ public sealed partial class DocumentStaleResultsStoreTests
         return string.Join('\n', lines);
     }
 
-    /// <summary>Rows read from each table of the branch, and rows that came out of all spools.</summary>
-    private async Task<Dictionary<string, long>> FormulaBranchRowsAsync(CapturedCommand command)
+    /// <summary>
+    /// The operators that read more than their index once and a few rows and pages per document. A run itself (its primary key) is only
+    /// looked up: that table keeps every run ever made.
+    /// </summary>
+    private async Task<List<string>> OverLimitAsync(CapturedCommand command, int documents)
     {
         XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var operators = XDocument.Parse(await ActualPlanAsync(command)).Descendants(ns + "RelOp").ToList();
         _operators = OperatorsText(operators);
-        long Rows(XElement op) => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread")
-            .Sum(t => long.Parse((string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows") ?? "0", CultureInfo.InvariantCulture));
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var sizes = (await db.Database.SqlQuery<IndexSize>($"""
+                SELECT CONCAT('[', OBJECT_NAME(s.object_id), '].[', i.name, ']') AS Name, s.row_count AS [Rows], s.used_page_count AS Pages
+                  FROM sys.dm_db_partition_stats AS s
+                  JOIN sys.indexes AS i ON i.object_id = s.object_id AND i.index_id = s.index_id
+                """).ToListAsync())
+            .GroupBy(s => s.Name).ToDictionary(g => g.Key, g => (Rows: g.Sum(s => s.Rows), Pages: g.Sum(s => s.Pages)));
 
-        string[] tables = ["[CalculationRun]", "[TableInstance]", "[RegistryUse]", "[FormulaDef]"];
-        var read = tables.ToDictionary(
-            t => t,
-            t => operators.Where(op => op.Elements().Any(e => e.Elements(ns + "Object").Any(o => (string?)o.Attribute("Table") == t))).Sum(Rows));
-        Assert.True(read["[TableInstance]"] > 0, "the plan does not read doc.TableInstance");
-        read["spools"] = operators.Where(op => ((string?)op.Attribute("PhysicalOp"))!.EndsWith("Spool", StringComparison.Ordinal)).Sum(Rows);
-        return read;
+        var over = new List<string>();
+        foreach (var op in operators)
+        {
+            long Sum(params string[] names) => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread")
+                .Sum(t => names.Select(n => (string?)t.Attribute(n)).Where(v => v is not null).Select(v => long.Parse(v!, CultureInfo.InvariantCulture)).FirstOrDefault());
+            var source = op.Elements().Elements(ns + "Object").FirstOrDefault();
+            var name = source is null ? (string?)op.Attribute("PhysicalOp") : $"{(string?)source.Attribute("Table")}.{(string?)source.Attribute("Index")}";
+            var once = name is null || name == "[CalculationRun].[PK_CalculationRun]" ? default : sizes.GetValueOrDefault(name);
+            var spool = source is null && name!.EndsWith("Spool", StringComparison.Ordinal);
+            var (rows, pages) = (Sum("ActualRowsRead", "ActualRows"), Sum("ActualLogicalReads"));
+            if ((source is not null || spool) && (rows > once.Rows + (5L * documents) || pages > once.Pages + (20L * documents)))
+            {
+                over.Add($"{(string?)op.Attribute("NodeId")} {name}: rows {rows} of {once.Rows}, pages {pages} of {once.Pages}");
+            }
+        }
+
+        Assert.Contains("[TableInstance]", _operators, StringComparison.Ordinal);
+        return over;
     }
+
+    private sealed record IndexSize(string Name, long Rows, long Pages);
 }

@@ -12,7 +12,7 @@ namespace Ecr.Application.Tests.Templates;
 public sealed class RowMonthRuleTests
 {
     [Theory]
-    [InlineData(TableLayoutKind.PerPeriodInstance, (byte)12, null)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, (byte)12, "err.ECR-TMPL-0422.rowMonthNotYet")] // null again with lane fx-month-rows-two-numbers
     [InlineData(TableLayoutKind.PerPeriodInstance, (byte)13, "err.ECR-TMPL-0422.rowMonthInvalid")]
     [InlineData(TableLayoutKind.MonthsInColumns, (byte)3, "err.ECR-TMPL-0422.rowMonthLayout")]
     [InlineData(TableLayoutKind.Static, (byte)3, "err.ECR-TMPL-0422.rowMonthLayout")]

@@ -1,6 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/PermitFieldRoleTests.Cost.cs
 using Ecr.Application.Permits.Dto;
-using Ecr.Domain.Enums;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
