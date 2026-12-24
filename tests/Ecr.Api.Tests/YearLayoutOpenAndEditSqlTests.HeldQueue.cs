@@ -38,22 +38,22 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
     }
 
     [Theory]
-    [InlineData(Change.Cell, HeldEnqueue.End.Queued)]
-    [InlineData(Change.Cell, HeldEnqueue.End.Failed)]
-    [InlineData(Change.Cell, HeldEnqueue.End.Cancelled)]
-    [InlineData(Change.Import, HeldEnqueue.End.Queued)]
-    [InlineData(Change.Import, HeldEnqueue.End.Failed)]
-    [InlineData(Change.NewRow, HeldEnqueue.End.Queued)]
-    [InlineData(Change.NewRow, HeldEnqueue.End.Failed)]
-    [InlineData(Change.DeletedRow, HeldEnqueue.End.Queued)]
-    [InlineData(Change.DeletedRow, HeldEnqueue.End.Failed)]
-    [InlineData(Change.Header, HeldEnqueue.End.Queued)]
-    [InlineData(Change.Header, HeldEnqueue.End.Failed)]
-    [InlineData(Change.Header, HeldEnqueue.End.Cancelled)]
-    [InlineData(Change.SheetName, HeldEnqueue.End.Queued)]
-    [InlineData(Change.SheetName, HeldEnqueue.End.Failed)]
+    [InlineData(Change.Cell, HeldEnqueueEnd.Queued)]
+    [InlineData(Change.Cell, HeldEnqueueEnd.Failed)]
+    [InlineData(Change.Cell, HeldEnqueueEnd.Cancelled)]
+    [InlineData(Change.Import, HeldEnqueueEnd.Queued)]
+    [InlineData(Change.Import, HeldEnqueueEnd.Failed)]
+    [InlineData(Change.NewRow, HeldEnqueueEnd.Queued)]
+    [InlineData(Change.NewRow, HeldEnqueueEnd.Failed)]
+    [InlineData(Change.DeletedRow, HeldEnqueueEnd.Queued)]
+    [InlineData(Change.DeletedRow, HeldEnqueueEnd.Failed)]
+    [InlineData(Change.Header, HeldEnqueueEnd.Queued)]
+    [InlineData(Change.Header, HeldEnqueueEnd.Failed)]
+    [InlineData(Change.Header, HeldEnqueueEnd.Cancelled)]
+    [InlineData(Change.SheetName, HeldEnqueueEnd.Queued)]
+    [InlineData(Change.SheetName, HeldEnqueueEnd.Failed)]
     [Trait("Requirement", "fx-memory-queue-pending")]
-    public async Task Change_holds_the_month_until_its_recalculation_is_over(Change change, HeldEnqueue.End end)
+    public async Task Change_holds_the_month_until_its_recalculation_is_over(Change change, HeldEnqueueEnd end)
     {
         var s = await ArrangeImportAsync(Shape.Year).ConfigureAwait(true);
         try

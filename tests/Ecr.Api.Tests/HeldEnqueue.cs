@@ -8,6 +8,19 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
+/// <summary>How the held enqueue goes on.</summary>
+public enum HeldEnqueueEnd
+{
+    /// <summary>The job is queued.</summary>
+    Queued,
+
+    /// <summary>The queue is not available.</summary>
+    Failed,
+
+    /// <summary>The person has closed the page: the request is cancelled.</summary>
+    Cancelled,
+}
+
 /// <summary>
 /// The real scheduler, whose next enqueue of a recalculation of the named target stands until it is released: the moment between a change
 /// and its job.
@@ -21,19 +34,6 @@ internal class HeldEnqueue : DispatchProxy
 
     private IBackgroundJobScheduler _inner = null!;
     private Gate _gate = null!;
-
-    /// <summary>How the held enqueue goes on.</summary>
-    public enum End
-    {
-        /// <summary>The job is queued.</summary>
-        Queued,
-
-        /// <summary>The queue is not available.</summary>
-        Failed,
-
-        /// <summary>The person has closed the page: the request is cancelled.</summary>
-        Cancelled,
-    }
 
     /// <summary>Shared by all scopes of a test.</summary>
     internal sealed class Gate
@@ -117,7 +117,7 @@ internal class HeldEnqueue : DispatchProxy
     /// <param name="month">The document and period that may not be approved meanwhile.</param>
     /// <param name="change">The change.</param>
     public static async Task AssertHoldsAsync(
-        EcrApiFactory app, Gate gate, End end, string target, (long DocumentId, int PeriodKey) month,
+        EcrApiFactory app, Gate gate, HeldEnqueueEnd end, string target, (long DocumentId, int PeriodKey) month,
         Func<CancellationToken, Task<HttpResponseMessage>> change)
     {
         await DocumentRecalculationWait.UntilSettledAsync(app, month.DocumentId, month.PeriodKey).ConfigureAwait(false);
@@ -131,24 +131,24 @@ internal class HeldEnqueue : DispatchProxy
             var first = await Task.WhenAny(gate.Reached, changing, Task.Delay(TimeSpan.FromMinutes(1))).ConfigureAwait(false);
             Assert.True(first == gate.Reached, $"The change queued no recalculation: {await AnswerAsync(changing).ConfigureAwait(false)}\n{app.ErrorsText}");
             between = await ReasonAsync(app, month).ConfigureAwait(false);
-            if (end == End.Cancelled)
+            if (end == HeldEnqueueEnd.Cancelled)
             {
                 await request.CancelAsync().ConfigureAwait(false);
             }
         }
         finally
         {
-            gate.Release(fail: end == End.Failed);
+            gate.Release(fail: end == HeldEnqueueEnd.Failed);
         }
 
         var answer = await AnswerAsync(changing).ConfigureAwait(false);
         Assert.True(between != CascadePendingReason.None, $"The change is saved, its job is not queued, and nothing holds the month. {answer}");
-        if (end == End.Queued)
+        if (end == HeldEnqueueEnd.Queued)
         {
             Assert.True(answer.StartsWith('2'), $"{answer}\n{app.ErrorsText}");
             Assert.Equal(0, await WaitingAsync(app, month.DocumentId, target).ConfigureAwait(false));
         }
-        else if (end == End.Failed)
+        else if (end == HeldEnqueueEnd.Failed)
         {
             Assert.True(await ReasonAsync(app, month).ConfigureAwait(false) != CascadePendingReason.None, $"The failed enqueue released the month. {answer}");
             Assert.Equal(1, await WaitingAsync(app, month.DocumentId, target).ConfigureAwait(false));

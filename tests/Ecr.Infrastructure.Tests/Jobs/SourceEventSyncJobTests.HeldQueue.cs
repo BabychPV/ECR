@@ -43,7 +43,12 @@ public sealed partial class SourceEventSyncJobTests
             .Returns(async call =>
             {
                 between = await WaitingAsync();
-                return queueFails ? throw new InvalidOperationException("injected: the queue is unavailable") : "job-1";
+                if (queueFails)
+                {
+                    throw new InvalidOperationException("injected: the queue is unavailable");
+                }
+
+                return "job-1";
             });
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(Now);

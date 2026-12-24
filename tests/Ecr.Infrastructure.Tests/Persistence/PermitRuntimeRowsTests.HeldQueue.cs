@@ -73,7 +73,7 @@ public sealed partial class PermitRuntimeRowsTests
     private static async Task<CascadePendingReason> ReasonAsync(Scene scene)
     {
         await using var db = scene.NewContext();
-        ISourceCascadePendingGate gate = new SourceCascadePendingGate(db);
+        var gate = new SourceCascadePendingGate(db);
         return await gate.GetPendingReasonAsync(scene.DocumentId, January.Value, default);
     }
 }

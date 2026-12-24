@@ -14,12 +14,12 @@ namespace Ecr.Api.Tests;
 public sealed partial class SourceDocumentDependentsAcceptanceTests
 {
     [Theory]
-    [InlineData(HeldEnqueue.End.Queued)]
-    [InlineData(HeldEnqueue.End.Failed)]
+    [InlineData(HeldEnqueueEnd.Queued)]
+    [InlineData(HeldEnqueueEnd.Failed)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-memory-queue-pending")]
-    public async Task Another_state_of_the_source_holds_its_dependents_until_they_are_recalculated(HeldEnqueue.End end)
+    public async Task Another_state_of_the_source_holds_its_dependents_until_they_are_recalculated(HeldEnqueueEnd end)
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
         await using (var db = s.Builder.CreateContext())
