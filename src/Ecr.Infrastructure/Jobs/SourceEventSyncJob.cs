@@ -67,7 +67,10 @@ public sealed partial class SourceEventSyncJob(
     SourceEventSyncOptions? options = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : ISourceEventSyncJob
+    IMonthColumnRouter? monthRouter = null,
+
+    // The same job again after a conflict at every attempt. `null` (a direct constructor in tests) - only the journal tells.
+    IBackgroundJobScheduler? jobs = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -88,6 +91,9 @@ public sealed partial class SourceEventSyncJob(
     // D-465: зв'язки, зняті цим мапінгом без рядка (передача братньому шаблону, зниклі без рядка) — їхні значення
     // атрибутів знімаються разом із записом значень мапінгу.
     private readonly List<long> _droppedLinkIds = [];
+
+    // Of ONE run: a row was changed at every attempt, and the values of its event are not written.
+    private bool _conflicts;
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "source-event-sync";
@@ -122,6 +128,7 @@ public sealed partial class SourceEventSyncJob(
 
         // Прогін, його автор і підтвердження масового видалення — для журналу складу видалених (Б1) і ліміту (Б3).
         _runId = Guid.NewGuid().ToString("N");
+        _conflicts = false;
         _confirmedRemovals = request.ConfirmRemoval && request.ConfirmedRemovals is { } confirmed
             ? confirmed.Where(c => c.MapId > 0 && c.Candidates > 0)
                 .GroupBy(c => c.MapId)
@@ -290,6 +297,18 @@ public sealed partial class SourceEventSyncJob(
         }
 
         await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
+
+        // Queued before this job ends: whoever waits for the events of the source (a refresh) sees a live job all the time. A repeat never
+        // removes in bulk: what a person has confirmed was for this run.
+        if (_conflicts && jobs is not null)
+        {
+            _ = await jobs
+                .EnqueueCoalescedDelayedAsync<ISourceEventSyncJob>(
+                    SourceEventSyncTarget.Of(entity.Id),
+                    request with { ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1 },
+                    MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct, createdByUserId: null)
+                .ConfigureAwait(false);
+        }
 
         if (totals.Removed > 0 || totals.RemovalSkipped > 0)
         {
@@ -2097,6 +2116,7 @@ public sealed partial class SourceEventSyncJob(
         outcome ??= new RowOutcome();
         var periodKey = new PeriodKey(item.Target!.PeriodKey);
 
+        _conflicts |= outcome.WriteConflict;
         if (outcome.WriteConflict || outcome.Awaiting || outcome.Failure is not null)
         {
             events.Add(new CoverageEvent(

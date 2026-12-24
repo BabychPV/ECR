@@ -38,6 +38,10 @@ public sealed record SourceEventSyncRequest(
     IReadOnlyList<Integration.SourceEvents.SourceEventRemovalConfirmation>? ConfirmedRemovals = null,
     DateTime? ChangedSinceUtc = null)
 {
+    /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Repeat { get; init; }
+
     private static readonly System.Text.Json.JsonSerializerOptions Options =
         new(System.Text.Json.JsonSerializerDefaults.Web);
 

@@ -6,6 +6,17 @@ namespace Ecr.Infrastructure.Jobs;
 /// <summary>Values of a source that met a row being changed at every attempt of the write.</summary>
 public sealed partial class MaterializeCollectedDataJob
 {
+    // Table instances of ONE run with a row that was changed at every attempt.
+    private readonly HashSet<long> _busy = [];
+
+    /// <inheritdoc />
+    public async Task<bool> WriteAsync(object payload, IJobProgress progress, CancellationToken ct)
+    {
+        _busy.Clear();
+        await ExecuteAsync(payload, progress, ct).ConfigureAwait(false);
+        return payload is MaterializeTask task && _busy.Contains(task.TableInstanceId);
+    }
+
     /// <summary>
     /// How long the same job waits before it comes again after a conflict. An edit of a row is over in milliseconds; a row that is still busy
     /// after half a minute is asked for rarely.

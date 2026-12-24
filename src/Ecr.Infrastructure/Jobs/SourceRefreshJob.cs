@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
@@ -117,32 +118,20 @@ public sealed class SourceRefreshJob(
         reading.Failed.AddRange(unread.Except(reading.Failed));
         await progress.ReportKeyAsync(ReadPercent, WritingKey, ct).ConfigureAwait(false);
 
-        // A value that met a row being changed at every attempt comes with a repeat of its job: the refresh is not over before that. The first
-        // look is for the repeats of an earlier step, so nothing is written again while they wait.
-        if (!nobodyWaits && await RepeatsAsync(feeds, bounds, lookup, ct).ConfigureAwait(false))
+        // One rule for all ways of a value into the sheet: while it meets a row that is being changed, the refresh is not over and tries again.
+        // The events have it in their own job, which is queued again before it ends (ReadAsync waits for it).
+        var busy = await WriteAsync(feeds, reading, bounds, ct).ConfigureAwait(false);
+        var (busyWindows, refused) = await WindowErrorsAsync(feeds, request, ct).ConfigureAwait(false);
+        busy.UnionWith(busyWindows);
+        if (busy.Count > 0 && !nobodyWaits)
         {
-            throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
+            throw await LaterAsync(
+                    request with { Repeat = request.Repeat + 1, BusyAt = clock.UtcNow }, lookup, ct,
+                    MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat))
+                .ConfigureAwait(false);
         }
 
-        await WriteAsync(feeds, reading, bounds, ct).ConfigureAwait(false);
-        if (!nobodyWaits && await RepeatsAsync(feeds, bounds, lookup, ct).ConfigureAwait(false))
-        {
-            throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
-        }
-
-        // A row window that the source refused ends its own job well: the refusal is only in the record of the window. The other codes there
-        // are of the write into the cell, not of the source.
-        var tables = feeds.WindowTables.ToList();
-        var refused = tables.Count == 0
-            ? []
-            : await db.RowWindowValues.AsNoTracking()
-                .Where(v => v.PeriodKey == request.PeriodKey && tables.Contains(v.TableInstanceId) && v.IsCurrent
-                            && v.Status == RowWindowValueStatus.SourceError && v.ErrorCode != RowWindowFetchJob.WriteConflictCode
-                            && v.ErrorCode != RowWindowFetchJob.NeedsConfirmationCode && v.ErrorCode != ErrorCodes.AccessDenied
-                            && db.TableRows.Any(r => r.PeriodKeyValue == request.PeriodKey && r.TableInstanceId == v.TableInstanceId
-                                                     && r.RowKeyValue == v.RowKey && !r.IsDeleted))
-                .Select(v => v.SourceEntityId).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        reading.Failed.AddRange(refused.Except(reading.Failed));
+        reading.Failed.AddRange(refused.Union(busy).Except(reading.Failed).ToList());
 
         if (reading.Failed.Count > 0)
         {
@@ -286,7 +275,7 @@ public sealed class SourceRefreshJob(
         foreach (var table in feeds.WindowTables)
         {
             var left = await windows
-                .FetchPortionAsync(new RowWindowFetchRequest(table, request.PeriodKey), request.RequestedAt, Silent.Instance, ct)
+                .FetchPortionAsync(new RowWindowFetchRequest(table, request.PeriodKey) { ConflictsSince = request.BusyAt }, request.RequestedAt, Silent.Instance, ct)
                 .ConfigureAwait(false);
             db.ChangeTracker.Clear();
             if (left.Count > 0)
@@ -298,54 +287,87 @@ public sealed class SourceRefreshJob(
         return [];
     }
 
-    /// <summary>Whether a repeat of the write into a row that was being changed waits or runs.</summary>
-    private async Task<bool> RepeatsAsync(SourceFeeds feeds, Period.UtcRange bounds, SourceJobLookup lookup, CancellationToken ct)
+    /// <summary>
+    /// What the rows with a time window keep of this refresh: sources whose number met a row that was being changed, and sources that refused the
+    /// number (its job ends well then). The other codes there are of the write into the cell, not of the source.
+    /// </summary>
+    private async Task<(List<int> Busy, List<int> Refused)> WindowErrorsAsync(SourceFeeds feeds, SourceRefreshRequest request, CancellationToken ct)
     {
-        var keys = feeds.WindowTables.Select(t => DbBackgroundJobScheduler.TargetKeyOf<IRowWindowFetchJob>(RowWindowFetchTarget.Of(t)))
-            .Concat(feeds.Targets.Select(t => DbBackgroundJobScheduler.TargetKeyOf<IMaterializeCollectedDataJob>(
-                MaterializeCollectedDataJob.ConflictTarget(TaskOf(t, bounds, fold: false)))))
-            .Distinct(StringComparer.Ordinal);
-        foreach (var key in keys)
+        var tables = feeds.WindowTables.ToList();
+        if (tables.Count == 0)
         {
-            if (await lookup.FindAsync(key, knownJobId: null, ct).ConfigureAwait(false) is { IsLive: true })
-            {
-                return true;
-            }
+            return ([], []);
         }
 
-        return false;
+        var asked = request.RequestedAt;
+        var errors = await db.RowWindowValues.AsNoTracking()
+            .Where(v => v.PeriodKey == request.PeriodKey && tables.Contains(v.TableInstanceId) && v.IsCurrent
+                        && v.Status == RowWindowValueStatus.SourceError
+                        && v.ErrorCode != RowWindowFetchJob.NeedsConfirmationCode && v.ErrorCode != ErrorCodes.AccessDenied
+                        // A conflict of this refresh: an older one that is not read again (its map is switched off) holds nobody.
+                        && (v.ErrorCode != RowWindowFetchJob.WriteConflictCode || v.RetrievedAt >= asked)
+                        && db.TableRows.Any(r => r.PeriodKeyValue == request.PeriodKey && r.TableInstanceId == v.TableInstanceId
+                                                 && r.RowKeyValue == v.RowKey && !r.IsDeleted))
+            .Select(v => new { v.SourceEntityId, Conflict = v.ErrorCode == RowWindowFetchJob.WriteConflictCode })
+            .Distinct().ToListAsync(ct).ConfigureAwait(false);
+        return ([.. errors.Where(e => e.Conflict).Select(e => e.SourceEntityId)], [.. errors.Where(e => !e.Conflict).Select(e => e.SourceEntityId)]);
     }
 
-    private static MaterializeTask TaskOf(MaterializationTarget target, Period.UtcRange bounds, bool fold)
-        => new(
-            target.SourceEntityId, target.ProjectId, target.DocumentId, target.TableInstanceId, target.PeriodKey, bounds.StartUtc, bounds.EndUtc,
-            CellBindings: fold);
-
-    private async Task WriteAsync(SourceFeeds feeds, Reading reading, Period.UtcRange bounds, CancellationToken ct)
+    /// <summary>Writes the collected values; returns the sources whose value met a row that was being changed.</summary>
+    private async Task<HashSet<int>> WriteAsync(SourceFeeds feeds, Reading reading, Period.UtcRange bounds, CancellationToken ct)
     {
+        var busy = new HashSet<int>();
         foreach (var target in feeds.Targets.Where(t => reading.ReadAt.ContainsKey(t.SourceEntityId)))
         {
             // The bindings of a table are folded for all documents of the project at once: somebody may have done it for this reading already.
             var fold = target.HasBindings && !await FoldedAsync(target, reading.ReadAt[target.SourceEntityId], ct).ConfigureAwait(false);
-            await materialize
-                .ExecuteAsync(TaskOf(target, bounds, fold), Silent.Instance, ct)
-                .ConfigureAwait(false);
+            var task = new MaterializeTask(
+                target.SourceEntityId, target.ProjectId, target.DocumentId, target.TableInstanceId, target.PeriodKey, bounds.StartUtc, bounds.EndUtc,
+                CellBindings: fold);
+            if (await materialize.WriteAsync(task, Silent.Instance, ct).ConfigureAwait(false))
+            {
+                busy.Add(target.SourceEntityId);
+            }
+
             db.ChangeTracker.Clear();
         }
+
+        return busy;
     }
 
+    /// <summary>
+    /// Whether the bound cells of the table have the values of this reading. That they are folded is not enough: the fold is stored before the
+    /// cells are written, and that write may still go on, or have met a row that was being changed. A cell that a person holds counts as it is.
+    /// </summary>
     private async Task<bool> FoldedAsync(MaterializationTarget target, DateTime readAt, CancellationToken ct)
     {
-        var folded = await (
+        var cells = await (
                 from v in db.CellSourceValues.AsNoTracking()
                 where v.TableInstanceId == target.TableInstanceId && v.PeriodKey == target.PeriodKey
                 join b in db.CellSourceBindings.AsNoTracking() on v.BindingId equals b.Id
                 join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
                 where m.SourceEntityId == target.SourceEntityId
-                select (DateTime?)v.FoldedAt)
-            .MinAsync(ct)
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                select new
+                {
+                    v.FoldedAt,
+                    v.Value,
+                    c.DataType,
+                    c.Scale,
+                    Held = db.TableRows.Any(r => r.PeriodKeyValue == v.PeriodKey && r.TableInstanceId == v.TableInstanceId
+                                                 && r.RowKeyValue == b.RowKey && !r.IsDeleted
+                                                 && db.CellFormulaOverrides.Any(o => o.PeriodKeyValue == v.PeriodKey && o.TableRowId == r.Id
+                                                                                     && o.ColumnDefId == b.ColumnDefId)),
+                    Cell = (from r in db.TableRows
+                            where r.PeriodKeyValue == v.PeriodKey && r.TableInstanceId == v.TableInstanceId && r.RowKeyValue == b.RowKey && !r.IsDeleted
+                            join x in db.CellValues on new { r.PeriodKeyValue, r.Id } equals new { x.PeriodKeyValue, Id = x.TableRowId }
+                            where x.ColumnDefId == b.ColumnDefId && !x.IsEmpty && !x.IsCalculated
+                            select x.ValueNumeric).FirstOrDefault(),
+                })
+            .ToListAsync(ct)
             .ConfigureAwait(false);
-        return folded is { } at && at >= readAt;
+        return cells.Count > 0 && cells.TrueForAll(c => c.FoldedAt >= readAt
+            && (c.Held || (c.Value is { } value && c.Cell == IntegrationValueScale.Round(value, c.DataType, c.Scale))));
     }
 
     private async Task<string> NamesAsync(List<int> sources, CancellationToken ct)
@@ -358,10 +380,11 @@ public sealed class SourceRefreshJob(
     /// Back to the queue without a worker. With the queue in the database the waiting has no limit of its own (only the reading has); the one in
     /// memory stops a job after <see cref="JobDeferral.MaxDeferral"/>.
     /// </summary>
-    private async Task<Exception> LaterAsync(SourceRefreshRequest request, SourceJobLookup lookup, CancellationToken ct)
+    private async Task<Exception> LaterAsync(
+        SourceRefreshRequest request, SourceJobLookup lookup, CancellationToken ct, TimeSpan atLeast = default)
     {
         var others = await lookup.WaitingRefreshesAsync(ct).ConfigureAwait(false);
-        var pause = TimeSpan.FromSeconds(Math.Max(Pause.TotalSeconds, (double)others / LooksPerSecond));
+        var pause = TimeSpan.FromSeconds(Math.Max(Math.Max(Pause.TotalSeconds, atLeast.TotalSeconds), (double)others / LooksPerSecond));
         return queue is { SupportsContinuation: true } && lease?.Current is not null
             ? new JobContinuedException(request.ToJson(), pause, settleThrough: 0)
             : new JobDeferredException(

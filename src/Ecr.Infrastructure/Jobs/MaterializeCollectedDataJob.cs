@@ -469,6 +469,11 @@ public sealed partial class MaterializeCollectedDataJob(
         }
 
         _conflicts = written.WriteConflicts is { Count: > 0 };
+        if (_conflicts)
+        {
+            _busy.Add(task.TableInstanceId);
+        }
+
         await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
 
         // ⛔ Конфлікт із правкою людини НЕ мовчазний: людина виправила навмисно,

@@ -54,6 +54,7 @@ public sealed partial class RowWindowFetchJob(
 
     // Of ONE run: the job is scoped, a new one for each run.
     private bool _conflicts;
+    private DateTime? _conflictsSince;
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
@@ -172,6 +173,7 @@ public sealed partial class RowWindowFetchJob(
         await progress.ReportKeyAsync(20, "jobs.rowWindowReading", ct).ConfigureAwait(false);
 
         _conflicts = false;
+        _conflictsSince = request.ConflictsSince;
 
         var totals = new Totals();
         var budget = RowsPerRun;
@@ -193,7 +195,7 @@ public sealed partial class RowWindowFetchJob(
         {
             _ = await jobs
                 .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
-                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null, Repeat = request.Repeat + 1 },
+                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null, ConflictsSince = null, Repeat = request.Repeat + 1 },
                     MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct,
                     createdByUserId: null)
                 .ConfigureAwait(false);
@@ -419,7 +421,8 @@ public sealed partial class RowWindowFetchJob(
             // рядок пропускався як «уже підтягнутий», і в комірці лишався об'єм старого факела.
             var expected = new RowWindowProvenance(
                 map.Id, source.SourceEntityId, source.SourceField, map.Summary, map.TargetUnitId);
-            if (!RowWindowFetch.NeedsFetch(current, span, map.RefetchWithinDays, now, expected, triedSince))
+            var since = current is { Status: RowWindowValueStatus.SourceError, ErrorCode: WriteConflictCode } ? _conflictsSince ?? triedSince : triedSince;
+            if (!RowWindowFetch.NeedsFetch(current, span, map.RefetchWithinDays, now, expected, since))
             {
                 continue;
             }
