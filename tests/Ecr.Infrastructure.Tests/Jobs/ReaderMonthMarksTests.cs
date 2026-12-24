@@ -27,7 +27,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-common-column-freshness")]
-public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
+public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
 {
     private readonly List<int> _yearVersions = [];
 
@@ -51,6 +51,9 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
 
         /// <summary>The table of the edited column, from another table.</summary>
         Table,
+
+        /// <summary>The month column, for another month.</summary>
+        MonthColumn,
 
         /// <summary>Nothing is recorded: it may read anything.</summary>
         NotRecorded,
@@ -188,37 +191,65 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
     }
 
     /// <summary>
-    /// A formula wrote a common column, or a column of a later month that the methodologies of that month read: the job marks, and the
-    /// setting that switches the automatic recalculation off does not switch the marks off.
+    /// The formulas of an edit wrote a common column, or a column of a later month that the methodologies of that month read: marked in the
+    /// transaction of the write. The formulas of a calculation mark nothing: the run would find its own months out of date.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task What_a_formula_wrote_marks_the_months_with_the_recalculation_off(bool commonColumn)
+    [InlineData(true, Jan, new[] { Feb, Mar })]
+    [InlineData(true, Mar, new[] { Mar })]
+    [InlineData(false, Mar, new int[0])]
+    public async Task What_the_formulas_of_an_edit_wrote_marks_the_months(bool ofAnEdit, int written, int[] expected)
     {
-        var s = await ArrangeAsync();
-        await using var db = s.Builder.CreateContext();
-        var configuration = Microsoft.Extensions.Configuration.MemoryConfigurationBuilderExtensions.AddInMemoryCollection(
-            new Microsoft.Extensions.Configuration.ConfigurationBuilder(),
-            new Dictionary<string, string?> { [EditAutoRecalculation.EnabledKey] = "false" }).Build();
-        var trigger = Substitute.For<ICalculationTrigger>();
-        var written = commonColumn ? Jan : Mar;
-        var edit = new EditedPeriods([Jan, written])
+        // A page per month for the later month: there the column is of that month.
+        var s = await ArrangeAsync(layout: written == Jan ? TemplateLayout.YearWithMonthColumns : TemplateLayout.PerMonthCopies);
+        foreach (var commit in new[] { false, true })
         {
-            TemplateVersionIds = new HashSet<int> { s.Doc.TemplateVersionId },
-            ChangedColumns = commonColumn
-                ? new Dictionary<int, IReadOnlySet<int>> { [Jan] = new HashSet<int> { s.MonthColumn, s.Common } }
-                : new Dictionary<int, IReadOnlySet<int>> { [Jan] = new HashSet<int> { s.MonthColumn }, [Mar] = new HashSet<int> { s.Common } },
-            SeedColumns = new Dictionary<int, IReadOnlySet<int>> { [Jan] = new HashSet<int> { s.MonthColumn } },
-        };
+            await using var db = s.Builder.CreateContext();
+            var marks = Marks(db, s, metadata: await MetadataAsync(s));
+            using var edit = ofAnEdit ? marks.FollowFormulas([Jan]) : null;
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await new AuditWriter(db, readerMonths: marks).WriteCellChangesAsync(
+                [Change(s, s.Common, CellChangeOrigins.Recalculation, EditAt, period: written)], CancellationToken.None);
+            if (commit)
+            {
+                await transaction.CommitAsync();
+            }
+            else
+            {
+                await transaction.RollbackAsync();
+                Assert.Equal(None, await MarkedAsync(s));
+            }
+        }
 
-        var queued = await new EditAutoRecalculation(
-                db, trigger, configuration, metadata: await MetadataAsync(s), layouts: Layouts(s), readerMonths: Marks(db, s))
-            .OnEditedAsync(s.Doc.DocumentId, edit, CancellationToken.None);
+        Assert.Equal(expected, await MarkedAsync(s));
+    }
 
-        Assert.Equal(0, queued);
-        Assert.Empty(trigger.ReceivedCalls());
-        Assert.Contains(Mar, await MarkedAsync(s));
+    /// <summary>
+    /// A script reads the month column of January for another month. The job of the edit marks; when the mark cannot be written the job
+    /// fails and its next attempt marks, instead of leaving February and March with numbers that look valid.
+    /// </summary>
+    [Fact]
+    public async Task A_mark_that_fails_once_is_written_by_the_next_attempt_of_the_job()
+    {
+        var s = await ArrangeAsync(reads: Reads.MonthColumn);
+        var fault = new MarkFailsOnce();
+        var request = new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.MonthColumn)]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(AttemptAsync);
+        Assert.Equal(None, await MarkedAsync(s));
+        await AttemptAsync();
+        Assert.Equal(LaterMonths, await MarkedAsync(s));
+        Assert.True(await StaleAsync(s, Mar));
+
+        async Task AttemptAsync()
+        {
+            await using var db = new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(fault).Options);
+            await new FormulaRecalculationJob(
+                    FormulaRecalculationDocumentLockTests.Formulas(db, s.Doc, beforeWrite: null), db,
+                    readerMonths: Marks(db, s, metadata: await MetadataAsync(s)))
+                .ExecuteAsync(request, Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
     }
 
     /// <summary>
@@ -248,8 +279,10 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         Assert.Equal(1, month.Commands - plain.Commands);
         Assert.Equal(ofTwo.Commands, first.Commands);
         Assert.Equal(first.Commands - plain.Commands, thousand.Commands - plainMany.Commands);
-        Assert.InRange(first.Commands - plain.Commands, 6, 13);
-        Assert.InRange(again.Commands, plain.Commands + 6, first.Commands - 1);
+        Assert.InRange(first.Commands - plain.Commands, 4, 10);
+
+        // Every sheet has its mark: the one statement that finds this out is the last one.
+        Assert.Equal(first.Commands - 1, again.Commands);
     }
 
     /// <summary>A person types into a month again and again: only the first edit asks what kind of column it is.</summary>
@@ -310,7 +343,8 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         if (reads != Reads.NotRecorded)
         {
             db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
-            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, reads == Reads.Column ? code : "SomethingElse", otherMonths: false));
+            db.MethodologyReadFields.Add(new MethodologyReadField(
+                version.Id, reads switch { Reads.Column => code, Reads.MonthColumn => "QTY", _ => "SomethingElse" }, reads == Reads.MonthColumn));
         }
 
         if (reads == Reads.Table)
@@ -360,8 +394,8 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         return layouts;
     }
 
-    private static ReaderMonthMarks Marks(EcrDbContext db, Scenario s, DateTime? at = null, IMemoryCache? memory = null)
-        => new(db, new TestClock(at ?? EditAt), Layouts(s), new ScriptRuntimeStore(db), memory);
+    private static ReaderMonthMarks Marks(EcrDbContext db, Scenario s, DateTime? at = null, IMemoryCache? memory = null, IMetadataCache? metadata = null)
+        => new(db, new TestClock(at ?? EditAt), Layouts(s), new ScriptRuntimeStore(db), memory, metadata: metadata);
 
     private static async Task<IMetadataCache> MetadataAsync(Scenario s)
     {
@@ -376,9 +410,10 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
     private static async Task WriteAsync(
         EcrDbContext db, Scenario s, int columnId, string origin, DateTime at, bool marks, int cells = 1, IMemoryCache? memory = null)
         => await new AuditWriter(db, readerMonths: marks ? Marks(db, s, at, memory) : null).WriteCellChangesAsync(
-            [.. Enumerable.Range(0, cells).Select(i => new CellChangeRecord(
-                at, new CellAddress(new PeriodKey(Jan), s.Doc.RowIds[0] + i, columnId), s.Doc.DocumentId, "row", "1", "2", 1, origin, false, null))],
-            CancellationToken.None);
+            [.. Enumerable.Range(0, cells).Select(i => Change(s, columnId, origin, at, i))], CancellationToken.None);
+
+    private static CellChangeRecord Change(Scenario s, int columnId, string origin, DateTime at, int row = 0, int period = Jan)
+        => new(at, new CellAddress(new PeriodKey(period), s.Doc.RowIds[0] + row, columnId), s.Doc.DocumentId, "row", "1", "2", 1, origin, false, null);
 
     private static async Task EditAsync(
         Scenario s, int columnId, string origin = CellChangeOrigins.UserEdit, bool commit = true, DateTime? at = null)
@@ -437,6 +472,24 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
             INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], Lane, DocumentId, StartedAt, UpdatedAt, AvailableAt)
             VALUES ({id}, N'IRecalculationJob', {state}, 0, {JobLanes.Recalc}, {s.Doc.DocumentId}, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME())
             """);
+    }
+
+    /// <summary>The first mark cannot be written.</summary>
+    private sealed class MarkFailsOnce : DbCommandInterceptor
+    {
+        private bool _failed;
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!_failed && command.CommandText.Contains("INSERT aud.RowChange", StringComparison.Ordinal))
+            {
+                _failed = true;
+                throw new InvalidOperationException("The mark cannot be written.");
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private sealed class Counter : DbCommandInterceptor
