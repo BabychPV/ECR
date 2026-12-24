@@ -86,6 +86,54 @@ public sealed class CalculationFreshnessRegistryTests(SqlServerFixture sql)
         Assert.False(freshness.IsStale);
     }
 
+    /// <summary>
+    /// perf-doc-card: results that are up to date are the usual case, and one command finds them so. Only when a registry changed after the
+    /// run is it asked which one.
+    /// </summary>
+    /// <param name="registryChanged">Whether the registry changed after the run.</param>
+    /// <param name="year">The read of several months.</param>
+    /// <param name="expected">Commands.</param>
+    [Theory]
+    [InlineData(false, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, false, 2)]
+    [InlineData(true, true, 2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-doc-card")]
+    public async Task Results_up_to_date_are_found_so_with_one_command(bool registryChanged, bool year, int expected)
+    {
+        var f = await ArrangeAsync(registryChangedAt: registryChanged ? Now.AddHours(1) : Now.AddMinutes(-5), readsRegistry: true);
+        var period = f.Document.PeriodKey.Value;
+        var commands = new Commands();
+        await using var db = sql.CreateContext(commands);
+        var store = new MethodologyStore(db);
+
+        var freshness = year
+            ? (await store.GetCalculationFreshnessManyAsync(f.Document.DocumentId, [period, period + 1], null, CancellationToken.None))[period]
+            : await store.GetCalculationFreshnessAsync(f.Document.DocumentId, period, null, CancellationToken.None);
+
+        Assert.Equal(registryChanged, freshness.IsStale);
+        Assert.Equal(registryChanged ? [f.RegistryCode] : [], freshness.ChangedRegistryCodes);
+        Assert.NotNull(freshness.CalculatedAt);
+        Assert.Equal(expected, commands.Count);
+    }
+
+    private sealed class Commands : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private async Task<CalculationFreshness> Freshness(Fixture f, IReadOnlyCollection<int>? tables)
     {
         await using var db = f.Builder.CreateContext();

@@ -207,7 +207,7 @@ bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs|Take
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditAssignment.MaxPerDocument)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditorSet.MaxPerOwner)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/JobWindowStore.cs|Take(MaxSettings)|2|settings of the job catalogue
-bounded|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(2147483647)|4|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|rows named in a refusal; one is enough to refuse
 bounded|src/Ecr.Infrastructure/Persistence/StaleInputChanges.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery

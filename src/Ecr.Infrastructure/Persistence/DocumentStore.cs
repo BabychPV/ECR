@@ -133,8 +133,14 @@ public sealed class DocumentStore(
     }
 
     /// <inheritdoc />
-    public async Task<DocumentSummary?> FindAsync(
-        long documentId, PeriodKeyFilter period, CancellationToken ct)
+    public Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, CancellationToken ct)
+        => FindAsync(documentId, period, withStaleness: true, ct);
+
+    /// <inheritdoc />
+    public Task<DocumentSummary?> FindWithoutStalenessAsync(long documentId, PeriodKeyFilter period, CancellationToken ct)
+        => FindAsync(documentId, period, withStaleness: false, ct);
+
+    private async Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, bool withStaleness, CancellationToken ct)
     {
         // ✎ B147: період картки для режиму погодження; без періоду (0) значення не використовується.
         var modePeriod = period.Value ?? 0;
@@ -259,9 +265,11 @@ public sealed class DocumentStore(
         // місячних входів лежать у місяцях-власниках: застарілість — АБО за 12 місяцями, «відколи» — найраніший момент.
         // ✎ B2 L1 (знахідка 3): розкладка версії ПЕРІОДУ картки; версії періоду немає (чи період не вказано) — типової версії.
         var templateLayout = document.PeriodLayout ?? document.VersionFacts?.Layout;
-        var stale = templateLayout == TemplateLayout.YearWithMonthColumns
-                    && document.ProjectPeriodKind == PeriodKind.Monthly
-                    && period.Value is { } viewKey
+        var stale = !withStaleness
+            ? null
+            : templateLayout == TemplateLayout.YearWithMonthColumns
+              && document.ProjectPeriodKind == PeriodKind.Monthly
+              && period.Value is { } viewKey
             ? await StaleResultsYearCardAsync(documentId, document.ProjectId, viewKey / 100, ct).ConfigureAwait(false)
             : await StaleResultsDirectAsync([documentId], period, ct).ConfigureAwait(false);
 
@@ -2721,7 +2729,7 @@ public sealed class DocumentStore(
     /// різними парами. Доти схованість (три пошуки й шість розборів <c>OPENJSON</c>) рахувалась на КОЖЕН рядок журналу:
     /// ~1 с навіть без меж, 60 с і 503 — для виконавця передачі, де схована майже вся структура.
     /// </remarks>
-    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period)
+    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period, bool distinct)
     {
         // ⚠ P1-05 (AN-109): два тексти запиту замість «catch-all» `(@any = 1 OR c.PeriodKey = @p)`. Один кешований
         // план мусив годитися для обох значень `@any`, тож `PeriodKey` у ньому був лише залишковим фільтром, а
@@ -2741,7 +2749,7 @@ public sealed class DocumentStore(
 
         var sql = System.Runtime.CompilerServices.FormattableStringFactory.Create(
             $$"""
-            SELECT DISTINCT c.DocumentId, c.ColumnDefId
+            SELECT {{(distinct ? "DISTINCT " : string.Empty)}}c.DocumentId, c.ColumnDefId
               FROM aud.CellChange AS c
              WHERE c.IsLateEdit = 1
                {{periodPredicate}}
@@ -2769,10 +2777,12 @@ public sealed class DocumentStore(
     private async Task<HashSet<long>> LateEditDocumentsAsync(
         IQueryable<Document> documents, PeriodKeyFilter period, DocumentListFilter hidden, CancellationToken ct)
     {
-        var late = LateEditColumns(period);
         var bounds = ReaderBounds.Of(hidden);
+        var late = LateEditColumns(period, distinct: bounds is not null);
         if (bounds is null)
         {
+            // ⛔ perf-doc-card: no DISTINCT here. One late edit is enough for a yes, and DISTINCT reads all of them first (68 631 of one
+            // document on every opening of its card).
             return [.. await documents
                 .Where(d => late.Any(l => l.DocumentId == d.Id))
                 .Select(d => d.Id)
