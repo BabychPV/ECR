@@ -384,7 +384,7 @@ public sealed partial class SourceRefreshTests
         .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM itg.JobProgress WHERE TargetKey LIKE {target} AND [State] IN ('Queued', 'Running')")
         .SingleAsync();
 
-    private EcrApiFactory BusyHost(World w, BusyRow busy, Looks? commands = null, RowsSource? rows = null, string mode = "Database") => new(sql)
+    private EcrApiFactory BusyHost(World w, BusyRow busy, Looks? commands = null, RowsSource? rows = null, string mode = "Database", IInterceptor? also = null) => new(sql)
     {
         Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = mode, [SourceRefreshSettings.ReuseMinutesKey] = commands is null ? "2" : "60" },
         ExtraServices = services =>
@@ -392,6 +392,11 @@ public sealed partial class SourceRefreshTests
             if (commands is not null)
             {
                 services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(commands));
+            }
+
+            if (also is not null)
+            {
+                services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(also));
             }
 
             services.RemoveAll<IExternalDataSource>();

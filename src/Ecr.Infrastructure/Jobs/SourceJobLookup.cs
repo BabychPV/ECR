@@ -13,6 +13,9 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="inDatabase">The queue is in the database and keeps the target; the one in memory has it at the start of the job id.</param>
 internal sealed class SourceJobLookup(EcrDbContext db, bool inDatabase)
 {
+    /// <summary>The queue is in the database.</summary>
+    public bool InDatabase => inDatabase;
+
     /// <summary>A job of a source.</summary>
     /// <param name="JobId">Job.</param>
     /// <param name="State">State.</param>

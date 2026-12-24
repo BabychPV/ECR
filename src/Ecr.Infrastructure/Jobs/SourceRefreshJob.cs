@@ -59,6 +59,9 @@ public sealed class SourceRefreshJob(
     /// <summary>How many waiting refreshes may look again in one second, in the whole installation.</summary>
     private const int LooksPerSecond = 20;
 
+    /// <summary>One start of a reading at a time with the queue in memory.</summary>
+    private static readonly SemaphoreSlim InMemory = new(1, 1);
+
     /// <inheritdoc />
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
@@ -81,7 +84,8 @@ public sealed class SourceRefreshJob(
         var feeds = await SourceFeeds.OfAsync(db, period.ProjectId, request.DocumentId, request.PeriodKey, ct).ConfigureAwait(false);
         var bounds = Period.UtcBounds(period.PeriodStart, period.PeriodEnd, SiteTimeZone.Create(period.TimeZoneId).ToTimeZoneInfo());
 
-        var lookup = new SourceJobLookup(db, inDatabase: queue is { SupportsContinuation: true });
+        // The queue of the database is registered in the mode with the queue in memory too: only a claim tells which one runs this job.
+        var lookup = new SourceJobLookup(db, inDatabase: queue is { SupportsContinuation: true } && lease?.Current is not null);
         var reading = await ReadAsync(feeds, request, bounds, lookup, ct).ConfigureAwait(false);
         request = request with { Awaited = reading.Awaited };
         var nobodyWaits = clock.UtcNow - request.RequestedAt > settings.MaxHold;
@@ -215,7 +219,14 @@ public sealed class SourceRefreshJob(
         {
             while (job.State == "Succeeded" && EventsOf(job)?.Left is { } left && left.Rows.Any(IsMine))
             {
-                var next = left.JobId == job.JobId ? null : await lookup.ByIdAsync(left.JobId, ct).ConfigureAwait(false);
+                if (left.JobId == job.JobId)
+                {
+                    // The queue in memory puts the repeat in only after the run that asked for it: it is on its way. One that has failed is newer
+                    // than this run and is found first.
+                    return job with { State = clock.UtcNow - job.StartedAt > settings.MaxReading ? "Failed" : "Queued" };
+                }
+
+                var next = await lookup.ByIdAsync(left.JobId, ct).ConfigureAwait(false);
                 if (next is null)
                 {
                     return job with { State = "Failed" };
@@ -264,10 +275,26 @@ public sealed class SourceRefreshJob(
     /// Several refreshes find at the same moment that nobody reads the source. One of them starts the reading, the others look once more and
     /// join it: by then it may already run, and the queue joins only what still waits.
     /// </summary>
-    private Task<string> JoinOrStartAsync<TJob>(
+    private async Task<string> JoinOrStartAsync<TJob>(
         string key, string target, object work, SourceJobLookup lookup, Func<SourceJobLookup.Seen, bool>? others, CancellationToken ct)
         where TJob : IBackgroundJob
-        => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    {
+        if (!lookup.InDatabase)
+        {
+            // Never in a transaction: this queue starts the job at once, and the job would not see its own row in the journal yet. The row would
+            // stay "Queued" for good and hold every refresh of the source. All refreshes of this queue are in this process.
+            await InMemory.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                return await LookAndQueueAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                InMemory.Release();
+            }
+        }
+
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
@@ -282,15 +309,19 @@ public sealed class SourceRefreshJob(
                     ct)
                 .ConfigureAwait(false);
 
-            // A repeat that is put off is joined through the queue: that brings it forward to now. So is a job that does not read this month: the
-            // queue makes its window wider while it waits, and puts a new one behind it when it runs.
-            var job = await lookup.FindAsync(key, knownJobId: null, ct, others).ConfigureAwait(false) is { IsLive: true } live
-                      && (live.State == "Running" || !IsRepeat(live))
-                ? live.JobId
-                : await jobs.EnqueueCoalescedAsync<TJob>(target, work, ct, createdByUserId: null).ConfigureAwait(false);
+            var job = await LookAndQueueAsync().ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
             return job;
-        });
+        }).ConfigureAwait(false);
+
+        // A repeat that is put off is joined through the queue: that brings it forward to now. So is a job that does not read this month: the
+        // queue makes its window wider while it waits, and puts a new one behind it when it runs.
+        async Task<string> LookAndQueueAsync()
+            => await lookup.FindAsync(key, knownJobId: null, ct, others).ConfigureAwait(false) is { IsLive: true } live
+               && (live.State == "Running" || !IsRepeat(live))
+                ? live.JobId
+                : await jobs.EnqueueCoalescedAsync<TJob>(target, work, ct, createdByUserId: null).ConfigureAwait(false);
+    }
 
     /// <summary>The documents a repeat of the events of a source is for; <c>null</c> - it is not a repeat, or the queue does not tell.</summary>
     private static IReadOnlyList<SourceEventBusyRows>? BusyOf(SourceJobLookup.Seen job)

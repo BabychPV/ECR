@@ -1,8 +1,10 @@
+using System.Data.Common;
 using System.Net;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -161,12 +163,48 @@ public sealed partial class SourceRefreshTests
 
         if (mine)
         {
+            // The screen that has shown the failure looks while the next refresh works, and shows no failure when it is done.
             await PostAsync(approver, w, HttpStatusCode.Accepted);
+            Assert.NotEqual("Failed", (await StateAsync(approver, w))?.GetProperty("state").GetString());
             await EndedAsync(db, w);
             Assert.Null(await StateAsync(approver, w));
         }
 
         Assert.Equal([3m, 4m], await NumbersAsync(db, w));
+    }
+
+    /// <summary>
+    /// The queue in memory has the same rules: the refresh waits for the row that is being changed and ends with its value. That queue starts a job at
+    /// once: one put in before its row in the journal is committed would leave the row "Queued" for good. The slow commit shows it.
+    /// </summary>
+    [Fact]
+    [Trait("AC", "AC-2")]
+    public async Task Row_being_changed_holds_the_refresh_in_the_queue_in_memory_too()
+    {
+        var w = await RowsWorldAsync(events: true);
+        var busy = new BusyRow();
+        using var app = BusyHost(w, busy, mode: "Quartz", also: new SlowCommit());
+        using var approver = await SignInAsync(app, w.Approver);
+        try
+        {
+            await PostAsync(approver, w, HttpStatusCode.Accepted);
+            await UntilAsync(() => Task.FromResult(busy.Times > 1));
+            var held = await StateAsync(approver, w);
+            Assert.NotNull(held);
+            Assert.NotEqual("Failed", held.Value.GetProperty("state").GetString());
+        }
+        finally
+        {
+            busy.Release();
+        }
+
+        await UntilAsync(async () => await StateAsync(approver, w) is not { } state || state.GetProperty("state").GetString() == "Failed");
+        Assert.Null(await StateAsync(approver, w));
+        await using var db = Context();
+        Assert.Equal([3m, 4m], await NumbersAsync(db, w));
+        var jobs = EventsOf(w) + "~%";
+        Assert.Equal(0, await db.Database.SqlQuery<int>(
+            $"SELECT COUNT(*) AS [Value] FROM itg.JobProgress WHERE JobId LIKE {jobs} AND [State] IN ('Queued', 'Running')").SingleAsync());
     }
 
     private static string EventsOf(World w) => DbBackgroundJobScheduler.TargetKeyOf<ISourceEventSyncJob>(SourceEventSyncTarget.Of(w.SourceId));
@@ -194,6 +232,16 @@ public sealed partial class SourceRefreshTests
         await using var db = Context();
         await UntilAsync(async () => await db.Database.ExecuteSqlAsync(
             $"UPDATE itg.JobProgress SET AvailableAt = DATEADD(HOUR, 1, SYSUTCDATETIME()) WHERE [State] = 'Queued' AND TargetKey LIKE {refresh}") == 1);
+    }
+
+    private sealed class SlowCommit : DbTransactionInterceptor
+    {
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(500, cancellationToken);
+            return result;
+        }
     }
 
     /// <summary>For a place that cannot wait asynchronously.</summary>
