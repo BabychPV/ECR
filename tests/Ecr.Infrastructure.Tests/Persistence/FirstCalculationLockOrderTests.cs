@@ -67,6 +67,74 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
         Assert.All(await fx.NumbersAsync(fx.P2, 0), v => Assert.Equal(7m, v));
     }
 
+    /// <summary>Two writes in one transaction: the first one also takes the rows named for the second, before any cell.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_transaction_with_two_writes_takes_the_rows_of_both_before_the_first_cell(bool edit)
+    {
+        var fx = await BuildAsync();
+        await using var other = await HoldRowAsync(fx.P2, fx.P2.RowIds[0]);
+
+        await using var db = fx.Builder.CreateContext();
+        var write = Task.Run(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var store = new NormalizedCellStore(db);
+            store.PlanRows([.. Rows(fx.P1), .. Rows(fx.P2)], edit);
+            foreach (var instance in new[] { fx.P1, fx.P2 })
+            {
+                await store.ApplyBatchAsync([edit ? fx.Edited(instance, 0, 3m) : fx.Calculated(instance, 0, 3m)], CancellationToken.None);
+            }
+
+            await transaction.CommitAsync();
+        });
+        await WaitForAWaiterAsync(other, write);
+
+        var free = await IsFreeAsync(
+            other,
+            $"SELECT 1 FROM doc.CellValue WITH (UPDLOCK, HOLDLOCK) WHERE PeriodKey = {Text(fx.P1.PeriodKey.Value)} AND TableRowId = {Text(fx.P1.RowIds[0])}");
+        await ExecuteAsync(other, "ROLLBACK");
+        await write;
+
+        Assert.True(free, "The first write holds cells while the transaction still waits for a row of the second.");
+        Assert.All(await fx.NumbersAsync(fx.P2, 0), v => Assert.Equal(3m, v));
+
+        static IEnumerable<(int, long)> Rows(TestPeriodInstance instance) => instance.RowIds.Select(r => (instance.PeriodKey.Value, r));
+    }
+
+    /// <summary>The rows travel with the first write command: no command of their own, whatever the number of tables.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Holding_the_rows_costs_no_command(int instances)
+    {
+        var fx = await BuildAsync();
+        TestPeriodInstance[] all = [fx.P1, fx.P2, fx.P3];
+        await using var db = fx.Builder.CreateContext();
+        var store = new NormalizedCellStore(db);
+        await db.Database.OpenConnectionAsync();
+
+        using var counter = new SqlClientCommandCounter();
+        counter.Tally.Reset();
+        await store.ApplyBatchAsync([.. all.Take(instances).Select(p => fx.Calculated(p, 1, 5m))], CancellationToken.None);
+        counter.AssertObserved();
+        var calculated = counter.Tally.Snapshot();
+        Assert.True(calculated["MERGE doc.CellValue"] == 1 && calculated.Total == 1 + instances, calculated.Format()); // + an instance per month
+        Assert.Equal(instances * fx.P1.RowIds.Count, store.LastUpsertRowsAffected);
+
+        var claimed = await fx.VersionsAsync(fx.P2);
+        counter.Tally.Reset();
+        await store.ApplyBatchAsync(
+            [fx.Edited(fx.P2, 0, 7m) with { ExpectedRowVersions = claimed }, fx.Edited(fx.P1, 0, 7m)], CancellationToken.None);
+        var edited = counter.Tally.Snapshot();
+        Assert.True(edited.Total == 3 && edited["MERGE doc.CellValue"] == 1, edited.Format()); // claim, touch, cells
+    }
+
     /// <summary>
     /// A person's edit, a formula write and a cascade meet on rows whose cells do not exist yet, 20 times. No command loses a deadlock,
     /// each address has one cell, and the last number of every writer is there.

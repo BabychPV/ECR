@@ -18,11 +18,13 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
     private const int Calculated = 12;
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Edits_during_the_first_calculation_of_a_large_table(bool inputsExist)
+    public async Task Edits_during_the_first_calculation_of_a_large_table(bool inputsExist, bool rowsHeldFirst)
     {
         var ct = CancellationToken.None;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -45,7 +47,11 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
             await using var db = builder.CreateContext();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             await new NormalizedCellStore(db).ApplyBatchAsync(
-                [new CellChangeSet(doc.TableInstanceId, cells, [], [], 1, false) { TouchesInstance = true }], ct);
+                [new CellChangeSet(doc.TableInstanceId, cells, [], [], 1, false) 
+                {
+                    TouchesInstance = true,
+                    RowsOfNewCells = rowsHeldFirst ? null : [], // empty: as before the repair, no row is held in advance
+                }], ct);
             var written = clock.ElapsedMilliseconds;
             await new AuditWriter(db).WriteCellChangesAsync(
                 [.. cells.Select(c => new CellChangeRecord(
@@ -84,11 +90,14 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
         var done = await calculation;
         var seen = await Task.WhenAll(edits);
         var took = seen.Select(e => e.Took).Order().ToArray();
-        output.WriteLine(
-            $"MEASURE inputsExist={inputsExist} cells={cells.Count} cells written at {done.written} ms, commit at {done.total} ms; "
+        var report =
+            $"MEASURE inputsExist={inputsExist} rowsHeldFirst={rowsHeldFirst} cells={cells.Count} cells written at {done.written} ms, commit at {done.total} ms; "
             + $"edits {took.Length}: median {took[took.Length / 2]} ms, max {took[^1]} ms; "
-            + string.Join(", ", seen.GroupBy(e => e.Result).Select(g => $"{g.Key} x{g.Count()}")));
-        output.WriteLine(string.Join(" ", seen.Select(e => $"{e.Start}+{e.Took}")));
-        Assert.NotEmpty(seen);
+            + string.Join(", ", seen.GroupBy(e => e.Result).Select(g => $"{g.Key} x{g.Count()}"))
+            + "\n" + string.Join(" ", seen.Select(e => $"{e.Start}+{e.Took}"));
+        output.WriteLine(report);
+
+        // Temporary: the short CI prints the output of failed tests only.
+        Assert.Fail(report);
     }
 }
