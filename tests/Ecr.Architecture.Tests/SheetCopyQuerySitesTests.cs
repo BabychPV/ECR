@@ -79,7 +79,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "R3 F2: статуси рядків — за екземпляром таблиці (оригінал і копія мають власний TableInstanceId); рік — з SheetCopyId екземпляра",
 
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] =
-            "fx-binding-change-marks-months: calculated months - DISTINCT documents and the state of the original; the refusal reads the "
+            "fx-binding-change-marks-months: calculated months - the state of the original and of every copy that has the table; the refusal reads the "
             + "original and every copy, each line carries SheetCopyId",
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
