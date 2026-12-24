@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
@@ -459,6 +461,39 @@ public sealed partial class RecalculationJob(
         }
     }
 
+    /// <summary>
+    /// Whether, in a month of the request, a sheet other than <paramref name="sheetDefId"/> was marked as out of date (an entry without a
+    /// row, see <see cref="UnlockedMonthRecalculation"/>) after the last run that calculated the whole document. A run that a newer one
+    /// replaced served the mark too, therefore not only the current one.
+    /// </summary>
+    private async Task<bool> OtherSheetIsMarkedAsync(int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
+    {
+        var (first, last) = request switch
+        {
+            { PeriodKey: { } period } => (period, period),
+            { Year: { } year } => ((year * 100) + 1, (year * 100) + 12),
+            _ => (0, int.MaxValue),
+        };
+        return await db.Database
+            .SqlQuery<int>(FormattableStringFactory.Create($$"""
+                SELECT COUNT(*) AS Value
+                  FROM (SELECT rc.PeriodKey, MAX(rc.ChangedAt) AS MarkedAt
+                          FROM aud.RowChange AS rc
+                          JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
+                         WHERE rc.DocumentId = {0} AND rc.PeriodKey BETWEEN {1} AND {2} AND rc.TableRowId = 0 AND rc.[Action] = 3
+                           AND rc.Origin IN ({3}, {4}, {5}) AND t.SheetDefId <> {6}
+                         GROUP BY rc.PeriodKey) AS m
+                 WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                    WHERE r.ProjectId = {7} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
+                                      AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
+                                      AND {{Persistence.FullCalculation.Since("r")}} IS NOT NULL)
+                """,
+                request.DocumentId, first, last, CellChangeOrigins.SheetReturned, CellChangeOrigins.MethodologyPublished,
+                CellChangeOrigins.VersionMigration, sheetDefId, projectId))
+            .SingleAsync(ct)
+            .ConfigureAwait(false) > 0;
+    }
+
     /// <summary>Review MED-1: the in-process chain's cursor per job (queued payload, next month's payload, when).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Queued, string Next, DateTime At)>
         ChainCursors = new(StringComparer.Ordinal);
@@ -578,6 +613,15 @@ public sealed partial class RecalculationJob(
 
             await FanOutAsync(jobs, request with { ProjectId = projectId }, progress, ct).ConfigureAwait(false);
             return;
+        }
+
+        // A run of one sheet carries the numbers of the other sheets over and is newer than their marks "out of date": the old number would
+        // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
+        // calculated, whatever sheet was asked for.
+        if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
+            && await OtherSheetIsMarkedAsync(projectId, request, onlySheet, ct).ConfigureAwait(false))
+        {
+            request = request with { SheetDefId = null };
         }
 
         // ⛔ Серіалізація ЗА ДОКУМЕНТОМ (P4, борг перед I2). Річна задача

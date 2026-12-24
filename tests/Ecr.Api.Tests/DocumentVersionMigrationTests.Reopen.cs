@@ -88,8 +88,8 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// Nothing extra on an ordinary opening: no migration at all, or the last run is newer than the migration (and than the
-    /// approval of the returned sheet).
+    /// Nothing extra when a window opens: no migration at all, or the last run is newer than the migration. A sheet returned from
+    /// approved is calculated once more in any case, without a mark.
     /// </summary>
     /// <param name="way">How the month opens.</param>
     /// <param name="migrated">The project was migrated before the last run.</param>
@@ -100,7 +100,7 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
-    public async Task Month_opened_without_a_migration_since_its_last_run_queues_nothing(string way, bool migrated)
+    public async Task Month_opened_without_a_migration_since_its_last_run_is_queued_only_for_a_returned_sheet(string way, bool migrated)
     {
         var sheet = way == "sheet";
         var s = await ArrangeLockedMonthAsync(sheet).ConfigureAwait(true);
@@ -117,8 +117,8 @@ public sealed partial class DocumentVersionMigrationTests
 
             var jobs = await OpenRecordingJobsAsync(s, sheet).ConfigureAwait(true);
 
-            Assert.DoesNotContain(
-                jobs.Calls, c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey));
+            Assert.Equal(
+                sheet ? 1 : 0, jobs.Calls.Count(c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)));
             Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
             Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
         }

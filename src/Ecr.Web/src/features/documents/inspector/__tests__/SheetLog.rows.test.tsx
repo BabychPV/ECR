@@ -116,4 +116,15 @@ describe('SheetLog: додавання й видалення рядків', () =
     expect(entry?.querySelector('[data-inspector-row-where]')?.textContent).toBe('⟦inspector.resultsOutOfDateHint⟧');
     expect(entry?.textContent).toContain('⟦audit.originLabel.VersionMigration⟧');
   });
+
+  it.each([
+    ['SheetReturned', 'inspector.resultsOutOfDateReturnedHint'],
+    ['MethodologyPublished', 'inspector.resultsOutOfDateMethodologyHint'],
+  ])('out of date because of %s: the entry without a row has its own reason', async (origin, hint) => {
+    mount([{ ...RowItem, byDisplayName: 'system', origin, action: 'ResultsOutOfDate', rowKey: '' }]);
+
+    const entry = (await screen.findByText('⟦documents.calculationResultsStale⟧')).closest('[data-inspector-sheet-event]');
+    expect(entry?.querySelector('[data-inspector-row-where]')?.textContent).toBe(`⟦${hint}⟧`);
+    expect(entry?.textContent).toContain(`⟦audit.originLabel.${origin}⟧`);
+  });
 });
