@@ -150,7 +150,7 @@ public sealed partial class SourceCascadePendingGate(
     // `M` and `I` - ProjectRecalcIntents: `M` holds the document like the job it turns into, `I` is some other one and matters only
     // when it names a source document. The claimed intents of all kinds are read in one pass.
     private static readonly string WaitingIntentsSql = """
-        SELECT N'D', o.DedupKey, NULL, o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, o.Attempts, o.AvailableAt
+        SELECT N'D', o.DedupKey, CONVERT(nvarchar(30), o.CreatedAt, 126), o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, o.Attempts, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind, DedupKey)))
          WHERE o.Kind = @partKind AND o.DedupKey LIKE @partLike AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         UNION ALL
@@ -170,7 +170,7 @@ public sealed partial class SourceCascadePendingGate(
         """ + (withSources ? $"\n               WHEN o.Kind = '{RecalcIntents.SourceApproval}' THEN N'S'" : "")
         + "\n               WHEN " + ProjectRecalcIntents.Names("own.ProjectId", "@doc", "@period / 100") + "\n" + """
                     THEN N'M' ELSE N'I' END,
-        """ + (withSources ? $"\n               CASE WHEN o.Kind = '{RecalcIntents.SourceApproval}' THEN approval.TargetKey ELSE o.DedupKey END, NULL,\n" : "\n               o.DedupKey, NULL,\n") + """
+        """ + (withSources ? $"\n               CASE WHEN o.Kind = '{RecalcIntents.SourceApproval}' THEN approval.TargetKey ELSE o.DedupKey END, " : "\n               o.DedupKey, ") + "CASE WHEN o.Kind = @partKind THEN CONVERT(nvarchar(30), o.CreatedAt, 126) END,\n" + """
                CASE WHEN o.Kind = @partKind THEN o.PayloadJson END, NULL, NULL, NULL, NULL, NULL, NULL,
                o.Id, CASE WHEN o.Attempts > 0 THEN o.Attempts - 1 ELSE 0 END, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
@@ -350,7 +350,7 @@ public sealed partial class SourceCascadePendingGate(
             _ => InMemoryExtendedSql,
         };
         var rows = await ReadRowsAsync(statement, documentId, periodKey, sourceParts: null, links, ct).ConfigureAwait(false);
-        RememberUnreadable(documentId, periodKey, rows);
+        RememberUnreadable(documentId, periodKey, rows.FindAll(r => r.Kind == "X"));
         if (await OwnReasonAsync(rows, documentId, documentPrefix, periodKey, ct).ConfigureAwait(false) is var own and not CascadePendingReason.None)
         {
             return own;

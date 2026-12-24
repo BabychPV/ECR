@@ -5,8 +5,8 @@ using Ecr.Application.Ports;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// integ-recalc-self-heal: a stored recalculation of rows whose payload cannot be read. Nobody knows which documents it names, so it holds
-/// every document of its project, but only for <see cref="HoldMinutesKey"/>: it never becomes a job by itself. After that "Validate" warns
+/// integ-recalc-self-heal: a stored recalculation whose payload cannot be read. One of changed rows holds every document of its project,
+/// because nobody knows which documents it names; a part of a publish holds its document. Both only for <see cref="HoldMinutesKey"/>: it never becomes a job by itself. After that "Validate" warns
 /// (<see cref="CascadePendingReason.NotQueuedOverdue"/>), and the nightly check names the record until a person has dealt with it.
 /// </summary>
 public sealed partial class SourceCascadePendingGate
@@ -59,9 +59,11 @@ public sealed partial class SourceCascadePendingGate
         return Waiting(documentId, periodKey);
     }
 
-    private void RememberUnreadable(long documentId, int periodKey, List<GateRow> rows)
+    /// <summary>The oldest one: an intent of the project (kind X) or a part of a publish for this document (kind D).</summary>
+    private void RememberUnreadable(long documentId, int periodKey, List<GateRow> unreadable)
     {
-        if (rows.Where(r => r.Kind == "X").MinBy(r => r.IntentId) is { IntentId: { } id, State: { } stored })
+        if (unreadable.Where(r => r.State is not null).MinBy(r => r.IntentId) is { IntentId: { } id, State: { } stored }
+            && !(_unreadable is { } known && known.DocumentId == documentId && known.PeriodKey == periodKey && known.IntentId <= id))
         {
             _unreadable = (documentId, periodKey, id, DateTime.Parse(
                 stored, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal));

@@ -70,6 +70,7 @@ public sealed partial class RecalcOutbox(
     private static readonly TimeSpan[] Backoff =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)];
 
+    // The waiting row takes over the new payload: its own may be unreadable, and then the new change would never be done.
     private const string AddSql = """
         DECLARE @id bigint = (SELECT TOP (1) Id FROM itg.RecalcOutbox WITH (UPDLOCK, HOLDLOCK)
                               WHERE Kind = @kind AND DedupKey = @key AND DispatchedAt IS NULL AND ClaimedUntil IS NULL);
@@ -79,6 +80,8 @@ public sealed partial class RecalcOutbox(
             VALUES (@kind, @key, @payload, @now, @available, 0);
             SET @id = CAST(SCOPE_IDENTITY() AS bigint);
         END
+        ELSE
+            UPDATE itg.RecalcOutbox SET PayloadJson = @payload WHERE Id = @id AND PayloadJson <> @payload;
         SELECT @id AS Value;
         """;
 

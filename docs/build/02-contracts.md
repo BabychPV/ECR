@@ -7636,7 +7636,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`minutes`: at most so long, `intentId`). After that it holds nothing; `POST /documents/{id}/validate` returns the warning
   **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how long it waits, `intentId`), unless the refusal `staleMethodologyResults` is already there. The
   nightly check names every record that cannot be read: rule **`RECALCULATION_UNREADABLE`** (weight 2, entity `itg.RecalcOutbox`), text
-  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). Stored recalculations that can be read have no limit (see below). Каскад залежних
+  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). A part of a publish (`MethodologyDocument`) that
+  cannot be read holds its own document the same way. Stored recalculations that can be read have no limit (see below). Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу
   (`itg.RecalcOutbox`), без обмеження в часі. Той самий 422 `ECR-SUB-4221` (і знахідка `validate`) несе один із ключів
