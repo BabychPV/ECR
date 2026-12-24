@@ -2656,6 +2656,20 @@ public static class PeriodOpenedRecalculationTrigger
 }
 ```
 
+#### `IRowMonthAnchors`
+
+A year table with its months in rows is kept and calculated in the first month of the year. Of the months whose every sheet is approved, the port
+names those that still have something to calculate: the first month of a year that keeps rows of a month whose sheet is not approved. The trigger of
+the calculations and the job ask the same rule.
+
+```csharp
+public interface IRowMonthAnchors
+{
+    Task<IReadOnlySet<CalculationTarget>> WithOpenRowsAsync(
+        IReadOnlyCollection<CalculationTarget> approved, int? sheetDefId, CancellationToken ct);
+}
+```
+
 #### `IUnlockedMonthRecalculation`
 
 fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it marks every migrated sheet of a month that has a result, whatever the migration changed, and every table that got rows since (one `aud.RowChange` entry without a row per document, table and month: `TableRowId = 0`, empty `RowKey`); the added rows get entries of their own only where the rules of an approved year ask for them by id (a month of the year is approved; the first month of the year, for a sheet copy its own month), one per row and with the time of the row (`ModifiedAt`), so that an approval made after the row was added still protects it, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. For another queue it stores the months as an intent (`IRecalcOutbox`, `DocumentPeriods`) in the same transaction; `EnqueueAsync` dispatches it first after the commit, and a failure is retried by the outbox. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it is about to queue (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
@@ -6055,6 +6069,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/dependency-graph` | `Calculation.ManageSourceBinding` | 5 |
 | `GET` | `/api/v1/jobs` | `System.ViewHealth` | 5 |
 | `GET` | `/api/v1/jobs?mine=true` | — (власні задачі) | 5 |
+| `GET` | `/api/v1/jobs/count` | `System.ViewHealth` (or `mine=true`: one's own jobs). The filters of `GET /api/v1/jobs`; answer `{ total }`, all pages together. Older pages of the list: `before` + `beforeId` = `updatedAt` and `jobId` of the last job given (one without the other: `err.ECR-REQ-0422.jobCursor`) | 5 |
 | `GET` | `/api/v1/jobs/summary` | `System.ViewHealth` (або `mine=true` — власні задачі) | 5 |
 | `GET` | `/api/v1/jobs/statistics` | `System.ViewHealth` (або `mine=true` — власні запуски). Параметри: `from`, `to` (моменти UTC, вікно `[from, to)` до 32 діб), `compareFrom` (початок попереднього періоду, `< from`), `groupBy` — `type`, `project`, `document` або `author`. Відповідь `JobStatistics`: підсумки періоду й попереднього (запуски, сумарний час, медіана, p95, найдовший, середнє очікування в черзі, провали), групи (до 200 найбільших за часом, `groupCount` — скільки їх усього), 5 найдовших запусків, години UTC із часом виконання й найдовшим очікуванням. Джерело — `itg.JobRunHistory` (порт `IJobRunHistoryReader`), а не журнал; понад 400 000 запусків у вікні — `truncated: true`. Помилки: `err.ECR-REQ-0422.jobStatisticsGroupBy`, `err.ECR-REQ-0422.jobStatisticsWindow` | 5 |
 | `GET` | `/api/v1/jobs/{jobId}` | `System.ViewHealth` | 5 |

@@ -27,15 +27,17 @@ export interface RecalcAvailabilityInput {
 /**
  * Server response from `calc-status` (`staleMonths[]`): there is a stale month that recalculation will recalculate: "yes";
  * there are stale ones but recalculation will recalculate none: "no" with the reason of the first; no stale ones: `null` (the server says nothing,
- * the decision follows the rule below).
+ * the decision follows the rule below). A month that is out of date only because it is approved (`approved`) says nothing about the other months
+ * of a yearly document: it is left out, otherwise one marked month would take "Recalculate" from the whole year.
  */
 export function serverEligibility(
   staleMonths: readonly { readonly recalculable: boolean; readonly lockedReason: string | null }[] | undefined,
 ): { readonly canRecalculate: boolean | null; readonly lockedReason: string | null } {
-  if (staleMonths === undefined || staleMonths.length === 0) return { canRecalculate: null, lockedReason: null };
-  if (staleMonths.some((month) => month.recalculable)) return { canRecalculate: true, lockedReason: null };
+  const months = (staleMonths ?? []).filter((month) => month.recalculable || month.lockedReason !== 'approved');
+  if (months.length === 0) return { canRecalculate: null, lockedReason: null };
+  if (months.some((month) => month.recalculable)) return { canRecalculate: true, lockedReason: null };
 
-  return { canRecalculate: false, lockedReason: staleMonths[0]?.lockedReason ?? null };
+  return { canRecalculate: false, lockedReason: months[0]?.lockedReason ?? null };
 }
 
 export function recalcBlockOf(input: RecalcAvailabilityInput): RecalcBlock {

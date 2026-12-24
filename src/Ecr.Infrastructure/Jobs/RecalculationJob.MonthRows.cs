@@ -1,9 +1,8 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.MonthRows.cs
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -22,7 +21,7 @@ public sealed partial class RecalculationJob
     /// <param name="approved">Months with every sheet approved.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>First months of their years.</returns>
-    /// <remarks>One reading of approvals a year, and only when a first month is approved and the version has such a table.</remarks>
+    /// <remarks>Read once a year (<see cref="RowMonthAnchors"/>, the rule of the trigger too), and only when a first month is approved and the version has such a table.</remarks>
     private async Task<List<int>> AnchorsWithOpenRowsAsync(
         RecalculationRequest request, HashSet<int> approved, CancellationToken ct)
     {
@@ -42,39 +41,18 @@ public sealed partial class RecalculationJob
             }
 
             var snapshot = await metadataCache.GetAsync(routing.TemplateVersionId, ct).ConfigureAwait(false);
-            var tables = snapshot.Sheets
-                .Where(s => request.SheetDefId is null || s.Id == request.SheetDefId)
-                .SelectMany(s => s.Tables)
-                .Where(t => RowMonths.Has(t) && monthRouter.AppliesToTable(t))
-                .ToList();
-            if (tables.Count == 0)
+            if (!snapshot.Sheets
+                    .Where(s => request.SheetDefId is null || s.Id == request.SheetDefId)
+                    .SelectMany(s => s.Tables)
+                    .Any(t => RowMonths.Has(t) && monthRouter.AppliesToTable(t)))
             {
                 continue;
             }
 
-            var year = await monthRouter.YearPeriodKeysAsync(routing.ProjectId, ofYear.Key, ct).ConfigureAwait(false);
-            var tableIds = tables.Select(t => t.Id).ToList();
-            var present = await db.TableInstances.AsNoTracking()
-                .Where(i => i.DocumentId == request.DocumentId && i.PeriodKeyValue == anchor.Value && i.SheetCopyId == null
-                            && tableIds.Contains(i.TableDefId))
-                .Select(i => i.TableDefId)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-            var sheetIds = tables.Where(t => present.Contains(t.Id)).Select(t => t.SheetDefId).Distinct().ToList();
-            var states = await db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db)
-                .Where(a => a.DocumentId == request.DocumentId && a.SheetCopyId == null && a.Status == DocumentStatus.Approved
-                            && sheetIds.Contains(a.SheetDefId) && year.Contains(a.PeriodKey))
-                .Select(a => new { a.SheetDefId, a.PeriodKey })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-            var closed = states.Select(a => (a.SheetDefId, a.PeriodKey)).ToHashSet();
-            if (tables.Exists(t => present.Contains(t.Id) && t.Rows.Any(r => !r.IsDeleted
-                    && RowMonths.Of(snapshot, t.Id, r.RowKeyValue) is { } month
-                    && year.FirstOrDefault(p => p % 100 == month) is var period and not 0
-                    && !closed.Contains((t.SheetDefId, period)))))
-            {
-                open.Add(anchor.Value);
-            }
+            open.AddRange((await new RowMonthAnchors(db, monthRouter)
+                    .WithOpenRowsAsync([new CalculationTarget(request.DocumentId, anchor)], request.SheetDefId, ct)
+                    .ConfigureAwait(false))
+                .Select(t => t.PeriodKey.Value));
         }
 
         return open;

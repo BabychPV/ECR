@@ -192,6 +192,63 @@ public sealed class RunInputsWatermarkTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>When putting the connection in order fails too, the caller still sees the cancel, and the failure is in the log.</summary>
+    [Fact]
+    public async Task A_cleanup_that_fails_does_not_hide_the_cancel()
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: January.Value);
+        await using var import = new SqlConnection(sql.ConnectionString);
+        await import.OpenAsync();
+        await using var tx = (SqlTransaction)await import.BeginTransactionAsync();
+        await JournalAsync(import, tx, document);
+
+        var pool = new SqlConnectionStringBuilder(sql.ConnectionString) { MaxPoolSize = 1, ApplicationName = $"cleanup-{Guid.NewGuid():N}" };
+        var log = new Lines();
+        var options = new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(pool.ConnectionString)
+            .AddInterceptors(new CleanupFails()).Options;
+        await using (var db = new EcrDbContext(options))
+        {
+            // Connected and compiled beforehand, so the cancel meets an attempt and not the connecting.
+            Assert.Null(await CellChangeWatermarks.CommittedAsync(db, CancellationToken.None, lockTimeoutMs: 0));
+            using var stop = new CancellationTokenSource(50);
+            var thrown = await Assert.ThrowsAnyAsync<Exception>(() => CellChangeWatermarks.CommittedAsync(db, stop.Token, logger: log));
+            Assert.DoesNotContain(CleanupFails.Text, thrown.ToString(), StringComparison.Ordinal);
+        }
+
+        Assert.Contains(log.Failures, f => f.Message == CleanupFails.Text);
+        Assert.Equal(0, await OpenTransactionsOfAsync(pool.ApplicationName));
+    }
+
+    private sealed class Lines : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<Exception> Failures { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (exception is not null)
+            {
+                Failures.Add(exception);
+            }
+        }
+    }
+
+    private sealed class CleanupFails : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public const string Text = "the cleanup failed";
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Text);
+    }
+
     private async Task<int> OpenTransactionsOfAsync(string application)
     {
         await using var db = sql.CreateContext();

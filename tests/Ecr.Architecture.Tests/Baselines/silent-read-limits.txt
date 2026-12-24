@@ -208,6 +208,7 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.Nightly.cs|Take(MaxPeriods 
 bounded|src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs|Take(NewestRuns)|1|a good run that is older is only read again
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods * Math.Max(1, documentIds.Count))|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
+bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|ScriptFieldReadsAsync(ReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)|1|months of one document year
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.SharedJob.cs|TOP(MostAhead)|1|jobs waiting ahead, named in a refusal; the refusal itself does not depend on the number
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
@@ -264,6 +265,7 @@ batch|src/Ecr.Infrastructure/Persistence/ArchiveRestoreQueue.cs|Take(MaxPending)
 batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxBounds)|1|projects, boundaries and batches of the archive transfer
 batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxProjects)|1|projects, boundaries and batches of the archive transfer
 batch|src/Ecr.Infrastructure/Persistence/MethodologyArgumentsBackfill.cs|Take(MaxFormulas)|1|one-time fill at start; the next start goes on
+bounded|src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs|ScriptFieldReadsAsync(RecalculationJob.DefaultReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed
 batch|src/Ecr.Infrastructure/Persistence/MethodologyReadFieldsBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.GiveUp.cs|Take(MaxRetries)|1|names in one line of the log; "..." says there are more, the health page has the whole number

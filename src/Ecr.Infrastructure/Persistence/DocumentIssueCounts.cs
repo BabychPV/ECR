@@ -32,6 +32,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// <list type="bullet">
 /// <item>a formula error is counted from <c>calc.FormulaError</c>, not again from the saved check; cells that only wait for
 /// another cell are not counted while the cell with the error is there, else once per source cell;</item>
+/// <item>a number of an approved month that would be another one today (<see cref="FormulaError.ApprovedCode"/>) is a warning, one for each cell;</item>
 /// <item>the short-lived gates of a check («recalculation is running») and the note «the check is out of date» are not issues;</item>
 /// <item>rows skipped by the activity filter are not issues;</item>
 /// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
@@ -197,9 +198,10 @@ internal static class DocumentIssueCounts
             d bigint NOT NULL, p int NOT NULL, t int NOT NULL, copy bigint NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
             kind nvarchar(32) COLLATE DATABASE_DEFAULT NOT NULL, s int NOT NULL, PRIMARY KEY (d, p, t, copy, r, kind));
         INSERT INTO @problems (d, p, t, copy, r, kind, s)
-        SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0), q.RowKey,
+        SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0),
+               CASE WHEN q.Kind = N'{CalculationIssue.YearResultHeldKind}' THEN q.StepCode ELSE q.RowKey END,   -- held: one per column
                CASE WHEN q.Kind IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.MissingInputsKind}',
-                                    N'{CalculationIssue.CategoryRuleRejectedKind}')
+                                    N'{CalculationIssue.CategoryRuleRejectedKind}', N'{CalculationIssue.YearResultHeldKind}')
                     THEN q.Kind ELSE N'{CalculationIssue.NoMatchingRuleKind}' END, s.Id
         FROM @docs x
         JOIN calc.CalculationIssue q ON q.DocumentId = x.d AND q.PeriodKey >= @issueFrom AND q.PeriodKey <= @issueTo
@@ -237,31 +239,32 @@ internal static class DocumentIssueCounts
             JOIN wf.ValidationResult v ON v.Id = q.id
             WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
               AND EXISTS (SELECT 1 FROM @problems y
-                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind <> N'{CalculationIssue.StepErrorKind}');
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}'));
             DELETE o FROM @problems o
             JOIN @rows q ON q.d = o.d AND q.p = o.p
             CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
                                 COLLATE Latin1_General_BIN2 AS txt) k
             CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
-            WHERE o.copy = 0 AND o.kind <> N'{CalculationIssue.StepErrorKind}' AND f.at > 0
+            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}') AND f.at > 0
               AND NOT EXISTS (SELECT 1 FROM @locked l
                               WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
                                 AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
             IF EXISTS (SELECT 1 FROM @findings)
                 DELETE o FROM @problems o
                 JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
-                WHERE o.copy = 0 AND o.kind <> N'{CalculationIssue.StepErrorKind}'
+                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}')
                   AND NOT EXISTS (SELECT 1 FROM @locked l
                                   WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
         END;
 
         DECLARE @errors TABLE (
             d bigint NOT NULL, p int NOT NULL, copy bigint NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
-            c int NOT NULL, isRoot bit NOT NULL,
+            c int NOT NULL, isRoot bit NOT NULL, isMark bit NOT NULL,
             sp int NULL, st int NULL, sr nvarchar(100) COLLATE DATABASE_DEFAULT NULL, sc int NULL, INDEX ix (d, p, t));
-        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, sp, st, sr, sc)
+        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, isMark, sp, st, sr, sc)
         SELECT e.DocumentId, e.PeriodKey, ISNULL(e.SheetCopyId, 0), e.TableDefId, e.RowKey, e.ColumnDefId,
                CASE WHEN e.Kind = N'{FormulaError.ErrorKind}' THEN 1 ELSE 0 END,
+               CASE WHEN e.ErrorCode = N'{FormulaError.ApprovedCode}' THEN 1 ELSE 0 END,
                ISNULL(e.SourcePeriodKey, e.PeriodKey), ISNULL(e.SourceTableDefId, 0), ISNULL(e.SourceRowKey, N''), ISNULL(e.SourceColumnDefId, 0)
         FROM @docs x
         JOIN calc.FormulaError e ON e.DocumentId = x.d AND e.PeriodKey >= @issueFrom AND e.PeriodKey <= @issueTo
@@ -371,8 +374,10 @@ internal static class DocumentIssueCounts
             UNION ALL
             SELECT e.d, 1, 0 FROM @errors e WHERE e.isRoot = 1
             UNION ALL
+            SELECT e.d, 0, 1 FROM @errors e WHERE e.isMark = 1
+            UNION ALL
             SELECT w.d, 1, 0
-            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0) w
+            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0 AND e.isMark = 0) w
             WHERE NOT EXISTS (SELECT 1 FROM @errors root
                               WHERE root.isRoot = 1 AND root.d = w.d AND root.p = w.p AND root.copy = w.copy
                                 AND root.p = w.sp AND root.t = w.st AND root.r = w.sr AND root.c = w.sc)

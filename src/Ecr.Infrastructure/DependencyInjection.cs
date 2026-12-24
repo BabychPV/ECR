@@ -477,6 +477,7 @@ public static class DependencyInjection
         // HSE301:A4 — автоперерахунок після запису без людини (V-5 → D-174).
         // Без цього рядка `MaterializeCollectedDataJob` отримав би `null` у
         // необов'язковому параметрі й мовчки не ставив би перерахунку.
+        services.AddScoped<Application.Ports.IRowMonthAnchors, Persistence.RowMonthAnchors>();
         services.AddScoped<Application.Ports.ICalculationTrigger, Application.Calculations.CalculationTrigger>();
         // HSE301:A4 — кінець
 

@@ -24,6 +24,23 @@ export const StepErrorKind = 'StepError';
 /** B66: rows filtered out by the activity filter (D-425) — ONE summary per table with a count (`affectedCount`). */
 export const RowInactiveKind = 'RowInactive';
 
+/** A result of the whole year was not renewed, because an approved month shows it — one entry per column (fx-year-result-approved-month). */
+export const YearResultHeldKind = 'YearResultHeld';
+
+/** The approved months of a held column: the server gives twelve digits, January first (`001000000000` — March). */
+export function heldMonthsOf(digits: string | null | undefined): readonly number[] {
+  return [...(digits ?? '')].flatMap((digit, index) => (digit === '1' ? [index + 1] : []));
+}
+
+/** A column with one value for the whole year that keeps the approved value. */
+export interface HeldColumnRef {
+  readonly code: string;
+  readonly name: string;
+  /** The first row where the new value would differ. */
+  readonly rowKey: string;
+  readonly months: readonly number[];
+}
+
 /** The column that must be filled in for the row to be calculated. */
 export interface MissingColumnRef {
   readonly code: string;
@@ -157,6 +174,8 @@ export interface UnmatchedTableGroup {
   readonly inactive: boolean;
   /** B66: how many table rows were filtered out by the activity filter; 0 — not a summary. */
   readonly inactiveCount: number;
+  /** Columns that keep the approved value (`YearResultHeld`); then `rows` is empty: the entry is about a column, not about rows. */
+  readonly held: readonly HeldColumnRef[];
 }
 
 /**
@@ -192,6 +211,7 @@ export function groupUnmatchedRows(
       stepError: boolean;
       inactive: boolean;
       inactiveCount: number;
+      held: Map<string, HeldColumnRef>;
       tableKey: string;
       rows: Map<string, UnmatchedRowRef>;
       traceOff: Map<number, TraceOffMethodology>;
@@ -206,7 +226,10 @@ export function groupUnmatchedRows(
     // B66: step errors and the inactive summary — their own groups of the same table (the cause and action differ).
     const stepError = issue.kind === StepErrorKind;
     const inactive = issue.kind === RowInactiveKind;
-    const key = inactive
+    const held = issue.kind === YearResultHeldKind;
+    const key = held
+      ? `${tableKey}!year`
+      : inactive
       ? `${tableKey}!inactive`
       : stepError
         ? `${tableKey}!steps`
@@ -226,6 +249,7 @@ export function groupUnmatchedRows(
         stepError,
         inactive,
         inactiveCount: 0,
+        held: new Map(),
         tableKey,
         rows: new Map(),
         traceOff: new Map(),
@@ -244,6 +268,17 @@ export function groupUnmatchedRows(
       // Table summary: the count from the server. A year (YearWithMonthColumns) has a summary per month for the SAME rows
       // of the yearly sheet: we take the largest (worst month), a sum would count the same row once per month.
       group.inactiveCount = Math.max(group.inactiveCount, issue.affectedCount ?? 1);
+      continue;
+    }
+    if (held) {
+      const column = issue.columns?.[0];
+      const code = column?.code ?? issue.stepCode ?? '';
+      group.held.set(code, {
+        code,
+        name: column === undefined ? code : collapseShortName(localized(column.nameL10n)) || code,
+        rowKey: issue.rowKey,
+        months: heldMonthsOf(issue.errorCode),
+      });
       continue;
     }
     if (!group.rows.has(issue.rowKey)) {
@@ -280,7 +315,7 @@ export function groupUnmatchedRows(
       return sa - sb || ca - cb || ta - tb || keyA.localeCompare(keyB);
     })
     .map(([key, group]) => {
-      const hint = group.rejected || group.stepError || group.inactive ? undefined : hintOf.get(group.tableKey);
+      const hint = group.rejected || group.stepError || group.inactive || group.held.size > 0 ? undefined : hintOf.get(group.tableKey);
 
       return {
         key,
@@ -298,6 +333,7 @@ export function groupUnmatchedRows(
         traceOff: [...group.traceOff.values()].sort((a, b) => a.methodologyId - b.methodologyId),
         inactive: group.inactive,
         inactiveCount: group.inactiveCount,
+        held: [...group.held.values()],
       };
     });
 }

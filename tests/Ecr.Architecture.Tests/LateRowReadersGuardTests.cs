@@ -84,6 +84,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = (Use.Writer, 1, "Which months still need rows from the permit."),
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs"] = (Use.Writer, 1, "Rows collected values are written to."),
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Settled.cs"] = (Use.Known, 2, "The row of a bound cell, found by the key of the binding: does the cell have the value of the source, does a person hold it."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] = (Use.Shown, 2, "Which rows an approved month shows: only their results of the year are held."),
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = (Use.Writer, 1, "Period of validity of the rows that data is collected for."),
         ["src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs"] = (Use.Writer, 12, "Adds and removes rows from source events."),
         ["src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs"] = (Use.Known, 1, "Whether the row of a refused time window still exists; an approved month is not refreshed."),
@@ -251,7 +252,7 @@ public sealed partial class LateRowReadersGuardTests
         RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Read();
 
-    [GeneratedRegex(@"\bLateRows\s*\.LeaveOutAsync\(|\.GetLateRowIdsAsync\(|\bLateRowReader\b|\brpt\.fn_LateRow\(", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\bLateRows\s*\.LeaveOutAsync\(|\bLateRowRule\.IsLate\(|\.GetLateRowIdsAsync\(|\bLateRowReader\b|\brpt\.fn_LateRow\(", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Asks();
 
     [GeneratedRegex(@"\s(?://|--).*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]

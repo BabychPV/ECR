@@ -73,6 +73,50 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
     }
 
     /// <summary>
+    /// The two questions about a whole table, "may be edited" and "may be coloured", answered from one set of conditions
+    /// are the same decisions as when each reads its own.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-open-table-once")]
+    public async Task One_set_of_conditions_gives_the_same_decisions_for_every_cell()
+    {
+        var world = await ArrangeAsync();
+        await ExecuteAsync("UPDATE cfg.RowDef SET IsReadOnly = 1 WHERE Id = @id", ("@id", world.Base.RowDefIds[1]));
+        await ExecuteAsync("UPDATE cfg.ColumnDef SET IsReadOnly = 1 WHERE Id = @id", ("@id", world.Base.ColumnDefIds[2]));
+
+        var reasons = new HashSet<EditDenyReason>();
+        foreach (var (name, profile) in world.Profiles)
+        {
+            foreach (var instanceId in world.InstanceIds)
+            {
+                await using var db = world.Builder.CreateContext();
+                var service = Service(db);
+                var edit = await service.CanEditSliceAsync(profile, instanceId, CancellationToken.None);
+                var style = await service.CanStyleSliceAsync(profile, instanceId, CancellationToken.None);
+
+                using (service.ReuseSliceContexts(rowsStayAsTheyAre: true))
+                {
+                    AssertRecordsEqual($"edit, {name}, {instanceId}", edit, await service.CanEditSliceAsync(profile, instanceId, CancellationToken.None));
+                    AssertRecordsEqual($"colour, {name}, {instanceId}", style, await service.CanStyleSliceAsync(profile, instanceId, CancellationToken.None));
+                }
+
+                Assert.NotEmpty(edit);
+                reasons.UnionWith(edit.Values.Concat(style.Values).Select(d => d.Reason));
+            }
+        }
+
+        Assert.Superset(
+            new HashSet<EditDenyReason>
+            {
+                EditDenyReason.None, EditDenyReason.NoGrant, EditDenyReason.DocumentSubmitted, EditDenyReason.DocumentApproved,
+                EditDenyReason.PeriodClosed, EditDenyReason.RowReadOnly, EditDenyReason.ColumnReadOnly, EditDenyReason.OutsidePermitWindow,
+            },
+            reasons);
+    }
+
+    /// <summary>
     /// ✎ perf-open (all1217): комірочні факти (комірочна формула, ручне значення формули) — частина класу рядка в мемо, а
     /// не поштучний шлях. Тут — що мемо з цими класами дає РІВНО те саме, що поштучний шлях: базова таблиця з формулою
     /// колонки, що дозволяє ручне значення, комірочними формулами (з ручною позначкою і без) і звичайними комірками.
