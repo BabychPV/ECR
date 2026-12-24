@@ -7072,7 +7072,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_WaitingCellValue_Undecided")
                         .HasFilter("[LeftAt] IS NULL");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "BlockersHash"), new[] { "TableDefId", "LastSeenAt" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "BlockersHash"), new[] { "TableDefId", "LastSeenAt", "LeftAt" });
 
                     b.HasIndex("SourceEntityId", "MapId")
                         .HasDatabaseName("IX_WaitingCellValue_Source");

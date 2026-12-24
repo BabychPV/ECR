@@ -62,7 +62,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 table: "WaitingCellValue",
                 columns: new[] { "DocumentId", "BlockersHash" },
                 filter: "[LeftAt] IS NULL")
-                .Annotation("SqlServer:Include", new[] { "TableDefId", "LastSeenAt" });
+                .Annotation("SqlServer:Include", new[] { "TableDefId", "LastSeenAt", "LeftAt" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_ApprovalState_Document",

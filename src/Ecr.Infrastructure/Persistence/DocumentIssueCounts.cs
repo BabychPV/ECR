@@ -68,10 +68,12 @@ internal static class DocumentIssueCounts
         FROM @docs x
         INNER LOOP JOIN ext.WaitingCellValue w WITH (INDEX(IX_WaitingCellValue_Undecided))
           ON w.DocumentId = x.d AND w.LeftAt IS NULL AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo
-        WHERE NOT EXISTS (SELECT 1 FROM @excludedTables h
-                          WHERE h.d = w.DocumentId AND h.t = w.TableDefId
-                            AND EXISTS (SELECT 1 FROM doc.TableInstance i
-                                        WHERE i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId AND ISNULL(i.SheetCopyId, 0) = h.copy))
+        WHERE CASE WHEN NOT EXISTS (SELECT 1 FROM @excludedTables h WHERE h.d = w.DocumentId AND h.t = w.TableDefId) THEN 1
+                   -- Only here is the copy of the instance asked for.
+                   WHEN EXISTS (SELECT 1 FROM doc.TableInstance i
+                                JOIN @excludedTables h ON h.d = w.DocumentId AND h.t = w.TableDefId AND h.copy = ISNULL(i.SheetCopyId, 0)
+                                WHERE i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId) THEN 0
+                   ELSE 1 END = 1
         GROUP BY w.DocumentId, w.BlockersHash
         """;
 

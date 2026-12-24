@@ -40,9 +40,10 @@ public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<Wai
         builder.HasIndex(x => new { x.DocumentId, x.TableDefId, x.PeriodKey }).HasDatabaseName("IX_WaitingCellValue_Document");
 
         // The number of waiting values in the list of documents (DocumentIssueCounts): only those nobody has decided about, by blockers.
+        // LeftAt is in the index too: without it SQL Server reads every line of the table to see that it is NULL.
         builder.HasIndex("DocumentId", "BlockersHash")
             .HasDatabaseName("IX_WaitingCellValue_Undecided").HasFilter("[LeftAt] IS NULL")
-            .IncludeProperties("TableDefId", "LastSeenAt");
+            .IncludeProperties("TableDefId", "LastSeenAt", "LeftAt");
         builder.HasIndex(x => new { x.SourceEntityId, x.MapId }).HasDatabaseName("IX_WaitingCellValue_Source");
     }
 }
