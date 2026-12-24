@@ -52,9 +52,9 @@ public sealed class DocumentVersionStore(
                 .Select(i => i.Id)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
-            if (instanceIds.Count == 0)
+            if (instanceIds.Count == 0 && archive is not null)
             {
-                instanceIds = await ArchivedInstanceIdsAsync(documentId, periodKey, ct).ConfigureAwait(false);
+                instanceIds = await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false);
             }
 
             if (instanceIds.Count == 0)
@@ -88,10 +88,14 @@ public sealed class DocumentVersionStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // A year in the archive has no live cells: without this every value looked removed since the submission.
-        if (cells.Count == 0 && cellStore is not null
-            && await ArchivedInstanceIdsAsync(documentId, periodKey, ct).ConfigureAwait(false) is { Count: > 0 } archived)
+        // A year in the archive has no live tables: without this every value looked removed since the submission.
+        // A live month that is just empty has its tables, so it never asks the archive.
+        if (cells.Count == 0 && cellStore is not null && archive is not null
+            && !await db.TableInstances.AsNoTracking()
+                .AnyAsync(i => i.PeriodKeyValue == p && i.DocumentId == documentId, ct)
+                .ConfigureAwait(false))
         {
+            var archived = await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false);
             var slices = await cellStore.ReadSlicesAsync(archived, periodKey, ct).ConfigureAwait(false);
             return SubmissionPayload.Read(SubmissionPayload.Write(
                 slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p)));
@@ -142,11 +146,10 @@ public sealed class DocumentVersionStore(
         return rows.ToDictionary(r => r.RowId, r => new RowLabel(r.TableCode, r.RowKey));
     }
 
-    /// <summary>The table instances of a document month that lies in the archive; none where there is no archive.</summary>
-    private async Task<List<long>> ArchivedInstanceIdsAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
-        => archive is null
-            ? []
-            : [.. (await archive.ReadArchivedTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false)).Select(i => i.TableInstanceId)];
+    /// <summary>The table instances of a document month that lies in the archive.</summary>
+    private static async Task<List<long>> ArchivedInstanceIdsAsync(
+        ArchiveAwareCellReader archive, long documentId, PeriodKey periodKey, CancellationToken ct)
+        => [.. (await archive.ReadArchivedTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false)).Select(i => i.TableInstanceId)];
 
     private sealed record CellRow(
         long RowId, int ColumnDefId, int TableDefId, decimal? Numeric, string? Text,
