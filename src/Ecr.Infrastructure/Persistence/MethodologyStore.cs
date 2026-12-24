@@ -1690,8 +1690,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
     /// <summary>
     /// fx-registry-change-month-without-run: months of the document without any current run (its own or of the whole project) whose
-    /// template formulas read a registry that changed after the month was calculated by edits: <see cref="StaleFormulaRegistries.EditOnly"/>,
-    /// the one text of the rule. One statement for all months; the moment shown is the one of the registry change.
+    /// template formulas read a registry that changed after the month was calculated by edits. The answer is stored when the registry changes
+    /// (<see cref="Jobs.RegistryMonthMarks"/>): a seek of the entries, nothing is worked out here. The moment shown is the one of the entry.
     /// </summary>
     private async Task<Dictionary<int, List<RegistryChangeRow>>> EditOnlyFormulaRegistriesAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
@@ -1699,8 +1699,13 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var periodsJson = JsonSerializer.Serialize(periodKeys);
         var rows = await db.Database
             .SqlQuery<EditOnlyRegistryRow>(FormattableStringFactory.Create($$"""
-                SELECT DISTINCT x.PeriodKey AS PeriodKey, x.Code AS Code, x.ChangedAt AS ChangedAt
-                  FROM ({{StaleFormulaRegistries.EditOnly("ti.DocumentId = {0} AND ti.PeriodKey IN (SELECT CAST(j.value AS int) FROM OPENJSON({1}) AS j)")}}) AS x
+                SELECT DISTINCT m.PeriodKey AS PeriodKey, COALESCE(m.CorrelationId, N'') AS Code, m.ChangedAt AS ChangedAt
+                  FROM doc.Document AS d
+                  JOIN aud.RowChange AS m
+                    ON m.DocumentId = d.Id AND m.PeriodKey IN (SELECT CAST(j.value AS int) FROM OPENJSON({1}) AS j)
+                   AND m.Origin = N'{{Application.Documents.CellChangeOrigins.RegistryChanged}}' AND m.TableRowId = 0 AND m.[Action] = 3
+                   AND {{StaleFormulaRegistries.NoRunSince("m", "d.ProjectId", "d.Id", "m.PeriodKey")}}
+                 WHERE d.Id = {0}
                 """, documentId, periodsJson))
             .ToListAsync(ct)
             .ConfigureAwait(false);

@@ -35,6 +35,36 @@ internal static class StaleFormulaRegistries
            AND {NotCalculatedSince("rd.DataChangedAt", "r", "ti", period)}
         """;
 
+    /// <summary>
+    /// Lines "document, moment of the change" of the months WITHOUT a run that the job of <c>RegistryMonthMarks</c> marked (an entry of
+    /// <c>aud.RowChange</c>, origin <c>RegistryChanged</c>) and that no run has calculated since. A seek on the document and the month: the
+    /// answer is stored when the registry changes, nothing is worked out here. It ends with a join: a <c>WHERE</c> may follow.
+    /// </summary>
+    /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
+    /// <param name="period">Period as it is written in the statement.</param>
+    public static string Runless(string documents, string period) => $"""
+        SELECT dd.Id AS DocumentId, m.ChangedAt AS At
+          FROM {documents}
+          JOIN aud.RowChange AS m
+            ON m.DocumentId = dd.Id AND m.PeriodKey = {period} AND m.Origin = N'{Application.Documents.CellChangeOrigins.RegistryChanged}'
+           AND m.TableRowId = 0 AND m.[Action] = 3
+           AND {NoRunSince("m", "dd.ProjectId", "dd.Id", period)}
+        """;
+
+    /// <summary>The condition "no run of the document (or of its project) in the month started after the entry <paramref name="entry"/>".</summary>
+    /// <param name="entry">Alias of the entry of <c>aud.RowChange</c>.</param>
+    /// <param name="project">SQL of the project of the document.</param>
+    /// <param name="document">SQL of the document.</param>
+    /// <param name="period">SQL of the month.</param>
+    public static string NoRunSince(string entry, string project, string document, string period) => $"""
+        NOT EXISTS (SELECT 1
+                      FROM calc.CalculationRun AS nr
+                     WHERE nr.ProjectId = {project} AND nr.PeriodKey = {period}
+                       AND (nr.DocumentId IS NULL OR nr.DocumentId = {document})
+                       AND nr.Status IN (N'Current', N'Superseded', N'Succeeded')
+                       AND nr.StartedAt > {entry}.ChangedAt)
+        """;
+
     /// <summary>The same lines for all documents of the month (its map): a table of the month is read once.</summary>
     /// <param name="documents">As in <see cref="Branch"/>.</param>
     /// <param name="period">As in <see cref="Branch"/>.</param>
@@ -164,7 +194,7 @@ internal static class StaleFormulaRegistries
     /// </para>
     /// </remarks>
     public static string EditOnly(string where) => $"""
-        SELECT reads.DocumentId AS DocumentId, reads.PeriodKey AS PeriodKey, reads.TableDefId AS TableDefId,
+        SELECT reads.DocumentId AS DocumentId, reads.PeriodKey AS PeriodKey, reads.TableDefId AS TableDefId, reads.TableInstanceId AS TableInstanceId,
                rd.Id AS RegistryDefId, rd.Code AS Code, rd.DataChangedAt AS ChangedAt
           FROM (SELECT DISTINCT TOP (2147483647)
                        ti.Id AS TableInstanceId, ti.DocumentId AS DocumentId, ti.PeriodKey AS PeriodKey, ti.TableDefId AS TableDefId,

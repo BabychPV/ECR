@@ -3,10 +3,13 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
@@ -180,7 +183,22 @@ public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql
         await using var db = s.Builder.CreateContext();
         (await db.RegistryDefs.SingleAsync(r => r.Id == s.RegistryId).ConfigureAwait(false)).BumpDataRevision();
         _ = await new UnitOfWork(db).SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+
+        // The answer is stored when the registry changes: the intent is written with the change, the job (here called by hand, so the
+        // test does not wait for the dispatcher) writes the marks, and the readers only look them up.
+        var waiting = await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM itg.RecalcOutbox WHERE Kind = {RecalcIntents.RegistryMonthMark} AND DedupKey = {"registry" + s.RegistryId.ToString(CultureInfo.InvariantCulture)}")
+            .SingleAsync().ConfigureAwait(false);
+        Assert.True(waiting + await DispatchedAsync(db, s.RegistryId).ConfigureAwait(false) >= 1, "the change of the registry writes the intent to mark the months");
+        var handler = new RegistryMonthMarkIntentHandler(db, new SystemClock());
+        _ = await handler.DispatchAsync(JsonSerializer.Serialize(new RecalcIntents.RegistryMonthMarkPayload(s.RegistryId), JsonSerializerOptions.Web), CancellationToken.None)
+            .ConfigureAwait(false);
     }
+
+    private static Task<int> DispatchedAsync(EcrDbContext db, int registryId)
+        => db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM itg.RecalcOutbox WHERE Kind = {RecalcIntents.RegistryMonthMark} AND DedupKey = {"registry" + registryId.ToString(CultureInfo.InvariantCulture)} AND DispatchedAt IS NOT NULL")
+            .SingleAsync();
 
     private static async Task ExpectNoRunAsync(Scenario s)
     {

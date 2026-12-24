@@ -63,6 +63,13 @@ public static class CellChangeOrigins
     /// </summary>
     public const string MethodologyPublished = "MethodologyPublished";
 
+    /// <summary>
+    /// A registry that the template formulas of the month read changed while the month had no run: one entry of <c>aud.RowChange</c> without a row,
+    /// written by the job of <c>RecalcIntents.RegistryMonthMark</c>, with the code of the registry in <c>CorrelationId</c>. The next run takes it away.
+    /// </summary>
+    /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="SheetReturned"/>.</remarks>
+    public const string RegistryChanged = "RegistryChanged";
+
     /// <summary>Перерахунок: міняє похідне, а не вхід; для визначення «хто ввів значення» пропускається.</summary>
     public const string Recalculation = "Recalculation";
 
