@@ -136,7 +136,7 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
         var cells = await versions
             .ReadCurrentAsync(january.Doc.DocumentId, new PeriodKey(January), CancellationToken.None).ConfigureAwait(false);
         var rows = await versions
-            .DescribeRowsAsync(new PeriodKey(January), [.. cells.Select(c => c.Row)], CancellationToken.None).ConfigureAwait(false);
+            .DescribeRowsAsync(january.Doc.DocumentId, new PeriodKey(January), [.. cells.Select(c => c.Row)], CancellationToken.None).ConfigureAwait(false);
         return string.Join('\n', cells.OrderBy(c => c.Row).ThenBy(c => c.Column).Select(c => $"{rows.GetValueOrDefault(c.Row)}, column {c.Column}: {c.Value}"));
     }
 

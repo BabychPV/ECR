@@ -326,18 +326,19 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     }
 
     /// <summary>The code of the table and the key of archived rows, by their ids; an id the archive does not hold is left out.</summary>
+    /// <param name="documentId">Document of the rows: they are found through its tables, no index of the archive starts with the row id.</param>
     /// <param name="periodKey">Period.</param>
     /// <param name="rowIds">Rows.</param>
     /// <param name="ct">Cancellation token.</param>
     internal async Task<IReadOnlyList<LabelRow>> DescribeArchivedRowsAsync(
-        PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
         => await db.Database
             .SqlQuery<LabelRow>($"""
                 SELECT r.Id AS RowId, td.Code AS TableCode, r.RowKey
-                FROM arc.TableRow r
-                JOIN arc.TableInstance t ON t.PeriodKey = r.PeriodKey AND t.Id = r.TableInstanceId
+                FROM arc.TableInstance t
+                JOIN arc.TableRow r ON r.PeriodKey = {periodKey.Value} AND r.TableInstanceId = t.Id
                 JOIN cfg.TableDef td ON td.Id = t.TableDefId
-                WHERE r.PeriodKey = {periodKey.Value}
+                WHERE t.PeriodKey = {periodKey.Value} AND t.DocumentId = {documentId}
                   AND r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(rowIds)}) j)
                 """)
             .ToListAsync(ct)

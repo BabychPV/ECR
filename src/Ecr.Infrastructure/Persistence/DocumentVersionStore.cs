@@ -118,7 +118,7 @@ public sealed class DocumentVersionStore(
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, RowLabel>> DescribeRowsAsync(
-        PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
     {
         if (rowIds.Count == 0)
         {
@@ -140,7 +140,7 @@ public sealed class DocumentVersionStore(
 
         if (rows.Count == 0 && archive is not null)
         {
-            rows.AddRange(await archive.DescribeArchivedRowsAsync(periodKey, ids, ct).ConfigureAwait(false));
+            rows.AddRange(await archive.DescribeArchivedRowsAsync(documentId, periodKey, ids, ct).ConfigureAwait(false));
         }
 
         return rows.ToDictionary(r => r.RowId, r => new RowLabel(r.TableCode, r.RowKey));

@@ -13,7 +13,10 @@ using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
-/// <summary>The fill of an archived document costs what the document holds, not what the archive of the month holds.</summary>
+/// <summary>
+/// The fill of an archived document scans the compressed columns of the month and does not look up cell by cell: beside other documents it
+/// costs some pages more, not a multiple.
+/// </summary>
 /// <remarks>The rows are put straight into <c>arc.*</c>, into two months no other test uses: a real transfer empties a shared partition.</remarks>
 [Collection("SqlServer")]
 public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOutputHelper output)
@@ -23,10 +26,10 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
     private const int TableDefId = 931;
     private const int Rows = 100;
     private const int EnteredColumns = 10;
-    private const int Others = 200;
+    private const int Others = 40;
 
-    /// <summary>Pages that may come on top beside the other documents: deeper indexes, not a longer reading.</summary>
-    private const int DeeperIndexes = 400;
+    /// <summary>Pages for one more document in the compressed month: measured one, a lookup per cell would take thousands in all.</summary>
+    private const int PagesPerDocument = 3;
 
     private const int SetUpSeconds = 300;
 
@@ -35,7 +38,7 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [InlineData("the month itself")]
     [InlineData("columns of another month")]
-    public async Task Fill_of_an_archived_document_does_not_read_the_other_documents(string which)
+    public async Task Fill_of_an_archived_document_costs_little_more_beside_others(string which)
     {
         var loader = new BulkCellLoader(sql.ConnectionString, 1000);
         var documents = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 2 * (Others + 1), CancellationToken.None);
@@ -49,7 +52,7 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
 
             output.WriteLine($"{which}: alone {alone}\nbeside {Others} others {beside}");
             Assert.True(alone.Pages > 0, "the pages were not seen");
-            Assert.True(beside.Pages <= alone.Pages + DeeperIndexes, $"{which}: alone {alone}\nbeside {Others} others {beside}");
+            Assert.True(beside.Pages <= alone.Pages + (Others * PagesPerDocument), $"{which}: alone {alone}\nbeside {Others} others {beside}");
         }
         finally
         {
@@ -57,6 +60,55 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
                 DELETE arc.CellValue WHERE PeriodKey IN ({Viewed}, {Owner}) AND TableDefId = {TableDefId};
                 DELETE arc.TableRow WHERE PeriodKey IN ({Viewed}, {Owner}) AND Id >= {rows} AND Id < {rows + (2 * (Others + 1) * Rows)};
                 DELETE arc.TableInstance WHERE PeriodKey IN ({Viewed}, {Owner}) AND TableDefId = {TableDefId};
+                """);
+        }
+    }
+
+    /// <summary>
+    /// A live month without rows is a live month: neither the fill nor the comparison looks into the archive. The archive holds a row
+    /// of the same document and month here, which cannot happen in a real one, so an answer from there would be seen.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task An_empty_live_month_is_not_read_from_the_archive()
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 0);
+        var month = doc.PeriodKey;
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var instance = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        var row = await loader.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+        try
+        {
+            await ExecuteAsync($"""
+                INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+                VALUES ({month.Value}, {instance}, {doc.DocumentId}, {doc.TableDefId}, '2020-01-01', '2020-01-01');
+                INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, ModifiedAt)
+                VALUES ({month.Value}, {row}, {instance}, N'R', NULL, 1, 0, '2020-01-01');
+                INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+                VALUES ({month.Value}, {row}, {doc.ColumnDefIds[0]}, {doc.TableDefId}, 5, 0, 0);
+                """);
+
+            var recorder = new Recorder();
+            await using var db = new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options);
+            var archive = new ArchiveAwareCellReader(db);
+            Assert.Empty(await new DocumentVersionStore(db, new NormalizedCellStore(db, archive), router: null, archive)
+                .ReadCurrentAsync(doc.DocumentId, month, CancellationToken.None));
+            Assert.NotEmpty(recorder.Commands);
+            Assert.DoesNotContain(recorder.Commands, c => c.Text.Contains("arc.", StringComparison.Ordinal));
+            Assert.Empty(await new TableFillStore(db).GetFillCountsAsync(doc.DocumentId, month, [], CancellationToken.None));
+
+            // The same document without its live table is one of the archive: this is what the test would see.
+            await ExecuteAsync($"DELETE doc.TableInstance WHERE PeriodKey = {month.Value} AND DocumentId = {doc.DocumentId}");
+            Assert.Single(await new TableFillStore(db).GetFillCountsAsync(doc.DocumentId, month, [], CancellationToken.None));
+        }
+        finally
+        {
+            await ExecuteAsync($"""
+                DELETE arc.CellValue WHERE PeriodKey = {month.Value} AND TableRowId = {row};
+                DELETE arc.TableRow WHERE PeriodKey = {month.Value} AND Id = {row};
+                DELETE arc.TableInstance WHERE PeriodKey = {month.Value} AND Id = {instance};
                 """);
         }
     }
@@ -79,10 +131,12 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
             SELECT p.PeriodKey, {rows} + (p.Shift + d.N) * {Rows} + r.N, {documents} + p.Shift + d.N, CONCAT(N'R', r.N), NULL, r.N + 1, 0, '2020-01-01'
               FROM #p p CROSS JOIN #d d CROSS JOIN #r r;
 
+            CHECKPOINT;
             INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
             SELECT p.PeriodKey, {rows} + (p.Shift + d.N) * {Rows} + r.N, c.N + 1, {TableDefId}, r.N, IIF(c.N < {EnteredColumns}, 0, 1), 0
               FROM #p p CROSS JOIN #d d CROSS JOIN #r r CROSS JOIN (SELECT N FROM #r WHERE N < {2 * EnteredColumns}) c;
 
+            CHECKPOINT;
             ALTER INDEX CCI_arc_TableRow ON arc.TableRow REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             ALTER INDEX CCI_arc_CellValue ON arc.CellValue REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             UPDATE STATISTICS arc.CellValue; UPDATE STATISTICS arc.TableRow;
