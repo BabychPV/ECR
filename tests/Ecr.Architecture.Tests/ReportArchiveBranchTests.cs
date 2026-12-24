@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Ecr.TestKit;
 using Xunit;
 
@@ -27,7 +28,7 @@ public sealed class ReportArchiveBranchTests
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "R-1")]
-    [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " })]
+    [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " }, 2)]
     [InlineData(
         "rpt.v_DocumentCellsByPermit",
         new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart " })]
@@ -35,7 +36,7 @@ public sealed class ReportArchiveBranchTests
     [InlineData(
         "rpt.v_CalculationRowStatus",
         new[] { "doc.TableRow ", "doc.TableInstance ", "calc.CalculationRun=>arc.v_CalcRunEff" })]
-    public void Архівна_гілка_вʼюхи_дослівно_повторює_гарячу(string view, string[] archivedTables)
+    public void Архівна_гілка_вʼюхи_дослівно_повторює_гарячу(string view, string[] archivedTables, int parts = 1)
     {
         var sql = Sql();
         var head = $"CREATE OR ALTER VIEW {view}\nAS\n";
@@ -46,9 +47,25 @@ public sealed class ReportArchiveBranchTests
         var body = sql[start..end];
 
         var branches = body.Split("\nUNION ALL\n");
-        Assert.Equal(2, branches.Length);
+        Assert.Equal(parts * 2, branches.Length);
+        for (var part = 0; part < parts; part++)
+        {
+            var last = part == parts - 1;
+            Assert.Equal(last, branches[(part * 2) + 1].EndsWith(';'));
+            AssertRepeats(branches[part * 2], last ? branches[(part * 2) + 1][..^1] : branches[(part * 2) + 1], archivedTables);
+        }
 
-        var hot = branches[0];
+        if (parts == 2)
+        {
+            // fx-one-cell-two-numbers: a cell is in exactly one part - the condition of the copies, negated in the first part.
+            var copies = Regex.Match(branches[2], @"\nWHERE (?<c>cv\.IsCalculated = 1.*?)\n  AND cv\.IsEmpty = 0", RegexOptions.Singleline).Groups["c"].Value;
+            Assert.NotEmpty(copies);
+            Assert.Contains($"\nWHERE NOT ({copies})\n  AND cv.IsEmpty = 0", branches[0], StringComparison.Ordinal);
+        }
+    }
+
+    private static void AssertRepeats(string hot, string archived, string[] archivedTables)
+    {
         Assert.Contains("CAST(0 AS bit) AS IsArchived", hot, StringComparison.Ordinal);
 
         var expected = hot;
@@ -61,11 +78,10 @@ public sealed class ReportArchiveBranchTests
         expected = expected.Replace("CAST(0 AS bit) AS IsArchived", "CAST(1 AS bit) AS IsArchived", StringComparison.Ordinal)
                    + NotInHot;
 
-        Assert.EndsWith(";", branches[1], StringComparison.Ordinal);
-        Assert.Equal(expected, branches[1][..^1]);
+        Assert.Equal(expected, archived);
 
         // Таблиці, що архівуються, у гарячій гілці — лише з doc.*, в архівній — лише з arc.* (окрім умови «немає в doc.*»).
-        var archive = branches[1][..^(NotInHot.Length + 1)];
+        var archive = archived[..^NotInHot.Length];
         foreach (var (from, _) in archivedTables.Select(Mapping))
         {
             Assert.DoesNotContain(from, archive, StringComparison.Ordinal);
@@ -126,7 +142,7 @@ public sealed class ReportArchiveBranchTests
                  {
                      ("{CR}", "arc.v_CalcResultEff", "calc.CalculationResult"),
                      ("{RUN}", "arc.v_CalcRunEff", "calc.CalculationRun"),
-                     ("{BND}", "arc.v_CalcBindingEff", "cfg.CalculationBinding"),
+                     ("{BND}", "arc.v_ResultBindingEff", "cfg.v_ResultBinding"),
                  })
         {
             Assert.Contains($"N'{token}', N'{eff}'", archive, StringComparison.Ordinal);
@@ -134,8 +150,8 @@ public sealed class ReportArchiveBranchTests
             Assert.DoesNotContain(live, archive, StringComparison.Ordinal);
         }
 
-        Assert.Contains("N'{BPKbb}', N' AND bb.PeriodKey = ti.PeriodKey'", archive, StringComparison.Ordinal);
-        Assert.Contains("N'{BPKb}', N' AND b.PeriodKey = ti.PeriodKey'", archive, StringComparison.Ordinal);
+        Assert.Contains("N'{BPKbb}', N' AND bb.PeriodKey = CASE WHEN bb.SetId = 0 THEN ti.PeriodKey ELSE 0 END'", archive, StringComparison.Ordinal);
+        Assert.Contains("N'{BPKb}', N' AND b.PeriodKey = CASE WHEN b.SetId = 0 THEN ti.PeriodKey ELSE 0 END'", archive, StringComparison.Ordinal);
     }
 
     private static (string From, string To) Mapping(string table)

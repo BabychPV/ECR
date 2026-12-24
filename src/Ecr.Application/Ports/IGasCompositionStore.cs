@@ -133,6 +133,14 @@ public interface IGasCompositionStore
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListDependentYearsAsync(GasRegistryIds ids, CancellationToken ct);
 
+    /// <summary>
+    /// The documents behind <see cref="ListDependentYearsAsync"/>: their open and grace months whose current run used a methodology that
+    /// reads one of the reference lists, or that have a table with a template formula that reads it. One command.
+    /// </summary>
+    /// <param name="ids">Reference lists.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<GasDependentDocument>> ListDependentDocumentsAsync(GasRegistryIds ids, CancellationToken ct);
+
     /// <summary>Найбільший Id потоку серед УСІХ записів (зокрема видалених): Id не перевикористовується.</summary>
     /// <param name="ids">Довідники.</param>
     /// <param name="ct">Скасування.</param>
@@ -144,6 +152,13 @@ public interface IGasCompositionStore
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<string>> ListCodesAsync(int registryDefId, string prefix, CancellationToken ct);
 }
+
+/// <summary>A month of a document that depends on a reference list of the gas composition.</summary>
+/// <param name="RegistryDefId">Reference list.</param>
+/// <param name="ProjectId">Project of the document.</param>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Month.</param>
+public sealed record GasDependentDocument(int RegistryDefId, int ProjectId, long DocumentId, int PeriodKey);
 
 /// <summary>Creating the gas composition reference lists (owner — ECR, <c>Local</c>), if they do not exist yet.</summary>
 public interface IGasCompositionProvisioning

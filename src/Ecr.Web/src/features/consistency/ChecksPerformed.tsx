@@ -61,12 +61,12 @@ export function ChecksPerformed({ checks, active, onSelect }: ChecksPerformedPro
   );
 }
 
-/** Rule state: skipped / partial / number of findings. */
+/** Rule state: guaranteed by a database key (`skipped` yet `complete`: nothing to read) / skipped / partial / number of findings. */
 function CheckState({ check }: { readonly check: ConsistencyCheckTally }): JSX.Element {
   if (check.skipped) {
     return (
       <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-        {t('consistency.checks.skipped')}
+        {check.complete ? t('consistency.checks.guaranteed') : t('consistency.checks.skipped')}
       </Text>
     );
   }

@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -376,6 +376,32 @@ describe('DocumentPage: проблеми розрахунку документа
       expect(navigation.requests).toEqual([]);
       // Nobody has chosen another one for the person: the address still says what was asked for.
       expect(search()).toContain('focusMonth=9');
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'two choices in the strip before the address has caught up: the last one wins',
+    async () => {
+      show(`/documents/1?periodKey=${String(Anchor)}&focusMonth=1`, 'YearWithMonthColumns');
+      const month = (periodKey: number): HTMLElement => {
+        const found = document.querySelector<HTMLElement>(`[data-action-month="${String(periodKey)}"]`);
+        expect(found).not.toBeNull();
+        return found!;
+      };
+      await waitFor(() => month(October), { timeout: 60_000 });
+
+      act(() => {
+        month(October).click();
+        month(Anchor).click();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(search()).toMatch(/focusMonth=1(&|$)/);
+      expect(month(Anchor).getAttribute('aria-pressed')).toBe('true');
+
+      act(() => month(October).click());
+      await waitFor(() => expect(search()).toContain('focusMonth=10'));
+      expect(month(October).getAttribute('aria-pressed')).toBe('true');
     },
     SlowEnvTimeout,
   );

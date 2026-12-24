@@ -54,6 +54,15 @@ public sealed class ApprovalState : Entity<long>
     /// <summary>Причина `Reopen` — обов'язкова, це перевіряє і база (D-67).</summary>
     public string? ReopenReason { get; private set; }
 
+    /// <summary>
+    /// R4: the result bindings the sheet was approved with (<c>cfg.ApprovedBindingSet</c>); <c>null</c> - not approved, or
+    /// approved before this was stored: then the live bindings apply.
+    /// </summary>
+    public int? ApprovedBindingSetId { get; private set; }
+
+    /// <summary>R4: rows with a larger id were added after the approval; <c>null</c> - not known.</summary>
+    public long? ApprovedRowMark { get; private set; }
+
     /// <summary>Оптимістичне блокування: два подання одного аркуша не змішуються.</summary>
     public byte[] RowVersion { get; private set; } = [];
 
@@ -95,6 +104,10 @@ public sealed class ApprovalState : Entity<long>
         // правки документ підхопить погодження з середини — тобто перші
         // погоджувачі не побачать змін, які внесли після їхнього підпису.
         CurrentStepId = null;
+
+        // R4: a sheet back in work follows the present bindings and rows again.
+        ApprovedBindingSetId = null;
+        ApprovedRowMark = null;
 
         // ⚠ Перевірку стану ПЕРІОДУ тут не робимо — вона в use-case, бо
         // вимагає UPDLOCK на doc.Period проти гонки з PeriodStateJob
@@ -226,6 +239,21 @@ public sealed class ApprovalState : Entity<long>
 
         Approve(userId, utcNow);
         CurrentStepId = null;
+    }
+
+    /// <summary>R4: remembers what the sheet was approved with; right after the final step, in the same transaction.</summary>
+    /// <param name="bindingSetId">The stored set of bindings.</param>
+    /// <param name="rowMark">Rows with a larger id are later than the approval.</param>
+    /// <exception cref="InvalidOperationException">The sheet is not approved.</exception>
+    public void HoldApprovedContent(int bindingSetId, long rowMark)
+    {
+        if (Status != DocumentStatus.Approved)
+        {
+            throw new InvalidOperationException($"Only an approved sheet holds its content; the status is {Status}.");
+        }
+
+        ApprovedBindingSetId = bindingSetId;
+        ApprovedRowMark = rowMark;
     }
 
     /// <summary>Відхиляє поданий аркуш із коментарем.</summary>

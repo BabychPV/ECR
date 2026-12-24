@@ -453,7 +453,7 @@ foreach ($k in 1..$lastApiPart) {
 $allPrefixes = @($apiShards | Where-Object { -not $_.Rest } | ForEach-Object { $_.Prefixes })
 foreach ($a in $allPrefixes) {
     foreach ($b in $allPrefixes) {
-        if ($a -ne $b -and $b.StartsWith($a, [System.StringComparison]::Ordinal)) {
+        if ($a -ne $b -and $b.StartsWith($a, [System.StringComparison]::OrdinalIgnoreCase)) {
             throw "api-test-shards.psd1: префікс '$a' є початком '$b' — клас потрапив би у два шарди."
         }
     }

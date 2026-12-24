@@ -91,6 +91,12 @@ function importRunText(run: GasImportRun): string {
   if (run.reason !== null && run.reason !== undefined) return `${head} ${importReasonText(run.reason, run.message)}`.trim();
   return `${head} ${t('gasComposition.import.counts', { rows: run.sourceRows, added: run.added })}`;
 }
+
+/** The done text plus what the change recalculates; the documents are held until then, so a deletion says it too. */
+function withRecalculation(done: string, result: GasChangeResult): string {
+  return result.queuedYears.length > 0 ? `${done} ${t('gasComposition.recalcQueued', { years: result.queuedYears.join(', ') })}` : done;
+}
+
 /**
  * Gas composition (D-NEW, human 24.11): flows with cases and composition versions, owner — ECR. The list — filters and Σ check;
  * flow drawer — version scale of each case and an editor. While ECR has no flow at all, at the top — a one-time import from
@@ -134,11 +140,7 @@ export function GasCompositionPage(): JSX.Element {
       queryClient.setQueryData(queryKeys.gasComposition.stream(result.stream.id), result.stream);
     }
     await queryClient.invalidateQueries({ queryKey: queryKeys.gasComposition.streams() });
-    showDone(
-      result.queuedYears.length > 0
-        ? `${t('gasComposition.saved')} ${t('gasComposition.recalcQueued', { years: result.queuedYears.join(', ') })}`
-        : t('gasComposition.saved'),
-    );
+    showDone(withRecalculation(t('gasComposition.saved'), result));
     if (result.failedYears.length > 0) {
       showWarning(t('gasComposition.recalcFailed', { years: result.failedYears.join(', ') }));
     }
@@ -152,7 +154,7 @@ export function GasCompositionPage(): JSX.Element {
       setDeleting(null);
       setPanel(null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.gasComposition.streams() });
-      showDone(deletedName.length > 0 ? t('gasComposition.deletedNamed', { name: deletedName }) : t('gasComposition.deleted'));
+      showDone(withRecalculation(deletedName.length > 0 ? t('gasComposition.deletedNamed', { name: deletedName }) : t('gasComposition.deleted'), result));
       if (result.failedYears.length > 0) showWarning(t('gasComposition.recalcFailed', { years: result.failedYears.join(', ') }));
     },
     onError: showApiError,

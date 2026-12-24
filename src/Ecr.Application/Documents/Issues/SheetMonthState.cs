@@ -309,6 +309,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(presentTables);
 
+        // R4: an approved sheet is asked about the methodologies it was approved with, like its grid. One command for all sheets.
+        var ofMonth = await ResultBindings
+            .ReadWithoutVersionsAsync(deps.Methodologies, documentId, [periodKey], [.. presentTables], ct)
+            .ConfigureAwait(false);
+
         var messages = new List<ValidationMessage>();
         foreach (var sheet in snapshot.Sheets)
         {
@@ -318,7 +323,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 continue;
             }
 
-            var bound = await deps.Methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? [];
+            var bound = ofMonth is null
+                ? await deps.Methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? []
+                : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(periodKey, null, t)).Distinct().Order()];
             var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
                 tableIds, bound, documentId, periodKey, ct).ConfigureAwait(false);
@@ -341,6 +348,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey,
+        Workflow.SourceCascadePendingCheck.RegistryPendingMessageKey,
         Workflow.SourceCascadePendingCheck.SourceDataChangedMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
         Workflow.SourceMonthApprovalCheck.HiddenMessageKey,
@@ -351,6 +360,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
+        Workflow.SourceCascadePendingCheck.QueueFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.QueueSourceFailingMessageKey,
     };
 
     /// <summary>Чи це тимчасові ворота подання (<see cref="TransientGateKeys"/>).</summary>
@@ -365,13 +376,15 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// The transient gates that end by themselves in seconds or minutes (a recalculation or a source cascade is running): left out
     /// of the stored validation counts, because nothing recounts those when the job ends. The other <see cref="TransientGateKeys"/>
     /// (source month not approved, no source document) last until a person acts, often for weeks, so they are counted: otherwise the
-    /// document list shows 0 errors while Issues shows one and submit refuses. A publish whose recalculation cannot be started is counted
+    /// document list shows 0 errors while Issues shows one and submit refuses. A recalculation that cannot be started is counted
     /// too: that may last for hours.
     /// </summary>
     public static readonly IReadOnlySet<string> ShortLivedGateKeys = new HashSet<string>(StringComparer.Ordinal)
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey,
+        Workflow.SourceCascadePendingCheck.RegistryPendingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
     };
 

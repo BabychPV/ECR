@@ -86,6 +86,36 @@ describe('контекст підказок із наявних API', () => {
     expect(pinned[0]?.columns.map((c) => c.code)).toEqual(['X']);
   });
 
+  it('months-by-data: months come from the template structure, not from the end of the code', () => {
+    const column = (code: string, month: number | null) => ({
+      code,
+      dataType: 'Decimal',
+      isMonthColumn: month !== null,
+      monthNumber: month,
+      headerL10n: { values: { en: code } },
+    });
+    const structure = {
+      sheets: [{ tables: [{ code: 'T1', columns: [column('Volume_M01', 1), column('JanFlow', 1), column('Rate_M05', null)] }] }],
+    } as never;
+    const base = assembleCompletionBase({
+      outline: outline({ tables: [outlineTable('T1')] }),
+      sources: [{ templateCode: 'HSE', structure }],
+      functions: [],
+      headerFields: [],
+    });
+
+    expect(base.tables[0]?.columns.map((c) => [c.code, c.isMonthColumn, c.monthNumber])).toEqual([
+      ['Volume_M01', true, 1],
+      ['JanFlow', true, 1],
+      ['Rate_M05', false, null],
+    ]);
+    expect(scriptCompletions({ ...base, text: 'var x = row.', offset: 12 }).map((i) => i.insertText)).toEqual([
+      'Volume[${1:period.Month}]',
+      'JanFlow',
+      'Rate_M05',
+    ]);
+  });
+
   it('підпис вбудованої функції показує арність і тип результату', () => {
     expect(functionInfo({ name: 'Sum', resultType: 'Number', minArgs: 1, maxArgs: null }).signature).toBe('Sum(1…) → Number');
     expect(functionInfo({ name: 'Round', resultType: 'Number', minArgs: 1, maxArgs: 2 }).signature).toBe('Round(1…2) → Number');
@@ -139,8 +169,8 @@ describe('колонки з script/tables', () => {
       {
         tableCode: 'Fuel',
         columns: [
-          { code: 'Hours', header: null, dataType: 'Decimal', isMonthColumn: false },
-          { code: 'Jan', header: null, dataType: 'Decimal', isMonthColumn: true },
+          { code: 'Hours', header: null, dataType: 'Decimal', isMonthColumn: false, monthNumber: null },
+          { code: 'Jan', header: null, dataType: 'Decimal', isMonthColumn: true, monthNumber: 1 },
         ],
         monthAliases: [],
       },

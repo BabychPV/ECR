@@ -38,7 +38,7 @@ public sealed class ReopenDocumentHandler(
     // зв'язки (підтвердження впливу / причина / відмова), запис підтвердження в журнал безпеки; `null` — тестові фабрики.
     ISourceImpactAssessor? sourceImpact = null,
     IAuditWriter? audit = null,
-    // fx-reopen-after-version-migration: a sheet returned from approved whose numbers are older than the last version migration.
+    // A sheet returned from approved: the runs since the approval skipped it, so its month is calculated once more.
     IUnlockedMonthRecalculation? unlocked = null,
 
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the reopen transaction; `null` — the old
@@ -204,7 +204,7 @@ public sealed class ReopenDocumentHandler(
                 }
             }
 
-            throw ReopenDenied(sheetDefId, reopenDecision);
+            throw await ReopenDeniedAsync(documentId, sheetDefId, sheetCopyId, reopenDecision, ct).ConfigureAwait(false);
         }
 
         // ⛔ Блокування періоду, перевірка стану і запис — В ОДНІЙ транзакції
@@ -223,6 +223,7 @@ public sealed class ReopenDocumentHandler(
         ApprovedRecalculationOverride? approvedOverride = null;
         IReadOnlyList<CalculationTarget> toRecalculate = [];
         RecalcIntentRef? sourceIntent = null;
+        RecalcIntentRef? monthIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             reopenedFromApproved = false;
@@ -253,7 +254,7 @@ public sealed class ReopenDocumentHandler(
                     throw WrongState(state.Status);
                 }
 
-                throw ReopenDenied(sheetDefId, inner);
+                throw await ReopenDeniedAsync(documentId, sheetDefId, sheetCopyId, inner, innerCt).ConfigureAwait(false);
             }
 
             var fromStatus = state.Status;
@@ -304,6 +305,11 @@ public sealed class ReopenDocumentHandler(
                     .ConfigureAwait(false);
             }
 
+            // The month itself, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
+            monthIntent = await recalcOutbox
+                .TryAddAsync(Calculations.RecalcIntents.ForDocumentPeriods(projectId, toRecalculate), innerCt)
+                .ConfigureAwait(false);
+
             // integ-recalc-self-heal (A4): the dependents' recalculation commits with the reopen. ⛔ The intent is the last write of
             // every change: all of them take the locks of the job queue first and those of the outbox after.
             sourceIntent = await recalcOutbox
@@ -319,7 +325,9 @@ public sealed class ReopenDocumentHandler(
         // First after the commit: a failure of a later step must not lose the recalculation.
         if (unlocked is not null)
         {
-            await unlocked.EnqueueAsync(toRecalculate, CancellationToken.None).ConfigureAwait(false);
+            await recalcOutbox
+                .AfterCommitAsync(monthIntent, () => unlocked.EnqueueAsync(toRecalculate, CancellationToken.None), CancellationToken.None)
+                .ConfigureAwait(false);
         }
 
         if (sheetCopyId is null)
@@ -367,19 +375,22 @@ public sealed class ReopenDocumentHandler(
             });
 
     /// <summary>Відмова рішення про повернення — та сама до транзакції й у ній (C-8).</summary>
-    private static AccessDeniedException ReopenDenied(int sheetDefId, EditDecision decision)
+    private async Task<AccessDeniedException> ReopenDeniedAsync(
+        long documentId, int sheetDefId, long? sheetCopyId, EditDecision decision, CancellationToken ct)
         => new AccessDeniedException(
             "ECR-ACCS-0403",
             $"Повернення аркуша {sheetDefId} у роботу відхилено: {decision.Reason}.",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = "err.ECR-ACCS-0403.reopenDenied",
-                ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["reason"] = decision.Reason.ToString(),
-                // PM-PASS-A-P3 п.7a: ключ каталогу, як у Approve/Submit - `detail` локалізується, а не сире ім'я enum.
-                // ✎ UI-тест 20.11: гранти — власний текст дії («немає права повернути лист у роботу»), а не «редагувати комірку».
-                ["reasonKey"] = DenyReasonKey(decision.Reason),
-            });
+            await Documents.RefusedSheet.NameAsync(
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-ACCS-0403.reopenDenied",
+                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["reason"] = decision.Reason.ToString(),
+                    // PM-PASS-A-P3 п.7a: ключ каталогу, як у Approve/Submit - `detail` локалізується, а не сире ім'я enum.
+                    // ✎ UI-тест 20.11: гранти — власний текст дії («немає права повернути лист у роботу»), а не «редагувати комірку».
+                    ["reasonKey"] = DenyReasonKey(decision.Reason),
+                },
+                documents, documentId, sheetDefId, sheetCopyId, ct).ConfigureAwait(false));
 
     /// <summary>Ключ причини відмови повернення: гранти — текст дії, решта — загальний <c>deny.*</c>.</summary>
     /// <param name="reason">Причина рішення про права.</param>

@@ -77,6 +77,45 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         Assert.Equal(Consumers * 10, get.Consumers.Count(c => c.WillRecalculate)); // березень + 9 пізніших читачів [Period:-1]
         Assert.True(checkTrips <= CheckCeiling, $"check round trips {checkTrips} > {CheckCeiling}");
         Assert.True(getTrips <= GetCeiling, $"GET round trips {getTrips} > {GetCeiling}");
+
+        // The approved months of the same consumers: the other caller that asks for the versions of many months.
+        List<long> documents;
+        await using (var db = Sql.CreateContext())
+        {
+            documents = await db.Documents.Where(d => d.ProjectId == source.ProjectId && d.TemplateId == first.TemplateId)
+                .OrderBy(d => d.Id).Select(d => d.Id).ToListAsync();
+        }
+
+        foreach (var documentId in documents)
+        {
+            await world.SetSheetAsync(first with { DocumentId = documentId }, 5, DocumentStatus.Approved);
+        }
+
+        var (oneTrips, oneFound, oneCost) = await ApprovedMonthsAsync(documents.Take(1));
+        var (allTrips, allFound, allCost) = await ApprovedMonthsAsync(documents);
+        output.WriteLine(
+            $"approved months: 1 document: found={oneFound}, round trips={oneTrips}, {oneCost}; " +
+            $"{Consumers} documents: found={allFound}, round trips={allTrips}, {allCost}");
+        Assert.Equal(1, oneFound);
+        Assert.Equal(Consumers, allFound);
+        Assert.Equal(oneTrips, allTrips);
+    }
+
+    /// <summary>The second of two reads: the first one pays for the plans.</summary>
+    private async Task<(int Trips, int Found, string Cost)> ApprovedMonthsAsync(IEnumerable<long> documents)
+    {
+        List<(long, int)> months = [.. documents.SelectMany(d => Enumerable.Range(1, 12).Select(m => (d, SourceDependencyWorld.Period(m))))];
+        await using var db = Sql.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var connection = (Microsoft.Data.SqlClient.SqlConnection)db.Database.GetDbConnection();
+        await FullyApprovedMonths.FindAsync(db, months, CancellationToken.None);
+        var (readsBefore, cpuBefore) = await SessionAsync(connection);
+        connection.StatisticsEnabled = true;
+        connection.ResetStatistics();
+        var found = await FullyApprovedMonths.FindAsync(db, months, CancellationToken.None);
+        var trips = (int)(long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
+        var (readsAfter, cpuAfter) = await SessionAsync(connection);
+        return (trips, found.Count, $"logical reads={readsAfter - readsBefore}, cpu={cpuAfter - cpuBefore} ms");
     }
 
     private async Task<(int Trips, long Ms, SourceImpact Impact, string Cost)> MeasureAsync(TestDocument source, bool withPlan)

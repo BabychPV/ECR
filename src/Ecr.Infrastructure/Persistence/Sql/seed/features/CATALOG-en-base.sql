@@ -313,7 +313,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-DOC-0404.document',           N'en', N'Document {documentId} was not found.', 1),
     (N'err.ECR-DOC-0404.tableInstance',      N'en', N'Table instance {tableInstanceId} was not found.', 1),
     (N'err.ECR-DOC-0404.tableInstanceNotInDocument', N'en', N'Table instance {tableInstanceId} does not belong to document {documentId}.', 1),
-    (N'err.ECR-DOC-0404.sheetNotInDocument', N'en', N'Sheet {sheetDefId} is not part of document {documentId}.', 1),
+    (N'err.ECR-DOC-0404.sheetNotInDocument', N'en', N'This sheet is not in the document, or you have no access to it. Reload the page.', 1),
     (N'err.ECR-DOC-0404.periodEmpty',        N'en', N'Document {documentId} for period {periodKey} does not exist or is empty.', 1),
     (N'err.ECR-DOC-0404.exportExpired',      N'en', N'The workbook is gone or has expired: build the export again.', 1),
     (N'err.ECR-DOC-0404.version',             N'en', N'Version {versionId} of document {documentId} was not found.', 1),

@@ -91,6 +91,12 @@ public sealed class DocumentSheetCopyStoreTests(SqlServerFixture sql)
                 chain.DocumentId, chain.SheetDefId, chain.PeriodKey.Value, chain.TemplateVersionId, "[]", null, null,
                 "{}", new byte[32], Now, 1, copy2));
             await db.SaveChangesAsync();
+
+            // R4: a hidden row of each approval; the key between them has no cascade.
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId)
+                SELECT Id, SheetCopyId FROM wf.ApprovalState WHERE DocumentId = {chain.DocumentId};
+                """);
         }
 
         // Комірка в кожному періоді кожної копії.
@@ -137,6 +143,9 @@ public sealed class DocumentSheetCopyStoreTests(SqlServerFixture sql)
                                                                               && i.Id == r.TableInstanceId
                                                                               && i.SheetCopyId == copy3))));
         Assert.False(await check.ApprovalStates.AnyAsync(s => s.DocumentId == chain.DocumentId && s.SheetCopyId == copy2));
+        Assert.False(await check.ApprovedHiddenRows.AnyAsync(h => h.TableRowId == copy2 && !check.ApprovalStates.Any(s => s.Id == h.ApprovalStateId)));
+        Assert.Equal(1, await check.ApprovedHiddenRows.CountAsync(
+            h => check.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == chain.DocumentId)));
         Assert.True(await check.ApprovalStates.AnyAsync(s => s.DocumentId == chain.DocumentId && s.SheetCopyId == copy3));
         Assert.False(await check.ApprovalEvents.AnyAsync(e => e.DocumentId == chain.DocumentId && e.SheetCopyId == copy2));
 

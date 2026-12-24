@@ -77,6 +77,28 @@ public static class FormulaOutputs
         };
     }
 
+    /// <summary>The columns the live formulas of the table write into; a formula of a row without a column writes into all of them.</summary>
+    /// <param name="table">Table with its formulas.</param>
+    public static HashSet<int> ColumnsOf(TableDef table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+
+        var columns = new HashSet<int>();
+        foreach (var formula in table.Formulas.Where(f => !f.IsDeleted))
+        {
+            if (formula.ColumnDefId is { } column)
+            {
+                columns.Add(column);
+            }
+            else if (formula.Scope == FormulaScope.Row)
+            {
+                columns.UnionWith(table.Columns.Select(c => c.Id));
+            }
+        }
+
+        return columns;
+    }
+
     /// <summary>Ключ рядка, якому належить формула; <c>null</c> — формула не рядкова.</summary>
     public static string? RowKeyOf(TableDef table, FormulaDef formula)
     {

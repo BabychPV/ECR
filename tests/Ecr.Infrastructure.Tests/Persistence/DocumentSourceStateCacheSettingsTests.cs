@@ -19,6 +19,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <see cref="Значення_appsettings_доходять_і_дорівнюють_запасним"/>.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Collection("Settings of the process")]
 public sealed class DocumentSourceStateCacheSettingsTests
 {
     private const string FakeConnection = "Server=(local);Database=EcrUnused;Integrated Security=true";
@@ -98,3 +99,9 @@ public sealed class DocumentSourceStateCacheSettingsTests
             ?? throw new InvalidOperationException("Repository root not found (the directory containing src/).");
     }
 }
+
+/// <summary>
+/// Tests of a setting the whole process shares: any other test that registers the infrastructure sets it too, so nothing runs beside them.
+/// </summary>
+[CollectionDefinition("Settings of the process", DisableParallelization = true)]
+public sealed class ProcessSettingsCollection;

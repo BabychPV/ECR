@@ -242,13 +242,16 @@ public sealed class ValidateDocumentHandler(
             {
                 var snapshot = await metadata.GetAsync(byVersion.Key, ct).ConfigureAwait(false);
                 var tablesById = snapshot.Sheets.SelectMany(s => s.Tables).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
-                var versionTables = byVersion.Select(i => tablesById.GetValueOrDefault(i.TableDefId)).OfType<TableDef>().Distinct().ToList();
+                var versionTables = byVersion
+                    .Where(i => tablesById.ContainsKey(i.TableDefId))
+                    .Select(i => (tablesById[i.TableDefId], i.SheetCopyId))
+                    .ToList();
                 var plans = await requiredInputs
                     .PlanManyAsync(documentId, periodKey.Value, byVersion.Key, versionTables, ct, snapshot)
                     .ConfigureAwait(false);
                 foreach (var instance in byVersion)
                 {
-                    if (plans.TryGetValue(instance.TableDefId, out var plan))
+                    if (plans.TryGetValue((instance.TableDefId, instance.SheetCopyId), out var plan))
                     {
                         planned.Add((instance, tablesById[instance.TableDefId], snapshot, plan));
                     }
@@ -307,7 +310,7 @@ public sealed class ValidateDocumentHandler(
                 // ✎ B2 L2 (знахідка 15): значення шапки — у Id полів версії ПЕРІОДУ (як `headerSnapshot`).
                 var rawHeader = await headers.GetValuesForVersionAsync(documentId, instances[0].TemplateVersionId, ct)
                     .ConfigureAwait(false);
-                var emptyHeader = RequiredHeaderCheck.EmptyCodes(requiredHeader, rawHeader);
+                var emptyHeader = RequiredHeaderCheck.EmptyFields(requiredHeader, rawHeader);
                 if (emptyHeader.Count > 0)
                 {
                     messages.Add(RequiredHeaderCheck.ToMessage(emptyHeader));
