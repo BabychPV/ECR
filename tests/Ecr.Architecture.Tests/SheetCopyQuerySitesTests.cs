@@ -97,6 +97,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "P-1123-18: лише факт ЗАТВЕРДЖЕНОГО стану в періоді — оригінал чи будь-яка копія однаково знімає період із прибирання",
         ["src/Ecr.Infrastructure/Jobs/OpenedPeriodRecalculation.cs"] =
             "D-575: лише DISTINCT DocumentId екземплярів відкритого періоду — перерахунок документа сам рахує оригінал і кожну копію",
+        ["src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs"] =
+            "the first table of the sheet: an original or a copy, each instance is journalled under its own id; the job calculates all of them",
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] =
             "whole document month: every instance counts, original and copies; a table and a row are journalled under their own instance, the job calculates all of them",
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] =
