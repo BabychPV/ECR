@@ -195,6 +195,9 @@ public sealed class SecurityStampReissueTests(SqlServerFixture sql)
         var response = await client.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password }).ConfigureAwait(false);
         Assert.True(response.IsSuccessStatusCode, $"{userName}: {response.StatusCode} {app.ErrorsText}");
+        // A session is prolonged by an action once a minute (IdleSession.RenewAfter): the same old stamp in a new cookie, no reissue.
+        // On a slow machine the sign-in is older than that. An action marked as background doesn't prolong: only a reissue shows.
+        client.DefaultRequestHeaders.Add(Ecr.Api.Auth.IdleSession.BackgroundHeader, "1");
         return client;
     }
 
