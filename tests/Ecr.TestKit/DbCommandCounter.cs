@@ -387,6 +387,13 @@ public static class CommandCategory
             return Unparsed;
         }
 
+        // The rows held in front of a cell write (RowHold) are part of that command: it is named after the write itself.
+        if (verbAt + 1 < tokens.Count && tokens[verbAt + 1] == "@rowsHeld")
+        {
+            var write = tokens.FindIndex(verbAt, t => t is "UPDATE" or "DELETE" or "MERGE");
+            verbAt = write < 0 ? verbAt : write;
+        }
+
         var verb = tokens[verbAt].ToUpperInvariant();
         if (string.Equals(verb, "EXECUTE", StringComparison.Ordinal))
         {
