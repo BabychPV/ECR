@@ -56,10 +56,26 @@ public sealed partial class PermitFieldRoleTests
         Assert.Equal(("kept", (string?)null), (ended.Fields[0].Value, ended.Fields[^1].Value));
     }
 
+    /// <summary>The only way with permits in place: a new field is added optional (<c>newFieldRequired</c>), then it is made required.</summary>
     private async Task RequireDecisionInTypeAsync(PermitHarness h)
     {
-        var draft = await DraftWithAsync(h, HeaderField("Decision", "String") with { Required = true, NameL10n = PermitFixtures.Name("Decision number") });
+        var added = await DraftWithAsync(h, HeaderField("Decision", "String") with { NameL10n = PermitFixtures.Name("Decision number") });
+        await PublishAsync(h, added);
+        await MakeDecisionRequiredAsync(h);
+    }
+
+    private async Task MakeDecisionRequiredAsync(PermitHarness h)
+    {
+        await using var open = await h.NextRequestAsync();
+        var opened = await open.OpenVersion.HandleAsync(TypeCode, default);
+        await using var put = await h.NextRequestAsync();
+        await PublishAsync(h, await put.Replace.HandleAsync(
+            TypeCode, Request(opened, [.. opened.HeaderFields.Select(f => f.Code == "Decision" ? f with { Required = true } : f)]), default));
+    }
+
+    private async Task PublishAsync(PermitHarness h, PermitTypeDto draft)
+    {
         await using var publish = await h.NextRequestAsync();
-        await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("the decision is required now", draft.RowVersion), default);
+        await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("the header changes in the test", draft.RowVersion), default);
     }
 }

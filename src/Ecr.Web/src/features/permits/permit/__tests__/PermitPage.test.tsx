@@ -239,7 +239,10 @@ describe('шапка-форма', () => {
     expect(screen.queryByText('Further details')).toBeNull();
     cleanup();
     await open('/admin/permits/5', permit({ status: 'Expired', fields: further }));
-    expect(screen.getByTestId('permit-further').textContent).toMatch(/Decision number.*Copies.*3.*Paper copy.*Yes/);
+    // A pair without a value isn't drawn (D15-06), like the other pairs of a finished permit.
+    const text = screen.getByTestId('permit-further').textContent;
+    expect(text).toMatch(/Copies.*3.*Paper copy.*Yes/);
+    expect(text).not.toContain('Decision number');
   });
 
   it('a renewal asks for a required field the permit lacks and sends it', async () => {
