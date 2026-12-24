@@ -722,6 +722,44 @@ public sealed partial class DependentMonthsApiTests
     /// A year sheet with a table of this layout and the months of its rows. The field of the row does not exist before migration MR02: until then
     /// the rows have no month, and the tests fail by what the person sees, not by a missing column.
     /// </summary>
+    /// <summary>Probe: the return of the approved month, and nothing else, writes its row and takes the mark away.</summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Probe_the_return_takes_the_row_mark_away(bool monthColumns)
+    {
+        var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [10, 11, 12]).ConfigureAwait(true);
+        await TakeOverAsync(s, monthColumns).ConfigureAwait(true);
+        await AllowAsync(s, "Document.Reopen").ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var roleId = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            await db.ResourceGrants.Where(g => g.RoleId == roleId)
+                .ExecuteUpdateAsync(set => set.SetProperty(g => g.Level, GrantLevel.Manage)).ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 7m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Single(await MarksAsync(s).ConfigureAwait(true));
+
+        await ExpectAsync(app, HttpStatusCode.NoContent, client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/reopen", UriKind.Relative),
+            new { sheetDefId = s.Doc.SheetDefId, periodKey = (Year * 100) + 11, reason = "correction" })).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+
+        var numbers = string.Join(", ", (await FreeOfRowsAsync(client, s).ConfigureAwait(true)).Select(n => $"{n:0}"));
+        var marks = string.Join(", ", (await MarksAsync(s).ConfigureAwait(true)).Select(m => $"{m.RowKey}@{m.PeriodKey}"));
+        Assert.True(numbers == "7, 7, 7" && marks.Length == 0, $"numbers {numbers}; marks [{marks}]");
+    }
+
     private static async Task MakeYearTableAsync(Scenario s, TableLayoutKind layout, int[] months)
     {
         await using var db = s.Builder.CreateContext();
