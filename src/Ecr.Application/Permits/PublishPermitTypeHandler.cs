@@ -231,8 +231,40 @@ public sealed class PublishPermitTypeHandler(
         await apply.ApplyAsync(header, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, ct)
             .ConfigureAwait(false);
 
+        await KeepApprovedReportMonthsAsync(type, header, columns, ct).ConfigureAwait(false);
         await MoveRolesAsync(header.Fields, columns, ct).ConfigureAwait(false);
         UpsertMetas(type, header, columns, metas, listIds: new Dictionary<string, int>(), siblingDefs: null);
+    }
+
+    /// <summary>
+    /// The reports read the number and the two dates of a permit through the role at the moment they are opened: they decide which permit
+    /// a day belongs to. A move that gives a permit another value would change approved months, so it waits until they are reopened.
+    /// </summary>
+    /// <exception cref="BusinessRuleException"><c>ECR-PRM-0422 headerRoleApprovedMonths</c>.</exception>
+    private async Task KeepApprovedReportMonthsAsync(
+        PermitTypeDef type, RegistryDef header, IReadOnlyList<PermitTypeColumnDto> columns, CancellationToken ct)
+    {
+        if (type.Status != PermitTypeStatus.Published)
+        {
+            return;
+        }
+
+        foreach (var role in PermitFieldRoles.ReadByReportPeriods)
+        {
+            var before = header.Fields.FirstOrDefault(f => f.SystemRole == role);
+            var target = columns.FirstOrDefault(c => c.SystemRole == role)?.Code;
+            var after = target is null ? null : header.Fields.FirstOrDefault(f => string.Equals(f.Code, target, StringComparison.OrdinalIgnoreCase));
+            if (before?.Id == after?.Id)
+            {
+                continue;
+            }
+
+            var months = await permits.ListApprovedMonthsOfMovedFieldAsync(type.Code, header.Id, before?.Id, after?.Id, ct).ConfigureAwait(false);
+            if (months.Count > 0)
+            {
+                throw PermitTypeErrors.RoleInApprovedMonths(role, months);
+            }
+        }
     }
 
     private async Task ApplyTableAsync(

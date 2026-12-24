@@ -64,6 +64,45 @@ public sealed class RegistryFieldRoleTests(SqlServerFixture sql)
         Assert.Equal(["Cas=", "Other="], Roles(await ReadAsync()));
     }
 
+    /// <summary>
+    /// Review of 24.12 (M3): the NAE tree writes the number by the code of its field, so the role of the readers stays there. Mutation:
+    /// drop the check in <c>ApplyFieldRoles</c> - the tree writes one field, the import and the reports read the other.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-registry-field-roles")]
+    public async Task Role_of_the_number_stays_on_its_field_in_the_nae_tree()
+    {
+        await using (var db = sql.CreateContext())
+        {
+            var definition = new RegistryDef(EcrCode.Create(_code), PermitHarness.Text(_code), isTemporal: false);
+            definition.UseHierarchy(true);
+            db.RegistryDefs.Add(definition);
+            await db.SaveChangesAsync();
+            var ordinal = 0;
+            foreach (var field in new[] { "NaeCode", "RegionCode", "AreaCode", "Other" })
+            {
+                var added = new RegistryFieldDef(definition.Id, EcrCode.Create(field), PermitHarness.Text(field), CellDataType.String, ++ordinal);
+                added.MarkKey(ordinal == 1);
+                db.RegistryFieldDefs.Add(added);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        // Giving the role to the field of the tree is allowed: this is how a missing one is repaired.
+        await SaveAsync(("NaeCode", RegistryFieldRoles.NaeCode), ("RegionCode", null), ("AreaCode", null), ("Other", null));
+        foreach (var (own, other) in new[] { ("", RegistryFieldRoles.NaeCode), ("", (string?)null), (RegistryFieldRoles.SubstanceCode, null) })
+        {
+            var error = await Assert.ThrowsAsync<BusinessRuleException>(
+                () => SaveAsync(("NaeCode", own), ("RegionCode", null), ("AreaCode", null), ("Other", other)));
+            Assert.Equal("err.ECR-REG-0422.fieldRoleOfNaeTree", error.Details!["messageKey"]);
+            Assert.Equal("NaeCode", error.Details["allowed"]);
+        }
+
+        Assert.Equal(["NaeCode=nae.code", "RegionCode=", "AreaCode=", "Other="], Roles(await ReadAsync()));
+    }
+
     private static string[] Roles(RegistryDef definition)
         => [.. definition.Fields.OrderBy(f => f.Ordinal).Select(f => $"{f.Code}={f.SystemRole}")];
 

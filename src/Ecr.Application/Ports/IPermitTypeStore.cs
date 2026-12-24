@@ -82,9 +82,26 @@ public interface IPermitTypeStore
     public Task<IReadOnlyList<Permits.Dto.PermitHeaderFieldUsageDto>> CountHeaderValuesAsync(int headerRegistryDefId, CancellationToken ct);
 
     /// <summary>
+    /// Approved months of the streams whose permits are of this type, when at least one active permit has another value in the second field than
+    /// in the first; otherwise empty. The months stay locked until the end of the transaction, so none is approved in between.
+    /// </summary>
+    /// <param name="typeCode">Code of the permit type.</param>
+    /// <param name="headerRegistryDefId">Header registry of the type.</param>
+    /// <param name="fromFieldId">Field that has the role; <c>null</c> - none.</param>
+    /// <param name="toFieldId">Field that gets it; <c>null</c> - none.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<PermitReportMonth>> ListApprovedMonthsOfMovedFieldAsync(
+        string typeCode, int headerRegistryDefId, int? fromFieldId, int? toFieldId, CancellationToken ct);
+
+    /// <summary>
     /// Прибирає ніколи не опублікований тип разом із реєстром шапки й порожніми реєстрами таблиць і списків.
     /// </summary>
     /// <param name="type">Тип у стані чернетки.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task RemoveDraftTypeAsync(PermitTypeDef type, CancellationToken ct);
 }
+
+/// <summary>An approved month of a calculation stream.</summary>
+/// <param name="StreamCode">Code of the stream.</param>
+/// <param name="PeriodKey">Month (YYYYMM).</param>
+public sealed record PermitReportMonth(string StreamCode, int PeriodKey);

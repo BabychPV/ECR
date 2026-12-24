@@ -40,6 +40,9 @@ public static class PermitFieldRoles
     /// <summary>All roles of a permit header: such a field has a place of its own in the permit; every other one is a further field.</summary>
     public static IReadOnlySet<string> All { get; } =
         new HashSet<string>(StringComparer.Ordinal) { Number, Location, IssueDate, ActualEnd, Form300, Form301, Form302, Tox };
+
+    /// <summary>Roles <c>rpt.fn_PermitWindows</c> reads: which permit, under which number, a day of a report belongs to.</summary>
+    public static IReadOnlyList<string> ReadByReportPeriods { get; } = [Number, IssueDate, ActualEnd];
 }
 
 /// <summary>The header fields of one permit type by role. Built from an already loaded definition: no query of its own.</summary>
