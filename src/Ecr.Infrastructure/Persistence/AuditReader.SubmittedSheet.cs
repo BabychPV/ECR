@@ -33,6 +33,22 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         """;
 
     /// <summary>
+    /// The records (<c>i</c>) in the months and columns of <c>@scope</c>, found in two indexes: one knows the month and the origin, the
+    /// other one the column, and both the moment and the number of the record. A change of another sheet or document costs no record of the
+    /// journal: with one index alone every change of the document in the month was looked up only to be left out.
+    /// </summary>
+    /// <param name="position">From which record on, for <c>i</c>.</param>
+    private static string RecordsOfTheColumns(string position) => $"""
+        (SELECT DISTINCT PeriodKey FROM @scope) AS m
+                 INNER LOOP JOIN aud.CellChange AS i WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                    ON i.DocumentId = @documentId AND i.PeriodKey = m.PeriodKey AND i.ChangedAt > @since
+                       AND i.Origin NOT IN (N'CalcError', N'CalcErrorResolved'){position}
+                 INNER HASH JOIN aud.CellChange AS k WITH (FORCESEEK (IX_CellChange_Cell (DocumentId)))
+                    ON k.DocumentId = @documentId AND k.ChangedAt > @since AND k.ChangedAt = i.ChangedAt AND k.Id = i.Id
+                 INNER HASH JOIN @scope AS s ON s.PeriodKey = i.PeriodKey AND s.ColumnDefId = k.ColumnDefId
+        """;
+
+    /// <summary>
     /// The newest records of the sheet (<c>@window</c> of them, from the cursor on), one per cell, against the submitted value: the
     /// old one of the first record of the cell. When the window holds everything since the submission, that record is in it and
     /// nothing else is read; otherwise one seek per cell and month (<c>IX_CellChange_Cell</c>), so a page has the same price
@@ -40,26 +56,22 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
     /// alone, no record of the journal. ⚠ The cells are taken from the newest on, and the seeks stop as soon as <c>@resolve</c>
     /// cells that differ are found: nested loops over the key of <c>@cell</c>, without a spool or a sort between them; cells that
     /// came back don't count, so a page isn't short because of them. The hints are measured: without <c>FORCESEEK</c> the optimizer
-    /// asked for the first record of EVERY change of the month (and took the window by the index of a cell, a seek per column and month),
-    /// without the inner <c>TOP</c>, which fixes the order before the columns are looked at, it read all records of the month and sorted, and without <c>FORCE ORDER</c> for every table of the month.
+    /// asked for the first record of EVERY change of the month, and without the inner <c>TOP</c>, which fixes the order before the records are
+    /// looked up, it looked up all of the sheet and sorted, and without <c>FORCE ORDER</c> it asked for every table of the month. Which records are of the sheet is known before that
+    /// (<see cref="RecordsOfTheColumns"/>).
     /// </summary>
     private static string NetCells(string position, string newerThanTheWindow) => $"""
         DECLARE @w TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, PeriodKey int NOT NULL, TableRowId bigint NOT NULL,
                           ColumnDefId int NOT NULL, OldValue nvarchar(max) NULL, NewValue nvarchar(max) NULL, PRIMARY KEY (ChangedAt, Id));
         INSERT INTO @w (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId, OldValue, NewValue)
         SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.OldValue, c.NewValue
-          FROM (SELECT DISTINCT PeriodKey FROM @scope) AS m
-         CROSS APPLY (SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.OldValue, c.NewValue
-                        FROM (SELECT TOP (9223372036854775807) i.ChangedAt, i.Id
-                                FROM aud.CellChange AS i WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
-                               WHERE i.DocumentId = @documentId AND i.ChangedAt > @since AND i.PeriodKey = m.PeriodKey{position}
-                               ORDER BY i.ChangedAt DESC, i.Id DESC) AS i
-                       INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = i.ChangedAt AND c.Id = i.Id
-                       WHERE {OfTheSheet("c")}
-                         AND EXISTS (SELECT 1 FROM @scope AS s WHERE s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId)
-                       ORDER BY i.ChangedAt DESC, i.Id DESC) AS c
-         ORDER BY c.ChangedAt DESC, c.Id DESC
-        OPTION (LOOP JOIN, MAXDOP 1, NO_PERFORMANCE_SPOOL);
+          FROM (SELECT TOP (9223372036854775807) i.ChangedAt, i.Id
+                  FROM {RecordsOfTheColumns(position)}
+                 ORDER BY i.ChangedAt DESC, i.Id DESC) AS i
+         INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = i.ChangedAt AND c.Id = i.Id
+         WHERE {OfTheSheet("c")}
+         ORDER BY i.ChangedAt DESC, i.Id DESC
+        OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
         SET @read = @@ROWCOUNT;
         SELECT TOP (1) @endAt = ChangedAt, @endId = Id FROM @w ORDER BY ChangedAt, Id;
 
@@ -182,10 +194,10 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
             scope,
             $"""
             SELECT COUNT_BIG(*)
-              FROM aud.CellChange AS c
+              FROM {RecordsOfTheColumns(string.Empty)}
+             INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = i.ChangedAt AND c.Id = i.Id
              WHERE {OfTheSheet("c")}
-               AND c.PeriodKey IN (SELECT PeriodKey FROM @scope)
-               AND EXISTS (SELECT 1 FROM @scope AS s WHERE s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId);
+            OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
             """,
             ct);
 
