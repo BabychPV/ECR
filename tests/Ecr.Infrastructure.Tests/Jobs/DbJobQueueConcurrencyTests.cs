@@ -323,20 +323,7 @@ public sealed class DbJobQueueConcurrencyTests(SqlServerFixture sql) : DbJobQueu
                 "next step" => b.Queue.ContinueAsync(claim, "{}", TimeSpan.Zero, 202601, CancellationToken.None),
                 _ => LockInWrongOrderAsync(b, running),
             });
-            await using (var look = Sql.CreateContext())
-            {
-                var waits = 0;
-                for (var i = 0; i < 100 && waits == 0; i++)
-                {
-                    await Task.Delay(50);
-                    waits = (await look.Database.SqlQuery<int>($"""
-                        SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests
-                         WHERE session_id = {sessionB} AND blocking_session_id = {sessionA}
-                        """).ToListAsync())[0];
-                }
-
-                Assert.True(waits > 0, "the owner does not wait for the holder: the test would show nothing");
-            }
+            await UntilWaitsAsync(sessionB, sessionA);
 
             try
             {
@@ -368,6 +355,133 @@ public sealed class DbJobQueueConcurrencyTests(SqlServerFixture sql) : DbJobQueu
         }
 
         return (running, behind, errors);
+    }
+
+    /// <summary>
+    /// A running job ends, or goes back to the queue, while a request that supersedes it comes in and nothing waits for the target yet: the
+    /// request waits for the row of the running job and holds nothing its owner still needs.
+    /// </summary>
+    [Theory]
+    [InlineData("complete", "Succeeded", JobEnqueueOutcome.Created)]
+    [InlineData("retry", "Queued", JobEnqueueOutcome.CoalescedIntoQueued)]
+    [InlineData("next step", "Queued", JobEnqueueOutcome.CoalescedIntoQueued)]
+    public async Task Request_that_supersedes_a_job_waits_for_its_owner_and_holds_nothing_it_needs(
+        string owner, string state, JobEnqueueOutcome outcome)
+    {
+        var (running, answer, errors) = await SupersedeHalfWayAsync(owner, wrongOrder: false);
+
+        Assert.Empty(errors);
+        Assert.Equal(state, (await RowAsync(running))!.State);
+        Assert.Equal(outcome, answer!.Outcome);
+        Assert.Equal("Queued", (await RowAsync(answer.JobId))!.State);
+    }
+
+    /// <summary>The control: a request that locks the entries of the target before the running row must end in a deadlock at the same point.</summary>
+    [Theory]
+    [InlineData("complete")]
+    [InlineData("retry")]
+    [InlineData("next step")]
+    public async Task Control_request_that_locks_the_target_before_the_superseded_row_deadlocks(string owner)
+    {
+        var (_, _, errors) = await SupersedeHalfWayAsync(owner, wrongOrder: true);
+
+        Assert.Equal([DeadlockVictim], errors);
+    }
+
+    /// <summary>
+    /// The owner holds the row of its running job (the first lock of everything it does), the request starts and must wait for it, then the
+    /// owner does the rest. Returns the error numbers of both.
+    /// </summary>
+    private async Task<(string Running, JobEnqueueResult? Answer, List<int> Errors)> SupersedeHalfWayAsync(string owner, bool wrongOrder)
+    {
+        var target = Target();
+        var running = await EnqueueAsync(target);
+        await using var a = NewHost();
+        await using var b = NewHost();
+        var claim = (await b.ClaimAsync())!.Claim;
+        Assert.Equal(running, claim.JobId);
+        await a.Db.Database.OpenConnectionAsync();
+        await b.Db.Database.OpenConnectionAsync();
+        var (sessionA, sessionB) = (await SessionAsync(a), await SessionAsync(b));
+
+        var errors = new List<int>();
+        Task<JobEnqueueResult?> request;
+        await using (var tx = await b.Db.Database.BeginTransactionAsync())
+        {
+            Assert.True(await b.Queue.FenceAsync(claim, CancellationToken.None));
+            request = Task.Run(() => SupersedeAsync(a, target, running, wrongOrder));
+            await UntilWaitsAsync(sessionA, sessionB);
+
+            try
+            {
+                Assert.True(await (owner switch
+                {
+                    "complete" => b.Queue.CompleteAsync(claim, CancellationToken.None),
+                    "retry" => b.Queue.RequeueAsync(claim, TimeSpan.Zero, CancellationToken.None),
+                    _ => b.Queue.ContinueAsync(claim, "{}", TimeSpan.Zero, 202601, CancellationToken.None),
+                }));
+                await tx.CommitAsync();
+            }
+            catch (Microsoft.Data.SqlClient.SqlException ex)
+            {
+                errors.Add(ex.Number);
+            }
+        }
+
+        JobEnqueueResult? answer = null;
+        try
+        {
+            answer = await request.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex)
+        {
+            errors.Add(ex.Number);
+        }
+
+        return (running, answer, errors);
+    }
+
+    /// <summary>In a transaction of its own: without one the queue repeats a request that was the victim, and the test would not see it.</summary>
+    private static async Task<JobEnqueueResult?> SupersedeAsync(Host host, string target, string running, bool wrongOrder)
+    {
+        await using var tx = await host.Db.Database.BeginTransactionAsync();
+        JobEnqueueResult? answer = null;
+        if (wrongOrder)
+        {
+            await host.Db.Database.ExecuteSqlAsync($"""
+                DECLARE @found nvarchar(200);
+                SELECT @found = TargetKey
+                FROM itg.JobProgress WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
+                WHERE TargetKey = {target} AND TargetKey IS NOT NULL AND [State] = 'Queued';
+                SELECT @found = TargetKey
+                FROM itg.JobProgress WITH (UPDLOCK, INDEX(UX_JobProgress_Target_Running))
+                WHERE TargetKey = {target} AND TargetKey IS NOT NULL AND [State] = 'Running';
+                UPDATE itg.JobProgress SET CancelRequestedAt = SYSUTCDATETIME() WHERE JobId = {running};
+                """);
+        }
+        else
+        {
+            answer = await host.Queue.EnqueueAsync(Request(target) with { SupersedeRunning = true }, CancellationToken.None);
+        }
+
+        await tx.CommitAsync();
+        return answer;
+    }
+
+    private async Task UntilWaitsAsync(int waiting, int holding)
+    {
+        await using var look = Sql.CreateContext();
+        var waits = 0;
+        for (var i = 0; i < 100 && waits == 0; i++)
+        {
+            await Task.Delay(50);
+            waits = (await look.Database.SqlQuery<int>($"""
+                SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests
+                 WHERE session_id = {waiting} AND blocking_session_id = {holding}
+                """).ToListAsync())[0];
+        }
+
+        Assert.True(waits > 0, "one session does not wait for the other: the test would show nothing");
     }
 
     private static async Task<int> SessionAsync(Host host)
