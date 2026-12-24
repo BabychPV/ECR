@@ -169,19 +169,12 @@ public sealed partial class DocumentVersionMigrationTests
                         .Where(c => c.PeriodKeyValue == instance.PeriodKeyValue && c.ColumnDefId == sheets.Target.Value)
                         .Select(c => c.ValueNumeric).SingleAsync().ConfigureAwait(false);
                     Assert.Equal(expected, stored);
-                    Assert.True(ShowsNumber(JsonDocument.Parse(text).RootElement, expected), $"{instance.PeriodKeyValue} does not show {expected}: {text}");
+                    var shown = Assert.Single(JsonDocument.Parse(text).RootElement.GetProperty("rows").EnumerateArray())
+                        .GetProperty("cells").GetProperty("VSM").GetString();
+                    Assert.Equal(expected, decimal.Parse(shown!, System.Globalization.CultureInfo.InvariantCulture));
                 }
             },
             approveCopy: true, valuesOnCopy: true);
-
-    /// <summary>A number anywhere in the page: the values of this test are found nowhere else in it.</summary>
-    private static bool ShowsNumber(JsonElement e, decimal value) => e.ValueKind switch
-    {
-        JsonValueKind.Object => e.EnumerateObject().Any(p => p.Name != "ordinal" && ShowsNumber(p.Value, value)),
-        JsonValueKind.Array => e.EnumerateArray().Any(i => ShowsNumber(i, value)),
-        JsonValueKind.Number => e.TryGetDecimal(out var number) && number == value,
-        _ => false,
-    };
 
     /// <summary>
     /// The value is on SHM, the approval on the sheet whose formula reads it (rule of B79): in the same month (kind 0), in the month
