@@ -70162,7 +70162,7 @@
               }
             }
           },
-          "description": "Sheet and month on the screen.",
+          "description": "Cancellation token.",
           "required": true
         },
         "responses": {

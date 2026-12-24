@@ -13282,7 +13282,7 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            /** @description Sheet and month on the screen. */
+            /** @description Cancellation token. */
             requestBody: {
                 content: {
                     "application/*+json": components["schemas"]["SourceRefreshCommand"];
