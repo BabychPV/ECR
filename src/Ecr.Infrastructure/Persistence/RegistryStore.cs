@@ -400,7 +400,8 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
         // ⛔ C-13: історія дозволів (j) тримає запис так само, як комірка (див. purge у FindHardReferencesAsync).
         cells += await db.PermitSegments.CountAsync(s => s.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false)
-                 + await db.CellPermitParts.CountAsync(p => p.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false);
+                 + await db.CellPermitParts.CountAsync(p => p.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false)
+                 + await ArchivedEntryUsage.CountAsync(db, [registryEntryId], ct).ConfigureAwait(false);
 
         return new RegistryEntryReferences(cells, headers, values, children, links, constants, substances);
     }
@@ -465,7 +466,8 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
         // ⛔ C-13: історія дозволів (j) — як комірки (сегменти й частини документа набору не належать).
         cells += await db.PermitSegments.CountAsync(s => ids.Contains(s.RegistryEntryId), ct).ConfigureAwait(false)
-                 + await db.CellPermitParts.CountAsync(p => ids.Contains(p.RegistryEntryId), ct).ConfigureAwait(false);
+                 + await db.CellPermitParts.CountAsync(p => ids.Contains(p.RegistryEntryId), ct).ConfigureAwait(false)
+                 + await ArchivedEntryUsage.CountAsync(db, ids, ct).ConfigureAwait(false);
 
         return new RegistryEntryReferences(cells, headers, values, children, links, constants, substances);
     }
@@ -1043,7 +1045,10 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // тому ж запиті, оптимізатор робить його зовнішнім і проштовхує з'єднання в обидві гілки UNION — знову
         // корельований прохід по комірках на кожен документ: на копії Land 7525 — 8.7 с, 576 841 скан TableInstance.
         // UNION (не Concat) — дедуплікація ще в SQL; документів, а не комірок, тож список малий.
-        var ids = await fromCells.Union(fromHeader).Union(fromPermitHistory).ToListAsync(ct).ConfigureAwait(false);
+        // An archived year uses the entry too: its cells, parts and rows are not in the live tables any more.
+        var archived = await ArchivedEntryUsage.DocumentsAsync(db, [registryEntryId], ct).ConfigureAwait(false);
+        var ids = (await fromCells.Union(fromHeader).Union(fromPermitHistory).ToListAsync(ct).ConfigureAwait(false))
+            .Union(archived.Select(a => a.DocumentId)).ToList();
         if (ids.Count == 0)
         {
             return new UsageResponse(0, []);

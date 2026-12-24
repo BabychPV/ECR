@@ -345,7 +345,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 select new { Permit = part.RegistryEntryId, Document = d.Id })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return fromHeaders.Concat(fromCells).Concat(fromHistory)
+        var fromArchive = (await ArchivedDocumentsAsync(permits, projects, ct).ConfigureAwait(false))
+            .Select(a => new { Permit = a.EntryId, Document = a.DocumentId });
+
+        return fromHeaders.Concat(fromCells).Concat(fromHistory).Concat(fromArchive)
             .Distinct()
             .GroupBy(x => x.Permit)
             .ToDictionary(g => g.Key, g => g.Count());
@@ -406,10 +409,35 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 select new { Type = e.RegistryDefId, Document = d.Id })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return fromHeaders.Concat(fromCells).Concat(fromHistory)
+        var typeOf = await db.RegistryEntries.AsNoTracking()
+            .Where(e => !e.IsDeleted && types.Contains(e.RegistryDefId))
+            .Select(e => new { e.Id, e.RegistryDefId })
+            .ToDictionaryAsync(e => e.Id, e => e.RegistryDefId, ct).ConfigureAwait(false);
+        var fromArchive = (await ArchivedDocumentsAsync(typeOf.Keys, projects, ct).ConfigureAwait(false))
+            .Select(a => new { Type = typeOf[a.EntryId], Document = a.DocumentId });
+
+        return fromHeaders.Concat(fromCells).Concat(fromHistory).Concat(fromArchive)
             .Distinct()
             .GroupBy(x => x.Type)
             .ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    /// <summary>Documents of the visible projects whose archived months use the permits.</summary>
+    private async Task<List<ArchivedEntryUsage.EntryDocument>> ArchivedDocumentsAsync(
+        IReadOnlyCollection<long> permits, List<int>? projects, CancellationToken ct)
+    {
+        var used = await ArchivedEntryUsage.DocumentsAsync(db, permits, ct).ConfigureAwait(false);
+        if (projects is null || used.Count == 0)
+        {
+            return used;
+        }
+
+        var ids = used.Select(u => u.DocumentId).Distinct().ToList();
+        var visible = await db.Documents.AsNoTracking()
+            .Where(d => EF.Parameter(ids).Contains(d.Id) && projects.Contains(d.ProjectId))
+            .Select(d => d.Id)
+            .ToHashSetAsync(ct).ConfigureAwait(false);
+        return used.FindAll(u => visible.Contains(u.DocumentId));
     }
 
     /// <inheritdoc />
