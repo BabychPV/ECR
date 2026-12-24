@@ -3923,6 +3923,17 @@ public interface IReportViewsJob : IBackgroundJob;
 public sealed record ReportViewsTask(int TemplateId);
 ```
 
+#### `IRegistryUseCompletionJob`
+
+fx-registry-use-complete: одна фонова задача після старту дописує, які довідники читають версії, опубліковані до цього правила
+(`cfg.RegistryUse`). Старт ставить її, лише поки щось лишилось (`Registry.UseCompletion` у `sys_ecr.SystemSetting`); перервана - продовжує
+з того самого місця після наступного старту. Чисел не змінює й нічого не ставить у чергу. Доки вона не завершилась, зміна довідника може не
+позначити всі місяці.
+
+```csharp
+public interface IRegistryUseCompletionJob : IBackgroundJob; // Target = "registry-uses"
+```
+
 #### `IResourceNameResolver`
 
 Код ресурсу гранта (`Sheet`/`Table`/`Column`/`Project`) за видом і числовим
