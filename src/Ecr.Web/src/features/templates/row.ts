@@ -60,6 +60,9 @@ export interface RowDraft {
   /** Short name by which the formulas fill the row; publishing refuses a new calculated row without its own. */
   readonly calculationTarget: string;
 
+  /** The month the row belongs to in a year table that holds its months in rows; `null` - as the row above, or every month. */
+  readonly monthNumber: number | null;
+
   /** `false` — `labelL10n` here only in the interface language, not all (see the type comment). */
   readonly hasFullLabel: boolean;
 }
@@ -76,6 +79,7 @@ export function emptyRowDraft(nextOrdinal: number): RowDraft {
     isNew: true,
     isCalculated: false,
     calculationTarget: '',
+    monthNumber: null,
     hasFullLabel: true,
   };
 }
@@ -99,6 +103,7 @@ export function rowDraftOf(row: TemplateRowDto, full?: RowDefDto): RowDraft {
       isNew: false,
       isCalculated: isCalculated(full.calculationRole),
       calculationTarget: full.calculationTarget ?? '',
+      monthNumber: full.monthNumber ?? null,
       hasFullLabel: true,
     };
   }
@@ -113,6 +118,7 @@ export function rowDraftOf(row: TemplateRowDto, full?: RowDefDto): RowDraft {
     isNew: false,
     isCalculated: isCalculated(row.calculationRole),
     calculationTarget: row.calculationTarget ?? '',
+    monthNumber: row.monthNumber ?? null,
     hasFullLabel: false,
   };
 }
@@ -144,5 +150,7 @@ export function rowBody(draft: RowDraft): SaveRowDefRequest {
     isReadOnly: draft.isReadOnly,
     // An absent field keeps the stored value, an empty text removes it.
     ...(draft.isCalculated ? { calculationTarget: draft.calculationTarget.trim() } : {}),
+    // Zero removes the month, an absent field would keep it.
+    monthNumber: draft.monthNumber ?? 0,
   };
 }

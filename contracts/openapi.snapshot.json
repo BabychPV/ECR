@@ -35469,6 +35469,13 @@
           "labelL10n": {
             "$ref": "#/components/schemas/LocalizedText"
           },
+          "monthNumber": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "ordinal": {
             "format": "int32",
             "type": "integer"
@@ -37203,6 +37210,14 @@
             },
             "description": "Підпис рядка мовами каталогу.",
             "type": "object"
+          },
+          "monthNumber": {
+            "description": "Month of the row in a year table with months in rows (1-12); 0 - remove; `null` - keep.",
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "ordinal": {
             "description": "`null` — новий рядок стає останнім за порядком.",
@@ -46573,6 +46588,13 @@
           "labelL10n": {
             "$ref": "#/components/schemas/LocalizedText"
           },
+          "monthNumber": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "ordinal": {
             "format": "int32",
             "type": "integer"
@@ -47181,6 +47203,14 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "monthNumber": {
+            "description": "Month of the row in a year table with months in rows; `null` - that of the row above it, or every month.",
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "ordinal": {
