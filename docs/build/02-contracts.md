@@ -3949,6 +3949,7 @@ fx-registry-use-complete: одна фонова задача після стар
 
 ```csharp
 public interface IRegistryUseCompletionJob : IBackgroundJob; // Target = "registry-uses"
+public sealed record RegistryUseTask(int TemplateVersionId); // публікація версії чи прив'язка в опублікованій версії: прочитати її методології знову
 ```
 
 #### `IResourceNameResolver`

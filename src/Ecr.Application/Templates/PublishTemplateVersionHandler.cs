@@ -90,8 +90,21 @@ public sealed partial class PublishTemplateVersionHandler(
         // структурних обробниках.
         var templateId = 0;
         await uow.ExecuteInTransactionAsync(
-            async token => templateId = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false),
+            async token =>
+            {
+                templateId = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
+
+                // The bindings of the version take effect now, whoever wrote them: the methodologies may reach registries of its tables.
+                if (jobs is not null)
+                {
+                    await RegistryUseTask.QueueAsync(jobs, templateVersionId, inTransaction: true, token).ConfigureAwait(false);
+                }
+            },
             ct).ConfigureAwait(false);
+        if (jobs is not null)
+        {
+            await RegistryUseTask.QueueAsync(jobs, templateVersionId, inTransaction: false, ct).ConfigureAwait(false);
+        }
 
         await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);
 
