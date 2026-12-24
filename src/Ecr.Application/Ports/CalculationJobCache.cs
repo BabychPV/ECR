@@ -34,7 +34,7 @@ public sealed class CalculationJobCache : IDisposable
     private readonly Dictionary<int, IReadOnlyList<int>> _lookupRegistryIds = [];
     private readonly Dictionary<int, IReadOnlyDictionary<string, byte?>> _outputScales = [];
     private readonly Dictionary<int, string> _methodologyRevisions = [];
-    private readonly Dictionary<string, int?> _registryIdsByCode = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _registryIdsByCode = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<int> _revisionMethodologies = [];
     private int _revisionBatches;
     private int _lookupBatches;
@@ -142,7 +142,8 @@ public sealed class CalculationJobCache : IDisposable
     /// <summary>
     /// perf-registry-definition-repeat-reads: ids of registries by code, each code read once per job. The methodologies of a job name the
     /// same few registries, but the list of registries is kept per methodology, so the same definitions were read again for each of them.
-    /// Codes are compared without case and trailing spaces, as the database does.
+    /// Codes are compared without case and trailing spaces, as the database does. Only what was found is kept: a code without a
+    /// registry is asked again, so a registry added while the job runs is not missing until its end.
     /// </summary>
     /// <param name="codes">Codes of registries.</param>
     /// <param name="load">Reads the definitions of the codes the job does not know yet.</param>
@@ -170,15 +171,17 @@ public sealed class CalculationJobCache : IDisposable
                 var definitions = await load(unknown, ct).ConfigureAwait(false) ?? [];
                 foreach (var code in unknown)
                 {
-                    _registryIdsByCode[code] = definitions
-                        .FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase))?.Id;
+                    if (definitions.FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase)) is { } definition)
+                    {
+                        _registryIdsByCode[code] = definition.Id;
+                    }
                 }
             }
 
             var found = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var code in codes)
             {
-                if (_registryIdsByCode[code.TrimEnd()] is { } id)
+                if (_registryIdsByCode.TryGetValue(code.TrimEnd(), out var id))
                 {
                     found[code] = id;
                 }
