@@ -1,4 +1,5 @@
 import { expect, test, type APIResponse, type Locator, type Page } from '@playwright/test';
+import { submitWhenRecalcDone } from './calcIdle';
 import { signIn } from './multiSheet';
 
 /**
@@ -367,9 +368,7 @@ test.describe('D-461 formula override', () => {
     await expect(cellAt(page, colF1, 3)).toHaveAttribute('data-formula-manual', 'true');
 
     // Аркуш подається з ручним значенням у рядку 4.
-    const submit = await page.request.post(`/api/v1/documents/${String(arranged.documentId)}/submit`, {
-      data: { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true },
-    });
+    const submit = await submitWhenRecalcDone(page.request, arranged.documentId, { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true });
     expect(submit.status(), `submit: ${await submit.text()}`).toBe(204);
   });
 

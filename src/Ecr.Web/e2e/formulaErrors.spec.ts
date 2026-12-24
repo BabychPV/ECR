@@ -1,4 +1,5 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
+import { submitWhenRecalcDone } from './calcIdle';
 import { signIn } from './multiSheet';
 import { revealCalcPanels } from './notices';
 
@@ -332,8 +333,6 @@ test('C-1 formula errors (помилка формули): value kept, dependents
     'журнал усунення',
   );
   expect(resolved.items).toHaveLength(1);
-  const submit = await page.request.post(`${documentUrl}/submit`, {
-    data: { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true },
-  });
+  const submit = await submitWhenRecalcDone(page.request, arranged.documentId, { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true });
   expect(submit.status(), `submit: ${await submit.text()}`).toBe(204);
 });

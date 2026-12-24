@@ -66,7 +66,8 @@ export interface RouteCrumbConfig {
   resolveParam?: string;
 
   /** Який резолвер `breadcrumbResolvers.ts` читає кеш TanStack Query для {@link resolveParam}. */
-  resolveWith?: 'templateName' | 'templateVersionLabel' | 'registryName' | 'documentKey' | 'projectCode';
+  resolveWith?: 'templateName' | 'templateVersionLabel' | 'registryName' | 'documentKey' | 'projectCode'
+    | 'methodologyName' | 'permitNumber' | 'permitTypeName' | 'reportDatasetName';
 
   /**
    * UI-32: ще одна крихта ПІСЛЯ власної — з кешу сторінки, не з реєстру
@@ -390,7 +391,7 @@ export const routes = {
     handle: {
       labelKey: 'permits.typeEditor.title',
       permission: PermitTypesPermission,
-      crumb: { ancestorIds: ['admin-permits', 'admin-permit-types'] },
+      crumb: { ancestorIds: ['admin-permits', 'admin-permit-types'], resolveParam: 'code', resolveWith: 'permitTypeName' },
     },
   },
   adminPermitLists: {
@@ -450,7 +451,7 @@ export const routes = {
     handle: {
       labelKey: 'permits.detail.title',
       permission: 'Registry.View',
-      crumb: { ancestorIds: ['admin-permits'] },
+      crumb: { ancestorIds: ['admin-permits'], resolveParam: 'id', resolveWith: 'permitNumber' },
     },
   },
   adminPermitImport: {
@@ -459,7 +460,7 @@ export const routes = {
     handle: {
       labelKey: 'permits.air.import.title',
       permission: 'Registry.View',
-      crumb: { ancestorIds: ['admin-permits'] },
+      crumb: { ancestorIds: ['admin-permits', 'admin-permit'] },
     },
   },
   adminMethodologies: {
@@ -476,7 +477,7 @@ export const routes = {
       permission: 'Calculation.View',
       numericParams: ['id'],
       // UI-32: «Configure › Methodologies › …» (макет `screens-data.js`).
-      crumb: { ancestorIds: ['admin-methodologies'] },
+      crumb: { ancestorIds: ['admin-methodologies'], resolveParam: 'id', resolveWith: 'methodologyName' },
     },
   },
   adminMethodologyScript: {
@@ -516,7 +517,7 @@ export const routes = {
     handle: {
       labelKey: 'reportDatasets.editor.title',
       permission: 'ReportDataset.View',
-      crumb: { ancestorIds: ['admin-report-datasets'] },
+      crumb: { ancestorIds: ['admin-report-datasets'], resolveParam: 'id', resolveWith: 'reportDatasetName' },
       numericParams: ['id'],
       skeletonShape: 'form',
     },

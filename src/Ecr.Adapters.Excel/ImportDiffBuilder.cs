@@ -69,6 +69,7 @@ public sealed class ImportDiffBuilder
     /// UNCHANGED current cell value; `null` - none.
     /// </param>
     /// <param name="otherPeriod">Columns kept now in the rows of another period; <c>null</c> - none.</param>
+    /// <param name="defaults">Defaults the export writes into cells nobody filled; <c>null</c> - none.</param>
     /// <remarks>
     /// ⛔ Q-168 (phase 2 audit, performance). The method NO LONGER goes to the database
     /// itself - the caller reads <paramref name="rowIds"/>, <paramref name="versions"/> and
@@ -92,7 +93,8 @@ public sealed class ImportDiffBuilder
         IReadOnlyDictionary<long, string>? unusableLookups = null,
         IReadOnlyDictionary<int, IReadOnlyDictionary<string, string>>? ambiguousLookups = null,
         IReadOnlyDictionary<int, IReadOnlyDictionary<string, long>>? hiddenLookups = null,
-        IReadOnlySet<int>? otherPeriod = null)
+        IReadOnlySet<int>? otherPeriod = null,
+        Ecr.Application.Recalculation.ColumnDefaultSet? defaults = null)
     {
         ArgumentNullException.ThrowIfNull(worksheet);
 
@@ -121,6 +123,12 @@ public sealed class ImportDiffBuilder
             .Where(f => f.Scope == FormulaScope.Column)
             .Select(f => f.ColumnDefId!.Value)
             .ToHashSet();
+        // The month cells of a calculation row hold methodology numbers (`MonthRowResultOverlay`), although the column takes input:
+        // the file repeats what the system calculated, a newer number there is not a person's edit.
+        var resultColumns = Ecr.Application.Calculations.MonthRowResultOverlay.MonthColumns(table).Values.ToHashSet();
+        var resultRows = MonthColumnCalculatedRows.KeysOf(table);
+        bool HoldsResult(string rowKey, ColumnDef column)
+            => IsCalculated(column) || (resultColumns.Contains(column.Id) && resultRows.Contains(rowKey));
         var systemFormulaCells = systemFormulas
             .Where(f => f.Scope != FormulaScope.Column)
             .Select(f => (RowKey: Ecr.Application.Recalculation.FormulaOutputs.RowKeyOf(table, f), ColumnDefId: f.ColumnDefId!.Value))
@@ -177,6 +185,8 @@ public sealed class ImportDiffBuilder
             var changedSinceExport = row.Version is { } exported
                                       && versions.TryGetValue(row.RowKey, out var now)
                                       && !string.Equals(exported, now, StringComparison.Ordinal);
+
+            var rowDefaults = defaults?.OfRow(table.Id, row.RowKey) ?? [];
 
             foreach (var column in block.Columns)
             {
@@ -279,12 +289,22 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
+                // A cell nobody filled: the file holds the default the grid shows (now, or at the time of the export), not a person's
+                // value. Written, it would stay when the template changes its default.
+                if (existing is null
+                    && (rowDefaults.Any(d => d.ColumnDefId == column.ColumnDefId && Same(incoming, d.Value, definition, culture))
+                        || (!HoldsResult(row.RowKey, definition)
+                            && EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell))))
+                {
+                    continue;
+                }
+
                 // ⚠ P1: the overlay value is a decimal up to 16 digits, while Excel stores
                 // a double (~15 significant digits): an unchanged workbook would give a "change" in
                 // the last digits. For a calculated column equality is with a
                 // relative tolerance of 1e-12; a real edit (even 1 unit of the
                 // last visible digit) is much larger.
-                if (IsCalculated(definition)
+                if (HoldsResult(row.RowKey, definition)
                     && incoming is decimal inNumber
                     && Current(existing, definition) is decimal calcNumber
                     && Math.Abs(inNumber - calcNumber) <= 1e-12m * Math.Max(1m, Math.Abs(calcNumber)))
@@ -321,9 +341,10 @@ public sealed class ImportDiffBuilder
                 // ✎ P1 12.11 (coordinator decision): the entry in the list stays (the person sees that the workbook value will not
                 // land), but it is a WARNING - `ExcelImporter.EnsureAllOrNothing` and the client (`ImportPanel.isCalculatedSkip`)
                 // do not count it as a refusal, so the rest of the workbook is applied. There are no changes in the plan for this cell.
-                if (IsCalculated(definition) && !replacesFormula)
+                if (HoldsResult(row.RowKey, definition) && !replacesFormula)
                 {
-                    var stale = CalculatedCellFingerprint.Unchanged(row, block.Columns, column, cell);
+                    var stale = CalculatedCellFingerprint.Unchanged(row, block.Columns, column, cell)
+                                || EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell);
 
                     rejected.Add(new ImportRejection(
                         row.RowKey, column.Code, "ECR-CELL-4221",

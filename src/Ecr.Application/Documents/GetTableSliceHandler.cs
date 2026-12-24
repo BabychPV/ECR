@@ -121,20 +121,6 @@ public sealed class GetTableSliceHandler(
         long documentId, Domain.Entities.Configuration.TableDef table, int viewPeriod, DocumentReadScope anyPeriod, CancellationToken ct)
         => MonthOwnerReadScope.BlockedColumnsAsync(monthRouter, documentId, table, viewPeriod, anyPeriod, ct);
 
-    /// <summary>
-    /// ✎ LAND-YEAR L2b: колонки <c>Calculated</c> з чужим власником (лише версія YearWithMonthColumns — місячна m → період m)
-    /// і їхні періоди-власники для накладення результатів методологій (<see cref="Calculations.OverlayTable.CalculatedOwnerPeriods"/>).
-    /// </summary>
-    /// <remarks>
-    /// Роутер вимкнено, версія іншої розкладки, таблиця поза маршрутизацією або копія аркуша — <c>null</c> БЕЗ звернень до
-    /// бази (як і до L2: числа періоду перегляду). Доступ до періоду-власника тут не вирішується — комірки колонок, власник
-    /// яких поза областю ролі читача, маскує <see cref="OwnerBlockedColumnsAsync"/> далі, після накладення.
-    /// </remarks>
-    private Task<IReadOnlyDictionary<int, int>?> CalculatedOwnerPeriodsAsync(
-        long documentId, TableInstanceRef instance, Domain.Entities.Configuration.TableDef table,
-        HashSet<int> calculated, CancellationToken ct)
-        => Calculations.CalculatedOwnerRouting.OwnerPeriodsAsync(monthRouter, documentId, instance, table, calculated, ct);
-
     private readonly MethodologyRequiredColumnsCache _required = new(memory);
 
     /// <summary>
@@ -230,6 +216,21 @@ public sealed class GetTableSliceHandler(
         return (slice, head.TotalRows, head.RowsetToken, head.Position);
     }
 
+    /// <summary>
+    /// doc-server-paging: <see cref="HandleRowsAsync"/> for the first <paramref name="rows"/> rows whose reference is lost, with the count of
+    /// all such rows and the places of the returned ones in grid order.
+    /// </summary>
+    /// <returns>The rows, the row count of the table, its <c>rowsetToken</c>, all lost rows and the places of the returned ones.</returns>
+    public async Task<(TableSliceDto Slice, int TotalRows, string RowsetToken, int Lost, IReadOnlyList<int> Positions)> HandleLostReferencesAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, int rows, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
+        var head = new HeadInfo { LostReferences = true, Detail = SliceDetail.Rows };
+        var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
+        return (slice, head.TotalRows, head.RowsetToken, head.Lost, head.Positions);
+    }
+
     /// <summary>How much of the slice a request needs.</summary>
     private enum SliceDetail
     {
@@ -272,6 +273,15 @@ public sealed class GetTableSliceHandler(
         public int? From { get; init; }
 
         public IReadOnlySet<string>? Keys { get; init; }
+
+        /// <summary>Only the rows whose reference is lost.</summary>
+        public bool LostReferences { get; init; }
+
+        /// <summary>All rows of the table whose reference is lost.</summary>
+        public int Lost { get; set; }
+
+        /// <summary>Places of the returned rows, for <see cref="LostReferences"/>.</summary>
+        public IReadOnlyList<int> Positions { get; set; } = [];
 
         public SliceDetail Detail { get; init; }
 
@@ -418,6 +428,16 @@ public sealed class GetTableSliceHandler(
                                            .ConfigureAwait(false);
                 }
             }
+            else if (anchor is not null
+                     && await rowStore
+                         .GetLateRowIdsAsync(
+                             [tableInstanceId], new Domain.ValueObjects.PeriodKey(instance.PeriodKey), Security.LateRowsOf.Page, ct)
+                         .ConfigureAwait(false) is { Count: > 0 } late)
+            {
+                // R4: the first month holds the rows of the whole year; approved, its page shows those it was approved with.
+                // The page is taken from these rows below, so its rows, its number of rows and its token have no late one either.
+                rowIds = Security.LateRows.Without(rowIds, late);
+            }
         }
 
         // ✎ perf-doc93: перший екран — перші рядки В ПОРЯДКУ СІТКИ (той самий, що збирає рядки нижче: Ordinal опису
@@ -439,6 +459,16 @@ public sealed class GetTableSliceHandler(
             {
                 page = [.. ordered.Where(r => keys.Contains(r.RowKey)).Take(limit)];
                 head.Position = keys.Count == 1 && page.Count == 1 ? ordered.IndexOf(page[0]) : null;
+            }
+            else if (head.LostReferences)
+            {
+                var lost = (await rowStore
+                    .GetOrphanedRowIdsOfTableAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                    .ConfigureAwait(false)).ToHashSet();
+                var places = Enumerable.Range(0, lost.Count == 0 ? 0 : ordered.Count).Where(i => lost.Contains(ordered[i].Id)).ToList();
+                head.Lost = places.Count;
+                head.Positions = [.. places.Take(limit)];
+                page = [.. head.Positions.Select(i => ordered[i])];
             }
             else if (head.From is { } from)
             {
@@ -498,38 +528,17 @@ public sealed class GetTableSliceHandler(
         // Доти зріз віддавав лише введені колонки, і `EMISSION` була порожньою,
         // хоча панель результатів показувала R1 = 20. Таблиця без такої колонки
         // не робить жодного додаткового запиту.
-        var calculated = table.Columns
-            .Where(c => !c.IsDeleted && c.DataType == Domain.Enums.CellDataType.Calculated)
-            .Select(c => c.Id)
-            .ToHashSet();
-
-        if (results is not null && calculated.Count > 0)
+        // The calculation rows of a "months in columns" table get theirs too. The same place serves the exported files.
+        if (results is not null)
         {
-            var owners = await CalculatedOwnerPeriodsAsync(documentId, instance, table, calculated, ct).ConfigureAwait(false);
-            var overlaid = await new Calculations.CalculatedCellOverlay(methodologies, results, overlayLog, archivedCalculations)
-                .ApplyAsync(
-                    documentId,
-                    instance.PeriodKey,
-                    [new Calculations.OverlayTable(tableInstanceId, table.Id, rowIds, cells, calculated, owners, instance.SheetCopyId)],
-                    ct)
-                .ConfigureAwait(false);
-
-            cells = overlaid[tableInstanceId];
+            cells = (await new Calculations.ShownResults(methodologies, results, monthRouter, archivedCalculations, overlayLog)
+                .ApplyAsync(documentId, instance.PeriodKey, [new Calculations.ShownTable(instance, table, rowIds, cells)], ct)
+                .ConfigureAwait(false))[tableInstanceId];
         }
 
-        // ✎ HSE400: розрахункові рядки (роль рядка шаблону CalculationRole) таблиці «місяці в колонках» отримують число місячного модуля в колонці місяця —
-        // тим самим посиланням (`D-69`). Таблиця іншої розкладки або без таких рядків — жодного запиту.
         var monthColumns = Calculations.MonthRowResultOverlay.MonthColumns(table);
         if (monthColumns.Count > 0)
         {
-            if (results is not null)
-            {
-                // B80 N0: на маршрутизованому місячному документі місяць m — з екземпляра періоду-власника m.
-                cells = await new Calculations.MonthRowResultOverlay(methodologies, results, monthRouter, archivedCalculations)
-                    .ApplyAsync(documentId, instance.PeriodKey, tableInstanceId, table, rowIds, cells, monthColumns, ct, instance.SheetCopyId)
-                    .ConfigureAwait(false);
-            }
-
             // Сітка показує ці комірки розрахунковими (`CalculatedCell`), а не просто заблокованим рядком.
             decisions = Calculations.MonthRowResultOverlay.MarkCalculated(decisions, table, rowIds, monthColumns);
         }

@@ -37,6 +37,7 @@ screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(50)|1|registri
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(500)|1|publication history of a methodology, newest first
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50 * runs.Count)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registries named as changed after a run; the flag itself does not depend on the number
+screen|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(50)|1|registries named as changed after a run; the flag itself does not depend on the number
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Adapters.PiAf/PiAfCatalogReader.cs|Take(MaxNodesPerLevel)|1|a marker row says that the level goes on
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
@@ -46,12 +47,14 @@ told|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|break at MaxCatalogRows|1|the l
 told|src/Ecr.Adapters.PiAf/PiSqlClientViews.cs|ReadEntityRowsAsync(MaxCatalogRows)|1|the answer has a mark or the total
 told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
+told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(UnmatchedKeysKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/MethodologyCategoryRuleChecks.cs|Take(ListedCodes)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/MethodologySubstanceHandlers.cs|Take(5)|2|the count stands beside the examples
+told|src/Ecr.Application/Calculations/PublicationApprovedBindings.cs|Take(MaxListedMonths)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Calculations/RecalculationSkips.cs|Take(MaxListed)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Calculations/RuleCoverageHandler.cs|ReadAsync(MaxCombinations)|4|the answer has a mark or the total
 told|src/Ecr.Application/Calculations/RuleCoverageHandler.cs|Take(MaxCombinations)|1|the answer has a mark or the total
@@ -73,6 +76,7 @@ told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|ReadRowStepsAsy
 told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|Take(MaxSteps)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(AuditRowKeysCap)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(DeniedReasonsCap)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs|Take(MaxConflictDetails)|2|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellsHandler.SeenValue.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|2|the number of the rest is named
@@ -152,15 +156,17 @@ told|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|the count s
 told|src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs|Take(DocumentsNotWrittenException.Named)|1|only the names in the text of the failure; the count is of all
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
+told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
 told|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|the run keeps the number of all rejected rows
 told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculationIssueStore.MaxPerTable)|1|issues of one table; the number of dropped ones is returned and written to the run
+told|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|Take(LimitOf(Ceiling, filter) + 1)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver); the read of one run (ReadRunAsync) is refused above one ceiling
 told|src/Ecr.Infrastructure/Persistence/CampaignDocumentStore.cs|Take(MaxNames)|1|the answer has a mark or the total
 told|src/Ecr.Infrastructure/Persistence/CollectionRunReader.cs|Take(MaxCoverage)|1|coverage of a run; one more is read to say that there are more
 told|src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs|Take(MaxItemsPerKind)|2|the refusal has the full counts
 told|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(DocumentLostData.MaxRows)|1|changes lost with a document; the answer says that the list is cut
 told|src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs|Take(IFieldMapConversionStore.MaxCandidates + 1)|1|the handler refuses above the limit
 told|src/Ecr.Infrastructure/Persistence/Q222UniquePrecheck.cs|TOP(SampleSize)|1|examples in a message
-told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|1|the number is shown as "at least"
+told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|2|the number is shown as "at least"; formulas: the refusal names the first ten and stands for any number
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|14|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
@@ -203,8 +209,11 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.SharedJob.cs|TOP(MostAhead)|1|jobs waiting ahead, named in a refusal; the refusal itself does not depend on the number
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
 bounded|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|at most 100 rows are accepted when the list is saved
+bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs|TOP(2147483647)|6|the largest int: cuts nothing, only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs|TOP(9223372036854775807)|1|cannot be reached; it only fixes the order of the moments, the window above it stops the read
 bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))|1|the same limit is enforced when an assignment is saved
+bounded|src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs|TOP(9223372036854775807)|1|cannot be reached; it only fixes the order of the moments, the window above it stops the read
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
 bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs|loop<12|1|months of one year
@@ -214,9 +223,10 @@ bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs|Take
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditAssignment.MaxPerDocument)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditorSet.MaxPerOwner)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/JobWindowStore.cs|Take(MaxSettings)|2|settings of the job catalogue
-bounded|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(2147483647)|4|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|rows named in a refusal; one is enough to refuse
+bounded|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleInputChanges.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
@@ -252,6 +262,9 @@ batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxProject
 batch|src/Ecr.Infrastructure/Persistence/MethodologyArgumentsBackfill.cs|Take(MaxFormulas)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyReadFieldsBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
+batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|Take(MaxRetries)|3|versions tried again at one start, the next start goes on; the log says "..." when it names a part
+batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|Take(PageSize)|2|page of the versions; the loop goes on
+batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|loop<MaxVersions|1|versions of one start; the state is not done, the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/SourceReadEdgesBackfill.cs|Take(MaxItems)|2|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/StaleMapWarmer.cs|Take(ring ? 120 : hotLimit)|1|warm-up of a cache; what is not warmed is read on demand
 batch|src/Ecr.Infrastructure/Persistence/TemplateCloneBulkRelink.cs|Take(ChunkSize)|1|a batch; the next pass or chunk goes on

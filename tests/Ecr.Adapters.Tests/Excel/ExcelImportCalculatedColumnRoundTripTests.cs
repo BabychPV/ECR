@@ -182,13 +182,42 @@ public sealed class ExcelImportCalculatedColumnRoundTripTests
         Assert.Empty(preview.Rejected);
     }
 
+    /// <summary>
+    /// An archived month: the file and the comparison take the numbers of the archive, although the results that are still there differ.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Unchanged_workbook_of_an_archived_month_is_compared_with_the_archive()
+    {
+        _archive = Substitute.For<IArchivedCalculationSnapshot>();
+        _archive.IsSnapshotPeriodAsync(PeriodKeyValue, Arg.Any<CancellationToken>()).Returns(true);
+        _archive.GetColumnResultBindingsAsync(PeriodKeyValue, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns([new ColumnResultBinding(TableId, EmissionColumnId, 2, "EMISSION", "{}", [MethodologyVersionId])]);
+        _archive.ReadCurrentAsync(DocumentId, PeriodKeyValue, Arg.Any<CurrentResultFilter?>(), Arg.Any<CancellationToken>())
+            .Returns(
+            [
+                new CalculationResultRow(MethodologyVersionId, "R1", "EMISSION", 7m, 8, null),
+                new CalculationResultRow(MethodologyVersionId, "R2", "EMISSION", 9m, 8, null),
+            ]);
+        using var workbook = await ExportAsync();
+        Assert.Equal(7d, workbook.Worksheet("Sheet").Cell(3, 2).Value.GetNumber());
+
+        var preview = await ImportAsync(workbook);
+
+        Assert.Empty(preview.Changes);
+        Assert.Empty(preview.Rejected);
+    }
+
+    private IArchivedCalculationSnapshot? _archive;
+
     private decimal _inputR1 = 8m;
 
     private async Task<XLWorkbook> ExportAsync()
     {
         var exporter = new ExcelExporter(
             _cells, _rows, _metadata, Substitute.For<IStyleCatalog>(), Substitute.For<IRegistryStore>(),
-            new StyleMapper(), new FormulaTranslator(), _methodologies, _results);
+            new StyleMapper(), new FormulaTranslator(), _methodologies, _results,
+            archivedCalculations: _archive);
 
         await using var output = await exporter.ExportAsync(
             DocumentId,
@@ -243,7 +272,7 @@ public sealed class ExcelImportCalculatedColumnRoundTripTests
                 Substitute.For<IUnitCatalog>()),
             new ImportDiffBuilder(), _cells, _rows,
             Substitute.For<IUnitOfWork>(), Substitute.For<IBackgroundJobScheduler>(), Substitute.For<ISheetEditGate>(),
-            _methodologies, _results);
+            _methodologies, _results, archivedCalculations: _archive);
 
         return await importer.PreviewAsync(DocumentId, stream, CancellationToken.None);
     }

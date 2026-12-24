@@ -49,22 +49,22 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
      N'Парақты тапсыруға болмайды: нәтижелер ескірген — құжаттың кіріс мәндері немесе үлгісінің нұсқасы есептеу іске қосылғаннан кейін өзгерді. Тапсыру алдында қайта есептеңіз.'),
     (N'document.staleResults.hint', N'en',
      N'Input data was changed after the last calculation. Recalculate to refresh the results.',
-     N'Input data or the template version was changed after the last calculation. Recalculate to refresh the results.'),
+     N'Input data, calculation settings or the template version were changed after the last calculation. Recalculate to refresh the results.'),
     (N'document.staleResults.hint', N'ru',
      N'Входные данные изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.',
-     N'Входные данные или версия шаблона изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
+     N'Входные данные, настройки расчёта или версия шаблона изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
     (N'document.staleResults.hint', N'kz',
      N'Кіріс деректер соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.',
-     N'Кіріс деректер немесе үлгі нұсқасы соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.'),
+     N'Кіріс деректер, есептеу баптаулары немесе үлгі нұсқасы соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.'),
     (N'document.staleResults.hintSince', N'en',
      N'Input data was changed on {date}, after the last calculation. Recalculate to refresh the results.',
-     N'Input data or the template version was changed on {date}, after the last calculation. Recalculate to refresh the results.'),
+     N'Input data, calculation settings or the template version were changed on {date}, after the last calculation. Recalculate to refresh the results.'),
     (N'document.staleResults.hintSince', N'ru',
      N'Входные данные изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.',
-     N'Входные данные или версия шаблона изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
+     N'Входные данные, настройки расчёта или версия шаблона изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
     (N'document.staleResults.hintSince', N'kz',
      N'Кіріс деректер {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.',
-     N'Кіріс деректер немесе үлгі нұсқасы {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.')
+     N'Кіріс деректер, есептеу баптаулары немесе үлгі нұсқасы {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO

@@ -81,9 +81,9 @@ public sealed class TableQueryHandler(
                 var shown = await ApplyAsync(view, query, codes, language, token).ConfigureAwait(false);
                 var inOrder = shown.Order.ToHashSet(StringComparer.Ordinal);
                 var matching = view.Rows.Where(r => TableQueryEngine.IsDataRow(r) && inOrder.Contains(r.RowKey))
-                    .ToDictionary(r => r.RowKey, r => view.RowIds[r.RowKey], StringComparer.Ordinal);
-                var columns = await totals.SumAsync(documentId, open, view.RowIds, matching, token).ConfigureAwait(false);
-                return ((shown, columns, view.ManualToken), view.RowIds.Count);
+                    .ToDictionary(r => r.RowKey, r => view.Page.Shown[r.RowKey], StringComparer.Ordinal);
+                var columns = await totals.SumAsync(documentId, open, view.Page, matching, token).ConfigureAwait(false);
+                return ((shown, columns, view.ManualToken), view.Page.Live);
             },
             ct).ConfigureAwait(false);
         return new TableQueryResultDto(
@@ -102,7 +102,7 @@ public sealed class TableQueryHandler(
         View view, TableViewQuery query, List<string> codes, string language, CancellationToken ct)
     {
         var kinds = TableQueryEngine.KindsOf([.. view.Columns.Where(c => codes.Contains(c.Code, StringComparer.Ordinal))], view.Rows);
-        TableQueryValidator.CheckOperators(query, code => kinds[code].Kind);
+        TableQueryValidator.CheckOperators(query, f => TableQueryEngine.KindForOp(kinds[f.Col].Column, f.Op, kinds[f.Col].Kind));
         var sortLookups = query.Sort.Select(s => view.Columns.First(c => c.Code == s.Col)).ToList();
         var labelOf = await LabelsAsync(sortLookups, language, ct).ConfigureAwait(false);
         return TableQueryEngine.Apply(view.Columns, view.Rows, query, language, labelOf);
@@ -148,16 +148,15 @@ public sealed class TableQueryHandler(
         return "v1:" + Convert.ToBase64String(hash, 0, 16).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    /// <summary>One reading: visible columns, rows in grid order, live rows by key.</summary>
+    /// <summary>One reading: visible columns, rows in grid order, the rows of the page by key.</summary>
     private sealed record View(
-        List<QueryColumn> Columns, List<QueryRow> Rows, IReadOnlyDictionary<string, long> RowIds, string? ManualToken);
+        List<QueryColumn> Columns, List<QueryRow> Rows, PageRows Page, string? ManualToken);
 
     private async Task<View> LoadAsync(
         long documentId, GetTableSliceHandler.OpenedTable open, IReadOnlyCollection<string> codes, CancellationToken ct,
         bool manualOnly = false)
     {
         var (instance, table) = (open.Instance, open.Table);
-        var period = new PeriodKey(instance.PeriodKey);
 
         // Columns the slice returns: not deleted, not hidden, readable in the instance's period (S6, V-14).
         var defs = ManualCellsHandler.VisibleColumns(open);
@@ -182,7 +181,8 @@ public sealed class TableQueryHandler(
             .ConfigureAwait(false);
         var read = asked.Where(c => !ownerBlocked.Contains(c.Id)).ToList();
 
-        var rowIds = await rowStore.GetRowIdsAsync(instance.TableInstanceId, period, ct).ConfigureAwait(false);
+        var page = await LateRows.OfPageAsync(rowStore, monthRouter, table, instance, ct).ConfigureAwait(false);
+        var rowIds = page.Shown;
         var foreign = await columnReader.ForeignColumnsAsync(documentId, instance, table, ct).ConfigureAwait(false);
         var visible = defs.Where(c => !ownerBlocked.Contains(c.Id)).Select(c => c.Id).ToHashSet();
         var cells = await columnReader
@@ -229,13 +229,13 @@ public sealed class TableQueryHandler(
 
         if (!manualOnly)
         {
-            return new View(columns, rows, rowIds, ManualToken: null);
+            return new View(columns, rows, page, ManualToken: null);
         }
 
         // First the rows with a manual value, then the conditions over them - the order of a table of one page.
         var manual = await manualCells.ReadAsync(open, defs, ownerBlocked, rowIds, ct).ConfigureAwait(false);
         var withManual = manual.Cells.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal);
-        return new View(columns, [.. rows.Where(r => withManual.Contains(r.RowKey))], rowIds, manual.Token);
+        return new View(columns, [.. rows.Where(r => withManual.Contains(r.RowKey))], page, manual.Token);
     }
 
     /// <summary>

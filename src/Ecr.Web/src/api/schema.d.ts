@@ -10213,6 +10213,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/lost-references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * doc-server-paging: rows of the whole table whose reference is lost, for the list of document problems.
+         * @description Same rights, masking and maps as the slice. At most `Documents:Paging:MaxRows` rows, the first in grid order; `total` counts all.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LostReferenceRowsDto"];
+                        "text/json": components["schemas"]["LostReferenceRowsDto"];
+                        "text/plain": components["schemas"]["LostReferenceRowsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
         parameters: {
             query?: never;
@@ -10818,6 +10875,51 @@ export interface paths {
                         "application/json": components["schemas"]["CalculationResultDto"][];
                         "text/json": components["schemas"]["CalculationResultDto"][];
                         "text/plain": components["schemas"]["CalculationResultDto"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/calculation-results/changed-registries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Registries changed after the calculation of the month, for a month without methodology numbers. Right `Calculation.View`.
+         * @description Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in `calculation-results`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    periodKey?: number;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": string[];
+                        "text/json": string[];
+                        "text/plain": string[];
                     };
                 };
             };
@@ -12504,6 +12606,68 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/cells-changed-since-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cells of the opened sheet whose value isn't the submitted one any more, stored values and results of methodologies, each with the
+         *     submitted value. A cell is compared with the submission of its own month; months that aren't submitted give nothing.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period. */
+                    periodKey?: number;
+                    /** @description Copy of the sheet; without it — the original. */
+                    sheetCopyId?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                    /** @description Sheet. */
+                    sheetDefId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChangedCellsDto"];
+                        "text/json": components["schemas"]["ChangedCellsDto"];
+                        "text/plain": components["schemas"]["ChangedCellsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -45242,6 +45406,43 @@ export interface components {
             /** @description Причина; обов'язкова. */
             reason: null | string;
         };
+        /** @description A cell of a submitted sheet that isn't the submitted one any more. */
+        ChangedCellDto: {
+            /**
+             * Format: date-time
+             * @description When the present value came, UTC.
+             */
+            changedAt: string;
+            /** @description Column. */
+            columnCode: string;
+            /** @description A result of a methodology. */
+            isResult: boolean;
+            /**
+             * Format: int32
+             * @description Month the cell belongs to.
+             */
+            periodKey: number;
+            /** @description Row. */
+            rowKey: string;
+            /** @description Code of the source the present value came from; `null` — it was calculated. */
+            source: null | string;
+            /** @description The submitted value in the storage format; `null` — the cell was empty. */
+            submittedValue: null | string;
+            /** @description Table. */
+            tableCode: string;
+        };
+        /** @description The cells of a sheet to frame in the table. */
+        ChangedCellsDto: {
+            /** @description In the order of the sheet: table, row, column. */
+            cells: components["schemas"]["ChangedCellDto"][];
+            /** @description Only the newest changes have been looked at: older ones have no frame. */
+            moreCells: boolean;
+            /**
+             * Format: int32
+             * @description Results of methodologies calculated again after the submission whose submitted numbers aren't kept: whether they differ isn't known.
+             */
+            resultsNotCompared: number;
+        };
         /** @description A page of what changed in a sheet since it was submitted. */
         ChangesSinceSubmissionPage: {
             /** @description Cells, the submitted value against the present one; newest first. */
@@ -48077,8 +48278,8 @@ export interface components {
              */
             id: number;
             /**
-             * @description The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is
-             *     empty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.
+             * @description The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the
+             *     source changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.
              */
             issuesAtLeast?: null | boolean;
             /**
@@ -51281,6 +51482,18 @@ export interface components {
              */
             unmappedValues: number;
         };
+        /** @description doc-server-paging: the rows of the WHOLE table whose reference is lost (`GET …/rows/lost-references`), whatever pages the reader has loaded. */
+        LostReferenceRowsDto: {
+            /** @description The first of them in grid order, with the rights, masking and maps of any other page. */
+            page: components["schemas"]["CompactRowsPageDto"];
+            /** @description Grid positions of the listed rows, in the order of the page. */
+            positions: number[];
+            /**
+             * Format: int32
+             * @description How many there are, listed here or not.
+             */
+            total: number;
+        };
         /** @description Вікно обслуговування для банера. */
         MaintenanceWindowNotice: {
             /**
@@ -51865,6 +52078,8 @@ export interface components {
              */
             previousVersionId: null | number;
             recalculation?: null | components["schemas"]["PublishRecalculationOutcome"];
+            /** @description Bindings added switched off because they would alter approved months; `null` - none. */
+            switchedOffBindings?: null | components["schemas"]["SwitchedOffBinding"][];
             /**
              * @description Попередження публікації — те, що не валить її, але має бути
              *     показане (№05 §7): оголошений і невжитий аргумент.
@@ -62143,6 +62358,37 @@ export interface components {
             registryCodes: string[];
             /** @description Нове джерело для всіх перелічених. */
             sourceKind: components["schemas"]["RegistrySourceKind"];
+        };
+        /** @description A binding that a publication added switched off. */
+        SwitchedOffBinding: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description The first three as text; "(+)" marks a copy of a sheet. */
+            examples: string;
+            /**
+             * Format: int32
+             * @description How many months of documents are the reason.
+             */
+            monthCount: number;
+            /** @description The first of them. */
+            months: components["schemas"]["SwitchedOffBindingMonth"][];
+            /** @description Output. */
+            outputCode: string;
+            /** @description Table. */
+            tableCode: string;
+        };
+        /** @description A month of a document. */
+        SwitchedOffBindingMonth: {
+            /**
+             * Format: int64
+             * @description Document.
+             */
+            documentId: number;
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
         };
         /** @description Версія, перемкнена групою. */
         SwitchedVersionDto: {

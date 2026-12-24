@@ -237,6 +237,8 @@ public static class DependencyInjection
         services.AddScoped<IPermitHistoryStore, PermitHistoryStore>();
         services.AddScoped<IAuditReader, AuditReader>();
         services.AddScoped<ISubmittedSheetChangeStore, AuditReader>();
+        services.AddSingleton<ChangedCellMarkCache>();
+        services.AddScoped<IChangedCellMarkStore, AuditReader>();
         services.AddScoped<IConsistencyIssueReader, ConsistencyIssueReader>();
         services.AddScoped<IDocumentStore, DocumentStore>();
         services.AddScoped<IDocumentAccessModeStore, DocumentAccessModeStore>(); // P-1129-ACCESS (порція 4)
@@ -339,6 +341,7 @@ public static class DependencyInjection
         services.AddScoped<ICalculationTraceReader, CalculationTraceReader>(); // ✎ D-565: кроки рядка й факт прогону
         services.AddScoped<IFormulaErrorStore, FormulaErrorStore>(); // ✎ C-1: стан помилок формул
         services.AddScoped<ICalculationBindingStore, CalculationBindingStore>();
+        services.AddScoped<IBindingMonthStore, BindingMonthStore>();
         services.AddScoped<IOrphanScanner, OrphanScanner>();
         services.AddScoped(typeof(IRepository<,>), typeof(Repository<,>));
 
@@ -867,6 +870,7 @@ public static class DependencyInjection
         // ✎ P-4b (D-479): вʼюхи SSRS після публікації — фоновою задачею злиття на шаблон (лейн Default, процес Api:
         // стан картки `reportviews` — singleton у тому самому процесі).
         services.AddScoped<IReportViewsJob, Jobs.ReportViewsJob>();
+        services.AddScoped<IRegistryUseCompletionJob, Jobs.RegistryUseCompletionJob>();
         services.AddSingleton<ISecretProvider, ConfigurationSecretProvider>();
         services.AddSingleton<Ecr.Application.Ports.IEndpointNetwork, Integration.EndpointNetwork>();
 

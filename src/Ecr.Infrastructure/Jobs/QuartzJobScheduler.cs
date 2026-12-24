@@ -44,9 +44,15 @@ public sealed partial class QuartzJobScheduler(
 {
     private const string UnavailableCode = "ECR-SYS-0503";
 
+    /// <summary>Fallback text of the refusal (the key <c>err.ECR-SYS-0503.schedulerNotConfigured</c> carries the sentence of the reader).</summary>
     private const string UnavailableMessage =
-        "Фонові задачі ще не налаштовані: планувальник не піднято (D-09). " +
-        "Операція потребує черги і тому недоступна.";
+        "Background jobs are not configured yet: the scheduler is not started (D-09). The operation needs the queue and is unavailable.";
+
+    /// <summary>
+    /// Message of the job status while there is no scheduler: an envelope of a catalogue key, read in the language of the reader.
+    /// </summary>
+    private static readonly string UnavailableStatusMessage =
+        Ecr.Application.Errors.StoredMessage.Encode("jobs.schedulerUnavailable");
 
     /// <summary>Ключ, під яким payload лежить у <c>JobDataMap</c>.</summary>
     /// <remarks>
@@ -1218,7 +1224,7 @@ public sealed partial class QuartzJobScheduler(
     {
         if (string.IsNullOrWhiteSpace(expression))
         {
-            error = "вираз порожній";
+            error = "the expression is empty";
             return false;
         }
 
@@ -1503,7 +1509,7 @@ public sealed partial class QuartzJobScheduler(
 
         if (progress is null)
         {
-            return new JobStatus(jobId, "Unavailable", 0, UnavailableMessage, UnavailableCode);
+            return new JobStatus(jobId, "Unavailable", 0, UnavailableStatusMessage, UnavailableCode);
         }
 
         return await progress.FindAsync(jobId, ct).ConfigureAwait(false)

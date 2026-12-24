@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
-import { effectiveDefault } from '../rowDefaults';
+import { storedOrDefault } from '../rowDefaults';
 import { columnIndexOf, rowIndexOf } from '../rowIndex';
 import { isDataRow } from '../tableQueryBasics';
 import { isSettled, nextTotals, totalsWithDeltas, versionOrder, type ServerTotals, type TotalsDelta } from '../totalsWatermark';
@@ -49,6 +49,8 @@ export const TotalsRetryMs = [2_000, 4_000, 8_000, 16_000, 30_000, 30_000] as co
 export function createPagedTotals(client: QueryClient, at: SliceAddress, source: TotalsSource, onChange: (status: TotalsStatus) => void): PagedTotals {
   const covers = source.covers ?? isDataRow;
   let settled: ServerTotals | undefined;
+  // What was known of the edited rows while they were loaded: an edit outlives the page of its row.
+  const covered = new Map<string, boolean>();
   let status: TotalsStatus = 'loading';
   let asked: object | null = null;
   let request: AbortController | null = null;
@@ -123,7 +125,7 @@ export function createPagedTotals(client: QueryClient, at: SliceAddress, source:
     view(slice, pending, overrides) {
       if (settled === undefined) return new Map();
       const saved = ownEditsOf(client, at).filter((edit) => covers(edit.after)).flatMap((edit) => deltaOf(edit.column, shownValue(edit.before, edit.column), shownValue(edit.after, edit.column), edit.after.rowVersion));
-      const shown = totalsWithDeltas(settled.columns, settled.watermark, [...saved, ...unsavedDeltas(slice, pending, overrides, covers)]);
+      const shown = totalsWithDeltas(settled.columns, settled.watermark, [...saved, ...unsavedDeltas(slice, pending, overrides, covers, covered)]);
       for (const code of shown.keys()) if (!columnIndexOf(slice).has(code)) shown.delete(code);
 
       return shown;
@@ -135,23 +137,35 @@ export function createPagedTotals(client: QueryClient, at: SliceAddress, source:
 const NotSaved = '//////////8=';
 
 /** Edits over the cached rows (`pendingStore`, confirmed values) against those rows; a saved edit is in the row already - no delta. */
-function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, TotalsEdit>, overrides: ReadonlyMap<string, unknown>, covers: (row: RowDto) => boolean): TotalsDelta[] {
+function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, TotalsEdit>, overrides: ReadonlyMap<string, unknown>, covers: (row: RowDto) => boolean, covered: Map<string, boolean>): TotalsDelta[] {
   const values = new Map<string, unknown>(overrides);
   for (const [key, edit] of pending) values.set(key, edit.value);
   const rows = rowIndexOf(slice);
   const columns = columnIndexOf(slice);
+  // An edit saved or discarded is no longer asked about.
+  const edited = new Set([...values.keys()].map((key) => key.slice(0, key.indexOf(':'))));
+  for (const rowKey of covered.keys()) if (!edited.has(rowKey)) covered.delete(rowKey);
 
   return [...values].flatMap(([key, value]) => {
     const split = key.indexOf(':');
-    const row = rows.get(key.slice(0, split));
+    const rowKey = key.slice(0, split);
+    const row = rows.get(rowKey);
     const column = columns.get(key.slice(split + 1));
+    if (column === undefined) return [];
+    if (row !== undefined) {
+      covered.set(rowKey, covers(row));
 
-    return row === undefined || column === undefined || !covers(row) ? [] : deltaOf(column, shownValue(row, column), value, NotSaved);
+      return covered.get(rowKey) === true ? deltaOf(column, shownValue(row, column), value, NotSaved) : [];
+    }
+    // Its page has left the cache (scrolled away, a refused save): the value the person saw is in the edit itself.
+    const { before } = (pending.get(key) ?? {}) as { readonly before?: unknown };
+
+    return before === undefined || !(covered.get(rowKey) ?? covers({ rowKey } as RowDto)) ? [] : deltaOf(column, before ?? '', value, NotSaved);
   });
 }
 
 function shownValue(row: RowDto, column: ColumnDto): unknown {
-  return row.cells[column.code] ?? effectiveDefault(row, column) ?? '';
+  return storedOrDefault(row, column);
 }
 
 function deltaOf(column: ColumnDto, before: unknown, after: unknown, rowVersion: string): TotalsDelta[] {

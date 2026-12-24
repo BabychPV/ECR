@@ -176,6 +176,13 @@ public sealed class GetCalculationIssuesSourceIssuesTests
         access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
               .Returns(new Dictionary<long, EditDecision> { [Source] = EditDecision.Allow() });
 
+        // Every table is open here: the months come from the visibility of the document, not from the tables.
+        var template = new TemplateBuilder();
+        template.Table(template.Sheet("S1"), "T1");
+        var open = new AccessBuilder { UserId = 9 }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build();
+        var tables = DocumentReadScope.For(open, AccessBuilder.ProjectId, template.Build());
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>()).Returns(tables);
+
         var issues = Substitute.For<ICalculationIssueStore>();
         issues.ListAsync(Document, Arg.Any<int>(), null, Arg.Any<CancellationToken>()).Returns([]);
         var reader = Substitute.For<ISourceIssueReader>();

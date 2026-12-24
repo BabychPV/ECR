@@ -447,7 +447,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.calcSubjectSync",
 
                 // P-4b (D-479): вʼюхи SSRS після публікації — фонова задача злиття на шаблон.
-                "jobs.kind.reportViews",
+                "jobs.kind.reportViews", "jobs.kind.registryUseCompletion",
 
                 // FP-7: повторювані задачі конкретного класу (`typeof(TJob).FullName`).
                 "jobs.kind.archive", "jobs.kind.datasetRangeCheck", "jobs.kind.notification", "jobs.kind.outboxRetry", "jobs.kind.partitionCheck",
@@ -720,6 +720,7 @@ public sealed partial class EndpointCoverageTests
              "audit.entityLabel.dic.RegistryEntry",
              "audit.entityLabel.dic.RegistryExternalKey",
              "audit.entityLabel.calc.MethodologyPackage",
+             "audit.entityLabel.calc.MethodologyRowFilter",
              "audit.entityLabel.Project",
              "audit.entityLabel.Project.CurrentPeriod",
              "audit.entityLabel.Period",

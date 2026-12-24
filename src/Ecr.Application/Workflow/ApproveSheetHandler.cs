@@ -218,6 +218,9 @@ public sealed class ApproveSheetHandler(
         var changesScope = approved && seenChanges is not null && changes is not null
             ? await changes.ScopeAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)
             : null;
+        var countedAhead = changesScope is null
+            ? null
+            : await changes!.CountAheadAsync(changesScope, seenChanges!, ct).ConfigureAwait(false);
         var finalApproved = false;
         RecalcIntentRef? sourceIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
@@ -247,7 +250,7 @@ public sealed class ApproveSheetHandler(
                 // Under the exclusive lock no write into the sheet is under way, so the comparison holds until the commit.
                 if (changesScope is not null)
                 {
-                    await changes!.EnsureSeenAsync(changesScope, state, seenChanges!, innerCt).ConfigureAwait(false);
+                    await changes!.EnsureSeenAsync(changesScope, state, seenChanges!, countedAhead, innerCt).ConfigureAwait(false);
                 }
 
                 // ⛔ R5-W1 / W1-05 (TOCTOU): роль кроку маршруту — ПІСЛЯ читання

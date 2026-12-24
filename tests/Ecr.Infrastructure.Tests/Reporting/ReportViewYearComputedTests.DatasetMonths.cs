@@ -1,0 +1,175 @@
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Reporting;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Reporting;
+
+/// <summary>rpt-shared-value-once: which months the numbers of a year row come from, and the status they give it.</summary>
+public sealed partial class ReportViewYearComputedTests
+{
+    /// <summary>
+    /// September was not opened yet. The wide view shows in the row of January, in the column of every month, January's own result: it is not
+    /// September's, and the year row has none. A value typed for September beside January's is kept: there is no other place for it.
+    /// </summary>
+    [Theory]
+    [InlineData("K_M09", null)]
+    [InlineData("N_M09", 7)]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task A_month_without_a_table_has_typed_values_but_no_result_of_another_month(string september, int? expected)
+    {
+        try
+        {
+            var (tpl, _, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, lastMonth: 3, computed: true);
+            await ChangeStableViewAsync(tpl, new()
+            {
+                ["K_M09"] = "CAST(CASE w.[_PeriodKey] WHEN 209901 THEN 30 WHEN 209903 THEN 31 END AS decimal(34, 16))",
+                ["N_M09"] = "CAST(CASE w.[_PeriodKey] WHEN 209901 THEN 7 END AS decimal(34, 16))",
+            });
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, september);
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT [Shared], [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+
+            Assert.Equal((11m, (decimal?)expected), ((decimal?)row[0], (decimal?)row[1]));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>January has no table, its value stands in March, which is a draft: the row is not approved, although September is.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 2)]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task A_value_that_stands_in_another_month_has_the_status_of_that_month(int march, int expected)
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 3, computed: true);
+            await AddCellAsync(doc, v.TableId, 209903, v.Cols["N_M01"], 7, calculated: false);
+            await StatesAsync(doc, v.TableId, (209903, march), (209909, 2));
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09", shared: "N_M01");
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT [Shared], [September], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+
+            Assert.Equal((7m, 5m, (byte)expected), ((decimal?)row[0], (decimal?)row[1], (byte)row[2]!));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>
+    /// A calculated total of the year is made of all its months with values, in any row of the table, also when the data set takes nothing but
+    /// the total. March has no value, so its draft does not matter.
+    /// </summary>
+    [Theory]
+    [InlineData("R1", 0, 0)]
+    [InlineData("R1", 1, 1)]
+    [InlineData("R1", 2, 2)]
+    [InlineData("R2", 0, 0)]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task A_total_of_the_year_has_the_lowest_status_of_the_months_it_sums(string total, int september, int expected)
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, computed: true);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["Y_TOTAL"], 16, calculated: true, total);
+            await StatesAsync(doc, v.TableId, (209901, 2), (209903, 0), (209909, september));
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "K_M09", shared: "Y_TOTAL");
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT [Shared], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'{total}'"));
+
+            Assert.Equal((16m, (byte)expected), ((decimal?)row[0], (byte)row[1]!));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>A column taken from another sheet of the document: its months count for the status of the row as those of the table itself.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3, 3)]
+    [InlineData(2, 2)]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task The_months_of_a_joined_table_count_for_the_status(int joined, int expected)
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, computed: true);
+            for (var month = 1; month <= 12; month++)
+            {
+                await InstanceAsync(doc, 209900 + month, v.OtherTableId);
+            }
+
+            await AddCellAsync(doc, v.OtherTableId, 209909, v.Cols["O_M09"], 8, calculated: false);
+            await StatesAsync(doc, v.TableId, (209901, 2), (209909, 2));
+            await StatesAsync(doc, v.OtherTableId, keep: true, (209901, 2), (209909, joined));
+            var view = await PublishDatasetAsync(
+                tpl, ReportDatasetSourceShape.Wide, "O_M09",
+                join: new DatasetJoinSpec(
+                    "other", ReportDatasetJoinKind.TemplateTable, new DatasetJoinTarget(Sheet: "S2", Table: "T2"), [new("_RowKey", "_RowKey")]));
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT [Shared], [September], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+
+            Assert.Equal((11m, 8m, (byte)expected), ((decimal?)row[0], (decimal?)row[1], (byte)row[2]!));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>
+    /// A data set was published with bounds inside a year while the template was monthly; then the template got a year version. The rebuild must
+    /// not make a view that loses the year: the old one stays, and the answer says what to change. Bounds of whole years are taken.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task Bounds_inside_a_year_keep_the_old_view_and_say_so()
+    {
+        try
+        {
+            var (tpl, v, _) = await YearSheetAsync(layout: 0, firstMonth: 1);
+            var cut = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09", from: 209901, to: 209906);
+            var before = await DefinitionAsync(cut);
+            await SetLayoutAsync(v.VersionId, 1);
+            await GenerateAsync(v.VersionId, routing: false);
+
+            await using var db = _sql.CreateContext();
+            var result = Assert.Single((await new ReportDatasetViewGenerator(db).GenerateAsync(null, default)), r => r.ViewName == cut);
+
+            Assert.Equal("Kept", result.Action);
+            Assert.Contains("209901..209906", result.Warning, StringComparison.Ordinal);
+            Assert.Contains("from January to December", result.Warning, StringComparison.Ordinal);
+            Assert.Equal(before, await DefinitionAsync(cut));
+            await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09", from: 209901, to: 209912);
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    private async Task AddCellAsync(long documentId, int tableId, int period, int columnId, int value, bool calculated, string rowKey = "R1")
+        => await ExecuteAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+            SELECT {period}, r.Id, {columnId}, {tableId}, {value}, {(calculated ? 1 : 0)}
+              FROM doc.TableRow AS r
+              JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+             WHERE ti.DocumentId = {documentId} AND ti.TableDefId = {tableId} AND ti.PeriodKey = {period} AND r.RowKey = N'{rowKey}'
+            """);
+}

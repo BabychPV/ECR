@@ -7746,6 +7746,89 @@
         ],
         "type": "object"
       },
+      "ChangedCellDto": {
+        "description": "A cell of a submitted sheet that isn't the submitted one any more.",
+        "properties": {
+          "changedAt": {
+            "description": "When the present value came, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "isResult": {
+            "description": "A result of a methodology.",
+            "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Month the cell belongs to.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Code of the source the present value came from; `null` — it was calculated.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedValue": {
+            "description": "The submitted value in the storage format; `null` — the cell was empty.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "periodKey",
+          "tableCode",
+          "rowKey",
+          "columnCode",
+          "submittedValue",
+          "changedAt",
+          "source",
+          "isResult"
+        ],
+        "type": "object"
+      },
+      "ChangedCellsDto": {
+        "description": "The cells of a sheet to frame in the table.",
+        "properties": {
+          "cells": {
+            "description": "In the order of the sheet: table, row, column.",
+            "items": {
+              "$ref": "#/components/schemas/ChangedCellDto"
+            },
+            "type": "array"
+          },
+          "moreCells": {
+            "description": "Only the newest changes have been looked at: older ones have no frame.",
+            "type": "boolean"
+          },
+          "resultsNotCompared": {
+            "description": "Results of methodologies calculated again after the submission whose submitted numbers aren't kept: whether they differ isn't known.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cells",
+          "moreCells",
+          "resultsNotCompared"
+        ],
+        "type": "object"
+      },
       "ChangesSinceSubmissionPage": {
         "description": "A page of what changed in a sheet since it was submitted.",
         "properties": {
@@ -13863,7 +13946,7 @@
             "type": "integer"
           },
           "issuesAtLeast": {
-            "description": "The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is\nempty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.",
+            "description": "The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the\nsource changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.",
             "type": [
               "null",
               "boolean"
@@ -20265,6 +20348,34 @@
         ],
         "type": "object"
       },
+      "LostReferenceRowsDto": {
+        "description": "doc-server-paging: the rows of the WHOLE table whose reference is lost (`GET …/rows/lost-references`), whatever pages the reader has loaded.",
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/CompactRowsPageDto",
+            "description": "The first of them in grid order, with the rights, masking and maps of any other page."
+          },
+          "positions": {
+            "description": "Grid positions of the listed rows, in the order of the page.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many there are, listed here or not.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "positions",
+          "page"
+        ],
+        "type": "object"
+      },
       "MaintenanceWindowNotice": {
         "description": "Вікно обслуговування для банера.",
         "properties": {
@@ -21570,6 +21681,16 @@
                 "$ref": "#/components/schemas/PublishRecalculationOutcome",
                 "description": "What the publish queued for recalculation (fx-publish-failed-run-counts); `null` — no recalculation trigger\n(manual assembly, tests)."
               }
+            ]
+          },
+          "switchedOffBindings": {
+            "description": "Bindings added switched off because they would alter approved months; `null` - none.",
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffBinding"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "warnings": {
@@ -43613,6 +43734,68 @@
         ],
         "type": "object"
       },
+      "SwitchedOffBinding": {
+        "description": "A binding that a publication added switched off.",
+        "properties": {
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "examples": {
+            "description": "The first three as text; \"(+)\" marks a copy of a sheet.",
+            "type": "string"
+          },
+          "monthCount": {
+            "description": "How many months of documents are the reason.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "months": {
+            "description": "The first of them.",
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffBindingMonth"
+            },
+            "type": "array"
+          },
+          "outputCode": {
+            "description": "Output.",
+            "type": "string"
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outputCode",
+          "tableCode",
+          "columnCode",
+          "monthCount",
+          "months",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "SwitchedOffBindingMonth": {
+        "description": "A month of a document.",
+        "properties": {
+          "documentId": {
+            "description": "Document.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periodKey": {
+            "description": "Month.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documentId",
+          "periodKey"
+        ],
+        "type": "object"
+      },
       "SwitchedVersionDto": {
         "description": "Версія, перемкнена групою.",
         "properties": {
@@ -65581,6 +65764,81 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/lost-references": {
+      "get": {
+        "description": "Same rights, masking and maps as the slice. At most `Documents:Paging:MaxRows` rows, the first in grid order; `total` counts all.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LostReferenceRowsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LostReferenceRowsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/LostReferenceRowsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "doc-server-paging: rows of the whole table whose reference is lost, for the list of document problems.",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
       "delete": {
         "description": "Лише рядки, додані користувачем; лише поки аркуш у Draft/Rejected; право — те саме, що на створення рядка.\nРядка немає або його вже видалено — однакова 404 (нерозкриття).",
@@ -66396,6 +66654,66 @@
           }
         },
         "summary": "Числа, які дав розрахунок методологій. Право `Calculation.View`.",
+        "tags": [
+          "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/calculation-results/changed-registries": {
+      "get": {
+        "description": "Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in `calculation-results`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Registries changed after the calculation of the month, for a month without methodology numbers. Right `Calculation.View`.",
         "tags": [
           "Documents"
         ]
@@ -68824,6 +69142,98 @@
           }
         },
         "summary": "Журнал дій на аркуші за період (панель History): правки значень людьми (сітка, імпорт, правка погоджувача)\nі дії процесу з коментарем; найновіші перші, keyset (50 за замовчуванням, до 100). Право `Document.View`;\nаркуш, закритий читачеві, - `404`, як неіснуючий документ; закриті таблиці в журнал не потрапляють.",
+        "tags": [
+          "DocumentWorkflowHistory"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/cells-changed-since-submission": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sheet.",
+            "in": "path",
+            "name": "sheetDefId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Copy of the sheet; without it — the original.",
+            "in": "query",
+            "name": "sheetCopyId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Cells of the opened sheet whose value isn't the submitted one any more, stored values and results of methodologies, each with the\nsubmitted value. A cell is compared with the submission of its own month; months that aren't submitted give nothing.",
         "tags": [
           "DocumentWorkflowHistory"
         ]

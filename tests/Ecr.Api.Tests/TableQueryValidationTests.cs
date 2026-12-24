@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Xunit;
 
@@ -63,6 +66,23 @@ public sealed class TableQueryValidationTests(PagingDatabase database) : IClassF
         Assert.Equal("200", await world.PostAsync("""{"filters":[{"col":"#T","op":"contains"}],"sort":[]}""").ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// What a formula gives is not known from the first rows (here they hold nothing yet), so the operator says how it is compared:
+    /// neither number nor text operators are refused. An operator of a value list is not one a formula column has.
+    /// </summary>
+    [Fact]
+    public async Task Formula_column_takes_number_and_text_operators_whatever_its_first_rows_hold()
+    {
+        using var world = await ArrangeAsync([], formula: true).ConfigureAwait(true);
+        string Body(string op) => $$"""{"filters":[{"col":"{{world.Formula}}","op":"{{op}}","v":"1","v2":"2"}],"sort":[]}""";
+        foreach (var op in new[] { "eq", "ne", "lt", "le", "gt", "ge", "between", "contains", "equals", "startsWith", "empty", "notEmpty" })
+        {
+            Assert.Equal($"{op} 200", $"{op} {await world.PostAsync(Body(op)).ConfigureAwait(true)}");
+        }
+
+        Assert.Equal("422 ECR-REQ-0422 err.ECR-REQ-0422.tableQueryInvalid", await world.PostAsync(Body("in")).ConfigureAwait(true));
+    }
+
     [Fact]
     public async Task List_sizes_are_bounded_by_options_and_a_set_filter_takes_every_value_distinct_lists()
     {
@@ -86,7 +106,7 @@ public sealed class TableQueryValidationTests(PagingDatabase database) : IClassF
         }
     }
 
-    private sealed record World(EcrApiFactory App, HttpClient Client, string Table, string Text, string Number) : IDisposable
+    private sealed record World(EcrApiFactory App, HttpClient Client, string Table, string Text, string Number, string? Formula) : IDisposable
     {
         /// <summary>Status, error code and message key of the answer.</summary>
         public async Task<string> PostAsync(string body)
@@ -118,10 +138,19 @@ public sealed class TableQueryValidationTests(PagingDatabase database) : IClassF
         }
     }
 
-    private async Task<World> ArrangeAsync(Dictionary<string, string> environment)
+    private async Task<World> ArrangeAsync(Dictionary<string, string> environment, bool formula = false)
     {
         var (doc, _) = await TableRowsPagingApiTests.SeedAsync(sql, 5, yearly: false).ConfigureAwait(false);
         var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(false);
+        if (formula)
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            db.ColumnDefs.Add(new ColumnDef(
+                doc.TableDefId, EcrCode.Create($"F_{doc.TableDefId}"),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "Formula" }), 200, CellDataType.Formula));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
         try
         {
             foreach (var (key, value) in environment)
@@ -136,7 +165,8 @@ public sealed class TableQueryValidationTests(PagingDatabase database) : IClassF
             return new World(
                 app, client, table,
                 columns.First(c => c.DataType == "String").Code,
-                columns.First(c => c.DataType is "Int" or "Decimal").Code);
+                columns.First(c => c.DataType is "Int" or "Decimal").Code,
+                columns.FirstOrDefault(c => c.DataType == "Formula")?.Code);
         }
         finally
         {

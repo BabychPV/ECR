@@ -34,6 +34,7 @@ public sealed class GateKnowsEveryRecalculationJobTests
         ["IRevalidateDocumentJob"] = "only validates",
         ["IExcelExportJob"] = "only reads",
         ["IReportViewsJob"] = "only views",
+        ["IRegistryUseCompletionJob"] = "records which registries a version reads; recalculates nothing, queues nothing",
         ["IConsistencyCheckJob"] = "only reads",
         ["IOrphanScanJob"] = "marks references, no numbers",
         ["IArchiveTransferJob"] = "archived years are read-only",

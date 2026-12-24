@@ -174,8 +174,8 @@ public sealed class ManualCellsHandler(
         var columns = VisibleColumns(open);
         var ownerBlocked = await MonthOwnerReadScope
             .BlockedColumnsAsync(monthRouter, documentId, open.Table, open.Instance.PeriodKey, open.AnyPeriod, ct).ConfigureAwait(false);
-        var rowIds = await rowStore.GetRowIdsAsync(open.Instance.TableInstanceId, new PeriodKey(open.Instance.PeriodKey), ct).ConfigureAwait(false);
-        var found = await ReadAsync(open, columns, ownerBlocked, rowIds, ct).ConfigureAwait(false);
+        var page = await LateRows.OfPageAsync(rowStore, monthRouter, open.Table, open.Instance, ct).ConfigureAwait(false);
+        var found = await ReadAsync(open, columns, ownerBlocked, page.Shown, ct).ConfigureAwait(false);
         return new ManualCellsDto(found.Cells.Count, found.Token, found.Step(step, rowKey, columnCode, index));
     }
 

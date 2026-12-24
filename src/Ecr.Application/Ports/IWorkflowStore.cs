@@ -24,6 +24,15 @@ public interface IWorkflowStore
         long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
+    /// R4: a sheet that was approved goes back to work - the rows hidden in its month (<c>wf.ApprovedHiddenRow</c>) are shown again with
+    /// their keys and values, and their records are removed. A row whose row of the year was deleted meanwhile stays deleted. In the
+    /// transaction of the caller; the catch-up of rows cannot do this, it never brings back a deleted key.
+    /// </summary>
+    /// <param name="state">The state that was approved.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task ShowHiddenRowsAsync(ApprovalState state, CancellationToken ct);
+
+    /// <summary>
     /// Стани всіх аркушів документа за період. ✎ B138: версія документа за період без подання й затвердження
     /// (<c>WorkflowMode.None</c>) — порожньо: старі стани (перенос версії) не діють.
     /// </summary>

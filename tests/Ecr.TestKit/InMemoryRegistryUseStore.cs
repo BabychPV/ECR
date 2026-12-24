@@ -40,4 +40,20 @@ public sealed class InMemoryRegistryUseStore : IRegistryUseStore
     /// <inheritdoc />
     /// <remarks>The kit knows neither versions of a methodology nor registry ids: there is nothing to replace.</remarks>
     public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    /// <remarks>The kit does not know who imports a library.</remarks>
+    public Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct)
+        => Task.CompletedTask;
+
+    /// <inheritdoc />
+    /// <remarks>The kit does not know which version a formula belongs to: it replaces the uses of all template formulas.</remarks>
+    public Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(uses);
+        _uses.RemoveAll(u => u.SourceKind == RegistryUse.TemplateFormulaSource);
+        _uses.AddRange(uses);
+        return Task.CompletedTask;
+    }
 }

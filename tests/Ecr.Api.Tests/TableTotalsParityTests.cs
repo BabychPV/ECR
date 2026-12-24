@@ -1,11 +1,14 @@
 using System.Data.Common;
 using System.Text.Json;
+using Ecr.Application.Documents.TableQuery;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -84,6 +87,69 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
         Assert.Contains(s.Codes["C3"], full.Keys);
     }
 
+    /// <summary>
+    /// R4: an approved month shows the results of its own approval. A binding changed afterwards, now without a condition on a text column,
+    /// changes neither the slice nor the totals nor a filter by that column.
+    /// </summary>
+    [Fact]
+    public async Task An_approved_month_is_summed_and_filtered_by_the_bindings_of_its_approval()
+    {
+        var s = await ArrangeAsync(sql).ConfigureAwait(true);
+        var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, s.Doc, denyColumn: false).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
+            var content = await new ApprovedContentStore(db).CaptureAsync(s.Doc.SheetDefId, CancellationToken.None).ConfigureAwait(true);
+            var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, Mar);
+            state.Submit(1, Now);
+            state.Approve(1, Now);
+            state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.CalculationBinding SET MatchJson = N'{{}}' WHERE TableDefId = {s.Doc.TableDefId} AND OutputCode = N'OUT_CM'").ConfigureAwait(true));
+            await tx.CommitAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
+        var table = $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}";
+        using var slice = await TableRowsPagingApiTests.GetAsync(client, $"{table}/compact").ConfigureAwait(true);
+        using var totals = await TableRowsPagingApiTests.GetAsync(client, $"{table}/totals").ConfigureAwait(true);
+        var filtered = await TableQueryApiTests.QueryAsync(
+            client, table, new TableViewQuery([new QueryFilter(s.Codes["CM"], "ge", "1")], [])).ConfigureAwait(true);
+
+        var shown = TableRowsPagingApiTests.ExpectedTotals(slice.RootElement)[s.Codes["CM"]];
+        Assert.Equal((500m * s.Matched, s.Matched), shown);
+        Assert.Equal(shown, TableRowsPagingApiTests.TotalsOf(totals.RootElement).GetValueOrDefault(s.Codes["CM"]));
+        Assert.Equal(shown.Sum, filtered.Totals.GetValueOrDefault(s.Codes["CM"])?.Sum ?? 0);
+    }
+
+    /// <summary>D-491: a cell left empty on purpose has no default, also in a month column owned by another period (the projected read).</summary>
+    [Fact]
+    public async Task Cells_left_empty_on_purpose_have_no_default_in_the_totals()
+    {
+        var s = await ArrangeAsync(sql).ConfigureAwait(true);
+        int blank;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            blank = await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.CellValue SET ValueNumeric = NULL, IsEmpty = 1 WHERE PeriodKey = {Nov} AND ColumnDefId = {s.Doc.MonthColumnDefIds[10]}").ConfigureAwait(true);
+        }
+
+        Assert.InRange(blank, 2, Rows);
+        var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, s.Doc, denyColumn: false).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
+        var table = $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}";
+        using var slice = await TableRowsPagingApiTests.GetAsync(client, $"{table}/compact").ConfigureAwait(true);
+        using var totals = await TableRowsPagingApiTests.GetAsync(client, $"{table}/totals").ConfigureAwait(true);
+        var actual = TableRowsPagingApiTests.TotalsOf(totals.RootElement).GetValueOrDefault(s.Codes["M11"]);
+
+        Assert.Equal(TableRowsPagingApiTests.ExpectedTotals(slice.RootElement).GetValueOrDefault(s.Codes["M11"]), actual);
+        Assert.InRange(actual.Count, 1, Rows - blank + 1); // the number of the calculation row replaces its cell
+    }
+
     /// <summary>Overlay columns cost a constant number of commands too: the same at 12 and at 1 200 rows, and no slice read.</summary>
     [Fact]
     public async Task Commands_of_overlay_columns_do_not_grow_with_the_table()
@@ -123,7 +189,9 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
             counts.Add(texts.Count);
             Assert.DoesNotContain(texts, t => t.Contains("CellStyle", StringComparison.Ordinal)
                 || t.Contains("ConditionalFormatRule", StringComparison.Ordinal) || t.Contains("StyleDef", StringComparison.Ordinal)
-                || t.Contains("PeriodAccessRuleDef", StringComparison.Ordinal) || t.Contains("ApprovalState", StringComparison.Ordinal));
+                || t.Contains("PeriodAccessRuleDef", StringComparison.Ordinal)
+                // The bindings of an approved month are its results (R4), read with the present ones; the rights of the sheet are not.
+                || (t.Contains("ApprovalState", StringComparison.Ordinal) && !t.Contains("cfg.CalculationBinding", StringComparison.Ordinal)));
         }
 
         Assert.Equal(counts[0], counts[1]);

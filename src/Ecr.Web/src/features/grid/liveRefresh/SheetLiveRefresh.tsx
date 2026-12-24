@@ -5,6 +5,7 @@ import type { DocumentSummary, DocumentTableDto } from '@/api/types';
 import { sheetStateKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { t } from '@/shared/i18n';
 import { isRefreshKey, isTypingOrDialogTarget } from '../shortcutKey';
+import { sinceSubmissionKey } from '../sinceSubmissionKey';
 import { SheetChangesPollMs } from './api';
 import { refreshSheetTables } from './refreshSheet';
 import type { StatusNotice } from './SheetLiveBanners';
@@ -65,12 +66,14 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
           changesRef.current.clear();
           await refreshSheetTables(client, periodKey, only);
         }
+        // The numbers are new, so are the frames of those that aren't the submitted ones (a sheet that isn't submitted has no such query).
+        if (sheetDefId !== null) void client.invalidateQueries({ queryKey: sinceSubmissionKey(documentId, periodKey, sheetDefId, sheetCopyId) });
       } finally {
         inFlight.current = false;
         setBusy(false);
       }
     },
-    [client, periodKey],
+    [client, documentId, periodKey, sheetDefId, sheetCopyId],
   );
 
   // Shift+F5 — the same action as the button; not from an input, a cell editor or a dialog.

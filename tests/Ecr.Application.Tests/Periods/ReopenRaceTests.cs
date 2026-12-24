@@ -289,6 +289,9 @@ public sealed class ReopenRaceTests(SqlServerFixture sql)
             long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
             => inner.GetOrCreateAsync(documentId, sheetDefId, periodKey, ct);
 
+        public Task ShowHiddenRowsAsync(Ecr.Domain.Entities.Workflow.ApprovalState state, CancellationToken ct)
+            => inner.ShowHiddenRowsAsync(state, ct);
+
         public Task AddEventAsync(
             Ecr.Domain.Entities.Workflow.ApprovalEvent approvalEvent, CancellationToken ct)
             => inner.AddEventAsync(approvalEvent, ct);
