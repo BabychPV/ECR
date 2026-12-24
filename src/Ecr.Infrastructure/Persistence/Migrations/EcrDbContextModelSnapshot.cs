@@ -7018,9 +7018,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<byte[]>("BlockersHash")
                         .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("binary(32)")
-                        .HasComputedColumnSql("CAST(HASHBYTES('SHA2_256', [BlockersJson]) AS binary(32))", true);
+                        .HasColumnType("binary(32)");
 
                     b.Property<string>("BlockersJson")
                         .IsRequired()
@@ -7083,6 +7081,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("WaitingCellValue", "ext", t =>
                         {
                             t.HasCheckConstraint("CK_WCV_Blockers", "ISJSON(BlockersJson) = 1");
+
+                            t.HasCheckConstraint("CK_WCV_Hash", "BlockersHash = CAST(HASHBYTES('SHA2_256', BlockersJson) AS binary(32))");
 
                             t.HasCheckConstraint("CK_WCV_Kinds", "Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5");
 

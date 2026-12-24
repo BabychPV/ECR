@@ -34,9 +34,9 @@ public sealed partial class DocumentVersionMigrationTests
             {
                 await arrange.Database.ExecuteSqlAsync($"""
                     INSERT ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value,
-                                                 Reason, BlockersJson, SourceEntityId, MapId, Since, LastSeenAt)
+                                                 Reason, BlockersJson, BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
                     VALUES ({period}, {s.Doc.TableInstanceId}, N'ROW_A', {id}, 1, {s.Doc.DocumentId}, {s.Doc.TableDefId}, N'5', 1,
-                            {blockers}, 1, 1, SYSUTCDATETIME(), SYSUTCDATETIME());
+                            {blockers}, CAST(HASHBYTES('SHA2_256', {blockers}) AS binary(32)), 1, 1, SYSUTCDATETIME(), SYSUTCDATETIME());
                     """).ConfigureAwait(true);
             }
         }

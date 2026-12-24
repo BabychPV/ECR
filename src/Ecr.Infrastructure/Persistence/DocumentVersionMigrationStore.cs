@@ -3439,14 +3439,16 @@ public sealed partial class DocumentVersionMigrationStore(
         UPDATE w
         SET    w.ColumnDefId = m.n,
                w.TableDefId = m.t,
-               w.BlockersJson = COALESCE((SELECT s.n AS sheetDefId, b.copyId, JSON_QUERY(b.periods) AS periods, b.shared
-                                          FROM   OPENJSON(w.BlockersJson)
-                                                 WITH (sheetDefId int, copyId bigint, periods nvarchar(max) AS JSON, shared bit) b
-                                          JOIN   @sheetMap s ON s.o = b.sheetDefId
-                                          FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')
+               w.BlockersJson = k.json,
+               w.BlockersHash = CAST(HASHBYTES('SHA2_256', k.json) AS binary(32))
         FROM   ext.WaitingCellValue w
         JOIN   @instances i  ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
-        JOIN   @columnMap m  ON m.o = w.ColumnDefId;
+        JOIN   @columnMap m  ON m.o = w.ColumnDefId
+        CROSS APPLY (SELECT COALESCE((SELECT s.n AS sheetDefId, b.copyId, JSON_QUERY(b.periods) AS periods, b.shared
+                                      FROM   OPENJSON(w.BlockersJson)
+                                             WITH (sheetDefId int, copyId bigint, periods nvarchar(max) AS JSON, shared bit) b
+                                      JOIN   @sheetMap s ON s.o = b.sheetDefId
+                                      FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]') AS json) k;
 
         DELETE ti
         FROM   doc.TableInstance ti

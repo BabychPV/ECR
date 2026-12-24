@@ -234,9 +234,9 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         var chain = stand.Chain;
         await stand.Db.Database.ExecuteSqlAsync($"""
             INSERT ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason,
-                                         BlockersJson, SourceEntityId, MapId, Since, LastSeenAt)
+                                         BlockersJson, BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
             SELECT 202601, {chain.TableInstanceId}, m.TargetRowKey, m.TargetColumnDefId, 1, {chain.DocumentId}, {chain.TableDefId}, N'20', 1,
-                   N'[]', m.SourceEntityId, m.Id, '2026-04-01', '2026-04-01'
+                   N'[]', CAST(HASHBYTES('SHA2_256', N'[]') AS binary(32)), m.SourceEntityId, m.Id, '2026-04-01', '2026-04-01'
               FROM ext.EntityFieldMap AS m WHERE m.SourceEntityId = {stand.EntityId}
             """);
 
@@ -266,9 +266,9 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
 
         await stand.Db.Database.ExecuteSqlAsync($"""
             INSERT ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason,
-                                         BlockersJson, SourceEntityId, MapId, Since, LastSeenAt)
+                                         BlockersJson, BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
             SELECT i.PeriodKey, i.Id, m.TargetRowKey, m.TargetColumnDefId, 1, i.DocumentId, i.TableDefId, N'20', 1,
-                   N'[]', m.SourceEntityId, m.Id, '2026-04-01', '2026-04-01'
+                   N'[]', CAST(HASHBYTES('SHA2_256', N'[]') AS binary(32)), m.SourceEntityId, m.Id, '2026-04-01', '2026-04-01'
               FROM ext.EntityFieldMap AS m
               JOIN doc.TableInstance AS i ON i.TableDefId = {chain.TableDefId} AND i.PeriodKey = 202601
              WHERE m.SourceEntityId = {stand.EntityId}

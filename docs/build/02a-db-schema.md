@@ -2656,13 +2656,19 @@ CREATE TABLE ext.WaitingCellValue
     LeftByUserId    int           NULL,
     LeftApproved    nvarchar(max) NULL,       -- що стояло в комірці тоді; інше погоджене число робить рішення недійсним
     RowVersion      rowversion    NOT NULL,   -- росте на кожне «ще чекає»: старіший прохід рядка не прибере
+    BlockersHash    binary(32)    NOT NULL,   -- SHA-256 від BlockersJson: перелік документів рахує за ним, тексту не читає
     CONSTRAINT PK_WaitingCellValue PRIMARY KEY (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin),
     CONSTRAINT CK_WCV_Kinds CHECK (Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5),
     CONSTRAINT CK_WCV_Blockers CHECK (ISJSON(BlockersJson) = 1),
+    CONSTRAINT CK_WCV_Hash CHECK (BlockersHash = CAST(HASHBYTES('SHA2_256', BlockersJson) AS binary(32))),
     CONSTRAINT CK_WCV_Left CHECK ((LeftAt IS NULL AND LeftByUserId IS NULL) OR (LeftAt IS NOT NULL AND LeftByUserId IS NOT NULL))
 );
 CREATE INDEX IX_WaitingCellValue_Document ON ext.WaitingCellValue (DocumentId, TableDefId, PeriodKey);
 CREATE INDEX IX_WaitingCellValue_Source ON ext.WaitingCellValue (SourceEntityId, MapId);
+CREATE INDEX IX_WaitingCellValue_Undecided ON ext.WaitingCellValue (DocumentId, BlockersHash) INCLUDE (TableDefId, LastSeenAt, LeftAt)
+    WHERE LeftAt IS NULL;
+-- Та сама міграція: стани документа одним діапазоном.
+CREATE INDEX IX_ApprovalState_Document ON wf.ApprovalState (DocumentId, PeriodKey) INCLUDE (SheetDefId, SheetCopyId, Status, ReopenedAt);
 ```
 
 ---

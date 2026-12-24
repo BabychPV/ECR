@@ -43,7 +43,8 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
         SET NOCOUNT ON;
         MERGE ext.WaitingCellValue WITH (HOLDLOCK) AS t
         USING (SELECT v.PeriodKey, v.TableInstanceId, v.RowKey, v.ColumnDefId, v.Origin, v.DocumentId, v.TableDefId, v.Value, v.Reason,
-                      v.BlockersJson, v.SourceEntityId, v.MapId, v.Since, v.LastSeenAt
+                      v.BlockersJson, CAST(HASHBYTES('SHA2_256', v.BlockersJson) AS binary(32)) AS BlockersHash,
+                      v.SourceEntityId, v.MapId, v.Since, v.LastSeenAt
                  FROM OPENJSON(@values)
                       WITH (PeriodKey int '$.k', TableInstanceId bigint '$.i', RowKey nvarchar(100) '$.r', ColumnDefId int '$.c',
                             Origin tinyint '$.o', DocumentId bigint '$.d', TableDefId int '$.t', Value nvarchar(max) '$.v',
@@ -56,13 +57,13 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
         WHEN MATCHED THEN UPDATE SET
              LeftAt = CASE WHEN {SameValue} THEN t.LeftAt END, LeftByUserId = CASE WHEN {SameValue} THEN t.LeftByUserId END,
              LeftApproved = CASE WHEN {SameValue} THEN t.LeftApproved END,
-             Value = s.Value, Reason = s.Reason, BlockersJson = s.BlockersJson,
+             Value = s.Value, Reason = s.Reason, BlockersJson = s.BlockersJson, BlockersHash = s.BlockersHash,
              SourceEntityId = s.SourceEntityId, MapId = s.MapId, Since = s.Since, LastSeenAt = s.LastSeenAt
         WHEN NOT MATCHED BY TARGET THEN
              INSERT (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason, BlockersJson,
-                     SourceEntityId, MapId, Since, LastSeenAt)
+                     BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
              VALUES (s.PeriodKey, s.TableInstanceId, s.RowKey, s.ColumnDefId, s.Origin, s.DocumentId, s.TableDefId, s.Value, s.Reason,
-                     s.BlockersJson, s.SourceEntityId, s.MapId, s.Since, s.LastSeenAt);
+                     s.BlockersJson, s.BlockersHash, s.SourceEntityId, s.MapId, s.Since, s.LastSeenAt);
         """;
 
     /// <summary>Notes that values still wait; a narrow update that raises <c>RowVersion</c>.</summary>

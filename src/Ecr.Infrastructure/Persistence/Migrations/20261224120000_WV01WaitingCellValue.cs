@@ -34,12 +34,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     LeftByUserId = table.Column<int>(type: "int", nullable: true),
                     LeftApproved = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false),
-                    BlockersHash = table.Column<byte[]>(type: "binary(32)", nullable: false, computedColumnSql: "CAST(HASHBYTES('SHA2_256', [BlockersJson]) AS binary(32))", stored: true)
+                    BlockersHash = table.Column<byte[]>(type: "binary(32)", nullable: false)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_WaitingCellValue", x => new { x.PeriodKey, x.TableInstanceId, x.RowKey, x.ColumnDefId, x.Origin });
                     table.CheckConstraint("CK_WCV_Blockers", "ISJSON(BlockersJson) = 1");
+                    table.CheckConstraint("CK_WCV_Hash", "BlockersHash = CAST(HASHBYTES('SHA2_256', BlockersJson) AS binary(32))");
                     table.CheckConstraint("CK_WCV_Kinds", "Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5");
                     table.CheckConstraint("CK_WCV_Left", "(LeftAt IS NULL AND LeftByUserId IS NULL) OR (LeftAt IS NOT NULL AND LeftByUserId IS NOT NULL)");
                 });

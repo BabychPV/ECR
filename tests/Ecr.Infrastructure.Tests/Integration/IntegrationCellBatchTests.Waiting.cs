@@ -264,8 +264,8 @@ public sealed partial class IntegrationCellBatchTests
             _ = await WriteFromSourceAsync(stand);
             await ExecuteAsync(
                 "INSERT INTO ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason, "
-                + "BlockersJson, SourceEntityId, MapId, Since, LastSeenAt) "
-                + "SELECT PeriodKey, TableInstanceId, RowKey, ColumnDefId, 4, DocumentId, TableDefId, N'7', Reason, BlockersJson, NULL, 1, Since, LastSeenAt "
+                + "BlockersJson, BlockersHash, SourceEntityId, MapId, Since, LastSeenAt) "
+                + "SELECT PeriodKey, TableInstanceId, RowKey, ColumnDefId, 4, DocumentId, TableDefId, N'7', Reason, BlockersJson, BlockersHash, NULL, 1, Since, LastSeenAt "
                 + $"FROM ext.WaitingCellValue WHERE DocumentId = {stand.Chain.DocumentId} AND PeriodKey = {OwnerPeriod}");
 
             var scheduler = Substitute.For<IMaterializationScheduler>();

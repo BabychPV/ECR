@@ -32,8 +32,11 @@ public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<Wai
         builder.Property(x => x.LastSeenAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.LeftAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.RowVersion).IsRowVersion();
-        builder.Property<byte[]>("BlockersHash").HasColumnType("binary(32)").IsRequired()
-            .HasComputedColumnSql("CAST(HASHBYTES('SHA2_256', [BlockersJson]) AS binary(32))", stored: true);
+        // Written with BlockersJson, the check keeps them equal. Not a computed column: SQL Server computes it anew from the text of every line
+        // instead of reading it from the index.
+        builder.Property<byte[]>("BlockersHash").HasColumnType("binary(32)").IsRequired();
+        builder.ToTable("WaitingCellValue", "ext", t => t.HasCheckConstraint(
+            "CK_WCV_Hash", "BlockersHash = CAST(HASHBYTES('SHA2_256', BlockersJson) AS binary(32))"));
 
         // Whether a table of a document has anything waiting (asked for every instance written) and what waits in a document; what a
         // source has waiting (the job asks before it reads).
