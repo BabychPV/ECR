@@ -113,6 +113,16 @@ public static partial class EcrConfigurationValidation
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
         ("Jobs:Recalculation:InteractiveReserved", 0),
 
+        // doc-server-paging (PR 1): page size of a document table (cells per page, smallest and largest page).
+        (DocumentPagingOptions.CellBudgetKey, 1),
+        (DocumentPagingOptions.MinRowsKey, 1),
+        (DocumentPagingOptions.MaxRowsKey, 1),
+        (DocumentPagingOptions.DistinctCapKey, 1),
+        (DocumentPagingOptions.MaxFiltersKey, 1),
+        (DocumentPagingOptions.MaxSortLevelsKey, 1),
+        (DocumentPagingOptions.MaxFilterValuesKey, 1),
+        (DocumentPagingOptions.MaxSearchLengthKey, 1),
+
         // PR4 (W1): MAXDOP hint of recalculation reads; never above the server/database MAXDOP; 0 - no hint.
         (Infrastructure.Persistence.RecalcQueryHintInterceptor.MaxDopKey, 0),
 
@@ -173,6 +183,7 @@ public static partial class EcrConfigurationValidation
         // ✎ integ-rds-max-columns: межа колонок звітного набору; верхня межа 4000 — нижче.
         (Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsKey, 1),
         ("Calculations:MaxParallelism", 1),
+        ("Calculations:ApprovedBindingsInMemory", 0), // result bindings of approved months one process keeps in memory (about 200 bytes each); 0 - none
         ("Calculations:MaxInputCellsPerBinding", 1),
 
         // ── PSS-21 (лейн L7 pss-script-security): бюджет рядка скрипта й межі прогонів/перевірок скрипта ──

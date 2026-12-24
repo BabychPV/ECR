@@ -3,7 +3,8 @@ import type { SourceIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { localized } from '@/shared/i18n/localized';
-import { representedFormulaCells, type UnmatchedRows } from './useUnmatchedRows';
+import type { UnmatchedRows } from './useUnmatchedRows';
+import { representedFormulaCells } from './yearIssuesByMonth';
 import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
 
 /**

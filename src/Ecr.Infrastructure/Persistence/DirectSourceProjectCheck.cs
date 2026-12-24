@@ -108,6 +108,15 @@ internal static partial class DirectSourceProjectCheck
                      join v in db.MethodologyVersions.AsNoTracking() on b.MethodologyId equals v.MethodologyId
                      where v.Status == TemplateVersionStatus.Published
                      select new { s.TemplateVersionId, v.Id })
+
+            // R4: and the methodologies the approved months of the document were approved with.
+            .Concat(from a in db.ApprovalStates.AsNoTracking()
+                    where a.DocumentId == documentId && keys.Contains(a.PeriodKey) && a.Status == DocumentStatus.Approved
+                    join s in db.SheetDefs.AsNoTracking() on a.SheetDefId equals s.Id
+                    join f in db.ApprovedBindingSetItems.AsNoTracking() on a.ApprovedBindingSetId equals (int?)f.SetId
+                    join v in db.MethodologyVersions.AsNoTracking() on f.MethodologyId equals v.MethodologyId
+                    where v.Status == TemplateVersionStatus.Published
+                    select new { s.TemplateVersionId, v.Id })
             .Distinct();
         // ⚠ Формули незмінних версій — з кешу; чернетка незмінною не є, і її тексти йдуть тим самим запитом, що й методології
         // (стеля звернень `SubmissionTargetQueryCountTests`).

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "note": "Which cells count as manual and in what order they are walked. Run by the client (manualIndexOf) and the server (ManualCellIndex). Synthetic data only.",
+  "cases": [
+    {
+      "id": "grid order, not the order of the marks",
+      "rows": ["R1", "R2", "R3", "R4"],
+      "columns": ["A", "B", "C"],
+      "marks": ["R4:A", "R2:C", "R2:A", "R1:B"],
+      "expect": ["R1:B", "R2:A", "R2:C", "R4:A"]
+    },
+    {
+      "id": "a mark of a row that is not in the table is no manual cell",
+      "rows": ["R1", "R3"],
+      "columns": ["A"],
+      "marks": ["R2:A", "R3:A"],
+      "expect": ["R3:A"]
+    },
+    {
+      "id": "a mark of a column the reader does not see is no manual cell",
+      "rows": ["R1", "R2"],
+      "columns": ["B"],
+      "marks": ["R1:A", "R2:B", "R2:A"],
+      "expect": ["R2:B"]
+    },
+    {
+      "id": "columns go in their order in the grid, not by code",
+      "rows": ["R1"],
+      "columns": ["Z", "A", "M"],
+      "marks": ["R1:A", "R1:M", "R1:Z"],
+      "expect": ["R1:Z", "R1:A", "R1:M"]
+    },
+    { "id": "no marks", "rows": ["R1"], "columns": ["A"], "marks": [], "expect": [] }
+  ]
+}

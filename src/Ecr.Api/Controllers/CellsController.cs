@@ -17,11 +17,13 @@ public sealed class CellsController(
     PatchCellsHandler patchHandler,
     PatchCellStylesHandler cellStylesHandler,
     GetTableSliceHandler sliceHandler,
+    Ecr.Application.Documents.Paging.GetTableTotalsHandler totalsHandler,
     CreateRowHandler rowHandler,
     DeleteRowHandler deleteRowHandler,
     IAccessDecisionService access,
     IRowStore rows,
-    Ecr.Api.Auth.CurrentUser currentUser) : ControllerBase
+    Ecr.Api.Auth.CurrentUser currentUser,
+    Microsoft.Extensions.Options.IOptions<Ecr.Api.Options.DocumentPagingOptions> paging) : ControllerBase
 {
     /// <summary>Зріз таблиці для grid.</summary>
     /// <remarks>Бюджет: p95 1.5 с на 500×60 (tz/08 §8.2).</remarks>
@@ -98,16 +100,21 @@ public sealed class CellsController(
         }
         else if (rows is { } first)
         {
-            take = Math.Clamp(first, 1, max);
+            // doc-server-paging (PR 1): rows = 0 is the frame - columns, maps, row count, rowsetToken and paging, no rows.
+            take = Math.Clamp(first, 0, max);
         }
 
         if (take is { } size)
         {
-            var (page, totalRows, nextCursor) = await sliceHandler
-                .HandlePageAsync(documentId, tableInstanceId, profile, currentUser.Language, cursor, size, ct)
+            var (page, totalRows, nextCursor, rowsetToken, hasRowLabels) = await sliceHandler
+                .HandleOpenAsync(documentId, tableInstanceId, profile, currentUser.Language, cursor, size, ct)
                 .ConfigureAwait(false);
             Observability.EcrMetrics.ReportCount(HttpContext, page.Rows.Sum(r => r.Cells.Count));
-            return CompactTableSliceDto.From(page) with { TotalRows = totalRows, NextCursor = nextCursor };
+            return CompactTableSliceDto.From(page) with
+            {
+                TotalRows = totalRows, NextCursor = nextCursor, RowsetToken = rowsetToken,
+                Paging = paging.Value.For(page.Columns.Count), HasRowLabels = hasRowLabels,
+            };
         }
 
         var slice = await sliceHandler
@@ -118,6 +125,99 @@ public sealed class CellsController(
 
         return CompactTableSliceDto.From(slice);
     }
+
+    /// <summary>doc-server-paging (PR 1): rows of the table at grid position <paramref name="from"/>.</summary>
+    /// <remarks>
+    /// Same rights, masking and maps as the slice, only for these rows. Columns come from the frame
+    /// (<c>/compact?rows=0</c>). <paramref name="rowset"/> is the token the client's other pages were fetched with: if
+    /// the row order changed since, the page is of the CURRENT order and <c>rowsetChanged</c> is <c>true</c>.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="from">Grid position of the first row, 0 or more.</param>
+    /// <param name="count">Rows, 1..<c>Documents:Paging:MaxRows</c>.</param>
+    /// <param name="rowset">Token of the client's pages; absent - none.</param>
+    /// <param name="ct">Cancellation.</param>
+    [HttpGet("tables/{tableInstanceId:long}/rows")]
+    [ProducesResponseType<CompactRowsPageDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<CompactRowsPageDto>> GetRows(
+        long documentId, long tableInstanceId, [FromQuery] int from, [FromQuery] int count, [FromQuery] string? rowset,
+        CancellationToken ct)
+    {
+        var max = paging.Value.For(1).MaxRows;
+        if (from < 0 || count < 1 || count > max)
+        {
+            throw PageSizeOutOfRange(max);
+        }
+
+        return await RowsPageAsync(documentId, tableInstanceId, from, count, keys: null, rowset, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>doc-server-paging (PR 1): rows of the table by row key, in grid order; unknown keys are skipped.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="request">Row keys (1..<c>Documents:Paging:MaxRows</c>) and the client's token.</param>
+    /// <param name="ct">Cancellation.</param>
+    [HttpPost("tables/{tableInstanceId:long}/rows/by-keys")]
+    [ProducesResponseType<CompactRowsPageDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<CompactRowsPageDto>> GetRowsByKeys(
+        long documentId, long tableInstanceId, [FromBody] RowsByKeysRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var max = paging.Value.For(1).MaxRows;
+        var keys = (request.RowKeys ?? []).Where(k => !string.IsNullOrEmpty(k)).ToHashSet(StringComparer.Ordinal);
+        if (keys.Count < 1 || keys.Count > max)
+        {
+            throw PageSizeOutOfRange(max);
+        }
+
+        return await RowsPageAsync(documentId, tableInstanceId, 0, keys.Count, keys, request.Rowset, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>doc-server-paging §4: totals row of the whole table, with the watermark for own edits (R5).</summary>
+    /// <remarks>Same rights and masking as the slice; a masked cell takes no part. Read lazily after the first screen.</remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="ct">Cancellation.</param>
+    [HttpGet("tables/{tableInstanceId:long}/totals")]
+    [ProducesResponseType<TableTotalsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TableTotalsDto>> GetTotals(long documentId, long tableInstanceId, CancellationToken ct)
+    {
+        var profile = await ProfileAsync(ct).ConfigureAwait(false);
+        return await totalsHandler.HandleAsync(documentId, tableInstanceId, profile, currentUser.Language, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CompactRowsPageDto> RowsPageAsync(
+        long documentId, long tableInstanceId, int from, int count, IReadOnlySet<string>? keys, string? rowset,
+        CancellationToken ct)
+    {
+        var profile = await ProfileAsync(ct).ConfigureAwait(false);
+        var (page, totalRows, token, position) = await sliceHandler
+            .HandleRowsAsync(documentId, tableInstanceId, profile, currentUser.Language, from, count, keys, ct)
+            .ConfigureAwait(false);
+        Observability.EcrMetrics.ReportCount(HttpContext, page.Rows.Sum(r => r.Cells.Count));
+        return new CompactRowsPageDto(
+            keys is null ? from : position,
+            totalRows,
+            token,
+            rowset is not null && !string.Equals(rowset, token, StringComparison.Ordinal),
+            CompactTableSliceDto.From(page with { Columns = [], HeaderGroups = [] }));
+    }
+
+    private static Ecr.Application.Errors.BusinessRuleException PageSizeOutOfRange(int max)
+        => new(
+            Ecr.Domain.Errors.ErrorCodes.RequestInvalid,
+            $"Page size out of range 1..{max.ToString(System.Globalization.CultureInfo.InvariantCulture)}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",
+                ["max"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            });
 
     /// <summary>Пакетна зміна комірок.</summary>
     /// <remarks>

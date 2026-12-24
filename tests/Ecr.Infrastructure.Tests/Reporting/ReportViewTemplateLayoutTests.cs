@@ -67,11 +67,14 @@ public sealed class ReportViewTemplateLayoutTests : IAsyncLifetime
         Assert.Equal(Plain, await RowsAsync(versioned, documentId));
         Assert.Equal(Plain, await RowsAsync(stable, documentId));
 
-        // Прапор OFF, Layout = 1: текст і мапа - рівно як при прапорі ON.
+        // Прапор OFF, Layout = 1: ті самі рядки й мапа, що при прапорі ON. fx-one-cell-two-numbers (a changed rule, not a repaired test):
+        // the text differs, because in a year layout a computed copy of the opened month (sc) no longer goes before the owner's number.
         await SetLayoutAsync(v1.VersionId, 1);
         await GenerateAsync(v1.VersionId, routing: false);
-        Assert.Equal(onVersioned, await DefinitionAsync(versioned));
-        Assert.Equal(onStable, await DefinitionAsync(stable));
+        Assert.Contains("COALESCE(sc.", onVersioned, StringComparison.Ordinal);
+        Assert.Contains("COALESCE(sc.", onStable, StringComparison.Ordinal);
+        Assert.DoesNotContain("COALESCE(sc.", await DefinitionAsync(versioned), StringComparison.Ordinal);
+        Assert.DoesNotContain("COALESCE(sc.", await DefinitionAsync(stable), StringComparison.Ordinal);
         Assert.Equal(onMap, await MapAsync(versioned));
         Assert.Equal(onMap, await MapAsync(stable));
         Assert.Equal(Routed, await RowsAsync(versioned, documentId));

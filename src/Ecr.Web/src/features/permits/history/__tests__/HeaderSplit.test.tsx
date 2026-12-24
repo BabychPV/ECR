@@ -3,11 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
-import type { DocumentTableDto } from '@/api/types';
+import type { DocumentTableDto, TableSliceDto } from '@/api/types';
+import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { testTheme } from '@/test/render';
 import { permitHistoryKey, type DocumentPermitHistory } from '../api';
 import { HeaderPermitSection } from '../HeaderPermitSection';
 import { HeaderSplitBanner } from '../HeaderSplitBanner';
+import { HeaderSplitDialog } from '../HeaderSplitDialog';
 import { headerSplitLinesOf, pendingRowsByTable } from '../headerSplitModel';
 import { seaWaterRow } from './historyFixture';
 
@@ -86,7 +88,8 @@ const airSlice = {
 function client(): QueryClient {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   queries.setQueryData(permitHistoryKey(3, 202602), history);
-  queries.setQueryData(queryKeys.slices.one(51, 202602), airSlice);
+  // ✎ Paging: the rows the grid has loaded (frame + page).
+  seedSlice(queries, airSlice as unknown as TableSliceDto);
   return queries;
 }
 
@@ -202,6 +205,30 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
       periodKey: 202602,
       items: [{ tableInstanceId: 51, rowKey: 'NO2', columnCode: 'Feb', baseVersion: 'V1', parts: ['12.6', '14.1'], expected: { value: null }, expectedParts: [null, null] }],
     });
+  });
+
+  it('a row on a page that was never loaded: Save waits for its version and value, then sends them', async () => {
+    saveCellSplits.mockResolvedValue(history);
+    const line = headerSplitLinesOf(history, tables).find((candidate) => candidate.row.rowKey === 'NO2')!;
+    const queries = client();
+    const dialogOver = (slices: ReadonlyMap<number, TableSliceDto>) => (
+      <MantineProvider theme={testTheme}>
+        <QueryClientProvider client={queries}>
+          <HeaderSplitDialog documentId={3} periodKey={202602} lines={[line]} current={[line]} slices={slices} onClose={vi.fn()} />
+        </QueryClientProvider>
+      </MantineProvider>
+    );
+    const { rerender } = render(dialogOver(new Map()));
+    const save = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'permits.split.save' }) as HTMLButtonElement;
+    fireEvent.change(within(screen.getByRole('dialog')).getAllByRole('textbox')[0]!, { target: { value: '12.6' } });
+    expect(save().disabled).toBe(true);
+
+    rerender(dialogOver(new Map([[51, { columns: [], rows: [{ rowKey: 'NO2', rowVersion: 'V1', cells: { Feb: '26.7' } }] } as unknown as TableSliceDto]])));
+    expect(save().disabled).toBe(false);
+    fireEvent.click(save());
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+
+    expect((saveCellSplits.mock.calls[0]?.[1] as { items: unknown[] }).items[0]).toMatchObject({ baseVersion: 'V1', expected: { value: '26.7' } });
   });
 
   it('somebody saves one of two typed rows: both sets are shown, the other row stays as typed, the choice is per row', async () => {

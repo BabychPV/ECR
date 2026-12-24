@@ -1,6 +1,4 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import type { TableSliceDto } from '@/api/types';
-import { sliceReadAt } from './sliceReadTime';
 
 /**
  * What the tables on the screen really show: the calculation chip in the header says «previous results shown» until the rows in every visible
@@ -9,7 +7,7 @@ import { sliceReadAt } from './sliceReadTime';
 export interface DrawnTable {
   readonly documentId: number;
   readonly periodKey: number;
-  /** When the read of the rows on the screen began (`sliceReadAt`). */
+  /** When the read of the rows on the screen began, of the oldest of them (`sliceReadAt`). */
   readonly readAt: number;
   /** Why newer rows are not on the screen: they wait for the cell editor to close, or could not be read. */
   readonly problem: 'held' | 'notRead' | null;
@@ -40,15 +38,15 @@ export function useReportDrawnTable(table: {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly hidden: boolean;
-  readonly slice: TableSliceDto | undefined;
-  /** The rows of `slice` are in the grid; `false` - they wait for the cell editor, the previous ones are shown. */
+  /** When the read of the rows in view began, of the oldest of them; `null` - the table is not read yet. */
+  readonly readAt: number | null;
+  /** These rows are in the grid; `false` - they wait for the cell editor, the previous ones are shown. */
   readonly drawn: boolean;
   /** The last read failed. */
   readonly failed: boolean;
 }): void {
-  const { documentId, tableInstanceId, periodKey, hidden, slice, drawn, failed } = table;
+  const { documentId, tableInstanceId, periodKey, hidden, readAt, drawn, failed } = table;
   const shownReadAt = useRef(0);
-  const readAt = slice === undefined ? null : sliceReadAt(slice);
 
   useEffect(() => {
     if (readAt === null) return;

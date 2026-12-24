@@ -4,6 +4,8 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
+import type { TableSliceDto } from '@/api/types';
+import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { testTheme } from '@/test/render';
 import { permitHistoryKey } from '../api';
 import { RowPermitSection, type RowPermitCell } from '../RowPermitSection';
@@ -54,7 +56,8 @@ const entries = [
 
 function show(cell: Partial<RowPermitCell>, rows = [seaWaterRow()], hasHidden = false): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(queryKeys.slices.one(41, 202602), slice);
+  // ✎ Paging: the rows the grid has loaded (frame + page).
+  seedSlice(client, slice as unknown as TableSliceDto);
   client.setQueryData(queryKeys.registries.lookupTargets(), [{ id: 90, code: 'PRM_WATER', kind: 'PermitType', nameL10n: {} }]);
   client.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], entries);
   client.setQueryData(permitHistoryKey(3, 202602), { ...historyOf(...rows), hasHidden });

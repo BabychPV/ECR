@@ -70,7 +70,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// The job of the project that will queue the recalculation of opened or migrated months (<see cref="ProjectMonthsJobs"/>) holds
 /// the documents it names, and the consumers of these documents, exactly as their own jobs would: it is read by the same statement,
 /// so there is no gap when it hands over to them. The recalculation of a whole project after a migration (<c>project{id}-migrate-recalc</c>)
-/// is read the same way: it holds every document of the project until it has queued their jobs. So are the intents these jobs are made
+/// is read the same way, and so is any other recalculation named after its project: it holds every document of the project until it has
+/// queued their jobs. A job after a change of a registry (<see cref="RegistryImpactJobs"/>) holds the documents it will recalculate. So are the intents these jobs are made
 /// from (<see cref="ProjectRecalcIntents"/>), and the intents of an approved or returned source sheet (<see cref="SourceApprovalIntents"/>):
 /// when the queue fails after the commit, the documents are held until a retry succeeds.
 /// </para>
@@ -90,9 +91,13 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="clock">Clock for the time of the next attempt; <c>null</c> (tests) - the minutes to it are not counted.</param>
 /// <param name="reader">Whose language the name of a methodology is in; <c>null</c> - English.</param>
 /// <param name="problems">Log of the publishes whose plan cannot be made; <c>null</c> - silent.</param>
+/// <param name="scheduler">
+/// The queue: only for the in-memory one the live rows without a target are read, and that means all of them. <c>null</c> (tests) - they are read.
+/// </param>
 public sealed partial class SourceCascadePendingGate(
     EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null,
-    IPeriodStore? periods = null, IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null)
+    IPeriodStore? periods = null, IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null,
+    IBackgroundJobScheduler? scheduler = null)
     : ISourceCascadePendingGate
 {
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
@@ -109,7 +114,9 @@ public sealed partial class SourceCascadePendingGate(
     // людини -formula-u{id}) і без цілі (постановка без цілі в Quartz): кожна з них переписує обчислені числа і будить читачів
     // в інших періодах року (якір із річними підсумками, [Period:#k]). `R` — перерахунок, `F` — формули.
     // Kind M: the job of the project that will queue the document (ProjectMonthsJobs); it holds the year like the job of the document.
-    private static readonly string JobsSql = """
+    // Also M: the start of the night (NightlyRecalculationStart), with its id in the place of the target.
+    // `G` - RegistryImpactJobs: a job after a change of a registry; State - its id, Payload - which registries and year it means.
+    private static string JobsSql(bool inMemory) => """
         /* ecr:f5-cascade-gate */
         SELECT CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE @formulaLike THEN N'F' ELSE N'R' END AS Kind,
                e.Tk AS TargetKey, q.[State] AS State, q.Payload AS Payload,
@@ -130,7 +137,10 @@ public sealed partial class SourceCascadePendingGate(
         UNION ALL
         SELECT N'M', migrated.TargetKey, migrated.[State], NULL, NULL, NULL, NULL, NULL, @doc, @period / 100, NULL, NULL, NULL
           FROM (
-        """ + "\n" + ProjectMonthsJobs.LiveMigratedProjectSql + "\n) AS migrated";
+        """ + "\n" + ProjectMonthsJobs.LiveProjectSql
+        + (inMemory ? "\nUNION ALL\n" + ProjectMonthsJobs.InMemoryProjectSql(EffectiveTarget) : "")
+        + "\nUNION ALL\n" + NightlyRecalculationStart.LiveSql + "\n) AS migrated"
+        + "\nUNION ALL\n" + RegistryImpactJobs.LiveSql(inMemory ? EffectiveTarget : null);
 
     // integ-recalc-self-heal: `D` - a part (document and year) of a publish, `P` - a publish that is not split into parts yet.
     // UX_RecalcOutbox_Dedup holds the unclaimed intents: a seek per document-year. The claimed ones are outside of it: the narrow index
@@ -167,8 +177,12 @@ public sealed partial class SourceCascadePendingGate(
         + $" WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL AND o.Kind IN (@partKind, @publishKind, {ProjectRecalcIntents.Kinds}"
         + (withSources ? $", '{RecalcIntents.SourceApproval}')" : ")");
 
-    private static readonly string CascadeSql =
-        JobsSql + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: false);
+    private static readonly string CascadeSql = Cascade(inMemory: false);
+
+    private static readonly string InMemoryCascadeSql = Cascade(inMemory: true);
+
+    private static string Cascade(bool inMemory) =>
+        JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: false);
 
     // `W` - some unclaimed part waits, of whatever document.
     private const string AnyPartSql = """
@@ -197,23 +211,27 @@ public sealed partial class SourceCascadePendingGate(
 
     // Задачі впливу зв'язок — лише живі рядки (фільтровані індекси цілі; дзеркало Quartz — ціль з JobId).
     private static readonly string SourceChangeSql = """
-        SELECT N'S', e.Tk, q.[State], CAST(NULL AS nvarchar(20)), @t, CAST(@kind AS int), CAST(NULL AS int), CAST(NULL AS int),
+        SELECT N'S', {tk}, q.[State], CAST(NULL AS nvarchar(20)), @t, CAST(@kind AS int), CAST(NULL AS int), CAST(NULL AS int),
                CAST(NULL AS bigint), CAST(NULL AS int), NULL, NULL, NULL
           FROM itg.JobProgress AS q WITH (INDEX({0}))
         {effective}
-         WHERE {2} AND @t IS NOT NULL AND (e.Tk LIKE N'{source}' OR e.Tk LIKE N'{direct}')
+         WHERE {2} AND @t IS NOT NULL AND ({tk} LIKE N'{source}' OR {tk} LIKE N'{direct}')
         """
-        .Replace("{effective}", EffectiveTarget, StringComparison.Ordinal)
         .Replace("{source}", SourceChangeLike, StringComparison.Ordinal)
         .Replace("{direct}", DirectChangeLike, StringComparison.Ordinal);
 
-    private static string SourceChangePart(string index, string where)
-        => SourceChangeSql.Replace("{0}", index, StringComparison.Ordinal).Replace("{2}", where, StringComparison.Ordinal);
+    // The target of the queue in the database is compared as it is: through EffectiveTarget every live job was looked up in the table.
+    private static string SourceChangePart(string index, string where, bool inMemory = false)
+        => SourceChangeSql.Replace("{0}", index, StringComparison.Ordinal).Replace("{2}", where, StringComparison.Ordinal)
+            .Replace("{effective}", inMemory ? EffectiveTarget : "", StringComparison.Ordinal)
+            .Replace("{tk}", inMemory ? "e.Tk" : "q.TargetKey", StringComparison.Ordinal);
 
     // ✎ Огляд b11-2 (B): живі задачі перерахунку й формул ІНШИХ документів (будь-якої ланки ланцюжка джерел X→A→B) — з шаблоном
     // документа й роком (період з payload чи цілі, рік з payload чи цілі `-y{рік}`); формули — payload (роки комірок).
-    // Одним проходом фільтрованого IX_JobProgress_Document_Active (живих рядків одиниці–сотні); що з них — СПРАВЖНІ джерела
-    // споживача, вирішують граф і вибір документа року (`ActualSourcesAsync`, огляд b11 №3).
+    // Що з них — СПРАВЖНІ джерела споживача, вирішують граф і вибір документа року (`ActualSourcesAsync`, огляд b11 №3).
+    // From the possible sources to their jobs, not the other way round: only documents of the project of the consumer whose template is a
+    // source in the graph (@sourceTemplates) are looked up. Read from the jobs, every live job of the installation was opened (6 pages each).
+    // @also - sources a test names itself; they may be in another project.
     private static readonly string DocumentLinksSql = """
         SELECT N'U', e.Tk, q.[State],
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN q.Payload END,
@@ -221,7 +239,19 @@ public sealed partial class SourceCascadePendingGate(
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN 1 ELSE 0 END,
                q.DocumentId,
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN NULL ELSE y.Yr END, NULL, NULL, NULL
-          FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active))
+          FROM (SELECT d.Id, d.ProjectId, d.TemplateId
+                  FROM OPENJSON(@sourceTemplates) AS s
+                  JOIN doc.Document AS d ON d.TemplateId = CAST(s.[value] AS int) AND d.ProjectId = @project
+                UNION
+                SELECT d.Id, d.ProjectId, d.TemplateId
+                  FROM doc.Document AS d
+                 WHERE d.ProjectId = @project AND d.TemplateId IS NULL
+                   AND @main IN (SELECT CAST(s.[value] AS int) FROM OPENJSON(@sourceTemplates) AS s)
+                UNION
+                SELECT d.Id, d.ProjectId, d.TemplateId
+                  FROM OPENJSON(@also) AS a
+                  JOIN doc.Document AS d ON d.Id = CAST(a.[value] AS bigint)) AS sd
+          JOIN itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK) ON q.DocumentId = sd.Id
         {effective}
           CROSS APPLY (SELECT CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.periodKey') AS int) END AS JsonPk,
                               CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.year') AS int) END AS JsonYear,
@@ -229,7 +259,6 @@ public sealed partial class SourceCascadePendingGate(
                               CASE WHEN CHARINDEX(N'-y', e.Tk) > 0 THEN TRY_CAST(SUBSTRING(e.Tk, CHARINDEX(N'-y', e.Tk) + 2, 4) AS int) END AS TkYear) AS k
           CROSS APPLY (SELECT COALESCE(NULLIF(k.JsonPk, 0) / 100, k.JsonYear, k.TkPk / 100, k.TkYear) AS Yr,
                               COALESCE(NULLIF(k.JsonPk, 0), k.TkPk) AS Pk) AS y
-          JOIN doc.Document AS sd ON sd.Id = q.DocumentId
           LEFT JOIN cfg.TemplateVersion AS sv ON sv.Id = CASE WHEN sd.TemplateId IS NULL THEN doc.fn_VersionOf(sd.ProjectId, COALESCE(y.Pk, @period)) ELSE doc.fn_TemplateVersionOf(sd.ProjectId, sd.TemplateId, COALESCE(y.Pk, @period)) END
          WHERE q.DocumentId IS NOT NULL AND q.[State] IN ('Queued', 'Running') AND q.DocumentId <> @doc AND @t IS NOT NULL
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE N'{recalc}' OR e.Tk LIKE N'{formula}')
@@ -238,28 +267,40 @@ public sealed partial class SourceCascadePendingGate(
         .Replace("{recalc}", AnyRecalcLike, StringComparison.Ordinal)
         .Replace("{formula}", AnyFormulaLike, StringComparison.Ordinal);
 
-    private static readonly string ExtendedSql =
+    private static readonly string ExtendedSql = Extended(inMemory: false);
+
+    private static readonly string InMemoryExtendedSql = Extended(inMemory: true);
+
+    private static string Extended(bool inMemory) =>
         """
         /* ecr:f5-cascade-gate */
-        DECLARE @t int = NULL, @kind tinyint = NULL;
-        SELECT @t = COALESCE(d.TemplateId, v.TemplateId), @kind = p.PeriodKind
+        DECLARE @t int = NULL, @kind tinyint = NULL, @project int = NULL, @main int = NULL, @projects nvarchar(max) = NULL;
+        SELECT @t = COALESCE(d.TemplateId, v.TemplateId), @kind = p.PeriodKind, @project = d.ProjectId
           FROM doc.Document AS d
           JOIN doc.Project AS p ON p.Id = d.ProjectId
           LEFT JOIN cfg.TemplateVersion AS v ON v.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, @period) ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, @period) END
          WHERE d.Id = @doc;
+        SELECT @main = m.TemplateId FROM cfg.TemplateVersion AS m WHERE m.Id = doc.fn_VersionOf(@project, @period);
+        SELECT @projects = CONCAT(N'[', STUFF((
+            SELECT CONCAT(N',', x.ProjectId)
+              FROM (SELECT @project AS ProjectId UNION SELECT d.ProjectId FROM OPENJSON(@also) AS a JOIN doc.Document AS d ON d.Id = CAST(a.[value] AS bigint)) AS x
+             WHERE x.ProjectId IS NOT NULL
+               FOR XML PATH(N'')), 1, 1, N''), N']');
         """
-        + "\n" + JobsSql + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: true) + "\nUNION ALL\n"
+        + "\n" + JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: true) + "\nUNION ALL\n"
         + "SELECT N'S', approvals.TargetKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, approvals.Id, approvals.Attempts, approvals.AvailableAt\n  FROM (\n"
         + SourceApprovalIntents.WaitingSql + "\n) AS approvals\nUNION ALL\n"
         + SourceChangePart("UX_JobProgress_Target_Queued", "q.[State] = 'Queued' AND q.TargetKey IS NOT NULL")
         + "\nUNION ALL\n"
         + SourceChangePart("UX_JobProgress_Target_Running", "q.[State] = 'Running' AND q.TargetKey IS NOT NULL")
         + "\nUNION ALL\n"
-        // Дзеркало Quartz: живі рядки без цілі й лейна — пошук за (State, UpdatedAt), живих рядків одиниці.
-        + SourceChangePart(
-            "IX_JobProgress_State_UpdatedAt",
-            "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL")
-        + "\nUNION ALL\n" + DocumentLinksSql
+        // Дзеркало Quartz: живі рядки без цілі й лейна — пошук за (State, UpdatedAt). Only with the in-memory queue: it opens every live job.
+        + (inMemory
+            ? SourceChangePart(
+                "IX_JobProgress_State_UpdatedAt",
+                "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL", inMemory: true) + "\nUNION ALL\n"
+            : "")
+        + DocumentLinksSql
 
         // Kind K: keys of live project jobs (JobId in the payload column); their payload is read only when the consumer has sources.
         + "\nUNION ALL\nSELECT N'K', keys.TargetKey, keys.[State], keys.JobId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM (\n"
@@ -273,6 +314,8 @@ public sealed partial class SourceCascadePendingGate(
         + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL, NULL, NULL, NULL";
 
     private static readonly string ExtendedWithSourcePartsSql = ExtendedSql + "\nUNION ALL\n" + SourcePartsSql;
+
+    private static readonly string InMemoryExtendedWithSourcePartsSql = InMemoryExtendedSql + "\nUNION ALL\n" + SourcePartsSql;
 
     /// <inheritdoc />
     public async Task<bool> IsPendingAsync(long documentId, int periodKey, CancellationToken ct)
@@ -295,13 +338,21 @@ public sealed partial class SourceCascadePendingGate(
         _held = null;
         _queueHold = null;
         _asked = (documentId, periodKey);
+        _sharedJob = null;
 
         // Ребра «джерело → споживач» графа (будь-який стан зв'язки) і зв'язки, чиї документні ланки ведуть до каскаду.
         var upstream = await UpstreamAsync(ct).ConfigureAwait(false);
 
-        var rows = await ReadRowsAsync(upstream is null ? CascadeSql : ExtendedSql, documentId, periodKey, sourceParts: null, ct)
-            .ConfigureAwait(false);
-        if (OwnReason(rows, documentId, documentPrefix, periodKey) is var own and not CascadePendingReason.None)
+        var links = await SourceFilterAsync(upstream, ct).ConfigureAwait(false);
+        var statement = (upstream is null, InMemory) switch
+        {
+            (true, false) => CascadeSql,
+            (true, true) => InMemoryCascadeSql,
+            (false, false) => ExtendedSql,
+            _ => InMemoryExtendedSql,
+        };
+        var rows = await ReadRowsAsync(statement, documentId, periodKey, sourceParts: null, links, ct).ConfigureAwait(false);
+        if (await OwnReasonAsync(rows, documentId, documentPrefix, periodKey, ct).ConfigureAwait(false) is var own and not CascadePendingReason.None)
         {
             return own;
         }
@@ -326,9 +377,10 @@ public sealed partial class SourceCascadePendingGate(
             {
                 // The whole statement again, not only the parts: meanwhile a part may have become a job, and the job a cascade.
                 rows = await ReadRowsAsync(
-                        ExtendedWithSourcePartsSql, documentId, periodKey, [.. sources.Select(s => PartsOf(s.DocumentId, s.Year) + "%")], ct)
+                        InMemory ? InMemoryExtendedWithSourcePartsSql : ExtendedWithSourcePartsSql, documentId, periodKey,
+                        [.. sources.Select(s => PartsOf(s.DocumentId, s.Year) + "%")], links, ct)
                     .ConfigureAwait(false);
-                if (OwnReason(rows, documentId, documentPrefix, periodKey) is var later and not CascadePendingReason.None)
+                if (await OwnReasonAsync(rows, documentId, documentPrefix, periodKey, ct).ConfigureAwait(false) is var later and not CascadePendingReason.None)
                 {
                     return later;
                 }
@@ -385,7 +437,8 @@ public sealed partial class SourceCascadePendingGate(
             .ToList();
         List<string> projectJobs = templates.Count == 0 ? [] : [.. rows.Where(r => r.Kind == "K").Select(r => r.Payload!)];
         List<long> projectIntents = templates.Count == 0 ? [] : [.. rows.Where(r => r.Kind == "I").Select(r => r.IntentId!.Value)];
-        if (candidates.Count == 0 && projectJobs.Count == 0 && projectIntents.Count == 0)
+        List<GateRow> registryJobs = templates.Count == 0 ? [] : [.. rows.Where(r => r.Kind == "G")];
+        if (candidates.Count == 0 && projectJobs.Count == 0 && projectIntents.Count == 0 && registryJobs.Count == 0)
         {
             return CascadePendingReason.None;
         }
@@ -398,7 +451,14 @@ public sealed partial class SourceCascadePendingGate(
             return CascadePendingReason.SourceCascade;
         }
 
+        // A source that a job after a change of a registry will recalculate.
+        if (await RegistryReachesAsync(registryJobs, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false))
+        {
+            return CascadePendingReason.SourceCascade;
+        }
+
         // A source that a job or an intent of its project will queue: the same as a live job of the source document.
+        projectJobs.AddRange(registryJobs.Select(r => r.State!));
         if ((projectJobs.Count == 0 && projectIntents.Count == 0) || sources.Count == 0
             || !await ProjectMonthsJobs.NameAnyAsync(db, projectJobs, projectIntents, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false))
         {
@@ -420,9 +480,11 @@ public sealed partial class SourceCascadePendingGate(
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Period.</param>
     /// <param name="sourceParts">Patterns of the parts of its source documents; <c>null</c> - the statement does not ask for them.</param>
+    /// <param name="links">Templates that are sources in the graph, and documents a test names as sources (<see cref="SourceFilterAsync"/>).</param>
     /// <param name="ct">Cancellation token.</param>
     private Task<List<GateRow>> ReadRowsAsync(
-        string statement, long documentId, int periodKey, IReadOnlyList<string>? sourceParts, CancellationToken ct)
+        string statement, long documentId, int periodKey, IReadOnlyList<string>? sourceParts, (string Templates, string Also) links,
+        CancellationToken ct)
     {
         var documentPrefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-");
         List<SqlParameter> parameters =
@@ -438,6 +500,12 @@ public sealed partial class SourceCascadePendingGate(
             new("@publishKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyPublished },
             new("@partLike", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.DedupKeyMaxLength)
                 { Value = PartsOf(documentId, periodKey / 100) + "%" },
+            new("@sourceTemplates", System.Data.SqlDbType.NVarChar, -1) { Value = links.Templates },
+            new("@also", System.Data.SqlDbType.NVarChar, -1) { Value = links.Also },
+            // varchar: the fingerprint is of the bytes of the text.
+            new("@nightStart", System.Data.SqlDbType.VarChar, 200) { Value = NightlyRecalculationStart.Parts.Start },
+            new("@nightSkipping", System.Data.SqlDbType.VarChar, 200) { Value = NightlyRecalculationStart.Parts.Skipping },
+            new("@nightEvery", System.Data.SqlDbType.VarChar, 200) { Value = NightlyRecalculationStart.Parts.Every },
         ];
         if (sourceParts is not null)
         {
@@ -449,7 +517,8 @@ public sealed partial class SourceCascadePendingGate(
 
     /// <summary>What holds the document itself: its live jobs and the parts of a publish that are not jobs yet.</summary>
     /// <remarks>A live job first: while the document is being recalculated, a part that keeps failing is not what to act on.</remarks>
-    private CascadePendingReason OwnReason(List<GateRow> rows, long documentId, string documentPrefix, int periodKey)
+    private async Task<CascadePendingReason> OwnReasonAsync(
+        List<GateRow> rows, long documentId, string documentPrefix, int periodKey, CancellationToken ct)
     {
         var year = periodKey / 100;
 
@@ -457,13 +526,21 @@ public sealed partial class SourceCascadePendingGate(
         // ✎ b11 (огляд координатора 24.11): причина — для тексту відмови. Каскад залежних документа (`-dependents…`) —
         // це каскад від зміни джерела (D-567); будь-яка інша власна задача (натискання, -auto, прохід читача, формули,
         // SHEETNAME) — власний перерахунок документа.
-        var own = rows.Where(r => r.Kind == "M" || (r.Kind is "R" or "F" && HoldsYear(r, documentPrefix, year))).ToList();
+        var own = rows.Where(r => r.Kind == "M" || (r.Kind == "G" && r.RowDocumentId == documentId) || (r.Kind is "R" or "F" && HoldsYear(r, documentPrefix, year))).ToList();
         if (own.Count == 0)
         {
+            List<GateRow> registry = [.. rows.Where(r => r.Kind == "G")];
+            if (await RegistryReachesAsync(registry, [(documentId, year)], ct).ConfigureAwait(false))
+            {
+                RememberSharedJob(documentId, periodKey, registry);
+                return CascadePendingReason.OwnRecalculation;
+            }
+
             return HeldByPart(rows, documentId, periodKey, documentId, year);
         }
 
         RememberQueueHold(documentId, periodKey, own);
+        RememberSharedJob(documentId, periodKey, own);
         return own.Exists(r => IsDependentsCascade(r, documentPrefix))
             ? CascadePendingReason.SourceCascade
             : CascadePendingReason.OwnRecalculation;

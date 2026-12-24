@@ -7,7 +7,7 @@ import {
   frozenChoices,
   frozenChoiceValue,
   frozenOverrideOfChoice,
-} from './frozenColumns';
+} from './frozenChoices';
 
 /**
  * The "Freeze columns" choice in the grid panel: Default / None / "Up to <column>" for the first columns.

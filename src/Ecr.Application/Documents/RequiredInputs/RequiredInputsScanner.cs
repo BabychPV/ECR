@@ -36,12 +36,17 @@ public sealed class RequiredInputsScanner(
     /// <param name="table">Таблиця версії екземпляра (виведені вимоги — за кодами її колонок, D-578).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="snapshot">✎ A6b: знімок версії (псевдоніми місячних входів річної розкладки); <c>null</c> — лише суфікс <c>_Mnn</c>.</param>
+    /// <param name="sheetCopyId">Sheet copy of the instance: it has an approval of its own (R4).</param>
     public async Task<RequiredInputPlan?> PlanAsync(
         long documentId, int periodKey, int templateVersionId, TableDef table, CancellationToken ct,
-        TemplateVersionSnapshot? snapshot = null)
+        TemplateVersionSnapshot? snapshot = null, long? sheetCopyId = null)
     {
         ArgumentNullException.ThrowIfNull(table);
-        var methodologyIds = await methodologies.GetMethodologyIdsBoundToTableAsync(table.Id, ct).ConfigureAwait(false);
+        var ofMonth = await ResultBindings
+            .ReadWithoutVersionsAsync(methodologies, documentId, [periodKey], [table.Id], ct).ConfigureAwait(false);
+        var methodologyIds = ofMonth is null
+            ? await methodologies.GetMethodologyIdsBoundToTableAsync(table.Id, ct).ConfigureAwait(false)
+            : ofMonth.MethodologiesOf(periodKey, sheetCopyId, table.Id);
         if (methodologyIds.Count == 0)
         {
             return null;
@@ -76,24 +81,36 @@ public sealed class RequiredInputsScanner(
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період.</param>
     /// <param name="templateVersionId">Версія шаблону екземплярів.</param>
-    /// <param name="tables">Таблиці.</param>
+    /// <param name="tables">Tables with their sheet copy (<c>null</c> - the original): each has an approval of its own (R4).</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>План за <c>TableDefId</c> лише для таблиць, де є що перевіряти.</returns>
+    /// <returns>План за таблицею й копією аркуша лише там, де є що перевіряти.</returns>
     /// <param name="snapshot">✎ A6b: знімок версії (псевдоніми місячних входів); <c>null</c> — лише суфікс <c>_Mnn</c>.</param>
-    public async Task<IReadOnlyDictionary<int, RequiredInputPlan>> PlanManyAsync(
-        long documentId, int periodKey, int templateVersionId, IReadOnlyCollection<TableDef> tables, CancellationToken ct,
+    public async Task<IReadOnlyDictionary<(int TableDefId, long? SheetCopyId), RequiredInputPlan>> PlanManyAsync(
+        long documentId, int periodKey, int templateVersionId, IReadOnlyCollection<(TableDef Table, long? SheetCopyId)> tables, CancellationToken ct,
         TemplateVersionSnapshot? snapshot = null)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        var result = new Dictionary<int, RequiredInputPlan>();
+        var result = new Dictionary<(int TableDefId, long? SheetCopyId), RequiredInputPlan>();
         if (tables.Count == 0)
         {
             return result;
         }
 
-        var bound = await methodologies
-            .GetMethodologyIdsBoundPerTableAsync([.. tables.Select(t => t.Id)], ct).ConfigureAwait(false);
-        if (!bound.Values.Any(ids => ids.Count > 0))
+        // R4: a sheet approved in this month is asked about the inputs of the methodologies it was approved with.
+        List<int> tableIds = [.. tables.Select(t => t.Table.Id).Distinct()];
+        var ofMonth = await ResultBindings
+            .ReadWithoutVersionsAsync(methodologies, documentId, [periodKey], tableIds, ct).ConfigureAwait(false);
+        var present = ofMonth is null
+            ? await methodologies.GetMethodologyIdsBoundPerTableAsync(tableIds, ct).ConfigureAwait(false)
+            : null;
+        var bound = tables
+            .DistinctBy(t => (t.Table.Id, t.SheetCopyId))
+            .Select(t => (t.Table, t.SheetCopyId, MethodologyIds: ofMonth is null
+                ? present!.GetValueOrDefault(t.Table.Id) ?? []
+                : ofMonth.MethodologiesOf(periodKey, t.SheetCopyId, t.Table.Id)))
+            .Where(t => t.MethodologyIds.Count > 0)
+            .ToList();
+        if (bound.Count == 0)
         {
             return result;
         }
@@ -107,14 +124,22 @@ public sealed class RequiredInputsScanner(
         var resolver = new MethodologyRequiredInputs(methodologies, columnMapper, rowExclusion) { Memo = [] };
         await resolver
             .PrefetchAsync(
-                [.. bound.Values.SelectMany(ids => ids).Distinct()], bounds.PeriodEnd, ct,
+                [.. bound.SelectMany(t => t.MethodologyIds).Distinct()], bounds.PeriodEnd, ct,
                 // ✎ perf-missing-inputs-panel: переклад колонок і прапорці D-425 — теж одним зверненням на всі таблиці.
-                templateVersionId, [.. tables.Where(t => bound.GetValueOrDefault(t.Id) is { Count: > 0 }).Select(t => t.Id).Distinct()])
+                templateVersionId, [.. bound.Select(t => t.Table.Id).Distinct()])
             .ConfigureAwait(false);
-        foreach (var table in tables)
+        var known = new Dictionary<(int TableDefId, string Methodologies), RequiredInputPlan>();
+        foreach (var (table, sheetCopyId, methodologyIds) in bound)
         {
-            if (bound.GetValueOrDefault(table.Id) is not { Count: > 0 } methodologyIds)
+            // Copies with the same bindings share the plan of the original.
+            var same = (table.Id, string.Join('.', methodologyIds));
+            if (known.TryGetValue(same, out var shared))
             {
+                if (!shared.IsEmpty)
+                {
+                    result[(table.Id, sheetCopyId)] = shared;
+                }
+
                 continue;
             }
 
@@ -123,9 +148,10 @@ public sealed class RequiredInputsScanner(
                 .ConfigureAwait(false);
             var plan = new RequiredInputPlan(
                 applicable, MethodologyRequiredInputs.ColumnIds(applicable), await StatusRuleAsync(templateVersionId, table.Id, ct).ConfigureAwait(false));
+            known[same] = plan;
             if (!plan.IsEmpty)
             {
-                result[table.Id] = plan;
+                result[(table.Id, sheetCopyId)] = plan;
             }
         }
 

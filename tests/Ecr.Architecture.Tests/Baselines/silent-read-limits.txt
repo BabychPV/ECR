@@ -89,6 +89,7 @@ screen|src/Ecr.Application/Templates/PublishChecks.cs|Take(5)|2|examples or name
 screen|src/Ecr.Application/Workflow/ScopedApprovalRouteHandlers.cs|Take(MaxListed)|1|list shown to a person; not proven that it says it is a part
 screen|src/Ecr.Infrastructure/Jobs/CalcSubjectRunJob.cs|Take(5)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Infrastructure/Jobs/DbJobQueuePosition.cs|TOP(200)|1|jobs counted before this one
+screen|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.SharedJob.cs|TOP(MostAhead)|1|jobs counted before the one that holds the sheet, in the text of the refusal; the hold does not depend on it
 screen|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|6|failures in a mail digest
 screen|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|examples or names in a message; that it says there are more is not proven
@@ -176,6 +177,7 @@ bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxSettleTab
 bounded|src/Ecr.Api/Security/CspReportParser.cs|Take(MaxReportsPerRequest)|1|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Documents/Discussions/TableDiscussionAccess.cs|Take(MaxMentions)|1|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|loop<4|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Documents/TableQuery/TableQueryEngine.cs|Take(FormulaSampleRows)|1|a sample in memory that only chooses the kind of the filter (the rule of the client); no row leaves the answer
 bounded|src/Ecr.Application/Integration/DataSourceHandlers.cs|loop<16|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Application/Integration/JobCompletionWarning.cs|loop<4|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Application/Integration/ProbeSourcePathHandler.cs|Take(MaxSuggestions)|1|suggestions of similar names
@@ -195,7 +197,7 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods * Math.M
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)|1|months of one document year
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
-bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs|TOP(2147483647)|5|the largest int: cuts nothing, only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs|TOP(2147483647)|6|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
 bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document

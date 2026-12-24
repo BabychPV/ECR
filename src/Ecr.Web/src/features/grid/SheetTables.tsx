@@ -5,7 +5,7 @@ import { Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
 import { focusSoon } from '@/shared/a11y/focus';
 import { localized } from '@/shared/i18n/localized';
-import { TableChatBadge } from '@/features/tableChat/TableChatBadge';
+import { TableChatBadge } from '@/features/tableChat/TableChatBadgeSlot';
 import { t } from '@/shared/i18n';
 import { DocumentGrid } from './DocumentGrid';
 import { tableNumber } from './tableTreeModel';
@@ -495,9 +495,10 @@ export function SheetTables({
  * carries a caption of what will happen: the table will load when it is
  * scrolled to.
  *
- * ⚠ The height is the same `60vh`: the lazy-mounting mechanism itself depends on it
- * (`TableSlotMinHeight` comment), and a more compact placeholder would fit more slots
- * on the screen than there are tables — i.e. would mount them all at once.
+ * ⛔ No height of its own: it fills what the slot reserves (`TableSlotMinHeight`, the lazy-mounting mechanism depends on that
+ * height). A fixed `60vh` was taller than the reserve as soon as a line more stood above the tables (a returned document:
+ * grid 269px, slot 429px, placeholder with its heading 459px), so the page moved by 30px when the grid came
+ * (`e2e/lazyTables.spec.ts`). `12rem` is the smallest grid: it matters only at full screen, where the slot reserves nothing.
  */
 export function LazyTablePlaceholder({
   onLoad,
@@ -509,8 +510,8 @@ export function LazyTablePlaceholder({
   readonly onFocus?: () => void;
 } = {}): JSX.Element {
   return (
-    <Box pos="relative" data-testid="lazy-table-placeholder">
-      <Skeleton height="60vh" radius="sm" animate={false} />
+    <Box pos="relative" style={{ flexGrow: 1, minHeight: '12rem' }} data-testid="lazy-table-placeholder">
+      <Skeleton height="100%" radius="sm" animate={false} style={{ position: 'absolute', inset: 0 }} />
       {/* ⚠ Theme text colour, not `dimmed`: pale on the grey skeleton strip would
           not reach AA. */}
       <Text size="sm" pos="absolute" top="var(--mantine-spacing-md)" left="var(--mantine-spacing-md)">

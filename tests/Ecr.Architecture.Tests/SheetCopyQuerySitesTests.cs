@@ -39,6 +39,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "integ-pi-binding-next: not a query — table names from the store's list are only grouped into a refusal kind (projects/documents/…)",
         ["src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs"] = "прогрів: лише оригінальні екземпляри таблиць (SheetCopyId == null), відповіді відкидаються",
         // ── копієвідомі (RS 1–4) ──
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = "R4: each approval carries its SheetCopyId, the reader asks for the month of ONE copy (null - the original)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] =
+            "R4: a set belongs to a SHEET, whatever copy is approved; the count and the version migration take approvals of the original and of copies alike",
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] =
             "цілі (таблиця, копія) у кожному періоді; Q-17 (рік, дзеркала якоря) — лише оригінал",
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
@@ -55,6 +58,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs"] =
             "moves misplaced marks of originals only, to the original of the owner's month (SheetCopyId IS NULL on both sides); the "
             + "marks of a copy were never misplaced",
+        ["src/Ecr.Infrastructure/Persistence/TableQueryCellReader.cs"] =
+            "filter and sort of one table: everything by the id of the instance, and a sheet copy has its own instance",
         ["src/Ecr.Infrastructure/Persistence/RowLockStore.cs"] =
             "B75: наявні рядки блокування — екземпляр САМЕ своєї копії (SheetCopyId = запиту; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/WorkflowStore.cs"] =
@@ -130,7 +135,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/FullyApprovedMonths.cs"] =
             "a month counts as approved only with the original AND every copy approved, each by its own state (SheetCopyId = Id of its row)",
         ["src/Ecr.Infrastructure/Persistence/RegistryImpactStore.cs"] =
-            "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал",
+            "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал; "
+            + "readers by a template formula: the original or a copy, the document is recalculated with its copies",
         ["src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs"] =
             "D-NEW: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =

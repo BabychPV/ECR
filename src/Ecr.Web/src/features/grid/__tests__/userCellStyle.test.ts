@@ -3,19 +3,16 @@ import type { TableSliceDto } from '@/api/types';
 import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 import {
-  colourableCells,
   StandardColours,
   ThemeShades,
   userStyleOf,
   withUserStyle,
-  areaChunks,
-  areaOf,
-  canColourCell,
   isLightHeaderFill,
   headerStyleProps,
-  scopeRange,
   withRowStyle,
 } from '../userCellStyle';
+import { canColourCell, colourableCells, scopeRange } from '../colourScope';
+import { areaChunks, areaOf, colourVariables } from '../cellStyleAreas';
 import { applyStylePatches, chunkPatches, isValidPatch } from '../cellStylePatches';
 
 /**
@@ -308,5 +305,27 @@ describe('areaChunks: стеля 50 000', () => {
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks.flatMap((c) => c.rowKeys ?? [])).toHaveLength(1000);
     expect(chunks.every((c) => (c.rowKeys?.length ?? 0) * 60 <= 50_000 && c.allColumns === true)).toBe(true);
+  });
+});
+
+describe('colourVariables: what a colour click sends', () => {
+  const range = { fromRow: 0, toRow: 0, fromColumn: 0, toColumn: 0 };
+  const style = { backgroundHex: '#ffffff' };
+
+  it('a selection goes as cells, without an area', () => {
+    const s = slice();
+    const sent = colourVariables(s, range, range, 0, 'selection', style);
+
+    expect(sent.areas).toBeNull();
+    expect(sent.cells).toEqual([{ rowKey: s.rows[0]?.rowKey, columnCode: s.columns[0]?.code, ...style }]);
+  });
+
+  it('a row goes as one area; its cells are only for the optimistic update', () => {
+    const s = slice();
+    const sent = colourVariables(s, range, scopeRange(s, range, 0, 'row'), 0, 'row', style);
+
+    expect(sent.areas).toEqual([{ rowKeys: [s.rows[0]?.rowKey], allColumns: true }]);
+    expect(sent.cells).toHaveLength(s.columns.length);
+    expect(sent.style).toEqual(style);
   });
 });

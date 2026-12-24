@@ -2,8 +2,8 @@ import { useState, type JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@/api/queryKeys';
-import type { DocumentTableDto } from '@/api/types';
+import type { DocumentTableDto, TableSliceDto } from '@/api/types';
+import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 import { permitHistoryKey, type DocumentPermitHistory } from '../api';
 import { CellSplitDialog } from '../CellSplitDialog';
@@ -118,7 +118,18 @@ describe('B149: HeaderSplitDialog — один PUT на збереження', (
       ],
     };
     const server = holdWrites({
-      read: (url) => (url.includes('/tables/') ? slice : history),
+      read: (url) =>
+        url.endsWith('/rows/by-keys')
+          ? {
+              from: null,
+              page: { slice: { ...slice, columns: [], rows: [] }, cellColumns: [], rows: slice.rows.map((row) => ({ k: row.rowKey, v: row.rowVersion, c: [], t: 'Item', l: row.label })) },
+              totalRows: 2,
+              rowsetToken: '',
+              rowsetChanged: false,
+            }
+          : url.includes('/tables/')
+            ? slice
+            : history,
       write: () => ({ body: history }),
     });
 
@@ -126,7 +137,8 @@ describe('B149: HeaderSplitDialog — один PUT на збереження', (
       const client = useQueryClient();
       useState(() => {
         client.setQueryData(permitHistoryKey(3, 202602), history);
-        client.setQueryData(queryKeys.slices.one(51, 202602), slice);
+        // ✎ Paging: the rows the grid has loaded (frame + page).
+        seedSlice(client, slice as unknown as TableSliceDto);
 
         return true;
       });

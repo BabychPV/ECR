@@ -2491,7 +2491,7 @@ What changed in a submitted sheet since its submission (fx-submitted-sheet-sourc
 before the decision. Every method is one command; the token of the list goes back with the approval (`ApproveSheetRequest.SeenChanges`),
 and `409 err.ECR-DOC-0409.changedSinceSeen` with `count` refuses numbers not seen: cells of the sheet and results of methodologies.
 A page looks at a limited number of records (`window`), so it has the same price whatever has changed; the count is exact when all
-the records fit, otherwise the screen says «at least».
+the records fit, otherwise the screen says «at least». A call from a cursor counts only the cells it returns: the total is of the first page.
 
 ```csharp
 public interface ISubmittedSheetChangeStore
@@ -2670,7 +2670,7 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
 
 #### `IRecalcOutbox`
 
-integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
+integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`: readers by a methodology or by a template formula, open and grace months); it queues nothing for these documents after the commit. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
 
 ```csharp
 public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
@@ -3783,7 +3783,7 @@ public interface IMethodologySourceReadStore
 
 «Які документи зачепила правка довідника» (RT-25, FEATURE-REGISTRY-TABLES §5.10): документи
 ВІДКРИТИХ періодів (`Open`/`Grace`), чий актуальний прогін дав числа за версією методології, що
-читає довідник (`cfg.RegistryUse`, `SourceKind = 1`). ✎ 2026-12-23: закритий для вводу місяць повертається, доки його можна перерахувати (вікно проєкту відкрите або місяць відкрито для документа); інші закриті — ні (`D-39`).
+читає довідник (`cfg.RegistryUse`, `SourceKind = 1`), and documents with a table whose template formula reads it (`SourceKind = 0`, `RegistryImpactRow.FormulaTable`) until a run that began after the change is current. ✎ 2026-12-23: закритий для вводу місяць повертається, доки його можна перерахувати (вікно проєкту відкрите або місяць відкрито для документа); інші закриті — ні (`D-39`).
 
 ```csharp
 public interface IRegistryImpactStore
@@ -4167,6 +4167,7 @@ public interface IConditionalFormatStore
 public interface ICellStyleStore
 {
     public Task<IReadOnlyList<CellStyle>> ReadInstanceAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
+    public Task<IReadOnlyList<CellStyle>> ReadRowsAsync(PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellStyle>>> ReadInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
     public Task<IReadOnlyList<CellStyle>> LoadForUpdateAsync(
@@ -4238,6 +4239,50 @@ public interface ICellSourceCatalog
     public Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadValuesAsync(long tableInstanceId, int periodKey, CancellationToken ct);
     public Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct);
     public Task InvalidateTableAsync(int tableDefId, CancellationToken ct);
+}
+```
+
+#### `ITableTotalsReader`
+
+doc-server-paging §4: what `GET …/totals` reads besides the slice. Order of use: `MarkAsync`, then the values, then
+`StateAsync`; the mark is a true watermark only when no row (deleted ones too) has a version above it and the live row count
+is the one that was summed. `GroupsAsync` sums a plain table in one statement; `null` - the period is in the archive.
+
+```csharp
+public interface ITableTotalsReader
+{
+    public Task<ulong> MarkAsync(CancellationToken ct);
+    public Task<TableVersionState> StateAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
+    public Task<IReadOnlyList<ColumnCellGroup>?> GroupsAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+}
+```
+
+#### `ITableQueryCellReader`
+
+doc-server-paging (PR 4): cells of the few columns a server filter / sort / distinct needs, one command - the slice's join
+(instance → live rows → cells) on the clustered key `(PeriodKey, TableRowId, ColumnDefId)` with `ColumnDefId IN (…)`.
+Empty = nobody has filled these columns; `null` = the year is archived (V8-02): only then the caller reads through
+`ICellStore`. `OverlayOwnersAsync` (Q-17), only when an asked column belongs to another period: its values come from the
+owner's instance by the slice's own overlay, restricted to the asked columns.
+
+```csharp
+public interface ITableQueryCellReader
+{
+    public Task<IReadOnlyList<CellRecord>?> ReadColumnsAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+    public Task<IReadOnlyList<CellRecord>> OverlayOwnersAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyList<CellRecord> stored, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+}
+```
+
+#### `ITableRowStateReader`
+
+doc-server-paging (PR 1): version and orphan flag of the rows of ONE page by id, one command, a seek on the clustered key
+`(PeriodKey, Id)`. The page order itself comes from `IRowStore.GetRowIdsAsync` (index-only, `IX_TableRow_Live`); an
+archived period has no hot rows, and the slice then falls back to `IRowStore.GetRowsAsync`.
+
+```csharp
+public interface ITableRowStateReader
+{
+    public Task<IReadOnlyList<RowState>> ReadAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
 }
 ```
 
@@ -4954,8 +4999,8 @@ public interface IValidationResultStore
 на поданому/затвердженому аркуші — окрема відмова `lockedOverridesLost` → `409 ECR-DOC-0409`
 (`migrateLockedOverrides`), звіт `lockedOverridesLost` (кількість позначок) і `lockedOverrideItems` (код аркуша,
 період, статус; ≤ 200), без значень; після повернення аркуша в роботу перенос знімає позначку, як для решти D-461.
-Формульні
-колонки перенесених аркушів не перераховуються до повернення аркуша в роботу. Ціль не опублікована,
+Числа
+затверджених аркушів не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються після переносу. Ціль не опублікована,
 з іншого шаблону чи та сама — `422 ECR-TMPL-0422`. Подія — `aud.SecurityEvent`
 (`DocumentVersionMigrated`). Сигнатури — у `src/Ecr.Application/Ports/IDocumentVersionMigrationStore.cs`.
 
@@ -5001,6 +5046,20 @@ public interface IWorkflowStore
     public Task<bool> HasSubmittedSheetsAsync(int projectId, PeriodKey periodKey, CancellationToken ct);
 }
 ```
+
+#### `IApprovedContentStore`
+
+R4: з чим затверджено аркуш. `CaptureAsync` зберігає активні прив'язки результатів аркуша (один набір на різний вміст) і межу
+рядків; лише в транзакції остаточного затвердження, під винятковим блокуванням аркуша. `CountMissingAsync` — скільки
+затверджених аркушів такого запису не мають (картка `approvedcontent`; хто змінює прив'язки сам, чекає нуля). Сигнатури — у
+`src/Ecr.Application/Ports/IApprovedContentStore.cs`.
+
+#### `IApprovedResultBindings`
+
+R4: прив'язки результатів місяців документа: для затвердженого аркуша — ті, з якими його затверджено, для решти — теперішні.
+Реалізує те саме сховище, що й `IMethodologyStore`; усі читачі результатів ідуть через `ResultBindings.ReadAsync`.
+`IMethodologyStore.GetColumnResultBindingsAsync` дає теперішні прив'язки й призначений для роботи з шаблоном чи методологією.
+Сигнатури — у `src/Ecr.Application/Ports/IApprovedResultBindings.cs`.
 
 #### `ISheetEditGate`
 
@@ -5280,7 +5339,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-DOC-0409.reopenWrongState` | 409 | ✎ b31: `POST /documents/{id}/reopen` для аркуша (або копії), що вже в `Draft`: відмова СТАНУ, не прав (`status = Draft`). Без `Document.Reopen` лишається `403 ECR-ACCS-0403 permission` (права — першими, стан чужому не розкривається); `403 reopenDenied` — лише коли відмова не про стан (грант, роль кроку, архів, симуляція) |
 | `err.ECR-DOC-0409.migrateProjectArchived` | 409 | перенос документів на нову версію шаблону: проєкт в архіві (ФВ-7.5) |
 | `err.ECR-DOC-0409.migrateSheetsLocked` | 409 | перенос версії зачепив би подані/затверджені аркуші (LP-32; решта поданих переноситься без змін) |
-| `err.ECR-DOC-0409.migrateLockedMonths` | 409 | the move to a year template would change a value that a submitted or approved month shows: a shared (non-month) value, a value on a row the first month does not have, or a shared column the recalculation writes anew; in every layout also when the version binds the column to other results of methodologies (`refusals` has `lockedMonthsChange`; `lockedSheetItems` lists sheet, period and status, `items` of kind `LockedMonthValue` the columns with the number of months, `columns` of the refusal the first three, `months` the sheets with their months; a copy of a sheet has its number: `GAS (2)`). A row that would appear or disappear with a value refuses, also with a default one. Totals of the year don't refuse. `items` report without a refusal: `LockedMonthRowsAppear`, `LockedMonthRowsDisappear` (empty rows, `values` counts them) and `YearTotalFormula`; `newValue` names the months |
+| `err.ECR-DOC-0409.migrateLockedMonths` | 409 | the move to a year template would change a value that a submitted or approved month shows: a shared (non-month) value, a value on a row the first month does not have, or a shared column the recalculation writes anew; in every layout also when the version binds the column to other results of methodologies (`refusals` has `lockedMonthsChange`; `lockedSheetItems` lists sheet, period and status, `items` of kind `LockedMonthValue` the columns with the number of months, `columns` of the refusal the first three, `months` the sheets with their months, `sheetMonths` the same by the names of the sheets; a copy of a sheet has its number: `GAS (2)`). A row that would appear or disappear with a value refuses, also with a default one. Totals of the year don't refuse. `items` report without a refusal: `LockedMonthRowsAppear`, `LockedMonthRowsDisappear` (empty rows, `values` counts them) and `YearTotalFormula`; `newValue` names the months |
 | `err.ECR-DOC-0409.migrateLockedOverrides` | 409 | ✎ V-7: перенос версії зняв би ручні значення замість формул (D-461) на поданих/затверджених аркушах (`lockedOverrides`, `lockedOverrideSheets`, `lockedOverrideItems` — `SHEET\|період\|статус`); спершу повернути аркуші в роботу |
 | `err.ECR-SCHM-0422.migrateDataLoss` | 422 | перенос версії в режимі `Safe` втратив би дані |
 | `err.ECR-SCHM-0422.migrateMonthLinkConflict` | 422 | the move to another template version: two columns claim the same month of the same name (`cfg.MonthInputAlias`); `first`, `second`, `name`, `month`, all pairs in `monthLinkConflicts`, refusal `monthLinkConflict` |
@@ -5676,7 +5735,14 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/header` | `Document.View` | 8 |
 | `PATCH` | `/api/v1/documents/{id}/header` | — (через грант Write на проєкт) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}` | `Document.View` | 1 |
-| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/compact` | `Document.View` (perf-doc93: той самий зріз, ті самі права й відмови, компактною формою `CompactTableSliceDto`; ✎ `?rows=N` (1..1000) — лише перші N рядків у порядку сітки й `totalRows` — скільки рядків у зрізі всього (перший екран великої таблиці) — коди колонок один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів; читає сітка документа) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/compact` | `Document.View` (perf-doc93: той самий зріз, ті самі права й відмови, компактною формою `CompactTableSliceDto`; ✎ `?rows=N` (0..2000; doc-server-paging: 0 = frame without rows, every `rows` answer adds `rowsetToken`, `hasRowLabels` (any live row of the table has a label) and `paging { cellBudget, minRows, maxRows, pageRows }`) — лише перші N рядків у порядку сітки й `totalRows` — скільки рядків у зрізі всього (перший екран великої таблиці) — коди колонок один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів; читає сітка документа) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows` | `Document.View` (doc-server-paging PR 1: `from` (0..) + `count` (1..`Documents:Paging:MaxRows`, else 422) rows in grid order, `rowset` = the client's token; → `CompactRowsPageDto { from, totalRows, rowsetToken, rowsetChanged, page }` - `page` is the compact slice of these rows (same rights, masking and maps, columns in the frame `compact?rows=0`); hidden - the same 404 as the slice) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/totals` | `Document.View` (doc-server-paging §4: totals row of the whole table with the read rights and masking of the slice; → `TableTotalsDto { columns: { code: { sum, count } }, watermark, totalRows, rowsetToken }`; summed types Decimal/Int/Formula/Calculated, value = cell → row default → column default, empty or non-numeric is not an addend; `watermark`: every edit with a row version at or below it is in the sums, none above it is; `null` - NOT settled (the table kept changing or another transaction was open during the read): do not add own deltas, do not replace settled totals, ask again; hidden - the same 404 as the slice) | 1 |
+| `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows/by-keys` | `Document.View` (doc-server-paging PR 1: `{ rowKeys (1..MaxRows), rowset }` → the same `CompactRowsPageDto` for those rows in grid order, unknown keys skipped, `from` - only for ONE key: the place of its row in grid order, for a jump to a row that is not loaded) | 1 |
+| `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/query` | `Document.View` (doc-server-paging PR 4: one «Apply» on a table larger than one page - `{ filters: [{ col, op, v, v2, vs }], sort: [{ col, dir }], manualOnly? }` with the #1415 semantics (C# port `TableQueryEngine`, golden fixture `tests/fixtures/table-query-matrix.json` gated in vitest and xUnit) → `TableQueryResultDto { viewToken, matched, total, rowKeys, groups[{ rowKey, shown, total }], totals{ code: { sum, count } }, watermark, manualToken }`; `manualOnly` - only rows with a manual value the reader sees, `total` counts those rows, `manualToken` - the set they were taken from (as in `GET …/manual-cells`), + 1 command; `totals` - over the matching data rows only, `watermark` - as in `GET …/totals`, for the rows and the sums alike (`null` - not settled); 13 commands whatever the size (15 for a year layout); same rights and per-cell mask as the page (Q-17 owner-masked cells are absent); a column outside the reader's view, existing or not - one 422 `err.ECR-REQ-0422.tableQueryColumn`; an empty item, an operator the column's kind does not have or an unknown `dir` - 422 `…tableQueryInvalid`; more than `Documents:Paging:MaxFilters` / `MaxSortLevels` / `MaxFilterValues` (at least `DistinctCap`) - 422 `…tableQueryTooLarge`; hidden table - the slice's 404) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/manual-cells?step=&rowKey=&columnCode=&index=` | `Document.View` (manual values of a table larger than one page: counter and ‹ › steps → `ManualCellsDto { count, token, cell: { rowKey, columnCode, position, index } }`; `step` 1 / -1 - the next / previous manual cell from the place given, round the end, 0 - `cell` is `null`; a place that is no longer manual or a row that is gone gives the nearest cell; `position` - grid row, so the page need not be loaded; `token` - changes with the set; the size does not depend on the number of cells; same mask as the slice's `manualCells`) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/columns/{code}/distinct` | `Document.View` (doc-server-paging PR 4, owner decision 21.12: set filter list - the first N values by count, N = `Documents:Paging:DistinctCap` → `ColumnDistinctDto { values[{ value, label, count }], truncated, totalDistinct, cap }`; note `grid.query.valuesShown` «showing N of M, refine by search»; same mask and 422 as `query`) | 1 |
+| `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/columns/{code}/distinct` | `Document.View` (doc-server-paging PR 4: the same list searched over ALL values - `{ search }`, contains, any case, by the label of a lookup, in the UI language; `totalDistinct` and `truncated` are those of the matches; in the body, because the text may be document data; longer than `Documents:Paging:MaxSearchLength` - 422 `…tableQuerySearchTooLong`) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source` | `Document.View` (D-463 «Звідки це значення»: `rowKey`, `columnDefId`; доступ рівно до комірки — видимість документа, право в проєкті, Deny аркуша/таблиці/колонки, прихована колонка, Q-17, існування рядка; невидиме — та сама `404 err.ECR-DOC-0404.document`, що й у зрізу; комірка без мапінгу — `200` з порожнім `sources`; вікно — `Period.FoldBounds`, як у матеріалізації: колонка місяця — лише свій місяць (`windowMonth`), Q-17 — період-власник (`windowPeriodKey`), поза періодом — `periodFromUtc = null`; `sources[].fold` — значення за правилом згортки тим самим кодом (`CollectedFold`, ≤ 50 000 точок, інакше `TooManyPoints`) і порівняння з останнім записом журналу змін комірки: `Match`/`ManualEdit`/`NotUpdated`/`NotWritten`/`NotComparable`; D-465: `eventSources[]` — для рядка події `EF-…`: подія (ID, назва, час у поясі проєкту й UTC, елемент, `Modified`, стан зв'язку, останній синк), шаблон, атрибут колонки, значення PI за останнім прочитанням, «що записав би синк», комірка, `comparison`/`reason`; інші рядки — порожньо без жодного звернення) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/points` | `Document.View` (D-463: те саме + `mapId` мапінгу комірки (чужий — та сама 404); точки лише вікна періоду комірки; `limit` 1..500) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/series` | `Document.View` (D-463: те саме + `mapId`; ≤ `buckets` (1..2000) кошиків за період комірки) | 5 |
@@ -7602,7 +7668,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   ✎ b11 (огляд b11-2 (A) + огляд координатора 24.11): ворота тримають рік і тоді, коли жива ВЛАСНА задача перерахунку чи
   формул документа (натискання, `-auto`, прохід читача, формули, SHEETNAME); тоді той самий 422 `ECR-SUB-4221` несе
   `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** (перерахунок документа в черзі або йде). Так само тримає
-  перерахунок проєкту після переносу версії (`project{id}-migrate-recalc`), доки не поставить завдань документів. Каскад залежних
+  кожен перерахунок усього проєкту (`project{id}-…`: кнопка, перенос версії), доки не поставить завдань документів, і задача після
+  зміни довідника - ті документи, які вона назвала або знайде за довідником і роком. Доки документ не має власної задачі, ключі -
+  **`….projectRecalculationPending`** і **`….registryRecalculationPending`** з `percent`, `ahead` (задач попереду), `minutes`. Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу
   (`itg.RecalcOutbox`), без обмеження в часі. Той самий 422 `ECR-SUB-4221` (і знахідка `validate`) несе один із ключів

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '@/features/grid/autosave';
 import { DocumentGrid } from '@/features/grid/DocumentGrid';
+import { loadedSliceOf } from '@/features/grid/paging/pagedRows';
 import { resetPending } from '@/features/grid/pendingStore';
 import { refreshSlices } from '@/features/grid/sliceCache';
 import { resetSliceReadMarks } from '@/features/grid/sliceReadMarks';
@@ -261,7 +262,7 @@ describe('previous results shown: until the rows on the screen are read again', 
     await pause();
 
     act(() => followRecalculation(page.client, 'edit-1', 1, March, { settle: true }));
-    await waitFor(() => expect(page.client.getQueryData<TableSliceDto>(['table-slice', 1, March])?.rows[0]?.cells['C1']).toBe(8));
+    await waitFor(() => expect(loadedSliceOf(page.client, { tableInstanceId: 1, periodKey: March })?.rows[0]?.cells['C1']).toBe(8));
     await waitFor(() => expect(words()).toBe(false));
     expect(page.reads()).toBe(0);
   });

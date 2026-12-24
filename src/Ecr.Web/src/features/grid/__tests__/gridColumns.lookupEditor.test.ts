@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { h } from '@revolist/revogrid';
 import type { ColumnDataSchemaModel, EditCell, EditorBase, EditorCtrCallable, VNode } from '@revolist/revogrid';
 import type { ColumnDto, RegistryEntryDto, TableSliceDto } from '@/api/types';
 import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 import { coerce } from '../edits';
-import { lookupIdOfText } from '../LookupCellEditor';
-import { unitIdOfCode } from '../UnitCellEditor';
+import { listEditorPiece } from '../gridPieces';
+import { lookupIdOfText, unitIdOfCode } from '../pastedIdentifier';
 
 /** `EditorBase.render` is typed as a UNION (`VNode | VNode[] | string | void`) — the editor here always returns exactly a `VNode`, so the test narrows it once here rather than in every call. */
 function renderOf(instance: EditorBase): VNode {
@@ -25,6 +25,9 @@ function renderOf(instance: EditorBase): VNode {
  * THROUGH the returned `column.editor` — called with the REAL `h` (stencil),
  * not a stub, to prove the actual VNode shape that RevoGrid will see.
  */
+
+// The grid asks for the list as soon as it is on the screen.
+beforeAll(async () => void (await listEditorPiece.get()));
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
   return {

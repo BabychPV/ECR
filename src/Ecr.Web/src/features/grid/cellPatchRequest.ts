@@ -1,13 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import type { PatchCell, PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api/types';
+import type { PatchCell, PatchCellsRequest, PatchCellsResponse } from '@/api/types';
+import { updatePagesWithRows } from './paging/pagedRows';
+import { noteOwnEdits } from './paging/ownEdits';
 import { applyPatchToSlice } from './sliceApply';
-import { keepSliceRead } from './sliceReadTime';
 import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
-import { refreshCalcIssuesAfterSave } from '@/features/calculationIssues/refreshIssues';
+import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { noteDocumentChanged, noteSavedCells } from '@/features/documents/issues/savedEdits';
 
 /*
@@ -207,44 +208,43 @@ export function applyPatchLocally(
   request: PatchCellsRequest,
   response: PatchCellsResponse,
 ): void {
-  const key = queryKeys.slices.one(request.tableInstanceId, request.periodKey);
+  const at = { tableInstanceId: request.tableInstanceId, periodKey: request.periodKey };
+  const frameKey = queryKeys.slices.frame(request.tableInstanceId, request.periodKey);
 
-  // ⛔ `G1-01`: a slice `GET` that started BEFORE this `PATCH` committed (refetch after
-  // recalculation, `addRow`, "Keep mine") is NOT cancelled by `setQueryData`: its
-  // response, read from the old DB, would overwrite the cache with old values and
-  // OLD row versions - the value "disappears" from the screen, and the next own
-  // edit of the row gets `409`. So if the slice is being read right now, after the
-  // local application the read is RESTARTED: `refetchType: 'all'`
-  // cancels the in-flight request (`cancelRefetch`, silently - no error state) and
-  // issues a new one that reads after the commit. An extra `GET` only when the
-  // windows really overlapped; in the normal case `CL-01` stays request-free.
-  const racing = queryClient.getQueryState(key)?.fetchStatus === 'fetching';
+  // ⛔ `G1-01`: a table read that started BEFORE this `PATCH` committed (refetch after recalculation, `addRow`, "Keep mine") is
+  // NOT cancelled by a cache write: its response, read from the old DB, would bring back old values and OLD row versions - the
+  // value "disappears" from the screen, and the next own edit of the row gets `409`. ✎ Paging: the frame read is RESTARTED
+  // (`refetchType: 'all'` cancels it silently and reads after the commit); a page read in flight is dropped by the grid's loader
+  // itself (`writeCountOf` moved) and read again. In the normal case `CL-01` stays request-free.
+  const racing = queryClient.getQueryState(frameKey)?.fetchStatus === 'fetching';
 
-  queryClient.setQueryData<TableSliceDto>(key, (slice) =>
-    slice === undefined
-      ? slice
-      : keepSliceRead(slice, applyPatchToSlice(
-          slice,
-          request,
-          response,
-          // ✎ D-461: author of the manual value for the hint - from the already-read `/me` (no request).
-          queryClient.getQueryData<{ userName?: string | null }>(['me'])?.userName ?? null,
-        )),
-  );
+  // ✎ Paging (`applyPatchToPage`, DESIGN §3): every page entry holding one of the rows - the natural order, a filtered view,
+  // rows read by key. Rows that are not loaded have nothing to update: they are read with the saved values when they come into view.
+  // ✎ D-461: author of the manual value for the hint - from the already-read `/me` (no request).
+  const author = queryClient.getQueryData<{ userName?: string | null }>(['me'])?.userName ?? null;
+  const noted = new Set<string>();
+  updatePagesWithRows(queryClient, at, new Set(request.rows.map((row) => row.rowKey)), (slice) => {
+    const next = applyPatchToSlice(slice, request, response, author);
+    noteOwnEdits(queryClient, at, request, slice, next, noted);
 
-  // ⚠ And the slice is marked stale - WITHOUT a request (`refetchType: 'none'`).
-  // A judgment worth stating aloud: local application does not know the
-  // computed columns, and the slices' `staleTime` is 5 min (`CL-02`), so without this
-  // line the recalculation result would not appear until re-entry. This way it
-  // appears on the next grid mount (sheet switch), costing
-  // no request right now.
-  //
-  // ⛔ Specifically AFTER `setQueryData`: a successful cache write clears the
-  // `isInvalidated` mark, so the reverse order would mark nothing.
+    return next;
+  });
+
+  // ⚠ And the table is marked stale - WITHOUT a request (`refetchType: 'none'`). A judgment worth stating aloud: local
+  // application does not know the computed columns, and the slices' `staleTime` is 5 min (`CL-02`), so without this line the
+  // recalculation result would not appear until re-entry. This way it appears on the next grid mount (sheet switch), costing
+  // no request right now. ⚠ Only the FRAME: a stale page is re-read by the loader at once when visible, i.e. a `GET` per save.
+  // The frame's re-read marks every page stale itself (`frameQueryOptions`).
   void queryClient.invalidateQueries({
-    queryKey: key,
+    queryKey: frameKey,
+    exact: true,
     refetchType: racing ? 'all' : 'none',
   });
+
+  // A manual value set or given back: the counter of a long table and an active «manual values only» follow (nobody looks - no request).
+  if (request.rows.some((row) => row.cells.some((cell) => cell.isEmpty || cell.value == null || typeof cell.overrideReason === 'string'))) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.slices.manual(request.tableInstanceId, request.periodKey), exact: true });
+  }
 
   // ⛔ `FR-2.16`: the "out of window" marker is behind `import()`, not static (`D-132`,
   // comment in `outOfWindowMarks.ts`); an empty module response does not pull it in.
@@ -304,7 +304,7 @@ export function refreshStaleness(
   // A change without cells (a row added or deleted, `refreshAfterDataChange`): the chip waits for its consequences the same way.
   else noteDocumentChanged(documentId);
   // ✎ DOCUX L1 (BUG-6): a row from the calculation problem list was fixed - the list is re-read immediately (strip above the grid).
-  refreshCalcIssuesAfterSave(queryClient, documentId, savedRowKeys);
+  whenRefreshIssues(queryClient, documentId, (module) => module.refreshCalcIssuesAfterSave(queryClient, documentId, savedRowKeys));
 
   const summaryKey = ['document', documentId, periodKey] as const;
   const summary = queryClient.getQueryData<{ resultsStale?: boolean | null }>(summaryKey);

@@ -2464,9 +2464,9 @@ public sealed class RecalculationService(
                 (result ??= [])[table.Id] = [.. foreign.Select(f => f.Column.Id)];
             }
 
-            if (foreign.Any(f => f.Column.IsComputed))
+            if (foreign.Any(f => f.OwnerComputes))
             {
-                (computed ??= [])[table.Id] = [.. foreign.Where(f => f.Column.IsComputed).Select(f => f.Column.Id)];
+                (computed ??= [])[table.Id] = [.. foreign.Where(f => f.OwnerComputes).Select(f => f.Column.Id)];
             }
         }
 
