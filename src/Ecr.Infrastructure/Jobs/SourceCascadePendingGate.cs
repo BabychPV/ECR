@@ -626,12 +626,15 @@ public sealed partial class SourceCascadePendingGate(
                         && (e.ConsumerTemplateId == consumerTemplateId || templates.Contains(e.ConsumerTemplateId)))
             .ToLookup(e => e.ConsumerTemplateId);
         var direct = bySink.SelectMany(g => g.Select(e => e.EdgeKey)).ToHashSet();
+
+        // Every link reads the year of its consumer, so the chain stays in one year; only a link of the scope "All" may leave it.
+        int? onlyYear = bySink.Any(g => g.Any(e => e.Scope.Kind == PeriodScopeKind.All)) ? null : consumerYear;
         var chosen = new Dictionary<(int Edge, int Year), long>(
             ChosenSourcesProbe is not null
                 ? await ChosenSourcesProbe(direct, ct).ConfigureAwait(false)
                 : direct.Count == 0
                     ? new Dictionary<(int Edge, int Year), long>()
-                    : await ChosenDirectAsync(direct, await consumerProject().ConfigureAwait(false), ct).ConfigureAwait(false));
+                    : await ChosenDirectAsync(direct, await consumerProject().ConfigureAwait(false), ct, onlyYear).ConfigureAwait(false));
 
         var result = new HashSet<SourceNode>();
         var frontier = new List<(int Template, int Year)> { (consumerTemplateId, consumerYear) };
@@ -664,8 +667,9 @@ public sealed partial class SourceCascadePendingGate(
 
     /// <summary>✎ hse400-direct-ref P2: документ-джерело прямого посилання за кожен рік — у ПРОЄКТІ споживача (фільтр ДО вибору).</summary>
     internal async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenDirectAsync(
-        HashSet<int> edgeKeys, int projectId, CancellationToken ct)
+        HashSet<int> edgeKeys, int projectId, CancellationToken ct, int? onlyYear = null)
     {
+        var (firstPeriod, lastPeriod) = onlyYear is { } year ? (year * 100, (year * 100) + 99) : (0, int.MaxValue);
         var ids = edgeKeys.Select(k => -k).ToList();
         var readable = SourceLinks.ReadableTableIds(db);
         var rows = await (
@@ -676,7 +680,7 @@ public sealed partial class SourceCascadePendingGate(
                 join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
                 where readable.Contains(d.Id)
                 join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
-                where i.SheetCopyId == null
+                where i.SheetCopyId == null && i.PeriodKeyValue >= firstPeriod && i.PeriodKeyValue <= lastPeriod
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                 where doc.ProjectId == projectId
                 join p in db.Projects.AsNoTracking() on doc.ProjectId equals p.Id

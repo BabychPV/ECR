@@ -34,6 +34,8 @@ public sealed class SourceCascadePendingGateExcludeFromSourcesTests(SqlServerFix
 
         var chosen = await gate.ChosenDirectAsync([edge], source.ProjectId, ct);
         Assert.Equal(source.DocumentId, chosen[(edge, year)]);
+        Assert.Equal(source.DocumentId, (await gate.ChosenDirectAsync([edge], source.ProjectId, ct, year))[(edge, year)]);
+        Assert.Empty(await gate.ChosenDirectAsync([edge], source.ProjectId, ct, year + 1));
 
         await db.Projects.Where(p => p.Id == source.ProjectId).ExecuteUpdateAsync(x => x.SetProperty(p => p.ExcludeFromSources, true), ct);
         Assert.Empty(await gate.ChosenDirectAsync([edge], source.ProjectId, ct));
