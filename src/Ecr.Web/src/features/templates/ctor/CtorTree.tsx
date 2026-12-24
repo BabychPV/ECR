@@ -5,6 +5,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { filterTree, nodeParam, type CtorNode, type TemplateSheet, type TemplateTable } from './ctorModel';
 import '@/features/grid/tableNavigator.css';
+import '@/features/grid/tableNavigatorList.css';
 import './ctor.css';
 
 export const tableNameOf = (table: TemplateTable): string => localized(table.nameL10n) || table.code;

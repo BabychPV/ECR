@@ -263,6 +263,9 @@ export default defineConfig({
     },
 
     /*
+     * ⚠ 2026-12-24, Rolldown: one group (`codeSplitting.groups`) for the grid's small shared modules was measured too: the grid chunk
+     * 175.5 -> 180.5 KB, the sign-in page's chunk +59 KB, chunks importing each other. Not used.
+     *
      * ⛔ `rollupOptions.output.manualChunks` тут НЕМАЄ свідомо (замір 2026-10-24). Окремий чанк
      * `OptionsDropdown-*.js` (ядро Combobox, +0.4…0.5 КБ gzip файлової ціни на ~25 маршрутах із `Select`) —
      * наслідок того, що лінивий `UserAccessEditor` бере `MultiSelect` без `Select`. Склеїти ядро з `Select`

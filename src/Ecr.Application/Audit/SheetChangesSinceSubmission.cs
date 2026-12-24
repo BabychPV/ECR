@@ -4,6 +4,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -153,7 +154,37 @@ public sealed class SheetChangesSinceSubmission(
             .ConfigureAwait(false);
         (columns, owners) = await GetSheetActivityHandler
             .WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
-        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners);
+        var otherMonths = sheetCopyId is null
+            ? (await RowMonthsAsync(documentId, sheetDefId, key, ct).ConfigureAwait(false))
+                .Where(r => r.Month != key.Value % 100).Select(r => r.Row).ToList()
+            : null;
+        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners, otherMonths);
+    }
+
+    /// <summary>
+    /// A year table with its months in rows is kept whole in one month, and an approval protects the rows of its own month. A change of
+    /// another month's row is for the person who approves that month. A copy of the sheet keeps a table of its own in every month.
+    /// </summary>
+    /// <returns>The rows of the sheet that have a month, with it; the list and the frames of the grid go by the same answer.</returns>
+    internal async Task<IReadOnlyList<(RowOfTable Row, int Month)>> RowMonthsAsync(
+        long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true } || metadata is null
+            || await monthRouter.GetDocumentAsync(documentId, key, ct).ConfigureAwait(false) is not { } document)
+        {
+            return [];
+        }
+
+        var snapshot = await metadata.GetAsync(document.TemplateVersionId, ct).ConfigureAwait(false);
+        return
+        [
+            .. from table in snapshot.Sheets.Where(s => s.Id == sheetDefId).SelectMany(s => s.Tables)
+               where RowMonths.Has(table) && monthRouter.AppliesToTable(table)
+               from row in table.Rows
+               let month = row.IsDeleted ? null : RowMonths.Of(snapshot, table.Id, row.RowKeyValue)
+               where month is not null
+               select (new RowOfTable(table.Id, row.RowKeyValue), month.Value),
+        ];
     }
 
     /// <summary>

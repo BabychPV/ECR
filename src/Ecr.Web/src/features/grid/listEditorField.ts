@@ -1,5 +1,6 @@
 import { t } from '@/shared/i18n';
 import type { ListOption } from './listCellEditor';
+import './listEditorField.css';
 
 /**
  * The search field and the list of a cell editor (`listCellEditor.ts`), mounted by hand. Loaded apart from the grid (chunk budget): it is needed
