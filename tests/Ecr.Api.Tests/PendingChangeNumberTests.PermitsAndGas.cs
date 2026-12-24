@@ -68,11 +68,13 @@ public sealed partial class PendingChangeNumberTests
 
     /// <summary>The density of a version of the composition is corrected; every change of the page is queued by the same call.</summary>
     [Theory]
-    [InlineData(Middle.Formula, false)]
-    [InlineData(Middle.Methodology, false)]
-    [InlineData(Middle.Formula, true)]
-    [InlineData(Middle.Methodology, true)]
-    public async Task Gas_composition(Middle kind, bool queueWorks)
+    [InlineData(Middle.Formula, true, false)]
+    [InlineData(Middle.Methodology, true, false)]
+    [InlineData(Middle.Formula, false, false)]
+    [InlineData(Middle.Methodology, false, false)]
+    [InlineData(Middle.Formula, false, true)]
+    [InlineData(Middle.Methodology, false, true)]
+    public async Task Gas_composition(Middle kind, bool queueFails, bool approveAfterJobs)
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(PeriodKeyValue, columnCount: 2, rowCount: 1);
         await using var db = Context();
@@ -115,13 +117,13 @@ public sealed partial class PendingChangeNumberTests
         output.WriteLine($"years of dependents by reference list: {JsonSerializer.Serialize(dependents)}");
 
         await AssertApprovedNumberAsync(
-            w, queueWorks ? null : typeof(IRegistryImpactRecalculationJob),
+            w, !queueFails ? null : typeof(IRegistryImpactRecalculationJob),
             async app =>
             {
                 using var editor = await SignInAsync(app, w.UserName);
                 await GasAsync(app, editor.PutAsJsonAsync(Gas($"versions/{version}"), Version(0.9m)));
             },
-            4.5m, refusalKey: "err.ECR-SUB-4221.ownRecalculationPending");
+            4.5m, refusalKey: approveAfterJobs ? null : "err.ECR-SUB-4221.ownRecalculationPending", approveAfterJobs: approveAfterJobs);
 
         static object Version(decimal density) => new
         {

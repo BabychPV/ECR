@@ -97,9 +97,11 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
     /// <param name="change">The change, in an application whose queue only stores.</param>
     /// <param name="expected">The number of a full recalculation after the change.</param>
     /// <param name="refusalKey">Message key of the refusal while the recalculation is not queued; <c>null</c> - not checked.</param>
+    /// <param name="approveAfterJobs">The first approval comes only when the queue has run empty, as when nobody is in a hurry.</param>
     /// <param name="submitAfter">The sheet is submitted after the change (a submitted sheet gets no new rows).</param>
     private async Task AssertApprovedNumberAsync(
-        World w, Type? failing, Func<EcrApiFactory, Task> change, decimal expected, bool submitAfter = false, string? refusalKey = null)
+        World w, Type? failing, Func<EcrApiFactory, Task> change, decimal expected, bool submitAfter = false, string? refusalKey = null,
+        bool approveAfterJobs = false)
     {
         if (!submitAfter)
         {
@@ -126,6 +128,19 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
         if (submitAfter)
         {
             await SubmitAsync(w).ConfigureAwait(false);
+        }
+
+        // What the change left in the queue, and what became of it.
+        var jobs = await JobsAsync(db).ConfigureAwait(false);
+        output.WriteLine($"queued by the change: {string.Join("; ", jobs.Select(j => $"{j.TargetKey} {j.State}"))}");
+        if (approveAfterJobs)
+        {
+            using var worker = WorkingHost(w.Kind);
+            using var started = worker.CreateClient();
+            await SettledAsync(db).ConfigureAwait(false);
+            var done = await JobsAsync(db, [.. jobs.Select(j => j.JobId)]).ConfigureAwait(false);
+            output.WriteLine($"after the queue ran: {string.Join("; ", done.Select(j => $"{j.TargetKey} {j.State}"))}");
+            Assert.All(done, j => Assert.Equal("Succeeded", j.State));
         }
 
         HttpStatusCode early;
@@ -182,6 +197,15 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
             [EditAutoRecalculation.MaxRowsKey] = kind == Middle.MethodologyOfHeavyDocument ? "1" : "0",
         },
     };
+
+    /// <summary>The live jobs, or those with the given ids.</summary>
+    private static async Task<IReadOnlyList<(string JobId, string? TargetKey, string State)>> JobsAsync(EcrDbContext db, string[]? ids = null)
+    {
+        var rows = await db.JobProgresses.AsNoTracking()
+            .Where(j => ids == null ? j.State == "Queued" || j.State == "Running" : ids.Contains(j.JobId))
+            .Select(j => new { j.JobId, j.TargetKey, j.State }).ToListAsync().ConfigureAwait(false);
+        return [.. rows.Select(j => (j.JobId, j.TargetKey, j.State))];
+    }
 
     private static async Task DispatchAsync(EcrApiFactory app, EcrDbContext db)
     {
