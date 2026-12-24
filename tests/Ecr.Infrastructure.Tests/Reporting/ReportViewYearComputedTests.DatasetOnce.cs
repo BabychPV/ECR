@@ -1,8 +1,10 @@
 using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Reporting;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -48,6 +50,122 @@ public sealed partial class ReportViewYearComputedTests
         finally
         {
             await CleanupAsync();
+        }
+    }
+
+    /// <summary>
+    /// The year row is approved only when every month with a value is; otherwise it has the lowest status of them. A shared value counts for
+    /// the month that keeps it (January), a month without a value does not count. Statuses: 0 draft, 1 submitted, 2 approved, 3 rejected.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 2, 0, 2)] // March is a draft, but has no value
+    [InlineData(2, 0, 2, 0)]
+    [InlineData(2, 1, 2, 1)]
+    [InlineData(2, 3, 2, 3)]
+    [InlineData(0, 2, 2, 0)]
+    [InlineData(1, 3, 2, 3)] // rejected is lower than submitted
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task The_status_of_a_year_row_is_the_lowest_of_its_months_with_values(int january, int september, int march, int expected)
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1);
+            await StatesAsync(doc, v.TableId, (209901, january), (209909, september), (209903, march));
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT _PeriodKey, _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+
+            Assert.Equal((209901, (byte)expected), ((int)row[0]!, (byte)row[1]!));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>A document whose January was never opened: the row stands in its first month, no value is lost.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task A_row_that_starts_later_in_the_year_is_not_lost()
+    {
+        try
+        {
+            var (tpl, _, doc) = await YearSheetAsync(layout: 1, firstMonth: 4);
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT _PeriodKey, [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+
+            Assert.Equal((209904, 5m), ((int)row[0]!, (decimal)row[1]!));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>A monthly template: every month keeps its own row, and the text of the view has nothing about years.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task A_monthly_template_keeps_a_row_for_each_month()
+    {
+        try
+        {
+            var (tpl, _, doc) = await YearSheetAsync(layout: 0, firstMonth: 1);
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            Assert.Equal(12, (await QueryAsync($"SELECT 1 FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'")).Count);
+            Assert.DoesNotContain("fn_DatasetYear", await DefinitionAsync(view), StringComparison.Ordinal);
+            await using var db = _sql.CreateContext();
+            Assert.False((await new ReportDatasetViewGenerator(db)
+                .DescribeSourceAsync(tpl, "S", "T", ReportDatasetSourceShape.Wide, default)).OneRowAYear);
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>Instances from the first month to December; 11 shared (kept in the first month, if that is January) and 5 in September.</summary>
+    private async Task<(string Template, Version Version, long Document)> YearSheetAsync(int layout, int firstMonth)
+    {
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddMixedVersionAsync(templateId);
+        await SetLayoutAsync(v.VersionId, layout);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        for (var month = firstMonth; month <= 12; month++)
+        {
+            var row = (await InstanceAsync(doc, 209900 + month, v.TableId)).R1;
+            if (month is 1 or 9)
+            {
+                await ExecuteAsync($"""
+                    INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                    VALUES ({209900 + month}, {row}, {v.Cols[month == 1 ? "SHARED" : "N_M09"]}, {v.TableId}, {(month == 1 ? 11 : 5)}, 0)
+                    """);
+            }
+        }
+
+        await GenerateAsync(v.VersionId, routing: false);
+        return (tpl, v, doc);
+    }
+
+    /// <summary>Approval states of the document, instead of those it had.</summary>
+    private async Task StatesAsync(long documentId, int tableId, params (int Period, int Status)[] states)
+    {
+        await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {documentId}");
+        await using var db = _sql.CreateContext();
+        var sheetId = states.Length == 0 ? 0 : await db.TableDefs.Where(t => t.Id == tableId).Select(t => t.SheetDefId).FirstAsync();
+        foreach (var (period, _) in states)
+        {
+            db.ApprovalStates.Add(new ApprovalState(documentId, sheetId, period));
+        }
+
+        await db.SaveChangesAsync();
+        foreach (var (period, status) in states)
+        {
+            await ExecuteAsync($"UPDATE wf.ApprovalState SET [Status] = {status} WHERE DocumentId = {documentId} AND PeriodKey = {period}");
         }
     }
 

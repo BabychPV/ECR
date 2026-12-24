@@ -137,3 +137,13 @@ GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 Екран редактора й переліку наборів, нічна звірка покриття періодів — наступні кроки плану. Приєднання (шапка документа,
 шапка й таблиця дозволу, реєстр) у сервері є: опис джерела, вʼюха, перевірка, кратність; у редакторі їх ще немає.
 Приєднання «інша таблиця документа», дозвіл «чинний на кінець місяця» й автоматичний вибір ключа дозволу — пізніше.
+
+## A year sheet in the "Table rows" form: one row a year
+
+- A table of a year sheet gave its rows twelve times, once for each month, so a sum in a report was twelve times too large. Now it gives one
+  row a year, in the first month of the year that has the row. "Rows by month" was right before and does not change; monthly templates and the
+  views `rpt.v_*` do not change either. The views `rpt.ds_*` are rebuilt by themselves.
+- `_Status` of the year row is the lowest status of the months that have a value among the columns of the data set: approved (2) only when all
+  of them are.
+- ⚠ A report that filters such a data set by one month finds nothing for the other months. Take "Rows by month" for it. The check of a data
+  set refuses bounds inside a year for such a table, and the preview says the same.
