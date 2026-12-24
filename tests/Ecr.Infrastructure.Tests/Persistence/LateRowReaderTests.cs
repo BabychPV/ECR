@@ -108,7 +108,8 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
         output.WriteLine($"level {level}, depth {depth}: 1 table: {Text(one)}");
         output.WriteLine($"level {level}, depth {depth}: 6 tables: {Text(many)}");
 
-        // Per table a seek; per row after the mark (the late ones and the later row of the template) the row itself. Rows from before the
+        // Per table a seek; per row after the mark (the late ones and the later row of the template) the row itself, with room for the server
+        // to ask for it once ahead and once more to read it. Rows from before the
         // approval may be passed in the index, where a page holds far more than ten of them, and are never looked up.
         Assert.InRange(one.GetValueOrDefault("TableRow"), 1, Allowed(tables: 1, rows: 1, late: 1));
         Assert.InRange(many.GetValueOrDefault("TableRow"), 1, Allowed(tables: 6, rows: 200, late: 40));
@@ -119,7 +120,7 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
             .Select(t => $"{t.Key}: {t.Value} reads, {one.GetValueOrDefault(t.Key)} for one table"));
 
         long Allowed(int tables, int rows, int late)
-            => tables * (depth + 3 + ((late + 1) * depth) + ((rows + late + 1) / 10));
+            => tables * (depth + 3 + (2 * (late + 1) * depth) + ((rows + late + 1) / 10));
 
         static string Text(Dictionary<string, long> reads) => string.Join(", ", reads.Select(t => $"{t.Key} {t.Value}"));
     }
