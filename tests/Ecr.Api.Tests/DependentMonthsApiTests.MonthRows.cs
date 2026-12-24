@@ -5,7 +5,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
@@ -251,22 +253,10 @@ public sealed partial class DependentMonthsApiTests
     [Trait("Requirement", "fx-month-rows-two-numbers")]
     public async Task An_old_table_that_names_its_months_becomes_one_table_of_the_year()
     {
-        var s = await ArrangeAsync(rows: 12).ConfigureAwait(true);
-        var november = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November)).ConfigureAwait(true);
-        await MakeYearTableAsync(s, TableLayoutKind.Static, []).ConfigureAwait(true);
-        await using (var db = s.Builder.CreateContext())
-        {
-            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET RowMode = {(int)TableRowMode.Fixed} WHERE Id = {s.Doc.TableDefId}").ConfigureAwait(true);
-            for (var month = 1; month <= 12; month++)
-            {
-                var label = JsonSerializer.Serialize(new { en = CultureInfo.GetCultureInfo("en-US").DateTimeFormat.GetMonthName(month) });
-                await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET LabelL10n = {label} WHERE Id = {s.Doc.RowDefIds[month - 1]}").ConfigureAwait(true);
-            }
-        }
-
+        var (s, november) = await OldTableAsync().ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
-        var key = $"Test.RowMonths.{s.Doc.TemplateVersionId.ToString(CultureInfo.InvariantCulture)}";
+        var key = FillKeyOf(s);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 3m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
         Assert.Null(NumberIn(await RowTextAsync(client, s, november.TableInstanceId, 0).ConfigureAwait(true), s, Free));
@@ -289,6 +279,112 @@ public sealed partial class DependentMonthsApiTests
         await ExpectAsync(app, HttpStatusCode.Forbidden, PatchAsync(client, s, row: 0, (Free, 9m))).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 1, (Free, 8m))).ConfigureAwait(true);
     }
+
+    /// <summary>
+    /// The fill makes January's numbers those of the whole year. A table stays as it is when an approved month would then show anything else than
+    /// it shows now: a calculated number, a number typed in place of a formula, the results of a methodology.
+    /// </summary>
+    /// <param name="approved">November is approved.</param>
+    /// <param name="november">Calculated number November shows; January shows 5.</param>
+    /// <param name="also">What else is different.</param>
+    /// <param name="filled">Tables that became one table of the year.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    [InlineData(true, 6, null, 0)]
+    [InlineData(true, null, null, 0)]
+    [InlineData(true, 5, null, 1)]
+    [InlineData(false, 6, null, 1)]
+    [InlineData(true, 5, "manual", 0)]
+    [InlineData(false, 5, "methodology", 0)]
+    public async Task The_fill_does_not_change_what_an_approved_month_shows(bool approved, int? november, string? also, int filled)
+    {
+        var (s, other) = await OldTableAsync().ConfigureAwait(true);
+        var january = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Anchor)).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            void Show(TestPeriodInstance month, int period, decimal number) => db.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(period), month.RowIds[0], s.ColumnIds[Free]), s.Doc.TableDefId,
+                new CellValueData { ValueNumeric = number, IsCalculated = true }));
+
+            Show(january, Anchor, 5m);
+            if (november is { } shown)
+            {
+                Show(other, November, shown);
+            }
+
+            if (also == "manual")
+            {
+                db.Set<CellFormulaOverride>().Add(new CellFormulaOverride(
+                    new CellAddress(new PeriodKey(November), other.RowIds[0], s.ColumnIds[Free]), other.TableInstanceId, "measured", s.WriterId, Now));
+            }
+            else if (also == "methodology")
+            {
+                var methodology = new Methodology(
+                    EcrCode.Create($"MR{Guid.NewGuid():N}"[..16].ToUpperInvariant()), new LocalizedText(new Dictionary<string, string> { ["en"] = "Rows" }));
+                db.Methodologies.Add(methodology);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                db.CalculationBindings.Add(new CalculationBinding(s.Doc.TableDefId, s.ColumnIds[Free], methodology.Id, "E", "{}"));
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        if (approved)
+        {
+            await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        Assert.Equal(filled, await FillAsync(app, s, FillKeyOf(s)).ConfigureAwait(true));
+        await using var check = s.Builder.CreateContext();
+        Assert.Equal(filled == 1, await check.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
+    }
+
+    /// <summary>A person saves a value in November while the fill decides: the fill waits for the save, sees the value and leaves the table.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task The_fill_waits_for_a_save_that_has_begun()
+    {
+        var (s, november) = await OldTableAsync().ConfigureAwait(true);
+        using var app = Boot();
+        await using var db = s.Builder.CreateContext();
+        Task<int> fill;
+        await using (var save = await db.Database.BeginTransactionAsync().ConfigureAwait(true))
+        {
+            await new SheetEditGate(db).EnterStructureAsync(s.Doc.DocumentId, exclusive: false, CancellationToken.None).ConfigureAwait(true);
+            db.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(November), november.RowIds[0], s.ColumnIds[Free]), s.Doc.TableDefId, new CellValueData { ValueNumeric = 4m }));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+
+            fill = FillAsync(app, s, FillKeyOf(s));
+            await Task.WhenAny(fill, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(true);
+            await save.CommitAsync().ConfigureAwait(true);
+        }
+
+        Assert.Equal(0, await fill.ConfigureAwait(true));
+        Assert.False(await db.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
+    }
+
+    /// <summary>A table of a version made before rows could have a month: twelve rows named by the months, a copy in October and in November.</summary>
+    private async Task<(Scenario S, TestPeriodInstance November)> OldTableAsync()
+    {
+        var s = await ArrangeAsync(rows: 12).ConfigureAwait(false);
+        var november = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November)).ConfigureAwait(false);
+        await MakeYearTableAsync(s, TableLayoutKind.Static, []).ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET RowMode = {(int)TableRowMode.Fixed} WHERE Id = {s.Doc.TableDefId}").ConfigureAwait(false);
+        for (var month = 1; month <= 12; month++)
+        {
+            var label = JsonSerializer.Serialize(new { en = CultureInfo.GetCultureInfo("en-US").DateTimeFormat.GetMonthName(month) });
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET LabelL10n = {label} WHERE Id = {s.Doc.RowDefIds[month - 1]}").ConfigureAwait(false);
+        }
+
+        return (s, november);
+    }
+
+    private static string FillKeyOf(Scenario s) => $"Test.RowMonths.{s.Doc.TemplateVersionId.ToString(CultureInfo.InvariantCulture)}";
 
     private static async Task<int> FillAsync(EcrApiFactory app, Scenario s, string key)
     {
