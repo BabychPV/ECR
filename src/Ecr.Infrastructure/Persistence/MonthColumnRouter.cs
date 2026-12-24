@@ -327,16 +327,16 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
         var archived = await new ArchiveAwareCellReader(_db).ReadArchivedTableInstancesByIdAsync(tableInstanceIds, ct).ConfigureAwait(false);
         foreach (var row in archived)
         {
-            if (row.SheetCopyId is not null || row.TemplateVersionId is not { } version || !RoutesVersion(version))
+            if (row.SheetCopyId is not null || row.ProjectId is not { } projectId || !RoutesVersion(row.TemplateVersionId))
             {
                 continue;
             }
 
             var period = new PeriodKey(row.PeriodKey);
-            var calendar = await CalendarAsync(row.ProjectId, period.Year, ct).ConfigureAwait(false);
+            var calendar = await CalendarAsync(projectId, period.Year, ct).ConfigureAwait(false);
             if (calendar.Monthly)
             {
-                var document = new MonthRoutingDocument(row.DocumentId, row.ProjectId, version);
+                var document = new MonthRoutingDocument(row.DocumentId, projectId, row.TemplateVersionId);
                 _periodDocuments.TryAdd((row.DocumentId, row.PeriodKey), document);
                 _instances[row.TableInstanceId] = new MonthRoutingInstance(
                     row.TableInstanceId, document, row.TableDefId, period, Archived: true);
