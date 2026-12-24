@@ -22,20 +22,42 @@ namespace Ecr.Api.Tests;
 /// </summary>
 public sealed partial class MethodologyScriptEndToEndTests
 {
+    public static TheoryData<bool, bool, int> TwentyBoth()
+    {
+        var data = new TheoryData<bool, bool, int>();
+        for (var round = 1; round <= 20; round++)
+        {
+            data.Add(true, true, round);
+            data.Add(false, true, round);
+        }
+
+        return data;
+    }
+
+    public static TheoryData<bool, int> Twenty()
+    {
+        var data = new TheoryData<bool, int>();
+        for (var round = 1; round <= 20; round++)
+        {
+            data.Add(true, round);
+            data.Add(false, round);
+        }
+
+        return data;
+    }
+
     /// <summary>
     /// Whoever commits second connects the columns, once. Without the overlap (<paramref name="overlap"/> = <c>false</c>) the same steps
     /// one after the other are the control: they show that the arrangement connects at all.
     /// </summary>
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
+    [MemberData(nameof(TwentyBoth))]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "publish-both-at-once")]
-    public async Task Template_and_methodology_published_at_once_connect_the_columns_once(bool templateFirst, bool overlap)
+    public async Task Template_and_methodology_published_at_once_connect_the_columns_once(bool templateFirst, bool overlap, int round)
     {
+        Console.WriteLine($"ROUND {round}");
         var s = await ArrangeAsync(209906, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         var gate = new CommitGate();
         using var held = AppWith(gate, new LockClock());
@@ -150,13 +172,13 @@ public sealed partial class MethodologyScriptEndToEndTests
 
     /// <summary>A person saves a binding of the draft while the draft is being published: one waits for the other, the column has one binding.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [MemberData(nameof(Twenty))]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "publish-both-at-once")]
-    public async Task Template_published_while_a_binding_is_saved_keeps_one_binding(bool templateFirst)
+    public async Task Template_published_while_a_binding_is_saved_keeps_one_binding(bool templateFirst, int round)
     {
+        Console.WriteLine($"ROUND {round}");
         var s = await ArrangeAsync(209908, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         var gate = new CommitGate();
         using var held = AppWith(gate);
