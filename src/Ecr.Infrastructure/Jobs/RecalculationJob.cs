@@ -865,14 +865,12 @@ public sealed partial class RecalculationJob(
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, FullAsOf = r.FullAsOfUtc, r.ModulesProfileJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.ModulesProfileJson })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
                     previousRunIds[periodKey] = previous?.Id;
-                    previousRuns[periodKey] = previous is null
-                        ? null
-                        : FullCalculation.Previous(previous.StartedAt, previous.FullAsOf, previous.ModulesProfileJson);
+                    previousRuns[periodKey] = previous is null ? null : new(previous.StartedAt, previous.ModulesProfileJson);
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                 }

@@ -37,7 +37,9 @@ public sealed class SheetMoments
     {
         ArgumentNullException.ThrowIfNull(sheets);
         var known = Read(previous?.ProfileJson);
-        var unnamed = previous is null ? Moment.Never : new Moment(true, previous.Full ? previous.StartedAt : null);
+        // A run from before the moments were recorded doesn't say what it calculated. Its start is the best that is known: whatever
+        // changes after it is seen, a change it left out before that is not.
+        var unnamed = previous is null ? Moment.Never : new Moment(true, previous.StartedAt);
         var result = new SheetMoments();
         foreach (var (sheet, calculated) in sheets)
         {
@@ -94,7 +96,7 @@ public sealed class SheetMoments
     /// <param name="sheetDefId">Sheet.</param>
     public Moment Of(int sheetDefId) => _sheets.GetValueOrDefault(sheetDefId, Moment.Never);
 
-    /// <summary>The value for the profile: the time, <c>null</c> - calculated, not known when, <c>false</c> - never calculated.</summary>
+    /// <summary>The value for the profile: the time, or <c>false</c> - never calculated.</summary>
     public IReadOnlyDictionary<string, object?> ToProfile()
         => _sheets.ToDictionary(
             p => p.Key.ToString(CultureInfo.InvariantCulture),
@@ -127,7 +129,7 @@ public sealed class SheetMoments
 
     /// <summary>What is known of one sheet.</summary>
     /// <param name="Calculated">A run has calculated it.</param>
-    /// <param name="At">Since when its numbers hold what was entered; <c>null</c> - not known.</param>
+    /// <param name="At">Since when its numbers hold what was entered; <c>null</c> - never calculated.</param>
     public readonly record struct Moment(bool Calculated, DateTime? At)
     {
         /// <summary>No run has calculated the sheet.</summary>
@@ -136,7 +138,6 @@ public sealed class SheetMoments
 
     /// <summary>The current run a partial one follows.</summary>
     /// <param name="StartedAt">Its start.</param>
-    /// <param name="Full">It calculated the whole month. ⚠ Unknown counts as not full: its sheets stay unknown, never "not calculated".</param>
     /// <param name="ProfileJson">Its profile.</param>
-    public sealed record PreviousRun(DateTime StartedAt, bool Full, string? ProfileJson);
+    public sealed record PreviousRun(DateTime StartedAt, string? ProfileJson);
 }

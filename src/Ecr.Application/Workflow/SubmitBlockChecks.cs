@@ -31,12 +31,25 @@ public static class SubmitBlockChecks
     public const string NeverCalculatedNoRightMessageKey = "err.ECR-SUB-4221.neverCalculatedNoRight";
 
     /// <summary>
+    /// Refusal "the sheet reads results of a sheet that is behind", with the name of that one. A calculation goes on to the readers, never
+    /// to the sources, so "recalculate" on the sheet itself would end in the same refusal.
+    /// </summary>
+    public const string StaleSourceSheetMessageKey = "err.ECR-SUB-4221.staleSourceSheet";
+
+    /// <summary>The same when no single visible sheet helps: the whole document has to be calculated.</summary>
+    public const string StaleSourcesMessageKey = "err.ECR-SUB-4221.staleSources";
+
+    /// <summary>The same for a person who may not calculate the whole document: the text says whom to ask.</summary>
+    public const string StaleSourcesNoRightMessageKey = "err.ECR-SUB-4221.staleSourcesNoRight";
+
+    /// <summary>
     /// Whether the message says that the numbers of a sheet don't hold its inputs (out of date, or never calculated). A recalculation
     /// clears both, so a stored one is always replaced by what is true now.
     /// </summary>
     /// <param name="messageKey">Key of the message.</param>
     public static bool IsAboutFreshness(string? messageKey)
-        => messageKey is StaleMethodologyMessageKey or NeverCalculatedMessageKey or NeverCalculatedNoRightMessageKey;
+        => messageKey is StaleMethodologyMessageKey or NeverCalculatedMessageKey or NeverCalculatedNoRightMessageKey
+            or StaleSourceSheetMessageKey or StaleSourcesMessageKey or StaleSourcesNoRightMessageKey;
 
     /// <summary>Осиротілі рядки (ФВ-8.13), відмова подання; <c>null</c> — немає.</summary>
     /// <remarks>
@@ -150,11 +163,16 @@ public static class SubmitBlockChecks
 
             var ofMonth = freshness;
             freshness = ofMonth.OfSheet(sheet.Id);
-            if (freshness is { IsStale: false, NeverCalculated: false })
+            var behind = await SourcesBehindAsync(
+                methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheet.Id, sources, ofMonth,
+                sheetIsBehind: freshness.IsStale || freshness.NeverCalculated, documentId, periodKey, ct).ConfigureAwait(false);
+            if (behind.Count > 0)
             {
-                freshness = await OfSourcesAsync(
-                    methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheet.Id, sources, ofMonth, freshness,
-                    documentId, periodKey, ct).ConfigureAwait(false);
+                // Calculating the source calculates the one methodology that reads it. Another one of this sheet may read something else.
+                var oneIsEnough = behind.Count == 1
+                                  && (freshness is { IsStale: false, NeverCalculated: false } || boundMethodologyIds.Count == 1);
+                return await StaleSourcesAsync(access, profile, oneIsEnough ? behind[0] : null, documentId, new(periodKey), ct)
+                    .ConfigureAwait(false);
             }
         }
 
@@ -185,10 +203,14 @@ public static class SubmitBlockChecks
     }
 
     /// <summary>
-    /// The sheet was calculated after every change, but it reads the results of another sheet that was not: its number is made of an old
-    /// one. A sheet that is not behind by what the month says costs nothing; one that may be is asked with its own inputs.
+    /// The sheets whose results the sheet reads, directly or through others, and which are out of date or never calculated: its number
+    /// is made, or would be made, of an old one. At most two: from the second on only the whole document helps.
     /// </summary>
-    private static async Task<CalculationFreshness> OfSourcesAsync(
+    /// <remarks>
+    /// When the sheet itself is not behind, only the sheets that may be by what the month says are asked with their own inputs. When it
+    /// is, its own inputs may be those of the source, so every source is asked.
+    /// </remarks>
+    private static async Task<List<SheetDef>> SourcesBehindAsync(
         IMethodologyStore methodologies,
         ITemplateVersionStore versions,
         IScriptRuntimeStore? scriptRuntime,
@@ -197,12 +219,19 @@ public static class SubmitBlockChecks
         int sheetDefId,
         (IReadOnlyCollection<int> Methodologies, IReadOnlyCollection<int> Tables) sources,
         CalculationFreshness ofMonth,
-        CalculationFreshness ofSheet,
+        bool sheetIsBehind,
         long documentId,
         int periodKey,
         CancellationToken ct)
     {
-        foreach (var source in snapshot.Sheets.Where(s => s.Id != sheetDefId && ofMonth.IsBehind(s.Id)))
+        var behind = new List<SheetDef>();
+        if (sources.Methodologies.Count == 0)
+        {
+            return behind;
+        }
+
+        foreach (var source in snapshot.Sheets.Where(
+                     s => s.Id != sheetDefId && !ofMonth.ApprovedSheets.Contains(s.Id) && (sheetIsBehind || ofMonth.IsBehind(s.Id))))
         {
             var tables = source.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToList();
             if (!tables.Exists(sources.Tables.Contains))
@@ -211,18 +240,58 @@ public static class SubmitBlockChecks
             }
 
             var bound = await methodologies.GetMethodologyIdsBoundToTablesAsync(tables, ct).ConfigureAwait(false) ?? [];
-            var (inputs, _) = await FreshnessTablesAsync(
-                versions, scriptRuntime, snapshot, templateVersionId, tables, [.. bound.Intersect(sources.Methodologies)], ct).ConfigureAwait(false);
+            int[] read = [.. bound.Intersect(sources.Methodologies)];
+            if (read.Length == 0)
+            {
+                continue;
+            }
+
+            var (inputs, _) = await FreshnessTablesAsync(versions, scriptRuntime, snapshot, templateVersionId, tables, read, ct).ConfigureAwait(false);
             var ofSource = (await Documents.Issues.SheetMonthState
                 .FreshnessAsync(methodologies, documentId, periodKey, inputs, ct)
                 .ConfigureAwait(false)).OfSheet(source.Id);
             if (ofSource.IsStale || ofSource.NeverCalculated)
             {
-                return ofSheet with { InputsChangedAt = ofSource.InputsChangedAt ?? ofMonth.LastInputAt ?? ofMonth.RunStartedAt };
+                behind.Add(source);
+                if (behind.Count == 2)
+                {
+                    break;
+                }
             }
         }
 
-        return ofSheet;
+        return behind;
+    }
+
+    /// <summary>The refusal says what the person can do so that the next submission goes through; a sheet they may not see isn't named.</summary>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="source">The one sheet whose calculation is enough; <c>null</c> - there is none.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="ct">Cancellation.</param>
+    private static async Task<BusinessRuleException> StaleSourcesAsync(
+        IAccessDecisionService access, AccessProfile profile, SheetDef? source, long documentId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var details = new Dictionary<string, object?>();
+        if (source is not null
+            && (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(periodKey).CanReadSheet(source.Id)
+            && await Documents.RecalculateDocumentHandler.MayRecalculateSheetAsync(access, profile, documentId, ct).ConfigureAwait(false))
+        {
+            details["messageKey"] = StaleSourceSheetMessageKey;
+            details["sheetCode"] = source.Code;
+            details[Localization.MessageNames.SheetName] = source.NameL10n;
+        }
+        else
+        {
+            details["messageKey"] = await Documents.RecalculateDocumentHandler
+                .MayRecalculateWholeAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false)
+                ? StaleSourcesMessageKey
+                : StaleSourcesNoRightMessageKey;
+        }
+
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked, "The sheet cannot be submitted: it reads results of another sheet that are out of date.", details);
     }
 
     /// <summary>

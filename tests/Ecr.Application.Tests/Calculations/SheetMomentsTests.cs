@@ -31,7 +31,7 @@ public sealed class SheetMomentsTests
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     public void After_a_full_run_the_others_keep_its_moment()
     {
-        var run = Follow(new(T0, Full: true, "{}"), T1, X);
+        var run = Follow(new(T0, "{}"), T1, X);
 
         Assert.Equal(new SheetMoments.Moment(true, T1), run.Of(X));
         Assert.Equal(new SheetMoments.Moment(true, T0), run.Of(Y));
@@ -56,7 +56,7 @@ public sealed class SheetMomentsTests
     [InlineData("""{"sheets":[1]}""")]
     public void After_a_run_that_recorded_nothing_the_others_are_measured_from_its_start(string? profile)
     {
-        var run = Follow(Partial(Follow(new(T0, Full: false, profile), T1, X), T1), T2, Y);
+        var run = Follow(Partial(Follow(new(T0, profile), T1, X), T1), T2, Y);
 
         Assert.Equal(new SheetMoments.Moment(true, T1), run.Of(X));
         Assert.Equal(new SheetMoments.Moment(true, T0), run.Of(Z));
@@ -66,7 +66,7 @@ public sealed class SheetMomentsTests
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     public void A_profile_of_thirty_sheets_stays_small()
     {
-        var run = Follow(new(T0, Full: true, null), T1, [.. Enumerable.Range(100_000, 27)]);
+        var run = Follow(new(T0, null), T1, [.. Enumerable.Range(100_000, 27)]);
 
         Assert.InRange(Encoding.Unicode.GetByteCount(JsonSerializer.Serialize(run.ToProfile())), 1, 2_400);
     }
@@ -75,7 +75,7 @@ public sealed class SheetMomentsTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     public void A_sheet_the_run_did_not_know_is_not_calculated()
-        => Assert.Equal(SheetMoments.Moment.Never, Follow(new(T0, Full: true, null), T1, X).Of(99));
+        => Assert.Equal(SheetMoments.Moment.Never, Follow(new(T0, null), T1, X).Of(99));
 
     /// <summary>The changes of the month against the sheets: an approved one is asked by nobody, a sheet never calculated always.</summary>
     [Theory]
@@ -86,7 +86,7 @@ public sealed class SheetMomentsTests
     [InlineData(false, true, false)]
     public void The_month_says_whether_a_sheet_may_be_behind(bool calculatedBefore, bool approved, bool behind)
     {
-        var run = Follow(calculatedBefore ? new(T0, Full: true, null) : null, T2, X, Z);
+        var run = Follow(calculatedBefore ? new(T0, null) : null, T2, X, Z);
         var freshness = new Ecr.Application.Ports.CalculationFreshness(T2, null)
         {
             RunStartedAt = T2, LastInputAt = calculatedBefore ? null : T1, Sheets = run, ApprovedSheets = approved ? [Y] : [],
@@ -94,7 +94,7 @@ public sealed class SheetMomentsTests
 
         Assert.Equal(behind, freshness.MayHaveSheetBehind);
         Assert.Equal(behind, freshness.IsBehind(Y));
-        Assert.True((freshness with { ApprovedSheets = [], Sheets = Follow(new(T0, Full: true, null), T2, X), LastInputAt = T1 }).IsBehind(Y));
+        Assert.True((freshness with { ApprovedSheets = [], Sheets = Follow(new(T0, null), T2, X), LastInputAt = T1 }).IsBehind(Y));
     }
 
     /// <summary>Every sheet of the month has methodologies; the run calculates the ones named.</summary>
@@ -106,5 +106,5 @@ public sealed class SheetMomentsTests
     }
 
     private static SheetMoments.PreviousRun Partial(SheetMoments run, DateTime at)
-        => new(at, Full: false, JsonSerializer.Serialize(new { sheets = run.ToProfile() }));
+        => new(at, JsonSerializer.Serialize(new { sheets = run.ToProfile() }));
 }

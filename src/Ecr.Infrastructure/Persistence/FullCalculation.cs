@@ -54,16 +54,6 @@ internal static class FullCalculation
     /// <param name="run">As in <see cref="Since"/>.</param>
     public static string IsKnownFull(string run) => $"{run}.FullAsOfUtc = {run}.StartedAt";
 
-    /// <summary>
-    /// The current run a partial one follows. A document run counts as full: the approved sheets it left out hold no change it has not
-    /// seen, nobody may edit them.
-    /// </summary>
-    /// <param name="startedAt">Its start.</param>
-    /// <param name="fullAsOf">Its <c>FullAsOfUtc</c>.</param>
-    /// <param name="profileJson">Its profile.</param>
-    public static SheetMoments.PreviousRun Previous(DateTime startedAt, DateTime? fullAsOf, string? profileJson)
-        => new(startedAt, fullAsOf == startedAt || ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope, profileJson);
-
     private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
 
     private static string Scope(string run)
