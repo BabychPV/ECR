@@ -63,7 +63,8 @@ public sealed partial class TableFillStore(
         //
         // All three statements of this class start from the tables of the document and name their indexes, so that the server can't
         // start from the rows of a month, which belong to all documents.
-        var rowCounts = await db.Database
+        var archived = await ArchivedDocumentMonth.HoldsAsync(db, documentId, key, ct).ConfigureAwait(false);
+        var rowCounts = await (archived ? ArchivedRowCountsAsync(documentId, key, ct) : db.Database
             .SqlQuery<TableRowCountRow>($"""
                 SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
                 FROM [doc].[TableInstance] t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
@@ -73,18 +74,11 @@ public sealed partial class TableFillStore(
                 GROUP BY t.TableDefId
                 OPTION (RECOMPILE, FORCE ORDER, LOOP JOIN)
                 """)
-            .ToListAsync(ct)
+            .ToListAsync(ct))
             .ConfigureAwait(false);
-
-        // Only a month without a single live row asks further, so a live document never reads the archive.
-        var archived = rowCounts.Count == 0;
-        if (archived)
+        if (rowCounts.Count == 0)
         {
-            rowCounts = await ArchivedRowCountsAsync(documentId, key, ct).ConfigureAwait(false);
-            if (rowCounts.Count == 0)
-            {
-                return [];
-            }
+            return [];
         }
 
         // R4: the counters are those of the page: an approved month counts the rows it was approved with.
