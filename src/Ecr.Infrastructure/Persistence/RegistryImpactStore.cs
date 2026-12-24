@@ -14,6 +14,13 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class RegistryImpactStore(
     EcrDbContext db, IPeriodStore? periods = null, Ecr.Domain.Abstractions.IClock? clock = null) : IRegistryImpactStore
 {
+    /// <summary>
+    /// The seek on the month and the document is forced: left to itself the server read the table instances of every document of the month
+    /// and dropped the foreign ones after that (30,000 pages for one document beside 5,000 others).
+    /// </summary>
+    private const string TableInstancesOfADocument =
+        "SELECT * FROM doc.TableInstance WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))";
+
     /// <inheritdoc />
     /// <remarks>
     /// ⚠ Зв'язок «документ → довідник» виводиться, а не зберігається: актуальний прогін
@@ -183,7 +190,8 @@ public sealed class RegistryImpactStore(
                       && (period.State != PeriodState.Closed || everyClosed || windowed.Contains(d.ProjectId)
                           || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == d.Id && x.PeriodKeyValue == period.PeriodKeyValue
                                                                             && x.ClosedAt == null && x.OpenUntil > now)))
-                      && db.TableInstances.Any(i => i.PeriodKeyValue == period.PeriodKeyValue && i.DocumentId == d.Id && i.SheetCopyId == null)
+                      && db.TableInstances.FromSqlRaw(TableInstancesOfADocument)
+                          .Any(i => i.PeriodKeyValue == period.PeriodKeyValue && i.DocumentId == d.Id && i.SheetCopyId == null)
                 select new { d.Id, d.BusinessKey, d.ProjectId, d.TemplateId, PeriodKey = period.PeriodKeyValue })
             .ToListAsync(ct)
             .ConfigureAwait(false);
