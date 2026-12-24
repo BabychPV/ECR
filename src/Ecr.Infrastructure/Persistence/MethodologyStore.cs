@@ -1496,6 +1496,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var ofFormulas = FormulaRegistries(rows[0].FormulaRegistriesJson);
         if (rows[0].RunId is not { } runId)
         {
+            // fx-registry-change-month-without-run: a month without a run, its formula cells calculated by edits, is judged by its rows.
+            if (!filterTables && ofFormulas.Count == 0)
+            {
+                var edits = await EditOnlyFormulaRegistriesAsync(documentId, [periodKey], ct).ConfigureAwait(false);
+                if (edits.TryGetValue(periodKey, out var edit))
+                {
+                    return Freshness(null, null, edit);
+                }
+            }
+
             return Freshness(null, null, ofFormulas);
         }
 
@@ -1641,8 +1651,22 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             }
         }
 
+        // fx-registry-change-month-without-run: the months without any run, all of them in one statement.
+        var withoutRun = filterTables
+            ? []
+            : rows.Where(r => r.RunId is null && FormulaRegistries(r.FormulaRegistriesJson).Count == 0).Select(r => r.PeriodKey).ToList();
+        var edits = withoutRun.Count == 0
+            ? new Dictionary<int, List<RegistryChangeRow>>()
+            : await EditOnlyFormulaRegistriesAsync(documentId, withoutRun, ct).ConfigureAwait(false);
+
         foreach (var row in rows)
         {
+            if (edits.TryGetValue(row.PeriodKey, out var edit))
+            {
+                result[row.PeriodKey] = Freshness(null, null, edit);
+                continue;
+            }
+
             result[row.PeriodKey] = Freshness(
                 row.CalculatedAt, row.InputsChangedAt,
                 [.. registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], .. FormulaRegistries(row.FormulaRegistriesJson)]);
@@ -1698,6 +1722,46 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                  {{rowTables}}))
             """;
     }
+
+    /// <summary>
+    /// fx-registry-change-month-without-run: months of the document without any current run (its own or of the whole project) whose
+    /// template formulas read a registry that changed after the month was calculated by edits. The answer is stored when the registry changes
+    /// (<see cref="Jobs.RegistryMonthMarks"/>): a seek of the entries, nothing is worked out here. The moment shown is the one of the entry.
+    /// </summary>
+    private async Task<Dictionary<int, List<RegistryChangeRow>>> EditOnlyFormulaRegistriesAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var periodsJson = JsonSerializer.Serialize(periodKeys);
+        var rows = await db.Database
+            .SqlQuery<EditOnlyRegistryRow>(FormattableStringFactory.Create($$"""
+                SELECT DISTINCT m.PeriodKey AS PeriodKey, COALESCE(m.CorrelationId, N'') AS Code, m.ChangedAt AS ChangedAt
+                  FROM doc.Document AS d
+                  JOIN aud.RowChange AS m
+                    ON m.DocumentId = d.Id AND m.PeriodKey IN (SELECT CAST(j.value AS int) FROM OPENJSON({1}) AS j)
+                   AND m.Origin = N'{{Application.Documents.CellChangeOrigins.RegistryChanged}}'
+                   AND {{StaleFormulaRegistries.NoRunSince("m", "d.ProjectId", "d.Id", "m.PeriodKey")}}
+                 WHERE d.Id = {0}
+                """, documentId, periodsJson))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // L3-01: `SqlQuery` returns `datetime2` without a kind.
+        var result = new Dictionary<int, List<RegistryChangeRow>>();
+        foreach (var row in rows)
+        {
+            if (!result.TryGetValue(row.PeriodKey, out var list))
+            {
+                result[row.PeriodKey] = list = [];
+            }
+
+            list.Add(new RegistryChangeRow(row.Code, DateTime.SpecifyKind(row.ChangedAt, DateTimeKind.Utc)));
+        }
+
+        return result;
+    }
+
+    /// <summary>fx-registry-change-month-without-run: a line of <see cref="EditOnlyFormulaRegistriesAsync"/>.</summary>
+    public sealed record EditOnlyRegistryRow(int PeriodKey, string Code, DateTime ChangedAt);
 
     /// <summary>
     /// The answer for one month: a registry read by a methodology and by a formula is named once. ⛔ L3-01: the moments come from SQL

@@ -37,13 +37,14 @@ public static class OutOfDateMarks
 
     /// <summary>
     /// The origins of the entries of this kind (a row-less entry, <c>Action = 3</c>). <c>VersionMigration</c> is written by the migration of a
-    /// version itself; the others by <see cref="MarkAsync"/>.
+    /// version itself, <c>RegistryChanged</c> by the job of <c>RegistryMonthMarks</c>; the other two by <see cref="MarkAsync"/>.
     /// </summary>
     public static IReadOnlyList<string> Origins { get; } =
     [
         CellChangeOrigins.SheetReturned,
         CellChangeOrigins.MethodologyPublished,
         CellChangeOrigins.VersionMigration,
+        CellChangeOrigins.RegistryChanged,
         CellChangeOrigins.CalculationSettings,
     ];
 
