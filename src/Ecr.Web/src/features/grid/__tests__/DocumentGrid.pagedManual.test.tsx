@@ -384,27 +384,32 @@ describe('a long table: restoring the formula in a selection that reaches rows n
   const unsaved = (): string[] => [...pendingSlice(1, Period).values()].map((edit) => `${edit.rowKey}=${String(edit.value)}`).sort();
   const saved = (): string[] =>
     (sent as { rowKey: string; cells: { value: unknown }[] }[]).map((row) => `${row.rowKey}=${String(row.cells[0]?.value)}`).sort();
+  const lastRowOf = (url: string): number => {
+    const query = new URLSearchParams(url.slice(url.indexOf('?')));
+    return Number(query.get('from')) + Number(query.get('count')) - 1;
+  };
+  /** ⚠ The grid reads two pages ahead by itself (rows 50 to 149): only rows behind them are certain not to be loaded. */
   async function select(fromRow: number, toRow: number): Promise<void> {
     act(() => publishSelection(1, Period, { fromRow, toRow, fromColumn: 0, toColumn: 0 }));
     await waitFor(() => expect(button()).not.toBeNull());
   }
 
   it('the button names the number of selected rows; the rows are read on the click and every manual value of them goes', async () => {
-    manual = ['R4', 'R70', 'R120', 'R1980'];
+    manual = ['R4', 'R70', 'R180', 'R1980'];
     await open();
-    await select(0, 149);
-    expect(button()?.textContent).toContain('grid.formulaOverride.restoreRows (count=150)');
+    await select(0, 199);
+    expect(button()?.textContent).toContain('grid.formulaOverride.restoreRows (count=200)');
     asked = [];
     fireEvent.click(button() as HTMLElement);
-    await waitFor(() => expect(saved()).toEqual(['R120=null', 'R4=null', 'R70=null']));
-    expect(asked.filter((url) => url.startsWith('rows?from=50&')).length).toBe(1);
+    await waitFor(() => expect(saved()).toEqual(['R180=null', 'R4=null', 'R70=null']));
+    expect(asked.filter((url) => /^rows\?from=\d+&/.test(url) && lastRowOf(url) === 199)).toHaveLength(1);
     expect(manual).toEqual(['R1980']);
   });
 
   it('one click is one step back: Ctrl+Z gives back all 60 manual values, more than the history has steps', async () => {
     manual = keysFrom(0, 60);
     await open();
-    await select(0, 149);
+    await select(0, 199);
     fireEvent.click(button() as HTMLElement);
     await waitFor(() => expect(manual).toEqual([]));
     await waitFor(() => expect(unsaved()).toEqual([]));
@@ -419,7 +424,7 @@ describe('a long table: restoring the formula in a selection that reaches rows n
 
   it('a row that cannot be read: nothing is changed, not even in the loaded rows, and it is said', async () => {
     await open();
-    await select(0, 149);
+    await select(0, 199);
     rowsFail = true;
     fireEvent.click(button() as HTMLElement);
     await waitFor(() => expect(seen.warnings.join()).toContain('grid.formulaOverride.restoreRowsNotRead'));
@@ -435,7 +440,7 @@ describe('a long table: restoring the formula in a selection that reaches rows n
 
   it('no manual value among the rows: it is said', async () => {
     await open();
-    await select(60, 69);
+    await select(160, 169);
     fireEvent.click(button() as HTMLElement);
     await waitFor(() => expect(seen.warnings.join()).toContain('grid.formulaOverride.restoreNothing'));
     expect([...unsaved(), ...saved()]).toEqual([]);
@@ -445,7 +450,7 @@ describe('a long table: restoring the formula in a selection that reaches rows n
     manual = ['R4', 'R70', 'R120'];
     locked = ['R70'];
     await open();
-    await select(0, 149);
+    await select(0, 199);
     fireEvent.click(button() as HTMLElement);
     await waitFor(() => expect(saved()).toEqual(['R120=null', 'R4=null']));
     expect(seen.warnings.join()).toContain('grid.formulaOverride.restoredPart (done=2, count=3)');
