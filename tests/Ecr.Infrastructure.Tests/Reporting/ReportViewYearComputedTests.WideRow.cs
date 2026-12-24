@@ -97,6 +97,41 @@ public sealed partial class ReportViewYearComputedTests
         Assert.Fail(report.ToString());
     }
 
+    /// <summary>Where 8618 begins, against the estimate of the row: entered 51, by formula 34, calculated 68 bytes a column.</summary>
+    [Theory]
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    [InlineData(15)]
+    public async Task Wide_row_limit(int groups)
+    {
+        var bytes = Enumerable.Range(1, groups).Sum(g => 12 * ((g % 3) switch { 1 => 51, 2 => 34, _ => 68 }));
+        var report = new StringBuilder().AppendLine().AppendLine(CultureInfo.InvariantCulture, $"### limit: {groups * 12} columns, estimate {bytes} bytes");
+        try
+        {
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddWideVersionAsync(templateId, groups);
+            await SetLayoutAsync(v.VersionId, 1);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            await SeedWideAsync(doc, v);
+            await GenerateAsync(v.VersionId, routing: false);
+            var stable = Sanitize($"v_{tpl}_S_T");
+            var months = Enumerable.Range(1, groups).SelectMany(g => Enumerable.Range(1, 12).Select(m => WideCode(g, m))).ToList();
+            var cells = await CellsAsync(stable, $"_DocumentId = {doc}", months);
+            var query = $"SELECT * FROM rpt.[{stable}] WHERE _DocumentId = {doc} AND {OneMonth}";
+            await ProbeAsync(report, "base: at the limit, all columns", query, months, cells);
+            await AlterAsync(WideViewBlocks.View(await DefinitionAsync(stable)));
+            await ProbeAsync(report, "blocks: at the limit, all columns", query, months, cells);
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+
+        Assert.Fail(report.ToString());
+    }
+
     private async Task<List<string>> TypesAsync(string view)
         => [.. (await QueryAsync($"SELECT CONCAT(c.name, N' ', TYPE_NAME(c.user_type_id), N'(', c.[precision], N',', c.scale, N')') FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'rpt.[{view}]') AND c.name LIKE N'G__[_]M__' ORDER BY c.column_id")).Select(r => (string)r[0]!)];
 
