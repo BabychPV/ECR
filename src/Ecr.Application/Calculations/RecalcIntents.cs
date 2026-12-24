@@ -200,6 +200,24 @@ public static class RecalcOutboxSteps
         => outbox is null || intent is null ? null : await outbox.AddAsync(intent, ct).ConfigureAwait(false);
 
     /// <summary>
+    /// Inside the transaction: the documents × periods whose numbers the change makes old, one intent per project. The gate of submit and
+    /// approval holds them from the commit on, and the dispatcher queues their recalculation: nothing is left to do after the commit.
+    /// </summary>
+    /// <remarks>One command, whatever the number of documents and projects; no pairs - none.</remarks>
+    /// <param name="outbox">Outbox.</param>
+    /// <param name="targets">Pairs with the project of the document; duplicates are merged.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static Task AddDocumentsAsync(
+        this IRecalcOutbox outbox, IEnumerable<(int ProjectId, CalculationTarget Target)> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(outbox);
+        return outbox.AddDueAsync(
+            RecalcIntents.DocumentPeriods,
+            [.. targets.GroupBy(t => t.ProjectId).OrderBy(g => g.Key).Select(g => RecalcIntents.ForDocumentPeriods(g.Key, g.Select(t => t.Target))!)],
+            ct);
+    }
+
+    /// <summary>
     /// After the commit: the fast path of the stored intent; without one — the old after-commit call (no outbox).
     /// </summary>
     /// <param name="outbox">Outbox; <c>null</c> — none.</param>

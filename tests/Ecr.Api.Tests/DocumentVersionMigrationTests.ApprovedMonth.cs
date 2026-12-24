@@ -470,6 +470,13 @@ public sealed partial class DocumentVersionMigrationTests
         var problem = await AssertProblemAsync(
             refused, HttpStatusCode.Conflict, "ECR-DOC-0409", messageKey).ConfigureAwait(false);
         Assert.Contains(expected, problem, StringComparison.Ordinal);
+        if (messageKey.EndsWith("migrateLockedMonths", StringComparison.Ordinal))
+        {
+            // The sentence calls the sheets by name, a copy with its number; the data keep the codes.
+            var sheet = expected.Split('|')[0].Replace(SharedSheetCode, "Shared", StringComparison.Ordinal)
+                .Replace(ReaderSheetCode, "Reader", StringComparison.Ordinal);
+            Assert.Contains($" {sheet}: ", JsonDocument.Parse(problem).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        }
         Assert.Equal(y.SourceVersionId, await YearProjectVersionAsync(y).ConfigureAwait(false));
     }
 
