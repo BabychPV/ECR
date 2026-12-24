@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Xml.Linq;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -98,6 +100,10 @@ public sealed partial class DocumentStaleResultsStoreTests
         await db.SaveChangesAsync(CancellationToken.None);
         await SeekMonthAsync(builder, db, Period, SeekDocuments, rows: 1);   // newer runs of other documents
         await RefreshStatisticsAsync();
+
+        // As in a used database (793 uses of 79 registries on a copy of one). With hardly any use in the whole table the plan starts from
+        // them and reads the run once for each: at most as many times as there are uses, and there are few.
+        await using var uses = await OtherRegistryUsesAsync(db, tag, registries: 40, readers: 10, readBy: version + 1_000_000);
 
         var capture = new TextCapture("calc.CalculationResult");
         await using var captured = CapturingContext(capture);
@@ -228,6 +234,30 @@ public sealed partial class DocumentStaleResultsStoreTests
         }
 
         return chain;
+    }
+
+    /// <summary>Unchanged registries that methodologies of other documents read; gone with the end of the test.</summary>
+    private static async Task<IAsyncDisposable> OtherRegistryUsesAsync(EcrDbContext db, string tag, int registries, int readers, int readBy)
+    {
+        var defs = Enumerable.Range(0, registries)
+            .Select(i => new RegistryDef(EcrCode.Create($"FU{tag}{i}"), Name("Registry"), isTemporal: false)).ToList();
+        defs.ForEach(d => d.MarkDataChanged(Now.AddDays(-30)));
+        db.RegistryDefs.AddRange(defs);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.RegistryUses.AddRange(defs.SelectMany(d => Enumerable.Range(0, readers)
+            .Select(i => RegistryUse.ForMethodologyFormula(readBy + i, "F1", d.Id, "X"))));
+        await db.SaveChangesAsync(CancellationToken.None);
+        await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS cfg.RegistryUse; UPDATE STATISTICS cfg.RegistryDef;");
+        return new RegistryCleanup(db, [.. defs.Select(d => d.Id)]);
+    }
+
+    private sealed class RegistryCleanup(EcrDbContext db, int[] ids) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await db.RegistryUses.Where(u => ids.Contains(u.RegistryDefId)).ExecuteDeleteAsync();
+            await db.RegistryDefs.Where(r => ids.Contains(r.Id)).ExecuteDeleteAsync();
+        }
     }
 
     private async Task RefreshStatisticsAsync()
