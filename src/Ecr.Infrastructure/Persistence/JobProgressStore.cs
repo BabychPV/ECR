@@ -535,8 +535,8 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             var (at, id) = (last.UpdatedAt, last.JobId);
             after = after.Where(p => p.UpdatedAt <= at);
             after = filter.CreatedByUserId is null
-                ? after.Where(p => p.UpdatedAt < at || string.Compare(p.JobId, id) < 0)
-                : after.Where(p => p.UpdatedAt < at || string.Compare(p.JobId, id) > 0);
+                ? after.Where(p => p.UpdatedAt < at || p.JobId.CompareTo(id) < 0)
+                : after.Where(p => p.UpdatedAt < at || p.JobId.CompareTo(id) > 0);
         }
 
         var newest = after.OrderByDescending(p => p.UpdatedAt);
