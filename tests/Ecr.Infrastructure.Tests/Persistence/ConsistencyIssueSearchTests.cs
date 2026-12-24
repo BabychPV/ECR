@@ -36,8 +36,8 @@ public sealed class ConsistencyIssueSearchTests(SqlServerFixture sql)
         Assert.Equal(0, await Found(sourceNumber).ConfigureAwait(true));
         Assert.Equal(1, await Found(marker + "-plain").ConfigureAwait(true));
         Assert.Equal(2, await Found(marker).ConfigureAwait(true));
-        Assert.Equal(1, (await reader.ReadIssuesAsync(
-            "STALE_APPROVED_DEPENDENT", false, null, marker, new CursorRequest(50), CancellationToken.None).ConfigureAwait(true)).Items.Count);
+        Assert.Single((await reader.ReadIssuesAsync(
+            "STALE_APPROVED_DEPENDENT", false, null, marker, new CursorRequest(50), CancellationToken.None).ConfigureAwait(true)).Items);
     }
 
     private async Task InsertAsync(string rule, string message)
