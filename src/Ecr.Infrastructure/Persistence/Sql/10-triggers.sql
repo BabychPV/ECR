@@ -143,6 +143,7 @@ BEGIN
             -- The month a column's number belongs to. CAST for the same reason as above (MonthNumber is tinyint).
             OR i.IsMonthColumn          <> d.IsMonthColumn
             OR ISNULL(CAST(i.MonthNumber AS int),-1) <> ISNULL(CAST(d.MonthNumber AS int),-1)
+            OR i.IsDeleted              <> d.IsDeleted
             OR i.TableDefId             <> d.TableDefId)
     )
     BEGIN
