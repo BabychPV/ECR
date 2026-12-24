@@ -1,0 +1,144 @@
+using System.Net.Http.Json;
+using Ecr.Application.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// The approved number comes from a methodology that the run does not work out itself, or that shares its output code with another one in
+/// the same table.
+/// </summary>
+public sealed partial class YearResultInApprovedMonthTests
+{
+    /// <summary>
+    /// The earlier methodology still works on another sheet, so a calculation of this sheet takes its numbers over from the present run. The
+    /// new methodology waits all the same: the list of issues says so, and a submitted month, where nothing changed, gets no mark.
+    /// </summary>
+    [Fact]
+    public async Task The_new_binding_waits_when_the_run_takes_the_approved_number_over()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await ChangeWithTheOldMethodologyElsewhereAsync(app, writer, approver, w);
+
+        var entry = Assert.Single(await HeldAsync(writer, w));
+        Assert.Equal(
+            ("001000000000M", (decimal?)20m, 0),
+            (entry.GetProperty("errorCode").GetString(), await ShownAsync(writer, w, 4),
+             await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission)));
+    }
+
+    /// <summary>The number changes when March is returned, and that is when the approver of the submitted April is told.</summary>
+    [Fact]
+    public async Task A_submitted_month_is_marked_when_the_taken_over_number_gives_way()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await ChangeWithTheOldMethodologyElsewhereAsync(app, writer, approver, w);
+        var before = await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission);
+
+        await ReopenMarchAsync(app, approver, w);
+        await RecalculateSheetAsync(app, writer, w);
+
+        Assert.Equal(
+            ((decimal?)50m, 1),
+            (await ShownAsync(writer, w, 4), await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission) - before));
+    }
+
+    /// <summary>
+    /// The steps of an approved number go along with it. Another methodology of the table with the same output code is worked out anew in every
+    /// run and has the steps of that run only.
+    /// </summary>
+    [Fact]
+    public async Task The_steps_of_another_methodology_with_the_same_output_do_not_pile_up()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        int other;
+        await using (var db = w.Builder.CreateContext())
+        {
+            var january = new ColumnDef(w.Doc.TableDefId, EcrCode.Create("X_M01"), Name("X"), 31, CellDataType.Calculated);
+            january.SetMonth(true, 1);
+            db.ColumnDefs.Add(january);
+            await db.SaveChangesAsync();
+            var source = await db.TableDefs.Where(t => t.Id == w.Doc.TableDefId).Select(t => t.Code).SingleAsync();
+            other = await PublishAsync(db, $"rows from {source};\noutput Z: kg = row.IN[5] * 7;", "Z", january);
+            Assert.Equal(3, await db.Methodologies
+                .Where(m => db.CalculationBindings.Any(b => b.MethodologyId == m.Id && b.TableDefId == w.Doc.TableDefId))
+                .ExecuteUpdateAsync(u => u.SetProperty(m => m.TraceSteps, true)));
+        }
+
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        var before = await StepCountAsync(w, other);
+        Assert.True(before > 0, "No step of the other methodology.");
+
+        await RecalculateAsync(app, writer, w);
+        await RecalculateAsync(app, writer, w);
+
+        Assert.Equal(before, await StepCountAsync(w, other));
+    }
+
+    /// <summary>March is approved and April submitted with 20; the column then gets another methodology, the earlier one stays on another sheet.</summary>
+    private static async Task ChangeWithTheOldMethodologyElsewhereAsync(EcrApiFactory app, HttpClient writer, HttpClient approver, World w)
+    {
+        await AddSheetWithYearResultAsync(w, 1);
+        await using (var db = w.Builder.CreateContext())
+        {
+            // It names no table, so nothing but its binding decides where it works.
+            var columns = await db.ColumnDefs
+                .Where(c => (c.TableDefId == w.Doc.TableDefId && c.Code == "ZRES")
+                            || (c.Code == "ZMORE1" && db.TableDefs.Any(t => t.Id == c.TableDefId
+                                && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == w.Doc.TemplateVersionId))))
+                .ToListAsync();
+            Assert.Equal(2, columns.Count);
+            var ids = columns.ConvertAll(c => c.Id);
+            Assert.Equal(2, await db.CalculationBindings.Where(b => ids.Contains(b.ColumnDefId)).ExecuteDeleteAsync());
+            await PublishAsync(db, "output Z: kg = 20;", "Z", [.. columns]);
+        }
+
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(4), acknowledgeWarnings = true });
+        Assert.Equal(20m, await ShownAsync(writer, w, 4));
+
+        await ChangeBindingAsync(w, BindingChange.OtherMethodology);
+        await RecalculateSheetAsync(app, writer, w);
+    }
+
+    private static async Task RecalculateSheetAsync(EcrApiFactory app, HttpClient client, World w)
+    {
+        using var response = await client.PostAsJsonAsync(Uri(w, "recalculate"), new { periodKey = Period(5), sheetDefId = w.Doc.SheetDefId });
+        await AssertOkAsync(app, "recalculate", response);
+        await DrainAsync(app, w);
+    }
+
+    private static async Task<int> StepCountAsync(World w, int methodologyId)
+    {
+        await using var db = w.Builder.CreateContext();
+        return await db.Database
+            .SqlQuery<int>($"""
+                SELECT COUNT(*) AS [Value]
+                FROM   calc.CalculationResult r
+                JOIN   calc.CalculationRun u ON u.Id = r.CalculationRunId AND u.Status = N'Current'
+                JOIN   calc.MethodologyVersion v ON v.Id = r.MethodologyVersionId AND v.MethodologyId = {methodologyId}
+                JOIN   calc.CalculationStep s ON s.PeriodKey = r.PeriodKey AND s.ResultId = r.Id AND s.CalculationRunId = r.CalculationRunId
+                WHERE  r.PeriodKey = {Period(1)} AND r.DocumentId = {w.Doc.DocumentId}
+                """)
+            .SingleAsync();
+    }
+}
