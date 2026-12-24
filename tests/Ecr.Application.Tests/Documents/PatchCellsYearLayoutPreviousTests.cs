@@ -248,10 +248,21 @@ public sealed class PatchCellsYearLayoutPreviousTests
              .Returns(new Dictionary<string, long> { [RowKeyValue] = secondRow });
         _periods.FindPeriodBoundsAsync(DocumentId, secondPeriod, Arg.Any<CancellationToken>())
                 .Returns(new PeriodBounds(new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28)));
-        _access.CanEditCellsAsync(
-                   Arg.Any<AccessProfile>(), secondInstance, Arg.Any<PeriodKey>(),
-                   Arg.Any<IReadOnlyCollection<CellAddress>>(), Arg.Any<CancellationToken>())
-               .Returns(call => call.ArgAt<IReadOnlyCollection<CellAddress>>(3).ToDictionary(a => a, _ => EditDecision.Allow()));
+        var rowsOf = new Dictionary<long, IReadOnlyList<RowState>>
+        {
+            [ViewInstance] = [new(RowKeyValue, ViewRow, "0x0A", IsOrphaned: false)],
+            [secondInstance] = [new(RowKeyValue, secondRow, "0x0B", IsOrphaned: false)],
+        };
+        _rows.GetRowsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+             .Returns(call => (IReadOnlyDictionary<long, IReadOnlyList<RowState>>)call.ArgAt<IReadOnlyList<long>>(0)
+                 .ToDictionary(id => id, id => rowsOf[id]));
+        _access.CanEditCellsBatchAsync(
+                   Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<CellsAccessRequest>>(), Arg.Any<CancellationToken>())
+               .Returns(call => (IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>)call
+                   .ArgAt<IReadOnlyCollection<CellsAccessRequest>>(1)
+                   .ToDictionary(
+                       r => r.TableInstanceId,
+                       r => (IReadOnlyDictionary<CellAddress, EditDecision>)r.Addresses.ToDictionary(a => a, _ => EditDecision.Allow())));
         var router = Router(yearLayout: true);
         router.ForeignColumnsAsync(
                   Arg.Any<MonthRoutingDocument>(), Arg.Any<TableDef>(), PeriodKey.Parse(secondPeriod), Arg.Any<CancellationToken>())

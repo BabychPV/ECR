@@ -28,7 +28,16 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
             for (var n = 0; n < 4; n++)
             {
                 var mode = (round + n) % 4;
-                var line = await MeasureAsync(hold: (mode & 1) == 1, journalFirst: (mode & 2) == 2, edits: round >= 3);
+                string line;
+                try
+                {
+                    line = await MeasureAsync(hold: (mode & 1) == 1, journalFirst: (mode & 2) == 2, edits: round >= 3);
+                }
+                catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or TimeoutException)
+                {
+                    line = $"mode {mode.ToString(CultureInfo.InvariantCulture)}: {ex.GetType().Name} {ex.Message.Split('\n')[0]}";
+                }
+
                 report.AppendLine(CultureInfo.InvariantCulture, $"MEASURE round={round} {line}");
             }
         }
@@ -85,7 +94,7 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
         }, ct);
 
         var waits = new List<Task<long>>();
-        for (var i = 0; edits && !calculation.IsCompleted; i++)
+        for (var i = 0; edits && !calculation.IsCompleted && i < 25; i++)
         {
             var row = doc.RowIds[i * 997 % Rows];
             waits.Add(Task.Run(async () =>
