@@ -45,13 +45,9 @@ public sealed partial class ReportViewYearComputedTests
 
             if (shape == ReportDatasetSourceShape.MonthRows)
             {
-                var stable = Sanitize($"v_{tpl}_S_T");
-                foreach (var name in new[] { $"{stable}_m", $"{stable}_v1_m" })
-                {
-                    var row = Assert.Single(await QueryAsync(
-                        $"SELECT _Month, _PeriodKey FROM rpt.[{name}] WHERE _DocumentId = {doc} AND _RowKey = N'R2'"));
-                    Assert.Equal((month, month == 0 ? 209901 : 209900 + month), (Convert.ToInt32(row[0]), (int)row[1]!));
-                }
+                var row = Assert.Single(await QueryAsync(
+                    $"SELECT _Month, _PeriodKey FROM rpt.[{Sanitize($"v_{tpl}_S_T")}_mm] WHERE _DocumentId = {doc} AND _RowKey = N'R2'"));
+                Assert.Equal((month, month == 0 ? 209901 : 209900 + month), (Convert.ToInt32(row[0]), (int)row[1]!));
             }
         }
         finally

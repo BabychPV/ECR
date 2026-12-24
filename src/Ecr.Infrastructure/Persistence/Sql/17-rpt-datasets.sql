@@ -51,10 +51,14 @@ BEGIN
     END
     IF LEN(@raw) > 128
         SET @raw = LEFT(@raw, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @raw), 2), 12);
-    IF @Shape = 1
-        SET @raw = CASE WHEN LEN(@raw) + 2 > 128
-                        THEN LEFT(@raw + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @raw + N'_m'), 2), 12)
-                        ELSE @raw + N'_m' END;
+    -- 4: the second view of "a month is a row", with every month column (rpt.usp_GenerateMonthView, @Full = 1); not a shape of a source.
+    IF @Shape IN (1, 4)
+    BEGIN
+        DECLARE @suffix nvarchar(3) = CASE WHEN @Shape = 4 THEN N'_mm' ELSE N'_m' END;
+        SET @raw = CASE WHEN LEN(@raw + @suffix) > 128
+                        THEN LEFT(@raw + @suffix, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @raw + @suffix), 2), 12)
+                        ELSE @raw + @suffix END;
+    END
     -- Форма 2 — «факт за дозволом»: rpt.<вʼюха>_p (rpt.usp_GeneratePermitFactView), те саме правило довжини.
     IF @Shape = 2
         SET @raw = CASE WHEN LEN(@raw) + 2 > 128
@@ -285,6 +289,44 @@ RETURN
       JOIN arc.v_CalcRunEff AS run ON run.Id = cr.CalculationRunId AND run.[Status] = N'Current'
       JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = cr.SourceRowKey AND rm.Mo IS NOT NULL
      WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL;
+GO
+
+-- Which view "a month is a row" is for a source: the usual one, so that a data set gives the rows it always gave, or the one with every month
+-- column (rpt.usp_GenerateMonthView, @Full = 1) - if the source takes a column that only this one has, or if the table has its months in
+-- rows: there the usual one repeats a value in every month.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetMonthView (@SourceId int)
+RETURNS sysname
+AS
+BEGIN
+    DECLARE @usual sysname, @full sysname, @rows bit, @filter nvarchar(max), @joins nvarchar(max);
+    SELECT @usual = rpt.fn_DatasetSourceView(s.TemplateCode, s.SheetCode, s.TableCode, 1),
+           @full = rpt.fn_DatasetSourceView(s.TemplateCode, s.SheetCode, s.TableCode, 4),
+           @rows = CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_YearRowMonths(s.TemplateCode, s.SheetCode, s.TableCode)) THEN 1 ELSE 0 END,
+           @filter = CASE WHEN ISJSON(s.RowFilterJson) = 1 THEN s.RowFilterJson END, @joins = CASE WHEN ISJSON(s.JoinsJson) = 1 THEN s.JoinsJson END
+      FROM cfg.ReportDatasetSource AS s WHERE s.Id = @SourceId;
+    DECLARE @fullId int = OBJECT_ID(N'rpt.' + QUOTENAME(@full), N'V'), @usualId int = OBJECT_ID(N'rpt.' + QUOTENAME(@usual), N'V');
+    IF @fullId IS NULL
+        RETURN @usual;
+    IF @rows = 1
+        RETURN @full;
+    IF EXISTS (SELECT 1
+                 FROM (SELECT JSON_VALUE(m.ArgsJson, N'$.column') AS Name FROM cfg.ReportDatasetMap AS m
+                        WHERE m.SourceId = @SourceId AND m.Kind = 0 AND JSON_VALUE(m.ArgsJson, N'$.join') IS NULL
+                       UNION ALL
+                       SELECT j.[value] FROM cfg.ReportDatasetMap AS m
+                        CROSS APPLY OPENJSON(CASE WHEN m.Kind = 3 AND JSON_VALUE(m.ArgsJson, N'$.join') IS NULL THEN m.ArgsJson END, N'$.columns') AS j
+                        WHERE m.SourceId = @SourceId
+                       UNION ALL
+                       SELECT f.col FROM OPENJSON(@filter) WITH (col nvarchar(128) N'$.column') AS f
+                       UNION ALL
+                       SELECT k.source FROM OPENJSON(@joins) AS j
+                        CROSS APPLY OPENJSON(CASE WHEN j.[type] = 5 THEN j.[value] END, N'$.keys') WITH (source nvarchar(128) N'$.source', src nvarchar(64) N'$.from') AS k
+                        WHERE k.src IS NULL) AS u
+                 JOIN sys.columns AS n ON n.object_id = @fullId AND n.name = u.Name COLLATE DATABASE_DEFAULT
+                WHERE NOT EXISTS (SELECT 1 FROM sys.columns AS o WHERE o.object_id = @usualId AND o.name = n.name))
+        RETURN @full;
+    RETURN @usual;
+END;
 GO
 
 -- Text of the wide view with one row a year for its year sheets (in brackets, to stand after FROM or JOIN):
@@ -663,7 +705,8 @@ BEGIN
     FETCH NEXT FROM cur_src INTO @sid, @ord, @tpl, @sheet, @tbl, @shape, @from, @to, @versions, @filter, @joins, @calc;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) ELSE rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape) END;
+        SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) WHEN @shape = 1 THEN rpt.fn_DatasetMonthView(@sid)
+                         ELSE rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape) END;
         SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
         IF @oid IS NULL
         BEGIN
@@ -1369,6 +1412,9 @@ BEGIN
     END
 
     DECLARE @view sysname = rpt.fn_DatasetSourceView(@TemplateCode, @SheetCode, @TableCode, @Shape);
+    -- The form offers every month column; a source that takes none of the new ones goes on reading the usual view (rpt.fn_DatasetMonthView).
+    IF @Shape = 1 AND OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_DatasetSourceView(@TemplateCode, @SheetCode, @TableCode, 4)), N'V') IS NOT NULL
+        SET @view = rpt.fn_DatasetSourceView(@TemplateCode, @SheetCode, @TableCode, 4);
     DECLARE @oid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
 
     DECLARE @families TABLE (ColumnDefId int NOT NULL PRIMARY KEY, Code nvarchar(128) NOT NULL, Family nvarchar(128) NULL, OtherName nvarchar(128) NULL, Newest bit NOT NULL);
@@ -1716,7 +1762,11 @@ BEGIN
     FETCH NEXT FROM cur_oor INTO @ord, @tpl, @sheet, @tbl, @shape, @calc;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) ELSE rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape) END;
+        SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) WHEN @shape = 1 
+                         -- One of its sources reads the view with every month column: that one has all the others too.
+                         THEN (SELECT MAX(rpt.fn_DatasetMonthView(s.Id)) FROM cfg.ReportDatasetSource AS s
+                                WHERE s.RevisionId = @rev AND s.TemplateCode = @tpl AND s.SheetCode = @sheet AND s.TableCode = @tbl AND s.Shape = 1)
+                         ELSE rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape) END;
         SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
         -- Вʼюхи немає або вона без службових колонок періоду — це показує стан вʼюх набору, а не ця перевірка.
         IF @oid IS NOT NULL

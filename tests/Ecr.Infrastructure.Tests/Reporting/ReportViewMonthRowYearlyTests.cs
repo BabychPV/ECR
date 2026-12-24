@@ -122,7 +122,7 @@ public sealed class ReportViewMonthRowYearlyTests(SqlServerFixture sql)
             await generator.GenerateStableViewsAsync(doc.TemplateId, doc.TemplateVersionId, CancellationToken.None);
             var template = await db.Templates.SingleAsync(t => t.Id == doc.TemplateId);
             var table = await db.TableDefs.SingleAsync(t => t.Id == doc.TableDefId);
-            view = System.Text.RegularExpressions.Regex.Replace($"v_{template.Code}_{doc.SheetCode}_{table.Code}_m", "[^A-Za-z0-9_]", "_");
+            view = System.Text.RegularExpressions.Regex.Replace($"v_{template.Code}_{doc.SheetCode}_{table.Code}" + (january == "QTY_M01" ? "_m" : "_mm"), "[^A-Za-z0-9_]", "_");
         }
 
         var months = (await ReadAsync($"SELECT _Month, _PeriodKey FROM rpt.[{view}] ORDER BY _Month")).Select(r => (int)r.Month);
@@ -132,7 +132,7 @@ public sealed class ReportViewMonthRowYearlyTests(SqlServerFixture sql)
 
     /// <summary>
     /// The names a "month is a row" view gives today never change: columns with the usual code are gathered under the name in the code,
-    /// every other column keeps its own. A value found by the month of its columns is given once more, under a name that comes last.
+    /// every other column keeps its own. A value found by the month of its columns is in a second view, under a name that comes last.
     /// </summary>
     [Theory]
     [InlineData(1)]
@@ -140,9 +140,9 @@ public sealed class ReportViewMonthRowYearlyTests(SqlServerFixture sql)
     [Trait("Requirement", "rpt-month-rows-by-field")]
     public async Task Names_of_today_stay_in_their_order(int layout)
     {
-        var (today, names, _) = await NamesAsync(layout);
+        var (today, names, _) = await NamesAsync(layout, "_m");
 
-        Assert.Equal(today, names.Take(today.Count));
+        Assert.Equal(today, names);
     }
 
     [Theory]
@@ -151,13 +151,13 @@ public sealed class ReportViewMonthRowYearlyTests(SqlServerFixture sql)
     [Trait("Requirement", "rpt-month-rows-by-field")]
     public async Task A_value_found_by_its_months_has_the_name_of_the_table_and_comes_last(int layout)
     {
-        var (today, names, table) = await NamesAsync(layout);
+        var (today, names, table) = await NamesAsync(layout, "_mm");
 
-        Assert.Equal([table], names.Skip(today.Count));
+        Assert.Equal([.. today, table], names);
     }
 
     /// <summary>QTY_M01, QTY_M02 (usual codes), January and February (any other), a text and a shared number; names without the service ones.</summary>
-    private async Task<(List<string> Today, List<string> Names, string Table)> NamesAsync(int layout)
+    private async Task<(List<string> Today, List<string> Names, string Table)> NamesAsync(int layout, string suffix)
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(202601, columnCount: 1, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns);
         await using var db = sql.CreateContext();
@@ -193,7 +193,7 @@ public sealed class ReportViewMonthRowYearlyTests(SqlServerFixture sql)
         // The wide view is the measure: the two columns with the usual code become one, in the place of the first.
         var today = (await ColumnNamesAsync(db, view)).Where(n => n != "QTY_M02").Select(n => n == "QTY_M01" ? "QTY" : n).ToList();
         Assert.Contains("January", today);
-        return (today, await ColumnNamesAsync(db, view + "_m"), table.Code);
+        return (today, await ColumnNamesAsync(db, view + suffix), table.Code);
     }
 
     private static async Task<List<string>> ColumnNamesAsync(EcrDbContext db, string view)
