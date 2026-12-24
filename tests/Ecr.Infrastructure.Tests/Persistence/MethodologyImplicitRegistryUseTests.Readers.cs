@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -27,6 +28,26 @@ public sealed partial class MethodologyImplicitRegistryUseTests
 
         var item = Assert.Single(usage.Items);
         Assert.Equal(1, usage.Total);
+        Assert.Equal(expected, item.Kind);
+        Assert.DoesNotContain("(", item.Label, StringComparison.Ordinal);
+    }
+
+    /// <summary>A use nobody named: the kind tells how much we know, "possibly read" is never shown as a fact.</summary>
+    [Theory]
+    [InlineData(RegistryReadReasons.LookupColumn, UsageKinds.MethodologyIndirectRead)]
+    [InlineData(RegistryReadReasons.ThroughRegistry, UsageKinds.MethodologyIndirectRead)]
+    [InlineData(RegistryReadReasons.Library, UsageKinds.MethodologyIndirectRead)]
+    [InlineData(RegistryReadReasons.ColumnDefault, UsageKinds.MethodologyIndirectRead)]
+    [InlineData(RegistryReadReasons.PossibleLookupColumn, UsageKinds.MethodologyPossibleRead)]
+    public async Task Where_used_tells_a_possible_read_from_a_proven_one(string reason, string expected)
+    {
+        var (used, substances) = (await RegistryAsync("A"), await RegistryAsync("B"));
+        var version = await PublishAsync(UseKind.FormulaSubstances, substances, "1");
+        await using var db = Context();
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version, reason, used.DefId, fieldPath: null));
+        await db.SaveChangesAsync();
+
+        var item = Assert.Single((await new RegistryStore(db).FindDefinitionUsageAsync(used.DefId, 50, CancellationToken.None)).Items);
         Assert.Equal(expected, item.Kind);
         Assert.DoesNotContain("(", item.Label, StringComparison.Ordinal);
     }

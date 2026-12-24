@@ -1,0 +1,189 @@
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// fx-registry-use-complete: the part of "a registry changed after the calculation" that comes from the formulas of the template. One text
+/// for all readers: the list, the card, the map of a month and the results panels.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A template formula writes a cell, not a row of <c>calc.CalculationResult</c>. So the run is not looked for by its results: it is the
+/// newest current run of the document or of its whole project in the month, and the registries are those that the live formulas of the
+/// tables of the document read (<c>cfg.RegistryUse</c>, <c>SourceKind = 0</c>). A month without a run has no line.
+/// </para>
+/// <para>
+/// ⛔ Two kinds of run are read separately (<c>UNION ALL</c>): with one condition "own or of the project" the whole month becomes
+/// documents × runs. The formulas are grouped by table first: their number does not multiply by the documents.
+/// </para>
+/// </remarks>
+internal static class StaleFormulaRegistries
+{
+    /// <summary>Lines "document, moment of the change" for the documents of the month: its map and the list.</summary>
+    /// <remarks>
+    /// The registries come first: when no formula reads a registry that changed, neither the runs nor the tables of the month are read.
+    /// ⛔ The tables of a document are sought by its key, and the registries are joined by hash on the table. Joined on the document, in a
+    /// project newer than the statistics the tables of the whole month were gone through again for every document (408 × 401 rows).
+    /// </remarks>
+    /// <param name="period">Period as it is written in the statement (a parameter).</param>
+    public static string BranchOfMonth(string period) => $"""
+        SELECT x.DocumentId AS DocumentId, reads.At AS At
+          FROM (SELECT tr.TableDefId AS TableDefId, rd.DataChangedAt AS At
+                  FROM {TableReads} AS tr
+                  JOIN cfg.RegistryDef AS rd ON rd.Id = tr.RegistryDefId
+                 WHERE rd.DataChangedAt IS NOT NULL) AS reads
+          INNER HASH JOIN (SELECT m.DocumentId AS DocumentId, m.RunId AS RunId, m.StartedAt AS StartedAt, m.Since AS Since,
+                                  ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
+                             FROM {Months(NewestRunsOfMonth(period))} AS m
+                            CROSS APPLY (SELECT TOP (2147483647) t.TableDefId AS TableDefId, t.SheetCopyId AS SheetCopyId
+                                           FROM doc.TableInstance AS t WITH (FORCESEEK, INDEX(UQ_TableInstance))
+                                          WHERE t.PeriodKey = {period} AND t.DocumentId = m.DocumentId) AS ti) AS x
+            ON x.TableDefId = reads.TableDefId AND reads.At > x.Since
+         WHERE {NotCalculatedSince("reads.At", "x", "x", period)}
+        """;
+
+    /// <summary>The same lines for a few named documents: nothing is read until a registry is newer than their month.</summary>
+    /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
+    /// <param name="period">As in <see cref="BranchOfMonth"/>.</param>
+    public static string BranchOfDocuments(string documents, string period) => $"""
+        SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
+          FROM {ChangedOf(documents, period)}
+        """;
+
+    /// <summary>
+    /// The changed registries of one document as one value (JSON of <c>MethodologyStore.RegistryChangeRow</c>, at most 50): it is a column
+    /// of a statement that runs anyway.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
+    public static string Json(string document, string period) => $"""
+        (SELECT DISTINCT TOP (50) rd.Code AS Code, rd.DataChangedAt AS ChangedAt
+           FROM {ChangedOf($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period)}
+          ORDER BY rd.Code
+            FOR JSON PATH)
+        """;
+
+    /// <summary>
+    /// <c>x</c>, <c>rd</c> and <c>reads</c> of named documents. ⛔ The registries that changed come first and the tables by an <c>APPLY</c>
+    /// with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
+    /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
+    /// </summary>
+    private static string ChangedOf(string documents, string period) => $"""
+        {Months(NewestRuns(documents, period))} AS x
+          JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > x.Since
+         CROSS APPLY (SELECT DISTINCT TOP (2147483647) ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
+                        FROM cfg.RegistryUse AS u
+                        JOIN cfg.FormulaDef AS f WITH (INDEX(IX_FormulaDef_Table)) ON f.Id = u.SourceId AND f.IsDeleted = 0
+                        JOIN doc.TableInstance AS ti
+                          ON ti.TableDefId = f.TableDefId AND ti.PeriodKey = {period} AND ti.DocumentId = x.DocumentId
+                       WHERE u.SourceKind = 0 AND u.RegistryDefId = rd.Id) AS reads
+         WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period)}
+        """;
+
+    /// <summary>
+    /// The newest run of each document and since when its month counts as calculated. ⛔ <c>TOP (2147483647)</c> cuts nothing, it is a barrier
+    /// for the optimizer: the moment of a run is looked up once per document. Without it the run was looked up once per document and
+    /// registry (a month of 202 documents: 9,900 pages of runs instead of 500).
+    /// </summary>
+    private static string Months(string newestRuns) => $"""
+        (SELECT TOP (2147483647) n.DocumentId AS DocumentId, n.RunId AS RunId, r.StartedAt AS StartedAt,
+                       {FullCalculation.SinceOrAssumed("r")} AS Since
+                  FROM {newestRuns} AS n
+                  JOIN calc.CalculationRun AS r WITH (FORCESEEK) ON r.Id = n.RunId)
+        """;
+
+    /// <summary>
+    /// Condition: the change is later than the run, or the run left out the sheet of the table that reads the registry. Otherwise one
+    /// approved sheet would keep the whole month out of date for ever, however often the others are calculated.
+    /// </summary>
+    /// <remarks>
+    /// A run leaves out the sheets that are approved when it reads them (it is refused if one is approved later), and all but one if it is
+    /// a run of one sheet. The approval at that time comes from the journal; the state alone does not know it once the sheet was
+    /// returned and approved again, and an old state may have no journal.
+    /// <para>⛔ <c>CASE</c>, not <c>OR</c>: the sheet is looked up only for a change between the moment of the month and the start of its run.</para>
+    /// </remarks>
+    /// <param name="at">Moment of the change.</param>
+    /// <param name="run">Source with <c>StartedAt</c> of the run; <c>x</c> has its id and the document.</param>
+    /// <param name="table">Source with <c>TableDefId</c> and <c>SheetCopyId</c> of the table that reads the registry.</param>
+    /// <param name="period">Period as it is written in the statement.</param>
+    private static string NotCalculatedSince(string at, string run, string table, string period) => $"""
+        CASE WHEN {at} > {run}.StartedAt THEN 1
+             WHEN EXISTS (SELECT 1
+                            FROM cfg.TableDef AS ld
+                            JOIN calc.CalculationRun AS lr ON lr.Id = x.RunId
+                            LEFT JOIN wf.ApprovalState AS st
+                              ON st.DocumentId = x.DocumentId AND st.SheetDefId = ld.SheetDefId AND st.PeriodKey = {period}
+                             AND (st.SheetCopyId = {table}.SheetCopyId OR (st.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
+                           WHERE ld.Id = {table}.TableDefId
+                             AND ({FullCalculation.SinceOfSheet("lr", "ld.SheetDefId")} IS NULL
+                                  OR (st.ApprovedAt <= COALESCE(lr.FinishedAt, lr.StartedAt)
+                                      AND (st.Status = 2 OR st.ReopenedAt > lr.StartedAt))
+                                  OR (SELECT TOP (1) ev.ToStatus
+                                        FROM wf.ApprovalEvent AS ev
+                                       WHERE ev.DocumentId = x.DocumentId AND ev.PeriodKey = {period} AND ev.SheetDefId = ld.SheetDefId
+                                         AND (ev.SheetCopyId = {table}.SheetCopyId OR (ev.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
+                                         AND ev.At <= COALESCE(lr.FinishedAt, lr.StartedAt)
+                                       ORDER BY ev.At DESC, ev.Id DESC) = 2)) THEN 1
+             ELSE 0 END = 1
+        """;
+
+    /// <summary>The newest current run of each document of the month; a document without a run costs nothing.</summary>
+    private static string NewestRunsOfMonth(string period) => $"""
+        (SELECT mr.DocumentId AS DocumentId, MAX(mr.RunId) AS RunId
+                  FROM {RunsOfMonth(period)} AS mr
+                 GROUP BY mr.DocumentId)
+        """;
+
+    /// <summary>
+    /// Pairs "document, current run of the month that may have its numbers": its own run and the run of its whole project.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ It starts from the projects and takes the runs of the month of each. From the documents, every document of the database was looked
+    /// up twice, also those without a run in the month (12,500 documents: 77,000 pages). The document of a run is sought too: left to itself the
+    /// server kept all documents in a spool and went through them for every run. The inner <c>TOP</c> cuts nothing: it keeps the
+    /// projects in the plan. With very many small projects the server may read the index of current runs once instead.
+    /// </remarks>
+    /// <param name="period">Period as it is written in the statement.</param>
+    public static string RunsOfMonth(string period) => $"""
+        (SELECT dr.Id AS DocumentId, r1.Id AS RunId
+                  FROM (SELECT TOP (2147483647) cur.Id AS Id, cur.ProjectId AS ProjectId, cur.DocumentId AS DocumentId
+                          FROM (SELECT TOP (2147483647) p0.Id AS Id FROM doc.Project AS p0) AS p
+                          JOIN calc.CalculationRun AS cur WITH (INDEX(UX_CalculationRun_Current))
+                            ON cur.ProjectId = p.Id AND cur.PeriodKey = {period} AND cur.Status = N'Current') AS r1
+                 CROSS APPLY (SELECT d1.Id AS Id
+                                FROM doc.Document AS d1 WITH (FORCESEEK(PK_Document (Id)))
+                               WHERE d1.Id = r1.DocumentId AND d1.ProjectId = r1.ProjectId
+                              UNION ALL
+                              SELECT d2.Id AS Id
+                                FROM doc.Document AS d2 WITH (FORCESEEK(UQ_Document (ProjectId)))
+                               WHERE r1.DocumentId IS NULL AND d2.ProjectId = r1.ProjectId) AS dr)
+        """;
+
+    /// <summary>The newest current run of each of a few named documents, its own or of the whole project.</summary>
+    /// <remarks>
+    /// Every document looks its runs up by the whole key (project, month, document): two seeks per document, so it is only for documents
+    /// that the caller named. For a month see <see cref="RunsOfMonth"/>.
+    /// The index is filtered to current runs. The document is read once.
+    /// </remarks>
+    private static string NewestRuns(string documents, string period) => $"""
+        (SELECT dd.Id AS DocumentId, MAX(r1.Id) AS RunId
+                  FROM {documents}
+                 CROSS APPLY (SELECT own.Id AS Id
+                                FROM calc.CalculationRun AS own {RunSeek}
+                               WHERE own.ProjectId = dd.ProjectId AND own.PeriodKey = {period} AND own.DocumentId = dd.Id
+                                 AND own.Status = N'Current'
+                              UNION ALL
+                              SELECT whole.Id AS Id
+                                FROM calc.CalculationRun AS whole {RunSeek}
+                               WHERE whole.ProjectId = dd.ProjectId AND whole.PeriodKey = {period} AND whole.DocumentId IS NULL
+                                 AND whole.Status = N'Current') AS r1
+                 GROUP BY dd.Id)
+        """;
+
+    private const string RunSeek = "WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))";
+
+    private const string TableReads = """
+        (SELECT DISTINCT f.TableDefId AS TableDefId, u.RegistryDefId AS RegistryDefId
+                          FROM cfg.RegistryUse AS u
+                          JOIN cfg.FormulaDef AS f ON f.Id = u.SourceId AND f.IsDeleted = 0
+                         WHERE u.SourceKind = 0)
+        """;
+}

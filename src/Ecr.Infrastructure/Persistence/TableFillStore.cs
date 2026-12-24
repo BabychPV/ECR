@@ -60,17 +60,30 @@ public sealed class TableFillStore(
         // порядки (тестовий документ — 8 комірок, HSE401 — 150 тис. за місяць), а кешований план брав з'єднання за ПЕРШИМ
         // документом: на копії live той самий запит ішов 1,2–5 с у застосунку проти 0,1–0,4 с із планом під свій документ.
         // Компіляція — ~20 мс; запит один на відкриття статусу.
+        //
+        // All three statements of this class start from the tables of the document and name their indexes, so that the server can't
+        // start from the rows of a month, which belong to all documents.
         var rowCounts = await db.Database
             .SqlQuery<TableRowCountRow>($"""
-                SELECT t.TableDefId, COUNT(*) AS [RowCount]
-                FROM [doc].[TableInstance] t
-                JOIN [doc].[TableRow] r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
+                SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
+                FROM [doc].[TableInstance] t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                JOIN [doc].[TableRow] r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                  ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
                 WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
                 GROUP BY t.TableDefId
-                OPTION (RECOMPILE)
+                OPTION (RECOMPILE, FORCE ORDER, LOOP JOIN)
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        // R4: the counters are those of the page: an approved month counts the rows it was approved with.
+        var late = await LateRowReader
+            .OfInstancesAsync(
+                db, router, [.. rowCounts.Select(r => r.TableInstanceId)], periodKey, Application.Security.LateRowsOf.Page, ct)
+            .ConfigureAwait(false);
+        var lateIds = late.Select(r => r.RowId).ToList();
+        var lateOf = late.GroupBy(r => r.TableInstanceId).ToDictionary(g => g.Key, g => g.Count());
+        var lateJson = System.Text.Json.JsonSerializer.Serialize(lateIds);
 
         // ── 2. Комірки: чисельник ────────────────────────────────────────
         // ⚠ `IsEmpty` НЕ фільтрується: явна порожнеча (`R-B4`) — це
@@ -87,10 +100,13 @@ public sealed class TableFillStore(
         var filledByColumn = await db.Database
             .SqlQuery<ColumnFillRow>($"""
                 SELECT t.TableDefId, c.ColumnDefId, COUNT(*) AS FilledCells
-                FROM [doc].[TableInstance] t
-                JOIN [doc].[TableRow] r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
-                JOIN [doc].[CellValue] c ON c.PeriodKey = {key} AND c.TableRowId = r.Id AND c.IsCalculated = 0
-                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
+                FROM [doc].[TableInstance] t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                INNER LOOP JOIN [doc].[TableRow] r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                  ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
+                LEFT HASH JOIN (SELECT CAST(x.[value] AS bigint) AS Id FROM OPENJSON({lateJson}) x) late ON late.Id = r.Id
+                INNER LOOP JOIN [doc].[CellValue] c WITH (FORCESEEK (IX_CellValue_Fill (PeriodKey, TableRowId)))
+                  ON c.PeriodKey = {key} AND c.TableRowId = r.Id AND c.IsCalculated = 0
+                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key} AND late.Id IS NULL
                 GROUP BY t.TableDefId, c.ColumnDefId
                 OPTION (RECOMPILE)
                 """)
@@ -104,7 +120,7 @@ public sealed class TableFillStore(
         // Фізичні (застарілі) копії таких колонок у перегляді НЕ рахуються — замість них рахуються непорожні комірки
         // власників, приєднані до живих рядків перегляду за RowKey, інакше відсоток заповнення падав би.
         var foreignFilled = await ForeignFilledAsync(
-                documentId, periodKey, excluded, [.. rowCounts.Select(r => r.TableDefId)], ct)
+                documentId, periodKey, excluded, [.. rowCounts.Select(r => r.TableDefId)], lateIds, ct)
             .ConfigureAwait(false);
 
         var filledByTable = filledByColumn
@@ -122,85 +138,69 @@ public sealed class TableFillStore(
         [
             .. rowCounts.Select(r => new TableFillCounts(
                 r.TableDefId,
-                r.RowCount,
+                r.RowCount - lateOf.GetValueOrDefault(r.TableInstanceId),
                 filledByTable.GetValueOrDefault(r.TableDefId))),
         ];
     }
 
     /// <summary>
-    /// Q-17: непорожні введені комірки колонок із чужими власниками, приєднані за <c>RowKey</c> до живих рядків
-    /// екземплярів перегляду, — групи «таблиця × колонка × період власника».
+    /// Q-17: entered cells in the months that own a column, of the rows that are alive in the viewed month (joined by row key),
+    /// counted by table, column and owner period.
     /// </summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="periodKey">Період перегляду.</param>
-    /// <param name="tableDefIds">Таблиці, у яких є колонки з чужими власниками.</param>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Viewed period.</param>
+    /// <param name="owners">Tables with the periods that own columns of theirs. Another column of such a period is counted too: the caller picks.</param>
+    /// <param name="lateRowIds">R4: rows of the viewed month that are not counted.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Ключ партиції — у предикаті кожної з шести джерел (<c>WR-05</c>). Лише введені (<c>IsCalculated = 0</c>)
-    /// комірки; видалені рядки обох боків відсікаються. Групується на сервері — у пам'ять їде десяток-сотня рядків.
-    /// <para>
-    /// ⚠ Періоди-власники — діапазон ключа партиції року перегляду (<c>BETWEEN Рік*100+1 AND Рік*100+12</c>, без
-    /// самого періоду перегляду): ОДИН запит замість по запиту на період власника (≤ 11 звернень до
-    /// <c>doc.TableInstance</c>/<c>doc.TableRow</c>/<c>doc.CellValue</c> з перекомпіляцією плану кожне). Ключ
-    /// партиції входить і в умову зʼєднання рядка з коміркою, тож комірки читаються тими самими діапазонами
-    /// (PeriodKey, TableRowId) вузького IX_CellValue_Fill, що й раніше. Відбір «чий власник цей період» робить
-    /// виклик у памʼяті по групах «таблиця × колонка × період».
-    /// </para>
+    /// The order of the joins is the order of the text and every index is named. With a free choice the server read the rows of all
+    /// documents of the year even in its good plan, and once 92,177 pages instead of about 2,400 (batch 16, 24.12). The cost here is
+    /// that of the document alone: its rows in the viewed month, its rows in the owner months, and one range of
+    /// IX_CellValue_Fill for each of those. No list of columns in the statement: it made one seek per row and column (P1-1).
     /// </remarks>
-    public static IQueryable<ForeignFillRow> ForeignFillQuery(
+    internal static async Task<List<ForeignFillRow>> ForeignFillAsync(
         EcrDbContext db,
         long documentId,
         PeriodKey periodKey,
-        IReadOnlyCollection<int> tableDefIds)
+        IReadOnlyCollection<(int TableDefId, int PeriodKey)> owners,
+        IReadOnlyCollection<long> lateRowIds,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        ArgumentNullException.ThrowIfNull(tableDefIds);
+        ArgumentNullException.ThrowIfNull(owners);
+        ArgumentNullException.ThrowIfNull(lateRowIds);
 
         var key = periodKey.Value;
-        var firstOwner = (periodKey.Year * 100) + 1;
-        var lastOwner = (periodKey.Year * 100) + 12;
+        var tablesJson = System.Text.Json.JsonSerializer.Serialize(owners.Select(o => o.TableDefId).Distinct());
+        var ownersJson = System.Text.Json.JsonSerializer.Serialize(
+            owners.Distinct().Select(o => new { t = o.TableDefId, p = o.PeriodKey }));
+        var lateJson = System.Text.Json.JsonSerializer.Serialize(lateRowIds);
 
-        // ⛔ P1-1 (прохід C, 27.10): БЕЗ `ColumnDefId IN (…)` над коміркою. Колишня форма (усі власники одним запитом +
-        // список усіх чужих колонок) для кожного рядка власника робила seek по КОЖНІЙ колонці зі списку (синтетика
-        // 200 колонок × 12 місяців: 61 380 seek-ів, 185 тис. логічних читань проти 86 при OFF; на Land doc10 —
-        // 50–58 с і Execution Timeout). Тут кожен рядок власника читається ОДНИМ діапазоном (PeriodKey, TableRowId)
-        // вузького IX_CellValue_Fill, а відбір колонок власника робить виклик у пам'яті по результату
-        // «таблиця × колонка × період» (їх сотні, не мільйони).
-        return from instance in db.TableInstances.AsNoTracking().OriginalOnly()
-               where instance.DocumentId == documentId
-                     && instance.PeriodKeyValue == key
-                     && tableDefIds.Contains(instance.TableDefId)
-               join row in db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == key && !r.IsDeleted)
-                   on instance.Id equals row.TableInstanceId
-               join owner in db.TableInstances.AsNoTracking().OriginalOnly()
-                       .Where(o => o.DocumentId == documentId
-                                   && o.PeriodKeyValue >= firstOwner
-                                   && o.PeriodKeyValue <= lastOwner
-                                   && o.PeriodKeyValue != key
-                                   && tableDefIds.Contains(o.TableDefId))
-                   on instance.TableDefId equals owner.TableDefId
-               join ownerRow in db.TableRows.AsNoTracking()
-                       .Where(r => r.PeriodKeyValue >= firstOwner
-                                   && r.PeriodKeyValue <= lastOwner
-                                   && r.PeriodKeyValue != key
-                                   && !r.IsDeleted)
-                   on new { P = owner.PeriodKeyValue, I = owner.Id, K = row.RowKeyValue }
-                   equals new { P = ownerRow.PeriodKeyValue, I = ownerRow.TableInstanceId, K = ownerRow.RowKeyValue }
-               join cell in db.CellValues.AsNoTracking()
-                       .Where(c => c.PeriodKeyValue >= firstOwner
-                                   && c.PeriodKeyValue <= lastOwner
-                                   && c.PeriodKeyValue != key
-                                   && !c.IsCalculated)
-                   on new { P = ownerRow.PeriodKeyValue, R = ownerRow.Id }
-                   equals new { P = cell.PeriodKeyValue, R = cell.TableRowId }
-               group cell by new { instance.TableDefId, cell.ColumnDefId, OwnerPeriod = cell.PeriodKeyValue } into g
-               select new ForeignFillRow
-               {
-                   TableDefId = g.Key.TableDefId,
-                   ColumnDefId = g.Key.ColumnDefId,
-                   OwnerPeriodKey = g.Key.OwnerPeriod,
-                   FilledCells = g.Count(),
-               };
+        return await db.Database
+            .SqlQuery<ForeignFillRow>($"""
+                SELECT i.TableDefId, c.ColumnDefId, c.PeriodKey AS OwnerPeriodKey, COUNT(*) AS FilledCells
+                FROM (SELECT CAST(x.[value] AS int) AS TableDefId FROM OPENJSON({tablesJson}) x) t
+                INNER LOOP JOIN [doc].[TableInstance] i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                  ON i.PeriodKey = {key} AND i.DocumentId = {documentId} AND i.TableDefId = t.TableDefId AND i.SheetCopyId IS NULL
+                INNER LOOP JOIN [doc].[TableRow] v WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                  ON v.PeriodKey = {key} AND v.TableInstanceId = i.Id AND v.IsDeleted = 0
+                LEFT HASH JOIN (SELECT CAST(x.[value] AS bigint) AS Id FROM OPENJSON({lateJson}) x) late ON late.Id = v.Id
+                INNER HASH JOIN (
+                    OPENJSON({ownersJson}) WITH (TableDefId int '$.t', PeriodKey int '$.p') m
+                    INNER LOOP JOIN [doc].[TableInstance] o WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                      ON o.PeriodKey = m.PeriodKey AND o.DocumentId = {documentId} AND o.TableDefId = m.TableDefId AND o.SheetCopyId IS NULL
+                    INNER LOOP JOIN [doc].[TableRow] r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                      ON r.PeriodKey = o.PeriodKey AND r.TableInstanceId = o.Id AND r.IsDeleted = 0
+                ) ON o.TableDefId = i.TableDefId AND r.RowKey = v.RowKey
+                INNER LOOP JOIN [doc].[CellValue] c WITH (FORCESEEK (IX_CellValue_Fill (PeriodKey, TableRowId)))
+                  ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0
+                WHERE late.Id IS NULL
+                GROUP BY i.TableDefId, c.ColumnDefId, c.PeriodKey
+                OPTION (MAXDOP 1)
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Q-17: чисельник по колонках із чужими власниками; без прапора/метаданих — порожньо БЕЗ звернень до бази.</summary>
@@ -209,6 +209,7 @@ public sealed class TableFillStore(
         PeriodKey periodKey,
         HashSet<int> excluded,
         IReadOnlyCollection<int> liveTableDefIds,
+        IReadOnlyCollection<long> lateRowIds,
         CancellationToken ct)
     {
         if (router is not { Enabled: true } || metadata is null || liveTableDefIds.Count == 0)
@@ -246,10 +247,14 @@ public sealed class TableFillStore(
             return ForeignFill.None;
         }
 
-        // ОДИН запит на всі періоди-власники року (діапазон ключа партиції): див. примітку в `ForeignFillQuery`.
-        // Відбір пар «таблиця × колонка» з власником саме цього періоду — тут, у пам'яті.
-        var rows = await ForeignFillQuery(db, documentId, periodKey, [.. owners.Keys.Select(o => o.TableDefId).Distinct()])
-            .ToListAsync(ct)
+        // One statement for all owner periods. Which column belongs to which period is decided here, in memory.
+        var rows = await ForeignFillAsync(
+                db,
+                documentId,
+                periodKey,
+                [.. owners.Where(o => o.Value != periodKey.Value).Select(o => (o.Key.TableDefId, o.Value)).Distinct()],
+                lateRowIds,
+                ct)
             .ConfigureAwait(false);
 
         var filled = rows
@@ -279,7 +284,8 @@ public sealed class TableFillStore(
 /// <summary>✎ perf-live-doc96: рядок знаменника заповненості (живі рядки таблиці).</summary>
 /// <param name="TableDefId">Таблиця.</param>
 /// <param name="RowCount">Скільки живих рядків.</param>
-public sealed record TableRowCountRow(int TableDefId, int RowCount);
+/// <param name="TableInstanceId">Table instance; an original has one per month.</param>
+public sealed record TableRowCountRow(int TableDefId, int RowCount, long TableInstanceId);
 
 /// <summary>✎ perf-live-doc96: рядок чисельника заповненості (введені комірки колонки).</summary>
 /// <param name="TableDefId">Таблиця.</param>
@@ -287,7 +293,7 @@ public sealed record TableRowCountRow(int TableDefId, int RowCount);
 /// <param name="FilledCells">Скільки введених комірок.</param>
 public sealed record ColumnFillRow(int TableDefId, int ColumnDefId, int FilledCells);
 
-/// <summary>Група результату <see cref="TableFillStore.ForeignFillQuery"/>: заповнені комірки колонки власника.</summary>
+/// <summary>Група результату <see cref="TableFillStore.ForeignFillAsync"/>: заповнені комірки колонки власника.</summary>
 public sealed class ForeignFillRow
 {
     /// <summary>Таблиця.</summary>

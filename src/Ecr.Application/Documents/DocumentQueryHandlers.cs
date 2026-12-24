@@ -294,30 +294,19 @@ public sealed class ListDocumentsHandler(
         var total = page.Cursor is null && all.NextCursor is null ? visible.Count : (int?)null;
 
         visible = await MarkSourceChangedAsync(visible, periodKey, ct).ConfigureAwait(false);
-        visible = await MarkIssuesAtLeastAsync(visible, ct).ConfigureAwait(false);
+        visible = [.. visible.Select(MarkIssuesAtLeast)];
 
         return new PagedResult<DocumentSummary>(visible, all.NextCursor, total);
     }
 
     /// <summary>
-    /// fx-doc-list-year-issue-counts: rows whose number cannot include the notes about a source document
-    /// (<see cref="DocumentSummary.IssuesAtLeast"/>). A document without its own template: counted as a reader if there is any.
+    /// doc-list-source-issue-kinds: the source changed after an approval (<see cref="DocumentSummary.SourceChangedPeriods"/>) is an issue
+    /// of the panel that the number does not include, so the number is «at least» (<see cref="DocumentSummary.IssuesAtLeast"/>).
     /// </summary>
-    private async Task<List<DocumentSummary>> MarkIssuesAtLeastAsync(List<DocumentSummary> page, CancellationToken ct)
-    {
-        if (sourceIssues is null || !page.Exists(d => d.ErrorCount is not null))
-        {
-            return page;
-        }
-
-        var readers = await sourceIssues.ConsumerTemplateIdsAsync(ct).ConfigureAwait(false);
-        return
-        [
-            .. page.Select(d => d.ErrorCount is null
-                ? d
-                : d with { IssuesAtLeast = d.TemplateId is { } template ? readers.Contains(template) : readers.Count > 0 }),
-        ];
-    }
+    private static DocumentSummary MarkIssuesAtLeast(DocumentSummary row)
+        => row.ErrorCount is null
+            ? row with { IssuesAtLeast = null }
+            : row.SourceChangedPeriods is { Count: > 0 } ? row with { IssuesAtLeast = true } : row;
 
     /// <summary>
     /// ✎ F5-R (D-570, рішення людини P-1122-4: «так познач щоб користувач бачив це»): затверджені періоди рядків сторінки,
@@ -882,9 +871,14 @@ public sealed class GetDocumentHandler(
             .ProfileAsync(access, currentUser, ListDocumentsHandler.Permission, ct)
             .ConfigureAwait(false);
 
-        var document = await documents
-            .FindAsync(documentId, new PeriodKeyFilter(periodKey), ct)
-            .ConfigureAwait(false);
+        // perf-doc-card: the staleness is worked out once, by SheetMonthState below. The store worked it out as well, with a query of
+        // twelve months, and its answer was replaced. Until then «stale» stands for «not known yet»: a reader from whom something is
+        // hidden gets «not determined» in its place (DocumentSheetVisibility), and nothing is worked out for him.
+        var document = staleMonths is null
+            ? await documents.FindAsync(documentId, new PeriodKeyFilter(periodKey), ct).ConfigureAwait(false)
+            : await documents.FindWithoutStalenessAsync(documentId, new PeriodKeyFilter(periodKey), ct).ConfigureAwait(false) is { } found
+                ? found with { ResultsStale = periodKey is null ? null : true }
+                : null;
 
         // ⚠ Документ без гранта віддається як «не знайдено», а не «заборонено».
         // Різниця між 403 і 404 тут сама по собі є відомістю: за нею видно,
@@ -991,7 +985,7 @@ public sealed class GetDocumentHandler(
 
         // ✎ D-577 (Q3, рішення людини 26.11; BUG-2 UX-огляду): «застаріло» — лише місяці, які перерахунок перерахує. Закритий,
         // ще не відкритий, затверджений місяць чи архівований проєкт — довідка в `GET …/calc-status`, а не банер: інакше
-        // після успішного «Перерахувати» річного документа банер лишався назавжди. Запити — лише коли картка застаріла.
+        // після успішного «Перерахувати» річного документа банер лишався назавжди.
         if (staleMonths is not null && result.ResultsStale == true && periodKey is { } stalePeriod)
         {
             var recalculable = (await staleMonths

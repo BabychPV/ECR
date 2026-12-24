@@ -144,12 +144,14 @@ internal static class StaleResultsByIdsQuery
           FROM (
                 SELECT x.DocumentId AS DocumentId, c.ChangedAt AS At
                   FROM {{CurrentRuns(documents)}}
-                  JOIN calc.CalculationRun AS r ON r.Id = x.RunId
+                  JOIN calc.CalculationRun AS r WITH (FORCESEEK) ON r.Id = x.RunId
                   {{StaleInputChanges.JournalOfRun("{0}")}}
                 UNION ALL
                 SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
                   FROM {{CurrentRuns(documents)}}
-                  JOIN calc.CalculationRun AS r ON r.Id = x.RunId
+                  CROSS APPLY (SELECT TOP (1) COALESCE(r1.InputsAsOfUtc, r1.StartedAt) AS Since
+                                 FROM calc.CalculationRun AS r1
+                                WHERE r1.Id = x.RunId) AS r
                   CROSS APPLY (SELECT DISTINCT TOP (2147483647) cr2.MethodologyVersionId AS MethodologyVersionId
                                  FROM calc.CalculationResult AS cr2 {{ResultSeek}}
                                 WHERE cr2.PeriodKey = {0}
@@ -160,7 +162,9 @@ internal static class StaleResultsByIdsQuery
                    AND u.SourceKind = 1
                   JOIN cfg.RegistryDef AS rd
                     ON rd.Id = u.RegistryDefId
-                   AND rd.DataChangedAt > COALESCE(r.InputsAsOfUtc, r.StartedAt)
+                   AND rd.DataChangedAt > r.Since
+                UNION ALL
+                {{(documents == PeriodSource ? StaleFormulaRegistries.BranchOfMonth("{0}") : StaleFormulaRegistries.BranchOfDocuments(documents, "{0}"))}}
                ) AS t
          GROUP BY t.DocumentId
         """;
@@ -169,7 +173,7 @@ internal static class StaleResultsByIdsQuery
     private static string AuthorsSql(string documents) => $$"""
         SELECT c.ChangedByUserId AS UserId, x.DocumentId AS DocumentId, MIN(c.ChangedAt) AS Since
           FROM {{CurrentRuns(documents)}}
-          JOIN calc.CalculationRun AS r ON r.Id = x.RunId
+          JOIN calc.CalculationRun AS r WITH (FORCESEEK) ON r.Id = x.RunId
           {{StaleInputChanges.JournalOfRun("{0}")}}
          GROUP BY c.ChangedByUserId, x.DocumentId
         """;
@@ -191,7 +195,7 @@ internal static class StaleResultsByIdsQuery
     /// проєкту, документний - лише свого документа (на цьому стоять читання результатів D-557 і точкове лікування карти
     /// AN-155b); стенд Land 21.11, 6,5 млн результатів: 0 рядків поза цим правилом, 0 рядків без документа.
     /// </remarks>
-    private static string CurrentRuns(string documents) => $"""
+    private static string CurrentRuns(string documents) => documents == PeriodSource ? CurrentRunsOfMonth : $"""
         (SELECT dd.Id AS DocumentId, MAX(r0.Id) AS RunId
                             FROM {documents}
                             JOIN calc.CalculationRun AS r0
@@ -205,6 +209,22 @@ internal static class StaleResultsByIdsQuery
                                            AND cr.DocumentId = dd.Id
                                            AND cr.CalculationRunId = r0.Id) AS has
                            GROUP BY dd.Id) AS x
+        """;
+
+    /// <summary>
+    /// The same for the whole month: the candidates come from the runs of the month (<see cref="StaleFormulaRegistries.RunsOfMonth"/>), not
+    /// from the documents. ⛔ The hash join of the registries of formulas fixes the order of joins of the whole statement, so it is written
+    /// in the order it has to run.
+    /// </summary>
+    private static readonly string CurrentRunsOfMonth = $"""
+        (SELECT c.DocumentId AS DocumentId, MAX(c.RunId) AS RunId
+                            FROM {StaleFormulaRegistries.RunsOfMonth("{0}")} AS c
+                           CROSS APPLY (SELECT TOP (1) 1 AS One
+                                          FROM calc.CalculationResult AS cr {ResultSeek}
+                                         WHERE cr.PeriodKey = {"{0}"}
+                                           AND cr.DocumentId = c.DocumentId
+                                           AND cr.CalculationRunId = c.RunId) AS has
+                           GROUP BY c.DocumentId) AS x
         """;
 
     /// <summary>

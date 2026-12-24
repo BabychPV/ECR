@@ -1,4 +1,6 @@
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Domain.Entities.Configuration;
+using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -27,20 +29,21 @@ public static class MethodologyImplicitRegistryUses
     public const string RowFilter = "(row filter)";
 
     /// <summary>
-    /// SQL condition on <c>cfg.RegistryUse AS r</c>: an implicit record. It only repeats a reference that exists in its own right (a
-    /// substance, a constant, the filter of a methodology). Never UNKNOWN: the column allows NULL, and <c>NOT</c> of this condition decides
-    /// what is reported before a registry is deleted.
+    /// SQL condition on <c>cfg.RegistryUse AS r</c>: a record of a use nobody named. It only repeats a reference that exists in its own
+    /// right (a substance, a constant, the filter of a methodology, a lookup column or field, the text of a library). Never UNKNOWN: the
+    /// column allows NULL, and <c>NOT</c> of this condition decides what is reported before a registry is deleted.
     /// </summary>
     internal const string IsImplicitSql =
-        $"(r.SourceKind = 1 AND r.FormulaCode IS NOT NULL AND r.FormulaCode IN (N'{Substances}', N'{RowFilter}'))";
+        $"(r.SourceKind = 1 AND r.FormulaCode IS NOT NULL AND r.FormulaCode LIKE N'{RegistryReadReasons.Mark}%')";
 
     /// <summary>
     /// Only uses named in a formula, a rule or a script. For readers that REFUSE an action or start one because a registry value is
-    /// read: a substance list or a row filter reads none.
+    /// read: a substance list or a row filter reads none, and the other reasons (<see cref="RegistryReadReasons"/>) refused nothing before
+    /// they were recorded.
     /// </summary>
     /// <param name="uses">Records of <c>cfg.RegistryUse</c>.</param>
     public static IQueryable<RegistryUse> Named(this IQueryable<RegistryUse> uses)
-        => uses.Where(u => u.FormulaCode != Substances && u.FormulaCode != RowFilter);
+        => uses.Where(u => u.FormulaCode == null || !EF.Functions.Like(u.FormulaCode, RegistryReadReasons.Mark + "%"));
 
     /// <summary>Derived table <c>i (MethodologyVersionId, Source, RegistryDefId)</c> of published versions, for the backfill.</summary>
     internal const string PublishedVersionsSql = $"""
@@ -62,7 +65,8 @@ public static class MethodologyImplicitRegistryUses
     /// <summary>
     /// Recorded uses of one version (<c>Id &gt; 0</c>) and the implicit uses it must have (<c>Id &lt; 0</c>) in one read, as
     /// <c>cfg.RegistryUse</c> rows. <c>{0}</c> - version; <c>{1}</c>/<c>{2}</c> - JSON arrays of substances the same save adds
-    /// (entry ids) and removes (row ids): a script publication replaces them before the save.
+    /// (entry ids) and removes (row ids): a script publication replaces them before the save. Every published version of an imported library
+    /// counts, not only the one in effect on the version's date: a later month calculates with a later one.
     /// </summary>
     internal const string OfVersionSql = $$"""
         SELECT u.Id, u.SourceKind, u.SourceId, u.FormulaCode, u.RegistryDefId, u.FieldPath
@@ -89,7 +93,13 @@ public static class MethodologyImplicitRegistryUses
                   FROM calc.MethodologyVersion AS fv
                   JOIN calc.Methodology AS m ON m.Id = fv.MethodologyId
                   JOIN cfg.RegistryDef AS rd ON rd.Code = {{FilterRegistrySql}}
-                 WHERE fv.Id = {0}) AS i
+                 WHERE fv.Id = {0}
+                UNION
+                SELECT N'{{RegistryReadReasons.Library}}', lu.RegistryDefId
+                  FROM calc.MethodologyImport AS mi
+                  JOIN calc.MethodologyVersion AS lv ON lv.MethodologyId = mi.ImportedMethodologyId AND lv.Status <> 0
+                  JOIN cfg.RegistryUse AS lu ON lu.SourceKind = 1 AND lu.SourceId = lv.Id
+                 WHERE mi.MethodologyVersionId = {0}) AS i
         """;
 
     /// <summary>Registry code of <c>m.RowActivityFilter</c>; <c>NULL</c> - no filter.</summary>

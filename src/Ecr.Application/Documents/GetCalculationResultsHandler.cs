@@ -170,4 +170,31 @@ public sealed class GetCalculationResultsHandler(
                 r.TableInstanceId);
         })];
     }
+
+    /// <summary>Registries changed after the calculation of the month, for a month that has no numbers to carry their codes.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Codes of the registries; empty - nothing changed, or the reader does not see the whole document.</returns>
+    /// <remarks>
+    /// fx-registry-use-complete: a document calculated only by template formulas has no rows in <see cref="HandleAsync"/>, yet it is
+    /// marked as out of date when a registry of its formulas changes. ⛔ A narrowed reader gets nothing, by the same rule as there.
+    /// </remarks>
+    public async Task<IReadOnlyList<string>> ChangedRegistriesAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireInAnyProjectAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        await DocumentVisibility
+            .RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, Permission, ct)
+            .ConfigureAwait(false);
+        if (await DocumentSheetVisibility.IsRestrictedInAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        var freshness = await Issues.SheetMonthState
+            .FreshnessAsync(methodologies, documentId, periodKey, tableDefIds: null, ct)
+            .ConfigureAwait(false);
+
+        return freshness.ChangedRegistryCodes ?? [];
+    }
 }
