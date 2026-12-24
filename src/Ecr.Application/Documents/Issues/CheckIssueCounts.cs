@@ -65,7 +65,9 @@ public sealed record CheckIssueCounts(
     /// <summary>Counts the findings of a check.</summary>
     /// <param name="messages">All findings, before the reader's filter.</param>
     /// <param name="sheetOfTable">Sheet of a template table; a table that is not here counts for the document (sheet 0).</param>
-    public static CheckIssueCounts Of(IEnumerable<ValidationMessage> messages, IReadOnlyDictionary<int, int> sheetOfTable)
+    /// <param name="source">What the check found about the source document; <c>null</c> — the document reads none.</param>
+    public static CheckIssueCounts Of(
+        IReadOnlyCollection<ValidationMessage> messages, IReadOnlyDictionary<int, int> sheetOfTable, CheckSourceNote? source = null)
     {
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentNullException.ThrowIfNull(sheetOfTable);
@@ -92,7 +94,10 @@ public sealed record CheckIssueCounts(
                     .GroupBy(m => (m.TableDefId, RowKey: m.RowKey!))
                     .Select(g => new CheckEmptyRequiredRow(
                         g.Key.TableDefId, g.Key.RowKey, g.All(m => m.RuleCode == EmptyRequiredInputRule) ? 1 : 0)),
-            ]);
+            ])
+        {
+            Source = source,
+        };
     }
 
     /// <summary>Quotes are escaped, other letters stay as they are: the list looks a row up in the text by its key.</summary>
@@ -156,7 +161,14 @@ public sealed record CheckIssueCounts(
 public sealed record CheckSourceNote(
     [property: JsonPropertyName("n")] int Count,
     [property: JsonPropertyName("st")] string State,
-    [property: JsonPropertyName("run")] long RunId);
+    [property: JsonPropertyName("run")] long RunId)
+{
+    /// <summary>
+    /// <see cref="RunId"/> of a check made while a recalculation was awaited. It leaves out what that recalculation should clear, and a
+    /// recalculation that fails clears nothing; no run has this number, so the list says «at least» until the next check.
+    /// </summary>
+    public const long Awaited = -1;
+}
 
 /// <summary>Issues of one sheet in a saved check.</summary>
 /// <param name="SheetDefId">Template sheet; 0 — the document itself (header, submission gates).</param>
