@@ -464,8 +464,8 @@ public sealed class DeployLiveScriptTests
     public void DL_24_самодостатня_збірка_запускається_exe(string file)
     {
         var script = Path.Combine(SourceTree.Root, file).Replace("'", "''", StringComparison.Ordinal);
-        var output = RunLib($$"""
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{script}}', [ref]$null, [ref]$null)
+        var output = RunLib($$$$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{{{script}}}}', [ref]$null, [ref]$null)
             $if = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -like '*includedFrameworks*' }, $true)
             foreach ($case in 'SELF', 'SHARED') {
               $AppDir = Join-Path $PSScriptRoot $case; $PrebuiltApp = Join-Path $AppDir 'api'
