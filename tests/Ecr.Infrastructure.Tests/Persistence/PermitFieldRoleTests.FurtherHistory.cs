@@ -36,8 +36,8 @@ public sealed partial class PermitFieldRoleTests
 
         var history = await new GetRegistryEntryHistoryHandler(read.Registries, read.RowsQuery, access, read.User)
             .HandleAsync(header, created.Id, new CursorRequest(), default);
-        // The known dates the request leaves empty also have rows (nothing before, nothing after); the unchanged Copies has none.
-        var change = Assert.Single(history.Items, i => i.Kind == GetRegistryEntryHistoryHandler.ValueChanged && i.Field is "Note" or "Copies");
+        // One row: neither the unchanged Copies nor the dates the request leaves empty (nothing before, nothing after) have one.
+        var change = Assert.Single(history.Items, i => i.Kind == GetRegistryEntryHistoryHandler.ValueChanged);
         Assert.Equal(("Note", "first", "second", h.UserId), (change.Field, change.OldValue, change.NewValue, change.ByUserId));
     }
 }
