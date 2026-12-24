@@ -68,7 +68,8 @@ internal static partial class BindingChangeRecalculation
 
         if (log is not null && log.IsEnabled(LogLevel.Information))
         {
-            LogQueued(log, change, months.Count, queued.Sum(q => q.Periods.Count), queued.Count);
+            var queuedMonths = queued.Sum(q => q.Periods.Count);
+            LogQueued(log, change, months.Count, queuedMonths, queued.Count);
         }
     }
 
