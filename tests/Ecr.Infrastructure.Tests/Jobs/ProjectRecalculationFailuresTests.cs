@@ -150,12 +150,14 @@ public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
     /// Pages, not commands: failed jobs of other kinds stay for weeks, and neither the project page nor the page of a document may read
     /// them row by row.
     /// </summary>
-    [Fact]
+    [Theory]
+    [MemberData(nameof(TwentyRounds))]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
     [Trait("AC", "AC-P")]
-    public async Task Failed_jobs_of_others_cost_a_few_pages()
+    public async Task Failed_jobs_of_others_cost_a_few_pages(int round)
     {
+        Assert.InRange(round, 1, 20);
         const int others = 8_000;
         const int limit = 40; // the same rows as before; the indexes may be a level deeper
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
@@ -205,6 +207,9 @@ public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
         async Task<long> ReadAsync()
             => await db.Database.SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
+
+    /// <summary>Probe, never merge.</summary>
+    public static TheoryData<int> TwentyRounds() => [.. Enumerable.Range(1, 20)];
 
     private async Task<int> CommandsAsync(int projectId, bool reader, bool flag)
     {

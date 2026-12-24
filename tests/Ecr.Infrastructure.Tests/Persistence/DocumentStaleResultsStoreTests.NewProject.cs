@@ -41,14 +41,13 @@ public sealed partial class DocumentStaleResultsStoreTests
 
     /// <summary>The readers of the branch: the map of a month, a page of documents, the query of the whole month under the list.</summary>
     [Theory]
-    [InlineData("map")]
-    [InlineData("page")]
-    [InlineData("month")]
+    [MemberData(nameof(TwentyRounds))]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-registry-use-complete")]
-    public async Task Registries_of_formulas_are_read_once_in_a_project_newer_than_the_statistics(string reader)
+    public async Task Registries_of_formulas_are_read_once_in_a_project_newer_than_the_statistics(string reader, int round)
     {
+        Assert.InRange(round, 1, 20);
         const int Period = 202508;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         await using var db = builder.CreateContext();
@@ -115,6 +114,20 @@ public sealed partial class DocumentStaleResultsStoreTests
         return documents;
     }
 
+    /// <summary>Probe, never merge.</summary>
+    public static TheoryData<string, int> TwentyRounds()
+    {
+        var data = new TheoryData<string, int>();
+        for (var round = 1; round <= 20; round++)
+        {
+            data.Add("map", round);
+            data.Add("month", round);
+            data.Add("page", round);
+        }
+
+        return data;
+    }
+
     /// <summary>Documents of another project with current, old runs in other months only; once for the database, it is shared.</summary>
     private static async Task OtherDocumentsAsync(TestDocumentBuilder builder, EcrDbContext db)
     {
@@ -133,6 +146,19 @@ public sealed partial class DocumentStaleResultsStoreTests
             SELECT d.ProjectId, 202401 + m.value, d.Id, N'Current', {longAgo}, {longAgo}
               FROM doc.Document AS d CROSS JOIN (SELECT TOP ({OtherMonths}) ROW_NUMBER() OVER (ORDER BY object_id) AS value FROM sys.all_objects) AS m
              WHERE d.ProjectId = {other.ProjectId};
+
+            -- The shape of the shard: 12,000 projects of one document each, four current runs in other months.
+            INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
+            SELECT TOP (12000) CONCAT(N'NPP', ROW_NUMBER() OVER (ORDER BY a.object_id)), p.NameL10n, p.PeriodStart, p.PeriodEnd,
+                   p.TemplateVersionId, p.PeriodKind, p.PeriodPolicyId, p.TimeZoneId, p.Status
+              FROM doc.Project AS p CROSS JOIN sys.all_objects AS a CROSS JOIN sys.all_objects AS b
+             WHERE p.Id = {other.ProjectId};
+            INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId)
+            SELECT p.Id, CONCAT(N'NPQ-', p.Id), {longAgo}, 1, {longAgo}, 1 FROM doc.Project AS p WHERE p.Code LIKE N'NPP%';
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            SELECT d.ProjectId, 202401 + m.value, d.Id, N'Current', {longAgo}, {longAgo}
+              FROM doc.Document AS d CROSS JOIN (SELECT TOP (4) ROW_NUMBER() OVER (ORDER BY object_id) AS value FROM sys.all_objects) AS m
+             WHERE d.BusinessKey LIKE N'NPQ-%';
             """);
     }
 
