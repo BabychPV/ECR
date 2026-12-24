@@ -34,9 +34,9 @@ public sealed partial class DocumentVersionMigrationTests
             {
                 await arrange.Database.ExecuteSqlAsync($"""
                     INSERT ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value,
-                                                 Reason, BlockersJson, SourceEntityId, MapId, Since, LastSeenAt)
+                                                 Reason, BlockersJson, BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
                     VALUES ({period}, {s.Doc.TableInstanceId}, N'ROW_A', {id}, 1, {s.Doc.DocumentId}, {s.Doc.TableDefId}, N'5', 1,
-                            {blockers}, 1, 1, SYSUTCDATETIME(), SYSUTCDATETIME());
+                            {blockers}, CAST(HASHBYTES('SHA2_256', {blockers}) AS binary(32)), 1, 1, SYSUTCDATETIME(), SYSUTCDATETIME());
                     """).ConfigureAwait(true);
             }
         }
@@ -62,5 +62,8 @@ public sealed partial class DocumentVersionMigrationTests
         var blocker = Assert.Single(WaitingBlockers.Parse(moved.BlockersJson));
         Assert.Equal((s.TargetSheetDefId, (long?)null, false), (blocker.SheetDefId, blocker.CopyId, blocker.Shared));
         Assert.Equal([period], blocker.Periods);
+        var month = Assert.Single(await db.WaitingBlockerMonths.AsNoTracking()
+            .Where(k => k.BlockersHash == moved.BlockersHash).ToListAsync().ConfigureAwait(true));
+        Assert.Equal((s.TargetSheetDefId, 0L, period), (month.SheetDefId, month.CopyKey, month.PeriodKey));
     }
 }

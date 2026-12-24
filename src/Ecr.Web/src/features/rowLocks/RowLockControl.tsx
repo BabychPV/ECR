@@ -2,39 +2,23 @@ import { lazy, Suspense, useState, type JSX } from 'react';
 import { Button, VisuallyHidden } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
-import type { DocumentSummary, TableSliceDto } from '@/api/types';
+import type { DocumentSummary, RowDto, TableSliceDto } from '@/api/types';
 import type { RowLockDto } from '@/features/documents/rowLocks/api';
 import { useFocusedCell } from '@/features/grid/focusStore';
 import { useSelectedRange } from '@/features/grid/selectionStore';
 import { rowDisplayName } from '@/features/permits/history/rowName';
 import { t } from '@/shared/i18n';
-import { can, useSession, type MeDto } from '@/shared/session/useSession';
-import { activeLocksByRow, pickedRowKeys, type LockTable } from './rowLockModel';
+import { showWarning } from '@/shared/ui/notify';
+import { useSession } from '@/shared/session/useSession';
+import { mayLockRows } from './mayLockRows';
+import { activeLocksByRow, MaxLockRows, pickedRowKeys, type LockTable } from './rowLockModel';
 import { useRowLocksRefresh } from './useRowLocks';
 
 // ⛔ D-132: the dialog and the list are separate chunks, on first open (the document grid does not pull them).
 const RowLockDialog = lazy(() => import('./RowLockDialog'));
 const RowLocksPanel = lazy(() => import('./RowLocksPanel'));
 
-/** The right with which the server accepts locking and unlocking anyone's lock (`Document.RowLock`, B75). */
-export const RowLockPermission = 'Document.RowLock';
-
-/**
- * ✎ B143 (D-538): whether to show «Lock rows…».
- *
- * The decision is the SERVER's: `DocumentSummary.canLockRows` is computed by the same rule as `POST …/row-locks` (a holder of
- * `Document.RowLock` or the document owner with Write on the table; simulation, archive, archiving and a closed period — no).
- * `true` — show (also for an owner without the right, which `/me` does not know); `false` — do not show even to a rights holder:
- * the server would refuse anyway.
- *
- * ⚠ No flag (`undefined`/`null`: the card has not arrived yet, a card without a period, an older server) — the fallback rule
- * from before B143: the `Document.RowLock` right from `/me`.
- */
-export function mayLockRows(canLockRows: boolean | null | undefined, me: MeDto | undefined): boolean {
-  if (typeof canLockRows === 'boolean') return canLockRows;
-
-  return can(me, RowLockPermission);
-}
+export { mayLockRows, RowLockPermission } from './mayLockRows';
 
 interface RowLockControlProps {
   readonly documentId: number;
@@ -44,6 +28,8 @@ interface RowLockControlProps {
   readonly slice: TableSliceDto;
   /** Locks of this table (current and not yet started). */
   readonly locks: readonly RowLockDto[];
+  /** Reads the rows `[first, last]` of `slice` that are not loaded; absent - such rows cannot be locked until they are here. */
+  readonly readRows?: (first: number, last: number) => Promise<readonly RowDto[]>;
 }
 
 /**
@@ -53,7 +39,7 @@ interface RowLockControlProps {
  *   rows (a range or the row of the focused cell). Without a selection the button is disabled with a reason (also visible to a screen reader).
  * - «Locked rows: N» — the table's lock list with «Unlock»; only when there are locks.
  */
-export function RowLockControl({ documentId, periodKey, tableInstanceId, table, slice, locks }: RowLockControlProps): JSX.Element | null {
+export function RowLockControl({ documentId, periodKey, tableInstanceId, table, slice, locks, readRows }: RowLockControlProps): JSX.Element | null {
   const session = useSession();
   /*
    * ✎ B143: the card (`GET /documents/{id}?periodKey=`) is loaded by `DocumentPage` under the same key; here only a
@@ -65,30 +51,59 @@ export function RowLockControl({ documentId, periodKey, tableInstanceId, table, 
   const focus = useFocusedCell(tableInstanceId, periodKey);
   const range = useSelectedRange(tableInstanceId, periodKey);
   const [open, setOpen] = useState<'lock' | 'list' | null>(null);
+  // The selected rows as they were read for the dialog: scrolling behind it changes nothing in it.
+  const [read, setRead] = useState<readonly RowDto[] | null>(null);
+  const [reading, setReading] = useState(false);
   const refreshLocks = useRowLocksRefresh(documentId, periodKey);
 
   if (!allowed && locks.length === 0) return null;
 
-  const picked = pickedRowKeys(slice.rows, range, focus?.rowIndex ?? null);
+  const picked = read?.map((row) => row.rowKey) ?? pickedRowKeys(slice.rows, range, focus?.rowIndex ?? null);
+  // ✎ Paging: the selection reaches rows not loaded yet (no key) - they are read on the click, so that all of it is locked or none.
+  const waiting = picked.includes('');
+  const hint =
+    reading || (waiting && readRows === undefined)
+      ? t('grid.rowLoading')
+      : picked.length === 0
+        ? t('rowLock.pickHint')
+        : picked.length > MaxLockRows
+          ? t('rowLock.tooManyRows', { count: picked.length, max: MaxLockRows })
+          : null;
   const hintId = `row-lock-hint-${String(tableInstanceId)}`;
-  const rowName = (rowKey: string): string => rowDisplayName(slice, rowKey);
+  const named = read === null ? slice : { ...slice, rows: [...read] };
+  const rowName = (rowKey: string): string => rowDisplayName(named, rowKey);
+  const openLock = (): void => {
+    if (!waiting || readRows === undefined) {
+      setOpen('lock');
+
+      return;
+    }
+    const first = Math.max(0, range?.fromRow ?? focus?.rowIndex ?? 0);
+    setReading(true);
+    void readRows(first, first + picked.length - 1)
+      .then((rows) => {
+        setRead(rows);
+        setOpen('lock');
+      }, () => showWarning(t('rowLock.rowsNotRead')))
+      .finally(() => setReading(false));
+  };
 
   return (
     <>
       {allowed && (
         <Button
           variant="default"
-          disabled={picked.length === 0}
-          {...(picked.length === 0 ? { title: t('rowLock.pickHint'), 'aria-describedby': hintId } : {})}
+          disabled={hint !== null}
+          {...(hint !== null ? { title: hint, 'aria-describedby': hintId } : {})}
           onClick={() => {
-            if (picked.length > 0) setOpen('lock');
+            if (hint === null) openLock();
           }}
           data-row-lock-open
         >
           {t('rowLock.lockAction')}
         </Button>
       )}
-      {allowed && picked.length === 0 && <VisuallyHidden id={hintId}>{t('rowLock.pickHint')}</VisuallyHidden>}
+      {allowed && hint !== null && <VisuallyHidden id={hintId}>{hint}</VisuallyHidden>}
 
       {locks.length > 0 && (
         <Button variant="subtle" onClick={() => setOpen('list')} data-row-locks-open data-row-locks-count={locks.length}>
@@ -108,7 +123,10 @@ export function RowLockControl({ documentId, periodKey, tableInstanceId, table, 
 
               return existing === undefined ? [] : [existing];
             })}
-            onClose={() => setOpen(null)}
+            onClose={() => {
+              setOpen(null);
+              setRead(null);
+            }}
             refresh={refreshLocks}
           />
         )}

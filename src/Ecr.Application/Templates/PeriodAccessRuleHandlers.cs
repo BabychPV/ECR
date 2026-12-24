@@ -162,6 +162,8 @@ public static class PeriodAccessRuleMapper
                     ["messageKey"] = "err.ECR-TMPL-0422.tableNotInSheet",
                     ["tableDefId"] = t.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["sheetDefId"] = s.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["sheetName"] = version.Sheets.Single(x => x.Id == s).NameL10n.Labelled(version.Sheets.Single(x => x.Id == s).Code),
+                    ["tableName"] = version.Sheets.SelectMany(x => x.Tables).Where(x => x.Id == t).Select(x => x.NameL10n.Labelled(x.Code)).First(),
                 });
         }
 

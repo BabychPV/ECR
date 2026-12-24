@@ -117,7 +117,7 @@ public static class DependencyInjection
                     sql.EnableRetryOnFailure(
                         maxRetryCount: 3,
                         maxRetryDelay: TimeSpan.FromSeconds(5),
-                        errorNumbersToAdd: null);
+                        errorNumbersToAdd: [SqlStallClassifier.JobTargetNotLockedNumber]);
                 }
             }));
 
@@ -145,11 +145,24 @@ public static class DependencyInjection
             sp.GetRequiredService<EcrDbContext>())
         {
             OwnerPrefetchMaxCells = ownerPrefetchMaxCells,
+            PageCells = new PageCellReader(sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<ArchiveAwareCellReader>()),
         });
         services.AddScoped<ICellStyleStore, CellStyleStore>();
+
+        // doc-server-paging §8: projected cells of a server query; the owner overlay is the slice's own (MonthRoutedCellStore).
+        services.AddScoped<ITableQueryCellReader>(sp => new TableQueryCellReader(
+            sp.GetRequiredService<EcrDbContext>(),
+            sp.GetRequiredService<ArchiveAwareCellReader>(),
+            new MonthRoutedCellStore(
+                sp.GetRequiredService<NormalizedCellStore>(),
+                sp.GetRequiredService<IMonthColumnRouter>(),
+                sp.GetRequiredService<IMetadataCache>(),
+                sp.GetRequiredService<EcrDbContext>())));
         services.AddScoped<IFormulaOverrideStore, FormulaOverrideStore>(); // ✎ D-461: ручне значення замість формули
         services.AddScoped<ICellSourceCatalog, CellSourceCatalog>(); // ✎ D-603: прив'язки комірок до PI і значення PI
         services.AddScoped<IRowStore, RowStore>();
+        services.AddScoped<ITableRowStateReader, TableRowStateReader>(); // doc-server-paging: page row state by id
+        services.AddScoped<ITableTotalsReader, TableTotalsReader>(); // doc-server-paging §4: version mark and SQL sums
         services.AddScoped<IDocumentHeaderStore, DocumentHeaderStore>();
         services.AddScoped<ITableFillStore, TableFillStore>();
         services.AddScoped<IDocumentListSummaryStore, DocumentListSummaryStore>();
@@ -224,6 +237,8 @@ public static class DependencyInjection
         services.AddScoped<IPermitHistoryStore, PermitHistoryStore>();
         services.AddScoped<IAuditReader, AuditReader>();
         services.AddScoped<ISubmittedSheetChangeStore, AuditReader>();
+        services.AddSingleton<ChangedCellMarkCache>();
+        services.AddScoped<IChangedCellMarkStore, AuditReader>();
         services.AddScoped<IConsistencyIssueReader, ConsistencyIssueReader>();
         services.AddScoped<IDocumentStore, DocumentStore>();
         services.AddScoped<IDocumentAccessModeStore, DocumentAccessModeStore>(); // P-1129-ACCESS (порція 4)
@@ -327,6 +342,8 @@ public static class DependencyInjection
         services.AddScoped<IFormulaErrorStore, FormulaErrorStore>(); // ✎ C-1: стан помилок формул
         services.AddScoped<ICalculationBindingStore, CalculationBindingStore>();
         services.AddScoped<IBindingMonthStore, BindingMonthStore>();
+        services.AddScoped<ITemplateConnectionStore, TemplateConnectionStore>();
+        services.AddScoped<IPublicationOrder, PublicationOrder>();
         services.AddScoped<IOrphanScanner, OrphanScanner>();
         services.AddScoped(typeof(IRepository<,>), typeof(Repository<,>));
 
@@ -459,6 +476,7 @@ public static class DependencyInjection
         // HSE301:A4 — автоперерахунок після запису без людини (V-5 → D-174).
         // Без цього рядка `MaterializeCollectedDataJob` отримав би `null` у
         // необов'язковому параметрі й мовчки не ставив би перерахунку.
+        services.AddScoped<Application.Ports.IRowMonthAnchors, Persistence.RowMonthAnchors>();
         services.AddScoped<Application.Ports.ICalculationTrigger, Application.Calculations.CalculationTrigger>();
         // HSE301:A4 — кінець
 
@@ -653,7 +671,7 @@ public static class DependencyInjection
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<Jobs.SourceBindingGateCache>(),
             sp.GetRequiredService<IDependencyGraphProvider>(), sp.GetRequiredService<IPeriodStore>(), sp.GetRequiredService<IClock>(),
             sp.GetService<Application.Common.ICurrentUser>(), sp.GetRequiredService<Jobs.PublishPlanProblems>(),
-            sp.GetRequiredService<IBackgroundJobScheduler>(), sp.GetRequiredService<IConfiguration>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
+            sp.GetRequiredService<IBackgroundJobScheduler>(), sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<Jobs.SourceRefreshSettings>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
         services.AddSingleton<Jobs.PublishPlanProblems>();
         // ✎ Прогноз каскаду — окремий екземпляр задачі (кеш читачів не ділиться з прогоном у тій самій області).
         services.AddScoped<Jobs.ISourceCascadePlanner>(sp => ActivatorUtilities.CreateInstance<Jobs.RecalculationJob>(sp));
@@ -806,6 +824,9 @@ public static class DependencyInjection
         // `PeriodStateJob`, ставиться розкладом у `RecurringScheduleService`). Знімок колонок вікна — одиночка:
         // хук питає його на кожен запис комірок.
         services.AddScoped<IRowWindowFetchJob, Jobs.RowWindowFetchJob>();
+        services.AddScoped<ISourceRefreshJob, Jobs.SourceRefreshJob>();
+        services.AddScoped<ISourceRefreshStore, SourceRefreshStore>();
+        services.AddSingleton(Jobs.SourceRefreshSettings.Read(configuration));
         services.AddScoped<Jobs.RowWindowRefetchJob>();
         services.AddScoped<Jobs.ProjectRolloverJob>(); // project-window (етап 5b): щогодинний перехід року
         services.AddScoped<Jobs.ProjectAutoArchiveJob>(); // project-window (етап 7): автопозначка архіву, типово вимкнена
@@ -857,7 +878,6 @@ public static class DependencyInjection
         // стан картки `reportviews` — singleton у тому самому процесі).
         services.AddScoped<IReportViewsJob, Jobs.ReportViewsJob>();
         services.AddScoped<IRegistryUseCompletionJob, Jobs.RegistryUseCompletionJob>();
-        services.AddScoped<IRowMonthFillJob, Jobs.RowMonthFillJob>();
         services.AddSingleton<ISecretProvider, ConfigurationSecretProvider>();
         services.AddSingleton<Ecr.Application.Ports.IEndpointNetwork, Integration.EndpointNetwork>();
 

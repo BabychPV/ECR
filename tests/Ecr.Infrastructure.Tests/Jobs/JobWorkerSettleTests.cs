@@ -54,7 +54,9 @@ public sealed class JobWorkerSettleTests(SqlServerFixture sql) : DbJobQueueTests
 
         Assert.Equal(ErrorCodes.Internal, row.ErrorCode);
         Assert.Equal(0, row.ReclaimCount ?? 0);
-        Assert.Contains("DI", row.Error, StringComparison.Ordinal);
+        // The reason is a message key with the job named, so that a person reads it in their language.
+        Assert.Contains("\"jobs.notResolvable\"", row.Error, StringComparison.Ordinal);
+        Assert.Contains(nameof(WorkerUnresolvableJob), row.Error, StringComparison.Ordinal);
     }
 
     [Fact]

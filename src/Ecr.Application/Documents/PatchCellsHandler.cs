@@ -1084,6 +1084,18 @@ public sealed partial class PatchCellsHandler(
         /// <summary>The same: months that share a value an integration writes.</summary>
         public SortedSet<int> IntegrationSharedMonths { get; } = [];
 
+        /// <summary>Months that would show the new rows of an integration (<see cref="EditDecision.NewRowMonths"/>): locked, not refused.</summary>
+        public SortedSet<int> IntegrationNewRowMonths { get; } = [];
+
+        /// <summary>The instances for mirrored rows were found under the locks of the document (this attempt of the transaction).</summary>
+        public bool MirrorIsPrepared { get; set; }
+
+        /// <summary>
+        /// What was read under the locks of the document, when all of them are held already (this attempt); <c>null</c> — the write takes
+        /// its locks step by step.
+        /// </summary>
+        public HeldLocks? Held { get; set; }
+
         /// <summary>
         /// The shared values an integration writes, by what protects them: the sheets that read the column and the approvals that
         /// are older than the row. Kept apart, not merged: an old row and a row added after an approval may be in one write.
@@ -1905,6 +1917,12 @@ public sealed partial class PatchCellsHandler(
     /// </summary>
     private static void NoteGoverningPeriod(RequestContext context, EditDecision decision)
     {
+        if (decision.NewRowMonths is { } newRowMonths)
+        {
+            context.IntegrationNewRowMonths.UnionWith(newRowMonths);
+            context.DependentReaderSheets.UnionWith(decision.DependentReaderSheets ?? []);
+        }
+
         if (decision.IntegrationMonths is { } months)
         {
             (months.Shared ? context.IntegrationSharedMonths : context.IntegrationOwnerMonths).UnionWith(months.Periods);
@@ -3629,7 +3647,11 @@ public sealed partial class PatchCellsHandler(
                 item.TxFailure = null;
                 item.Applied = null;
                 item.Routed = null;
+                item.Context.MirrorIsPrepared = false;
+                item.Context.Held = null;
             }
+
+            var atOnce = DocumentsLockedAtOnce(ordered);
 
             // ✎ D-603/D-118 (пакет): поспіль ідучі екземпляри з одним блокуванням аркуша (лише власний період, без нових
             // рядків, місячних колонок інших періодів, річного агрегату й аркушів-читачів) — одним пакетом блокувань
@@ -3637,8 +3659,23 @@ public sealed partial class PatchCellsHandler(
             // порядку. Поштучний запис — як і доти.
             for (var at = 0; at < ordered.Count;)
             {
+                if (atOnce.Remove(ordered[at].Context.Instance.DocumentId))
+                {
+                    var documentId = ordered[at].Context.Instance.DocumentId;
+                    var ofDocument = ordered.Skip(at).TakeWhile(i => i.Context.Instance.DocumentId == documentId).ToList();
+                    await EnterDocumentAtOnceAsync(ofDocument, isolate, innerCt).ConfigureAwait(false);
+                    foreach (var item in TxActive(ofDocument))
+                    {
+                        await TxStepAsync(item, isolate, () => EnsureSheetStillEditableAsync(item.Context, item.Changes, innerCt))
+                            .ConfigureAwait(false);
+                    }
+
+                    at += ofDocument.Count;
+                    continue;
+                }
+
                 var run = ordered.Count > 1
-                    ? ordered.Skip(at).TakeWhile(i => LocksOnlyOwnSheet(i.Context)).ToList()
+                    ? ordered.Skip(at).TakeWhile(i => LocksOnlyOwnSheet(i.Context) && !atOnce.Contains(i.Context.Instance.DocumentId)).ToList()
                     : [];
                 if (run.Count > 1)
                 {
@@ -3986,7 +4023,9 @@ public sealed partial class PatchCellsHandler(
         // версії тримає її винятково, тож запис або йде до переносу цілком, або
         // бачить нову версію і відмовляє, а не пише під старим `ColumnDefId`.
         DocumentStructure.EnsureUnchanged(
-            await sheetGate.EnterStructureForPeriodAsync(context.Instance.DocumentId, exclusive: false, context.Instance.PeriodKey, ct).ConfigureAwait(false),
+            context.Held is { } locks
+                ? locks.StructureVersion
+                : await sheetGate.EnterStructureForPeriodAsync(context.Instance.DocumentId, exclusive: false, context.Instance.PeriodKey, ct).ConfigureAwait(false),
             context.Instance.TemplateVersionId,
             context.Instance.DocumentId);
 
@@ -4001,10 +4040,10 @@ public sealed partial class PatchCellsHandler(
 
         // ✎ B79 (квіз 16.11): аркуші-ЧИТАЧІ стовпців із залежними — спільні замки за місяці року разом із замками аркуша
         // правки в каноничному порядку (аркуш ↑, копія ↑, період ↑); власні кроки — як були, у своєму місці порядку.
-        var plan = DependentReaderLocks.Plan(
-            context.Table.SheetDefId, context.Instance.SheetCopyId, AllInvolvedPeriods(context),
-            context.DependentReaderSheets, context.AnnualPeriods.Concat(context.IntegrationSharedMonths));
-        var together = await EnterIntegrationSheetsAsync(context, plan, ct).ConfigureAwait(false);
+        var plan = LockPlanOf(context);
+        var together = context.Held is { } held
+            ? plan.ToDictionary(s => s, s => held.Statuses[new SheetPeriod(s.SheetDefId, s.CopyId, s.Period)])
+            : new Dictionary<DependentReaderLocks.Step, DocumentStatus>();
         foreach (var (step, locked) in together.Where(s => !s.Key.Reader))
         {
             lockedStatuses[step.Period] = locked;
@@ -4018,8 +4057,7 @@ public sealed partial class PatchCellsHandler(
                 async lockedPeriod =>
                 {
                     // ✎ B134: дзеркальне створення — виняткове блокування КОЖНОГО періоду екземплярів року, як у POST rows.
-                    if ((lockedPeriod == context.PeriodKey.Value && CreatesRowsUnderCeiling(context))
-                        || context.MirrorInstances?.Exists(i => i.PeriodKey == lockedPeriod) == true)
+                    if (NeedsRowLock(context, lockedPeriod))
                     {
                         // ⛔ Y7-03: відмова «зайнято» — про рядки, а не про подання (див. `RowWriteLock`).
                         // ✎ B134 (F13 D1): саме ЦЕЙ період циклу — X на кожен місяць дзеркала, а не лише на свій.
@@ -4062,25 +4100,6 @@ public sealed partial class PatchCellsHandler(
             changes.Upserts.Count + changes.Deletes.Count, context.ApprovedBeforeRows);
 
         EnsureIntegrationMonthsUnchanged(context, lockedStatuses, readerStatuses);
-    }
-
-    /// <summary>
-    /// The whole plan of locks of an integration write in ONE call: its shared value belongs to every month and to every sheet
-    /// that reads it. Empty: a person's write, or new rows with locks of their own; those take the plan step by step.
-    /// </summary>
-    private async Task<IReadOnlyDictionary<DependentReaderLocks.Step, DocumentStatus>> EnterIntegrationSheetsAsync(
-        RequestContext context, IReadOnlyList<DependentReaderLocks.Step> plan, CancellationToken ct)
-    {
-        if ((context.IntegrationSharedMonths.Count == 0 && context.IntegrationOwnerMonths.Count == 0)
-            || CreatesRowsUnderCeiling(context) || context.MirrorInstances is { Count: > 0 })
-        {
-            return new Dictionary<DependentReaderLocks.Step, DocumentStatus>();
-        }
-
-        var statuses = await sheetGate
-            .EnterSheetsAsync(context.Instance.DocumentId, [.. plan.Select(s => new SheetPeriod(s.SheetDefId, s.CopyId, s.Period))], ct)
-            .ConfigureAwait(false);
-        return plan.Zip(statuses).ToDictionary(s => s.First, s => s.Second);
     }
 
     /// <summary>
@@ -4132,6 +4151,7 @@ public sealed partial class PatchCellsHandler(
         all.UnionWith(context.AnnualPeriods);
         all.UnionWith(context.IntegrationOwnerMonths);
         all.UnionWith(context.IntegrationSharedMonths);
+        all.UnionWith(context.IntegrationNewRowMonths);
         all.Add(context.PeriodKey.Value);
         if (context.MirrorInstances is { } mirror)
         {

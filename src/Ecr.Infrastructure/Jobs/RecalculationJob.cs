@@ -197,9 +197,12 @@ public sealed partial class RecalculationJob(
     /// <remarks>⚠ <c>init</c> — лише заради тестів: секунди очікування там не потрібні.</remarks>
     internal TimeSpan CompletionBusyDelay { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <see cref="ScriptFieldReadsAsync"/>.</summary>
+    /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <c>ScriptFieldReadsAsync</c>.</summary>
     /// <remarks>⚠ <c>init</c> — лише заради тестів (стеля 5 000 у тесті недосяжна).</remarks>
-    internal int ReadFieldsCap { get; init; } = MaxBindings;
+    internal int ReadFieldsCap { get; init; } = DefaultReadFieldsCap;
+
+    /// <summary>Ceiling of versions or imports read for the fields of scripts.</summary>
+    internal const int DefaultReadFieldsCap = MaxBindings;
 
     /// <summary>Налаштування розбору завдання; спільні на всі виклики.</summary>
     /// <remarks>
@@ -270,6 +273,7 @@ public sealed partial class RecalculationJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
+        _claimBoundary = default;
         if (queue is not { SupportsContinuation: true } || lease?.Current is null)
         {
             await ExecuteInProcessChainAsync(payload, progress, ct).ConfigureAwait(false);
@@ -355,6 +359,30 @@ public sealed partial class RecalculationJob(
 
     /// <summary>Steps this instance ran in place (<see cref="ExecuteAsync"/>, PR5) — for tests and the progress log.</summary>
     internal int InPlaceSteps { get; private set; }
+
+    /// <summary>The boundary this claim took (its value may be unknown); not taken yet, or dropped by a parked job.</summary>
+    private (bool Taken, long? Value) _claimBoundary;
+
+    /// <summary>
+    /// perf-journal-boundary: the boundary of the inputs, taken once a claim. It costs a shared lock on the whole cell journal: it waits
+    /// for every open writer, and every new writer of any document waits behind it (an edit beside an open import: up to half a second).
+    /// Taken before the first month reads anything, it is true for the later months too. An edit written meanwhile isn't claimed as seen:
+    /// it brings its own recalculation or, with that off, leaves a mark that the next press removes. Unknown is shared as well: asking
+    /// again would make people wait again behind the same import.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ No renewal by age: a boundary later than what the claim has cached of other documents would say an edit was seen that was not.
+    /// It is taken anew only together with those data, after a parked job (<see cref="ParkAsync"/>).
+    /// </remarks>
+    private async Task<long?> ClaimBoundaryAsync(CancellationToken ct)
+    {
+        if (!_claimBoundary.Taken)
+        {
+            _claimBoundary = (true, await CellChangeWatermarks.CommittedAsync(db, ct).ConfigureAwait(false));
+        }
+
+        return _claimBoundary.Value;
+    }
 
     /// <summary>
     /// integ-recalc-atomic-visibility step 4 (human decision 21.12: a year switches month by month): without the database
@@ -760,6 +788,7 @@ public sealed partial class RecalculationJob(
         // D2-03: що перевірити перед перемиканням актуальності кожного періоду — аркуші, які прогін
         // ПЕРЕРАХУВАВ методологіями (за документами), і чи період ще дозволяє запис.
         var completionGuards = new Dictionary<int, List<SheetGuard>>();
+        var yearHolds = new Dictionary<int, List<YearResultHold>>();
 
         // L-4: рядки, яким не підійшло жодне правило; назовні — лише кількість і номери.
         var unmatchedRows = new List<UnmatchedRow>();
@@ -899,7 +928,7 @@ public sealed partial class RecalculationJob(
                 }
                 else
                 {
-                    inputsWatermark = await CellChangeWatermarks.CommittedAsync(db, ct).ConfigureAwait(false);
+                    inputsWatermark = await ClaimBoundaryAsync(ct).ConfigureAwait(false);
                     if (chainScope is not null)
                     {
                         chainScope.InputsWatermark = inputsWatermark;
@@ -1039,6 +1068,12 @@ public sealed partial class RecalculationJob(
                     {
                         // PR5 AC-5: the in-place step took the source states from the press memo (month 1); the parked job brings a
                         // newer source write (ForgetForeignData) - the step records the states it calculates with, read again.
+                        if (request.DocumentId > 0)
+                        {
+                            // Before the states and everything else read anew: the boundary must not be later than they are.
+                            inputsWatermark = await ClaimBoundaryAsync(ct).ConfigureAwait(false);
+                        }
+
                         if (shared is not null && request.DocumentId > 0)
                         {
                             sourceStates = await SourceStatesAsync(request, ct).ConfigureAwait(false);
@@ -1314,6 +1349,25 @@ public sealed partial class RecalculationJob(
                         periodCarry.AddRange(heldCarries.Select(h => new ResultCarryOver(documentId, h.MethodologyIds, h.TableInstanceIds)));
                     }
 
+                    // fx-year-result-approved-month: before the methodologies, so that every one of them reads the numbers that stay.
+                    // The approvals the run has read count only when they are those of all months.
+                    if (await HeldYearResultsAsync(
+                                documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], request,
+                                request is { PeriodKey: null, IncludeApproved: false } ? skippedSheets : null, ct)
+                            .ConfigureAwait(false) is { } hold)
+                    {
+                        if (!yearHolds.TryGetValue(period, out var periodHolds))
+                        {
+                            yearHolds[period] = periodHolds = [];
+                        }
+
+                        periodHolds.Add(hold);
+                        if (hold.Results.Count > 0)
+                        {
+                            orchestrator.HoldResults(run.Id, hold.Results);
+                        }
+                    }
+
                     var profile = await orchestrator
                         .RunAsync(
                             run.Id,
@@ -1450,7 +1504,12 @@ public sealed partial class RecalculationJob(
                                             .ConfigureAwait(false);
                                     }
 
-                                    await GuardSheetsAsync(period, guards, request, token).ConfigureAwait(false);
+                                    // All sheets that decide about the results of the year, the run's own among them, in one pass.
+                                    var heldSheets = yearHolds.TryGetValue(period, out var holds)
+                                        ? await GuardYearResultsAsync(period, guards, holds, request, token).ConfigureAwait(false)
+                                        : new HeldSheetStates();
+
+                                    await GuardSheetsAsync(period, guards, request, heldSheets, token).ConfigureAwait(false);
 
                                     // The month: read and held once per switch, after the last sheet that is waited for - the
                                     // formula write calls it between its sheets and its cells, otherwise it runs below.
@@ -1496,6 +1555,12 @@ public sealed partial class RecalculationJob(
                                     var attemptChanges = new SubmittedSheetChanges();
                                     await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
                                         .ConfigureAwait(false);
+                                    if (yearHolds.TryGetValue(period, out var ofYear))
+                                    {
+                                        await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, token)
+                                            .ConfigureAwait(false);
+                                    }
+
                                     periodResultChanges = attemptChanges;
 
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
@@ -2178,6 +2243,10 @@ public sealed partial class RecalculationJob(
             if (parked.Count > 0)
             {
                 CalculationJobCache.Current?.ForgetForeignData();
+
+                // perf-journal-boundary: and with a boundary that holds that write. The parked job is closed as done, so nothing
+                // would raise an older one: an approval right after would leave a mark no recalculation removes.
+                _claimBoundary = default;
             }
 
             if (parked.Count > 0 && logger is not null && logger.IsEnabled(LogLevel.Information))
@@ -2520,8 +2589,13 @@ public sealed partial class RecalculationJob(
     /// ✎ D-568: поля власної таблиці, які читають методології-скрипти <paramref name="methodologyIds"/>; методології без
     /// опублікованої версії-скрипта (формульні) — не в словнику.
     /// </summary>
-    internal async Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
+    internal Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => ScriptFieldReadsAsync(db, ReadFieldsCap, methodologyIds, ct);
+
+    /// <summary>The same for a reader outside the job (the mark of an approved month).</summary>
+    internal static async Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
+        Persistence.EcrDbContext db, int cap, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
     {
         var result = new Dictionary<int, ScriptFieldReads>();
         var versionsOf = new Dictionary<int, List<int>>();
@@ -2530,7 +2604,6 @@ public sealed partial class RecalculationJob(
 
         // ✎ Огляд b9, п. 3: стеля версій чи імпортів обрізала б перелік ДОВІЛЬНО — методологія без зібраних версій виглядала б
         // формульною (не читачем). Стеля досягнута — кожна методологія «читає будь-що» (зайвий прохід, не пропущений).
-        var cap = ReadFieldsCap;
         var capped = false;
         for (var depth = 0; pending.Count > 0; depth++)
         {
@@ -2839,7 +2912,7 @@ public sealed partial class RecalculationJob(
     }
 
     /// <summary>Прив'язка (таблиця, колонка, методологія) для проходу читачів.</summary>
-    private sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
+    internal sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
 
     /// <summary>
     /// Метадані проходу читачів версії шаблону: маршрутизовані таблиці з колонками-власниками, читачі таблиць, ребра
@@ -3382,7 +3455,9 @@ public sealed partial class RecalculationJob(
                 }
 
                 // ✎ B79: затверджений аркуш періоду поза областю прогону (період додано лише заради поданих місяців року).
-                if (approvedRow && !scope.Contains(row.PeriodKey))
+                // fx-year-result-approved-month: "approved too" changes what the month shows from the first month of the year.
+                if (approvedRow && !scope.Contains(row.PeriodKey)
+                    && !(approvedRecalculated && changes.Contains(documentId, row.PeriodKey, row.SheetDefId, row.SheetCopyId)))
                 {
                     continue;
                 }
@@ -4219,6 +4294,7 @@ public sealed partial class RecalculationJob(
     /// <param name="request">
     /// Завдання: ✎ B80 N5 — явне перекриття «й затверджені» (затверджені аркуші скоупу не відмовляють).
     /// </param>
+    /// <param name="held">Sheets the switch has locked already, with their states: not locked and not read again.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="ConcurrencyConflictException">
     /// <c>ECR-CALC-0409</c> <c>recalcStateChanged</c>: аркуш ЗАТВЕРДЖЕНО
@@ -4237,7 +4313,7 @@ public sealed partial class RecalculationJob(
     /// тестах) — той самий стан читається без блокування.
     /// </remarks>
     private async Task GuardSheetsAsync(
-        int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, CancellationToken ct)
+        int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, HeldSheetStates held, CancellationToken ct)
     {
         var includeApproved = request.IncludeApproved;
 
@@ -4246,13 +4322,15 @@ public sealed partial class RecalculationJob(
         // подання тих аркушів і автозбереження їхніх редакторів. Відмова (`ECR-DOC-4091`)
         // відкочує перемикання, як і `recalcStateChanged`; викликач повторює лише цю транзакцію,
         // а вичерпавши повтори — відкладає задачу (Y1-02).
-        var holdsAny = false;
+        var holdsAny = held.Count > 0;
 
         foreach (var guard in guards.OrderBy(g => g.DocumentId))
         {
             foreach (var sheetDefId in guard.Sheets)
             {
-                var status = sheetGate is not null
+                var status = held.TryGetValue((guard.DocumentId, new SheetPeriod(sheetDefId, null, period)), out var known)
+                    ? known
+                    : sheetGate is not null
                     ? await (holdsAny
                             ? sheetGate.EnterEditNoWaitAsync(guard.DocumentId, sheetDefId, new PeriodKey(period), ct)
                             : sheetGate.EnterEditAsync(guard.DocumentId, sheetDefId, new PeriodKey(period), ct))
@@ -4939,6 +5017,7 @@ public sealed partial class RecalculationJob(
                     .ToList();
                 return scopes.Count > 0 && scopes.All(s => skippedScopes.Contains((period, s.SheetDefId, s.CopyKey)));
             })];
+            submittedKeys.ExceptWith(await AnchorsWithOpenRowsAsync(request, submittedKeys, ct).ConfigureAwait(false));
         }
 
         var refused = new HashSet<int>();

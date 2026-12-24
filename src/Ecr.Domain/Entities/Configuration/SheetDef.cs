@@ -110,6 +110,8 @@ public sealed class SheetDef : Entity<int>
                     ["messageKey"] = "err.ECR-TMPL-0409.tableCodeTaken",
                     ["sheetCode"] = Code,
                     ["tableCode"] = table.Code,
+                    ["sheetName"] = NameL10n.Labelled(Code),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
         }
 

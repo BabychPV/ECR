@@ -57,7 +57,7 @@ public sealed class RecalcOutboxSitesHttpTests(SqlServerFixture sql)
             await db.SaveChangesAsync().ConfigureAwait(true);
         }
 
-        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: doc.DocumentId);
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox) };
         using var manager = await SignedInAsync(app, doc.ProjectId, GrantLevel.Manage, "Project.Manage").ConfigureAwait(true);
         using var changed = await manager.PutAsJsonAsync(

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -15,6 +16,9 @@ internal sealed class RegistryUseCompletionState
     /// <summary>Revision of the rule this state belongs to.</summary>
     public int Revision { get; set; }
 
+    /// <summary>The build of the application whose tries are counted here; another build starts to count again.</summary>
+    public string? Build { get; set; }
+
     /// <summary>All published versions were read; only the failed ones are left.</summary>
     public bool Done { get; set; }
 
@@ -26,6 +30,31 @@ internal sealed class RegistryUseCompletionState
 
     /// <summary>Library versions.</summary>
     public RegistryUseCompletionPart Libraries { get; set; } = new();
+
+    /// <summary>How many versions have no complete record: still to be tried, or given up.</summary>
+    [JsonIgnore]
+    public int Unread
+        => new[] { Templates, Methodologies, Libraries }.Sum(p => p.Failed.Count + p.GivenUp.Count);
+
+    /// <summary>
+    /// A build that did not try yet: what another build gave up gets its tries again - the reason may have been its reader.
+    /// </summary>
+    /// <param name="build">The build that works now.</param>
+    public void StartBuild(string build)
+    {
+        if (string.Equals(Build, build, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Build = build;
+        foreach (var part in new[] { Templates, Methodologies, Libraries })
+        {
+            part.Failed.AddRange(part.GivenUp.Keys.Order());
+            part.GivenUp.Clear();
+            part.Tries.Clear();
+        }
+    }
 
     /// <summary>The saved state; <c>null</c> - none, or its text is damaged: then everything is read again.</summary>
     public static async Task<RegistryUseCompletionState?> ReadAsync(EcrDbContext db, string key, CancellationToken ct)
@@ -70,9 +99,15 @@ internal sealed class RegistryUseCompletionState
 /// <summary>Versions of one kind.</summary>
 internal sealed class RegistryUseCompletionPart
 {
-    /// <summary>Every version up to this id was read, or is in <see cref="Failed"/>.</summary>
+    /// <summary>Every version up to this id was read, or is in <see cref="Failed"/> or <see cref="GivenUp"/>.</summary>
     public int LastId { get; set; }
 
-    /// <summary>Versions that could not be read or written.</summary>
+    /// <summary>Versions that could not be read or written and are tried again.</summary>
     public List<int> Failed { get; set; } = [];
+
+    /// <summary>How often a version of <see cref="Failed"/> or <see cref="GivenUp"/> failed in this build.</summary>
+    public Dictionary<int, int> Tries { get; set; } = [];
+
+    /// <summary>Versions this build does not try any more, each with its name and the reason of the last failure.</summary>
+    public Dictionary<int, string> GivenUp { get; set; } = [];
 }

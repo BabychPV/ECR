@@ -5,6 +5,7 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -264,8 +265,8 @@ public sealed partial class IntegrationCellBatchTests
             _ = await WriteFromSourceAsync(stand);
             await ExecuteAsync(
                 "INSERT INTO ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason, "
-                + "BlockersJson, SourceEntityId, MapId, Since, LastSeenAt) "
-                + "SELECT PeriodKey, TableInstanceId, RowKey, ColumnDefId, 4, DocumentId, TableDefId, N'7', Reason, BlockersJson, NULL, 1, Since, LastSeenAt "
+                + "BlockersJson, BlockersHash, SourceEntityId, MapId, Since, LastSeenAt) "
+                + "SELECT PeriodKey, TableInstanceId, RowKey, ColumnDefId, 4, DocumentId, TableDefId, N'7', Reason, BlockersJson, BlockersHash, NULL, 1, Since, LastSeenAt "
                 + $"FROM ext.WaitingCellValue WHERE DocumentId = {stand.Chain.DocumentId} AND PeriodKey = {OwnerPeriod}");
 
             var scheduler = Substitute.For<IMaterializationScheduler>();
@@ -285,6 +286,142 @@ public sealed partial class IntegrationCellBatchTests
             await RevokeAsync(arranged.RoleId);
         }
     }
+
+    /// <summary>
+    /// The nightly check ends a decision to leave the approved value when the value is another now, or when no month holds it back and it has
+    /// not come two days after the reopening; until then the decision stays.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Nightly_check_ends_decisions_that_are_over()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            _ = await WriteFromSourceAsync(stand);
+            // The mapping 7002 does not exist: a line of a permit instead, which is not a mapping of a source.
+            await ExecuteAsync(
+                $"DELETE FROM ext.WaitingCellValue WHERE DocumentId = {stand.Chain.DocumentId} AND PeriodKey <> {OwnerPeriod}; "
+                + $"UPDATE ext.WaitingCellValue SET Origin = 4, SourceEntityId = NULL WHERE DocumentId = {stand.Chain.DocumentId}");
+            var scheduler = Substitute.For<IMaterializationScheduler>();
+
+            async Task<bool> LeftAfterNightAsync()
+            {
+                await SweepAsync(scheduler);
+                return Assert.Single(await WaitingAsync(stand)).LeftAt is not null;
+            }
+
+            await DecideAsync(stand, "N'another'");
+            Assert.False(await LeftAfterNightAsync());
+
+            await DecideAsync(stand, InCell);
+            Assert.True(await LeftAfterNightAsync());
+            await ReturnAsync(stand);
+            await ReopenedAsync(stand, days: 1);
+            Assert.True(await LeftAfterNightAsync());
+            await ReopenedAsync(stand, days: 3);
+            Assert.False(await LeftAfterNightAsync());
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>
+    /// The months of the blockers are stored in the transaction of the value: rolled back with it, waited for by the nightly check, and removed
+    /// by it when no value names them.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Months_of_the_blockers_live_as_long_as_the_values_that_name_them()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            _ = await WriteFromSourceAsync(stand);
+            var line = (await WaitingAsync(stand)).First(w => w.PeriodKey == OwnerPeriod);
+            var month = Assert.Single(await SetAsync(line.BlockersHash));
+            Assert.Equal((stand.Chain.SheetDefId, 0L), (month.SheetDefId, month.CopyKey));
+            Assert.Equal([month.PeriodKey], Assert.Single(WaitingBlockers.Parse(line.BlockersJson)).Periods);
+
+            await ExecuteAsync($"DELETE FROM ext.WaitingCellValue WHERE BlockersHash = {Hex(line.BlockersHash)}");
+            await ForgetAsync();
+            Assert.Empty(await SetAsync(line.BlockersHash));
+
+            await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+            {
+                await using (var undone = await db.Database.BeginTransactionAsync())
+                {
+                    await SaveAsync(db);
+                    await undone.RollbackAsync();
+                }
+
+                Assert.Empty(await SetAsync(line.BlockersHash));
+
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                await SaveAsync(db);
+                var night = ForgetAsync();
+                Assert.NotSame(night, await Task.WhenAny(night, Task.Delay(TimeSpan.FromSeconds(1))));
+                await transaction.CommitAsync();
+                await night;
+            }
+
+            Assert.Single(await SetAsync(line.BlockersHash));
+
+            Task SaveAsync(EcrDbContext db)
+                => new WaitingValueStore(db).SaveAsync(
+                    WaitingValuePlan.Of(
+                        [],
+                        new WaitingValueWrite(
+                            line.DocumentId, line.TableDefId, line.TableInstanceId, line.PeriodKey, WaitingValueOrigin.Collection,
+                            [
+                                new WaitingCellOutcome(
+                                    new WaitingCellAddress(line.RowKey, line.ColumnDefId), WaitingCellResult.Held, line.Reason, line.Value,
+                                    WaitingBlockers.Parse(line.BlockersJson), line.SourceEntityId, line.MapId),
+                            ]),
+                        DateTime.UtcNow),
+                    CancellationToken.None);
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+
+        static string Hex(byte[] hash) => "0x" + Convert.ToHexString(hash);
+
+        async Task ForgetAsync()
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            _ = await db.Database.ExecuteSqlRawAsync(WaitingValueStore.ForgetSetsSql);
+        }
+
+        async Task<List<WaitingBlockerMonth>> SetAsync(byte[] hash)
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            return await db.WaitingBlockerMonths.AsNoTracking().Where(k => k.BlockersHash == hash).ToListAsync();
+        }
+    }
+
+    /// <summary>What stands in the cell of the waiting value <c>w</c>, a number.</summary>
+    private const string InCell = """
+        (SELECT CAST(v.ValueNumeric AS nvarchar(60))
+           FROM doc.TableRow AS r JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.IsEmpty = 0
+          WHERE r.PeriodKey = w.PeriodKey AND r.TableInstanceId = w.TableInstanceId AND r.RowKey = w.RowKey AND r.IsDeleted = 0
+            AND v.ColumnDefId = w.ColumnDefId)
+        """;
+
+    private Task DecideAsync(Stand stand, string approved)
+        => ExecuteAsync(
+            $"UPDATE w SET LeftAt = SYSUTCDATETIME(), LeftByUserId = 1, LeftApproved = {approved} "
+            + $"FROM ext.WaitingCellValue AS w WHERE w.DocumentId = {stand.Chain.DocumentId}");
+
+    private Task ReopenedAsync(Stand stand, int days)
+        => ExecuteAsync(
+            $"UPDATE wf.ApprovalState SET ReopenedAt = DATEADD(DAY, -{days}, SYSUTCDATETIME()), ReopenedByUserId = 1, ReopenReason = N'test' "
+            + $"WHERE DocumentId = {stand.Chain.DocumentId}");
 
     private async Task SweepAsync(IMaterializationScheduler scheduler)
     {

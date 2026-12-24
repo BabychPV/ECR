@@ -115,6 +115,29 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<PermitReportMonth>> LockApprovedReportMonthsAsync(string typeCode, CancellationToken ct)
+        => await db.Database.SqlQuery<PermitReportMonth>($"""
+            SELECT DISTINCT s.Code AS StreamCode, p.PeriodKey, r.PermitFlagField AS FlagField
+              FROM calc.CalcSubject AS s
+              JOIN calc.CalcSubjectPermitRule AS r ON r.CalcSubjectId = s.Id
+              JOIN calc.CalcSubjectPeriod AS p WITH (HOLDLOCK) ON p.CalcSubjectId = s.Id
+             WHERE s.PermitTypeCode = {typeCode} AND s.SourceEntityId IS NOT NULL
+               AND p.Status = {(byte)Ecr.Domain.Entities.Calculations.CalcSubjectPeriodStatus.Approved}
+            """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PermitReportWindow>> ReadReportWindowsAsync(string typeCode, CancellationToken ct)
+        => await db.Database.SqlQuery<PermitReportWindow>($"""
+            SELECT w.PermitFlagField AS FlagField, CAST(w.PermitId AS bigint) AS PermitId, w.PermitNumber, w.ValidFrom, w.ValidTo
+              FROM rpt.v_CalcSubjectPermitWindow AS w
+             WHERE w.PermitTypeCode = {typeCode}
+            """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task RemoveDraftTypeAsync(PermitTypeDef type, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(type);

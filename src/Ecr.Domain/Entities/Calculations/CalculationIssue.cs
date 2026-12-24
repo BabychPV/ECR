@@ -51,6 +51,13 @@ public sealed class CalculationIssue : Entity<long>
     /// </summary>
     public const string SourceChangedAfterApprovalKind = "SourceChangedAfterApproval";
 
+    /// <summary>
+    /// fx-year-result-approved-month: a methodology result that belongs to the whole year was not renewed, because an approved month shows
+    /// it. One entry per column in the first month of the year: the column (<see cref="StepCode"/>), the approved months as twelve digits,
+    /// January first (<see cref="ErrorCode"/>), the first row and how many rows would get another number (<see cref="AffectedCount"/>).
+    /// </summary>
+    public const string YearResultHeldKind = "YearResultHeld";
+
     /// <summary>Стеля колонки <see cref="RowKey"/>.</summary>
     public const int MaxRowKeyLength = 100;
 

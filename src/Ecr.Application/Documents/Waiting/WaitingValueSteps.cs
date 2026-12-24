@@ -28,7 +28,7 @@ public sealed record WaitingHoldStep(IReadOnlyList<DependentReaderLocks.Step> Lo
         return
         [
             .. write.Outcomes
-                .Where(o => o.Result == WaitingCellResult.Held || (o.Result == WaitingCellResult.NotWritten && write.HasStored))
+                .Where(o => o.Ending == WaitingCellResult.Held || (o.Ending == WaitingCellResult.NotWritten && write.HasStored))
                 .Chunk(CellsPerStep)
                 .Select(cells => new WaitingHoldStep(
                     [
@@ -50,7 +50,7 @@ public sealed record WaitingHoldStep(IReadOnlyList<DependentReaderLocks.Step> Lo
     /// </summary>
     /// <param name="statusOf">State of a sheet in a month, read under the locks.</param>
     public bool StillHolds(Func<int, long?, int, Domain.Enums.DocumentStatus?> statusOf)
-        => Cells.Where(c => c.Result == WaitingCellResult.Held).All(c => WaitingBlockers.StillBlocking(c.Blockers ?? [], statusOf).Count > 0);
+        => Cells.Where(c => c.Ending == WaitingCellResult.Held).All(c => WaitingBlockers.StillBlocking(c.Blockers ?? [], statusOf).Count > 0);
 }
 
 /// <summary>What the nightly check does with a waiting value.</summary>

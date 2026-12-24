@@ -335,6 +335,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Automatic values that wait because an approved month shows their cells (<c>ext.WaitingCellValue</c>).</summary>
     public DbSet<WaitingCellValue> WaitingCellValues => Set<WaitingCellValue>();
 
+    /// <summary>The months each set of blockers of these values names (<c>ext.WaitingBlockerMonth</c>).</summary>
+    public DbSet<WaitingBlockerMonth> WaitingBlockerMonths => Set<WaitingBlockerMonth>();
+
     /// <summary>Мапінг подій джерела в динамічну таблицю і зв'язки «подія ↔ рядок» (HSE301 §4.7.3).</summary>
     public DbSet<SourceEventMap> SourceEventMaps => Set<SourceEventMap>();
     public DbSet<SourceEventFieldMap> SourceEventFieldMaps => Set<SourceEventFieldMap>();

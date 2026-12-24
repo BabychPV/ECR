@@ -10,6 +10,8 @@ export interface HeaderFieldInspectorProps {
   readonly column: PermitTypeColumn;
   readonly roles: readonly HeaderRoleDef[];
   readonly readOnly: boolean;
+  /** The line under "Type"; without it, or with `null`, there is no line. */
+  readonly typeHint?: string | null | undefined;
   readonly onChange: (next: PermitTypeColumn) => void;
   readonly onClose: () => void;
   /** "Change role": the owner opens the strip and moves focus to the selector of the role. */
@@ -22,8 +24,9 @@ export interface HeaderFieldInspectorProps {
  * Inspector of a header field: name, code, type, required, and the role it is used as. A role is not changed here
  * (a role moves from the strip, where the warning stands): the button leads there.
  */
-export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClose, onChangeRole, onRemove, onRetype }: HeaderFieldInspectorProps): JSX.Element {
+export function HeaderFieldInspector({ column, roles, readOnly, typeHint, onChange, onClose, onChangeRole, onRemove, onRetype }: HeaderFieldInspectorProps): JSX.Element {
   const role = roleOf(roles, column);
+  const hint = typeHint ?? null;
   const requiredReason = column.key ? t('permits.editor.header.inspector.requiredKeyReason') : '';
   return (
     <aside className="ph-aside" aria-label={t('permits.editor.header.inspector.aria')} data-testid="header-field-inspector">
@@ -62,10 +65,17 @@ export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClos
               {t('permits.editor.header.inspector.type')}
             </Text>
             <Text size="sm">{dataTypeLabel(column.dataType)}</Text>
+            {hint !== null && (
+              <Text size="xs" c="dimmed">
+                {hint}
+              </Text>
+            )}
           </div>
         ) : (
           <Select
             label={t('permits.editor.header.inspector.type')}
+            {...(hint === null ? {} : { description: hint })}
+            inputWrapperOrder={['label', 'input', 'description']}
             data={headerTypeOptions()}
             value={column.dataType}
             allowDeselect={false}

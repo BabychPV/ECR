@@ -68,7 +68,7 @@ public sealed class CrossSheetFormulaRecalculationTests(SqlServerFixture sql)
         await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(client, s, s.Out2ColumnId, range)).ConfigureAwait(true);
 
         // …і публікація їх приймає (204 — без жодної діагностики).
-        await ExpectAsync(app, HttpStatusCode.NoContent, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
 
         // 1. Перше введення: R1 = 10, R2 = 20, R3 = 30.
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 20m), (s.RowKeys[2], 30m))

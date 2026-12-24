@@ -7011,6 +7011,26 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("SourceEventValueMap", "ext");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.External.WaitingBlockerMonth", b =>
+                {
+                    b.Property<byte[]>("BlockersHash")
+                        .HasColumnType("binary(32)");
+
+                    b.Property<int>("SheetDefId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("CopyKey")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PeriodKey")
+                        .HasColumnType("int");
+
+                    b.HasKey("BlockersHash", "SheetDefId", "CopyKey", "PeriodKey")
+                        .HasName("PK_WaitingBlockerMonth");
+
+                    b.ToTable("WaitingBlockerMonth", "ext");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.External.WaitingCellValue", b =>
                 {
                     b.Property<int>("PeriodKey")
@@ -7028,6 +7048,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<byte>("Origin")
                         .HasColumnType("tinyint");
+
+                    b.Property<byte[]>("BlockersHash")
+                        .IsRequired()
+                        .HasColumnType("binary(32)");
 
                     b.Property<string>("BlockersJson")
                         .IsRequired()
@@ -7075,6 +7099,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasKey("PeriodKey", "TableInstanceId", "RowKey", "ColumnDefId", "Origin")
                         .HasName("PK_WaitingCellValue");
 
+                    b.HasIndex("DocumentId", "BlockersHash")
+                        .HasDatabaseName("IX_WaitingCellValue_Undecided")
+                        .HasFilter("[LeftAt] IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "BlockersHash"), new[] { "TableDefId", "LastSeenAt", "LeftAt" });
+
                     b.HasIndex("SourceEntityId", "MapId")
                         .HasDatabaseName("IX_WaitingCellValue_Source");
 
@@ -7084,6 +7114,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("WaitingCellValue", "ext", t =>
                         {
                             t.HasCheckConstraint("CK_WCV_Blockers", "ISJSON(BlockersJson) = 1");
+
+                            t.HasCheckConstraint("CK_WCV_Hash", "BlockersHash = CAST(HASHBYTES('SHA2_256', BlockersJson) AS binary(32))");
 
                             t.HasCheckConstraint("CK_WCV_Kinds", "Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5");
 
@@ -8934,6 +8966,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DocumentId", "PeriodKey")
+                        .HasDatabaseName("IX_ApprovalState_Document");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "PeriodKey"), new[] { "SheetDefId", "SheetCopyId", "Status", "ReopenedAt" });
 
                     b.HasIndex("DocumentId", "SheetDefId", "PeriodKey", "SheetCopyId")
                         .IsUnique()

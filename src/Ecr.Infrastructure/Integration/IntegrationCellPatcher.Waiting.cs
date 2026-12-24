@@ -77,7 +77,7 @@ public sealed partial class IntegrationCellPatcher
             .Select(c => Outcome(c.Cell, WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, month))
             .ToList();
         var results = outcomes.Count == 0 ? [] : await SaveAsync([(target, outcomes)], ct).ConfigureAwait(false);
-        return results.Exists(r => r.Result is { StillBlocked: false });
+        return results.Exists(r => r.Hold is { StillBlocked: false });
     }
 
     /// <inheritdoc />
@@ -118,7 +118,7 @@ public sealed partial class IntegrationCellPatcher
         if (held.Count > 0)
         {
             var results = await SaveAsync([(target, held)], ct).ConfigureAwait(false);
-            if (results.Select(r => r.Result.Refusal).FirstOrDefault(r => r is not null) is { } refusal)
+            if (results.Select(r => r.Hold.Refusal).FirstOrDefault(r => r is not null) is { } refusal)
             {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refusal);
             }
@@ -255,7 +255,7 @@ public sealed partial class IntegrationCellPatcher
     }
 
     /// <summary>Saves outcomes of several instances; the result of an instance is the worst of its parts.</summary>
-    private async Task<List<(Target Target, WaitingHoldResult Result)>> SaveAsync(
+    private async Task<List<(Target Target, WaitingHoldResult Hold)>> SaveAsync(
         List<(Target Target, List<WaitingCellOutcome> Outcomes)> cells, CancellationToken ct)
     {
         if (cells.Count == 0)
@@ -280,10 +280,10 @@ public sealed partial class IntegrationCellPatcher
         var results = await waiting!.HoldAsync([.. holds.Select(h => h.Hold)], ct).ConfigureAwait(false);
         return
         [
-            .. holds.Zip(results, (hold, result) => (hold.Target, Result: result))
+            .. holds.Zip(results, (hold, result) => (hold.Target, Hold: result))
                 .GroupBy(r => r.Target)
                 .Select(g => (g.Key, new WaitingHoldResult(
-                    g.All(r => r.Result.StillBlocked), g.Select(r => r.Result.Refusal).FirstOrDefault(r => r is not null)))),
+                    g.All(r => r.Hold.StillBlocked), g.Select(r => r.Hold.Refusal).FirstOrDefault(r => r is not null)))),
         ];
     }
 

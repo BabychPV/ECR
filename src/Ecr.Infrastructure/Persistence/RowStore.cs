@@ -801,6 +801,20 @@ public sealed class RowStore(
 
     /// <inheritdoc />
     /// <remarks>
+    /// Asked from the hot rows first: an answer as long as the table is not needed for a few rows. A table without hot rows may be
+    /// archived, and the archive keeps the flag (audit D4): then the flags are read as the slice reads them.
+    /// </remarks>
+    public async Task<IReadOnlyList<long>> GetOrphanedRowIdsOfTableAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var hot = RowsQuery(db, tableInstanceId, periodKey);
+        var lost = await hot.Where(r => r.IsOrphaned).Select(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+        return lost.Count > 0 || archive is null || await hot.AnyAsync(ct).ConfigureAwait(false)
+            ? lost
+            : [.. (await GetOrphanFlagsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)).Where(r => r.Value).Select(r => r.Key)];
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ⚠ F-13. Якщо гарячий запит повернув порожній список — фолбек на
     /// <c>arc.TableInstance</c>: період міг бути заархівований
     /// (`arc.usp_ArchiveYear` truncate'ить `doc.TableInstance` разом із
@@ -1298,6 +1312,11 @@ public sealed class RowStore(
                 });
         }
 
+        // fx-permit-rows-year-locks: before the first number and before the locks of the mirrored rows, in one pass.
+        var originals = missing.Where(m => m.SheetCopyId is null).Select(m => m.TableDefId).Order().ToList();
+        var hasPermits = permits is not null
+                         && await permits.EnterMonthsAsync(documentId, periodKey, originals, ct).ConfigureAwait(false);
+
         // ⚠ Ідентифікатори — з SEQUENCE і ОДНИМ діапазоном на весь набір:
         // дев'яносто окремих звернень до послідовності коштували б дорожче за
         // саму вставку (B02 §2.3).
@@ -1358,9 +1377,9 @@ public sealed class RowStore(
         // рядків з дозволу виходить назовні і відкочує транзакцію разом з екземплярами (аудит B17, тести
         // `PermitRuntimeRowsTests.FailurePaths`).
         Application.Permits.Bindings.PermitMaterialization? materialized = null;
-        if (permits is not null && created.Count > 0)
+        if (hasPermits)
         {
-            materialized = await permits.MaterializeAsync(documentId, periodKey, [.. created.Keys.Order()], ct).ConfigureAwait(false);
+            materialized = await permits!.MaterializeAsync(documentId, periodKey, originals, ct).ConfigureAwait(false);
         }
 
         return (missing.Count, materialized);

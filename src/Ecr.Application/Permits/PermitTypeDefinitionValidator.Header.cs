@@ -85,7 +85,7 @@ public static partial class PermitTypeDefinitionValidator
         var types = PermitHeaderFields.Roles(published: null).ToDictionary(r => r.Code, r => r.DataType, StringComparer.Ordinal);
 
         // The header is a registry too: its field may have the role of a registry field (from an upgrade).
-        RequireRoles(
+        CheckSystemRoles(
             "*", fields.Select(f => (f.Code, f.SystemRole)),
             types.Keys.Concat(Registries.RegistryFieldRoles.Allowed.Keys).ToHashSet(StringComparer.Ordinal));
         foreach (var field in fields)
@@ -137,13 +137,6 @@ public static partial class PermitTypeDefinitionValidator
         if (roles.FirstOrDefault(r => r.Required && !fields.Any(f => f.SystemRole == r.Code)) is { } missing)
         {
             throw Invalid($"No header field has role {missing.Code}.", "err.ECR-PRM-0422.headerRoleRequired", ("role", missing.Code));
-        }
-
-        // The form of a permit fills the fields with a role only. A required field it can't fill would stop every new permit.
-        if (fields.FirstOrDefault(f => (f.Required || f.Key) && !roles.Any(r => r.Code == f.SystemRole)) is { } unfilled)
-        {
-            throw Invalid(
-                $"Header field {unfilled.Code} is required but has no role.", "err.ECR-PRM-0422.headerRequiredWithoutRole", ("item", unfilled.Code));
         }
     }
 }

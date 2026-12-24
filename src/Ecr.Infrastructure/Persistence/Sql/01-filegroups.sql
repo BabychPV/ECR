@@ -156,9 +156,11 @@ SELECT @sql = STUFF((
              -- or could not be initialized», бо шлях уже зайнятий першою.
              -- Це не лише про тести: dev і test на спільному сервері — це
              -- звичайна ситуація (`Q-055`).
-             + N', FILENAME = ' + QUOTENAME(
+             -- ⛔ REPLACE, not QUOTENAME: that gives NULL for more than 128 characters, and the whole file then drops
+             -- out of this list without an error.
+             + N', FILENAME = N''' + REPLACE(
                    CASE WHEN f.UseArchivePath = 1 THEN @ArchivePath ELSE @DataPath END
-                   + @db + N'_' + f.LogicalName + N'.ndf', '''')
+                   + @db + N'_' + f.LogicalName + N'.ndf', N'''', N'''''') + N''''
              + N', SIZE = ' + CAST(sz.SizeMb AS nvarchar(10)) + N'MB'
              + N', FILEGROWTH = ' + CAST(sz.GrowthMb AS nvarchar(10)) + N'MB)'
              + N' TO FILEGROUP ' + QUOTENAME(f.FileGroup) + N';'
@@ -175,6 +177,23 @@ SELECT @sql = STUFF((
         FOR XML PATH(''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
 
 IF @sql IS NOT NULL EXEC sp_executesql @sql;
+
+-- 3. Every file has to be there now. Without this check a missing one shows up much later, as a table that cannot be
+--    made on an empty filegroup, and that message names neither the file nor this script.
+DECLARE @missing nvarchar(400) = STUFF((
+        SELECT N', ' + f.LogicalName
+        FROM (VALUES (N'Ecr_hot'), (N'Ecr_archive'), (N'Ecr_audit'), (N'Ecr_idx')) AS f(LogicalName)
+        WHERE NOT EXISTS (SELECT 1 FROM sys.database_files AS made WHERE made.name = f.LogicalName)
+        FOR XML PATH(''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
+
+IF @missing IS NOT NULL
+BEGIN
+    DECLARE @missingMsg nvarchar(2000) =
+        CONCAT(N'Data files were not created: ', @missing, N'. Folder of the data: ', @DataPath, N', of the archive: ', @ArchivePath,
+            N'. The update stops here; this step changes no rows. Check that the SQL Server service may write to these folders and ',
+            N'that the disk has room, then run the update again.');
+    THROW 50033, @missingMsg, 1;
+END;
 
 PRINT N'База ' + @db + N': файлові групи і файли готові'
     + CASE WHEN @isSmall = 1

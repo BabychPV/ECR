@@ -66,6 +66,10 @@ export type RowDto = Schemas['RowDto'];
 export type TableSliceDto = Schemas['TableSliceDto'];
 /** ✎ perf-doc93: компактний зріз (`GET …/tables/{id}/compact`); розгортає `features/grid/sliceFetch.ts`. */
 export type CompactTableSliceDto = Schemas['CompactTableSliceDto'];
+/** doc-server-paging PR 1: a page of rows (`GET …/rows?from&count&rowset`, `POST …/rows/by-keys`). */
+export type CompactRowsPageDto = Schemas['CompactRowsPageDto'];
+export type LostReferenceRowsDto = Schemas['LostReferenceRowsDto'];
+export type TablePagingDto = Schemas['TablePagingDto'];
 
 /**
  * Зміна однієї комірки. Три різні операції (R-B4): значення — записати;
@@ -560,6 +564,12 @@ export type CloneVersionRequest = Schemas['CloneVersionRequest'];
 
 /** Публікація версії шаблону; причина обов'язкова (той самий патерн, що й методологія). */
 export type PublishVersionRequest = Schemas['PublishVersionRequest'];
+export type TemplateConnectionsDto = Schemas['TemplateConnectionsDto'];
+export type LeftColumnsDto = Schemas['LeftColumnsDto'];
+export type TableResultsDto = Schemas['TableResultsDto'];
+export type AvailableResultDto = Schemas['AvailableResultDto'];
+export type ColumnShownResultDto = Schemas['ColumnShownResultDto'];
+export type SetColumnResultRequest = Schemas['SetColumnResultRequest'];
 
 /** Виведення версії шаблону з обігу (`ФВ-7.8`). */
 export type DeprecateVersionRequest = Schemas['DeprecateVersionRequest'];

@@ -61,6 +61,7 @@ function airType(patch: Partial<PermitType> = {}): PermitType {
     rowVersion: 'rv-published',
     headerFields: [],
     headerRoles: [],
+    furtherFields: [],
     rules: [],
     tables: [
       { code: 'AIR_SOURCES', systemRole: 'air.sources', nameL10n: { en: 'Sources' }, order: 1, rules: [], columns: [column('SOURCE_NAME', 'Source name', 1)] },

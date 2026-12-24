@@ -49,6 +49,7 @@ export function permitType(overrides: Partial<PermitType> = {}): PermitType {
     rowVersion: 'AAAAAAAAB9E=',
     headerFields,
     headerRoles,
+    furtherFields: [],
     tables: [table()],
     rules: [],
     publishedAt: null,

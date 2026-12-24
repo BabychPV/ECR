@@ -1321,7 +1321,7 @@ public sealed class SaveRegistryDefinitionHandler(
     /// A moved role changes what the calculations read (the substance code), so the data revision grows - and results that use
     /// this registry become out of date the same way as after a change of values.
     /// </remarks>
-    /// <exception cref="BusinessRuleException"><c>422 fieldRoleUnknown</c>, <c>fieldRoleType</c>, <c>fieldRoleTaken</c>.</exception>
+    /// <exception cref="BusinessRuleException"><c>422 fieldRoleUnknown</c>, <c>fieldRoleType</c>, <c>fieldRoleTaken</c>, <c>fieldRoleOfNaeTree</c>.</exception>
     private static void ApplyFieldRoles(RegistryDef definition, IReadOnlyList<RegistryFieldSaveDto> wanted)
     {
         var changed = false;
@@ -1346,10 +1346,18 @@ public sealed class SaveRegistryDefinitionHandler(
                 throw FieldRole("err.ECR-REG-0422.fieldRoleType", field.Code, role, string.Join(", ", types));
             }
 
+            // The NAE tree writes, normalises and checks the number by the code of its own field: the readers must not leave it.
+            var ownNaeField = string.Equals(field.Code, Nae.NaeTreeSchema.NaeCodeField, StringComparison.OrdinalIgnoreCase);
+            if ((ownNaeField ? field.SystemRole : role) == RegistryFieldRoles.NaeCode && Nae.NaeTreeNodePolicy.IsNaeTree(definition))
+            {
+                throw FieldRole("err.ECR-REG-0422.fieldRoleOfNaeTree", field.Code, RegistryFieldRoles.NaeCode, Nae.NaeTreeSchema.NaeCodeField);
+            }
+
             field.AssignSystemRole(role);
             changed = true;
         }
 
+        changed |= Nae.NaeTreeNodePolicy.GiveNumberItsRole(definition);
         if (definition.Fields.Where(f => f.SystemRole is not null).GroupBy(f => f.SystemRole!, StringComparer.Ordinal)
                 .FirstOrDefault(g => g.Count() > 1) is { } twice)
         {

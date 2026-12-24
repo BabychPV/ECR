@@ -106,6 +106,9 @@ public sealed class WaitingCellValue
     /// <summary>What it waits for, as JSON (<c>WaitingBlocker</c>).</summary>
     public string BlockersJson { get; private set; } = "[]";
 
+    /// <summary>SHA-256 of <see cref="BlockersJson"/> as the database holds it: the months of the set are in <see cref="WaitingBlockerMonth"/>.</summary>
+    public byte[] BlockersHash { get; private set; } = [];
+
     /// <summary>Source; <c>null</c> — a permit.</summary>
     public int? SourceEntityId { get; private set; }
 

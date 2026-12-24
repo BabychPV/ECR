@@ -131,6 +131,11 @@ public interface IJobProgressStore
     public Task<IReadOnlyList<JobSummary>> ListRecentAsync(
         JobListFilter filter, int limit, CancellationToken ct);
 
+    /// <summary>How many jobs match the filter of <see cref="ListRecentAsync"/>, all pages together.</summary>
+    /// <param name="filter">The same narrowing as of the list; <see cref="JobListFilter.Before"/> is ignored.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<int> CountAsync(JobListFilter filter, CancellationToken ct);
+
     /// <summary>
     /// Лічильники черги для смуги показників екрана «Jobs»: активні й підсумок за добу.
     /// </summary>

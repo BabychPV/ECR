@@ -4,11 +4,9 @@ import type { PermitType } from '@/features/permits/api/types';
 import { t } from '@/shared/i18n';
 import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
-import { draftOf, validateForPublish } from '../draftModel';
 import { HeaderPublishImpact } from '../header/HeaderPublishImpact';
 import { headerRoleDefs, publishedRolesOf } from '../header/headerRoleDefs';
 import { canPublishHeader } from '../header/headerRoles';
-import { problemText } from '../problemText';
 import { pickName } from './names';
 
 /** Minimum length of the publish reason: mirror of the server (`PermitTypeDefinitionValidator.MinReasonLength`). */
@@ -17,7 +15,7 @@ export const MinPublishReasonLength = 10;
 /**
  * The «Publish “<name>” vN?» dialog (mockup `publish-type`; Permits, PM-08c).
  *
- * A header without a required role, or with a required field no permit form fills — the reasons, and nothing to publish.
+ * A header without a required role — the reason, and nothing to publish.
  * Otherwise two states: a type without tables — a refusal dialog «Add a table before publishing» with the action
  * «Add table…» (`onAddTable`); otherwise — a change reason of at least 10 characters (`ReasonModal`).
  *
@@ -50,8 +48,7 @@ export function PublishTypeDialog({
   const name = pickName(type.nameL10n);
   // The «no tables» branch renders a simple Modal; the reason branch — ReasonModal, which restores focus itself.
   const roles = headerRoleDefs(type.headerRoles);
-  const unfilled = validateForPublish(draftOf(type), type.headerRoles).filter((problem) => problem.messageKey.endsWith('.headerRequiredWithoutRole'));
-  const headerBlocked = !canPublishHeader(type.headerFields, roles) || unfilled.length > 0;
+  const headerBlocked = !canPublishHeader(type.headerFields, roles);
   useRestoreFocus(opened && (type.tables.length === 0 || headerBlocked));
   const impact = (
     <HeaderPublishImpact
@@ -59,7 +56,6 @@ export function PublishTypeDialog({
       roles={roles}
       published={publishedRolesOf(type.headerRoles)}
       permitCount={permitCount ?? 0}
-      alsoBlocked={unfilled.map(problemText)}
     />
   );
 

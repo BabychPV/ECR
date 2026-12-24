@@ -196,15 +196,20 @@ public sealed class ExcelExporter(
 
         // ⛔ F-02 (fourth UX round): the `Calculated` column is the
         // methodology number, resolved by the same reference resolution as the grid
-        // (`CalculatedCellOverlay`). Before that the workbook gave it out empty.
+        // (`ShownResults`: the month that owns the column, calculation rows too). Before that the workbook gave it out empty.
         // ⚠ The ports are optional only for the sake of tests that construct the exporter
         // by hand; always resolved in the container.
         if (methodologies is not null && results is not null)
         {
-            slicesBatch = await new Ecr.Application.Calculations.CalculatedCellOverlay(methodologies, results, snapshot: archivedCalculations)
+            slicesBatch = await new Ecr.Application.Calculations.ShownResults(methodologies, results, monthRouter, archivedCalculations)
                 .ApplyAsync(documentId, options.PeriodKey, snapshot, instances, rowIdsBatch, slicesBatch, ct)
                 .ConfigureAwait(false);
         }
+
+        // A cell nobody filled holds the default the grid shows; the import knows it is not a person's value (`ImportDiffBuilder`).
+        slicesBatch = (await new Ecr.Application.Recalculation.ColumnDefaultValues(metadata, registries)
+                .ForSnapshotAsync(snapshot, ct).ConfigureAwait(false))
+            .Complete(slicesBatch, instances, rowIdsBatch, periodKey);
 
         // After the slices: they have already made the router read the document and the calendar of the year.
         var otherPeriod = await OtherPeriodColumns.ByTableAsync(

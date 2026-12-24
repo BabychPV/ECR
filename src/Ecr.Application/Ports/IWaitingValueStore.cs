@@ -67,6 +67,14 @@ public interface IWaitingValueStore
     /// <returns>How many lines were changed.</returns>
     public Task<int> LeaveAsync(IReadOnlyCollection<WaitingDecidedCell> cells, int userId, DateTime? leftAt, CancellationToken ct);
 
+    /// <summary>
+    /// Ends the decisions of a document to leave approved values that are others by now. Called with an approval, in its transaction: the
+    /// list of documents counts what nobody has decided about and never compares values itself.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task EndDecisionsAsync(long documentId, CancellationToken ct);
+
     /// <summary>What waits in the document in the given periods, by period, table, row and column; the reader's rights are the caller's.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKeys">Periods of the instances.</param>
@@ -109,7 +117,7 @@ public sealed record WaitingValueWrite(
     bool HasStored = true)
 {
     /// <summary>Nothing to save and nothing to clear: no command.</summary>
-    public bool IsIdle => !HasStored && !Outcomes.Any(o => o.Result == WaitingCellResult.Held);
+    public bool IsIdle => !HasStored && !Outcomes.Any(o => o.Ending == WaitingCellResult.Held);
 }
 
 /// <summary>How a run ended for one cell.</summary>
@@ -132,7 +140,7 @@ public readonly record struct WaitingCellAddress(string RowKey, int ColumnDefId)
 
 /// <summary>Outcome of a run for one cell.</summary>
 /// <param name="Cell">Cell.</param>
-/// <param name="Result">How it ended.</param>
+/// <param name="Ending">How it ended.</param>
 /// <param name="Reason">Why it was not written; <c>null</c> — settled.</param>
 /// <param name="Value">Value as text; <c>null</c> — the source clears the cell.</param>
 /// <param name="Blockers">What a held value waits for; at least one.</param>
@@ -140,7 +148,7 @@ public readonly record struct WaitingCellAddress(string RowKey, int ColumnDefId)
 /// <param name="MapId">Mapping or binding.</param>
 public sealed record WaitingCellOutcome(
     WaitingCellAddress Cell,
-    WaitingCellResult Result,
+    WaitingCellResult Ending,
     WaitingValueReason? Reason = null,
     string? Value = null,
     IReadOnlyList<WaitingBlocker>? Blockers = null,

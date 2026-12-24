@@ -81,6 +81,16 @@ public interface ICalculationRunner
     public Task EnsureSchedulableAsync(
         long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings, CancellationToken ct)
         => Task.CompletedTask;
+
+    /// <summary>
+    /// Results of the whole year that the next <c>RunAsync</c> of this run writes with their present numbers, because an approved month
+    /// shows them. An implementation that writes no results has nothing to do.
+    /// </summary>
+    /// <param name="calculationRunId">Run.</param>
+    /// <param name="held">Held results of one document.</param>
+    public void HoldResults(long calculationRunId, IReadOnlyList<HeldYearResults> held)
+    {
+    }
 }
 
 /// <summary>Прив'язка методології до таблиці документа.</summary>

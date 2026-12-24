@@ -430,7 +430,8 @@ function Ensure-Registry($reg) {
             $o = 1
             foreach ($f in @($reg.fieldSpecs)) {
                 $fields += @{ id = $null; code = [string]$f.code; nameL10n = @{ values = @{ en = [string]$f.code } }; dataType = [string]$f.dataType; ordinal = $o++
-                    isRequired = [bool]$f.isKey; isKey = [bool]$f.isKey; lookupRegistryDefId = $null; unitId = $null }
+                    isRequired = [bool]$f.isKey; isKey = [bool]$f.isKey; lookupRegistryDefId = $null; unitId = $null
+                    systemRole = $(if ([string]$f.code -eq 'SUBSTANCE_CODE') { 'substance.code' }) }
             }
             foreach ($k in @($reg.keys)) {
                 $keys += @{ id = $null; code = [string]$k.code; nameL10n = @{ values = @{ en = [string]$k.code } }; fieldCodes = @($k.fields | ForEach-Object { [string]$_ })
@@ -441,7 +442,8 @@ function Ensure-Registry($reg) {
             $o = 1
             foreach ($f in @($reg.fieldNames)) {
                 $fields += @{ id = $null; code = [string]$f; nameL10n = @{ values = @{ en = [string]$f } }; dataType = 'String'; ordinal = $o++
-                    isRequired = ([string]$f -eq [string]$reg.keyField); isKey = ([string]$f -eq [string]$reg.keyField); lookupRegistryDefId = $null; unitId = $null }
+                    isRequired = ([string]$f -eq [string]$reg.keyField); isKey = ([string]$f -eq [string]$reg.keyField); lookupRegistryDefId = $null; unitId = $null
+                    systemRole = $(if ([string]$f -eq 'SUBSTANCE_CODE') { 'substance.code' }) }
             }
         }
         else {

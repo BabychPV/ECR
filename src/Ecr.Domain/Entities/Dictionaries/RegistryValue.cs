@@ -133,7 +133,7 @@ public sealed class RegistryValue : Entity<long>
             case CellDataType.Decimal:
                 // L4-04: значення в пам'яті = те, що поверне колонка decimal(34,16). Інакше число з
                 // масштабом > 16 завжди «відрізняється» від збереженого й синк пише його щопрогону.
-                ValueNumeric = decimal.Round(AsDecimal(value, dataType), NumericScale, MidpointRounding.AwayFromZero);
+                ValueNumeric = Storable(decimal.Round(AsDecimal(value, dataType), MaxDecimals, MidpointRounding.AwayFromZero));
                 ValueUnitId = unitId;
                 break;
 
@@ -167,7 +167,61 @@ public sealed class RegistryValue : Entity<long>
     }
 
     /// <summary>Масштаб колонки <c>ValueNumeric</c> (<c>decimal(34,16)</c>).</summary>
-    private const int NumericScale = 16;
+    public const int MaxDecimals = 16;
+
+    /// <summary>Digits before the point the column <c>ValueNumeric</c> holds.</summary>
+    public const int MaxIntegerDigits = 18;
+
+    /// <summary>Digits <see cref="decimal"/> always keeps, wherever the point stands.</summary>
+    public const int MaxDigits = 28;
+
+    /// <summary>Key of the refusal of a number with more digits than are stored.</summary>
+    public const string NumberTooLongKey = "err.ECR-REG-0422.valueNumberTooLong";
+
+    /// <summary>Whether the column holds the number as it is, without rounding.</summary>
+    /// <param name="number">The number.</param>
+    public static bool Fits(decimal number)
+        => Math.Abs(number) < IntegerLimit && decimal.Round(number, MaxDecimals, MidpointRounding.AwayFromZero) == number;
+
+    /// <summary>The same for a number read from a text: reading itself drops digits beyond the 28th, and makes 0 of a very small number.</summary>
+    /// <param name="number">The number as it was read.</param>
+    /// <param name="text">The text it was read from.</param>
+    public static bool Fits(decimal number, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var digits = string.Concat(text.TakeWhile(c => c is not ('e' or 'E')).Where(char.IsAsciiDigit)).Trim('0');
+        return Fits(number) && digits.Length <= MaxDigits && (number != 0 || digits.Length == 0);
+    }
+
+    /// <summary>Values of the placeholders of <see cref="NumberTooLongKey"/>, with the key itself.</summary>
+    /// <param name="value">The number as it came.</param>
+    public static Dictionary<string, object?> NumberTooLongDetails(string value) => new()
+    {
+        ["messageKey"] = NumberTooLongKey,
+        ["value"] = value,
+        ["before"] = MaxIntegerDigits.ToString(CultureInfo.InvariantCulture),
+        ["after"] = MaxDecimals.ToString(CultureInfo.InvariantCulture),
+        ["total"] = MaxDigits.ToString(CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>Smallest number that has too many digits before the point.</summary>
+    private const decimal IntegerLimit = 1_000_000_000_000_000_000m;
+
+    /// <summary>The database refuses such a number with an overflow error, so it is refused here, with a text.</summary>
+    private static decimal Storable(decimal number)
+        => Math.Abs(number) < IntegerLimit
+            ? number
+            : throw new DomainException(
+                "ECR-REG-0422",
+                "The number has too many digits before the decimal point.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = NumberTooLongKey,
+                    ["value"] = number.ToString(CultureInfo.InvariantCulture),
+                    ["before"] = MaxIntegerDigits.ToString(CultureInfo.InvariantCulture),
+                    ["after"] = MaxDecimals.ToString(CultureInfo.InvariantCulture),
+                    ["total"] = MaxDigits.ToString(CultureInfo.InvariantCulture),
+                });
 
     /// <summary>Округлення до 1 мс, як це робить <c>datetime2(3)</c> при записі (L4-04).</summary>
     private static DateTime ToMillisecond(DateTime value)

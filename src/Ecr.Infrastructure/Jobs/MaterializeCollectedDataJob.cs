@@ -242,6 +242,7 @@ public sealed partial class MaterializeCollectedDataJob(
         // ✎ D-603: прив'язки комірок до PI — власним шляхом і ДО мапінгів: таблиця може мати лише прив'язки (якір —
         // «сирий» мапінг без адресата), і ранні виходи гілки мапінгів нижче їх не мають зупиняти. Відмова за одиницями
         // прив'язок — разом із відмовою мапінгів (`ThrowIfUnitFailures`), після запису решти.
+        _conflicts = false;
         var bound = period is null
             ? CellBindingRun.None
             : await MaterializeCellBindingsAsync(
@@ -485,6 +486,7 @@ public sealed partial class MaterializeCollectedDataJob(
         {
             throw await NotWrittenAsync(task, [(instances[0], ex)], ct).ConfigureAwait(false);
         }
+
         _conflicts = written.WriteConflicts is { Count: > 0 };
         await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
 
@@ -1016,4 +1018,9 @@ public sealed record MaterializeTask(
     DateTime FromUtc,
     DateTime ToUtc,
     bool CellBindings = true,
-    int? TableDefId = null);
+    int? TableDefId = null)
+{
+    /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Repeat { get; init; }
+}

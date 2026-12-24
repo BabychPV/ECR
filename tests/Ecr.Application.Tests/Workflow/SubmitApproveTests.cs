@@ -643,6 +643,23 @@ public sealed class SubmitApproveTests
         Assert.Equal(DocumentStatus.Submitted, _sheets[Water].Status);
     }
 
+    /// <summary>An approval ends the decisions to leave approved values that are others now; a rejection does not.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Approval_ends_outdated_decisions_about_waiting_values(bool approved, int times)
+    {
+        _sheets[Water].Submit(userId: 999, Now);
+        var waiting = Substitute.For<IWaitingValueStore>();
+
+        await new ApproveSheetHandler(_workflow, _access, _uow, _user, _clock, _audit, _documents, waitingValues: waiting)
+            .HandleAsync(Document, Water, Period, approved, reason: "test", CancellationToken.None);
+
+        await waiting.Received(times).EndDecisionsAsync(Document, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait("Decision", "D-440")]

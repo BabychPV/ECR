@@ -410,7 +410,11 @@ public sealed class GetCalculationIssuesHandler(
             return scope.CanReadColumn(columnId);
         }
 
-        var visible = rows.Where(r => readable.CanReadTable(r.TableDefId)).ToList();
+        // An entry about a column is only for a reader of the column; a column that no longer exists holds nothing.
+        var visible = rows
+            .Where(r => readable.CanReadTable(r.TableDefId)
+                        && (r.Kind != ICalculationIssueStore.YearResultHeld || (r.HeldColumn is { } held && readable.CanReadColumn(held.ColumnDefId))))
+            .ToList();
 
         // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.
         if (shared is { CollectOnly: true })
@@ -467,7 +471,9 @@ public sealed class GetCalculationIssuesHandler(
                             ? built.CurrentValues.GetValueOrDefault((r.TableDefId, r.RowKey))
                             : null,
                         reason?.RuleCode,
-                        reason is null || reason.Columns.Count == 0
+                        r.HeldColumn is { } heldColumn
+                            ? [new CalculationIssueColumnDto(heldColumn.Code, heldColumn.Name)]
+                            : reason is null || reason.Columns.Count == 0
                             ? null
                             : [.. reason.Columns.Select(c => new CalculationIssueColumnDto(c.Code, c.Name))],
                         monthNumber,
@@ -527,7 +533,8 @@ public sealed class GetCalculationIssuesHandler(
         var roots = visible.Where(v => v.Row.Kind == Domain.Entities.Calculations.FormulaError.ErrorKind).ToList();
         var rootKeys = roots.Select(r => RootKey(r.Row)).ToHashSet();
         var dependents = visible
-            .Where(v => v.Row.Kind != Domain.Entities.Calculations.FormulaError.ErrorKind)
+            .Where(v => v.Row.Kind != Domain.Entities.Calculations.FormulaError.ErrorKind
+                        && v.Row.ErrorCode != Domain.Entities.Calculations.FormulaError.ApprovedCode)
             .GroupBy(v => SourceKey(v.Row))
             .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -536,6 +543,11 @@ public sealed class GetCalculationIssuesHandler(
         entries.AddRange(dependents
             .Where(pair => !rootKeys.Contains(pair.Key))
             .Select(pair => (pair.Value[0], pair.Value.Count)));
+
+        // fx-approved-month-mark: each marked number is an entry of its own (the person has to find it); after the errors, so the limit drops marks first.
+        entries.AddRange(visible
+            .Where(v => v.Row.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)
+            .Select(v => (v, 0)));
 
         // ⚠ Payload: стеля записів (коренів мало; записів «невидимих джерел» — не більше джерел).
         var shown = entries.Take(CalculationIssuesDto.MaxFormulaErrors)

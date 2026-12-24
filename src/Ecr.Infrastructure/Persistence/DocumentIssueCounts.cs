@@ -32,6 +32,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// <list type="bullet">
 /// <item>a formula error is counted from <c>calc.FormulaError</c>, not again from the saved check; cells that only wait for
 /// another cell are not counted while the cell with the error is there, else once per source cell;</item>
+/// <item>a number of an approved month that would be another one today (<see cref="FormulaError.ApprovedCode"/>) is a warning, one for each cell;</item>
 /// <item>the short-lived gates of a check («recalculation is running») and the note «the check is out of date» are not issues;</item>
 /// <item>rows skipped by the activity filter are not issues;</item>
 /// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
@@ -58,66 +59,22 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// </remarks>
 internal static class DocumentIssueCounts
 {
-    /// <summary>Waiting values of the document <c>x.d</c> whose table is still there and whose sheet is not excluded, joined to it.</summary>
-    private const string WaitingOfDocument = $"""
-        JOIN ext.WaitingCellValue w ON w.DocumentId = x.d AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo
-        {WaitingTable}
-        """;
-
-    /// <summary>The same as the source of a subquery about <c>x.d</c>.</summary>
-    private const string WaitingOfDocumentFirst = $"""
-        FROM (SELECT v.DocumentId, v.PeriodKey, v.TableInstanceId, v.RowKey, v.ColumnDefId, v.TableDefId, v.BlockersJson, v.LastSeenAt, v.LeftAt, v.LeftApproved
-              FROM ext.WaitingCellValue v WHERE v.DocumentId = x.d AND v.PeriodKey >= @yearFrom AND v.PeriodKey <= @yearTo) w
-        {WaitingTable}
-        """;
-
-    private const string WaitingTable = """
-        JOIN doc.TableInstance i ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
-             AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.TableDef ht ON ht.Id = w.TableDefId JOIN cfg.SheetDef hs ON hs.Id = ht.SheetDefId
-                             WHERE h.d = w.DocumentId AND h.code = hs.Code AND h.copy = ISNULL(i.SheetCopyId, 0))
-        """;
-
     /// <summary>
-    /// <c>kept.yes</c>: a person has left the approved value and it is still the one he saw (<c>WaitingValueText</c> is its text). The cell is
-    /// read only for a value that was left.
+    /// Waiting values of the document <c>x.d</c> nobody has decided about, by blockers: <c>total</c> and those not seen for long (<c>old</c>).
+    /// Read from <c>IX_WaitingCellValue_Undecided</c> alone, in the order of the grouping; a value a person has left is not in it.
     /// </summary>
-    private const string StillLeft = """
-        CROSS APPLY (SELECT CASE WHEN w.LeftAt IS NOT NULL AND EXISTS (
-            SELECT 1
-            FROM (SELECT 1 AS one) o
-            LEFT JOIN (doc.TableRow lr
-                       JOIN doc.CellValue lv ON lv.PeriodKey = lr.PeriodKey AND lv.TableRowId = lr.Id AND lv.IsEmpty = 0)
-                   ON lr.PeriodKey = w.PeriodKey AND lr.TableInstanceId = w.TableInstanceId AND lr.RowKey = w.RowKey AND lr.IsDeleted = 0
-                      AND lv.ColumnDefId = w.ColumnDefId
-            WHERE (lv.TableRowId IS NULL AND w.LeftApproved IS NULL)
-               OR lv.ValueRegistryEntryId = TRY_CAST(w.LeftApproved AS bigint)
-               OR (lv.ValueRegistryEntryId IS NULL
-                   AND (lv.ValueNumeric = TRY_CAST(w.LeftApproved AS decimal(34, 16))
-                        OR lv.ValueDate = TRY_CONVERT(datetime2(3), w.LeftApproved, 126)
-                        OR lv.ValueBool = CASE w.LeftApproved WHEN N'True' THEN 1 WHEN N'False' THEN 0 END
-                        OR lv.ValueString = w.LeftApproved COLLATE Latin1_General_BIN2))) THEN 1 ELSE 0 END AS yes) kept
-        """;
-
-    /// <summary>What still holds the blockers <c>g.b</c> back (2: Approved; a version without approval holds nothing), and in which months.</summary>
-    private const string WaitingHeld = """
-        CROSS APPLY (SELECT COUNT(CASE WHEN a.Status = 2 THEN 1 END) AS blocking,
-                            COUNT(CASE WHEN a.Status = 2 AND a.PeriodKey >= @issueFrom AND a.PeriodKey <= @issueTo THEN 1 END) AS here,
-                            COUNT(CASE WHEN CAST(q.value AS int) >= @issueFrom AND CAST(q.value AS int) <= @issueTo THEN 1 END) AS named,
-                            MAX(a.ReopenedAt) AS reopenedAt
-                     FROM OPENJSON(g.b) WITH (s int '$.sheetDefId', c bigint '$.copyId', periods nvarchar(max) '$.periods' AS JSON) b
-                     CROSS APPLY OPENJSON(b.periods) q
-                     -- TOP (1) of a key: a seek for each month, not a hash table for each text.
-                     OUTER APPLY (SELECT TOP (1) t.Status, t.PeriodKey, t.ReopenedAt FROM @states t
-                                  WHERE t.d = g.d AND t.s = b.s AND t.PeriodKey = CAST(q.value AS int) AND t.copy = ISNULL(b.c, 0)) a) held
-        """;
-
-    /// <summary>How many of the values of <c>g</c> are issues of the months asked for.</summary>
-    private const string WaitingCounted = """
-        CASE WHEN held.blocking > 0 THEN CASE WHEN held.here > 0 THEN g.n ELSE 0 END
-             WHEN held.named = 0 THEN 0
-             WHEN held.reopenedAt IS NULL THEN g.old
-             WHEN held.reopenedAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN g.total
-             ELSE 0 END
+    private const string WaitingGroups = """
+        SELECT w.BlockersHash AS h, COUNT(*) AS total,
+               SUM(CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END) AS old
+        FROM ext.WaitingCellValue w WITH (FORCESEEK, INDEX(IX_WaitingCellValue_Undecided))
+        WHERE w.DocumentId = x.d AND w.LeftAt IS NULL AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo
+          AND CASE WHEN NOT EXISTS (SELECT 1 FROM @excludedTables h WHERE h.d = w.DocumentId AND h.t = w.TableDefId) THEN 1
+                   -- Only here is the copy of the instance asked for.
+                   WHEN EXISTS (SELECT 1 FROM doc.TableInstance i
+                                JOIN @excludedTables h ON h.d = w.DocumentId AND h.t = w.TableDefId AND h.copy = ISNULL(i.SheetCopyId, 0)
+                                WHERE i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId) THEN 0
+                   ELSE 1 END = 1
+        GROUP BY w.BlockersHash
         """;
 
     private const string Sql = $"""
@@ -241,9 +198,10 @@ internal static class DocumentIssueCounts
             d bigint NOT NULL, p int NOT NULL, t int NOT NULL, copy bigint NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
             kind nvarchar(32) COLLATE DATABASE_DEFAULT NOT NULL, s int NOT NULL, PRIMARY KEY (d, p, t, copy, r, kind));
         INSERT INTO @problems (d, p, t, copy, r, kind, s)
-        SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0), q.RowKey,
+        SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0),
+               CASE WHEN q.Kind = N'{CalculationIssue.YearResultHeldKind}' THEN q.StepCode ELSE q.RowKey END,   -- held: one per column
                CASE WHEN q.Kind IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.MissingInputsKind}',
-                                    N'{CalculationIssue.CategoryRuleRejectedKind}')
+                                    N'{CalculationIssue.CategoryRuleRejectedKind}', N'{CalculationIssue.YearResultHeldKind}')
                     THEN q.Kind ELSE N'{CalculationIssue.NoMatchingRuleKind}' END, s.Id
         FROM @docs x
         JOIN calc.CalculationIssue q ON q.DocumentId = x.d AND q.PeriodKey >= @issueFrom AND q.PeriodKey <= @issueTo
@@ -281,31 +239,32 @@ internal static class DocumentIssueCounts
             JOIN wf.ValidationResult v ON v.Id = q.id
             WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
               AND EXISTS (SELECT 1 FROM @problems y
-                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind <> N'{CalculationIssue.StepErrorKind}');
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}'));
             DELETE o FROM @problems o
             JOIN @rows q ON q.d = o.d AND q.p = o.p
             CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
                                 COLLATE Latin1_General_BIN2 AS txt) k
             CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
-            WHERE o.copy = 0 AND o.kind <> N'{CalculationIssue.StepErrorKind}' AND f.at > 0
+            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}') AND f.at > 0
               AND NOT EXISTS (SELECT 1 FROM @locked l
                               WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
                                 AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
             IF EXISTS (SELECT 1 FROM @findings)
                 DELETE o FROM @problems o
                 JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
-                WHERE o.copy = 0 AND o.kind <> N'{CalculationIssue.StepErrorKind}'
+                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}')
                   AND NOT EXISTS (SELECT 1 FROM @locked l
                                   WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
         END;
 
         DECLARE @errors TABLE (
             d bigint NOT NULL, p int NOT NULL, copy bigint NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
-            c int NOT NULL, isRoot bit NOT NULL,
+            c int NOT NULL, isRoot bit NOT NULL, isMark bit NOT NULL,
             sp int NULL, st int NULL, sr nvarchar(100) COLLATE DATABASE_DEFAULT NULL, sc int NULL, INDEX ix (d, p, t));
-        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, sp, st, sr, sc)
+        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, isMark, sp, st, sr, sc)
         SELECT e.DocumentId, e.PeriodKey, ISNULL(e.SheetCopyId, 0), e.TableDefId, e.RowKey, e.ColumnDefId,
                CASE WHEN e.Kind = N'{FormulaError.ErrorKind}' THEN 1 ELSE 0 END,
+               CASE WHEN e.ErrorCode = N'{FormulaError.ApprovedCode}' THEN 1 ELSE 0 END,
                ISNULL(e.SourcePeriodKey, e.PeriodKey), ISNULL(e.SourceTableDefId, 0), ISNULL(e.SourceRowKey, N''), ISNULL(e.SourceColumnDefId, 0)
         FROM @docs x
         JOIN calc.FormulaError e ON e.DocumentId = x.d AND e.PeriodKey >= @issueFrom AND e.PeriodKey <= @issueTo
@@ -315,61 +274,65 @@ internal static class DocumentIssueCounts
         WHERE NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = e.DocumentId AND h.code = s.Code AND h.copy = ISNULL(e.SheetCopyId, 0));
 
         -- Values of sources that wait for approved months, by the rules of WaitingValueIssue: counted while they wait and nobody has left the
-        -- approved value, or when they did not come in time after the reopening. A value of the whole year is stored in another month of it
-        -- than the ones that hold it back, so the year is read. Many values have the same blockers as the same text: it is parsed once.
+        -- approved value, or when they did not come in time after the reopening (a decision ends when the approved value is another, see
+        -- IWaitingValueStore.EndDecisionsAsync). A value of the whole year is stored in another month of it
+        -- than the ones that hold it back, so the year is read. The price follows the documents: one range of an index for the values
+        -- and one for the states of a document.
         DECLARE @now datetime2(3) = SYSUTCDATETIME(), @yearFrom int = @issueFrom / 100 * 100, @yearTo int = @issueTo / 100 * 100 + 99;
-        DECLARE @waiting TABLE (d bigint NOT NULL, n int NOT NULL);
-        -- The states of these documents are read once, not for every text of blockers. Without the months whose version of the template has no
-        -- approval (WorkflowMode 1): a state left there holds nothing back. The version of a month is a function: asked once per document and
-        -- month, and only of templates that have such a version.
-        DECLARE @states TABLE (
-            d bigint NOT NULL, s int NOT NULL, PeriodKey int NOT NULL, copy bigint NOT NULL, Status tinyint NOT NULL, ReopenedAt datetime2(3) NULL,
-            PRIMARY KEY (d, s, PeriodKey, copy));
-        INSERT INTO @states (d, s, PeriodKey, copy, Status, ReopenedAt)
-        SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, ISNULL(a.SheetCopyId, 0), a.Status, a.ReopenedAt
-        FROM @docs x
-        JOIN wf.ApprovalState a ON a.DocumentId = x.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo
-        WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = x.d AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo);
+        DECLARE @excludedTables TABLE (d bigint NOT NULL, t int NOT NULL, copy bigint NOT NULL, PRIMARY KEY (d, t, copy));
+        INSERT INTO @excludedTables (d, t, copy)
+        SELECT DISTINCT h.d, ht.Id, h.copy
+        FROM @excluded h
+        JOIN cfg.SheetDef hs ON hs.Code = h.code
+        JOIN cfg.TableDef ht ON ht.SheetDefId = hs.Id
+        WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = h.d AND w.TableDefId = ht.Id);
         DECLARE @noApproval TABLE (d bigint NOT NULL, p int NOT NULL, PRIMARY KEY (d, p));
-        INSERT INTO @noApproval (d, p)
-        SELECT m.d, m.PeriodKey
-        FROM (SELECT DISTINCT t.d, t.PeriodKey, nd.ProjectId, nd.TemplateId
-              FROM @states t
-              JOIN doc.Document nd ON nd.Id = t.d
-              WHERE EXISTS (SELECT 1 FROM cfg.TemplateVersion nt
-                            WHERE nt.WorkflowMode = 1
-                              AND nt.TemplateId = ISNULL(nd.TemplateId, (SELECT pv.TemplateId FROM doc.Project np
-                                                                         JOIN cfg.TemplateVersion pv ON pv.Id = np.TemplateVersionId
-                                                                         WHERE np.Id = nd.ProjectId)))) m
-        JOIN cfg.TemplateVersion nv
-          ON nv.WorkflowMode = 1
-             AND nv.Id = CASE WHEN m.TemplateId IS NULL THEN doc.fn_VersionOf(m.ProjectId, m.PeriodKey)
-                              ELSE doc.fn_TemplateVersionOf(m.ProjectId, m.TemplateId, m.PeriodKey) END;
-        DELETE t FROM @states t JOIN @noApproval na ON na.d = t.d AND na.p = t.PeriodKey;
-        IF @issueExact = 1
+        DECLARE @waiting TABLE (d bigint NOT NULL, n int NOT NULL);
+        IF EXISTS (SELECT 1 FROM @docs x WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = x.d AND w.LeftAt IS NULL))
+        BEGIN
+            -- Months whose version of the template has no approval (WorkflowMode 1): a state left there holds nothing back. The version of a month
+            -- is a function: asked once per document and month, and only where the project has a template with such a version.
+            IF EXISTS (SELECT 1 FROM cfg.TemplateVersion nt WHERE nt.WorkflowMode = 1)
+                INSERT INTO @noApproval (d, p)
+                SELECT m.d, m.PeriodKey
+                FROM (SELECT DISTINCT x.d, x.j, x.t, a.PeriodKey
+                      FROM (SELECT z.d, z.j, z.t FROM @docs z
+                            WHERE z.t IN (SELECT nt.TemplateId FROM cfg.TemplateVersion nt WHERE nt.WorkflowMode = 1)
+                            UNION ALL
+                            SELECT z.d, z.j, z.t FROM @docs z
+                            WHERE z.t IS NULL
+                              AND z.j IN (SELECT pt.ProjectId FROM doc.ProjectTemplate pt
+                                          JOIN cfg.TemplateVersion nt ON nt.TemplateId = pt.TemplateId AND nt.WorkflowMode = 1)) x
+                      JOIN wf.ApprovalState a ON a.DocumentId = x.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo) m
+                JOIN cfg.TemplateVersion nv
+                  ON nv.WorkflowMode = 1
+                     AND nv.Id = CASE WHEN m.t IS NULL THEN doc.fn_VersionOf(m.j, m.PeriodKey)
+                                      ELSE doc.fn_TemplateVersionOf(m.j, m.t, m.PeriodKey) END;
+            -- What still holds a group back (2: Approved; a version without approval holds nothing) and in which months.
             INSERT INTO @waiting (d, n)
-            SELECT g.d, SUM({WaitingCounted})
-            FROM (SELECT w.DocumentId AS d, w.BlockersJson AS b, COUNT(*) AS total,
-                         SUM(1 - kept.yes) AS n,
-                         SUM(CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END) AS old
+            SELECT held.d,
+                   SUM(CASE WHEN held.blocking > 0 THEN CASE WHEN held.here > 0 THEN held.total ELSE 0 END
+                            WHEN held.named = 0 THEN 0
+                            WHEN held.reopenedAt IS NULL THEN held.old
+                            WHEN held.reopenedAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN held.total
+                            ELSE 0 END)
+            FROM (SELECT x.d, g.h, MAX(g.total) AS total, MAX(g.old) AS old,
+                         COUNT(CASE WHEN a.Status = 2 THEN 1 END) AS blocking,
+                         COUNT(CASE WHEN a.Status = 2 AND a.PeriodKey >= @issueFrom AND a.PeriodKey <= @issueTo THEN 1 END) AS here,
+                         COUNT(CASE WHEN m.PeriodKey >= @issueFrom AND m.PeriodKey <= @issueTo THEN 1 END) AS named,
+                         MAX(a.ReopenedAt) AS reopenedAt
                   FROM @docs x
-                  {WaitingOfDocument}
-                  {StillLeft}
-                  GROUP BY w.DocumentId, w.BlockersJson) g
-            {WaitingHeld}
-            GROUP BY g.d;
-        ELSE
-            -- Only whether there is one: the reading of a document ends at the first.
-            INSERT INTO @waiting (d, n)
-            SELECT x.d, 1
-            FROM @docs x
-            WHERE EXISTS (SELECT 1
-                          {WaitingOfDocumentFirst}
-                          {StillLeft}
-                          CROSS APPLY (SELECT w.DocumentId AS d, w.BlockersJson AS b, 1 AS total, 1 - kept.yes AS n,
-                                              CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END AS old) g
-                          {WaitingHeld}
-                          WHERE {WaitingCounted} > 0);
+                  CROSS APPLY ({WaitingGroups}) g
+                  INNER HASH JOIN ext.WaitingBlockerMonth m ON m.BlockersHash = g.h
+                  LEFT HASH JOIN (SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, ISNULL(a.SheetCopyId, 0) AS copy, a.Status, a.ReopenedAt
+                                  FROM @docs y
+                                  INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
+                                    ON a.DocumentId = y.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo
+                                  WHERE NOT EXISTS (SELECT 1 FROM @noApproval na WHERE na.d = a.DocumentId AND na.p = a.PeriodKey)) a
+                    ON a.DocumentId = x.d AND a.SheetDefId = m.SheetDefId AND a.PeriodKey = m.PeriodKey AND a.copy = m.CopyKey
+                  GROUP BY x.d, g.h) held
+            GROUP BY held.d;
+        END;
 
         DECLARE @older TABLE (d bigint NOT NULL PRIMARY KEY);
         IF @issueExact = 1
@@ -411,8 +374,10 @@ internal static class DocumentIssueCounts
             UNION ALL
             SELECT e.d, 1, 0 FROM @errors e WHERE e.isRoot = 1
             UNION ALL
+            SELECT e.d, 0, 1 FROM @errors e WHERE e.isMark = 1
+            UNION ALL
             SELECT w.d, 1, 0
-            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0) w
+            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0 AND e.isMark = 0) w
             WHERE NOT EXISTS (SELECT 1 FROM @errors root
                               WHERE root.isRoot = 1 AND root.d = w.d AND root.p = w.p AND root.copy = w.copy
                                 AND root.p = w.sp AND root.t = w.st AND root.r = w.sr AND root.c = w.sc)

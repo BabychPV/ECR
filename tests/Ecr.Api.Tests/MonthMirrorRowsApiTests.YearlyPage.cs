@@ -1,11 +1,17 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.YearlyPage.cs
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -118,6 +124,71 @@ public sealed partial class MonthMirrorRowsApiTests
             Assert.Equal([Jan, Oct, 202611], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period));
         });
 
+    /// <summary>
+    /// The return asks for the recalculation of its month, also when an earlier job of the month still waits: then the two become one.
+    /// </summary>
+    /// <remarks>
+    /// The request itself is looked for, not the number of jobs: a waiting job takes it in, and the count stays.
+    /// Mutation: no <c>MarkAsync</c> in <c>ReopenDocumentHandler</c> - both cases are red.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Month_returned_to_work_with_an_added_row_queues_its_recalculation(bool earlierJobWaits)
+        => OnYearlyPageAsync(earlierJobWaits ? [] : [11], async (s, app, client, page) =>
+        {
+            var target = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(
+                CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, new PeriodKey(202611)));
+            await using var db = s.Builder.CreateContext();
+            if (earlierJobWaits)
+            {
+                // An edit and at once the approval: the job was asked for while the month was open, an approved one gets none.
+                using (var scope = app.Services.CreateScope())
+                {
+                    await scope.ServiceProvider.GetRequiredService<ICalculationTrigger>()
+                        .RequestAfterEditAsync(s.Doc.DocumentId, new PeriodKey(202611), CancellationToken.None).ConfigureAwait(true);
+                }
+
+                await ApproveAsync(s, 11, markIsKnown: true).ConfigureAwait(true);
+                Assert.Equal(1, await WaitingAsync(db).ConfigureAwait(true));
+            }
+
+            await ExpectAsync(app, HttpStatusCode.Created, page.PostRowAsync(client, "LATER")).ConfigureAwait(true);
+            Assert.Equal([Jan, Oct], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period));
+
+            var asked = new List<string>();
+            using (new SqlClientCommandCounter(new CommandTally(), c =>
+            {
+                if (Measuring.Value is { Value: true } && c.CommandText.Contains("ecr:jobqueue-enqueue", StringComparison.Ordinal))
+                {
+                    asked.AddRange(c.Parameters.Cast<System.Data.Common.DbParameter>().Select(p => p.Value).OfType<string>());
+                }
+
+                return true;
+            }))
+            {
+                Measuring.Value = new StrongBox<bool>(true);
+                try
+                {
+                    await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 11)).ConfigureAwait(true);
+                }
+                finally
+                {
+                    Measuring.Value = null;
+                }
+            }
+
+            Assert.Equal([Jan, Oct, 202611], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period));
+            Assert.Contains(asked, a => a.Contains(target, StringComparison.Ordinal));
+            Assert.Equal(1, await WaitingAsync(db).ConfigureAwait(true));
+
+            async Task<int> WaitingAsync(EcrDbContext context) => (await context.Database.SqlQuery<int>(
+                $"SELECT COUNT(*) AS Value FROM itg.JobProgress WHERE TargetKey = {target} AND State = 'Queued'").ToListAsync().ConfigureAwait(false)).Single();
+        }, databaseQueue: true);
+
     /// <summary>In documents with a table per month (no routing) the rows of January are January's own.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -208,7 +279,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
     /// <summary>A yearly document with tables of January, October and November, opened as its page opens it.</summary>
     private async Task OnYearlyPageAsync(
-        int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act, string? requiredColumn = null)
+        int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act, string? requiredColumn = null, bool databaseQueue = false)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(false);
         try
@@ -231,7 +302,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 await ApproveAsync(s, month, markIsKnown: true).ConfigureAwait(false);
             }
 
-            var (app, client) = await BootAsync(s, flag: false, measured: true).ConfigureAwait(false);
+            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue).ConfigureAwait(false);
             using var _ = app;
             using var __ = client;
 

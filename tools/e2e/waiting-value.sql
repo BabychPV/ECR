@@ -25,15 +25,19 @@ SELECT @table = i.TableDefId, @column = c.Id
 IF @column IS NULL
     THROW 50604, 'waiting-value: no such table or column in the document', 1;
 
+DECLARE @blockers nvarchar(max) = N'[{"sheetDefId":$(SheetDefId),"copyId":null,"periods":[$(BlockingPeriod)],"shared":$(Shared)}]';
 BEGIN TRANSACTION;
 DELETE FROM ext.WaitingCellValue
  WHERE PeriodKey = $(PeriodKey) AND TableInstanceId = $(TableInstanceId) AND RowKey = N'$(RowKey)' AND ColumnDefId = @column AND Origin = 1;
 
 -- Origin 1: collected; Reason 1: the month is approved.
 INSERT INTO ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason, BlockersJson,
-                                  SourceEntityId, MapId, Since, LastSeenAt)
+                                  BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
 VALUES ($(PeriodKey), $(TableInstanceId), N'$(RowKey)', @column, 1, $(DocumentId), @table, N'$(Value)', 1,
-        N'[{"sheetDefId":$(SheetDefId),"copyId":null,"periods":[$(BlockingPeriod)],"shared":$(Shared)}]', NULL, NULL, @now, @now);
+        @blockers, CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)), NULL, NULL, @now, @now);
+INSERT INTO ext.WaitingBlockerMonth (BlockersHash, SheetDefId, CopyKey, PeriodKey)
+SELECT CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)), $(SheetDefId), 0, $(BlockingPeriod)
+ WHERE NOT EXISTS (SELECT 1 FROM ext.WaitingBlockerMonth WHERE BlockersHash = CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)));
 COMMIT;
 
 SELECT CONCAT('waiting document=', DocumentId, ' period=', PeriodKey, ' value=', Value)

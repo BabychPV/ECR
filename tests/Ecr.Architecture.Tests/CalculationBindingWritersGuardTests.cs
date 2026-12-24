@@ -19,6 +19,7 @@ public sealed partial class CalculationBindingWritersGuardTests
         ["/Calculations/Scripting/ScriptMaterializer.cs"] = "publishes the methodology: works its registries out with the new tables",
         ["/Persistence/TemplatePackageDraftWriter.cs"] = "writes a draft: its publication asks for the reading",
         ["/Persistence/TemplateVersionStore.cs"] = "copies into a draft: its publication asks for the reading",
+        ["/Templates/TemplateOutputConnector.cs"] = "connects within the publication of a template version, which asks for the reading",
     };
 
     [Fact]

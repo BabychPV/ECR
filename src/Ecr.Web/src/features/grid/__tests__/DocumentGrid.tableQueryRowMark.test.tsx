@@ -113,18 +113,20 @@ describe('table filter: an edited row that no longer matches stays, with a row m
     for (const key of ['r1', 'r2', 'r3']) expect(classOf(firstCell(key))).not.toContain('ecr-row-stale');
 
     // A person edits an input cell; a computed cell (Formula/Calculated) changes by recalculation (a new slice from the server).
-    const sliceQuery = client.getQueryCache().getAll().find((q) => typeof q.state.data === 'object' && q.state.data !== null && 'rows' in q.state.data)!;
+    // ✎ Paging: the rows lie in the table's page entry (one page here).
+    const sliceQuery = client.getQueryCache().getAll().find((q) => q.queryKey[0] === 'table-slice' && q.queryKey[3] === 'page')!;
+    const page = sliceQuery.state.data as { slice: TableSliceDto };
     const computed = dataType === 'Formula' || dataType === 'Calculated';
     const stored = computed
       ? { ...slice, rows: slice.rows.map((row) => (row.rowKey === 'r2' ? { ...row, cells: { ...row.cells, X: null } } : row)) }
       : slice;
-    if (computed) act(() => client.setQueryData(sliceQuery.queryKey, stored));
+    if (computed) act(() => client.setQueryData(sliceQuery.queryKey, { ...page, slice: stored }));
     else fireEvent.click(screen.getByRole('button', { name: 'clear-r2' }));
     await waitFor(() => expect(document.querySelector('[data-tq-stale]')).not.toBeNull());
 
     // AC-D: the row stays where it was; the stored slice holds only what the server holds (the edit is pending, not stored).
     expect(order()).toBe('r1,r2,r3');
-    const cached = sliceQuery.state.data as TableSliceDto;
+    const cached = (sliceQuery.state.data as { slice: TableSliceDto }).slice;
     expect(cached.rows.map((row) => [row.rowKey, row.ordinal, row.cells['X']])).toEqual(stored.rows.map((row) => [row.rowKey, row.ordinal, row.cells['X']]));
 
     // AC-1: a side mark on the row's first cell, and aria text that says why.

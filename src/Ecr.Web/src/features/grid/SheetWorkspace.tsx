@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTableStatus } from '@/features/documents/api';
@@ -10,14 +10,19 @@ import { focusSoon } from '@/shared/a11y/focus';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { useUrlState } from '@/shared/ui/useUrlState';
-import { GridHScroll } from './GridHScroll';
+import { GridHScroll } from './GridHScrollSlot';
 import { GridKeyHint } from './GridKeyHint';
+import { useAnyMonthSubmitted } from './monthColumnStatus';
 import { useSheetLiveRefresh } from './liveRefresh/SheetLiveRefresh';
 import { SheetTables, type SheetTablesProps } from './SheetTables';
-import { Icon, TableNavigator, tableName } from './TableNavigator';
+import { Icon, tableName } from './tableNavigatorParts';
+import { TableNavigator } from './TableNavigatorSlot';
 import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlKey } from './tableTreeModel';
 import type { DocumentTableDto } from '@/api/types';
 import { publishShownTable } from './shownTable';
+
+// Only a sheet with something submitted needs it.
+const SinceSubmission = lazy(() => import('./SinceSubmission'));
 
 /** Width from which the tree is a layer over the table (mockup: `@media (max-width:900px)`). */
 export const NarrowNavigatorQuery = '(max-width: 900px)';
@@ -103,6 +108,20 @@ export function SheetWorkspace({
   const status = useTableStatus(documentId, periodKey);
   // LIVE-REFRESH B2/B3: "Refresh" (Shift+F5) and the polite banner about other users' changes on this sheet.
   const live = useSheetLiveRefresh({ documentId, periodKey, tables });
+
+  // The key: another copy or month starts anew, without the frames of the previous one.
+  const anyMonthSubmitted = useAnyMonthSubmitted(documentId, tables[0]?.sheetDefId ?? 0, periodKey, tables[0]?.sheetCopyId ?? null);
+  const sinceSubmission =
+    tables.length > 0 && (sheetState === 'Submitted' || anyMonthSubmitted) ? (
+      <Suspense fallback={null}>
+        <SinceSubmission
+          key={`${String(tables[0]?.sheetDefId)}:${String(tables[0]?.sheetCopyId ?? '')}:${String(periodKey)}`}
+          documentId={documentId}
+          periodKey={periodKey}
+          tables={tables}
+        />
+      </Suspense>
+    ) : null;
 
   const narrow = useMediaQuery(NarrowNavigatorQuery, false, { getInitialValueInEffect: false }) === true;
   // `null` — the person did not choose a state: a sheet with one table is collapsed, the rest are expanded.
@@ -294,6 +313,7 @@ export function SheetWorkspace({
     return (
       <>
         {live.banner}
+        {sinceSubmission}
         <div className="ecr-live-row">
           <GridKeyHint readOnly={readOnly} />
           {live.button}
@@ -412,6 +432,7 @@ export function SheetWorkspace({
         data-sheet-full={full ? '' : undefined}
       >
         {live.banner}
+        {sinceSubmission}
         <div ref={panel} className={panelClass}>
           <SheetTables
             documentId={documentId}
