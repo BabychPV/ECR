@@ -78,6 +78,100 @@ public sealed class RunInputsWatermarkTests(SqlServerFixture sql)
         Assert.True(watermark >= inFlight, $"межа {watermark} < закомічена правка {inFlight}");
     }
 
+    /// <summary>
+    /// While an import holds the journal, the boundary cannot be had; asking for it must not make the edits of other documents stand
+    /// behind the request for as long as it is patient.
+    /// </summary>
+    /// <remarks>
+    /// Many editors: on a server of 16 processors and more the lock of a table is divided, and only the edits that fall into the part
+    /// where the request waits, or into those it has got already, stand behind it. On a smaller one every edit does.
+    /// </remarks>
+    [Fact]
+    public async Task An_edit_of_another_document_does_not_wait_while_the_boundary_is_asked_for()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var imported = await builder.BuildAsync(periodKey: January.Value);
+        var other = await builder.BuildAsync(periodKey: January.Value);
+        await using var import = new SqlConnection(sql.ConnectionString);
+        await import.OpenAsync();
+        await using var tx = (SqlTransaction)await import.BeginTransactionAsync();
+        await JournalAsync(import, tx, imported);
+
+        await using var db = sql.CreateContext();
+        var capture = CellChangeWatermarks.CommittedAsync(db, CancellationToken.None);
+        var waits = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(async () =>
+        {
+            await using var editor = new SqlConnection(sql.ConnectionString);
+            await editor.OpenAsync();
+            var slowest = 0L;
+            while (!capture.IsCompleted)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                await JournalAsync(editor, null, other);
+                slowest = Math.Max(slowest, watch.ElapsedMilliseconds);
+                await Task.Delay(5);
+            }
+
+            return slowest;
+        })));
+
+        Assert.Null(await capture);
+        Assert.True(waits.Max() < 500, $"the slowest edits waited, ms: {string.Join(", ", waits.OrderDescending().Take(8))}");
+    }
+
+    /// <summary>Short edits that never leave the journal alone don't take the boundary away: it is had, and holds what was committed.</summary>
+    [Theory]
+    [InlineData(4, 10)]
+    [InlineData(8, 40)]
+    public async Task The_boundary_is_had_between_short_edits_that_follow_each_other(int editors, int heldMs)
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: January.Value);
+        using var stop = new CancellationTokenSource();
+        var work = Enumerable.Range(0, editors).Select(_ => Task.Run(async () =>
+        {
+            await using var editor = new SqlConnection(sql.ConnectionString);
+            await editor.OpenAsync();
+            while (!stop.IsCancellationRequested)
+            {
+                await using var tx = (SqlTransaction)await editor.BeginTransactionAsync();
+                await JournalAsync(editor, tx, document);
+                await Task.Delay(heldMs);
+                await tx.CommitAsync();
+            }
+        })).ToList();
+
+        var missed = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            var committed = await CellChangeAsync(document);
+            await using var db = sql.CreateContext();
+            var boundary = await CellChangeWatermarks.CommittedAsync(db, CancellationToken.None);
+            missed += boundary is null ? 1 : 0;
+            Assert.True(boundary is null || boundary >= committed, $"boundary {boundary}, committed {committed}");
+        }
+
+        await stop.CancelAsync();
+        await Task.WhenAll(work);
+        Assert.Equal(0, missed);
+    }
+
+    private static async Task JournalAsync(SqlConnection connection, SqlTransaction? tx, TestDocument document)
+    {
+        await using var insert = connection.CreateCommand();
+        insert.Transaction = tx;
+        insert.CommandText = """
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                        ChangedByUserId, Origin)
+            VALUES (@at, @period, @doc, @row, N'R1', @column, N'1', N'2', 1, N'UserEdit');
+            """;
+        insert.Parameters.AddWithValue("@at", At);
+        insert.Parameters.AddWithValue("@period", January.Value);
+        insert.Parameters.AddWithValue("@doc", document.DocumentId);
+        insert.Parameters.AddWithValue("@row", document.RowIds[0]);
+        insert.Parameters.AddWithValue("@column", document.ColumnDefIds[1]);
+        await insert.ExecuteNonQueryAsync();
+    }
+
     [Fact]
     public async Task Повний_прогін_документа_ставить_межу_не_нижчу_за_закомічену_правку()
     {
