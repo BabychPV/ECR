@@ -27,7 +27,7 @@ public sealed class HostMemoryProbeTests(SqlServerFixture sql)
             $"start serverGC={GCSettings.IsServerGC} latency={GCSettings.LatencyMode} cpus={Environment.ProcessorCount}"));
 
         var hosts = new List<(WeakReference Factory, WeakReference Provider)>();
-        foreach (var target in new[] { 1, 5, 10, 20, 40 })
+        foreach (var target in new[] { 1, 5, 10, 20 })
         {
             while (hosts.Count < target)
             {
@@ -53,9 +53,20 @@ public sealed class HostMemoryProbeTests(SqlServerFixture sql)
         var alive = hosts.Select((h, i) => (h, i)).Where(x => x.h.Provider.IsAlive).Select(x => x.i).ToList();
         Say($"after 30 s alive providers: {string.Join(',', alive)} heap={GC.GetTotalMemory(true) / Mb}");
 
-        foreach (var index in alive.Where(i => i > 0).Take(1).Concat(alive.Where(i => i > 0).TakeLast(1)).Distinct())
+        // Every holder of one host, one after the other: the one just found is left out of the next walk.
+        if (alive.Count > 1)
         {
-            Say($"path to host {index}: {StaticPath.Find(hosts[index].Provider)}");
+            var index = alive[1];
+            var known = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            for (var round = 0; round < 10; round++)
+            {
+                var (text, holder) = StaticPath.Find(hosts[index].Provider, known);
+                Say($"holder {round + 1} of host {index}: {text}");
+                if (holder is null || !known.Add(holder))
+                {
+                    break;
+                }
+            }
         }
 
         Say("types: " + StaticPath.Heaviest());
@@ -90,20 +101,29 @@ public sealed class HostMemoryProbeTests(SqlServerFixture sql)
         private const int Limit = 6_000_000;
         private static readonly Dictionary<Type, FieldInfo[]> Fields = [];
 
-        public static string Find(WeakReference target)
+        public static (string Text, object? Holder) Find(WeakReference target, HashSet<object> known)
         {
-            var found = "not reachable from static fields (thread, timer, handle or thread static)";
-            Walk((value, chain) =>
-            {
-                if (!ReferenceEquals(value, target.Target))
+            var found = "none (or a thread, a handle, a thread static)";
+            object? holder = null;
+            Walk(
+                (value, chain) =>
                 {
-                    return false;
-                }
+                    if (!ReferenceEquals(value, target.Target))
+                    {
+                        return false;
+                    }
 
-                found = chain();
-                return true;
-            });
-            return found;
+                    var links = chain();
+                    var timer = links.FindLastIndex(l => l.Value.GetType().Name == "TimerQueueTimer");
+                    var from = timer >= 0 ? timer + 1 : Math.Min(1, links.Count - 1);
+                    holder = links.Count > 1 ? links[from].Value : null;
+                    found = string.Join(
+                        Environment.NewLine + "    -> ",
+                        links.Skip(timer >= 0 ? timer : 0).Select(l => $"{l.Via} : {l.Value.GetType()}"));
+                    return true;
+                },
+                known);
+            return (found, holder);
         }
 
         public static string Heaviest()
@@ -122,7 +142,7 @@ public sealed class HostMemoryProbeTests(SqlServerFixture sql)
                 sizes.TryGetValue(name, out var sum);
                 sizes[name] = (sum.Bytes + bytes, sum.Count + 1);
                 return false;
-            });
+            }, []);
             var text = new StringBuilder().Append(CultureInfo.InvariantCulture, $"objects={total}");
             foreach (var (name, sum) in sizes.OrderByDescending(x => x.Value.Bytes).Take(25))
             {
@@ -132,7 +152,7 @@ public sealed class HostMemoryProbeTests(SqlServerFixture sql)
             return text.ToString();
         }
 
-        private static int Walk(Func<object, Func<string>, bool> visit)
+        private static int Walk(Func<object, Func<List<(string Via, object Value)>>, bool> visit, HashSet<object> known)
         {
             var parents = new Dictionary<object, (object? Parent, string Via)>(ReferenceEqualityComparer.Instance);
             var queue = new Queue<object>();
@@ -140,7 +160,7 @@ public sealed class HostMemoryProbeTests(SqlServerFixture sql)
             {
                 if (value is null or WeakReference or Pointer or Type or MemberInfo or Assembly or Module
                     || value.GetType().Name.StartsWith("WeakReference", StringComparison.Ordinal)
-                    || parents.Count >= Limit)
+                    || parents.Count >= Limit || known.Contains(value))
                 {
                     return;
                 }
@@ -208,21 +228,20 @@ public sealed class HostMemoryProbeTests(SqlServerFixture sql)
 
             while (queue.TryDequeue(out var value))
             {
-                string Chain()
+                List<(string Via, object Value)> Chain()
                 {
-                    var parts = new List<string>();
+                    var parts = new List<(string Via, object Value)>();
                     object? at = value;
-                    while (at is not null && parentOf(at) is var (parent, via))
+                    while (at is not null)
                     {
-                        parts.Add($"{via} : {at.GetType()}");
+                        var (parent, via) = parents[at];
+                        parts.Add((via, at));
                         at = parent;
                     }
 
                     parts.Reverse();
-                    return string.Join(Environment.NewLine + "    -> ", parts);
+                    return parts;
                 }
-
-                (object? Parent, string Via) parentOf(object key) => parents[key];
 
                 if (visit(value, Chain))
                 {
