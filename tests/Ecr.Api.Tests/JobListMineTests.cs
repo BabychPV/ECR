@@ -373,6 +373,105 @@ public sealed class JobListMineTests(SqlServerFixture sql)
             drawer.Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Pages_give_every_job_of_a_state_once_and_the_total_counts_them()
+    {
+        using var app = new EcrApiFactory(sql);
+
+        var author = await SignedInAsync(app).ConfigureAwait(true);
+        using var client = author.Client;
+
+        var stranger = await SignedInAsync(app).ConfigureAwait(true);
+        stranger.Client.Dispose();
+
+        // One moment for all: only a fixed order of equal moments keeps a job from being on two pages or on none.
+        var now = DateTime.UtcNow;
+        var failed = new List<string>();
+        for (var i = 0; i < 5; i++)
+        {
+            failed.Add(await AddJobAsync(author.UserId, _tag, "Failed", now).ConfigureAwait(true));
+        }
+
+        await AddJobAsync(author.UserId, _tag, "Succeeded", now).ConfigureAwait(true);
+        await AddJobAsync(stranger.UserId, _tag, "Failed", now).ConfigureAwait(true);
+
+        var first = await IdsAsync(client, app, "mine=true&state=Failed&limit=2").ConfigureAwait(true);
+        var second = await IdsAsync(client, app, "mine=true&state=Failed&limit=2&offset=2").ConfigureAwait(true);
+        var third = await IdsAsync(client, app, "mine=true&state=Failed&limit=2&offset=4").ConfigureAwait(true);
+        var past = await IdsAsync(client, app, "mine=true&state=Failed&limit=2&offset=5").ConfigureAwait(true);
+
+        Assert.Equal([2, 2, 1, 0], new[] { first.Count, second.Count, third.Count, past.Count });
+        Assert.Equal(
+            failed.Order(StringComparer.Ordinal),
+            first.Concat(second).Concat(third).Order(StringComparer.Ordinal));
+
+        Assert.Equal(5, await TotalAsync(client, app, "mine=true&state=Failed").ConfigureAwait(true));
+        Assert.Equal(6, await TotalAsync(client, app, "mine=true").ConfigureAwait(true));
+        Assert.Equal(0, await TotalAsync(client, app, "mine=true&state=Failed&code=none").ConfigureAwait(true));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_total_has_the_access_rule_of_the_list()
+    {
+        using var app = new EcrApiFactory(sql);
+
+        var author = await SignedInAsync(app).ConfigureAwait(true);
+        using var client = author.Client;
+        var admin = await SignedInAsync(app, ViewHealth).ConfigureAwait(true);
+        using var allowed = admin.Client;
+
+        await QueueAsync(author.UserId, count: 1).ConfigureAwait(true);
+        await QueueAsync(admin.UserId, count: 2).ConfigureAwait(true);
+
+        // Without the right the number of other people's jobs is refused, not given as a zero or as one's own.
+        foreach (var query in new[] { $"code={_tag}", $"mine=false&code={_tag}", $"createdByUserId={admin.UserId}" })
+        {
+            var denied = await client
+                .GetAsync(new Uri($"/api/v1/jobs/count?{query}", UriKind.Relative)).ConfigureAwait(true);
+
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.Contains(ViewHealth, await denied.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(1, await TotalAsync(client, app, $"mine=true&createdByUserId={admin.UserId}").ConfigureAwait(true));
+        Assert.Equal(3, await TotalAsync(allowed, app, $"code={_tag}").ConfigureAwait(true));
+        Assert.Equal(2, await TotalAsync(allowed, app, $"mine=true&code={_tag}").ConfigureAwait(true));
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData("jobs?mine=true&offset=-1", "err.ECR-REQ-0422.jobOffset")]
+    [InlineData("jobs/count?mine=true&state=Frozen", "err.ECR-REQ-0422.jobState")]
+    [InlineData("jobs/count?mine=true&kind=nope", "err.ECR-REQ-0422.jobKind")]
+    public async Task A_wrong_page_or_filter_is_refused(string address, string messageKey)
+    {
+        using var app = new EcrApiFactory(sql);
+
+        var author = await SignedInAsync(app).ConfigureAwait(true);
+        using var client = author.Client;
+
+        var refused = await client.GetAsync(new Uri($"/api/v1/{address}", UriKind.Relative)).ConfigureAwait(true);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains(messageKey, await refused.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+    }
+
+    /// <summary>The total of <c>GET /jobs/count</c>; fails with the text of the server when it is not 200.</summary>
+    private static async Task<int> TotalAsync(HttpClient client, EcrApiFactory app, string query)
+    {
+        var response = await client
+            .GetAsync(new Uri($"/api/v1/jobs/count?{query}", UriKind.Relative)).ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {app.ErrorsText}");
+
+        return (await response.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(true)).GetProperty("total").GetInt32();
+    }
+
     /// <summary>Один рядок <c>itg.JobProgress</c> із заданим кодом, кінцевим станом і моментом.</summary>
     private async Task<string> AddJobAsync(int createdByUserId, string jobCode, string state, DateTime at)
     {
