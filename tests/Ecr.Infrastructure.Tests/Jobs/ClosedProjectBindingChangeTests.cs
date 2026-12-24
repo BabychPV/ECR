@@ -70,11 +70,13 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
     /// <summary>
     /// What stays out when the project opens, by the real rule (<see cref="CalculationTrigger.FilterRecalculableAsync"/>): the approved sheet
     /// keeps its number, also while another sheet of the month is open, and a month whose window is over is opened by a person only.
+    /// A month that is closed inside the window is calculated, as after a published methodology.
     /// </summary>
     [Theory]
-    [InlineData("approved sheet")]
-    [InlineData("window is over")]
-    public async Task Opening_leaves_an_approved_sheet_and_a_month_outside_the_window_alone(string month)
+    [InlineData("approved sheet", 0)]
+    [InlineData("closed, window is over", 0)]
+    [InlineData("closed, inside the window", 1)]
+    public async Task Opening_leaves_an_approved_sheet_and_a_month_outside_the_window_alone(string month, int expected)
     {
         var f = await ArrangeAsync();
         var other = await PublishedMethodologyAsync(f.Builder, "AB", Now.AddDays(-10));
@@ -86,7 +88,11 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
             state.Submit(1, Now.AddMinutes(10));
             state.Approve(1, Now.AddMinutes(20));
             db.ApprovalStates.Add(state);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var held = await new ApprovedContentStore(db).CaptureAsync(f.Document.SheetDefId, CancellationToken.None);
+            state.HoldApprovedContent(held.BindingSetId, held.RowMark);
             await db.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
         else
         {
@@ -98,7 +104,7 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
 
         await SaveBindingAsync(db, f, other);
 
-        Assert.Equal(0, await OpenAsync(f, month == "window is over" ? Now.AddYears(5) : null));
+        Assert.Equal(expected, await OpenAsync(f, month == "closed, window is over" ? Now.AddYears(5) : null));
     }
 
     /// <summary>Control: nothing changed since the last calculation, so opening the project marks and queues nothing.</summary>
@@ -171,6 +177,7 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync();
+        await builder.OpenPeriodAsync(document);
         var methodology = await PublishedMethodologyAsync(builder, "CB", Now.AddDays(-10));
 
         await using var db = builder.CreateContext();
