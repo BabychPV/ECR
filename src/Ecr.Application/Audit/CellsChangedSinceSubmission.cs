@@ -57,9 +57,12 @@ public sealed class CellsChangedSinceSubmission(
     public async Task<ChangedCellsDto> HandleAsync(
         long documentId, int sheetDefId, int periodKey, long? sheetCopyId, CancellationToken ct)
     {
-        var scope = await changes.ScopeAsync(documentId, sheetDefId, PeriodKey.Parse(periodKey), sheetCopyId, ct).ConfigureAwait(false);
+        // A column of another month closed to the reader isn't a column of the opened month: a result with the same output would be taken for it.
+        var foreign = new HashSet<int>();
+        var scope = await changes
+            .ScopeAsync(documentId, sheetDefId, PeriodKey.Parse(periodKey), sheetCopyId, ct, foreign).ConfigureAwait(false);
         var owners = scope.SharedColumns ?? [];
-        var foreign = owners.SelectMany(o => o.ColumnDefIds).ToHashSet();
+        foreign.UnionWith(owners.SelectMany(o => o.ColumnDefIds));
         var columns = owners
             .GroupBy(o => o.PeriodKey)
             .ToDictionary(g => g.Key, g => (IReadOnlyCollection<int>)[.. g.SelectMany(o => o.ColumnDefIds).Distinct()]);

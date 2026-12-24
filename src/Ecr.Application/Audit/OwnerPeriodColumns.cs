@@ -36,6 +36,7 @@ internal static class OwnerPeriodColumns
     /// <param name="ct">Токен скасування.</param>
     /// <param name="sheetDefId">Лише таблиці цього аркуша; <c>null</c> — усі аркуші документа.</param>
     /// <param name="onlyColumnId">Лише ця колонка (фільтр журналу за колонкою); <c>null</c> — усі.</param>
+    /// <param name="closed">Gets the columns of another month the reader may not see there: they don't belong to the opened month either.</param>
     public static async Task<IReadOnlyList<CellChangeOwnerColumns>?> CollectAsync(
         IMonthColumnRouter? router,
         IMetadataCache? metadata,
@@ -45,7 +46,8 @@ internal static class OwnerPeriodColumns
         IReadOnlyCollection<int> visibleColumnIds,
         CancellationToken ct,
         int? sheetDefId = null,
-        int? onlyColumnId = null)
+        int? onlyColumnId = null,
+        ICollection<int>? closed = null)
     {
         ArgumentNullException.ThrowIfNull(anyPeriod);
         ArgumentNullException.ThrowIfNull(visibleColumnIds);
@@ -98,6 +100,7 @@ internal static class OwnerPeriodColumns
 
                 if (!ownerScope.CanReadColumn(columnId))
                 {
+                    closed?.Add(columnId);
                     continue;
                 }
 
