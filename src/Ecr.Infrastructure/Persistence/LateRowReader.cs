@@ -40,7 +40,7 @@ internal static class LateRowReader
         }
 
         var ids = JsonSerializer.Serialize(tableInstanceIds);
-        var rows = await RowsAsync(db, "doc", ids, periodKey, view, ct).ConfigureAwait(false);
+        var rows = await RowsAsync(db, inArchive: false, ids, periodKey, view, ct).ConfigureAwait(false);
 
         // A row 0 says: this instance is not among the live tables, or only a part of it is, left there by a return that stopped.
         List<long> archived = [.. rows.Where(r => r.RowId == 0).Select(r => r.TableInstanceId)];
@@ -52,15 +52,16 @@ internal static class LateRowReader
         return
         [
             .. rows.Where(r => !archived.Contains(r.TableInstanceId)),
-            .. await RowsAsync(db, "arc", JsonSerializer.Serialize(archived), periodKey, view, ct).ConfigureAwait(false),
+            .. await RowsAsync(db, inArchive: true, JsonSerializer.Serialize(archived), periodKey, view, ct).ConfigureAwait(false),
         ];
     }
 
     /// <summary>The late rows among the live tables or in the archive; for the live ones also which instances the archive holds.</summary>
     private static Task<List<LateRow>> RowsAsync(
-        EcrDbContext db, string schema, string ids, PeriodKey periodKey, LateRowsOf view, CancellationToken ct)
+        EcrDbContext db, bool inArchive, string ids, PeriodKey periodKey, LateRowsOf view, CancellationToken ct)
     {
-        const string InArchive = """
+        var (instances, tableRows) = inArchive ? ("arc.TableInstance AS ti", "arc.TableRow AS r") : ("doc.TableInstance AS ti", "doc.TableRow AS r");
+        const string ElsewhereSql = """
 
             UNION ALL
             SELECT CAST(x.[value] AS bigint), CAST(0 AS bigint)
@@ -75,7 +76,7 @@ internal static class LateRowReader
         var text = $$"""
             SELECT r.TableInstanceId, r.Id AS RowId
             FROM   OPENJSON({0}) x
-            JOIN   {{schema}}.TableInstance ti ON ti.PeriodKey = {1} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
+            JOIN   {{instances}} ON ti.PeriodKey = {1} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
             JOIN   doc.Document d          ON d.Id = ti.DocumentId
             JOIN   cfg.TableDef td         ON td.Id = ti.TableDefId
             JOIN   cfg.SheetDef sd         ON sd.Id = td.SheetDefId
@@ -83,11 +84,11 @@ internal static class LateRowReader
                                           AND ({3} = 1 OR v.Layout <> {4})
             JOIN   wf.ApprovalState a      ON a.DocumentId = ti.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = {1}
                                           AND a.SheetCopyId IS NULL AND a.Status = {5}
-            JOIN   {{schema}}.TableRow r   ON r.PeriodKey = {1} AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
+            JOIN   {{tableRows}} ON r.PeriodKey = {1} AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
                                           AND r.RowDefId IS NULL AND r.Id > a.ApprovedRowMark
             WHERE  NOT EXISTS (SELECT 1 FROM doc.Period p
                                WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {6} AND p.PeriodKey < {1})
-            """ + (schema == "doc" ? InArchive : string.Empty);
+            """ + (inArchive ? string.Empty : ElsewhereSql);
         return db.Database
             .SqlQuery<LateRow>(FormattableStringFactory.Create(
                 text, ids, periodKey.Value, (byte)WorkflowMode.None, view == LateRowsOf.Month, (byte)TemplateLayout.YearWithMonthColumns,
