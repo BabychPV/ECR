@@ -76,10 +76,10 @@ internal static class ApprovedReadsMark
         SELECT N, PeriodKey, Since FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7));
 
         DECLARE @w TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
-                          Id bigint NOT NULL, Origin nvarchar(32) NOT NULL, IsNow nvarchar(1000) NULL,
+                          Id bigint NOT NULL, Origin nvarchar(32) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL,
                           PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
-        INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, IsNow)
-        SELECT m.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.Origin, x.NewValue
+        INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, Was, IsNow)
+        SELECT m.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.Origin, x.OldValue, x.NewValue
           FROM (SELECT y.Y * 100 + v.V AS PeriodKey
                   FROM (SELECT PeriodKey / 100 AS Y, MAX(PeriodKey % 100) AS Last FROM @t GROUP BY PeriodKey / 100) AS y
                   JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS v (V) ON v.V < y.Last) AS m
@@ -96,7 +96,9 @@ internal static class ApprovedReadsMark
 
     /// <summary>
     /// For every approved sheet the first cell of an earlier month, among the newest records, whose value is not the one of the first record
-    /// after the approval: one seek per cell, the reading stops at the first hit. Then the sheets whose window was too small to say.
+    /// after the approval: the reading stops at the first hit. Then the sheets whose window was too small to say. The journal is read for the
+    /// window only: where the window holds every record after an approval, the first one of a cell is in it; where it doesn't, the sheet is
+    /// named by the second part anyway.
     /// </summary>
     private const string DiffersSql =
         WindowSql
@@ -124,10 +126,10 @@ internal static class ApprovedReadsMark
                  FROM @n AS v
                  JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
                  JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
-                CROSS APPLY (SELECT TOP (1) c.OldValue, c.ChangedAt
-                               FROM aud.CellChange AS c
-                              WHERE c.DocumentId = @document AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId
-                                AND c.PeriodKey = v.PeriodKey AND c.ChangedAt > t.Since AND c.Origin NOT IN
+                CROSS APPLY (SELECT TOP (1) c.Was AS OldValue, c.ChangedAt
+                               FROM @w AS c
+                              WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId
+                                AND c.ChangedAt > t.Since AND c.Origin NOT IN
         """
         + " " + CalcOrigins + "\n"
         + """
