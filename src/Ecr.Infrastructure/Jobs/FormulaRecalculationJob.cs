@@ -56,55 +56,7 @@ public sealed partial class FormulaRecalculationJob(
         ArgumentNullException.ThrowIfNull(progress);
 
         var request = Parse(payload);
-        try
-        {
-            await RunAsync(request, progress, ct).ConfigureAwait(false);
-        }
-        catch (Exception failure) when (readerMonths is not null && failure is not JobDeferredException)
-        {
-            // Which attempt is the last one is not known here. A deferred job stays in the queue, and the submission waits for it.
-            await MarkReadersOfFailedEditAsync(request, ct).ConfigureAwait(false);
-            throw;
-        }
-    }
 
-    /// <summary>The attempt failed: the months that read the edit get their mark now. A mark that cannot be written hides no failure.</summary>
-    private async Task MarkReadersOfFailedEditAsync(FormulaRecalculationRequest request, CancellationToken ct)
-    {
-        var edited = request.Cells
-            .Where(c => c.AdminClosed != true && c.HumanEdit != true && c.TableDefId is null)
-            .Select(c => (c.PeriodKey ?? request.PeriodKey, c.ColumnDefId))
-            .Distinct()
-            .ToList();
-        if (edited.Count == 0)
-        {
-            return;
-        }
-
-        // Cancelled: the job may never run again, and its token is of no use any more.
-        using var limit = new CancellationTokenSource(CancelledAnnouncementLimit);
-        var token = ct.IsCancellationRequested ? limit.Token : ct;
-        db.ChangeTracker.Clear();
-        try
-        {
-            var documentId = request.TableInstanceId != 0
-                ? await DocumentOfAsync(request, token).ConfigureAwait(false)
-                : request.DocumentId;
-            await readerMonths!.OnEditFailedAsync(documentId, edited, token).ConfigureAwait(false);
-        }
-#pragma warning disable CA1031 // The failure of the job is what is reported.
-        catch (Exception notMarked)
-#pragma warning restore CA1031
-        {
-            if (logger is not null)
-            {
-                LogReadersNotMarked(logger, notMarked, request.DocumentId, request.TableInstanceId);
-            }
-        }
-    }
-
-    private async Task RunAsync(FormulaRecalculationRequest request, IJobProgress progress, CancellationToken ct)
-    {
         // L2: задача одна на ДОКУМЕНТ — перелік зачеплених періодів. Кожен елемент `cells` несе свій період
         // (`PeriodKey`), а без позначки — період тіла (старий формат у черзі й прямі виклики).
         var work = new SortedDictionary<int, PeriodWork>();
@@ -216,7 +168,9 @@ public sealed partial class FormulaRecalculationJob(
 
         // L2: спільні читання проходу — екземпляри/залежності не перечитуються на кожен період і ланку.
         using var shared = recalculation.NewSharedLoad();
-        using var followed = seedPeriods.Count > 0
+        // The months that are calculated from the edit and were put off come back as a job of their own, without its cells.
+        var ofEdit = seedPeriods.Count > 0 || request.Cells.Any(c => c.OfEdit == true);
+        using var followed = ofEdit
             ? readerMonths?.FollowFormulas(seedPeriods, () => shared.TemplateVersionsOf(documentId, seedPeriods))
             : null;
 
@@ -420,7 +374,7 @@ public sealed partial class FormulaRecalculationJob(
 
             try
             {
-                await RequeueSourcesAsync(documentId, pending, ct).ConfigureAwait(false);
+                await RequeueSourcesAsync(documentId, pending, ofEdit, ct).ConfigureAwait(false);
             }
             catch (Exception requeueFailure) when (requeueFailure is not OperationCanceledException)
             {
@@ -479,7 +433,7 @@ public sealed partial class FormulaRecalculationJob(
         {
             // ⛔ D-8: повтор отримає ЛИШЕ початковий payload; джерела відкладених періодів-читачів — окремою постановкою
             // (злиттям на ту саму ціль документа, тож дублікати зливаються й з самою відкладеною задачею).
-            await RequeueSourcesAsync(documentId, postponed, ct).ConfigureAwait(false);
+            await RequeueSourcesAsync(documentId, postponed, ofEdit, ct).ConfigureAwait(false);
             await AnnounceAsync(writtenPeriods, ct).ConfigureAwait(false);
             throw deferral;
         }
@@ -591,7 +545,7 @@ public sealed partial class FormulaRecalculationJob(
 
     /// <summary>D-8: ставить у чергу періоди-читачі відкладеної задачі разом із уже знайденими джерелами.</summary>
     private async Task RequeueSourcesAsync(
-        long documentId, IEnumerable<(int Slot, PeriodWork Item)> pending, CancellationToken ct)
+        long documentId, IEnumerable<(int Slot, PeriodWork Item)> pending, bool ofEdit, CancellationToken ct)
     {
         if (fanOut is null || documentId == 0)
         {
@@ -600,7 +554,7 @@ public sealed partial class FormulaRecalculationJob(
 
         foreach (var (slot, item) in pending.Where(p => p.Item.Sources.Count > 0))
         {
-            await fanOut.EnqueueSourcesAsync(documentId, new PeriodKey(slot), item.Sources, item.Hops, ct)
+            await fanOut.EnqueueSourcesAsync(documentId, new PeriodKey(slot), item.Sources, item.Hops, ofEdit, ct)
                 .ConfigureAwait(false);
         }
     }
@@ -609,11 +563,6 @@ public sealed partial class FormulaRecalculationJob(
         Level = LogLevel.Warning,
         Message = "formula-recalc: не вдалося поставити в чергу читачів після збою проходу, документ {DocumentId}.")]
     private static partial void LogRequeueFailed(ILogger logger, Exception exception, long documentId);
-
-    [LoggerMessage(
-        Level = LogLevel.Error,
-        Message = "formula-recalc: the job failed and the months that read the edit are not marked out of date, document {DocumentId}, table instance {TableInstanceId}.")]
-    private static partial void LogReadersNotMarked(ILogger logger, Exception exception, long documentId, long tableInstanceId);
 
     /// <summary>Стеля проходів одного запуску: (ланки ланцюжка + 1) × періоди року + запас; страховка від циклу.</summary>
     internal const int MaxPasses = (CrossPeriodFanOut.MaxHops + 1) * 13;
@@ -681,7 +630,7 @@ public sealed partial class FormulaRecalculationJob(
             .Select(i => i.DocumentId)
             .FirstOrDefaultAsync(ct);
 
-    private static FormulaRecalculationRequest Parse(object? payload)
+    internal static FormulaRecalculationRequest Parse(object? payload)
     {
         if (payload is FormulaRecalculationRequest typed)
         {
@@ -743,8 +692,13 @@ public sealed record FormulaRecalculationRequest(
 /// видалення рядка — <c>ClosedPeriodEditSeeds</c>). Системний запис при ЧИТАННІ (матеріалізація рядків дозволів, SHEETNAME нового
 /// рядка) насіння дає, а цієї позначки — ні: закритий місяць, який лише відкрили, автоперерахунку не отримує.
 /// </param>
+/// <param name="OfEdit">
+/// fx-common-column-freshness: a source ("a column changed in another month") found by the job of an edit, not by a full recalculation. Only
+/// for these the months that read the result are marked: the run of a full recalculation would find its own months out of date.
+/// </param>
 public sealed record DirtyCell(
     long RowId, int ColumnDefId, int? TableDefId = null, int? SourcePeriod = null, int? Hops = null,
     int? ApproverSheetDefId = null, bool? OwnerInput = null, int? PeriodKey = null, long? TableInstanceId = null,
     bool? AdminClosed = null,
-    bool? HumanEdit = null);
+    bool? HumanEdit = null,
+    bool? OfEdit = null);

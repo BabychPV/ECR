@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.FailedEdit.cs
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Services;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,30 @@ public sealed partial class ReaderMonthMarks
     private sealed record Edge(
         int ReadTableDefId, int? ReadColumnDefId, byte Kind, short? PeriodOffset, int WrittenTableDefId, int? WrittenColumnDefId);
 
+    /// <summary>What the scripts of other months would have read, collected over the edited months and the months calculated from them.</summary>
+    private sealed class Spoiled
+    {
+        public ChangedNames AnyMonth { get; } = new();
+
+        /// <summary>By the month they are later than.</summary>
+        public SortedDictionary<int, ChangedNames> LaterThan { get; } = [];
+
+        /// <summary>By the month whose own scripts read them.</summary>
+        public SortedDictionary<int, ChangedNames> OfMonth { get; } = [];
+
+        public Dictionary<int, List<Edge>> Edges { get; } = [];
+
+        public static ChangedNames In(SortedDictionary<int, ChangedNames> months, int month)
+        {
+            if (!months.TryGetValue(month, out var names))
+            {
+                months[month] = names = new ChangedNames();
+            }
+
+            return names;
+        }
+    }
+
     /// <summary>
     /// Marks the months that read the edited month columns, and those that read what the formulas of the edit would have written. The numbers
     /// of the formulas are the old ones, the edited month shows that by its own journal and the others by nothing.
@@ -34,79 +59,161 @@ public sealed partial class ReaderMonthMarks
     /// </remarks>
     /// <param name="documentId">Document.</param>
     /// <param name="edited">Edited cells: month they are kept under, column.</param>
+    /// <param name="sources">Months that were put off, each with a column of another month it is calculated from: nothing in their own journal says so.</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task OnEditFailedAsync(
-        long documentId, IReadOnlyCollection<(int PeriodKey, int ColumnDefId)> edited, CancellationToken ct)
+        long documentId, IReadOnlyCollection<(int PeriodKey, int ColumnDefId)> edited,
+        IReadOnlyCollection<(int PeriodKey, CrossPeriodSource Source)> sources, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(edited);
+        ArgumentNullException.ThrowIfNull(sources);
         if (metadata is null || documentId == 0)
         {
             return;
         }
 
-        foreach (var ofYear in edited.Distinct().GroupBy(e => e.PeriodKey / 100).ToList())
+        foreach (var year in edited.Select(e => e.PeriodKey / 100).Union(sources.Select(s => s.PeriodKey / 100)).Order().ToList())
         {
-            var readers = await ReadersAsync(documentId, ofYear.Key, ct).ConfigureAwait(false);
+            var readers = await ReadersAsync(documentId, year, ct).ConfigureAwait(false);
             if (readers.IsEmpty)
             {
                 continue;
             }
 
-            var pass = new EditPass([.. ofYear.Select(e => e.PeriodKey)]);
-            var versions = await VersionsOfAsync(pass, ofYear.Select(e => e.ColumnDefId), ct).ConfigureAwait(false);
-            var anyMonth = new ChangedNames();
-            var laterMonths = new ChangedNames();
-            foreach (var ofVersion in versions.ToLookup(v => v.Value, v => v.Key))
+            var ofEdit = edited.Where(e => e.PeriodKey / 100 == year).Distinct().ToList();
+            var pass = new EditPass([.. ofEdit.Select(e => e.PeriodKey)]);
+            var spoiled = new Spoiled();
+            if (ofEdit.Count > 0)
             {
-                var snapshot = await metadata.GetAsync(ofVersion.Key, ct).ConfigureAwait(false);
-                var ofYearVersion = layouts?.IsYearVersion(ofVersion.Key) == true;
-                var edges = await EdgesAsync(ofVersion.Key, ct).ConfigureAwait(false);
-                foreach (var (columnId, spread, written) in Reach(ofVersion, edges, snapshot))
-                {
-                    if (!snapshot.ColumnsById.TryGetValue(columnId, out var column))
-                    {
-                        continue;
-                    }
-
-                    if (ofYearVersion && !column.IsMonthColumn)
-                    {
-                        if (written)
-                        {
-                            anyMonth.AddCode(snapshot, column); // Written by a person: marked with the edit.
-                        }
-
-                        continue;
-                    }
-
-                    var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
-                    if (ofYearVersion)
-                    {
-                        anyMonth.MonthBases.UnionWith(names);
-                    }
-
-                    if (spread != Spread.SameMonth)
-                    {
-                        var months = spread == Spread.LaterMonths ? laterMonths : anyMonth;
-                        months.AddCode(snapshot, column);
-                        months.Codes.UnionWith(names);
-                    }
-                }
+                await SpoilAsync(pass, spoiled, pass.Months.Min(), [.. ofEdit.Select(e => e.ColumnDefId).Distinct()], null, ct).ConfigureAwait(false);
             }
 
-            var last = (ofYear.Key * 100) + 99;
-            await MarkAsync(documentId, (ofYear.Key * 100) + 1, last, readers, anyMonth, pass.Months, ct).ConfigureAwait(false);
-            await MarkAsync(documentId, pass.Months.Min() + 1, last, readers, laterMonths, pass.Months, ct).ConfigureAwait(false);
+            foreach (var reader in sources.Where(s => s.PeriodKey / 100 == year).ToLookup(s => s.PeriodKey, s => s.Source))
+            {
+                await SpoilAsync(pass, spoiled, reader.Key, [.. reader.Select(s => s.ColumnDefId).Distinct()], [.. reader.Distinct()], ct)
+                    .ConfigureAwait(false);
+            }
+
+            var marked = new HashSet<(int, int)>();
+            var last = (year * 100) + 99;
+            await MarkAsync(documentId, (year * 100) + 1, last, readers, spoiled.AnyMonth, pass.Months, ct, marked).ConfigureAwait(false);
+            foreach (var (month, names) in spoiled.LaterThan)
+            {
+                await MarkAsync(documentId, month + 1, last, readers, names, pass.Months, ct, marked).ConfigureAwait(false);
+            }
+
+            foreach (var (month, names) in spoiled.OfMonth)
+            {
+                await MarkAsync(documentId, month, month, readers, names, pass.Months, ct, marked).ConfigureAwait(false);
+            }
         }
     }
 
-    /// <summary>The edited columns and every column that is calculated from them, directly or through others.</summary>
-    private static List<(int ColumnDefId, Spread Spread, bool Written)> Reach(
-        IEnumerable<int> edited, List<Edge> edges, TemplateVersionSnapshot snapshot)
+    /// <summary>Adds what the formulas would have written, seen from <paramref name="month"/>.</summary>
+    /// <param name="pass">The edit.</param>
+    /// <param name="spoiled">What is collected.</param>
+    /// <param name="month">The edited month (the first of them), or the month calculated from <paramref name="sources"/>.</param>
+    /// <param name="columnIds">Edited columns, or the columns of the sources.</param>
+    /// <param name="sources"><c>null</c> - the month was edited, its own journal says that it is out of date.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task SpoilAsync(
+        EditPass pass, Spoiled spoiled, int month, HashSet<int> columnIds, List<CrossPeriodSource>? sources, CancellationToken ct)
     {
-        var columnsOfTable = snapshot.ColumnsById.Values.Where(c => !c.IsDeleted).ToLookup(c => c.TableDefId, c => c.Id);
+        var versions = await VersionsOfAsync(pass, columnIds, ct).ConfigureAwait(false);
+        foreach (var ofVersion in versions.Where(v => columnIds.Contains(v.Key)).ToLookup(v => v.Value, v => v.Key))
+        {
+            var snapshot = await metadata!.GetAsync(ofVersion.Key, ct).ConfigureAwait(false);
+            var ofYearVersion = layouts?.IsYearVersion(ofVersion.Key) == true;
+            if (!spoiled.Edges.TryGetValue(ofVersion.Key, out var edges))
+            {
+                spoiled.Edges[ofVersion.Key] = edges = await EdgesAsync(ofVersion.Key, ct).ConfigureAwait(false);
+            }
+
+            var first = sources is null
+                ? ofVersion.Select(id => (id, Spread.SameMonth, false))
+                : WrittenFrom(sources.Where(s => ofVersion.Contains(s.ColumnDefId)), month % 100, edges, snapshot)
+                    .Select(id => (id, Spread.SameMonth, true));
+            foreach (var (columnId, spread, written) in Reach(first, edges, snapshot))
+            {
+                if (!snapshot.ColumnsById.TryGetValue(columnId, out var column))
+                {
+                    continue;
+                }
+
+                if (ofYearVersion && !column.IsMonthColumn)
+                {
+                    if (written)
+                    {
+                        spoiled.AnyMonth.AddCode(snapshot, column); // Written by a person: marked with the edit.
+                    }
+
+                    continue;
+                }
+
+                var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
+                if (ofYearVersion)
+                {
+                    spoiled.AnyMonth.MonthBases.UnionWith(names);
+                    if (written && column.MonthNumber is { } number)
+                    {
+                        Add(Spoiled.In(spoiled.OfMonth, (month / 100 * 100) + number));
+                    }
+
+                    continue;
+                }
+
+                if (spread != Spread.SameMonth)
+                {
+                    Add(spread == Spread.LaterMonths ? Spoiled.In(spoiled.LaterThan, month) : spoiled.AnyMonth);
+                }
+                else if (sources is not null)
+                {
+                    Add(Spoiled.In(spoiled.OfMonth, month));
+                }
+
+                void Add(ChangedNames to)
+                {
+                    to.AddCode(snapshot, column);
+                    to.Codes.UnionWith(names);
+                }
+            }
+        }
+    }
+
+    /// <summary>The columns that the formulas of a month calculate from the sources: the rule of <see cref="CrossPeriodReaders"/>.</summary>
+    private static HashSet<int> WrittenFrom(
+        IEnumerable<CrossPeriodSource> sources, int reader, List<Edge> edges, TemplateVersionSnapshot snapshot)
+    {
+        var columnsOfTable = ColumnsOfTable(snapshot);
+        return
+        [
+            .. from source in sources
+               from edge in edges
+               where edge.ReadTableDefId == source.TableDefId
+                     && (edge.ReadColumnDefId is null || edge.ReadColumnDefId == source.ColumnDefId)
+                     && (source.OwnerInput
+                         ? edge.Kind == SameCell && edge.PeriodOffset is null or 0 && reader != source.SourceSequence
+                         : (edge.Kind == OtherPeriod && edge.PeriodOffset is { } offset && offset != 0 && reader + offset == source.SourceSequence)
+                           || (edge.Kind == FixedPeriod && edge.PeriodOffset == source.SourceSequence && reader != source.SourceSequence))
+               from written in WrittenBy(edge, columnsOfTable)
+               select written,
+        ];
+    }
+
+    private static ILookup<int, int> ColumnsOfTable(TemplateVersionSnapshot snapshot)
+        => snapshot.ColumnsById.Values.Where(c => !c.IsDeleted).ToLookup(c => c.TableDefId, c => c.Id);
+
+    private static IEnumerable<int> WrittenBy(Edge edge, ILookup<int, int> columnsOfTable)
+        => edge.WrittenColumnDefId is { } one ? [one] : columnsOfTable[edge.WrittenTableDefId];
+
+    /// <summary>The first columns and every column that is calculated from them, directly or through others.</summary>
+    private static List<(int ColumnDefId, Spread Spread, bool Written)> Reach(
+        IEnumerable<(int ColumnDefId, Spread Spread, bool Written)> first, List<Edge> edges, TemplateVersionSnapshot snapshot)
+    {
+        var columnsOfTable = ColumnsOfTable(snapshot);
         var ofColumn = edges.ToLookup(e => e.ReadColumnDefId);
         var ofTable = edges.Where(e => e.ReadColumnDefId is null).ToLookup(e => e.ReadTableDefId);
-        var reached = edited.Select(id => (ColumnDefId: id, Spread: Spread.SameMonth, Written: false)).ToList();
+        var reached = first.ToList();
         var seen = new HashSet<(int, Spread)>();
         for (var next = 0; next < reached.Count; next++)
         {
@@ -115,7 +222,7 @@ public sealed partial class ReaderMonthMarks
             foreach (var edge in ofColumn[columnId].Concat(wholeTable))
             {
                 var of = SpreadOf(edge, spread);
-                foreach (var written in edge.WrittenColumnDefId is { } one ? [one] : columnsOfTable[edge.WrittenTableDefId])
+                foreach (var written in WrittenBy(edge, columnsOfTable))
                 {
                     if (seen.Add((written, of)))
                     {

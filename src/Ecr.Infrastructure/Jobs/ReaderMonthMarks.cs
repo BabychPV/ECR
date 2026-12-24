@@ -31,8 +31,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <see cref="AuditWriter"/> calls it in the transaction of the write: a common column written by a person or an import, and what the
 /// formulas of the edit write (<see cref="FollowFormulas"/>). A mark that cannot be written takes the value back with it. Month columns that
 /// a script reads for another month are looked for by the job of the edit (<see cref="OnMonthInputsAsync"/>), not in every edit of a month;
-/// there a failure fails the job, and its next attempt has the same columns. An attempt that fails marks what it did not work out
-/// (<see cref="OnEditFailedAsync"/>): it may have been the last one.
+/// there a failure fails the job, and its next attempt has the same columns. A job that ends without its result leaves the marks of what it
+/// did not work out (<see cref="FailedFormulaJobMarks"/>).
 /// </para>
 /// </remarks>
 public sealed partial class ReaderMonthMarks(
@@ -277,9 +277,13 @@ public sealed partial class ReaderMonthMarks(
         return pass.Versions;
     }
 
-    /// <summary>Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change.</summary>
+    /// <summary>
+    /// Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change; not those in
+    /// <paramref name="marked"/>, and adds them there.
+    /// </summary>
     private async Task MarkAsync(
-        long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct)
+        long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
+        HashSet<(int, int)>? marked = null)
     {
         HashSet<int> methodologies = readers.Of(changed);
         if (methodologies.Count == 0)
@@ -294,6 +298,7 @@ public sealed partial class ReaderMonthMarks(
         }
 
         var missing = await UnmarkedAsync(documentId, from, to, except, readers.TablesOf(methodologies), ct).ConfigureAwait(false);
+        missing.RemoveAll(m => marked?.Add((m.PeriodKey, m.SheetDefId)) == false);
         if (missing.Count > 0)
         {
             await OutOfDateMarks
