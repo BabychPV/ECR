@@ -1,4 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentReaderTests.Archive.cs
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -18,10 +20,25 @@ public sealed partial class SourceDocumentReaderTests
     public async Task A_source_document_of_an_archived_year_gives_the_same_numbers()
     {
         var s = await ArrangeAsync(MovedYear);
+        await using var db = sql.CreateContext();
         var before = await AnswersAsync(s);
         Assert.Contains("0.81", before, StringComparison.Ordinal);
 
-        await using var db = sql.CreateContext();
+        // A source that gives approved months only: the approval stays where it was, the month goes to the archive.
+        await db.Templates.Where(t => t.Code == s.TemplateCode)
+            .ExecuteUpdateAsync(x => x.SetProperty(t => t.SourceState, DocumentSourceState.ApprovedOnly));
+        Assert.DoesNotContain("0.81", await AnswersAsync(s), StringComparison.Ordinal);
+        var sheet = await db.TableInstances.Where(i => i.DocumentId == s.DocumentA)
+            .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId).FirstAsync();
+        var state = new ApprovalState(s.DocumentA, sheet, MovedPeriod);
+        state.Submit(userId: 5, DateTime.UtcNow);
+        state.Approve(userId: 6, DateTime.UtcNow);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        before = await AnswersAsync(s);
+        Assert.Contains("0.81", before, StringComparison.Ordinal);
+        Assert.Contains("approved parts: 1", before, StringComparison.Ordinal);
+
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {MovedPeriod});
@@ -46,9 +63,10 @@ public sealed partial class SourceDocumentReaderTests
         var data = await reader.GetAsync(s.ProjectA, s.TemplateCode, MovedYear, CancellationToken.None);
         var ids = await reader.SourceDocumentIdsAsync(s.ProjectA, s.TemplateCode, MovedYear, CancellationToken.None);
         var changed = await reader.LastChangedAtAsync(s.ProjectA, s.TemplateCode, MovedYear, CancellationToken.None);
+        var parts = await reader.ApprovedPartsAsync(s.ProjectA, s.TemplateCode, MovedYear, CancellationToken.None);
         var values = data is null
             ? "no document"
             : string.Join(", ", data.Values.Select(v => FormattableString.Invariant($"{v.Month} {v.Table} {v.Row} {v.Value:0.00}")));
-        return FormattableString.Invariant($"values: {values}; documents: {string.Join(",", ids ?? [])}; changed: {(changed is null ? "never" : "known")}");
+        return FormattableString.Invariant($"values: {values}; documents: {string.Join(",", ids ?? [])}; changed: {changed:O}; approved parts: {parts.Count}");
     }
 }

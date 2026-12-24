@@ -1,0 +1,74 @@
+// src/Ecr.Infrastructure/Persistence/ArchivedSourceDocuments.cs
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// Source documents whose months lie in the archive: a project that reads another project or year gets the numbers it got before the year was
+/// moved. Read-only on <c>arc.*</c>; a month that has live instances is read from the live tables, so callers leave its archived twin out.
+/// </summary>
+internal static class ArchivedSourceDocuments
+{
+    /// <summary>A table of an original sheet of a source document in one archived month.</summary>
+    internal sealed record Instance(long Id, long DocumentId, int TableDefId, int PeriodKey, bool Monthly, DateTime ModifiedAt, DateTime DocumentModifiedAt);
+
+    /// <summary>A row of such a table.</summary>
+    internal sealed record Row(long Id, int PeriodKey, long TableInstanceId, string RowKey, DateTime ModifiedAt);
+
+    /// <summary>A number in such a row.</summary>
+    internal sealed record Cell(long TableRowId, int ColumnDefId, decimal Value);
+
+    /// <summary>The archived tables of the documents; no project or no years means all of them.</summary>
+    public static Task<List<Instance>> InstancesAsync(
+        EcrDbContext db, IReadOnlyCollection<int> tableDefIds, int? projectId, (int From, int To)? years, CancellationToken ct)
+    {
+        var (from, to) = years is { } y ? (y.From * 100, (y.To * 100) + 99) : (0, int.MaxValue);
+        return db.Database
+            .SqlQuery<Instance>($"""
+                SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey, CAST(CASE WHEN p.PeriodKind = {(byte)Domain.Enums.PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS Monthly,
+                       i.ModifiedAt, d.ModifiedAt AS DocumentModifiedAt
+                  FROM arc.TableInstance AS i
+                  JOIN doc.Document AS d ON d.Id = i.DocumentId
+                  JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.ExcludeFromSources = 0
+                 WHERE i.SheetCopyId IS NULL AND i.PeriodKey BETWEEN {from} AND {to}
+                   AND i.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({JsonSerializer.Serialize(tableDefIds)}) AS j)
+                   AND ({projectId} IS NULL OR d.ProjectId = {projectId})
+                """)
+            .ToListAsync(ct);
+    }
+
+    /// <summary>The rows of the tables that are not deleted.</summary>
+    public static Task<List<Row>> RowsAsync(EcrDbContext db, IReadOnlyCollection<Instance> instances, CancellationToken ct)
+        => db.Database
+            .SqlQuery<Row>($"""
+                SELECT r.Id, r.PeriodKey, r.TableInstanceId, r.RowKey, r.ModifiedAt
+                  FROM OPENJSON({Keys(instances)}) WITH (PeriodKey int '$[0]', Id bigint '$[1]') AS k
+                  JOIN arc.TableRow AS r ON r.PeriodKey = k.PeriodKey AND r.TableInstanceId = k.Id
+                 WHERE r.IsDeleted = 0
+                """)
+            .ToListAsync(ct);
+
+    /// <summary>The numbers of the columns in the rows of the tables.</summary>
+    /// <remarks>
+    /// The cells are scanned, as in the fill of an archived month: a seek by row with a lookup for each cell costs many times more, and the
+    /// server sometimes chose it by itself.
+    /// </remarks>
+    public static Task<List<Cell>> CellsAsync(
+        EcrDbContext db, IReadOnlyCollection<Instance> instances, IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
+        => db.Database
+            .SqlQuery<Cell>($"""
+                SELECT c.TableRowId, c.ColumnDefId, c.ValueNumeric AS Value
+                  FROM (SELECT r.PeriodKey, r.Id
+                          FROM OPENJSON({Keys(instances)}) WITH (PeriodKey int '$[0]', Id bigint '$[1]') AS k
+                          JOIN arc.TableRow AS r ON r.PeriodKey = k.PeriodKey AND r.TableInstanceId = k.Id
+                         WHERE r.IsDeleted = 0) AS r
+                 INNER HASH JOIN arc.CellValue AS c WITH (INDEX (1)) ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                 WHERE c.ColumnDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({JsonSerializer.Serialize(columnDefIds)}) AS j)
+                   AND c.PeriodKey BETWEEN {instances.Min(i => i.PeriodKey)} AND {instances.Max(i => i.PeriodKey)}
+                   AND c.ValueNumeric IS NOT NULL AND c.IsEmpty = 0
+                """)
+            .ToListAsync(ct);
+
+    private static string Keys(IEnumerable<Instance> instances) => JsonSerializer.Serialize(instances.Select(i => new[] { i.PeriodKey, i.Id }));
+}
