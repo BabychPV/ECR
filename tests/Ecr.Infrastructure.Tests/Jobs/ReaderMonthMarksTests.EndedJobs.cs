@@ -130,7 +130,7 @@ public sealed partial class ReaderMonthMarksTests
         {
             await running.Task.WaitAsync(Patience);
             await cancel.CancelAsync();
-            await job.WaitAsync(Patience);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => job.WaitAsync(Patience)); // The adapter passes it on to Quartz.
         }
 
         Assert.Equal(LaterMonths, (await MarkedAsync(s)).Distinct());
