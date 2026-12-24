@@ -17,6 +17,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// <remarks>
     /// No index of the instances starts with the table. The documents of the templates are looked up one by one while they are few;
     /// otherwise the whole index is read once, which is then cheaper. So the price follows the documents of the templates, not the database.
+    /// A copy of a sheet has an approval of its own, so it is a line of its own: one open copy keeps the month open.
     /// </remarks>
     public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
         => tableDefIds.Count == 0
@@ -39,7 +40,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                 SELECT d.Id AS DocumentId, pe.PeriodKey AS PeriodKey, pe.PeriodEnd AS PeriodEnd, d.ProjectId AS ProjectId,
                        CAST(MIN(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END) AS bit) AS Approved
                   FROM (SELECT DISTINCT ti.DocumentId AS DocumentId, ti.PeriodKey / 100 AS Yr, td.SheetDefId AS SheetDefId,
-                               tv.WorkflowMode AS WorkflowMode
+                               ti.SheetCopyId AS SheetCopyId, tv.WorkflowMode AS WorkflowMode
                           FROM {{AskedTables}}
                          INNER HASH JOIN {{instances}} AS ti ON ti.TableDefId = td.Id) AS y
                   {{join}} doc.Document AS d ON d.Id = y.DocumentId
@@ -48,7 +49,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                    AND pe.PeriodKey BETWEEN y.Yr * 100 + 1 AND y.Yr * 100 + 99
                   LEFT {{(byDocument ? "LOOP " : string.Empty)}}JOIN wf.ApprovalState AS a
                     ON a.DocumentId = d.Id AND a.SheetDefId = y.SheetDefId AND a.PeriodKey = pe.PeriodKey
-                   AND a.SheetCopyId IS NULL AND y.WorkflowMode = 0
+                   AND ISNULL(a.SheetCopyId, 0) = ISNULL(y.SheetCopyId, 0) AND y.WorkflowMode = 0
                  WHERE EXISTS (SELECT 1
                                  FROM calc.CalculationRun AS r
                                 WHERE r.ProjectId = d.ProjectId
@@ -99,7 +100,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
 
     /// <summary>All instances of the documents of these templates, in the order in which they are looked up.</summary>
     private const string InstancesOfTemplates = $"""
-        (SELECT i.DocumentId, i.PeriodKey, i.TableDefId
+        (SELECT i.DocumentId, i.PeriodKey, i.TableDefId, i.SheetCopyId
            FROM {AskedTemplates} AS asked
           INNER LOOP JOIN doc.Document AS own WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON {OfAskedTemplate}
           INNER LOOP JOIN doc.Period AS op ON op.ProjectId = own.ProjectId

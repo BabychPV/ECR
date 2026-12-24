@@ -53,7 +53,8 @@ public interface IBindingMonthStore
 /// <param name="PeriodKey">Month.</param>
 /// <param name="PeriodEnd">Last day of the month: the version of a methodology is chosen by it.</param>
 /// <param name="Approved">
-/// The original sheets with the tables are all approved in this month: their numbers are not calculated and the change does not mark it.
+/// All sheets with the tables, the originals and their copies, are approved in this month: their numbers are not calculated and the change
+/// does not mark it.
 /// </param>
 /// <param name="ProjectId">Project of the document.</param>
 public sealed record CalculatedTableMonth(long DocumentId, int PeriodKey, DateOnly PeriodEnd, bool Approved, int ProjectId = 0);
