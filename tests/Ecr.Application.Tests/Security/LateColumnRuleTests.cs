@@ -128,6 +128,34 @@ public sealed class LateColumnRuleTests
         Assert.Empty(page.LateColumnsOf(Table));
     }
 
+    /// <summary>
+    /// A year sheet with its months in rows: the row of an approved month is that month, so its cell of the column is empty; the rows
+    /// of the open months and the rows without a month keep theirs.
+    /// </summary>
+    /// <remarks>MUTATION: ask only <c>IsLeftOut</c> in <c>LateCells</c> - red.</remarks>
+    [Fact]
+    public void A_row_of_an_approved_month_has_the_column_empty_on_the_page_of_the_year()
+    {
+        var template = new TemplateBuilder();
+        var table = template.Table(template.Sheet("S"), "T", layout: TableLayoutKind.PerPeriodInstance);
+        template.Row(table, "JANUARY").SetMonthNumber(1);
+        template.Row(table, "FEBRUARY").SetMonthNumber(2);
+        template.Row(table, "TOTAL");
+        var period = new PeriodKey(Jan);
+        var rowIds = new Dictionary<string, long> { ["JANUARY"] = 1, ["FEBRUARY"] = 2, ["TOTAL"] = 3 };
+        List<CellRecord> cells =
+            [.. rowIds.Values.Select(row => new CellRecord(new CellAddress(period, row, Added), TableDef, new CellValueData { ValueNumeric = row }))];
+
+        var late = LateCells.Of(table, period, [new LateColumn(Table, TableDef, Added, IsLeftOut: false, [Jan])]);
+
+        Assert.Equal(["JANUARY"], rowIds.Keys.Where(row => late.IsEmpty(row, Added)));
+        Assert.DoesNotContain(rowIds.Keys, row => late.IsEmpty(row, Old));
+        Assert.Equal(
+            [(1L, null), (2L, 2m), (3L, (decimal?)3m)],
+            late.Empty(cells, rowIds).Select(c => (c.Address.TableRowId, c.Value.ValueNumeric)).Order());
+        Assert.Empty(late.LeftOut);
+    }
+
     private static LateColumnMark Mark(int month)
         => new(Table, TableDef, Added, month, DocumentStatus.Approved, WorkflowMode.SubmitApprove);
 
