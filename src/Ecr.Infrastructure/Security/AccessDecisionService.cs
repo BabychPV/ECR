@@ -4269,6 +4269,23 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
+    public async Task<bool> TakesPartInSheetAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, long? sheetCopyId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (profile.IsSimulation)
+        {
+            return false;
+        }
+
+        var context = await BuildContextAsync(documentId, periodKey, sheetDefId, ct, sheetCopyId).ConfigureAwait(false);
+        context = await WithSheetCodeAsync(profile, documentId, context, ct).ConfigureAwait(false);
+        context = await WithParticipationAsync(profile, documentId, context, ct).ConfigureAwait(false);
+        return EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) >= GrantLevel.Write
+               || EditRules.ReachesApproval(profile, context);
+    }
+
+    /// <inheritdoc />
     public Task<EditDecision> CanApproveAsync(
         AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
         => CanApproveCoreAsync(profile, documentId, sheetDefId, periodKey, null, ct);

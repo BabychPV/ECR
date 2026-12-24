@@ -13120,6 +13120,17 @@
               }
             ]
           },
+          "sourceRefresh": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceRefreshStateDto",
+                "description": "The newest values of the sources are on their way to the month on the screen, or did not come; `null` - neither."
+              }
+            ]
+          },
           "staleMonths": {
             "description": "Застарілі місяці (за зростанням); порожньо — застарілих немає чи не визначено.",
             "items": {
@@ -43377,6 +43388,118 @@
           null
         ]
       },
+      "SourceRefreshCommand": {
+        "description": "What the person has on the screen.",
+        "properties": {
+          "periodKey": {
+            "description": "Month.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCopyId": {
+            "description": "Copy of the sheet; `null` - the original.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetDefId": {
+            "description": "Sheet.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sheetDefId",
+          "periodKey"
+        ],
+        "type": "object"
+      },
+      "SourceRefreshOptionDto": {
+        "description": "Whether the person may ask for the newest values of the sources, and how old the present ones are.",
+        "properties": {
+          "available": {
+            "description": "The action would be accepted now.",
+            "type": "boolean"
+          },
+          "deniedKey": {
+            "description": "Catalogue key of the reason; `null` - available.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastValuesAt": {
+            "description": "When the last values of the sources came (UTC); `null` - unknown.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "deniedKey",
+          "lastValuesAt"
+        ],
+        "type": "object"
+      },
+      "SourceRefreshStartedDto": {
+        "description": "The refresh that was started or joined.",
+        "properties": {
+          "jobId": {
+            "description": "Job to follow.",
+            "type": "string"
+          },
+          "joined": {
+            "description": "Somebody had asked already: this press joined his refresh.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "jobId",
+          "joined"
+        ],
+        "type": "object"
+      },
+      "SourceRefreshStateDto": {
+        "description": "The newest values of the sources are on their way to the document, or did not come.",
+        "properties": {
+          "failedAt": {
+            "description": "When it failed (UTC).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "percent": {
+            "description": "How far it is; 0 for `Failed`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "Names of the sources it waits for or that did not answer; `null` - unknown, or hidden from a limited reader.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "description": "`Waiting`, `Reading`, `Writing` or `Failed`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "percent",
+          "sources",
+          "failedAt"
+        ],
+        "type": "object"
+      },
       "SourceStreamFromRolesDto": {
         "description": "Частина конфігурації потоку розрахунку, яку дають ролі колонок сутності (призначення A майстра PI).",
         "properties": {
@@ -70386,6 +70509,240 @@
         "summary": "B80 N5 (D-554, рішення людини 19.11): адміністратор явно просить перерахувати і ЗАТВЕРДЖЕНІ залежні документи-споживачі\nаркуша-джерела. Право `Calculation.RecalculateApprovedDependents` (інакше 403), причина обов'язкова (422),\nвідбиток впливу — з `GET …/source-impact?action=edit` (застарілий — 409). Усе логується.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/source-refresh": {
+      "get": {
+        "description": "Asked when the menu opens, not when the document does.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sheet on the screen.",
+            "in": "query",
+            "name": "sheetDefId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Month.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Copy of the sheet; not given - the original.",
+            "in": "query",
+            "name": "sheetCopyId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRefreshOptionDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRefreshOptionDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRefreshOptionDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Whether the person may ask for the newest values, why not, and when the last ones came.",
+        "tags": [
+          "DocumentSourceRefresh"
+        ]
+      },
+      "post": {
+        "description": "Allowed to whoever edits the sheet or decides about it. A second press joins the first one (`joined`). How far it is:\n`GET …/calc-status`, `sourceRefresh`.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRefreshCommand"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRefreshCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRefreshCommand"
+              }
+            }
+          },
+          "description": "Cancellation token.",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRefreshStartedDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRefreshStartedDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRefreshStartedDto"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Reads the sources of the month again, writes what came into this document and recalculates it. The state of the sheet does not change;\nuntil the end submit and approval are refused with `err.ECR-SUB-4221.sourceRefreshPending`.",
+        "tags": [
+          "DocumentSourceRefresh"
         ]
       }
     },
@@ -110047,6 +110404,9 @@
     },
     {
       "name": "Documents"
+    },
+    {
+      "name": "DocumentSourceRefresh"
     },
     {
       "name": "DocumentSources"

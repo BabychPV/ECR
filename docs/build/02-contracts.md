@@ -4457,6 +4457,8 @@ Q-17 (варіант А): хто володіє введеними комірк�
 `Collection:MonthColumnRouting` (за замовчуванням вимкнено — порт нічого не
 робить і не ходить до бази). Читання логічного зрізу — декоратор
 `MonthRoutedCellStore` над `NormalizedCellStore`; запис — окремим коммітом Q-17.
+Рік, перенесений в архів, читається за тим самим правилом: `ResolveInstancesAsync` знаходить
+його екземпляр в `arc.*` і позначає `Archived`, а значення власників беруться з архіву.
 
 ```csharp
 public interface IMonthColumnRouter
@@ -5885,6 +5887,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes` | `Document.View` (живе оновлення сітки: `periodKey`, `since` — маркер попереднього опитування; → `SheetChangesDto { marker, changed, lastChangedByUserId, lastChangedBy, lastChangedAt, changedTables: [{ tableCode, tableInstanceId }] }`; власні записи викликача лише пересувають маркер; схована таблиця не потрапляє в `changedTables`; невидимий документ і схований аркуш — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/calc-status` | `Document.View` (✎ D-577 L3: `periodKey`; → `DocumentCalcStatusDto { resultsStale, resultsStaleSince, staleMonths: [{ periodKey, since, recalculable, lockedReason }], activeJobs: [{ jobId, state, kind, percent, queuePosition, estimatedStartAt, stepDone, stepTotal, currentPeriodKey, own, startedByDisplayName }], calculatedAt, lastFailure }`; `resultsStale` — лише місяці, які перерахунок перерахує (Q3); невидимий документ — 404; `Cache-Control: no-store`) | 8 |
+| `GET` | `/api/v1/documents/{id}/source-refresh` | `Document.View` (fx-source-refresh: `sheetDefId`, `periodKey`, `sheetCopyId?`; → `SourceRefreshOptionDto`) | 8 |
+| `POST` | `/api/v1/documents/{id}/source-refresh` | `Document.View` (fx-source-refresh: takes part in the sheet; → `202` `SourceRefreshStartedDto`) | 8 |
 | `GET` | `/api/v1/documents/{id}/source-templates` | `Document.View` (✎ no-hardcode-templates PR9d: → `DocumentSourceTemplateDto[] { templateId, templateCode }` — шаблони, документи яких цей документ читає напряму (ребра `DOCVALUE` графа залежностей), за Id; порожньо — джерел немає; невидимий документ — 404. Клієнт: «Відкрити джерело» панелі проблем шукає документ року цих шаблонів замість коду шаблону в коді) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/required-inputs` | `Document.View` (✎ D-577 L6 / D-578: порожні обов'язкові входи методологій у рядках з введеним значенням і наперед заданих; → `RequiredInputsDto { cells: [{ rowKey, columnCode, level: block або warn, methodologies, message, derived }], total, truncated }`; доступ як у зрізу; сховані колонки відсутні) | 8 |
 | `GET` | `/api/v1/documents/{id}/required-inputs` | `Document.View` (✎ perf-missing-inputs-panel: те саме для УСІХ видимих таблиць документа за період `?periodKey=` одним запитом, фіксована кількість звернень до бази незалежно від таблиць і рядків; → `DocumentRequiredInputsDto { periodKey, tables: RequiredInputsDto[] }`; невидимий у періоді документ — 404, сховані таблиці й колонки відсутні) | 8 |
@@ -8895,3 +8899,22 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`ScriptMaterializer`): таблицю названо в `rows from`, колонка обчислювана, її код — код виходу або `<вихід>_M<мм>`.
   Порівнюється скрипт, чинний сьогодні; немає чинного — найновіша чернетка.
 - Кількість команд SQL не залежить від кількості прив'язок. Прив'язки, розрахунок і схема БД не змінилися.
+
+## ✎ 2026-12-24 Newest values of the source (fx-source-refresh-button-and-hold)
+
+- `POST /api/v1/documents/{id}/source-refresh` `{ sheetDefId, periodKey, sheetCopyId? }` → `202` `SourceRefreshStartedDto { jobId, joined }`.
+  Allowed with `Document.View` to whoever may edit the sheet or decides about it (`IAccessDecisionService.TakesPartInSheetAsync`); otherwise
+  `403` `err.ECR-ACCS-0403.sourceRefreshNotParticipant`, an unseen document `404`. Approved sheet `409` `err.ECR-DOC-0409.sourceRefreshApproved`,
+  month not open `409` `…sourceRefreshPeriodNotOpen`, no source `422` `err.ECR-DOC-0422.sourceRefreshNoSources`. The state of the sheet stays; the
+  history gets one line with the name of the person (`SourceRefreshed`, `refreshRequested=1`).
+- `GET /api/v1/documents/{id}/source-refresh?sheetDefId=&periodKey=&sheetCopyId=` → `SourceRefreshOptionDto { available, deniedKey, lastValuesAt }`,
+  asked when the menu opens.
+- `GET …/calc-status` has `sourceRefresh: { state, percent, sources, failedAt } | null` (`Waiting`, `Reading`, `Writing`, `Failed`; a failure is
+  shown for a day or until a later refresh succeeds).
+- `ISourceRefreshStore`: which sources feed the document in the month, the refresh that runs and the last failed one.
+- `ISourceRefreshJob`: one job per document and month (`doc{id}-p{period}-source-refresh`). A source is read once per month for everybody
+  (`refresh-e{source}-{start}`), and a reading that ended well within `Integration:SourceRefresh:ReuseMinutes` (2) before the press is used
+  again. A source read longer than `Integration:SourceRefresh:MaxReadingMinutes` (30, from the start of the reading) counts as not answering. Nobody waits for
+  a refresh longer than `Integration:SourceRefresh:MaxHoldMinutes` (120) after the press, whatever became of the job. Until the job ends, submit and approval of the document are refused with `err.ECR-SUB-4221.sourceRefreshPending`
+  (`CascadePendingReason.SourceRefresh`); its recalculation holds them after that, as any other. The scheduled collection does not hold.
+- No new database objects, no migration.

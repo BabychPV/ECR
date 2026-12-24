@@ -108,9 +108,8 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
         output.WriteLine($"level {level}, depth {depth}: 1 table: {Text(one)}");
         output.WriteLine($"level {level}, depth {depth}: 6 tables: {Text(many)}");
 
-        // Per table a seek; per row after the mark (the late ones and the later row of the template) the row itself, with room for the server
-        // to ask for it once ahead and once more to read it. Rows from before the
-        // approval may be passed in the index, where a page holds far more than ten of them, and are never looked up.
+        // Per table a seek; per row after the mark (the late ones and the later row of the template) the row itself. Two look-ups
+        // are allowed for each: ten pages were measured for one table where one look-up makes nine. Rows from before the approval may be passed in the index, where a page holds far more than ten of them, and are never looked up.
         Assert.InRange(one.GetValueOrDefault("TableRow"), 1, Allowed(tables: 1, rows: 1, late: 1));
         Assert.InRange(many.GetValueOrDefault("TableRow"), 1, Allowed(tables: 6, rows: 200, late: 40));
 
