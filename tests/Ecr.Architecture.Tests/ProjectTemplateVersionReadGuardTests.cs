@@ -180,8 +180,6 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Application/Documents/DeleteRowHandler.cs"] = (1, "записувач: ворота дзеркального видалення рядка"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs"] = (3, "записувач: базовий стан gate-у, дзеркало рядків, власники введених колонок"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (1, "записувач (інтеграція): власники введених колонок"),
-        // ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 5): виняток «закритий якір року» (ClosedAnchorYearAsync) прибрано — читань 2 → 1.
-        ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] = (1, "перерахунок: ворота і ProjectId; рішення про обчислювані — за версією екземпляра / переданою версією"),
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (1, "записувач: дзеркала рядків якоря в новому екземплярі; таблиці — AppliesToTable"),
     };
 
