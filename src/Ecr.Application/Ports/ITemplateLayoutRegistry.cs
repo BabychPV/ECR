@@ -29,6 +29,13 @@ public interface ITemplateLayoutRegistry
     /// <param name="sheetDefId">Аркуш.</param>
     public bool IsYearSheet(int sheetDefId);
 
+    /// <summary>
+    /// Whether the table belongs to a year version and has rows with a month (<see cref="Domain.Entities.Configuration.RowMonths"/>):
+    /// then it is kept once for the year. Without such a row it stays a copy in every month.
+    /// </summary>
+    /// <param name="tableDefId">Table.</param>
+    public bool HasRowMonths(int tableDefId) => false;
+
     /// <summary>Перечитує реєстр із бази.</summary>
     /// <param name="ct">Токен скасування.</param>
     public Task RefreshAsync(CancellationToken ct);

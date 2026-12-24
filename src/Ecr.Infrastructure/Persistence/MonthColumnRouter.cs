@@ -96,6 +96,10 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
         {
             TableLayoutKind.MonthsInColumns => _allVersions || _registry?.IsYearSheet(table.SheetDefId) == true,
             TableLayoutKind.PerPeriodInstance => _registry?.IsYearSheet(table.SheetDefId) == true,
+
+            // fx-month-rows-two-numbers: months in rows. Kept once like the shared values above, but only when the rows say their month:
+            // that is what an approval protects (RowMonths).
+            TableLayoutKind.Static or TableLayoutKind.MonthsInRows => _registry?.HasRowMonths(table.Id) == true,
             _ => false,
         };
     }

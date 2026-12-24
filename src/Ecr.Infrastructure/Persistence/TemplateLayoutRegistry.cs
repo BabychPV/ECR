@@ -53,13 +53,22 @@ public sealed class TemplateLayoutRegistry(IServiceScopeFactory scopes) : ITempl
                 .Select(s => s.Id)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
-            _snapshot = new Snapshot([.. versions], [.. sheets]);
+
+            // Few tables of a year version hold no months in columns, so the rows are read by their table.
+            var monthRows = await db.TableDefs.AsNoTracking()
+                .Where(t => !t.IsDeleted && sheets.Contains(t.SheetDefId)
+                            && (t.LayoutKind == TableLayoutKind.Static || t.LayoutKind == TableLayoutKind.MonthsInRows)
+                            && db.RowDefs.Any(r => r.TableDefId == t.Id && r.MonthNumber != null && !r.IsDeleted))
+                .Select(t => t.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            _snapshot = new Snapshot([.. versions], [.. sheets], [.. monthRows]);
         }
     }
 
-    private sealed record Snapshot(HashSet<int> Versions, HashSet<int> Sheets)
+    private sealed record Snapshot(HashSet<int> Versions, HashSet<int> Sheets, HashSet<int> MonthRowTables)
     {
-        public static readonly Snapshot Empty = new([], []);
+        public static readonly Snapshot Empty = new([], [], []);
     }
 }
 
