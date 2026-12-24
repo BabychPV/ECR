@@ -125,16 +125,7 @@ public sealed class SetColumnResultHandler(
         var version = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
         version.EnsureStructurallyMutable();
         var table = SaveColumnDefHandler.FindTable(version, tableDefId);
-        var column = table.Columns.FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, columnCode, StringComparison.Ordinal))
-            ?? throw new NotFoundException(
-                ErrorCodes.TemplateNotFound,
-                $"Table {table.Code} has no column {columnCode}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-TMPL-0404.columnCode",
-                    ["columnCode"] = columnCode,
-                    ["tableDefId"] = tableDefId.ToString(CultureInfo.InvariantCulture),
-                });
+        var column = GetColumnDefHandler.FindLive(table, columnCode);
         var name = string.IsNullOrWhiteSpace(result) ? null : EcrCode.Create(result.Trim()).Value;
         // Without a name there is nothing to check: a column that is no month column any more gives its link back too.
         var columns = name is null && !wholeGroup ? [column] : Targets(version, table, column, wholeGroup);
@@ -199,6 +190,7 @@ public sealed class SetColumnResultHandler(
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.resultNeedsMonthColumn",
                     ["columnCode"] = column.Code,
+                    ["columnName"] = column.HeaderL10n,
                 });
         }
 
@@ -217,6 +209,7 @@ public sealed class SetColumnResultHandler(
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.resultGroupRepeatsMonth",
                     ["columnCode"] = column.Code,
+                    ["columnName"] = column.HeaderL10n,
                 });
     }
 
@@ -255,9 +248,9 @@ public sealed class SetColumnResultHandler(
         var months = columns.Select(c => c.MonthNumber!.Value).ToHashSet();
         var linked = others
             .Where(a => string.Equals(a.Alias, name, StringComparison.OrdinalIgnoreCase))
-            .Select(a => (Month: a.MonthNumber, Column: table.Columns.FirstOrDefault(c => c.Id == a.ColumnDefId)?.Code));
+            .Select(a => (Month: a.MonthNumber, Column: table.Columns.FirstOrDefault(c => c.Id == a.ColumnDefId)));
         var taken = linked
-            .Concat(byCode.Select(c => (Month: c.MonthNumber!.Value, Column: (string?)c.Code)))
+            .Concat(byCode.Select(c => (Month: c.MonthNumber!.Value, Column: (ColumnDef?)c)))
             .Where(x => months.Contains(x.Month))
             .ToList();
         if (name is null || taken.Count == 0)
@@ -267,13 +260,14 @@ public sealed class SetColumnResultHandler(
 
         throw new BusinessRuleException(
             ErrorCodes.TemplateInvalid,
-            $"Result {name} of month {taken[0].Month} is already shown by column {taken[0].Column} of table {table.Code}.",
+            $"Result {name} of month {taken[0].Month} is already shown by column {taken[0].Column?.Code} of table {table.Code}.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-TMPL-0422.resultMonthTaken",
                 ["result"] = name,
                 ["month"] = taken[0].Month.ToString(CultureInfo.InvariantCulture),
-                ["columnCode"] = taken[0].Column ?? string.Empty,
+                ["columnCode"] = taken[0].Column?.Code ?? string.Empty,
+                ["columnName"] = taken[0].Column?.HeaderL10n,
             });
     }
 }

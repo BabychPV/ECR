@@ -34,7 +34,7 @@ public sealed partial class RefusalNamesGuardTests
         ["src/Ecr.Application/Sources/RowWindowMapHandlers.cs"] = 2,
         ["src/Ecr.Application/Sources/SourceEventMapHandlers.cs"] = 3,
         ["src/Ecr.Application/Templates/ColumnDefBatchHandler.cs"] = 4,
-        ["src/Ecr.Application/Templates/ColumnDefHandlers.cs"] = 9,
+        ["src/Ecr.Application/Templates/ColumnDefHandlers.cs"] = 8,
         ["src/Ecr.Application/Templates/ColumnUsageHandler.cs"] = 1,
         ["src/Ecr.Application/Templates/ConditionalFormatHandlers.cs"] = 2,
         ["src/Ecr.Application/Templates/FormulaDefHandlers.cs"] = 6,

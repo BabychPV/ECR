@@ -761,7 +761,8 @@ public sealed class TemplateVersionsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        await setColumnResult.HandleAsync(id, tableId, code, request.Result, request.WholeGroup, ct).ConfigureAwait(false);
+        var (result, wholeGroup) = request;
+        await setColumnResult.HandleAsync(id, tableId, code, result, wholeGroup, ct).ConfigureAwait(false);
         return NoContent();
     }
 

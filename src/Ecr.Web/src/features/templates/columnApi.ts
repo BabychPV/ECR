@@ -48,23 +48,28 @@ export async function saveColumn(
           )
         ).id;
 
-  const url = `/api/v1/template-versions/${String(templateVersionId)}/tables/${String(tableId)}/columns/${encodeURIComponent(draft.code)}`;
-  const column = await apiFetch<ColumnDefDto>(url, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...columnBody(draft), styleId }),
-  });
+  const column = await apiFetch<ColumnDefDto>(
+    `/api/v1/template-versions/${String(templateVersionId)}/tables/${String(tableId)}/columns/${encodeURIComponent(draft.code)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...columnBody(draft), styleId }),
+    },
+  );
 
   // After the column: the server takes the month of the saved one. A refusal leaves the form open, and "Save" sends both again.
   if (draft.result !== null) {
-    await apiFetch(`${url}/result`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        result: draft.result.name.trim() === '' ? null : draft.result.name.trim(),
-        wholeGroup: draft.result.wholeGroup,
-      } satisfies SetColumnResultRequest),
-    });
+    await apiFetch(
+      `/api/v1/template-versions/${String(templateVersionId)}/tables/${String(tableId)}/columns/${encodeURIComponent(draft.code)}/result`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          result: draft.result.name.trim() === '' ? null : draft.result.name.trim(),
+          wholeGroup: draft.result.wholeGroup,
+        } satisfies SetColumnResultRequest),
+      },
+    );
   }
 
   return column;
