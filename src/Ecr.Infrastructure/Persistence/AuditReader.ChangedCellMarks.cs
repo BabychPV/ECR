@@ -160,7 +160,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                         SELECT PeriodKey, SubmittedId, 1 FROM @runs WHERE SubmittedId IS NOT NULL) AS x
                  INNER LOOP JOIN calc.CalculationResult AS r
                     ON r.PeriodKey = x.PeriodKey AND r.DocumentId = @documentId AND r.CalculationRunId = x.RunId
-                       AND r.Kind = {(int)CalculationResultKind.Output}
+                       AND r.Kind = {(int)Domain.Enums.CalculationResultKind.Output}
                  INNER JOIN calc.MethodologyVersion AS mv ON mv.Id = r.MethodologyVersionId
                  WHERE r.SourceRowKey IS NOT NULL
                  GROUP BY x.PeriodKey, x.OfSubmission, r.TableInstanceId, r.SourceRowKey, mv.MethodologyId, r.OutputCode, r.SubstanceEntryId) AS n
