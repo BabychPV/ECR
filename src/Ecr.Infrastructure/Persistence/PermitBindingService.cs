@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/PermitBindingService.cs
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
@@ -46,7 +47,10 @@ public sealed partial class PermitBindingService(
     IRowChangeAudit rowAudit,
     ISheetEditGate sheetGate,
     IClock clock,
-    ILogger<PermitBindingService>? log = null)
+    ILogger<PermitBindingService>? log = null,
+
+    // The recalculation after the rows, in the caller's transaction; `null` (a direct constructor in tests) - the caller queues it.
+    IRecalcOutbox? outbox = null)
     : IPermitBindingService
 {
     /// <summary>Системний користувач як автор змін від дозволу (як у перерахунку).</summary>
@@ -173,7 +177,15 @@ public sealed partial class PermitBindingService(
             }
         }
 
-        return Finish(documentId, created, warnings, changed, entryInstanceId);
+        var materialized = Finish(documentId, created, warnings, changed, entryInstanceId);
+        if (outbox is null || materialized is not { ChangedCells.Count: > 0, EntryTableInstanceId: not 0 })
+        {
+            return materialized;
+        }
+
+        var projectId = await db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).SingleAsync(ct).ConfigureAwait(false);
+        await outbox.AddDocumentsAsync([(projectId, new CalculationTarget(documentId, periodKey))], ct).ConfigureAwait(false);
+        return materialized with { RecalculationQueued = true };
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Permit binding {Code} of document {DocumentId} could not be planned.")]

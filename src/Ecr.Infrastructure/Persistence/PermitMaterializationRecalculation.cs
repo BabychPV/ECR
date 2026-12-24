@@ -33,7 +33,7 @@ internal static partial class PermitMaterializationRecalculation
         PermitMaterialization? materialized,
         CancellationToken ct)
     {
-        if (jobs is null || materialized is not { ChangedCells: { Count: > 0 } cells, EntryTableInstanceId: not 0 })
+        if (jobs is null || materialized is not { RecalculationQueued: false, ChangedCells: { Count: > 0 } cells, EntryTableInstanceId: not 0 })
         {
             return;
         }
