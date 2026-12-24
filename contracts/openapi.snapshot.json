@@ -109667,10 +109667,10 @@
       "name": "DocumentPurge"
     },
     {
-      "name": "DocumentSourceRefresh"
+      "name": "Documents"
     },
     {
-      "name": "Documents"
+      "name": "DocumentSourceRefresh"
     },
     {
       "name": "DocumentSources"
