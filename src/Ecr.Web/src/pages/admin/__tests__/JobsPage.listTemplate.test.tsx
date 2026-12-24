@@ -129,6 +129,70 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
     await waitFor(() => expect(shownIds()).toEqual(['exp-1']));
   });
 
+  /** The server as it is: the state first, then the 50 newest. Two failures stand behind 60 newer successes. */
+  function respondLikeServer(): string[] {
+    const at = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const queue = [
+      ...Array.from({ length: 60 }, (_, i) => ({ ...jobs[3]!, jobId: `ok-${String(i)}`, updatedAt: at(i) })),
+      { ...jobs[2]!, jobId: 'fail-1', updatedAt: at(100) },
+      { ...jobs[2]!, jobId: 'fail-2', updatedAt: at(200) },
+    ];
+    const lists: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost');
+        const json = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        if (url.pathname === '/api/v1/jobs/summary') return json({ running: 0, queued: 0, failed24h: 2, succeeded24h: 60, avgStartLatencyMs: null });
+        if (url.pathname !== '/api/v1/jobs') return json(null);
+        const state = url.searchParams.get('state');
+        lists.push(state ?? '');
+        return json(queue.filter((job) => state === null || job.state === state).slice(0, 50));
+      }),
+    );
+    return lists;
+  }
+
+  it('the failures the tile counts open from it, however many newer jobs there are', async () => {
+    respondLikeServer();
+    show();
+    await waitFor(() => expect(shownIds()).toHaveLength(50));
+
+    fireEvent.click(screen.getByRole('button', { name: /⟦jobs.statFailed⟧/ }));
+
+    await waitFor(() => expect(shownIds()).toEqual(['fail-1', 'fail-2']));
+  });
+
+  it.each([
+    ['Cancelled', 'Cancelled'],
+    // The server stores these as Succeeded and makes the finer state for the answer: asked by its own name it would refuse (422).
+    ['SucceededWithErrors', 'Succeeded'],
+    ['SucceededWithIssues', 'Succeeded'],
+    ['FannedOut', 'Succeeded'],
+  ])('the filter %s asks the server for %s', async (chosen, asked) => {
+    const lists = respondLikeServer();
+    show(`/admin/jobs?state=${chosen}`);
+
+    await waitFor(() => expect(lists).toEqual([asked]));
+  });
+
+  // Type and search look through the jobs received, and there are never more than 50: a person must know that an older one can be missing.
+  it.each([
+    ['?q=taras', 'Search', true],
+    ['?type=Ecr.Application.Ports.IExcelExportJob', 'the type', true],
+    ['?q=taras&state=Succeeded', 'Search among one state', true],
+    ['?state=FannedOut', 'a finer reading of Succeeded', true],
+    ['', 'no search', false],
+    ['?state=Succeeded', 'only the state, which the server filters', false],
+    ['?q=taras&state=Failed', 'two failures, all received', false],
+  ])('%s (%s): the line about the newest 50 is shown = %s', async (search, _what, expected) => {
+    respondLikeServer();
+    show(`/admin/jobs${search}`);
+    await waitFor(() => expect(document.querySelector('tbody [data-job-open]') ?? screen.queryByText('⟦jobs.noMatch⟧')).not.toBeNull());
+
+    expect(screen.queryByText('⟦jobs.newestOnly (count=50)⟧') !== null).toBe(expected);
+  });
+
   it('N4-03: «усі провалені» (state без since) показує і старий провал', async () => {
     const old = { ...jobs[2], jobId: 'old-fail', updatedAt: '2026-01-01T00:00:00Z' };
 
