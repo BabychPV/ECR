@@ -1,6 +1,9 @@
 // src/Ecr.Infrastructure/Persistence/LateRowReader.cs
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +15,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="RowId">Row.</param>
 internal sealed record LateRow(long TableInstanceId, long RowId);
 
-/// <summary><see cref="LateRowRule"/> for the rows of table instances, in one command.</summary>
+/// <summary><see cref="LateRowRule"/> for the rows of table instances, in one command; in two for a year that lies in the archive.</summary>
 /// <remarks>
 /// Only the first month of the year can have such rows: it holds the rows of the whole year, any other approved month does not get
 /// them. So the answer for another month is empty by the calendar, and the id of the row is the one the rule asks for.
@@ -36,25 +39,59 @@ internal static class LateRowReader
             return [];
         }
 
-        var period = periodKey.Value;
-        var yearStart = periodKey.Year * 100;
-        var ids = System.Text.Json.JsonSerializer.Serialize(tableInstanceIds);
-        var yearlyToo = view == LateRowsOf.Month;
-        return await db.Database.SqlQuery<LateRow>($"""
+        var ids = JsonSerializer.Serialize(tableInstanceIds);
+        var rows = await RowsAsync(db, "doc", ids, periodKey, view, ct).ConfigureAwait(false);
+
+        // A row 0 says: this instance is not among the live tables, or only a part of it is, left there by a return that stopped.
+        List<long> archived = [.. rows.Where(r => r.RowId == 0).Select(r => r.TableInstanceId)];
+        if (archived.Count == 0)
+        {
+            return rows;
+        }
+
+        return
+        [
+            .. rows.Where(r => !archived.Contains(r.TableInstanceId)),
+            .. await RowsAsync(db, "arc", JsonSerializer.Serialize(archived), periodKey, view, ct).ConfigureAwait(false),
+        ];
+    }
+
+    /// <summary>The late rows among the live tables or in the archive; for the live ones also which instances the archive holds.</summary>
+    private static Task<List<LateRow>> RowsAsync(
+        EcrDbContext db, string schema, string ids, PeriodKey periodKey, LateRowsOf view, CancellationToken ct)
+    {
+        const string InArchive = """
+
+            UNION ALL
+            SELECT CAST(x.[value] AS bigint), CAST(0 AS bigint)
+            FROM   OPENJSON({0}) x
+            WHERE  NOT EXISTS (SELECT 1 FROM doc.TableInstance li JOIN doc.Document ld ON ld.Id = li.DocumentId
+                               WHERE li.PeriodKey = {1} AND li.Id = CAST(x.[value] AS bigint)
+                                 AND ISNULL((SELECT TOP (1) ar.Direction FROM itg.ArchiveRun ar
+                                             WHERE ar.ProjectId = ld.ProjectId AND ar.Status = 'Completed'
+                                               AND ar.FromPeriodKey <= {1} AND ar.ToPeriodKey >= {1}
+                                             ORDER BY ar.StartedAt DESC, ar.Id DESC), '') <> {7})
+            """;
+        var text = $$"""
             SELECT r.TableInstanceId, r.Id AS RowId
-            FROM   OPENJSON({ids}) x
-            JOIN   doc.TableInstance ti    ON ti.PeriodKey = {period} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
+            FROM   OPENJSON({0}) x
+            JOIN   {{schema}}.TableInstance ti ON ti.PeriodKey = {1} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
             JOIN   doc.Document d          ON d.Id = ti.DocumentId
             JOIN   cfg.TableDef td         ON td.Id = ti.TableDefId
             JOIN   cfg.SheetDef sd         ON sd.Id = td.SheetDefId
-            JOIN   cfg.TemplateVersion v   ON v.Id = sd.TemplateVersionId AND v.WorkflowMode <> {(byte)WorkflowMode.None}
-                                          AND ({yearlyToo} = 1 OR v.Layout <> {(byte)TemplateLayout.YearWithMonthColumns})
-            JOIN   wf.ApprovalState a      ON a.DocumentId = ti.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = {period}
-                                          AND a.SheetCopyId IS NULL AND a.Status = {(byte)DocumentStatus.Approved}
-            JOIN   doc.TableRow r          ON r.PeriodKey = {period} AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
+            JOIN   cfg.TemplateVersion v   ON v.Id = sd.TemplateVersionId AND v.WorkflowMode <> {2}
+                                          AND ({3} = 1 OR v.Layout <> {4})
+            JOIN   wf.ApprovalState a      ON a.DocumentId = ti.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = {1}
+                                          AND a.SheetCopyId IS NULL AND a.Status = {5}
+            JOIN   {{schema}}.TableRow r   ON r.PeriodKey = {1} AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
                                           AND r.RowDefId IS NULL AND r.Id > a.ApprovedRowMark
             WHERE  NOT EXISTS (SELECT 1 FROM doc.Period p
-                               WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {yearStart} AND p.PeriodKey < {period})
-            """).ToListAsync(ct).ConfigureAwait(false);
+                               WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {6} AND p.PeriodKey < {1})
+            """ + (schema == "doc" ? InArchive : string.Empty);
+        return db.Database
+            .SqlQuery<LateRow>(FormattableStringFactory.Create(
+                text, ids, periodKey.Value, (byte)WorkflowMode.None, view == LateRowsOf.Month, (byte)TemplateLayout.YearWithMonthColumns,
+                (byte)DocumentStatus.Approved, periodKey.Year * 100, ArchiveRun.ToArchive))
+            .ToListAsync(ct);
     }
 }
