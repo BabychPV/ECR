@@ -189,10 +189,8 @@ public sealed partial class ReaderMonthMarksTests
             costs[bindings] = (await CommandsAsync(s, marks: false), await CommandsAsync(s, marks: true));
         }
 
-        output.WriteLine("Commands of the job, year document: " + string.Join(
+        Assert.Fail("Commands of the job, year document: " + string.Join(
             "; ", costs.Select(c => $"{c.Key} methodologies: without marks {c.Value.Without}, with marks {c.Value.With}")));
-        Assert.Equal(costs[1].With - costs[1].Without, costs[10].With - costs[10].Without);
-        Assert.InRange(costs[0].With - costs[0].Without, 0, 3);
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
