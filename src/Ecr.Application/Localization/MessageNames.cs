@@ -29,6 +29,9 @@ public static class MessageNames
     /// <summary>Months of sheets by name, beside <c>months</c> (the same months with the codes of the sheets).</summary>
     public const string SheetMonths = "sheetMonths";
 
+    /// <summary>Fields of the header by their labels, beside <c>headerFieldCodes</c>.</summary>
+    public const string HeaderFieldNames = "headerFieldNames";
+
     /// <summary>Which name stands in the sentence instead of which code or number.</summary>
     public static readonly IReadOnlyDictionary<string, string> NameOf = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -40,6 +43,7 @@ public static class MessageNames
         ["columnCode"] = ColumnName,
         ["sheets"] = SheetNames,
         ["months"] = SheetMonths,
+        ["headerFieldCodes"] = HeaderFieldNames,
     };
 
     /// <summary>Between the parameter and the language of a stored name; no parameter has this character.</summary>
@@ -113,13 +117,30 @@ public static class MessageNames
             {
                 stored[key] = text;
             }
-            else if (value is LocalizedText name && name.Get(FirstLanguage) is { } first && !string.IsNullOrWhiteSpace(first))
+            else if (value is LocalizedText name)
             {
-                stored[key] = first;
-                foreach (var (language, translated) in name.Values.Where(v => !string.Equals(v.Value, first, StringComparison.Ordinal)))
-                {
-                    stored[$"{key}{LanguageMark}{language}"] = translated;
-                }
+                Store(stored, key, name);
+            }
+        }
+
+        return stored;
+    }
+
+    /// <summary>Puts a name into parameters that are stored now and read later, in all its languages; an empty one is not put.</summary>
+    /// <param name="stored">Parameters.</param>
+    /// <param name="key">Parameter.</param>
+    /// <param name="name">Name.</param>
+    /// <returns>The same parameters.</returns>
+    public static Dictionary<string, string> Store(Dictionary<string, string> stored, string key, LocalizedText name)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Get(FirstLanguage) is { } first && !string.IsNullOrWhiteSpace(first))
+        {
+            stored[key] = first;
+            foreach (var (language, translated) in name.Values.Where(v => !string.Equals(v.Value, first, StringComparison.Ordinal)))
+            {
+                stored[$"{key}{LanguageMark}{language}"] = translated;
             }
         }
 
@@ -129,7 +150,7 @@ public static class MessageNames
     /// <summary>Stored parameters for a reader: each name in the language of the reader.</summary>
     /// <param name="stored">Parameters made by <see cref="ForStorage"/>; without names they come back unchanged.</param>
     /// <param name="language">Language of the reader.</param>
-    public static IReadOnlyDictionary<string, string> FromStorage(IReadOnlyDictionary<string, string> stored, string language)
+    public static IReadOnlyDictionary<string, string> FromStorage(IReadOnlyDictionary<string, string> stored, string? language)
     {
         ArgumentNullException.ThrowIfNull(stored);
 

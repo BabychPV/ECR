@@ -310,7 +310,7 @@ public sealed class ValidateDocumentHandler(
                 // ✎ B2 L2 (знахідка 15): значення шапки — у Id полів версії ПЕРІОДУ (як `headerSnapshot`).
                 var rawHeader = await headers.GetValuesForVersionAsync(documentId, instances[0].TemplateVersionId, ct)
                     .ConfigureAwait(false);
-                var emptyHeader = RequiredHeaderCheck.EmptyCodes(requiredHeader, rawHeader);
+                var emptyHeader = RequiredHeaderCheck.EmptyFields(requiredHeader, rawHeader);
                 if (emptyHeader.Count > 0)
                 {
                     messages.Add(RequiredHeaderCheck.ToMessage(emptyHeader));

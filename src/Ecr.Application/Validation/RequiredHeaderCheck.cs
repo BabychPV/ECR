@@ -1,3 +1,4 @@
+using Ecr.Application.Localization;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
@@ -10,7 +11,7 @@ namespace Ecr.Application.Validation;
 /// Єдине місце правила для <c>SubmitSheetHandler</c> (відмова) і <c>ValidateDocumentHandler</c> («Перевірити»).
 /// </summary>
 /// <remarks>
-/// ⚠ Лише КОДИ порожніх полів, жодного значення шапки. Видимості (Column/Table) у шапки немає, тому
+/// ⚠ Лише коди й підписи порожніх полів, жодного значення шапки. Видимості (Column/Table) у шапки немає, тому
 /// <see cref="HiddenValidationIssues.CanSee"/> пропускає це повідомлення читачеві будь-якого доступу.
 /// </remarks>
 public static class RequiredHeaderCheck
@@ -26,23 +27,33 @@ public static class RequiredHeaderCheck
     public static List<HeaderFieldDef> RequiredFields(IEnumerable<HeaderFieldDef> fields)
         => [.. fields.Where(f => !f.IsDeleted && f.IsRequired)];
 
-    /// <summary>Коди обов'язкових полів без значення, у порядку шапки.</summary>
-    public static List<string> EmptyCodes(
+    /// <summary>Required fields without a value, in the order of the header.</summary>
+    public static List<HeaderFieldDef> EmptyFields(
         IReadOnlyList<HeaderFieldDef> required, IReadOnlyDictionary<int, DocumentHeaderValueData> values)
         => [.. required
             .Where(f => !values.TryGetValue(f.Id, out var value) || IsBlank(value))
-            .OrderBy(f => f.Ordinal).ThenBy(f => f.Code, StringComparer.Ordinal)
-            .Select(f => f.Code)];
+            .OrderBy(f => f.Ordinal).ThenBy(f => f.Code, StringComparer.Ordinal)];
 
-    /// <summary>Повідомлення «Перевірити»: одна помилка рівня документа з усіма кодами.</summary>
-    public static ValidationMessage ToMessage(IReadOnlyList<string> codes)
+    /// <summary>The fields by code, for the <c>headerFieldCodes</c> parameter.</summary>
+    public static string Codes(IEnumerable<HeaderFieldDef> fields) => string.Join(", ", fields.Select(f => f.Code));
+
+    /// <summary>The fields by their labels, in every language the labels have; a field without a label by its code.</summary>
+    public static LocalizedText Names(IReadOnlyList<HeaderFieldDef> fields)
+        => MessageNames.Compose(
+            fields.Select(f => f.LabelL10n),
+            language => string.Join(", ", fields.Select(f => MessageNames.Text(f.LabelL10n, language, f.Code))));
+
+    /// <summary>The finding of a check: one error of the document with all the empty fields.</summary>
+    public static ValidationMessage ToMessage(IReadOnlyList<HeaderFieldDef> empty)
     {
-        var joined = string.Join(", ", codes);
-        var parameters = new Dictionary<string, string> { ["headerFieldCodes"] = joined };
+        var parameters = MessageNames.Store(
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["headerFieldCodes"] = Codes(empty) },
+            MessageNames.HeaderFieldNames,
+            Names(empty));
         return new ValidationMessage(
             ValidationSeverity.Error,
             ErrorCodes.HeaderValueInvalid,
-            FallbackText.Replace("{headerFieldCodes}", joined, StringComparison.Ordinal),
+            FallbackText.Replace("{headerFieldCodes}", parameters[MessageNames.HeaderFieldNames], StringComparison.Ordinal),
             TableDefId: 0,
             RowKey: null,
             ColumnCode: null,
