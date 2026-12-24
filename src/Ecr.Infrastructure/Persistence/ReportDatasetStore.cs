@@ -408,9 +408,23 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             portion => db.ColumnDefs.AsNoTracking()
                 .Where(c => portion.Contains(c.TableDefId) && !c.IsDeleted)
                 .OrderBy(c => c.TableDefId).ThenBy(c => c.Ordinal)
-                .Select(c => new { c.TableDefId, c.Code, c.DataType, Month = c.IsMonthColumn ? c.MonthNumber : null }),
+                .Select(c => new { c.Id, c.TableDefId, c.Code, c.DataType, Month = c.IsMonthColumn ? c.MonthNumber : null }),
             ct).ConfigureAwait(false);
-        var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType, c.Month));
+        var families = new Dictionary<int, string?>();
+        foreach (var portion in columnRows.Where(c => c.Month is not null).Select(c => c.TableDefId).Distinct().Chunk(IdPortions.Size))
+        {
+            var ids = JsonSerializer.Serialize(portion);
+            var named = await db.Database.SqlQuery<MonthFamilyRow>(
+                    $"SELECT f.ColumnDefId, f.Family FROM OPENJSON({ids}) WITH (Id int '$') AS t CROSS APPLY rpt.fn_MonthFamilies(t.Id) AS f")
+                .ToListAsync(ct).ConfigureAwait(false);
+            foreach (var row in named)
+            {
+                families[row.ColumnDefId] = row.Family;
+            }
+        }
+
+        var columnsByTable = columnRows.ToLookup(
+            c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType, c.Month, families.GetValueOrDefault(c.Id)));
 
         var result = new List<TemplateTableHistory>(tables.Count);
         foreach (var key in tables)
@@ -576,4 +590,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
 
     private static bool IsUniqueViolation(DbUpdateException ex)
         => ex.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation };
+
+    /// <summary>A month column and the name of its value in a "month is a row" view.</summary>
+    private sealed record MonthFamilyRow(int ColumnDefId, string? Family);
 }

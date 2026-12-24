@@ -733,6 +733,10 @@ GO
 -- Значення - ті самі вирази W (W_m читає W: CROSS APPLY VALUES), тож маршрутизація власників, аліаси, rv і rpt.ViewSlot - як у
 -- W; власних рядків rpt.ViewSlot у W_m немає. Ім'я W_m, зайняте іншим обʼєктом (напр. широкою вʼюхою таблиці з кодом <X>_m), -
 -- W_m не створюється (широка має перевагу). Відбиток (rpt.fn_ViewsFingerprint) включає текст цієї процедури.
+-- rpt-month-rows-by-field: W_m never changes by itself - reports read it, and they count its rows. @Full = 1 builds a second view beside it,
+-- W_mm, only for a stable W that has month columns with any other code (rpt.fn_MonthFamilies): all columns of W_m in their order, then the
+-- new ones, and rows of their months.
+-- A data set reads W_mm only if it takes a new column (rpt.fn_DatasetMonthView).
 -- @Apply = 0 - лише відповідь, чи потрібен DDL (@Action Created/Altered/Unchanged/Skipped); 1 - ще й виконати (у транзакції
 -- викликача, після DDL широкої). Викликають лише генератори (EXECUTE AS OWNER): окремого GRANT не потрібно.
 CREATE OR ALTER PROCEDURE rpt.usp_GenerateMonthView
@@ -742,14 +746,16 @@ CREATE OR ALTER PROCEDURE rpt.usp_GenerateMonthView
     @Codes nvarchar(max),
     @DdlWrap nvarchar(200),
     @Apply bit,
-    @Action nvarchar(16) OUTPUT
+    @Action nvarchar(16) OUTPUT,
+    @Full bit = 0
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @mMarker nvarchar(200) = @Marker + N', місяць - рядок (D-573)';
-    DECLARE @mView nvarchar(130) = CASE WHEN LEN(@View) + 2 > 128
-                                        THEN LEFT(@View + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @View + N'_m'), 2), 12)
-                                        ELSE @View + N'_m' END;
+    DECLARE @mMarker nvarchar(200) = @Marker + CASE WHEN @Full = 1 THEN N', every month a row' ELSE N', місяць - рядок (D-573)' END,
+            @suffix nvarchar(3) = CASE WHEN @Full = 1 THEN N'_mm' ELSE N'_m' END;
+    DECLARE @mView nvarchar(130) = CASE WHEN LEN(@View + @suffix) > 128
+                                        THEN LEFT(@View + @suffix, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @View + @suffix), 2), 12)
+                                        ELSE @View + @suffix END;
     DECLARE @wid int = OBJECT_ID(N'rpt.' + QUOTENAME(@View), N'V');
     DECLARE @mid int = OBJECT_ID(N'rpt.' + QUOTENAME(@mView));
     DECLARE @existing nvarchar(max) = OBJECT_DEFINITION(@mid), @sql nvarchar(max), @list nvarchar(max), @rows nvarchar(max), @names nvarchar(max);
@@ -803,7 +809,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM @out GROUP BY Name HAVING COUNT(*) > 1)
         RETURN;   -- Skipped: ім'я не розвести
 
-    -- rpt-month-rows-by-field: month columns with any other code. They stay as they are (reports read those names) and are given once more by
+    -- Month columns with any other code (@Full = 1). They stay as they are and are given once more by
     -- month, in a column that comes last. A family of several types, or one that finds no free name, is left out, and so are all of
     -- them where the view would not hold them.
     DECLARE @new TABLE (Name nvarchar(128) NOT NULL PRIMARY KEY, Fam nvarchar(140) NOT NULL, Mo tinyint NOT NULL, O int NOT NULL,
@@ -811,7 +817,7 @@ BEGIN
     INSERT INTO @new (Name, Fam, Mo, O, ColId, TypeKey)
     SELECT c.Name, m.F, m.Mo, m.O, c.ColId, c.TypeKey
       FROM @col AS c JOIN @meta AS m ON m.Code = c.Name
-     WHERE c.Kind = 'A' AND m.F IS NOT NULL AND m.Mo BETWEEN 1 AND 12;
+     WHERE @Full = 1 AND c.Kind = 'A' AND m.F IS NOT NULL AND m.Mo BETWEEN 1 AND 12;
     INSERT INTO @new (Name, Fam, Mo, O, ColId, TypeKey)
     SELECT c.Name, n.Fam + SUBSTRING(c.Name, LEN(n.Name) + 1, 10), n.Mo, n.O, c.ColId, c.TypeKey
       FROM @col AS c JOIN @new AS n ON c.Name = n.Name + N'_Text' OR c.Name = n.Name + N'_Id'
@@ -821,6 +827,16 @@ BEGIN
     DELETE n FROM @new AS n WHERE EXISTS (SELECT 1 FROM @out AS z WHERE z.Name = n.Fam);
     IF (SELECT COUNT(*) FROM @out) + (SELECT COUNT(DISTINCT Fam) FROM @new) > 1000
         DELETE FROM @new;
+    IF @Full = 1 AND NOT EXISTS (SELECT 1 FROM @new)
+    BEGIN
+        IF @existing IS NULL
+            RETURN;   -- nothing that W_m does not give
+        SET @Action = N'Altered';
+        SET @sql = N'DROP VIEW rpt.' + QUOTENAME(@mView);
+        IF @Apply = 1
+            EXEC sys.sp_executesql @DdlWrap, N'@d nvarchar(max)', @d = @sql;
+        RETURN;
+    END;
     INSERT INTO @out (Ord, Name, Kind, Fam, Src)
     SELECT 1000000 + MIN(n.ColId), n.Fam, 'N', n.Fam, (SELECT TOP (1) x.Name FROM @new AS x WHERE x.Fam = n.Fam ORDER BY x.ColId)
       FROM @new AS n GROUP BY n.Fam;
@@ -1750,8 +1766,8 @@ UNION ALL
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяці колонок версії. Широка без змін -
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
         SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
-                              CAST(CASE WHEN @rc = 1 AND @layout = 0 THEN 1 ELSE 0 END AS tinyint) AS y, mf.Family AS f, c.Id AS o
-                         FROM cfg.ColumnDef AS c LEFT JOIN rpt.fn_MonthFamilies(@id) AS mf ON mf.ColumnDefId = c.Id AND mf.RuleNo > 0 WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
+                              CAST(CASE WHEN @rc = 1 AND @layout = 0 THEN 1 ELSE 0 END AS tinyint) AS y
+                         FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
         IF @ddl = 0
         BEGIN
@@ -3168,6 +3184,12 @@ UNION ALL
             EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
                  @Apply = 0, @Action = @mAction OUTPUT;
             SET @mNeed = CASE WHEN @mAction IN (N'Created', N'Altered') THEN 1 ELSE 0 END;
+            IF @mNeed = 0
+            BEGIN
+                EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
+                     @Apply = 0, @Action = @mAction OUTPUT, @Full = 1;
+                SET @mNeed = CASE WHEN @mAction IN (N'Created', N'Altered') THEN 1 ELSE 0 END;
+            END
         END
         IF @ddl = 1 OR @mapDiff = 1 OR @mNeed = 1
         BEGIN
@@ -3208,6 +3230,8 @@ next_group:
                 EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
             EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
                  @Apply = 1, @Action = @mAction OUTPUT;   -- ✎ D-573
+            EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
+                 @Apply = 1, @Action = @mAction OUTPUT, @Full = 1;
             COMMIT TRANSACTION;
         END TRY
         BEGIN CATCH
