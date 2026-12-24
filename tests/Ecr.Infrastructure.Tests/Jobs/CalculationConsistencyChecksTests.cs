@@ -130,6 +130,38 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
         Assert.Equal(3, Assert.Single(own).Severity);
     }
 
+    /// <summary>R4: a run of an approved month is checked against the bindings of the approval, not against the present ones.</summary>
+    /// <remarks>
+    /// Mutation: leave out <c>heldPairs</c> - the first case has no finding; leave out <c>!held.Any</c> - the second has one.
+    /// </remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task R5_an_approved_month_is_checked_against_its_own_bindings(bool boundAtApproval)
+    {
+        var world = await World.ArrangeAsync(sql);
+        var run = await world.CurrentRunAsync();
+        if (boundAtApproval)
+        {
+            await world.BindAsync("OUT_A");
+        }
+
+        await ApprovedMonths.ApproveAsync(sql, world.Doc.DocumentId, world.Doc.SheetDefId, world.Doc.PeriodKey);
+        if (boundAtApproval)
+        {
+            await ApprovedMonths.SwitchOffBindingsAsync(sql, world.Doc.TableDefId);
+        }
+        else
+        {
+            await world.BindAsync("OUT_A");
+        }
+
+        var (findings, _) = await Checks().CurrentRunNoResultsAsync(1000, CancellationToken.None);
+
+        var own = findings.Where(f => f.EntityType == CalculationConsistencyChecks.RunEntity && f.EntityId == run);
+        Assert.Equal(boundAtApproval ? 1 : 0, own.Count());
+    }
+
     /// <summary>R5: прогін без результатів і без прив'язок — законний нуль (live: прогін 10143), знахідки немає.</summary>
     [Fact]
     public async Task R5_прогін_без_прив_язок_не_знахідка()

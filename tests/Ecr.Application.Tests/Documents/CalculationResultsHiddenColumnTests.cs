@@ -66,7 +66,27 @@ public sealed class CalculationResultsHiddenColumnTests
         Assert.Equal(1m, row.Value);
     }
 
-    private static (GetCalculationResultsHandler Handler, int HiddenSheetId) Arrange(bool deny, bool sameOutputTwoTables = false)
+    /// <summary>
+    /// R4: a reader with narrowed rights sees a number by the column it is bound to. In an approved month that is the binding of the
+    /// approval: the number does not disappear when it is switched off later, and does not appear through a binding made later.
+    /// </summary>
+    /// <remarks>Mutation: ask for the present bindings - red in both lines.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [InlineData(true, "OUT_A")]
+    [InlineData(false, "OUT_B")]
+    public async Task A_narrowed_reader_sees_an_approved_month_by_the_bindings_of_the_approval(bool approved, string shown)
+    {
+        // At the approval OUT_A was bound to the visible table and OUT_B to the hidden one; now OUT_B is bound to the visible one only.
+        var (handler, _) = Arrange(deny: true, reboundAfterApproval: true, approved: approved);
+
+        var codes = (await handler.HandleAsync(Document, Period, CancellationToken.None)).Select(d => d.OutputCode);
+
+        Assert.Equal([shown], codes);
+    }
+
+    private static (GetCalculationResultsHandler Handler, int HiddenSheetId) Arrange(
+        bool deny, bool sameOutputTwoTables = false, bool reboundAfterApproval = false, bool approved = false)
     {
         var template = new TemplateBuilder();
         var visibleSheet = template.Sheet("S1");
@@ -123,6 +143,23 @@ public sealed class CalculationResultsHiddenColumnTests
                              new ColumnResultBinding(visibleTable.Id, visibleColumn.Id, 1, "OUT_A", "{}", [Version]),
                              new ColumnResultBinding(hiddenTable.Id, hiddenColumn.Id, 1, "OUT_B", "{}", [Version]),
                          ]);
+        if (reboundAfterApproval)
+        {
+            methodologies = Substitute.For<IMethodologyStore, IApprovedResultBindings>();
+            ((IApprovedResultBindings)methodologies)
+                .GetResultBindingsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>>(), true, Arg.Any<CancellationToken>())
+                .Returns(call => new ResultBindings(
+                    [new ColumnResultBinding(visibleTable.Id, visibleColumn.Id, 1, "OUT_B", "{}", [Version])],
+                    approved && call.ArgAt<IReadOnlyCollection<int>>(1).Contains(Period)
+                        ? [
+                            new ApprovedTableBindings(
+                                Period, null, visibleTable.Id, [new ColumnResultBinding(visibleTable.Id, visibleColumn.Id, 1, "OUT_A", "{}", [Version])]),
+                            new ApprovedTableBindings(
+                                Period, null, hiddenTable.Id, [new ColumnResultBinding(hiddenTable.Id, hiddenColumn.Id, 1, "OUT_B", "{}", [Version])]),
+                        ]
+                        : []));
+        }
+
         methodologies.GetVersionLabelsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
                      .Returns(new Dictionary<int, MethodologyVersionLabel>());
         methodologies.GetCalculationFreshnessAsync(

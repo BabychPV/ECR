@@ -83,6 +83,7 @@ public sealed class MonthRowResultOverlay(
     /// <param name="cells">Комірки, прочитані зі сховища.</param>
     /// <param name="monthColumns">Місячні колонки: код → Id (<see cref="MonthColumns"/>).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="sheetCopyId">Sheet copy of the viewed instance; <c>null</c> - the original.</param>
     /// <returns>Ті самі комірки, де комірки розрахункових рядків у місячних колонках замінено результатами.</returns>
     public Task<IReadOnlyList<CellRecord>> ApplyAsync(
         long documentId,
@@ -92,10 +93,11 @@ public sealed class MonthRowResultOverlay(
         IReadOnlyDictionary<string, long> rowIdsByKey,
         IReadOnlyList<CellRecord> cells,
         IReadOnlyDictionary<string, int> monthColumns,
-        CancellationToken ct)
+        CancellationToken ct,
+        long? sheetCopyId = null)
     {
         ArgumentNullException.ThrowIfNull(table);
-        return ApplyCoreAsync(documentId, periodKey, tableInstanceId, table.Id, table, rowIdsByKey, cells, monthColumns, ct);
+        return ApplyCoreAsync(documentId, periodKey, tableInstanceId, table.Id, table, rowIdsByKey, cells, monthColumns, sheetCopyId, ct);
     }
 
     private async Task<IReadOnlyList<CellRecord>> ApplyCoreAsync(
@@ -107,6 +109,7 @@ public sealed class MonthRowResultOverlay(
         IReadOnlyDictionary<string, long> rowIdsByKey,
         IReadOnlyList<CellRecord> cells,
         IReadOnlyDictionary<string, int> monthColumns,
+        long? sheetCopyId,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rowIdsByKey);
@@ -125,11 +128,18 @@ public sealed class MonthRowResultOverlay(
             return cells;
         }
 
+        // R4: an approved month keeps the bindings of its approval, a month column those of the month that owns it. Which months
+        // own a column is known only below, so all months of the year are asked for: that is the same one command.
+        IReadOnlyCollection<int> months = router is { Enabled: true }
+            ? [.. Enumerable.Range(1, 12).Select(m => (periodKey / 100 * 100) + m).Append(periodKey).Distinct()]
+            : [periodKey];
         var bindings = await IsSnapshotAsync(periodKey, ct).ConfigureAwait(false)
-            ? await snapshot!.GetColumnResultBindingsAsync(periodKey, [tableDefId], ct).ConfigureAwait(false)
-            : await methodologies.GetColumnResultBindingsAsync([tableDefId], ct).ConfigureAwait(false);
-        var versions = bindings.Where(b => b.TableDefId == tableDefId).SelectMany(b => b.VersionIds).ToHashSet();
-        if (versions.Count == 0)
+            ? await ResultBindings.ReadArchivedAsync(methodologies, snapshot!, documentId, periodKey, months, [tableDefId], ct)
+                .ConfigureAwait(false)
+            : await ResultBindings.ReadAsync(methodologies, documentId, months, [tableDefId], ct).ConfigureAwait(false);
+        var versionsOf = months.ToDictionary(
+            m => m, m => bindings.Of(m, sheetCopyId, tableDefId).SelectMany(b => b.VersionIds).ToHashSet());
+        if (versionsOf.Values.All(v => v.Count == 0))
         {
             return cells;
         }
@@ -159,7 +169,7 @@ public sealed class MonthRowResultOverlay(
         var byPeriod = new Dictionary<int, ILookup<(string Row, string Output), CalculationResultRow>>();
         foreach (var (period, read) in reads)
         {
-            if (read.Codes.Count == 0)
+            if (read.Codes.Count == 0 || !versionsOf.TryGetValue(period, out var versions) || versions.Count == 0)
             {
                 continue;
             }

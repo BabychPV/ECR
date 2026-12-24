@@ -1765,7 +1765,11 @@ public sealed partial class DocumentVersionMigrationStore(
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    /// <remarks>One seek per table, month and column asked for; a move that was interrupted has the values on the target column.</remarks>
+    /// <remarks>
+    /// One seek per table, month and column asked for; a move that was interrupted has the values on the target column. R4: an approval
+    /// that holds its bindings shows the results of those, whatever is bound now. It stays on the sheet and the columns of the source
+    /// until the move ends, so both sheets and both columns are asked for.
+    /// </remarks>
     public async Task<IReadOnlyList<VersionMigrationHiddenValue>> ListHiddenValuesAsync(
         IReadOnlyCollection<long> documentIds, IReadOnlyList<VersionMigrationColumn> columns, IReadOnlyList<VersionMigrationAddedColumn> added,
         int fromPeriodKey, CancellationToken ct)
@@ -1779,25 +1783,38 @@ public sealed partial class DocumentVersionMigrationStore(
         var documents = JsonSerializer.Serialize(documentIds);
         var pairs = JsonSerializer.Serialize(columns.SelectMany(c => new[]
         {
-            new { s = c.SourceColumnDefId, n = c.TargetColumnDefId, t = (int?)null },
-            new { s = c.TargetColumnDefId, n = c.TargetColumnDefId, t = (int?)null },
-        }).Concat(added.Select(c => new { s = c.ColumnDefId, n = c.ColumnDefId, t = (int?)c.SourceTableDefId })));
+            new { s = c.SourceColumnDefId, n = c.TargetColumnDefId, t = (int?)null, o = c.SourceColumnDefId },
+            new { s = c.TargetColumnDefId, n = c.TargetColumnDefId, t = (int?)null, o = c.SourceColumnDefId },
+        }).Concat(added.Select(c => new { s = c.ColumnDefId, n = c.ColumnDefId, t = (int?)c.SourceTableDefId, o = c.ColumnDefId })));
         return await db.Database
             .SqlQuery<VersionMigrationHiddenValue>($"""
                 SELECT DISTINCT ti.DocumentId, ti.SheetCopyId, c.n AS ColumnDefId, ti.PeriodKey
                 FROM   OPENJSON({documents}) d
                 JOIN   doc.TableInstance ti ON ti.DocumentId = CAST(d.[value] AS bigint) AND ti.PeriodKey >= {fromPeriodKey}
-                JOIN   (SELECT p.s AS Id, p.n, p.t, d.TableDefId, d.IsMonthColumn, d.MonthNumber
-                        FROM   OPENJSON({pairs}) WITH (s int, n int, t int) p JOIN cfg.ColumnDef d ON d.Id = p.s) c
+                JOIN   (SELECT p.s AS Id, p.n, p.t, p.o, d.TableDefId, d.IsMonthColumn, d.MonthNumber,
+                               st.SheetDefId AS SourceSheetId, tt.SheetDefId AS TargetSheetId
+                        FROM   OPENJSON({pairs}) WITH (s int, n int, t int, o int) p
+                        JOIN   cfg.ColumnDef d  ON d.Id = p.s
+                        JOIN   cfg.ColumnDef sc ON sc.Id = p.o
+                        JOIN   cfg.TableDef st  ON st.Id = ISNULL(p.t, sc.TableDefId)
+                        JOIN   cfg.ColumnDef tc ON tc.Id = p.n
+                        JOIN   cfg.TableDef tt  ON tt.Id = tc.TableDefId) c
                        ON ti.TableDefId IN (c.TableDefId, c.t) AND (c.t IS NULL OR c.IsMonthColumn = 0 OR c.MonthNumber = ti.PeriodKey % 100)
+                OUTER APPLY (SELECT TOP (1) a.ApprovedBindingSetId AS SetId
+                             FROM   wf.ApprovalState a
+                             WHERE  a.DocumentId = ti.DocumentId AND a.PeriodKey = ti.PeriodKey AND a.SheetDefId IN (c.SourceSheetId, c.TargetSheetId)
+                               AND  a.Status = 2 AND a.ApprovedBindingSetId IS NOT NULL
+                               AND  (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))) h
                 WHERE  EXISTS (SELECT 1 FROM doc.TableRow r
                                JOIN   doc.CellValue cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = c.Id AND cv.IsEmpty = 0
                                WHERE  r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0)
-                   OR  EXISTS (SELECT 1 FROM cfg.CalculationBinding b
+                   OR  EXISTS (SELECT 1
+                               FROM   (SELECT p.OutputCode FROM cfg.CalculationBinding p WHERE h.SetId IS NULL AND p.ColumnDefId = c.Id AND p.IsActive = 1
+                                       UNION ALL
+                                       SELECT i.OutputCode FROM cfg.ApprovedBindingSetItem i WHERE i.SetId = h.SetId AND i.ColumnDefId IN (c.Id, c.o)) b
                                JOIN   calc.CalculationResult res ON res.PeriodKey = ti.PeriodKey AND res.DocumentId = ti.DocumentId
                                                                 AND res.TableInstanceId = ti.Id AND res.OutputCode = b.OutputCode
-                               JOIN   calc.CalculationRun run    ON run.Id = res.CalculationRunId AND run.Status = N'Current'
-                               WHERE  b.ColumnDefId = c.Id AND b.IsActive = 1)
+                               JOIN   calc.CalculationRun run    ON run.Id = res.CalculationRunId AND run.Status = N'Current')
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -3083,6 +3100,56 @@ public sealed partial class DocumentVersionMigrationStore(
         """;
 
     /// <summary>
+    /// Pairs the formulas of both versions into <c>@formulaMap</c> (<c>o</c> the old one, <c>m</c> the month or 0, <c>n</c> the new one), for the
+    /// stored errors of the formulas. Uses <c>@instances</c> and the maps of the prelude.
+    /// </summary>
+    internal const string FormulaMapSql = """
+        -- ⛔ Every pair is found by one key without OR. The old form joined the formulas of both versions directly, with "the same column or
+        -- both have none" and the same for the row: the server compared each formula of the document with each one of the database, 2.5 billion
+        -- pairs and about 25 minutes for the largest document, while the project was locked (24.12). 0 stands for "none", ids start at 1.
+        -- Without a current error in the document nothing is paired at all.
+        DECLARE @formulaMap TABLE (o int NOT NULL, m int NOT NULL, n int NOT NULL, PRIMARY KEY (o, m, n));
+        IF EXISTS (SELECT 1 FROM calc.FormulaError e JOIN @instances i ON i.PeriodKey = e.PeriodKey AND i.Id = e.TableInstanceId)
+        BEGIN
+            DECLARE @formulaTables TABLE (Id int PRIMARY KEY);
+            INSERT @formulaTables (Id)
+            SELECT o FROM @tableMap UNION SELECT n FROM @tableMap UNION SELECT t FROM @columnMap UNION SELECT t FROM @monthColumnMap;
+
+            -- The table of the formulas has no index by table: it is read once.
+            DECLARE @formulas TABLE (Id int PRIMARY KEY, TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL,
+                                     IsDeleted bit NOT NULL);
+            INSERT @formulas (Id, TableDefId, Scope, ColumnDefId, RowDefId, IsDeleted)
+            SELECT f.Id, f.TableDefId, f.Scope, ISNULL(f.ColumnDefId, 0), ISNULL(f.RowDefId, 0), f.IsDeleted
+            FROM   cfg.FormulaDef f
+            WHERE  f.TableDefId IN (SELECT t.Id FROM @formulaTables t);
+
+            DECLARE @targetFormulas TABLE (TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL, Id int NOT NULL,
+                                           PRIMARY KEY (TableDefId, Scope, ColumnDefId, RowDefId));
+            INSERT @targetFormulas (TableDefId, Scope, ColumnDefId, RowDefId, Id)
+            SELECT TableDefId, Scope, ColumnDefId, RowDefId, MIN(Id) FROM @formulas WHERE IsDeleted = 0
+            GROUP BY TableDefId, Scope, ColumnDefId, RowDefId;
+
+            -- ⛔ The key of the target first, as plain columns, and only then the join: with the key as an expression over the maps in one
+            -- statement the server compared all with all again (3 minutes for 8,124 formulas).
+            DECLARE @wanted TABLE (o int NOT NULL, m int NOT NULL, TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL,
+                                   PRIMARY KEY (o, m));
+            INSERT @wanted (o, m, TableDefId, Scope, ColumnDefId, RowDefId)
+            SELECT fo.Id, ISNULL(mm.m, 0), COALESCE(mm.t, cm.t, tm.n), fo.Scope, COALESCE(mm.n, cm.n, 0), ISNULL(rm.n, 0)
+            FROM   @formulas fo
+            JOIN   @tableMap tm       ON tm.o = fo.TableDefId
+            LEFT JOIN @monthColumnMap mm ON mm.o = fo.ColumnDefId
+            LEFT JOIN @columnMap cm   ON cm.o = fo.ColumnDefId
+            LEFT JOIN @rowMap rm      ON rm.o = fo.RowDefId
+            WHERE  (fo.ColumnDefId = 0 OR COALESCE(mm.n, cm.n) IS NOT NULL) AND (fo.RowDefId = 0 OR rm.n IS NOT NULL);
+
+            INSERT @formulaMap (o, m, n)
+            SELECT w.o, w.m, fn.Id
+            FROM   @wanted w
+            JOIN   @targetFormulas fn ON fn.TableDefId = w.TableDefId AND fn.Scope = w.Scope AND fn.ColumnDefId = w.ColumnDefId AND fn.RowDefId = w.RowDefId;
+        END
+        """;
+
+    /// <summary>
     /// fx-migration-changes-approved-month: where a submitted or approved month and the first month of its year would show different
     /// values after the move to a year template. Runs after <see cref="AnchorFillSql"/> in the same batch (<c>@apply = 0</c> only) and
     /// uses its tables, so the check is no further command, whatever the number of months. What follows from a difference is
@@ -3379,18 +3446,8 @@ public sealed partial class DocumentVersionMigrationStore(
         -- ✎ R3 F2 AC-18: current formula errors (calc.FormulaError) follow their cells too. Left on the source version they were
         -- invisible to the slice, Issues and the approval refusal, and the next full run closed them with a false «resolved».
         -- A cell that has no column, row or formula in the target version is not calculated any more — its error goes.
-        DECLARE @formulaMap TABLE (o int NOT NULL, m int NOT NULL, n int NOT NULL, PRIMARY KEY (o, m, n));
-        INSERT @formulaMap (o, m, n)
-        SELECT fo.Id, ISNULL(mm.m, 0), MIN(fn.Id)
-        FROM   cfg.FormulaDef fo
-        JOIN   @tableMap tm       ON tm.o = fo.TableDefId
-        LEFT JOIN @monthColumnMap mm ON mm.o = fo.ColumnDefId
-        LEFT JOIN @columnMap cm   ON cm.o = fo.ColumnDefId
-        LEFT JOIN @rowMap rm      ON rm.o = fo.RowDefId
-        JOIN   cfg.FormulaDef fn  ON fn.TableDefId = COALESCE(mm.t, cm.t, tm.n) AND fn.Scope = fo.Scope AND fn.IsDeleted = 0
-                                 AND (fn.ColumnDefId = COALESCE(mm.n, cm.n) OR (fo.ColumnDefId IS NULL AND fn.ColumnDefId IS NULL))
-                                 AND (fn.RowDefId = rm.n OR (fo.RowDefId IS NULL AND fn.RowDefId IS NULL))
-        GROUP BY fo.Id, ISNULL(mm.m, 0);
+
+        """ + FormulaMapSql + """
 
         DELETE e
         FROM   calc.FormulaError e
@@ -3541,6 +3598,14 @@ public sealed partial class DocumentVersionMigrationStore(
 
     /// <summary>6. Склад документа і робочий процес: аркуш той самий, змінився лише його опис.</summary>
     private const string WorkflowSql = """
+        -- R4: the hidden rows of an approval go before it (foreign key without cascade).
+        DELETE h
+        FROM   wf.ApprovedHiddenRow h
+        JOIN   wf.ApprovalState a ON a.Id = h.ApprovalStateId
+        JOIN   @docs d ON d.Id = a.DocumentId
+        WHERE  a.PeriodKey >= @fromPeriod
+          AND  NOT EXISTS (SELECT 1 FROM @sheetMap m WHERE m.o = a.SheetDefId);
+
         DELETE a
         FROM   wf.ApprovalState a
         JOIN   @docs d ON d.Id = a.DocumentId
@@ -3554,6 +3619,8 @@ public sealed partial class DocumentVersionMigrationStore(
         JOIN   @sheetMap m ON m.o = a.SheetDefId
         WHERE  a.PeriodKey >= @fromPeriod;
 
+        -- R4: the bindings an approval holds follow it to the new sheet, table and columns.
+        """ + "\n" + ApprovedBindingSetSql.Translate + "\n" + """
         UPDATE e
         SET    e.SheetDefId = m.n
         FROM   wf.ApprovalEvent e

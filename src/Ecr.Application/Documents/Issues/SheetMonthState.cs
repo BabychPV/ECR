@@ -309,6 +309,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(presentTables);
 
+        // R4: an approved sheet is asked about the methodologies it was approved with, like its grid. One command for all sheets.
+        var ofMonth = await ResultBindings
+            .ReadWithoutVersionsAsync(deps.Methodologies, documentId, [periodKey], [.. presentTables], ct)
+            .ConfigureAwait(false);
+
         var messages = new List<ValidationMessage>();
         foreach (var sheet in snapshot.Sheets)
         {
@@ -318,7 +323,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 continue;
             }
 
-            var bound = await deps.Methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? [];
+            var bound = ofMonth is null
+                ? await deps.Methodologies.GetMethodologyIdsBoundToTablesAsync(tableIds, ct).ConfigureAwait(false) ?? []
+                : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(periodKey, null, t)).Distinct().Order()];
             var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
                 tableIds, bound, documentId, periodKey, ct).ConfigureAwait(false);
@@ -341,6 +348,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey,
+        Workflow.SourceCascadePendingCheck.RegistryPendingMessageKey,
         Workflow.SourceCascadePendingCheck.SourceDataChangedMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
         Workflow.SourceMonthApprovalCheck.HiddenMessageKey,
@@ -374,6 +383,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey,
+        Workflow.SourceCascadePendingCheck.RegistryPendingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
     };
 

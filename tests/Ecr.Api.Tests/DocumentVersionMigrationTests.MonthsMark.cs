@@ -226,7 +226,7 @@ public sealed partial class DocumentVersionMigrationTests
                 foreach (var state in new[] { "Queued", "Running" })
                 {
                     await SetMigratedProjectStateAsync(db, s.Doc.ProjectId, state).ConfigureAwait(true);
-                    await AssertPendingAsync(client, s, action).ConfigureAwait(true);
+                    await AssertPendingAsync(client, s, action, Ecr.Application.Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey).ConfigureAwait(true);
                 }
 
                 await SetMigratedProjectStateAsync(db, s.Doc.ProjectId, "Succeeded").ConfigureAwait(true);

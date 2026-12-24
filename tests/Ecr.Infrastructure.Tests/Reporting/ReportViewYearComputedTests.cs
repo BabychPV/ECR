@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait("Requirement", "ФВ-10.2")]
-public sealed class ReportViewYearComputedTests : IAsyncLifetime
+public sealed partial class ReportViewYearComputedTests : IAsyncLifetime
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 

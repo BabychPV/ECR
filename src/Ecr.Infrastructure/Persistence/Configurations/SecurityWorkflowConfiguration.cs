@@ -135,8 +135,15 @@ public sealed class ApprovalStateConfiguration : IEntityTypeConfiguration<Approv
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("ApprovalState", "wf", t => t.HasCheckConstraint(
-            "CK_ApprState_Reopen", "ReopenedAt IS NULL OR ReopenReason IS NOT NULL"));
+        builder.ToTable("ApprovalState", "wf", t =>
+        {
+            t.HasCheckConstraint("CK_ApprState_Reopen", "ReopenedAt IS NULL OR ReopenReason IS NOT NULL");
+
+            // R4: only an approved sheet holds content. An old build left running does not know these columns: reopening by it would
+            // leave the content, and the next approval would carry the bindings of the one before. It gets an error instead.
+            t.HasCheckConstraint(
+                "CK_ApprState_Content", "Status = 2 OR (ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL)");
+        });
 
         // Ключ — сурогат; трійка «документ × аркуш × період» тримається
         // окремим UNIQUE (02a-db-schema.md).
@@ -166,6 +173,30 @@ public sealed class ApprovalStateConfiguration : IEntityTypeConfiguration<Approv
                .WithMany()
                .HasForeignKey(x => x.SheetDefId)
                .HasConstraintName("FK_ApprState_Sheet");
+
+        // R4: no cascade - a set in use cannot be deleted.
+        builder.HasOne<Domain.Entities.Configuration.ApprovedBindingSet>()
+               .WithMany()
+               .HasForeignKey(x => x.ApprovedBindingSetId)
+               .HasConstraintName("FK_ApprState_BindingSet");
+    }
+}
+
+/// <summary>Configuration of <see cref="ApprovedHiddenRow"/>.</summary>
+/// <remarks>No cascade: whoever deletes an approval and forgets its hidden rows fails loudly instead of leaving them hidden.</remarks>
+public sealed class ApprovedHiddenRowConfiguration : IEntityTypeConfiguration<ApprovedHiddenRow>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<ApprovedHiddenRow> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("ApprovedHiddenRow", "wf");
+        builder.HasKey(x => new { x.ApprovalStateId, x.TableRowId });
+        builder.HasOne<ApprovalState>()
+               .WithMany()
+               .HasForeignKey(x => x.ApprovalStateId)
+               .HasConstraintName("FK_ApprHiddenRow_State");
     }
 }
 
