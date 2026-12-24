@@ -698,15 +698,8 @@ public sealed partial class MaterializeCollectedDataJob
         // той самий, що й поштучно; відмова екземпляра — його наслідок (розбір — той самий `AfterRefusalAsync`).
         var applied = 0;
         Exception? failure = null;
-        using var hold = WrittenCellsHold.Begin(db, recalculation is null ? null : outbox);
         foreach (var chunk in toWrite.GroupBy(w => w.Instance).Chunk(WriteBatchSize))
         {
-            hold.Forget();
-            foreach (var written in chunk)
-            {
-                hold.Expect(written.Key.Id, new CalculationTarget(written.Key.DocumentId, new PeriodKey(written.Key.PeriodKey)));
-            }
-
             var outcomes = await patcher
                 .ApplyIntegrationBatchAsync(
                     [.. chunk.Select(g => new IntegrationInstanceWrite(
@@ -715,7 +708,6 @@ public sealed partial class MaterializeCollectedDataJob
                 .ConfigureAwait(false);
 
             var recalculate = new List<CalculationTarget>();
-            var settled = new List<CalculationTarget>();
             System.Runtime.ExceptionServices.ExceptionDispatchInfo? thrown = null;
             try
             {
@@ -762,7 +754,6 @@ public sealed partial class MaterializeCollectedDataJob
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
 
                     applied += written.Applied;
-                    settled.Add(new CalculationTarget(instance.DocumentId, periodKey));
 
                     // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
                     if (written.Applied > 0)
@@ -792,7 +783,6 @@ public sealed partial class MaterializeCollectedDataJob
                     try
                     {
                         await recalculation.RequestManyAsync(recalculate, CascadeOrigins.System, CancellationToken.None).ConfigureAwait(false);
-                        await hold.ReleaseAsync(settled, CancellationToken.None).ConfigureAwait(false);
                     }
                     catch (Exception enqueueFailure)
                     {
@@ -802,7 +792,6 @@ public sealed partial class MaterializeCollectedDataJob
             }
 
             thrown?.Throw();
-            await hold.ReleaseAsync(settled, ct).ConfigureAwait(false);
         }
 
         if (failure is not null)

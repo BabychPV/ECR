@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -56,7 +57,7 @@ public sealed partial class PendingChangeNumberTests
                 Assert.Equal(3, await db.TableRows.CountAsync(r => r.PeriodKeyValue == PeriodKeyValue && !r.IsDeleted
                     && db.TableInstances.Any(i => i.Id == r.TableInstanceId && i.DocumentId == doc.DocumentId && i.TableDefId == doc.TableDefId)));
             },
-            22.75m, refusalKey: "err.ECR-SUB-4221.sourceCascadePending");
+            22.75m, refusalKey: "err.ECR-SUB-4221.ownRecalculationPending");
 
         async Task<int> OpenTablesAsync(EcrApiFactory app)
         {
@@ -67,16 +68,21 @@ public sealed partial class PendingChangeNumberTests
 
     /// <summary>The density of a version of the composition is corrected; every change of the page is queued by the same call.</summary>
     [Theory]
-    [InlineData(Middle.Formula)]
-    [InlineData(Middle.Methodology)]
-    public async Task Gas_composition(Middle kind)
+    [InlineData(Middle.Formula, false)]
+    [InlineData(Middle.Methodology, false)]
+    [InlineData(Middle.Formula, true)]
+    [InlineData(Middle.Methodology, true)]
+    public async Task Gas_composition(Middle kind, bool queueWorks)
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(PeriodKeyValue, columnCount: 2, rowCount: 1);
         await using var db = Context();
         var (_, column) = await FirstCellAsync(db, doc, doc.ColumnDefIds[1]);
 
         // The page does not change a composition that an approved calculation has used: the other case of this test approved one.
+        // Their results go too: they would be dependents of this change.
         await db.ApprovalStates.ExecuteDeleteAsync();
+        await db.CalculationRuns.Where(r => r.Status == CalculationRun.CurrentStatus)
+            .ExecuteUpdateAsync(r => r.SetProperty(x => x.Status, CalculationRun.SupersededStatus));
         var editorName = await NewUserAsync(db, doc.ProjectId);
         long version;
         string stream;
@@ -103,14 +109,19 @@ public sealed partial class PendingChangeNumberTests
             $"row.{column} * REGFIELD(REGFIND(\"STREAM_CASE\", REGFIND(\"STREAM\", \"{stream}\"), \"Case A\"), \"DENSITY_OP\")",
             4m, registries);
 
+        // What the page knows of the dependents when it queues their recalculation.
+        var gas = new GasCompositionStore(db);
+        var dependents = await gas.ListDependentYearsAsync((await gas.FindRegistriesAsync(CancellationToken.None))!, CancellationToken.None);
+        output.WriteLine($"years of dependents by reference list: {JsonSerializer.Serialize(dependents)}");
+
         await AssertApprovedNumberAsync(
-            w, typeof(IRegistryImpactRecalculationJob),
+            w, queueWorks ? null : typeof(IRegistryImpactRecalculationJob),
             async app =>
             {
                 using var editor = await SignInAsync(app, w.UserName);
                 await GasAsync(app, editor.PutAsJsonAsync(Gas($"versions/{version}"), Version(0.9m)));
             },
-            4.5m, refusalKey: "err.ECR-SUB-4221.sourceCascadePending");
+            4.5m, refusalKey: "err.ECR-SUB-4221.ownRecalculationPending");
 
         static object Version(decimal density) => new
         {

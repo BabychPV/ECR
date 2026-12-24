@@ -1093,7 +1093,6 @@ public sealed class RowStore(
 
         var created = 0;
         Application.Permits.Bindings.PermitMaterialization? materialized = null;
-        RecalcHold? hold = null;
 
         try
         {
@@ -1110,8 +1109,6 @@ public sealed class RowStore(
                         .EnterStructureAsync(documentId, exclusive: false, token)
                         .ConfigureAwait(false);
                     (created, materialized) = await CreateMissingTableInstancesAsync(documentId, periodKey, token).ConfigureAwait(false);
-                    hold = await PermitMaterializationRecalculation
-                        .HoldAsync(db, jobs, clock.UtcNow, documentId, periodKey, materialized, token).ConfigureAwait(false);
                 },
                 ct).ConfigureAwait(false);
         }
@@ -1124,7 +1121,7 @@ public sealed class RowStore(
         // ⛔ PM-10b: рядки й ліміти з дозволу вже закомічені - формули, що від них залежать, перераховуються (одна
         // coalesced-задача на відкриття; нічого не створено - нічого не ставиться). Збій постановки відкриття не ламає.
         await PermitMaterializationRecalculation
-            .EnqueueAsync(jobs, log, documentId, periodKey, materialized, db, hold, ct)
+            .EnqueueAsync(jobs, log, documentId, periodKey, materialized, ct)
             .ConfigureAwait(false);
 
         return created;

@@ -23,14 +23,7 @@ public enum SourceApprovalChange
 /// <param name="ProjectId">Проєкт документа.</param>
 /// <param name="SourceTemplateIds">Шаблони-джерела документа.</param>
 public sealed record SourceDocumentDeletion(
-    long DocumentId, IReadOnlyList<int> Years, int? ProjectId, IReadOnlyList<int> SourceTemplateIds)
-{
-    /// <summary>Documents × periods that read this one: held in the transaction of the deletion.</summary>
-    public IReadOnlyList<CalculationTarget> Consumers { get; init; } = [];
-
-    /// <summary>What the deletion holds; the trigger takes it away once every recalculation is enqueued.</summary>
-    public RecalcHold? Hold { get; init; }
-}
+    long DocumentId, IReadOnlyList<int> Years, int? ProjectId, IReadOnlyList<int> SourceTemplateIds);
 
 /// <summary>
 /// B80 (N2a, RW.2 T-A/T-B/T-C): за зв'язкою джерела в стані <c>ApprovedOnly</c> залежні бачать лише затверджені
@@ -39,8 +32,7 @@ public sealed record SourceDocumentDeletion(
 /// </summary>
 /// <remarks>
 /// ⛔ Викликати лише ПІСЛЯ коміту дії. Реалізація не кидає (крім скасування): збій постановки — у журнал, дію
-/// користувача він не валить. За вимкненим бітом <c>RecalculateDependents</c> — нічого;
-/// за стану <c>Any</c> — лише видалення документа-джерела (хук завершення перерахунку його не бачить).
+/// користувача він не валить. За стану <c>Any</c> і за вимкненим бітом <c>RecalculateDependents</c> — нічого.
 /// </remarks>
 public interface ISourceApprovalChangeTrigger
 {

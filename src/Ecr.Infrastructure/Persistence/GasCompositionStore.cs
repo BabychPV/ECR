@@ -252,30 +252,10 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListDependentYearsAsync(GasRegistryIds ids, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var rows = await Dependents(ids)
-            .Select(r => new { r.RegistryDefId, r.PeriodKey })
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        return rows
-            .GroupBy(r => r.RegistryDefId)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(r => r.PeriodKey / 100).Distinct().Order()]);
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<GasDependentDocument>> ListDependentDocumentsAsync(GasRegistryIds ids, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(ids);
-        var rows = await Dependents(ids).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        return [.. rows.Select(r => new GasDependentDocument(r.RegistryDefId, r.DocumentId, r.PeriodKey))];
-    }
-
-    /// <summary>Open and grace months of documents whose current run used a methodology that reads a list of the gas composition.</summary>
-    private IQueryable<DependentRow> Dependents(GasRegistryIds ids)
-    {
         var registryIds = ids.All.ToList();
-        return from use in db.RegistryUses.AsNoTracking().Named()
+
+        var rows = await (
+                from use in db.RegistryUses.AsNoTracking().Named()
                 where use.SourceKind == RegistryUse.MethodologyVersionSource && registryIds.Contains(use.RegistryDefId)
                 join result in db.CalculationResults.AsNoTracking() on use.SourceId equals result.MethodologyVersionId
                 join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
@@ -284,17 +264,14 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                 join period in db.Periods.AsNoTracking()
                     on new { document.ProjectId, result.PeriodKey } equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
                 where period.State == PeriodState.Open || period.State == PeriodState.Grace
-                select new DependentRow { RegistryDefId = use.RegistryDefId, DocumentId = document.Id, PeriodKey = result.PeriodKey };
-    }
+                select new { use.RegistryDefId, result.PeriodKey })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 
-    /// <summary>Row of <see cref="Dependents"/>: property names, so EF translates what is composed over it.</summary>
-    private sealed class DependentRow
-    {
-        public int RegistryDefId { get; init; }
-
-        public long DocumentId { get; init; }
-
-        public int PeriodKey { get; init; }
+        return rows
+            .GroupBy(r => r.RegistryDefId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(r => r.PeriodKey / 100).Distinct().Order()]);
     }
 
     /// <inheritdoc />

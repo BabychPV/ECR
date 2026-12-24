@@ -2672,12 +2672,9 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
 
 integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
 
-✎ `HoldAsync`/`ReleaseAsync` — для змін, що ставлять ВЛАСНІ задачі після коміту (дані PI в комірках, рядки й ліміти дозволу, склад газу, видалення документа-джерела): останнім оператором транзакції зміни документо-роки, чиї числа застаріли, стають частинами `MethodologyDocument` без методології (один оператор, одна частина на документ і рік), і подання й затвердження цих документів та їхніх споживачів відмовляють (`err.ECR-SUB-4221.sourceCascadePending`) уже від коміту. Задачі поставлено — `ReleaseAsync` видаляє частини зі своїм штампом; не поставлено — частину виконує диспетчер або закриває перерахунок документа людиною. Частину, яку чекає ще хтось (інша зміна, публікація), `ReleaseAsync` не знімає.
-
 ```csharp
 public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
 public readonly record struct RecalcIntentRef(long Id);
-public sealed record RecalcHold(string Stamp, IReadOnlyList<PublishRecalculationPart> Parts);
 public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null);
 
 public interface IRecalcIntentHandler
@@ -2689,8 +2686,6 @@ public interface IRecalcIntentHandler
 public interface IRecalcOutbox
 {
     public Task<RecalcIntentRef> AddAsync(RecalcIntent intent, CancellationToken ct);
-    public Task<RecalcHold?> HoldAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct, string? stamp = null, TimeSpan? grace = null);
-    public Task ReleaseAsync(RecalcHold hold, CancellationToken ct);
     public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct);
 }
 ```
@@ -7580,8 +7575,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   × періоду (`ApproveSheetHandler`), повернення з `Approved` (`ReopenDocumentHandler`) і видалення документа-джерела
   (`DeleteDocumentHandler`; роки читаються до видалення) ПІСЛЯ коміту ставлять ту саму злиту задачу
   `IRegistryImpactRecalculationJob` на рік — лише коли зв'язка на `approvedOnly` і біт `recalculateDependents` (або ключ)
-  увімкнено; лише оригінал аркуша; збій постановки — лише в журнал. ✎ Видалення документа-джерела ставить задачу за будь-якого стану: за `any`
-  хук завершення його не бачить (перерахунку джерела немає), і споживач затверджувався зі старим числом. Хук завершення перерахунку HSE400 за `approvedOnly`
+  увімкнено; лише оригінал аркуша; збій постановки — лише в журнал. Хук завершення перерахунку HSE400 за `approvedOnly`
   мовчить, за `any` — як доти.
 - ✎ B80 N2b — порт `ISourceMonthApprovalGate` (без нових ендпоінтів, полів і кодів): `POST /documents/{id}/submit` і
   `POST /documents/{id}/approve` (`approved: true`, будь-який крок маршруту, і оригінал, і копія аркуша) відмовляють

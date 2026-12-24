@@ -3,7 +3,6 @@ using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
-using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -32,12 +31,7 @@ namespace Ecr.Infrastructure.Jobs;
 public sealed partial class SourceApprovalChangeTrigger(
     EcrDbContext db,
     IBackgroundJobScheduler jobs,
-    ILogger<SourceApprovalChangeTrigger>? logger = null,
-
-    // The consumers of a deleted source document, held in the transaction of the deletion; without them (direct construction) - none.
-    IDependencyGraphProvider? graph = null,
-    IRegistryImpactStore? impact = null,
-    IRecalcOutbox? outbox = null) : ISourceApprovalChangeTrigger
+    ILogger<SourceApprovalChangeTrigger>? logger = null) : ISourceApprovalChangeTrigger
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -171,8 +165,7 @@ public sealed partial class SourceApprovalChangeTrigger(
     {
         try
         {
-            // Any state: a deletion has no recalculation of the source behind it, so the hook of its completion never sees it.
-            var bindings = await ActiveBindingsAsync(ct, anyState: true).ConfigureAwait(false);
+            var bindings = await ActiveBindingsAsync(ct).ConfigureAwait(false);
             if (bindings.Count == 0)
             {
                 return null;
@@ -202,15 +195,9 @@ public sealed partial class SourceApprovalChangeTrigger(
                 documentId,
                 years,
                 projectId,
-                [.. sources.Select(s => s.SourceTemplateId).Order()])
-            {
-                Consumers = await ConsumersAsync(documentId, sources, years, projectId, ct).ConfigureAwait(false),
-            };
+                [.. sources.Select(s => s.SourceTemplateId).Order()]);
         }
-
-        // With the outbox a failure here stops the deletion: without the list of consumers nothing would hold their old numbers, and
-        // after the deletion nobody can tell any more which documents read this one.
-        catch (Exception ex) when (ex is not OperationCanceledException && outbox is null)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogEnqueueFailed(_logger, documentId, ex);
             return null;
@@ -223,7 +210,7 @@ public sealed partial class SourceApprovalChangeTrigger(
         ArgumentNullException.ThrowIfNull(deletion);
         try
         {
-            var bindings = (await ActiveBindingsAsync(ct, anyState: true).ConfigureAwait(false))
+            var bindings = (await ActiveBindingsAsync(ct).ConfigureAwait(false))
                 .Where(b => deletion.SourceTemplateIds.Contains(b.SourceTemplateId))
                 .ToList();
             foreach (var binding in bindings)
@@ -237,46 +224,11 @@ public sealed partial class SourceApprovalChangeTrigger(
                         .ConfigureAwait(false);
                 }
             }
-
-            // Every job is enqueued: the gate sees them now. After a failure above the consumers stay held.
-            if (deletion.Hold is { } hold && outbox is not null)
-            {
-                await outbox.ReleaseAsync(hold, ct).ConfigureAwait(false);
-            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogEnqueueFailed(_logger, deletion.DocumentId, ex);
         }
-    }
-
-    /// <summary>
-    /// Documents × periods that read the source document in these years: the mapping of the job itself
-    /// (<see cref="SourceCascadeRouting"/>), one read per consumer template of a source and year.
-    /// </summary>
-    private async Task<IReadOnlyList<CalculationTarget>> ConsumersAsync(
-        long documentId, List<SourceLink> sources, List<int> years, int? projectId, CancellationToken ct)
-    {
-        if (graph is null || impact is null || outbox is null)
-        {
-            return [];
-        }
-
-        var snapshot = await graph.GetAsync(ct).ConfigureAwait(false);
-        var consumers = new HashSet<CalculationTarget>();
-        foreach (var edgeKey in sources.Select(s => -s.SourceTemplateId).Distinct())
-        {
-            foreach (var year in years)
-            {
-                var routed = await SourceCascadeRouting
-                    .ConsumersAsync(snapshot, impact, edgeKey, year, month: null, onCycle: null, ct, projectId).ConfigureAwait(false);
-                consumers.UnionWith(routed.SelectMany(c => c.Rows)
-                    .Where(r => r.DocumentId != documentId)
-                    .Select(r => new CalculationTarget(r.DocumentId, new PeriodKey(r.PeriodKey))));
-            }
-        }
-
-        return [.. consumers];
     }
 
     /// <summary>

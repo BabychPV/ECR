@@ -193,14 +193,6 @@ public sealed partial class RecalcOutbox(
     }
 
     /// <inheritdoc />
-    public Task<RecalcHold?> HoldAsync(
-        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct, string? stamp = null, TimeSpan? grace = null)
-        => RecalcHolds.HoldAsync(db, clock.UtcNow, targets, stamp, grace, ct);
-
-    /// <inheritdoc />
-    public Task ReleaseAsync(RecalcHold hold, CancellationToken ct) => RecalcHolds.ReleaseAsync(db, hold, _logger, ct);
-
-    /// <inheritdoc />
     public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct)
         => DispatchAsync(intent.Id, force: true, ct);
 

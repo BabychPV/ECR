@@ -41,10 +41,8 @@ public sealed class DeleteDocumentHandler(
     IAuditWriter audit,
     ICurrentUser currentUser,
     IClock clock,
-    // ✎ B80 (N2a, T-C): видалення документа-джерела — перерахунок залежних за будь-якого стану джерела, ПІСЛЯ коміту.
-    ISourceApprovalChangeTrigger? sourceTrigger = null,
-    // The documents that read the deleted one are held in the transaction of the deletion until their recalculation is enqueued.
-    IRecalcOutbox? outbox = null)
+    // ✎ B80 (N2a, T-C): видалення документа-джерела — перерахунок залежних (лише за ApprovedOnly), ПІСЛЯ коміту.
+    ISourceApprovalChangeTrigger? sourceTrigger = null)
 {
     /// <summary>Право на видалення документа.</summary>
     public const string Permission = "Document.Delete";
@@ -119,8 +117,8 @@ public sealed class DeleteDocumentHandler(
                 });
         }
 
-        // ✎ B80 (T-C): роки документа-джерела і його споживачі — ДО видалення (після нього екземплярів таблиць уже немає); поза
-        // транзакцією, лише читання. Збій читання зупиняє видалення: інакше старі числа споживачів ніщо не тримало б.
+        // ✎ B80 (T-C): роки документа-джерела — ДО видалення (після нього екземплярів таблиць уже немає); поза
+        // транзакцією, лише читання, збій — null (тригер не кидає).
         var sourceDeletion = sourceTrigger is null
             ? null
             : await sourceTrigger.PrepareDocumentDeletionAsync(documentId, ct).ConfigureAwait(false);
@@ -128,7 +126,6 @@ public sealed class DeleteDocumentHandler(
         var cells = 0;
         var lost = DocumentLostData.None;
         var ownerMode = profile.IsOwnerScoped(document.ProjectId);
-        RecalcHold? hold = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // ⛔ X8-05 (R6): структура документа — ВИНЯТКОВО й першою дією, як у переносу версії
@@ -211,18 +208,11 @@ public sealed class DeleteDocumentHandler(
                     userId,
                     currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
-
-            // Last: submit and approval of the consumers wait from the commit of the deletion on.
-            hold = outbox is null || sourceDeletion is not { Consumers.Count: > 0 }
-                ? null
-                : await outbox.HoldAsync(sourceDeletion.Consumers, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         if (sourceDeletion is not null)
         {
-            await sourceTrigger!
-                .OnSourceDocumentDeletedAsync(hold is null ? sourceDeletion : sourceDeletion with { Hold = hold }, userId, ct)
-                .ConfigureAwait(false);
+            await sourceTrigger!.OnSourceDocumentDeletedAsync(sourceDeletion, userId, ct).ConfigureAwait(false);
         }
     }
 

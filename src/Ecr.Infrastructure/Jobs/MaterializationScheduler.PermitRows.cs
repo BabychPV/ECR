@@ -32,7 +32,6 @@ public sealed partial class MaterializationScheduler
 
         var key = new PeriodKey(periodKey);
         PermitMaterialization? created = null;
-        Application.Ports.RecalcHold? hold = null;
         try
         {
             if ((await WithoutPermitRowsAsync(documentId, sheetDefId, periodKey, ct).ConfigureAwait(false)).Count == 0)
@@ -49,8 +48,6 @@ public sealed partial class MaterializationScheduler
                     // Read again under the lock: the tables may have been filled or moved to another version meanwhile.
                     var tables = await WithoutPermitRowsAsync(documentId, sheetDefId, periodKey, token).ConfigureAwait(false);
                     created = await permits.MaterializeAsync(documentId, key, tables, token).ConfigureAwait(false);
-                    hold = await PermitMaterializationRecalculation
-                        .HoldAsync(db, jobs, _clock.UtcNow, documentId, key, created, token).ConfigureAwait(false);
                 },
                 ct).ConfigureAwait(false);
         }
@@ -60,7 +57,7 @@ public sealed partial class MaterializationScheduler
             return;
         }
 
-        await PermitMaterializationRecalculation.EnqueueAsync(jobs, _logger, documentId, key, created, db, hold, ct).ConfigureAwait(false);
+        await PermitMaterializationRecalculation.EnqueueAsync(jobs, _logger, documentId, key, created, ct).ConfigureAwait(false);
     }
 
     /// <summary>Bound tables of the original sheet in the month that have no row of a permit, removed ones included.</summary>

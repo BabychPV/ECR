@@ -34,9 +34,6 @@ internal class FailFirstEnqueue : DispatchProxy
         /// <summary>Targets enqueued without a failure.</summary>
         public ConcurrentQueue<string> Enqueued { get; } = new();
 
-        /// <summary>The next enqueue fails again: the steps before it only prepared the data.</summary>
-        public void Rearm() => Interlocked.Exchange(ref _failures, 0);
-
         internal bool TakeFailure() => Interlocked.CompareExchange(ref _failures, 1, 0) == 0;
     }
 

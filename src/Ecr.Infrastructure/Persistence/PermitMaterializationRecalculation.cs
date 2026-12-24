@@ -3,7 +3,6 @@ using Ecr.Application.Documents;
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
-using Ecr.Infrastructure.Jobs;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -19,23 +18,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// ⚠ Ставиться ПІСЛЯ коміту створення екземплярів: черга в Quartz стартувала б до коміту й не побачила б рядків. Збій
-/// постановки відкриття не ламає (рядки й ліміти вже збережено) - він журналюється, а намір із транзакції створення
-/// (<see cref="HoldAsync"/>) тримає документ від подання й затвердження, доки його не перераховано.
+/// постановки відкриття не ламає (рядки й ліміти вже збережено; похідні комірки оновляться при наступному перерахунку,
+/// як було до PM-10b) - він журналюється.
 /// </para>
 /// </remarks>
 internal static partial class PermitMaterializationRecalculation
 {
-    /// <summary>
-    /// In the transaction that created the rows: holds the document until <see cref="EnqueueAsync"/> has enqueued its recalculation, so
-    /// a failure there cannot leave an old number that gets approved. One statement; nothing changed — nothing is written.
-    /// </summary>
-    public static Task<RecalcHold?> HoldAsync(
-        EcrDbContext db, IBackgroundJobScheduler? jobs, DateTime now, long documentId, PeriodKey periodKey,
-        PermitMaterialization? materialized, CancellationToken ct)
-        => jobs is null || materialized is not { ChangedCells.Count: > 0, EntryTableInstanceId: not 0 }
-            ? Task.FromResult<RecalcHold?>(null)
-            : RecalcHolds.HoldAsync(db, now, [new CalculationTarget(documentId, periodKey)], stamp: null, grace: null, ct);
-
     /// <summary>Ставить одну coalesced-задачу на документ, якщо дозвіл щось записав; інакше нічого не робить.</summary>
     public static async Task EnqueueAsync(
         IBackgroundJobScheduler? jobs,
@@ -43,8 +31,6 @@ internal static partial class PermitMaterializationRecalculation
         long documentId,
         PeriodKey periodKey,
         PermitMaterialization? materialized,
-        EcrDbContext db,
-        RecalcHold? hold,
         CancellationToken ct)
     {
         if (jobs is null || materialized is not { ChangedCells: { Count: > 0 } cells, EntryTableInstanceId: not 0 })
@@ -68,8 +54,6 @@ internal static partial class PermitMaterializationRecalculation
                     },
                     ct)
                 .ConfigureAwait(false);
-
-            await RecalcHolds.ReleaseAsync(db, hold, log, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -82,6 +66,6 @@ internal static partial class PermitMaterializationRecalculation
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "Recalculation after permit rows of document {DocumentId} was not enqueued; the document stays held, and the dispatcher of the outbox recalculates it.")]
+        Message = "Recalculation after permit rows of document {DocumentId} was not enqueued; dependants stay stale until the next recalculation.")]
     private static partial void LogEnqueueFailed(ILogger logger, Exception exception, long documentId);
 }

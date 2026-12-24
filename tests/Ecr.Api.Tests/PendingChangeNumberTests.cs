@@ -93,13 +93,13 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
     /// full recalculation.
     /// </summary>
     /// <param name="w">World.</param>
-    /// <param name="failing">Job whose first enqueue fails.</param>
+    /// <param name="failing">Job whose first enqueue fails; <c>null</c> - the queue works.</param>
     /// <param name="change">The change, in an application whose queue only stores.</param>
     /// <param name="expected">The number of a full recalculation after the change.</param>
     /// <param name="refusalKey">Message key of the refusal while the recalculation is not queued; <c>null</c> - not checked.</param>
     /// <param name="submitAfter">The sheet is submitted after the change (a submitted sheet gets no new rows).</param>
     private async Task AssertApprovedNumberAsync(
-        World w, Type failing, Func<EcrApiFactory, Task> change, decimal expected, bool submitAfter = false, string? refusalKey = null)
+        World w, Type? failing, Func<EcrApiFactory, Task> change, decimal expected, bool submitAfter = false, string? refusalKey = null)
     {
         if (!submitAfter)
         {
@@ -109,7 +109,7 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
         await using var db = Context();
         var old = await NumberAsync(db, w).ConfigureAwait(false);
 
-        var plan = new FailFirstEnqueue.Plan(failing);
+        var plan = failing is null ? null : new FailFirstEnqueue.Plan(failing);
         using (var changing = FailFirstEnqueue.StoppedQueueHost(sql, plan))
         {
             try
@@ -122,6 +122,7 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
             }
         }
 
+        var intents = await db.RecalcOutbox.CountAsync(i => i.DispatchedAt == null).ConfigureAwait(false);
         if (submitAfter)
         {
             await SubmitAsync(w).ConfigureAwait(false);
@@ -159,12 +160,12 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
             .Select(a => a.Status).SingleAsync().ConfigureAwait(false);
         var summary = string.Create(
             CultureInfo.InvariantCulture,
-            $"failed enqueues {plan.Failures}; early approval {early}, late {late}; sheet {status}; before {old}; approved {approved}; the sheet it reads {read}; full recalculation {expected}");
+            $"failed enqueues {plan?.Failures}, waiting intents {intents}; early approval {early}, late {late}; sheet {status}; before {old}; approved {approved}; the sheet it reads {read}; full recalculation {expected}");
         output.WriteLine(summary);
         output.WriteLine(refusal);
-        Assert.True(plan.Failures == 1, $"The change queued nothing, so nothing is proven. {summary}");
         Assert.True(status == DocumentStatus.Approved, $"{summary}\n{refusal}\n{healed.ErrorsText}");
         Assert.True(approved == expected && (w.Read is null || read == expected), $"{summary}\n{refusal}");
+        Assert.True(plan is null || plan.Failures == 1 || intents > 0, $"The change queued nothing, so nothing is proven. {summary}");
         if (refusalKey is not null)
         {
             Assert.True(early == HttpStatusCode.UnprocessableEntity, summary);

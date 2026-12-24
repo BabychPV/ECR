@@ -67,10 +67,7 @@ public sealed partial class SourceEventSyncJob(
     SourceEventSyncOptions? options = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null,
-
-    // The intent of the recalculation, in the transaction of the written rows (WrittenCellsHold).
-    IRecalcOutbox? outbox = null) : ISourceEventSyncJob
+    IMonthColumnRouter? monthRouter = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -946,12 +943,6 @@ public sealed partial class SourceEventSyncJob(
 
         // ── Етап 1: запис рядків.
         var appliedPeriods = new HashSet<int>();
-        using var hold = WrittenCellsHold.Begin(db, recalculation is null ? null : outbox, RowWindowFetchJob.LongRunGrace);
-        foreach (var (periodKey, instanceId) in instances)
-        {
-            hold.Expect(instanceId, new CalculationTarget(map.DocumentId, new PeriodKey(periodKey)));
-        }
-
         var writes = await WriteRowsAsync(map, plan, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
 
         // ⛔ L3-03: патчер ділить із задачею scoped-контекст і на гонці за рядок робить
@@ -1106,8 +1097,6 @@ public sealed partial class SourceEventSyncJob(
             try
             {
                 await RequestRecalculationAsync(map.DocumentId, appliedPeriods, requestedInTransaction, ct).ConfigureAwait(false);
-                await hold.ReleaseAsync(
-                    [.. instances.Keys.Union(appliedPeriods).Select(p => new CalculationTarget(map.DocumentId, new PeriodKey(p)))], ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (initial is not null)
             {

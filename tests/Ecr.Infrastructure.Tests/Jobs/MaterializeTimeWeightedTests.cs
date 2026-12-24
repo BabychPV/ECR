@@ -34,7 +34,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// тест по базі його не побачив би.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class MaterializeTimeWeightedTests(SqlServerFixture sql)
+public sealed class MaterializeTimeWeightedTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime MidJanuary = new(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);

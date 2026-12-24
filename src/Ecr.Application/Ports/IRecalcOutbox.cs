@@ -1,5 +1,3 @@
-using Ecr.Application.Calculations;
-
 namespace Ecr.Application.Ports;
 
 /// <summary>
@@ -18,11 +16,6 @@ public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJs
 /// <summary>A stored intent (its outbox row).</summary>
 /// <param name="Id">Row id.</param>
 public readonly record struct RecalcIntentRef(long Id);
-
-/// <summary>Document-years held by a change (<see cref="IRecalcOutbox.HoldAsync"/>), one stored intent each.</summary>
-/// <param name="Stamp">Who holds them: only the holder may take them away again.</param>
-/// <param name="Parts">The document-years with the periods that have to be recalculated.</param>
-public sealed record RecalcHold(string Stamp, IReadOnlyList<PublishRecalculationPart> Parts);
 
 /// <summary>What a handler did with an intent.</summary>
 /// <param name="Done">
@@ -83,30 +76,6 @@ public interface IRecalcOutbox
     /// <param name="parts">The parts, with different keys; empty - nothing is written.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task AddDueAsync(string kind, IReadOnlyList<RecalcIntent> parts, CancellationToken ct);
-
-    /// <summary>
-    /// For a change that enqueues its own jobs after the commit (a batch, a formula recalculation with its cells): holds the documents
-    /// whose numbers it makes old, in the caller's CURRENT transaction. Submit and approval of these documents and of their consumers are
-    /// refused from the commit on. The caller enqueues its jobs and calls <see cref="ReleaseAsync"/>; when it cannot, the
-    /// dispatcher recalculates the held document-years, and a recalculation of the whole document by a person frees them too.
-    /// </summary>
-    /// <remarks>One statement, one intent per document and year. Call it only when something changed.</remarks>
-    /// <param name="targets">Documents × periods; duplicates are merged, empty — nothing is written.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <param name="stamp">The same stamp for several transactions of one caller; <c>null</c> — a new one.</param>
-    /// <param name="grace">How long the caller has before the dispatcher does the work; <c>null</c> — 10 seconds.</param>
-    /// <returns>What is held; <c>null</c> — nothing.</returns>
-    /// <exception cref="InvalidOperationException">No open transaction.</exception>
-    public Task<RecalcHold?> HoldAsync(
-        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct, string? stamp = null, TimeSpan? grace = null);
-
-    /// <summary>
-    /// The jobs are enqueued: removes the held document-years, except those another change needs too or the dispatcher has taken.
-    /// A failure is only logged: what stays is recalculated once more.
-    /// </summary>
-    /// <param name="hold">Result of <see cref="HoldAsync"/>.</param>
-    /// <param name="ct">Cancellation token.</param>
-    public Task ReleaseAsync(RecalcHold hold, CancellationToken ct);
 
     /// <summary>
     /// Fast path right after the commit: dispatches this intent now instead of waiting for the dispatcher cycle.

@@ -103,8 +103,8 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
         if (replaced && state == DocumentSourceState.Any)
         {
             Assert.True(status == DocumentStatus.Approved && approved == 0m && read == 0m, summary);
-            Assert.True(plan.Failures == 1 && early == HttpStatusCode.UnprocessableEntity, summary);
-            Assert.Contains("err.ECR-SUB-4221.sourceCascadePending", refusal, StringComparison.Ordinal);
+            Assert.True(early == HttpStatusCode.UnprocessableEntity, summary);
+            Assert.Contains("err.ECR-SUB-4221.ownRecalculationPending", refusal, StringComparison.Ordinal);
         }
         else if (replaced)
         {

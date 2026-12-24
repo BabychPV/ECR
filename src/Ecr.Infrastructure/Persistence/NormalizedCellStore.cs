@@ -946,7 +946,6 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 },
                 ct).ConfigureAwait(false);
             LastUpsertRowsAffected = upsertRows;
-            WrittenCellsHold.Written(db, sets.Select(s => s.TableInstanceId));
             return Result(versions);
         }
 
