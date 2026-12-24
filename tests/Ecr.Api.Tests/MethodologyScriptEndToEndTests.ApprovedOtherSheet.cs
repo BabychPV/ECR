@@ -47,18 +47,13 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Empty(await StaleMonthsAsync(admin, s).ConfigureAwait(true));
         await PatchCellAsync(app, admin, s, rowIndex: 0, 30m).ConfigureAwait(true);
 
+        // Until the calculation of the edit has ended the month is out of date for another reason: the mark is what stays after it.
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+
         // The answer of the calculation status is kept for a few seconds.
-        var until = DateTime.UtcNow + TimeSpan.FromSeconds(45);
-        List<string> stale = [];
-        while (DateTime.UtcNow < until)
-        {
-            await Task.Delay(1000).ConfigureAwait(true);
-            stale = await StaleMonthsAsync(admin, s).ConfigureAwait(true);
-            if (stale.Count > 0 && await NoLiveAutoJobsAsync(s).ConfigureAwait(true))
-            {
-                break;
-            }
-        }
+        await Task.Delay(TimeSpan.FromSeconds(6)).ConfigureAwait(true);
+        var stale = await StaleMonthsAsync(admin, s).ConfigureAwait(true);
 
         Assert.Equal(10m, await SliceValueAsync(u.Worker, b, 0, "OUT_B").ConfigureAwait(true));
         Assert.True(stale is [var only] && only == $"{s.PeriodKey}:approved:False", $"months: {string.Join(", ", stale)}; {app.ErrorsText}");
@@ -70,7 +65,7 @@ public sealed partial class MethodologyScriptEndToEndTests
             new { sheetDefId = b.Document.SheetDefId, periodKey = s.PeriodKey, reason = "correction" }).ConfigureAwait(true);
         Assert.True(returned.IsSuccessStatusCode, await returned.Content.ReadAsStringAsync().ConfigureAwait(true));
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
-        until = DateTime.UtcNow + TimeSpan.FromSeconds(45);
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(45);
         while (stale.Count > 0 && DateTime.UtcNow < until)
         {
             await Task.Delay(1000).ConfigureAwait(true);
