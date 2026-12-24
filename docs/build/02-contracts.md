@@ -2997,6 +2997,13 @@ public interface IMethodologyVersionDeletionStore
 }
 ```
 
+#### `ITemplateConnectionStore`
+
+What the publication of a template version needs to connect its result columns to the published methodologies: the columns nobody fills,
+their tables, the methodology versions, the bindings of earlier versions of the template, and the years of documents with a month that runs
+on the version (by the version of the period, not by the one the project uses now). `TemplateOutputConnector` decides; every read costs the
+same number of commands for one and for many columns or documents.
+
 #### `ITemplateVersionDiscardStore`
 
 Відкидання чернетки версії шаблону (`DELETE /api/v1/template-versions/{id}`, право

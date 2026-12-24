@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -95,6 +96,42 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "submit gate not released after the calculation");
         Assert.Equal(20m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
         Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// The project moved to a newer version from the next year on, its calculated month stays on the old one. The month belongs to the
+    /// version it runs on: connecting a column of that version marks it, connecting a column of the newer version does not touch it.
+    /// </summary>
+    [Theory]
+    [InlineData(209908, false)]
+    [InlineData(209909, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-publish-connects-columns")]
+    public async Task Template_marks_a_month_by_the_version_it_runs_on(int periodKey, bool publishNewer)
+    {
+        var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var builder = await TemplateAuthorAsync(app, s).ConfigureAwait(true);
+        await PublishedAsync(u, s, "TV", ["OUT_A", "OUT_B"]).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        var older = s.Document.TemplateVersionId;
+        var newer = await CloneTemplateAsync(builder, older, "2.0.0.0").ConfigureAwait(true);
+        await MoveProjectFromNextYearAsync(s, newer).ConfigureAwait(true);
+        Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "nothing is published yet");
+
+        var published = publishNewer ? newer : older;
+        if (!publishNewer)
+        {
+            await BackToDraftAsync(s).ConfigureAwait(true);
+        }
+
+        await AddCalculatedAsync(s, published, "OUT_B").ConfigureAwait(true);
+        await PublishTemplateAsync(app, builder, published).ConfigureAwait(true);
+
+        Assert.Equal(["OUT_A", "OUT_B"], (await BindingsOfVersionAsync(s, published).ConfigureAwait(true)).Select(b => b.Output));
+        Assert.Equal(!publishNewer, await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true));
     }
 
     /// <summary>Two methodologies give the same result to the column: nothing is connected, the answer names both, and the version is published.</summary>
@@ -262,6 +299,17 @@ public sealed partial class MethodologyScriptEndToEndTests
         await db.Database.ExecuteSqlAsync(
             $"UPDATE cfg.TemplateVersion SET Status = 0, PublishedAt = NULL, PublishedByUserId = NULL WHERE Id = {s.Document.TemplateVersionId}")
             .ConfigureAwait(false);
+    }
+
+    /// <summary>The project uses <paramref name="newer"/> from January of the next year; its months before keep their version.</summary>
+    private static async Task MoveProjectFromNextYearAsync(Stand s, int newer)
+    {
+        await using var db = s.Builder.CreateContext();
+        var document = s.Document;
+        db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, document.TemplateId, 200001, document.TemplateVersionId));
+        db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, document.TemplateId, 210001, newer));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET TemplateVersionId = {newer} WHERE Id = {document.ProjectId}").ConfigureAwait(false);
     }
 
     private sealed record VersionBinding(int Id, string Column, int Methodology, string Output, bool IsActive, string Match);

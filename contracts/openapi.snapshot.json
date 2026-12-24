@@ -44734,7 +44734,7 @@
         "description": "What the publication of a template version connects by itself, before the press and after it.",
         "properties": {
           "connected": {
-            "description": "The connected columns by table and methodology; the first ones of a long list.",
+            "description": "The connected columns by table and methodology.",
             "items": {
               "$ref": "#/components/schemas/ConnectedColumnsDto"
             },
@@ -44746,7 +44746,7 @@
             "type": "integer"
           },
           "left": {
-            "description": "The columns that stay empty by table and reason; the first ones of a long list.",
+            "description": "The columns that stay empty by table and reason.",
             "items": {
               "$ref": "#/components/schemas/LeftColumnsDto"
             },

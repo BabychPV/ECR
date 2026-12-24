@@ -37,10 +37,13 @@ public interface ITemplateConnectionStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<EarlierColumnBinding>> ListEarlierBindingsAsync(int templateVersionId, CancellationToken ct);
 
-    /// <summary>Documents of the projects that use the version. A draft usually has none.</summary>
+    /// <summary>
+    /// Years of documents with a month that runs on the version. The version of a month is the one of its period, not the one the project
+    /// uses now: older months stay on their version when the project moves on. A draft usually has none.
+    /// </summary>
     /// <param name="templateVersionId">Template version.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyList<long>> ListDocumentIdsAsync(int templateVersionId, CancellationToken ct);
+    public Task<IReadOnlyList<DocumentYear>> ListDocumentYearsAsync(int templateVersionId, CancellationToken ct);
 
     /// <summary>Code of the template of a version: a script may name a table together with it.</summary>
     /// <param name="templateVersionId">Template version.</param>
@@ -53,6 +56,11 @@ public interface ITemplateConnectionStore
     /// <param name="ct">Cancellation token.</param>
     public Task ReplaceColumnLinksAsync(IReadOnlyCollection<int> columnDefIds, IReadOnlyList<MonthInputAlias> links, CancellationToken ct);
 }
+
+/// <summary>A year of a document.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="Year">Year.</param>
+public readonly record struct DocumentYear(long DocumentId, int Year);
 
 /// <summary>A calculated column without a source.</summary>
 /// <param name="TemplateId">Template.</param>

@@ -16,9 +16,10 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
     /// <inheritdoc />
     public async Task<IReadOnlyList<UnconnectedColumn>> ListUnconnectedColumnsAsync(int templateVersionId, CancellationToken ct)
         => await (
-                from column in Unconnected(templateVersionId)
+                from column in Unfilled()
                 join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                where sheet.TemplateVersionId == templateVersionId && !table.IsDeleted && !sheet.IsDeleted
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
                 join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
                 orderby sheet.Ordinal, sheet.Id, table.Ordinal, table.Id, column.Ordinal, column.Id
@@ -86,12 +87,11 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
     /// <inheritdoc />
     public async Task<IReadOnlyList<EarlierColumnBinding>> ListEarlierBindingsAsync(int templateVersionId, CancellationToken ct)
         => await (
-                from column in Unconnected(templateVersionId)
+                from column in Unfilled()
                 join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
                 join before in db.TemplateVersions.AsNoTracking() on version.TemplateId equals before.TemplateId
-                where before.Id < version.Id
                 join oldSheet in db.SheetDefs.AsNoTracking()
                     on new { VersionId = before.Id, sheet.Code } equals new { VersionId = oldSheet.TemplateVersionId, oldSheet.Code }
                 join oldTable in db.TableDefs.AsNoTracking()
@@ -99,6 +99,7 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
                 join oldColumn in db.ColumnDefs.AsNoTracking()
                     on new { TableId = oldTable.Id, column.Code } equals new { TableId = oldColumn.TableDefId, oldColumn.Code }
                 join binding in db.CalculationBindings.AsNoTracking() on oldColumn.Id equals binding.ColumnDefId
+                where sheet.TemplateVersionId == templateVersionId && !table.IsDeleted && !sheet.IsDeleted && before.Id < version.Id
                 orderby binding.Id
                 select new EarlierColumnBinding(
                     column.Id, before.Id, binding.MethodologyId, binding.OutputCode, binding.MatchJson, binding.IsActive))
@@ -106,15 +107,46 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    /// <remarks>By the projects of the version, not by the table instances: those have no index that begins with the table.</remarks>
-    public async Task<IReadOnlyList<long>> ListDocumentIdsAsync(int templateVersionId, CancellationToken ct)
-        => await db.Documents.AsNoTracking()
-            .Where(d => db.Projects.Any(p => p.Id == d.ProjectId && p.TemplateVersionId == templateVersionId)
-                        || db.ProjectTemplates.Any(t => t.ProjectId == d.ProjectId && t.CurrentTemplateVersionId == templateVersionId))
-            .Select(d => d.Id)
-            .OrderBy(id => id)
+    /// <remarks>
+    /// From the projects and their periods, not from the table instances: those have no index that begins with the table. The version is
+    /// asked once for a project and a month, however many documents the project has.
+    /// </remarks>
+    public async Task<IReadOnlyList<DocumentYear>> ListDocumentYearsAsync(int templateVersionId, CancellationToken ct)
+    {
+        // A document without a template of its own belongs to the main template of its project.
+        var months = await (
+                from pair in (
+                    from version in db.TemplateVersions.AsNoTracking()
+                    where version.Id == templateVersionId
+                    from document in db.Documents.AsNoTracking()
+                    where document.TemplateId == null || document.TemplateId == version.TemplateId
+                    select new { document.ProjectId, document.TemplateId }).Distinct()
+                join period in db.Periods.AsNoTracking() on pair.ProjectId equals period.ProjectId
+                select new { pair.ProjectId, pair.TemplateId, period.PeriodKeyValue })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var versions = await MonthTemplateVersions
+            .FindAsync(db, months.Select(m => (m.ProjectId, m.TemplateId, m.PeriodKeyValue)), ct)
+            .ConfigureAwait(false);
+        var years = versions
+            .Where(v => v.Value == templateVersionId)
+            .Select(v => (v.Key.ProjectId, v.Key.TemplateId, Year: v.Key.PeriodKey / 100))
+            .Distinct()
+            .ToLookup(v => (v.ProjectId, v.TemplateId), v => v.Year);
+        if (years.Count == 0)
+        {
+            return [];
+        }
+
+        var documents = await IdPortions.ReadAsync(
+                years.Select(y => y.Key.ProjectId).Distinct(),
+                portion => db.Documents.AsNoTracking()
+                    .Where(d => portion.Contains(d.ProjectId))
+                    .Select(d => new { d.Id, d.ProjectId, d.TemplateId }),
+                ct)
+            .ConfigureAwait(false);
+        return [.. documents.OrderBy(d => d.Id).SelectMany(d => years[(d.ProjectId, d.TemplateId)].Select(y => new DocumentYear(d.Id, y)))];
+    }
 
     /// <inheritdoc />
     public Task<string> FindTemplateCodeAsync(int templateVersionId, CancellationToken ct)
@@ -133,12 +165,10 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
     }
 
     /// <summary>The one meaning of "nothing fills the column", as in the nightly check <c>UNBOUND_CALCULATED_COLUMN</c>.</summary>
-    private IQueryable<ColumnDef> Unconnected(int templateVersionId)
+    /// <remarks>Of every template: the caller names the version of the sheet.</remarks>
+    private IQueryable<ColumnDef> Unfilled()
         => from column in db.ColumnDefs.AsNoTracking()
            where column.DataType == CellDataType.Calculated && !column.IsDeleted
-           join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
-           join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
-           where sheet.TemplateVersionId == templateVersionId && !table.IsDeleted && !sheet.IsDeleted
                  && !db.CalculationBindings.Any(b => b.ColumnDefId == column.Id && b.IsActive)
                  && !db.FormulaDefs.Any(f => f.TableDefId == column.TableDefId && f.ColumnDefId == column.Id && !f.IsDeleted)
            select column;

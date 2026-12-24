@@ -26,10 +26,7 @@ public sealed record ColumnConnection(UnconnectedColumn Column, IReadOnlyList<Co
 public sealed record TemplateConnectionPlan(
     int TemplateVersionId, IReadOnlyList<ColumnConnection> Columns, IReadOnlyList<MethodologyVersionInfo> Versions)
 {
-    /// <summary>How many lines of each kind the answer has; the counts are always full.</summary>
-    public const int MaxLines = 50;
-
-    /// <summary>How many columns or methodologies a line names.</summary>
+    /// <summary>How many columns a line names; it has their full number too, and the page says how many more there are.</summary>
     public const int MaxNames = 5;
 
     /// <summary>Nothing to connect.</summary>
@@ -48,18 +45,16 @@ public sealed record TemplateConnectionPlan(
             [
                 .. Connected
                     .GroupBy(c => (c.Column.TableDefId, c.Fits[0].Methodology.MethodologyId))
-                    .Take(MaxLines)
                     .Select(g => new ConnectedColumnsDto(
                         g.First().Column.SheetNameL10n, g.First().Column.TableNameL10n, g.First().Fits[0].Methodology.NameL10n, g.Count())),
             ],
             [
                 .. left
                     .GroupBy(c => (c.Reason, c.Column.TableDefId, Methodologies: string.Join(',', Methodologies(c).Select(m => m.MethodologyId))))
-                    .Take(MaxLines)
                     .Select(g => new LeftColumnsDto(
                         g.Key.Reason!.Value, g.First().Column.SheetNameL10n, g.First().Column.TableNameL10n,
                         [.. g.Take(MaxNames).Select(c => c.Column.ColumnNameL10n)], g.Count(),
-                        [.. Methodologies(g.First()).Take(MaxNames).Select(m => m.NameL10n)])),
+                        [.. Methodologies(g.First()).Select(m => m.NameL10n)])),
             ]);
     }
 

@@ -31,8 +31,8 @@ public enum UnconnectedReason
 /// <summary>What the publication of a template version connects by itself, before the press and after it.</summary>
 /// <param name="ConnectedColumns">Columns connected to a methodology.</param>
 /// <param name="LeftColumns">Result columns that stay empty.</param>
-/// <param name="Connected">The connected columns by table and methodology; the first ones of a long list.</param>
-/// <param name="Left">The columns that stay empty by table and reason; the first ones of a long list.</param>
+/// <param name="Connected">The connected columns by table and methodology.</param>
+/// <param name="Left">The columns that stay empty by table and reason.</param>
 public sealed record TemplateConnectionsDto(
     int ConnectedColumns, int LeftColumns, IReadOnlyList<ConnectedColumnsDto> Connected, IReadOnlyList<LeftColumnsDto> Left);
 
