@@ -160,6 +160,7 @@ test('monthLink: a yearly document opened by a link to a month stands on that mo
   await strip(12).click();
   await expectMonth(page, world, 12);
   await expect(header(12), 'the column of December').toBeInViewport({ ratio: 0.9, timeout: 15_000 });
+  await expect(strip(12), 'the strip keeps the focus: a person goes on with the keys').toBeFocused();
   await page.screenshot({ path: `${Shots}/strip-december.png` });
   await strip(2).click();
   await expect(header(2), 'the column of February').toBeInViewport({ ratio: 0.9, timeout: 15_000 });

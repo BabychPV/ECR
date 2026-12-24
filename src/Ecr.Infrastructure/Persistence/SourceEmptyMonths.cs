@@ -1,11 +1,11 @@
 // src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs
-using System.Text.RegularExpressions;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Expressions.Binding;
 using Ecr.Expressions.Evaluation;
 using Ecr.Expressions.Parsing;
@@ -45,12 +45,14 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="results">Результати прогонів (розрахункові рядки джерела).</param>
 /// <param name="cache">Кеш складу; <c>null</c> — без кешу.</param>
 /// <param name="mentions">b25: кеш формул версій, що читають склад; <c>null</c> — без кешу.</param>
-public sealed partial class SourceEmptyMonths(
+/// <param name="monthCodes">Naming of month columns that a template does not link; <c>null</c> — the default.</param>
+public sealed class SourceEmptyMonths(
     EcrDbContext db,
     IDependencyGraphProvider graph,
     ICalculationResultStore results,
     SourceDocumentCompositionCache? cache,
-    FormulaMentionCache? mentions = null)
+    FormulaMentionCache? mentions = null,
+    MonthColumnCodes? monthCodes = null)
 {
     private static readonly Parser Parser = new();
 
@@ -318,14 +320,32 @@ public sealed partial class SourceEmptyMonths(
             .Select(f => f.ColumnDefId!.Value)
             .Distinct()
             .ToList();
-        var bridges = (await db.ColumnDefs.AsNoTracking()
-                .Where(c => mentioned.Contains(c.Id))
-                .Select(c => new { c.TableDefId, c.Code, c.IsMonthColumn })
-                .ToListAsync(ct).ConfigureAwait(false))            .GroupBy(b => b.TableDefId)
+        var bridgeColumns = await db.ColumnDefs.AsNoTracking()
+            .Where(c => mentioned.Contains(c.Id))
+            .Select(c => new { c.Id, c.TableDefId, c.Code, Month = c.IsMonthColumn ? c.MonthNumber : null })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        // months-by-data: a version reads a month column by its code or by the name whose month it holds, and the links of the template
+        // say which name that is (the rule of the calculation, MonthColumnNames).
+        var monthTables = bridgeColumns.Where(c => c.Month is not null).Select(c => c.TableDefId).Distinct().ToList();
+        var links = monthTables.Count == 0
+            ? []
+            : await (
+                    from link in db.MonthInputAliases.AsNoTracking()
+                    join column in db.ColumnDefs.AsNoTracking() on link.ColumnDefId equals column.Id
+                    where monthTables.Contains(link.TableDefId) && !column.IsDeleted
+                    select new { link.TableDefId, link.Alias, link.MonthNumber, link.ColumnDefId })
+                .ToListAsync(ct).ConfigureAwait(false);
+        var linksOf = links.ToLookup(l => l.TableDefId, l => new MonthLink(l.Alias, l.MonthNumber, l.ColumnDefId));
+        var bridges = bridgeColumns
+            .GroupBy(b => b.TableDefId)
             .ToDictionary(
                 g => g.Key,
-                g => g.Select(b => b.IsMonthColumn ? MonthSuffix().Replace(b.Code, string.Empty) : b.Code)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase));
+                g =>
+                {
+                    var names = new MonthColumnNames(linksOf[g.Key], monthCodes ?? MonthColumnCodes.Default);
+                    return g.SelectMany(b => names.NamesOf(b.Id, b.Code, b.Month).Append(b.Code)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                });
 
         var direct = (await db.MethodologyVersions.AsNoTracking()
                 .Where(v => versionIds.Contains(v.Id) && v.ScriptText != null
@@ -521,9 +541,6 @@ public sealed partial class SourceEmptyMonths(
                     facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows, f.Kind)),
         ];
     }
-
-    [GeneratedRegex(@"_M[0-9]{2}\z")]
-    private static partial Regex MonthSuffix();
 
     private sealed record EmptyMonth(int PeriodKey, int Year, int Month, ConsumerBinding Binding, IReadOnlyList<string> Streams);
 

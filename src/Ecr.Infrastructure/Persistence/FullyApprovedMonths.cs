@@ -50,7 +50,6 @@ internal static class FullyApprovedMonths
 
         var candidates = approved.Select(a => (a.DocumentId, a.PeriodKey)).Distinct().ToList();
         var ids = candidates.Select(c => c.DocumentId).Distinct().ToList();
-        var keys = candidates.Select(c => c.PeriodKey).Distinct().ToList();
 
         var documents = await db.Documents.AsNoTracking()
             .Where(d => ids.Contains(d.Id))
@@ -59,13 +58,8 @@ internal static class FullyApprovedMonths
             .ConfigureAwait(false);
         var versions = await MonthTemplateVersions.FindAsync(
                 db,
-                db.Documents.AsNoTracking()
-                    .Where(d => ids.Contains(d.Id))
-                    .Select(d => new { d.ProjectId, d.TemplateId })
-                    .Distinct()
-                    .SelectMany(
-                        g => db.Periods.Where(p => p.ProjectId == g.ProjectId && keys.Contains(p.PeriodKeyValue)),
-                        (g, p) => new ProjectTemplateMonth { ProjectId = g.ProjectId, TemplateId = g.TemplateId, PeriodKey = p.PeriodKeyValue }),
+                candidates.Where(m => documents.ContainsKey(m.DocumentId))
+                    .Select(m => (documents[m.DocumentId].ProjectId, documents[m.DocumentId].TemplateId, m.PeriodKey)),
                 ct)
             .ConfigureAwait(false);
         var withoutApproval = (await db.NoneVersionIdsAsync(ct).ConfigureAwait(false)).ToHashSet();
