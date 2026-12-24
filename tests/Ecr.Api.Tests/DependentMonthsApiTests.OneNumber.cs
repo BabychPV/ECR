@@ -63,13 +63,7 @@ public sealed partial class DependentMonthsApiTests
     public async Task An_export_from_another_month_holds_the_number_of_the_approved_month()
     {
         var s = await YearSheetAsync().ConfigureAwait(true);
-        await using (var db = s.Builder.CreateContext())
-        {
-            var roleId = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
-            db.RolePermissions.Add(new RolePermission(roleId, "Document.Export"));
-            await db.SaveChangesAsync().ConfigureAwait(true);
-        }
-
+        await AllowAsync(s, "Document.Export").ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
         await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
@@ -77,6 +71,52 @@ public sealed partial class DependentMonthsApiTests
         var text = await ExportJsonAsync(app, client, s).ConfigureAwait(true);
         Assert.True(NumberIn(text, s, "M10") == 7m, text);
         Assert.True(NumberIn(text, s, "M11") == 5m, $"approved November is 5, the file from October holds: {text}");
+    }
+
+    /// <summary>The overview "results by month" names the November value once, in November.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task The_results_of_the_year_show_a_month_once_in_its_month()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        await AllowAsync(s, "Calculation.View").ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
+
+        // The copies of the other months are still stored: the overview must leave them out, not only find none.
+        await using (var db = s.Builder.CreateContext())
+        {
+            var column = s.ColumnIds["M11"];
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                SELECT r.PeriodKey, r.Id, {column}, i.TableDefId, 7, 1
+                  FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+                 WHERE i.DocumentId = {s.Doc.DocumentId} AND i.PeriodKey <> {November} AND r.RowKey = {s.RowKeys[0]}
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS c
+                                    WHERE c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.ColumnDefId = {column})
+                """).ConfigureAwait(true);
+        }
+
+        var root = $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/calculation-results/year";
+        var summary = await client.GetFromJsonAsync<JsonElement>(new Uri($"{root}/summary?year={Year}", UriKind.Relative)).ConfigureAwait(true);
+        var shown = new List<(int Month, decimal Value)>();
+        foreach (var table in summary.GetProperty("tables").EnumerateArray().Select(t => t.GetProperty("key").GetString()))
+        {
+            var page = await client.GetFromJsonAsync<JsonElement>(
+                new Uri($"{root}/rows?year={Year}&table={table}&limit=1000", UriKind.Relative)).ConfigureAwait(true);
+            foreach (var row in page.GetProperty("rows").EnumerateArray().Where(r => r.GetProperty("outputCode").GetString() == s.ColumnCodes["M11"]))
+            {
+                shown.AddRange(row.GetProperty("values").EnumerateArray()
+                    .Select((v, i) => (Month: i + 1, Value: v))
+                    .Where(v => v.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                    .Select(v => (v.Month, decimal.Parse(v.Value.ToString(), CultureInfo.InvariantCulture))));
+            }
+        }
+
+        Assert.Equal([(11, 5m)], shown);
     }
 
     /// <summary>
@@ -100,6 +140,14 @@ public sealed partial class DependentMonthsApiTests
 
         Assert.Equal(5m, await KeptAsync(s, "M11", November).ConfigureAwait(true));
         Assert.Equal(5m, await KeptAsync(s, Free, Anchor).ConfigureAwait(true));
+    }
+
+    private static async Task AllowAsync(Scenario s, string permission)
+    {
+        await using var db = s.Builder.CreateContext();
+        var roleId = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+        db.RolePermissions.Add(new RolePermission(roleId, permission));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>October 5, November takes it over and is approved, October becomes 7.</summary>

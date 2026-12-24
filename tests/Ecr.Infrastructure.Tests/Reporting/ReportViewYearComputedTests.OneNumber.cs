@@ -73,10 +73,12 @@ public sealed partial class ReportViewYearComputedTests
                 }
             }
 
-            // The long view names the month of a cell: a copy that no month shows is not in it.
-            foreach (var row in await QueryAsync(
+            // The long view keeps a row for every stored cell (reports may count them), each with the number of the month that owns it.
+            var stored = await QueryAsync(
                          "SELECT PeriodKey, RowKey, ColumnCode, COALESCE(ValueNumeric, CAST(ValueBool AS decimal(34, 16))) "
-                         + $"FROM rpt.v_DocumentCells WHERE DocumentId = {doc} ORDER BY PeriodKey, RowKey, ColumnCode"))
+                         + $"FROM rpt.v_DocumentCells WHERE DocumentId = {doc} ORDER BY PeriodKey, RowKey, ColumnCode");
+            Assert.Equal(11, stored.Count);
+            foreach (var row in stored)
             {
                 Compare(shown, "v_DocumentCells", (int)row[0]!, (string)row[1]!, (string)row[2]!, (decimal?)row[3]);
             }
@@ -105,6 +107,7 @@ public sealed partial class ReportViewYearComputedTests
         var layouts = Substitute.For<ITemplateLayoutRegistry>();
         layouts.HasAny.Returns(true);
         layouts.IsYearVersion(versionId).Returns(true);
+        layouts.IsYearSheet(Arg.Any<int>()).Returns(true);
         await using var db = _sql.CreateContext();
         using var memory = new MemoryCache(new MemoryCacheOptions());
         var store = new MonthRoutedCellStore(
