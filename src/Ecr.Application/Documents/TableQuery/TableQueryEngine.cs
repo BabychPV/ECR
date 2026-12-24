@@ -51,6 +51,25 @@ public static class TableQueryEngine
         }
     }
 
+    /// <summary>
+    /// Kind a condition is compared as. The kind of a Formula column is only guessed from its first rows, and the client has other rows
+    /// than the server; its operator is not a guess, so for such a column the operator decides (client <c>kindForOp</c>).
+    /// </summary>
+    /// <param name="column">Column.</param>
+    /// <param name="op">Operator of the condition.</param>
+    /// <param name="kind">Filter kind of the column.</param>
+    /// <returns>Filter kind of the condition.</returns>
+    public static string KindForOp(QueryColumn column, string op, string kind)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return column.DataType != "Formula" ? kind : op switch
+        {
+            "eq" or "ne" or "lt" or "le" or "gt" or "ge" or "between" => Number,
+            "contains" or "equals" or "startsWith" => Text,
+            _ => kind,
+        };
+    }
+
     /// <summary>Cell value AS SHOWN in the grid: cell, else row default, else column default, else <c>''</c>.</summary>
     /// <param name="row">Row.</param>
     /// <param name="column">Column.</param>
@@ -92,6 +111,8 @@ public static class TableQueryEngine
             case "empty": return JsValues.IsBlank;
             case "notEmpty": return v => !JsValues.IsBlank(v);
         }
+
+        kind = KindForOp(column, filter.Op, kind);
 
         if (kind == Number)
         {

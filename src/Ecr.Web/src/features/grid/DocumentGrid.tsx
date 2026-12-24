@@ -1751,7 +1751,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ Paging: a long table — the rows of the server's view, kept per view whatever pages are loaded (`useServerQuery`).
   const { mark: markStaleRows } = serverQuery;
   useEffect(() => {
-    if (paged.view !== undefined) markStaleRows(paged.view, new Set([...deferredPending.values()].map((edit) => edit.rowKey)), { ...queryContextRef.current, pending: deferredPending });
+    if (paged.view !== undefined) markStaleRows(paged.view, { ...queryContextRef.current, pending: deferredPending });
   }, [paged.view, deferredPending, markStaleRows]);
   const staleRowsRef = useRef<ReadonlySet<string>>(NoStaleRows);
   const staleRows = useMemo(

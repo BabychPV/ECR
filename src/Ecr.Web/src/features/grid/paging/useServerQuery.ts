@@ -42,7 +42,7 @@ export interface ServerQuery {
   /** Rows of the view that no longer match after edits (#1434; kept per view, whatever pages are loaded). */
   readonly staleRows: ReadonlySet<string>;
   /** Judges the rows of the view again: the edited ones and what a recalculation changed. */
-  readonly mark: (rows: TableSliceDto, edited: Iterable<string>, context: QueryContext) => void;
+  readonly mark: (rows: TableSliceDto, context: QueryContext) => void;
   readonly refresh: () => void;
   /** Apply, a sort click, a removed condition: unsaved edits are saved first, a refused save leaves the query as it was. */
   readonly change: (next: TableQuery) => void;
@@ -180,13 +180,13 @@ export function useServerQuery(
   const append = useCallback((rowKey: string) => setView((now) => (now === null ? null : { ...now, order: [...now.order, rowKey] })), []);
 
   const mark = useCallback(
-    (rows: TableSliceDto, edited: Iterable<string>, context: QueryContext): void => {
+    (rows: TableSliceDto, context: QueryContext): void => {
       const now = viewRef.current;
       if (now === null || now.query.filters.length === 0) return;
       const { token, query: shown } = now;
       void loadQueryModule().then((module) => {
         if (gone.current || viewRef.current?.token !== token) return;
-        const stale = module.markStale(client, at, token, rows, shown, edited, context);
+        const stale = module.markStale(client, at, token, rows, shown, context);
         setMarked((known) => {
           const next = module.sameOrNext(known.token === token ? known.rows : NoStaleRows, stale);
           return known.token === token && next === known.rows ? known : { token, rows: next };

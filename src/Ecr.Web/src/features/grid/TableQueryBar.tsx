@@ -10,9 +10,8 @@ import {
   facetValuesSteps,
   filterKindOf,
   isDataRow,
-  operatorsFor,
+  operatorsOffered,
   type FacetValue,
-  type FilterKind,
   type FilterOp,
   type QueryContext,
   type QueryFilter,
@@ -89,10 +88,6 @@ const OpLabels: Readonly<Record<FilterOp, () => string>> = {
   empty: () => t('grid.query.op.empty'),
   notEmpty: () => t('grid.query.op.notEmpty'),
 };
-
-function kindOf(column: ColumnDto, slice: TableSliceDto): FilterKind {
-  return filterKindOf(column, column.dataType === 'Formula' ? slice.rows.slice(0, 50).map((row) => row.cells[column.code]) : undefined);
-}
 
 /** Work shorter than this is not announced: a line that flashes says nothing. */
 const SlowMs = 150;
@@ -259,7 +254,8 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
         : t('grid.query.alreadyFiltered', { columns: taken.slice(0, 3).map((column) => column.header).join(', ') + (taken.length > 3 ? ', …' : '') });
 
   const draftColumn = draft === null ? undefined : byCode.get(draft.col);
-  const draftKind = draftColumn === undefined ? 'text' : kindOf(draftColumn, slice);
+  const draftKind = draftColumn === undefined ? 'text' : filterKindOf(draftColumn);
+  const draftOps = useMemo(() => (draftColumn === undefined ? [] : operatorsOffered(draftColumn, slice.rows, draft?.op)), [draftColumn, slice, draft?.op]);
   const listCode = draftColumn !== undefined && (draftKind === 'set' || draftKind === 'bool') ? draftColumn.code : null;
   const [served, setServed] = useState<{ readonly code: string; readonly search: string; readonly list: ColumnDistinctDto | null } | null>(null);
   // The search box stays once the list was cut, also while a search gives a short one.
@@ -340,12 +336,11 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   };
 
   const startDraft = (column: ColumnDto, existing?: { filter: QueryFilter; index: number }): void => {
-    const kind = kindOf(column, slice);
     setValueSearch('');
     setDraft({
       index: existing?.index ?? -1,
       col: column.code,
-      op: existing?.filter.op ?? operatorsFor(kind)[0]!,
+      op: existing?.filter.op ?? operatorsOffered(column, slice.rows)[0]!,
       v: existing?.filter.v ?? '',
       v2: existing?.filter.v2 ?? '',
       vs: existing?.filter.vs ?? [],
@@ -522,7 +517,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
               <NativeSelect
                 label={t('grid.query.operator')}
                 value={draft.op}
-                data={operatorsFor(draftKind).map((op) => ({ value: op, label: OpLabels[op]() }))}
+                data={draftOps.map((op) => ({ value: op, label: OpLabels[op]() }))}
                 onChange={(event) => setDraft({ ...draft, op: event.currentTarget.value as FilterOp })}
                 data-tq-operator=""
               />

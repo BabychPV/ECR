@@ -63,15 +63,15 @@ public static class TableQueryValidator
 
     /// <summary>Every operator belongs to the filter kind of its column (the lists the grid offers, <c>operatorsOf</c>).</summary>
     /// <param name="query">Request, its columns are in the reader's view.</param>
-    /// <param name="kindOf">Filter kind by column code.</param>
+    /// <param name="kindOf">Kind the condition is compared as (<see cref="TableQueryEngine.KindForOp"/>).</param>
     /// <exception cref="BusinessRuleException">422.</exception>
-    public static void CheckOperators(TableViewQuery query, Func<string, string> kindOf)
+    public static void CheckOperators(TableViewQuery query, Func<QueryFilter, string> kindOf)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(kindOf);
         foreach (var filter in query.Filters)
         {
-            var allowed = kindOf(filter.Col) switch
+            var allowed = kindOf(filter) switch
             {
                 TableQueryEngine.Number => NumberOps,
                 TableQueryEngine.Date => DateOps,
