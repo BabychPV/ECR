@@ -196,10 +196,11 @@ public sealed partial class ReportViewYearComputedTests
     /// <param name="computed">
     /// Also calculated columns of September (K_M09) and of the year (Y_TOTAL), an entered one of January (N_M01), and a table T2 on a sheet S2.
     /// </param>
-    private async Task<Version> AddMixedVersionAsync(int templateId, bool computed = false)
+    /// <param name="number">Number of the version: a template has one of each.</param>
+    private async Task<Version> AddMixedVersionAsync(int templateId, bool computed = false, string number = "1")
     {
         await using var db = _sql.CreateContext();
-        var version = new TemplateVersion(templateId, "1", 1, Now);
+        var version = new TemplateVersion(templateId, number, 1, Now);
         db.TemplateVersions.Add(version);
         await db.SaveChangesAsync();
         _versions.Add(version.Id);

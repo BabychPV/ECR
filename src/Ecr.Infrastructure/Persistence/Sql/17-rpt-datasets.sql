@@ -174,6 +174,7 @@ GO
 -- the _PeriodKey of its rows), and one for every month that has rows which stay as they are (IsYear = 0: a copy of a sheet, a monthly
 -- version). It is small and stands BEFORE the wide view: a filter of a report by project, period or year is applied here, so the months of
 -- the other years are never read, although the rows of a year are put together from twelve of them.
+-- The months of the second part are found once for all projects (m), not anew for every period of every project.
 CREATE OR ALTER FUNCTION rpt.fn_DatasetYearList (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
 RETURNS TABLE
 AS
@@ -187,17 +188,19 @@ RETURN
     SELECT pe.ProjectId, pe.PeriodKey, pe.PeriodKey, pe.PeriodKey, 0
       FROM doc.Period AS pe
       JOIN doc.Project AS pr ON pr.Id = pe.ProjectId
-     WHERE pr.PeriodKind <> 0
-        OR EXISTS (SELECT 1
-                     FROM (SELECT ti.PeriodKey, ti.DocumentId, ti.TableDefId, ti.SheetCopyId FROM doc.TableInstance AS ti
-                           UNION ALL
-                           SELECT ta.PeriodKey, ta.DocumentId, ta.TableDefId, ta.SheetCopyId FROM arc.TableInstance AS ta) AS i
-                     JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = pe.ProjectId
-                     JOIN cfg.TableDef AS td ON td.Id = i.TableDefId AND td.Code = @TableCode
-                     JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId AND sd.Code = @SheetCode
-                     JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
-                     JOIN cfg.Template AS t ON t.Id = tv.TemplateId AND t.Code = @TemplateCode
-                    WHERE i.PeriodKey = pe.PeriodKey AND (i.SheetCopyId IS NOT NULL OR tv.Layout <> 1 OR td.LayoutKind <> 0));
+      LEFT JOIN (SELECT DISTINCT d.ProjectId, i.PeriodKey
+                   FROM (SELECT ti.PeriodKey, ti.DocumentId, ti.TableDefId, ti.SheetCopyId FROM doc.TableInstance AS ti
+                         UNION ALL
+                         SELECT ta.PeriodKey, ta.DocumentId, ta.TableDefId, ta.SheetCopyId FROM arc.TableInstance AS ta) AS i
+                   JOIN doc.Document AS d ON d.Id = i.DocumentId
+                   JOIN cfg.TableDef AS td ON td.Id = i.TableDefId AND td.Code = @TableCode
+                   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId AND sd.Code = @SheetCode
+                   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                   JOIN cfg.Template AS t ON t.Id = tv.TemplateId AND t.Code = @TemplateCode
+                  WHERE i.SheetCopyId IS NOT NULL
+                     OR tv.Layout <> 1 OR td.LayoutKind <> 0) AS m
+        ON m.ProjectId = pe.ProjectId AND m.PeriodKey = pe.PeriodKey
+     WHERE pr.PeriodKind <> 0 OR m.ProjectId IS NOT NULL;
 GO
 
 -- Months of a year sheet that have a value of their own (a cell in a column of that month or a result of its
@@ -328,6 +331,7 @@ BEGIN
     INSERT INTO @keys VALUES (N'_ProjectId'), (N'_ProjectCode'), (N'_DocumentId'), (N'_DocumentKey'), (N'_RowKey'), (N'_SheetCopyOrdinal');
     DECLARE @svc nvarchar(max) = (SELECT N', ' + CASE WHEN c.name = N'_PeriodKey' THEN N'l.KeyPeriod AS [_PeriodKey]'
                                                       WHEN c.name = N'_ProjectId' THEN N'l.ProjectId AS [_ProjectId]'
+                                                      WHEN c.name = N'_DocumentId' THEN N'o.Id AS [_DocumentId]'
                                                       WHEN c.name COLLATE DATABASE_DEFAULT IN (SELECT k.Name COLLATE DATABASE_DEFAULT FROM @keys AS k)
                                                       THEN N'w.' + QUOTENAME(c.name)
                                                       ELSE N'CAST(MAX(CASE WHEN p.IsFirst = 1 THEN '
@@ -353,9 +357,12 @@ BEGIN
     DECLARE @rank nvarchar(200) = N'CASE w.[_Status] WHEN 0 THEN 0 WHEN 3 THEN 1 WHEN 1 THEN 2 ELSE 3 END';
     DECLARE @codes nvarchar(1000) = CONCAT(N'N''', REPLACE(@TemplateCode, N'''', N''''''), N''', N''', REPLACE(@SheetCode, N'''', N''''''), N''', N''',
                                            REPLACE(@TableCode, N'''', N''''''), N'''');
+    -- o: the document stands before the wide view, like the project and the year. A filter on it does not pass the grouping by itself: a
+    -- report for one document calculated all of them.
     SET @Sql = CONCAT(N'(SELECT a.*, CAST(v.S AS tinyint) AS [_ValueStatus], CAST(COALESCE(v.S, a.[_FirstStatus]) AS tinyint) AS [_Status],
         CAST(CASE WHEN t.Taken = 1 AND a.[_FirstRecalculated] = 1 THEN 1 ELSE a.[_ValueRecalculated] END AS tinyint) AS [_RecalculatedAfterSubmission]
    FROM rpt.fn_DatasetYearList(', @codes, N') AS l
+   JOIN doc.Document AS o ON o.ProjectId = l.ProjectId
   CROSS APPLY (SELECT ', STUFF(@svc, 1, 2, N''), N',
         MIN(', @counts, @rank, N' END) AS [_ValueRank],
         ', CASE WHEN @hasTotal IS NULL THEN N'NULL' ELSE N'MIN(CASE WHEN m.PeriodKey IS NOT NULL THEN ' + @rank + N' END)' END, N' AS [_TotalRank],
@@ -373,7 +380,7 @@ BEGIN
              ELSE CONCAT(N'
    LEFT JOIN rpt.fn_DatasetYearValueMonths(', @codes, N', l.ProjectId, l.Lo, l.Hi) AS m
      ON l.IsYear = 1 AND m.DocumentId = w.[_DocumentId] AND m.PeriodKey = w.[_PeriodKey]') END, N'
-  WHERE w.[_ProjectId] = l.ProjectId AND w.[_PeriodKey] BETWEEN l.Lo AND l.Hi AND p.IsYear = l.IsYear
+  WHERE w.[_DocumentId] = o.Id AND w.[_ProjectId] = l.ProjectId AND w.[_PeriodKey] BETWEEN l.Lo AND l.Hi AND p.IsYear = l.IsYear
   GROUP BY w.[_ProjectId], w.[_ProjectCode], w.[_DocumentId], w.[_DocumentKey], w.[_RowKey], w.[_SheetCopyOrdinal]) AS a
   CROSS APPLY (SELECT ', COALESCE(N'CASE WHEN l.IsYear = 1 AND (' + @hasTaken + N') THEN 1 ELSE 0 END', N'0'), N' AS Taken, ',
                     COALESCE(N'CASE WHEN ' + @hasTotal + N' THEN 1 ELSE 0 END', N'0'), N' AS Total) AS t
