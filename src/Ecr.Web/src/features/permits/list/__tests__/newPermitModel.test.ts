@@ -22,6 +22,7 @@ const valid: NewPermitData = {
   location: '',
   validFrom: '2026-01-01',
   validTo: '2027-01-01',
+  fields: {},
 };
 
 describe('checkDetails', () => {
@@ -89,6 +90,11 @@ describe('toRequest', () => {
       reportingFlags: null,
     });
     expect(toRequest({ ...valid, location: ' Offshore ' }).location).toBe('Offshore');
+  });
+
+  it('sends the further fields the wizard asked for, and no others', () => {
+    const asked = [{ code: 'Decision', nameL10n: { en: 'Decision' }, dataType: 'String', required: true, value: null }];
+    expect(toRequest({ ...valid, fields: { Decision: ' D-1 ', Other: 'x' } }, asked).fields).toEqual({ Decision: 'D-1' });
   });
 });
 

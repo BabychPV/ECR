@@ -82,6 +82,47 @@ public sealed class PermitTypeUsageTests(SqlServerFixture sql)
         Assert.True(seen["SELECT dic.RegistryEntry"] == 1, seen.Format());
     }
 
+    /// <summary>
+    /// The number the refusal "9 of 42 permits have a value in it" says: live permits only, and an empty value isn't a value.
+    /// Mutation: drop <c>!e.IsDeleted</c> or the check for an empty value in <c>CountHeaderValuesAsync</c> - the test is red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Header_values_are_counted_in_live_permits_and_an_empty_value_does_not_count()
+    {
+        var ids = await SeedTypeAsync();
+        await AddEntriesAsync(ids.Header, "P", live: 3, deleted: 1);
+        await using (var db = sql.CreateContext())
+        {
+            var note = new RegistryFieldDef(ids.Header, EcrCode.Create("NOTE"), Text("Note"), CellDataType.String, 1);
+            var flag = new RegistryFieldDef(ids.Header, EcrCode.Create("FLAG"), Text("Flag"), CellDataType.Bool, 2);
+            var unused = new RegistryFieldDef(ids.Header, EcrCode.Create("UNUSED"), Text("Unused"), CellDataType.String, 3);
+            db.RegistryFieldDefs.AddRange(note, flag, unused);
+            await db.SaveChangesAsync();
+
+            var entries = await db.RegistryEntries.IgnoreQueryFilters()
+                .Where(e => e.RegistryDefId == ids.Header).OrderBy(e => e.Id).ToListAsync();
+            // Live, live with the text cleared, live without a value, deleted with a value.
+            db.RegistryValues.AddRange(
+                Value(entries[0], note, "first"), Value(entries[1], note, null), Value(entries[3], note, "deleted"),
+                Value(entries[0], flag, false), Value(entries[1], flag, true));
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = sql.CreateContext();
+        var usage = await Handler(read).HandleAsync($"T{_tag}", CancellationToken.None);
+
+        Assert.Equal([("NOTE", 1), ("FLAG", 2), ("UNUSED", 0)], usage.HeaderFields.Select(f => (f.Code, f.ValueCount)));
+    }
+
+    private static RegistryValue Value(RegistryEntry entry, RegistryFieldDef field, object? value)
+    {
+        var stored = new RegistryValue(entry.Id, field.Id);
+        stored.Set(field.DataType, value, null);
+        return stored;
+    }
+
     private static GetPermitTypeUsageHandler Handler(EcrDbContext db)
     {
         var access = Substitute.For<IAccessDecisionService>();

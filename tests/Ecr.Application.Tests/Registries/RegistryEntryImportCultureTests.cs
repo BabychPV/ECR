@@ -104,6 +104,21 @@ public sealed class RegistryEntryImportCultureTests
         Assert.Equal("Decimal", error.Params["dataType"]);
     }
 
+    /// <summary>Mutation: drop <c>RegistryValue.Fits</c> in <c>ResolveRowAsync</c> - the row is taken with a rounded number.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [InlineData("0.12345678901234567")]
+    [InlineData("1234567890123456789")]
+    public async Task Number_with_too_many_digits_is_a_row_error_and_nothing_changes(string cell)
+    {
+        var (report, value) = await ImportAsync("en", cell);
+
+        var error = Assert.Single(report.Errors);
+        Assert.Equal("err.ECR-REG-0422.valueNumberTooLong", error.MessageKey);
+        Assert.Equal((cell, "18", "16", "28"), (error.Params!["value"], error.Params["before"], error.Params["after"], error.Params["total"]));
+        Assert.Equal(1m, value.ValueNumeric);
+    }
+
     private async Task<(RegistryEntryImportReport Report, RegistryValue Value)> ImportAsync(string language, string cell)
     {
         _user.Language.Returns(language);

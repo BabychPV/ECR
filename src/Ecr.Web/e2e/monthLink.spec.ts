@@ -185,6 +185,31 @@ test('monthLink: a yearly document opened by a link to a month stands on that mo
   await page.screenshot({ path: `${Shots}/list-january.png` });
 });
 
+// Seen by a tester: title and strip said September, the table that came later stayed on its first columns, and the hint still named the month of the link.
+test('monthLink: a month chosen in the strip while the table is still on its way: the table opens on it', async ({ page }) => {
+  await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
+  const world = await arrange(page.request, true);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  let letGo: () => void = () => undefined;
+  const chosen = new Promise<void>((resolve) => { letGo = resolve; });
+  await page.route(/\/tables\/\d+(\/compact)?(\?|$)/, async (route) => {
+    await chosen;
+    await route.continue();
+  });
+  await page.goto(`/documents/${String(world.documentId)}?periodKey=${String(world.year * 100 + 2)}`);
+  await expectMonth(page, world, 2);
+  await expect(page.locator('[data-year-link-notice]')).toBeVisible();
+  await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(world.year * 100 + 12)}"]`).click();
+  await expect(page.locator('revo-grid')).toHaveCount(0);
+  letGo();
+
+  const december = page.locator('revo-grid revogr-header .rgHeaderCell').filter({ hasText: 'Month 12' });
+  await expect(december, 'the column of December').toBeInViewport({ ratio: 0.9, timeout: 60_000 });
+  await page.waitForTimeout(2_000);
+  await expect(december, 'and it stays there').toBeInViewport({ ratio: 0.9 });
+  await expect(page.locator('[data-year-link-notice]')).toHaveCount(0);
+});
+
 // The month names another period than the anchor of the year, and the layout is known only with the first answer about the document: that
 // answer is the one request more. The same number as before the month was kept in the address (32 and 33).
 test('monthLink: opening by a link to a month asks the server once more than opening without one, not oftener', async ({ page }) => {

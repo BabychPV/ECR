@@ -49,6 +49,9 @@ public static class SourceRefreshWords
 
     /// <summary>Cells changed by a refresh from a permit.</summary>
     public const string PermitCells = "permitCells";
+
+    /// <summary>A person asked for the newest values of the source; what came is a line of its own.</summary>
+    public const string Requested = "refreshRequested";
 }
 
 /// <summary>
@@ -146,6 +149,20 @@ public sealed class ApprovalEvent : Entity<long>
         => new(
             documentId, sheetDefId, periodKey, DocumentStatus.Submitted, DocumentStatus.Submitted, ApprovalAction.SourceRefreshed,
             byUserId, at, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{what}={count}"), stepOrdinal: null, sheetCopyId);
+
+    /// <summary>A person asked for the newest values of the source; the state of the sheet does not change.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet on his screen.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; <c>null</c> — the original.</param>
+    /// <param name="status">State of the sheet.</param>
+    /// <param name="byUserId">Who asked.</param>
+    /// <param name="at">When, UTC.</param>
+    public static ApprovalEvent SourceRefreshRequested(
+        long documentId, int sheetDefId, int periodKey, long? sheetCopyId, DocumentStatus status, int byUserId, DateTime at)
+        => new(
+            documentId, sheetDefId, periodKey, status, status, ApprovalAction.SourceRefreshed, byUserId, at, $"{SourceRefreshWords.Requested}=1",
+            stepOrdinal: null, sheetCopyId);
 
     /// <summary>Запис переходу зі стану <paramref name="fromStatus"/> у поточний стан аркуша.</summary>
     /// <param name="state">Стан ПІСЛЯ дії.</param>

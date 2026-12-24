@@ -262,6 +262,16 @@ public sealed class ReturnedSheetsApiTests(SqlServerFixture sql)
 
         Assert.Empty(await ItemsAsync(app, reopenerClient).ConfigureAwait(true));
 
+        // Somebody asks for the newest values of the source: a line of the history, not a decision, so the sheet stays a task.
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            db.ApprovalEvents.Add(Ecr.Domain.Entities.Workflow.ApprovalEvent.SourceRefreshRequested(
+                s.DocumentId, s.Sheet1, s.PeriodKey, sheetCopyId: null, Ecr.Domain.Enums.DocumentStatus.Draft, s.Manager.Id, DateTime.UtcNow.AddSeconds(5)));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        Assert.Single(await ItemsAsync(app, ownerClient).ConfigureAwait(true));
+
         // Повторне подання — зникло в усіх.
         await SubmitAsync(app, s, s.Sheet1).ConfigureAwait(true);
         Assert.Empty(await ItemsAsync(app, ownerClient).ConfigureAwait(true));

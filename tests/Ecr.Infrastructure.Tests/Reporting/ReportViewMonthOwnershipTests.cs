@@ -529,7 +529,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     /// таблиці на комірку) - це ціна заміни IN-списків, а не кратність читання даних, яку стереже межа нижче; тому мапа
     /// рахується окремо (у звіті), а межа - по doc.*.
     /// </remarks>
-    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0);
+    private sealed record Measure(long Reads, long CpuMs, long MapReads = 0, long CellReads = 0);
 
     /// <summary>
     /// Вимірює запит: один прогрів (план у кеші), далі 3 заміри - читання останнього, CPU - мінімум (стійко до шуму).
@@ -538,6 +538,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     {
         long reads = 0;
         long mapReads = 0;
+        long cellReads = 0;
         long cpu = 0;
         await using var connection = new SqlConnection(sql.ConnectionString);
         connection.InfoMessage += (_, e) =>
@@ -553,6 +554,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
                 else
                 {
                     reads += value;
+                    cellReads += m.Groups[1].Value == "CellValue" ? value : 0;
                 }
             }
 
@@ -572,10 +574,12 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var best = long.MaxValue;
         var lastReads = 0L;
         var lastMapReads = 0L;
+        var lastCellReads = 0L;
         for (var run = 0; run < 4; run++)
         {
             reads = 0;
             mapReads = 0;
+            cellReads = 0;
             cpu = 0;
             await using var command = connection.CreateCommand();
             command.CommandText = query;
@@ -596,24 +600,43 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
                 best = Math.Min(best, cpu);
                 lastReads = reads;
                 lastMapReads = mapReads;
+                lastCellReads = cellReads;
             }
         }
 
-        return new Measure(lastReads, best, lastMapReads);
+        return new Measure(lastReads, best, lastMapReads, lastCellReads);
     }
 
     /// <summary>
-    /// P2-1 (перф): синтетичний шаблон ≥ 200 колонок × 12 місяців × 40 рядків. Читання вʼюхи з прапором (ON) проти
-    /// вимкненого (OFF) за детермінованими логічними читаннями (CPU лише у звіті): <c>SELECT *</c> не гірше 5x (до F-9 — 3x від дорожчого OFF); вибірка 8 колонок - не
-    /// гірше 10x за читаннями (до P2-1: ~25x на цьому наборі й ~340x за часом на T9_04 Land - один apply рахував усі
-    /// місяці для кожної колонки; після: ~7x). Мутація: повернути один спільний apply на всі місяці - межа 8 колонок
-    /// червоніє.
+    /// P2-1 (perf): a template of 205 columns and 12 month columns, 12 months, 40 rows. With the owner month rule (ON) the view reads the
+    /// cells of the rows it shows and, ONCE, the cells of the same table in every month of the year: a month column takes its value from
+    /// there. So the limit is counted from the rows that are in the database, not as a multiple of the view without the rule (OFF): the
+    /// two read different things, and their ratio also moved with what other tests had left in the month (OFF reads its rows by month).
     /// </summary>
+    /// <remarks>
+    /// Own database: the optimizer reads the owners by a seek per row or by one scan of doc.CellValue, whichever is cheaper, and in a
+    /// shared database that scan includes the cells of other tests. The control at the end is the form the rule had at first (the year is
+    /// read again for every month column): the same limit has to refuse it.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-10.2")]
-    public async Task Читання_вʼюхи_з_прапором_у_межах_кратності_від_вимкненого_за_cpu_і_логічними_читаннями()
+    public async Task The_owner_month_rule_reads_the_cells_of_the_year_once()
+    {
+        var own = SqlServerFixture.WithOwnDatabase("_ownreads");
+        await own.InitializeAsync();
+        try
+        {
+            await new ReportViewMonthOwnershipTests(own).AssertTheYearIsReadOnceAsync();
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    private async Task AssertTheYearIsReadOnceAsync()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var f = await BuildAsync(columnCount: 205, rowCount: 40);
@@ -669,11 +692,53 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var onEight = await MeasureAsync(eight);
         var onStar = await MeasureAsync(star);
 
-        var report = $"8 колонок: ON {onEight} OFF {offEight}; SELECT *: ON {onStar} OFF {offStar}";
-        // F-9 (RPT-VIEWS-2026-12): гаряча гілка OFF перейшла на один apply замість з'єднання на кожну колонку — OFF
-        // подешевшав, а ON не змінився (CI: SELECT * ON 1370 / OFF 336 читань ≈ 4.1x); тож межа SELECT * — 5x від нового OFF.
-        Assert.True(onStar.Reads <= 5 * offStar.Reads, report);
-        Assert.True(onEight.Reads <= 10 * offEight.Reads, report);
+        // What the rule needs, from the database: the rows shown, and the rows of the table in all months of the year (the owners).
+        var shown = await CountAsync($"SELECT COUNT(*) FROM doc.TableRow WHERE PeriodKey = 202610 AND TableInstanceId = {f.Doc.TableInstanceId}");
+        var instances = await CountAsync($"SELECT COUNT(*) FROM doc.TableInstance WHERE DocumentId = {f.Doc.DocumentId} AND TableDefId = {f.Doc.TableDefId}");
+        var owners = await CountAsync($"""
+            SELECT COUNT(*) FROM doc.TableInstance AS ti JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id
+             WHERE ti.DocumentId = {f.Doc.DocumentId} AND ti.TableDefId = {f.Doc.TableDefId}
+            """);
+        Assert.Equal((40L, 12L, 480L), (shown, instances, owners));
+
+        // OFF reads the cells of the shown rows exactly once, so it gives the price of a row. ON may read a shown row twice (its own copy
+        // and its own calculated cells) and an owner row once.
+        long CellLimit(Measure off) => off.CellReads * ((2 * shown) + owners) / shown;
+
+        // Everything else is keys: the document of a shown row; the instance, document, year and rows of an owner month. Three pages a key.
+        long OtherLimit(Measure off) => off.Reads - off.CellReads + (3 * (shown + (4 * instances)));
+
+        foreach (var (name, on, off) in new[] { ("8 columns", onEight, offEight), ("SELECT *", onStar, offStar) })
+        {
+            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)}, other {OtherLimit(off)}";
+            Assert.True(off.CellReads >= shown, report);
+            Assert.True(on.CellReads <= CellLimit(off), report);
+            Assert.True(on.Reads - on.CellReads <= OtherLimit(off), report);
+        }
+
+        var control = await MeasureAsync($"""
+            SELECT r.RowKey, m.Mo, o.V
+              FROM doc.TableRow AS r
+              CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m(Mo)
+              OUTER APPLY (SELECT MAX(CASE WHEN x.PeriodKey % 100 = q.Mo THEN x.ValueNumeric END) AS V
+                             FROM (SELECT m.Mo AS Mo) AS q
+                             CROSS JOIN doc.TableInstance AS oi
+                             JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey
+                             JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
+                            WHERE oi.DocumentId = {f.Doc.DocumentId} AND oi.TableDefId = {f.Doc.TableDefId}) AS o
+             WHERE r.PeriodKey = 202610 AND r.TableInstanceId = {f.Doc.TableInstanceId}
+            OPTION (NO_PERFORMANCE_SPOOL)
+            """);
+        Assert.True(control.CellReads > CellLimit(offStar), $"the limit {CellLimit(offStar)} does not refuse a year read per column: {control}");
+    }
+
+    private async Task<long> CountAsync(string query)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = query;
+        return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>

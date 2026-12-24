@@ -632,7 +632,7 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
         db.RegistryDefs.Add(registry);
         await db.SaveChangesAsync().ConfigureAwait(false);
         var entry = new RegistryEntry(registry.Id, EcrCode.Create("E" + substanceCode), Name(substanceCode));
-        var codeField = new RegistryFieldDef(registry.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1);
+        var codeField = new RegistryFieldDef(registry.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1).InRole("substance.code");
         db.RegistryEntries.Add(entry);
         db.RegistryFieldDefs.Add(codeField);
         await db.SaveChangesAsync().ConfigureAwait(false);

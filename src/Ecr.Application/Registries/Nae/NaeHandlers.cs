@@ -167,7 +167,8 @@ public sealed class NaeTreeProvisioner(
         // NaeCode is required on SRC only (Q3): the field is bound to SRC, so the requirement does not reach the group nodes.
         var fields = Fields.Select((f, i) => new RegistryFieldSaveDto(
             null, f.Code, Name(f.En, f.Ru), "String", i + 1, f.Code == NaeTreeSchema.NaeCodeField, f.IsKey, null, null,
-            LevelCode: NaeTreeSchema.LevelByField[f.Code] ?? "")).ToList();
+            LevelCode: NaeTreeSchema.LevelByField[f.Code] ?? "",
+            SystemRole: f.Code == NaeTreeSchema.NaeCodeField ? RegistryFieldRoles.NaeCode : null)).ToList();
         var keys = new List<RegistryKeySaveDto>
         {
             new(

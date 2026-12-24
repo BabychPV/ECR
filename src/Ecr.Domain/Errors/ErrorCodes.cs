@@ -1045,4 +1045,10 @@ public static class ErrorCodes
     /// чинні числа періоду лишаються. 409 — правилом суфікса в <c>ExceptionHandlingMiddleware</c>.
     /// </summary>
     public const string CalcSubjectSourceProject = "ECR-CALC-4091";
+
+    /// <summary>
+    /// <c>ECR-EXP-0422</c>: an export task from an earlier version of the application does not say what its requester may read, so no
+    /// file is made; the person orders the export again. A failed job shows the text of its CODE, so the way out is in the title.
+    /// </summary>
+    public const string ExportOrderedBefore = "ECR-EXP-0422";
 }

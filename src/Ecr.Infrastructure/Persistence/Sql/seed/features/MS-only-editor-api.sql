@@ -15,7 +15,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-CALC-0404.requiredInput', N'en', N'This methodology version has no required input column {columnDefId}.', 1),
+    (N'err.ECR-CALC-0404.requiredInput', N'en', N'This methodology version has no required input column {columnDefId}. Reload the methodology and pick a listed column.', 1),
     (N'err.ECR-CALC-0422.formulaEngineRetired', N'en', N'Formula-engine versions can no longer be created, copied, published or imported: new methodology versions are scripts only. Work in the script editor.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

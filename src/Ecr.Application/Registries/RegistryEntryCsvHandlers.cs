@@ -922,6 +922,12 @@ public sealed class ImportRegistryEntriesHandler(
                         });
                     }
 
+                    if (!RegistryValue.Fits(reading.Value, raw))
+                    {
+                        return (values, field.Code, RegistryValue.NumberTooLongKey,
+                            RegistryValue.NumberTooLongDetails(raw).Where(d => d.Key != "messageKey").ToDictionary(d => d.Key, d => (string)d.Value!));
+                    }
+
                     parsed = reading.Value;
                 }
 
