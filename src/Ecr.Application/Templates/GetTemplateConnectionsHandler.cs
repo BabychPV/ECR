@@ -1,8 +1,8 @@
 // src/Ecr.Application/Templates/GetTemplateConnectionsHandler.cs
 using Ecr.Application.Common;
+using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Templates.Dto;
-using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 
 namespace Ecr.Application.Templates;
