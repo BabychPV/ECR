@@ -447,16 +447,17 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         await UnchangedRecordsAsync(world, from: 0, count: 50, world.Doc.DocumentId);
         using var cache = new CountingCache();
         await MarkedAsync(world, cache);
-        var small = await SessionReadsAsync(world, cache);
+        var (smallFirst, small) = await SessionReadsAsync(world, cache);
 
         await UnchangedRecordsAsync(world, from: 10_000, count: 50_000, world.Doc.DocumentId + 2_000_000);
-        var large = await SessionReadsAsync(world, cache);
+        var (largeFirst, large) = await SessionReadsAsync(world, cache);
 
         Assert.Equal(1, cache.Kept);
         // The same ceiling at six times the journal of others: it does not grow with them.
         Assert.True(
             small is > 0 and <= 300 && large <= 300,
-            $"reads of the journal for a kept answer: {small} next to 10,000 records of another document, {large} next to 60,000");
+            $"reads of the journal for a kept answer: {small} next to 10,000 records of another document, {large} next to 60,000 "
+            + $"(the first call after the records were written: {smallFirst}, {largeFirst})");
     }
 
     /// <summary>
@@ -638,7 +639,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     /// All logical reads of one reading of the mark, from the counter of the session: the messages of STATISTICS IO of a single
     /// query are lost when its reader is closed.
     /// </summary>
-    private static async Task<long> SessionReadsAsync(World world, IMemoryCache cache)
+    private static async Task<(long First, long Next)> SessionReadsAsync(World world, IMemoryCache cache)
     {
         await using var db = world.Builder.CreateContext();
         await db.Database.OpenConnectionAsync();
@@ -648,9 +649,15 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
                 .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
                 .ToListAsync()).Single();
 
-        var before = await SoFarAsync();
-        await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
-        return await SoFarAsync() - before;
+        // The first call after a bulk insert also pays for the statistics and the plan the server renews: that is once, not per reading.
+        async Task<long> OneAsync()
+        {
+            var before = await SoFarAsync();
+            await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+            return await SoFarAsync() - before;
+        }
+
+        return (await OneAsync(), await OneAsync());
     }
 
     private static async Task<(int[] Marked, long Reads)> CountReadsAsync(World world)
