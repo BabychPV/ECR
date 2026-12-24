@@ -20,7 +20,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-TMPL-0422.tableNotInSheet', N'en', N'Table {tableDefId} is not on sheet {sheetDefId}: a rule with this pair would not cover a single cell.', 1),
+    (N'err.ECR-TMPL-0422.tableNotInSheet', N'en', N'Table {tableDefId} is not on sheet {sheetDefId}: a rule with this pair would not cover a single cell. Pick a table of that sheet, or change the sheet.', 1),
     (N'err.ECR-TMPL-0422.sourceColumnNotInRuleTarget', N'en', N'Source column {sourceColumnDefId} is not a lookup column of the rule''s table in template version {versionId}. Such a rule would never find a window and would block nothing.', 1),
     (N'err.ECR-TMPL-0422.cloneAccessRuleForeignRef', N'en', N'Period access rule {ruleId} of version {versionId} refers to a sheet, table or column outside that version. The version cannot be cloned until the rule is fixed.', 1),
     (N'err.ECR-TMPL-0422.validationColumnNotInTable', N'en', N'Column {columnDefId} is not in table {tableCode}. Choose a column of this table.', 1),
