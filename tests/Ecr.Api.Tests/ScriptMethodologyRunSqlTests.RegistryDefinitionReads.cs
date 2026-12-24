@@ -54,13 +54,13 @@ public sealed partial class ScriptMethodologyRunSqlTests
     }
 
     /// <summary>
-    /// A registry that appears after the job looked for it: the whole job keeps the answer "there is none" (before, the methodologies
-    /// asked one by one, and the sheets of one job disagreed); the next job sees it on every sheet.
+    /// A registry that appears after the job looked for it: "there is none" is not kept, so every methodology that asks later sees it,
+    /// and only the one that asked before has no value; the next job sees it on every sheet.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task A_registry_added_while_the_job_runs_is_seen_by_no_sheet_of_it_and_by_every_sheet_of_the_next_job()
+    public async Task A_registry_added_while_the_job_runs_is_seen_by_whoever_asks_later_and_by_every_sheet_of_the_next_job()
     {
         const int sheets = 3;
         var f = await ArrangeAsync(209904);
@@ -99,7 +99,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
         }
 
         Assert.True(added, "the registry was not added during the job");
-        Assert.Empty(await ShapeAsync(f));
+        Assert.Equal(ExpectedOf(sheets, 2m).Where(v => !v.StartsWith("S1|", StringComparison.Ordinal)), await ShapeAsync(f));
 
         await RunJobAsync(provider, f.Document);
         Assert.Equal(ExpectedOf(sheets, 2m), await ShapeAsync(f));

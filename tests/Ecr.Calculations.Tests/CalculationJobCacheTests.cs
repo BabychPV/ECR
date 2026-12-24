@@ -239,7 +239,7 @@ public sealed class CalculationJobCacheTests
 
     /// <summary>
     /// perf-registry-definition-repeat-reads, the ceiling: the methodologies of a job name the same few registries, each its own set of
-    /// them. A registry is looked up by its code once per job, not once per methodology; so is a code nobody has.
+    /// them. A registry is looked up by its code once per job, not once per methodology. A code nobody has is asked by each: the registry may be added.
     /// </summary>
     /// <param name="methodologies">Methodologies of the job.</param>
     [Theory]
@@ -281,7 +281,7 @@ public sealed class CalculationJobCacheTests
             }
 
             // The second job asks again: a registry changed in between must be seen.
-            Assert.Equal(methodologies == 1 ? ["GAS"] : ["GAS", "NOPE"], asked.Order(StringComparer.Ordinal));
+            Assert.Equal(["GAS", .. Enumerable.Repeat("NOPE", methodologies - 1)], asked.Order(StringComparer.Ordinal));
         }
     }
 
@@ -300,7 +300,7 @@ public sealed class CalculationJobCacheTests
             return registry;
         }
 
-        Ecr.Domain.Entities.Configuration.RegistryDef[] all = [Registry("GAS", 11), Registry("UNIT", 12)];
+        List<Ecr.Domain.Entities.Configuration.RegistryDef> all = [Registry("GAS", 11), Registry("UNIT", 12)];
         var asked = new List<string>();
         Task<IReadOnlyList<Ecr.Domain.Entities.Configuration.RegistryDef>> LoadAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
         {
@@ -320,6 +320,13 @@ public sealed class CalculationJobCacheTests
         Assert.Equal(11, both["GAS"]);
         Assert.Equal(12, both["UNIT"]);
         Assert.Equal(["GAS", "unit"], asked);
+
+        // A code without a registry is not remembered as such: once added, the registry is found.
+        Assert.Empty(await job.RegistryIdsAsync(["NEW"], LoadAsync, default));
+        all.Add(Registry("NEW", 13));
+        Assert.Equal(13, Assert.Single(await job.RegistryIdsAsync(["NEW"], LoadAsync, default)).Value);
+        await job.RegistryIdsAsync(["NEW"], LoadAsync, default);
+        Assert.Equal(["GAS", "unit", "NEW", "NEW"], asked);
     }
 
     /// <summary>
