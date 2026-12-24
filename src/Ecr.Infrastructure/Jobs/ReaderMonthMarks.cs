@@ -339,7 +339,7 @@ public sealed class ReaderMonthMarks(
     private sealed class EditPass(HashSet<int> months)
     {
         /// <summary>Months whose own journal holds the edit.</summary>
-        public IReadOnlySet<int> Months => months;
+        public HashSet<int> Months { get; } = months;
 
         public Dictionary<(long DocumentId, int Year), MethodologyReaders> Readers { get; } = [];
 
