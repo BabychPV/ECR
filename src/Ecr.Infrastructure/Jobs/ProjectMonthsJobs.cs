@@ -97,7 +97,7 @@ internal static class ProjectMonthsJobs
              CROSS APPLY OPENJSON(CASE WHEN ISJSON(q.Payload) = 1 THEN q.Payload END, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
              CROSS APPLY OPENJSON(named.months) AS month
               JOIN OPENJSON(@documents) WITH (d bigint, y int) AS w
-                ON w.d = named.document AND w.y = CAST(month.[value] AS int) / 100)
+                ON w.d = named.document AND w.y = TRY_CAST(month.[value] AS int) / 100)
           OR EXISTS (
             SELECT 1
               FROM OPENJSON(@jobs) AS j
@@ -149,16 +149,16 @@ internal static class ProjectMonthsJobs
             .SingleAsync(ct).ConfigureAwait(false) == 1;
 
     private static string LiveMonthsPart(string state) => $"""
-        SELECT live.JobId, live.TargetKey, live.[State], CAST(month.[value] AS int) AS PeriodKey
+        SELECT live.JobId, live.TargetKey, live.[State], TRY_CAST(month.[value] AS int) AS PeriodKey
           FROM doc.Document AS owner
          CROSS APPLY (SELECT q.JobId, q.TargetKey, q.[State], q.Payload
                         FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
                        WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL
                          AND q.TargetKey >= CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-')
                          AND q.TargetKey < CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-Z')) AS live
-         CROSS APPLY OPENJSON(live.Payload, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
+         CROSS APPLY OPENJSON(CASE WHEN ISJSON(live.Payload) = 1 THEN live.Payload END, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
          CROSS APPLY OPENJSON(named.months) AS month
-         WHERE owner.Id = @doc AND named.document = @doc
+         WHERE owner.Id = @doc AND named.document = @doc AND TRY_CAST(month.[value] AS int) IS NOT NULL
         """;
 
     private static string LiveProjectPart(string state) => $"""

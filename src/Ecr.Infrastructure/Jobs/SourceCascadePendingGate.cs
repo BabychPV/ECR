@@ -114,6 +114,7 @@ public sealed partial class SourceCascadePendingGate(
     // людини -formula-u{id}) і без цілі (постановка без цілі в Quartz): кожна з них переписує обчислені числа і будить читачів
     // в інших періодах року (якір із річними підсумками, [Period:#k]). `R` — перерахунок, `F` — формули.
     // Kind M: the job of the project that will queue the document (ProjectMonthsJobs); it holds the year like the job of the document.
+    // Also M: the start of the night (NightlyRecalculationStart), with its id in the place of the target.
     // `G` - RegistryImpactJobs: a job after a change of a registry; State - its id, Payload - which registries and year it means.
     private static string JobsSql(bool inMemory) => """
         /* ecr:f5-cascade-gate */
@@ -137,7 +138,8 @@ public sealed partial class SourceCascadePendingGate(
         SELECT N'M', migrated.TargetKey, migrated.[State], NULL, NULL, NULL, NULL, NULL, @doc, @period / 100, NULL, NULL, NULL
           FROM (
         """ + "\n" + ProjectMonthsJobs.LiveProjectSql
-        + (inMemory ? "\nUNION ALL\n" + ProjectMonthsJobs.InMemoryProjectSql(EffectiveTarget) : "") + "\n) AS migrated"
+        + (inMemory ? "\nUNION ALL\n" + ProjectMonthsJobs.InMemoryProjectSql(EffectiveTarget) : "")
+        + "\nUNION ALL\n" + NightlyRecalculationStart.LiveSql + "\n) AS migrated"
         + "\nUNION ALL\n" + RegistryImpactJobs.LiveSql(inMemory ? EffectiveTarget : null);
 
     // integ-recalc-self-heal: `D` - a part (document and year) of a publish, `P` - a publish that is not split into parts yet.
@@ -279,9 +281,11 @@ public sealed partial class SourceCascadePendingGate(
           JOIN doc.Project AS p ON p.Id = d.ProjectId
           LEFT JOIN cfg.TemplateVersion AS v ON v.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, @period) ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, @period) END
          WHERE d.Id = @doc;
-        SELECT @projects = CONCAT(N'[', STRING_AGG(CAST(x.ProjectId AS nvarchar(max)), N','), N']')
-          FROM (SELECT @project AS ProjectId UNION SELECT d.ProjectId FROM OPENJSON(@also) AS a JOIN doc.Document AS d ON d.Id = CAST(a.[value] AS bigint)) AS x
-         WHERE x.ProjectId IS NOT NULL;
+        SELECT @projects = CONCAT(N'[', STUFF((
+            SELECT CONCAT(N',', x.ProjectId)
+              FROM (SELECT @project AS ProjectId UNION SELECT d.ProjectId FROM OPENJSON(@also) AS a JOIN doc.Document AS d ON d.Id = CAST(a.[value] AS bigint)) AS x
+             WHERE x.ProjectId IS NOT NULL
+               FOR XML PATH(N'')), 1, 1, N''), N']');
         """
         + "\n" + JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: true) + "\nUNION ALL\n"
         + "SELECT N'S', approvals.TargetKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, approvals.Id, approvals.Attempts, approvals.AvailableAt\n  FROM (\n"
@@ -498,6 +502,10 @@ public sealed partial class SourceCascadePendingGate(
                 { Value = PartsOf(documentId, periodKey / 100) + "%" },
             new("@sourceTemplates", System.Data.SqlDbType.NVarChar, -1) { Value = links.Templates },
             new("@also", System.Data.SqlDbType.NVarChar, -1) { Value = links.Also },
+            // varchar: the fingerprint is of the bytes of the text.
+            new("@nightStart", System.Data.SqlDbType.VarChar, 200) { Value = NightlyRecalculationStart.Parts.Start },
+            new("@nightSkipping", System.Data.SqlDbType.VarChar, 200) { Value = NightlyRecalculationStart.Parts.Skipping },
+            new("@nightEvery", System.Data.SqlDbType.VarChar, 200) { Value = NightlyRecalculationStart.Parts.Every },
         ];
         if (sourceParts is not null)
         {

@@ -75,6 +75,22 @@ public sealed class GateKnowsEveryRecalculationJobTests
             builders);
     }
 
+    /// <summary>
+    /// The start of the night has nothing but its id, made of its payload. Another payload is another id: the gate must be told of it.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F5")]
+    public void Start_of_the_night_has_the_id_the_gate_looks_for()
+    {
+        Assert.Equal(
+            "IRecalculationJob:1679EF863878FC81",
+            QuartzJobScheduler.RecurringJobId<IRecalculationJob>(NightlyRecalculationStart.PayloadOf(1, skipUnchanged: true)));
+
+        var (start, skipping, every) = NightlyRecalculationStart.Parts;
+        Assert.Equal(QuartzJobScheduler.RecurringPayload(NightlyRecalculationStart.PayloadOf(42, skipUnchanged: true)), $"{start}42{skipping}");
+        Assert.Equal(QuartzJobScheduler.RecurringPayload(NightlyRecalculationStart.PayloadOf(42, skipUnchanged: false)), $"{start}42{every}");
+    }
+
     /// <summary>What a job means when it names no documents: from the payload, and from the target when the payload cannot be read.</summary>
     [Fact]
     [Trait("Requirement", "F5")]

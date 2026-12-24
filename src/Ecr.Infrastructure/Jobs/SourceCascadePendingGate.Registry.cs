@@ -7,7 +7,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <summary>Live jobs after a change of a registry (<see cref="RegistryImpactJobs"/>), and which live jobs of sources are looked up at all.</summary>
 public sealed partial class SourceCascadePendingGate
 {
-    private readonly RegistryImpactStore _impact = new(db);
+    // With the clock, as the job has it: a closed month reopened for one document counts.
+    private readonly RegistryImpactStore _impact = new(db, periods, clock);
 
     private bool InMemory => scheduler is not { EnlistsInCallerTransaction: true };
 

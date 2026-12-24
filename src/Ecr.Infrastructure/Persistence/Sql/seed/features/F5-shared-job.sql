@@ -2,8 +2,8 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-SUB-4221.projectRecalculationPending',  N'en', N'The sheet cannot be submitted or approved yet: the recalculation of the whole project comes to this document next. Asked for {minutes} min ago; jobs before it in the queue: {ahead}; done: {percent} %. After that the document has its own recalculation, which is shown on its page. You do not have to do anything; repeat the action when it has finished.', 1),
-    (N'err.ECR-SUB-4221.registryRecalculationPending', N'en', N'The sheet cannot be submitted or approved yet: a registry this document uses was changed, and its recalculation comes to this document next. Asked for {minutes} min ago; jobs before it in the queue: {ahead}; done: {percent} %. After that the document has its own recalculation, which is shown on its page. You do not have to do anything; repeat the action when it has finished.', 1)
+    (N'err.ECR-SUB-4221.projectRecalculationPending',  N'en', N'The sheet cannot be submitted or approved yet: the whole project is being recalculated, and the turn of this document has not come yet. Asked for {minutes} min ago; jobs before it in the queue: {ahead}; done: {percent} %. After that the document has its own recalculation, which is shown on its page. You do not have to do anything; repeat the action when it has finished.', 1),
+    (N'err.ECR-SUB-4221.registryRecalculationPending', N'en', N'The sheet cannot be submitted or approved yet: a registry this document uses was changed, and the turn of this document to be recalculated has not come yet. Asked for {minutes} min ago; jobs before it in the queue: {ahead}; done: {percent} %. After that the document has its own recalculation, which is shown on its page. You do not have to do anything; repeat the action when it has finished.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

@@ -22,7 +22,8 @@ internal static partial class RegistryImpactJobs
 
     /// <summary>
     /// Rows of the gate (13 columns): kind <c>G</c>, target, id of the job, a short payload without the list of documents, and
-    /// <c>@doc</c> when that list names it.
+    /// <c>@doc</c> when that list names it. A job whose payload cannot be read never runs: it counts for
+    /// <see cref="ProjectMonthsJobs.UnreadableHoldMinutes"/>.
     /// </summary>
     /// <param name="effectiveTarget">
     /// SQL that gives the target of the row <c>q</c> as <c>e.Tk</c>, for the in-memory queue; <c>null</c> - the queue in the database only.
@@ -41,7 +42,7 @@ internal static partial class RegistryImpactJobs
     /// <param name="job">Alias of the job.</param>
     /// <param name="document">SQL of the document.</param>
     public static string Names(string job, string document)
-        => $"EXISTS (SELECT 1 FROM OPENJSON(CASE WHEN ISJSON({job}.Payload) = 1 THEN {job}.Payload END, '$.documentIds') AS named WHERE CAST(named.[value] AS bigint) = {document})";
+        => $"EXISTS (SELECT 1 FROM OPENJSON(CASE WHEN ISJSON({job}.Payload) = 1 THEN {job}.Payload END, '$.documentIds') AS named WHERE TRY_CAST(named.[value] AS bigint) = {document})";
 
     /// <summary>What the job means besides the documents it names; <c>null</c> - nothing more, or nobody can tell.</summary>
     /// <param name="target">Target of the job.</param>
@@ -50,10 +51,17 @@ internal static partial class RegistryImpactJobs
     {
         if (summary is not null)
         {
-            var read = JsonSerializer.Deserialize<Summary>(summary, JsonSerializerOptions.Web);
-            return read is { Year: > 0 and { } year }
-                ? new Meaning([.. new[] { read.RegistryDefId ?? 0 }.Concat(read.AlsoRegistryDefIds ?? []).Where(id => id > 0).Distinct()], year)
-                : null;
+            try
+            {
+                var read = JsonSerializer.Deserialize<Summary>(summary, JsonSerializerOptions.Web);
+                return read is { Year: > 0 and { } year }
+                    ? new Meaning([.. new[] { read.RegistryDefId ?? 0 }.Concat(read.AlsoRegistryDefIds ?? []).Where(id => id > 0).Distinct()], year)
+                    : null;
+            }
+            catch (JsonException)
+            {
+                // Something else than numbers in the list: the target tells.
+            }
         }
 
         // The in-memory queue keeps no payload where another process could read it, and a payload may be damaged: the target still names the
@@ -77,6 +85,8 @@ internal static partial class RegistryImpactJobs
         {apply}
          WHERE {where} AND {target} LIKE N'{AnyTargetPrefix}%'
            AND {target} NOT LIKE N'{AnyTargetPrefix}src-t%' AND {target} NOT LIKE N'{AnyTargetPrefix}source-change-b%'
+           AND (q.Payload IS NULL OR ISJSON(q.Payload) = 1
+                OR COALESCE(q.CreatedAt, q.StartedAt) > DATEADD(minute, -{ProjectMonthsJobs.UnreadableHoldMinutes}, SYSUTCDATETIME()))
         """;
 
     private sealed record Summary(int? RegistryDefId, int? Year, IReadOnlyList<int>? AlsoRegistryDefIds);

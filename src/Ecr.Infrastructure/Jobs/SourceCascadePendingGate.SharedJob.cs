@@ -12,7 +12,7 @@ public sealed partial class SourceCascadePendingGate
     private (long DocumentId, int PeriodKey, string Target)? _sharedJob;
 
     /// <inheritdoc />
-    /// <remarks>One command, only on a refusal: seeks for the job by its target and for the jobs before it in its lane.</remarks>
+    /// <remarks>One command, only on a refusal: seeks for the job by its target (the start of the night: by its id) and for the jobs before it in its lane.</remarks>
     public async Task<SharedJobHold?> GetSharedJobAsync(long documentId, int periodKey, CancellationToken ct)
     {
         if (_sharedJob is not { } known || known.DocumentId != documentId || known.PeriodKey != periodKey)
@@ -32,7 +32,10 @@ public sealed partial class SourceCascadePendingGate
                      WHERE q.[State] = 'Running' AND q.TargetKey = {target}
                     UNION ALL
                     SELECT q.[Percent], q.CreatedAt, q.StartedAt, q.[State], q.Lane, q.AvailableAt FROM itg.JobProgress AS q
-                     WHERE q.[State] = 'Queued' AND q.TargetKey = {target}) AS job
+                     WHERE q.[State] = 'Queued' AND q.TargetKey = {target}
+                    UNION ALL
+                    SELECT q.[Percent], q.StartedAt, q.StartedAt, q.[State], q.Lane, q.AvailableAt FROM itg.JobProgress AS q
+                     WHERE q.JobId = {target} AND q.[State] IN ('Queued', 'Running')) AS job
              ORDER BY CASE WHEN job.[State] = 'Running' THEN 0 ELSE 1 END
             """).ToListAsync(ct).ConfigureAwait(false);
         return rows.Count == 0
@@ -53,7 +56,9 @@ public sealed partial class SourceCascadePendingGate
 
     private static bool IsShared(GateRow row)
         => row.Kind == "G"
-           || (row.Kind == "M" && row.IntentId is null && row.TargetKey?.StartsWith(ProjectMonthsJobs.ProjectPrefix, StringComparison.Ordinal) == true);
+           || (row is { Kind: "M", IntentId: null, TargetKey: { } target }
+               && (target.StartsWith(ProjectMonthsJobs.ProjectPrefix, StringComparison.Ordinal)
+                   || target.StartsWith(NightlyRecalculationStart.IdPrefix, StringComparison.Ordinal)));
 
     private sealed record SharedJobRow(int Percent, int Minutes, int Ahead);
 }
