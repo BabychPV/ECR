@@ -553,6 +553,12 @@ public sealed partial class RecalculationJob(
                 .FirstOrDefaultAsync(ct)
                 .ConfigureAwait(false);
 
+        // Whatever becomes of this run: when its row is closed, the documents of the batch that waited for it may start.
+        if (request.BatchSource && chainScope is null)
+        {
+            new RecalculationBatchRelease(db, lease).AfterThisJob(projectId);
+        }
+
         // ✎ C-02a (P-1206-FULL-UI-PASS): документ видалено, поки задача чекала в черзі, — рахувати нічого. Без цього
         // `projectId` лишався 0 (або проєкт з payload), `INSERT calc.CalculationRun` падав на FK_CR_Project і задача
         // закінчувалась ECR-SYS-0500. Тепер — штатне завершення «документ видалено», без прогону.
@@ -3077,11 +3083,14 @@ public sealed partial class RecalculationJob(
         IJobProgress progress,
         CancellationToken ct)
     {
-        var documentIds = await ProjectDocumentIdsAsync(request.ProjectId, ct).ConfigureAwait(false);
+        var places = await BatchPlacesAsync(request.ProjectId, ct).ConfigureAwait(false);
+        var queued = new BatchQueued();
         var enqueued = 0;
 
-        foreach (var documentId in documentIds)
+        foreach (var place in places)
         {
+            var documentId = place.DocumentId;
+
             // Позначка батька — щоб статус показував «розкладено N, виконано M».
             var child = request with
             {
@@ -3116,11 +3125,10 @@ public sealed partial class RecalculationJob(
                 ? Ecr.Application.Documents.RecalculateDocumentHandler.TargetOf(documentId, new PeriodKey(period))
                 : Ecr.Application.Documents.RecalculateDocumentHandler.YearTargetOf(documentId);
 
-            await scheduler
-                .EnqueueCoalescedAsync<IRecalculationJob>(target, child, ct, child.TriggeredByUserId)
-                .ConfigureAwait(false);
+            await EnqueueInOrderAsync(scheduler, target, child, place, queued, ct).ConfigureAwait(false);
         }
 
+        await ReleaseBatchAsync(request.ProjectId, queued, ct).ConfigureAwait(false);
         await progress
             .ReportAsync(
                 100,
@@ -5965,6 +5973,10 @@ public sealed partial class RecalculationJob(
 /// template version, a registry, the state of a source - and not a number of a source document. No running chain may do its work:
 /// it has read those settings already (<see cref="Ecr.Application.Ports.CascadeOrigins"/>). Merging: either one.
 /// </param>
+/// <param name="BatchSource">Another document of the same batch reads this one: its end starts the readers (<see cref="RecalculationBatchRelease"/>).</param>
+/// <param name="WaitsFor">
+/// Documents of the same batch this one reads: the job is queued with a later start until none of them is open. <c>null</c> - none.
+/// </param>
 public sealed record RecalculationRequest(
     int ProjectId,
     long DocumentId,
@@ -6002,7 +6014,9 @@ public sealed record RecalculationRequest(
     string[]? ChainSheetLogged = null,
     bool PersonEdit = false,
     string[]? ChainRefused = null,
-    bool SettingsChanged = false)
+    bool SettingsChanged = false,
+    bool BatchSource = false,
+    long[]? WaitsFor = null)
 {
     /// <summary>
     /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття

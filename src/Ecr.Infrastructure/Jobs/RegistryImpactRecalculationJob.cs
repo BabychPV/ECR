@@ -33,7 +33,9 @@ public sealed partial class RegistryImpactRecalculationJob(
     ILogger<RegistryImpactRecalculationJob>? logger = null,
     IDependencyGraphProvider? graph = null,
     // ✎ fx-calc-subject-recalc-triggers (AC-2): у DI завжди є; без нього (ручна збірка в тестах) розрахунки-суб'єкти підбере розклад.
-    IBackgroundJobScheduler? jobs = null) : IRegistryImpactRecalculationJob
+    IBackgroundJobScheduler? jobs = null,
+    // In DI always there; without it (built by hand in tests) nothing waits for this job.
+    RecalculationBatchRelease? batch = null) : IRegistryImpactRecalculationJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -47,6 +49,12 @@ public sealed partial class RegistryImpactRecalculationJob(
 
         var request = RegistryImpactRecalculationRequest.Parse(payload);
         var wanted = request.DocumentIds.ToHashSet();
+
+        if (request is { IsSourceDocumentChange: true, SourceProjectId: { } batchProject })
+        {
+            // The readers of a batch wait for the cascades this job queues, too.
+            batch?.AfterThisJob(batchProject);
+        }
 
         if (request.IsSourceDocumentChange)
         {

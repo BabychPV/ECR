@@ -249,8 +249,11 @@ public sealed partial class RecalculationJob
                 var contexts = years.ToDictionary(
                     y => y, y => new NightlyContext(request.ProjectId, y, request.NightlySkipUnchanged));
 
-                foreach (var documentId in await ProjectDocumentIdsAsync(request.ProjectId, ct).ConfigureAwait(false))
+                var queued = new BatchQueued();
+                foreach (var place in await BatchPlacesAsync(request.ProjectId, ct).ConfigureAwait(false))
                 {
+                    var documentId = place.DocumentId;
+
                     // Рішення — на документ І рік: попередній рік у пільговому строку — окрема документна задача зі своїм
                     // Year і своєю ціллю черги (doc{id}-y{year}-nightly), тож дві задачі документа не зливаються.
                     foreach (var year in years)
@@ -297,11 +300,11 @@ public sealed partial class RecalculationJob
                             continue;
                         }
 
-                        await scheduler
-                            .EnqueueCoalescedAsync<IRecalculationJob>(NightlyTargetOf(documentId, year), child, ct)
-                            .ConfigureAwait(false);
+                        await EnqueueInOrderAsync(scheduler, NightlyTargetOf(documentId, year), child, place, queued, ct).ConfigureAwait(false);
                     }
                 }
+
+                await ReleaseBatchAsync(request.ProjectId, queued, ct).ConfigureAwait(false);
             }
 
             run.Complete(

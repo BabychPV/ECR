@@ -67,6 +67,79 @@ public sealed class RecalculationBatchOrderTests(SqlServerFixture sql) : DbJobQu
             await RunsAsync(first.DocumentId, second.DocumentId, source.DocumentId));
     }
 
+    /// <summary>
+    /// A reader starts when its last source is closed, however that one ended, and not before the jobs that queue the cascade are done.
+    /// Until then it says what it waits for.
+    /// </summary>
+    [Theory]
+    [InlineData("Succeeded")]
+    [InlineData("Failed")]
+    [InlineData("Cancelled")]
+    public async Task A_reader_starts_after_its_last_source_however_that_ended(string end)
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (link, code) = world.Link();
+        var reader = await world.DocumentAsync(Months, code);
+        var source = await world.DocumentAsync(Months);
+        await world.BindingAsync(source.TemplateId, link);
+        await FanOutAsync(source.ProjectId);
+
+        var waiting = await RowOfAsync(reader.DocumentId);
+        Assert.True(waiting.AvailableAt > DateTime.UtcNow.AddMinutes(20));
+        Assert.Contains(RecalculationBatchRelease.WaitingKey, waiting.Message, StringComparison.Ordinal);
+        Assert.True((await RowOfAsync(source.DocumentId)).AvailableAt < DateTime.UtcNow.AddMinutes(1));
+        Assert.Equal(0, await ReleaseAsync(source.ProjectId));
+
+        // A change of the source is still on its way to the queue: the reader would start before the cascade it is to cover.
+        await using (var host = NewHost())
+        {
+            await new SourceDocumentChangeHook(host.Db, Scheduler(host)).OnSucceededAsync(
+                new Dictionary<long, int[]> { [source.DocumentId] = [SourceDependencyWorld.Period(11)] }, 0, CancellationToken.None);
+        }
+
+        await ExecAsync($"UPDATE itg.JobProgress SET [State] = '{end}' WHERE JobId = @id;", (await RowOfAsync(source.DocumentId)).JobId);
+        Assert.Equal(0, await ReleaseAsync(source.ProjectId));
+
+        await RunSourceChangeJobsAsync();
+        var started = await RowOfAsync(reader.DocumentId);
+        Assert.True(started.AvailableAt <= DateTime.UtcNow.AddSeconds(5));
+        Assert.Null(started.Message);
+    }
+
+    /// <summary>A person who recalculates a waiting document does not wait: the press takes the earlier start.</summary>
+    [Fact]
+    public async Task A_press_on_a_waiting_document_starts_at_once()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (link, code) = world.Link();
+        var reader = await world.DocumentAsync(Months, code);
+        var source = await world.DocumentAsync(Months);
+        await world.BindingAsync(source.TemplateId, link);
+        await FanOutAsync(source.ProjectId);
+
+        await using (var host = NewHost())
+        {
+            await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                Ecr.Application.Documents.RecalculateDocumentHandler.YearTargetOf(reader.DocumentId),
+                new RecalculationRequest(source.ProjectId, reader.DocumentId, null, 1), CancellationToken.None, 1);
+        }
+
+        Assert.True((await RowOfAsync(reader.DocumentId)).AvailableAt <= DateTime.UtcNow.AddSeconds(5));
+    }
+
+    private async Task<int> ReleaseAsync(int projectId)
+    {
+        await using var db = Sql.CreateContext();
+        return await new RecalculationBatchRelease(db).ReleaseAsync(projectId, CancellationToken.None);
+    }
+
+    private async Task<Ecr.Domain.Entities.Integration.JobProgress> RowOfAsync(long documentId)
+    {
+        await using var db = Sql.CreateContext();
+        return await db.JobProgresses.AsNoTracking()
+            .SingleAsync(p => p.DocumentId == documentId && p.TargetKey!.EndsWith("-year"));
+    }
+
     private async Task FanOutAsync(int projectId)
     {
         await using var host = NewHost();
@@ -143,7 +216,7 @@ public sealed class RecalculationBatchOrderTests(SqlServerFixture sql) : DbJobQu
             var lease = new TestLease(claimed.Claim);
             var trigger = new CalculationTrigger(
                 Scheduler(host), new PeriodStore(db, new TestClock(Now)), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
-            await new RegistryImpactRecalculationJob(new RegistryImpactStore(db), trigger, graph: SourceDependencyWorld.Graph(db))
+            await new RegistryImpactRecalculationJob(new RegistryImpactStore(db), trigger, graph: SourceDependencyWorld.Graph(db), batch: new RecalculationBatchRelease(db, lease))
                 .ExecuteAsync(claimed.PayloadJson, Substitute.For<IJobProgress>(), CancellationToken.None);
             Assert.True(await host.Queue.CompleteAsync(claimed.Claim, CancellationToken.None));
             await lease.SettledAsync();
