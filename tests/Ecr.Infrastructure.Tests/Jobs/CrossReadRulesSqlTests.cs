@@ -27,6 +27,10 @@ public sealed class CrossReadRulesSqlTests(SqlServerFixture sql, ITestOutputHelp
     /// Every table (months calculated, entered, deleted, none) with every column (type, month, deleted), every offset and kind; a column
     /// of another table than the one named, a table without a column, names of nothing. The answers are the ones of the first rule.
     /// </summary>
+    /// <remarks>
+    /// MUTATION (each tried, each red): <c>f.IsDeleted = 0</c> dropped in the last part; the tables of the named columns not taken;
+    /// <c>m.IsDeleted = 0</c> dropped; only <c>Formula</c> counted as calculated; <c>rc</c> joined by the named table.
+    /// </remarks>
     [Fact]
     public async Task Every_kind_of_dependency_gets_the_answer_of_the_first_rule()
     {
@@ -161,6 +165,48 @@ public sealed class CrossReadRulesSqlTests(SqlServerFixture sql, ITestOutputHelp
         var half = await PagesAsync(db, own.TemplateVersionId, ct);
         output.WriteLine($"{half} pages with every second formula deleted");
         Assert.True(half <= pages + 60, $"{pages} pages, {half} with every second formula deleted");
+    }
+
+    /// <summary>
+    /// Old statistics that call every table almost empty: the server then takes a whole read for cheap and may do it for every outer row.
+    /// What is read stays the same. In a database of its own, because the statistics are made wrong.
+    /// </summary>
+    [Fact]
+    public async Task Statistics_of_an_almost_empty_table_do_not_change_what_is_read()
+    {
+        var ct = CancellationToken.None;
+        var alone = SqlServerFixture.WithOwnDatabase("_crrstats");
+        try
+        {
+            await alone.InitializeAsync();
+            var builder = new TestDocumentBuilder(alone.ConnectionString);
+            var own = await builder.BuildAsync(ct: ct);
+            var other = await builder.BuildAsync(ct: ct);
+            await using var db = alone.CreateContext();
+            await FillAsync(db, own.SheetDefId, tables: 60, columns: 30, dependencies: 8, ct);
+            await FillAsync(db, other.SheetDefId, tables: 300, columns: 30, dependencies: 1, ct);
+            await db.Database.OpenConnectionAsync(ct);
+            string[] tables = ["SheetDef", "TableDef", "ColumnDef", "FormulaDef", "FormulaDependency"];
+            foreach (var table in tables)
+            {
+                await db.Database.ExecuteSqlRawAsync($"UPDATE STATISTICS cfg.{table} WITH FULLSCAN", ct);
+            }
+
+            var good = await PagesAsync(db, own.TemplateVersionId, ct);
+            foreach (var table in tables)
+            {
+                await db.Database.ExecuteSqlRawAsync($"UPDATE STATISTICS cfg.{table} WITH ROWCOUNT = 1, PAGECOUNT = 1", ct);
+            }
+
+            var wrong = await PagesAsync(db, own.TemplateVersionId, ct);
+
+            output.WriteLine($"{good} pages, {wrong} with statistics of one row");
+            Assert.True(wrong <= good + 60, $"{good} pages, {wrong} with statistics of one row");
+        }
+        finally
+        {
+            await alone.DisposeAsync();
+        }
     }
 
     /// <summary>The lowest of five reads, after one that pays for the plan.</summary>
