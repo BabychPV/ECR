@@ -8,6 +8,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
 
@@ -21,7 +22,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// back into one of the objects - the "other codes" row loses that value.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class PermitReportFieldRoleTests(SqlServerFixture sql)
+public sealed partial class PermitReportFieldRoleTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly (string Code, string Role, CellDataType Type)[] Header =
     [

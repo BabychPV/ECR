@@ -226,6 +226,49 @@ describe('шапка-форма', () => {
     expect(updatePermit.mock.calls[0]?.[1]).toMatchObject({ number: 'KZ-100', fields: { Decision: 'D-1', Copies: '', Paper: 'false' } });
   });
 
+  // Playwright proves the ring and the order in a browser; here: nothing in the form needs a mouse.
+  it('the whole header is filled and saved with the keyboard: the order of the form, Space on a flag, Enter to save', async () => {
+    updatePermit.mockResolvedValue(permit({ fields: further, rowVersion: 'permit-rv-2' }));
+    const user = userEvent.setup();
+    await open('/admin/permits/5', permit({ fields: further }));
+    const form = screen.getByRole('form');
+    // The date fields are a chunk of their own: before it is loaded there is nothing to stop at.
+    await waitFor(() => expect(within(form).queryByRole('status')).toBeNull());
+    const at = (role: string, name: RegExp | string): HTMLElement => within(form).getByRole(role, { name });
+    const visited: HTMLElement[] = [];
+    const tabTo = async (target: HTMLElement): Promise<void> => {
+      for (let i = 0; i < 40 && document.activeElement !== target; i++) {
+        await user.tab();
+        visited.push(document.activeElement as HTMLElement);
+      }
+      expect(document.activeElement).toBe(target);
+    };
+
+    at('textbox', /^Number/).focus();
+    await tabTo(at('textbox', /^Location/));
+    await user.keyboard('{Control>}a{/Control}South');
+    await tabTo(at('textbox', /^Decision number/));
+    await user.keyboard('D-1');
+    await tabTo(at('textbox', /^Copies/));
+    await user.keyboard('{Control>}a{/Control}4');
+    await tabTo(at('checkbox', 'Paper copy'));
+    await user.keyboard(' ');
+    await tabTo(at('button', 'Discard changes'));
+    await tabTo(at('button', 'Save changes'));
+    // Once through the form: no stop outside it, none twice.
+    expect(visited.every((element) => form.contains(element))).toBe(true);
+    expect(new Set(visited).size).toBe(visited.length);
+    expect(updatePermit).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(updatePermit).toHaveBeenCalledTimes(1));
+    expect(updatePermit.mock.calls[0]?.[1]).toMatchObject({
+      number: 'KZ-100',
+      location: 'South',
+      fields: { Decision: 'D-1', Copies: '4', Paper: 'false' },
+    });
+  });
+
   it('a required flag that was never saved can be saved as "No" without touching it', async () => {
     updatePermit.mockResolvedValue(permit({ rowVersion: 'permit-rv-2' }));
     await open('/admin/permits/5', permit({ fields: [{ code: 'Must', nameL10n: { en: 'Must copy' }, dataType: 'Bool', required: true, value: null }] }));
