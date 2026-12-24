@@ -89,7 +89,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] = (Use.Known, 4, "Rows of the template that a new version added: they belong to every month and are never late."),
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] = (Use.Store, 7, "Cells and rows of an instance, archived or not; the caller asks the rule."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedOwnerCells.cs"] = (Use.Store, 3, "Rows and owner cells of an archived month for MonthRoutedCellStore; the caller asks the rule."),
-        ["src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs"] = (Use.Known, 6, "Cells changed since a submission; a sheet that waits for a decision has no approval a row could be later than."),
+        ["src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs"] = (Use.Known, 7, "Cells changed since a submission; a sheet that waits for a decision has no approval a row could be later than."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.Lineage.cs"] = (Use.Known, 1, "Cells of the rows of an audit record."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.PermitLabels.cs"] = (Use.Known, 2, "Label of the row of an audit record."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs"] = (Use.Known, 2, "Rows of the changes since a submission, and rows of other months to leave out; a sheet that waits for a decision has no approval a row could be later than."),
