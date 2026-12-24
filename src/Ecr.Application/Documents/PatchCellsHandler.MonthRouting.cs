@@ -101,7 +101,11 @@ public sealed partial class PatchCellsHandler
     /// <param name="Shadowed">Логічні адреси колонок із чужим власником: їхнє фізичне значення в екземплярі запиту
     /// «затінене» власником (як у <c>MonthRoutedCellStore</c>).</param>
     private sealed record OwnerBaselinePlan(
-        Dictionary<CellAddress, CellAddress> OwnerToLogical, HashSet<CellAddress> Shadowed);
+        Dictionary<CellAddress, CellAddress> OwnerToLogical, HashSet<CellAddress> Shadowed)
+    {
+        /// <summary>Addresses that only the owner computes (<see cref="ForeignColumn.OwnerComputes"/>): a computed copy does not count.</summary>
+        public HashSet<CellAddress> OwnerOnly { get; } = [];
+    }
 
     /// <summary>
     /// Q-17: gate обов'язкових входів бачить ті самі ЛОГІЧНІ значення, що й користувач у сітці. Фізичне
@@ -160,7 +164,12 @@ public sealed partial class PatchCellsHandler
             {
                 foreach (var rowId in changes.Touched)
                 {
-                    plan.Shadowed.Add(new CellAddress(context.PeriodKey, rowId, column.Column.Id));
+                    var logical = new CellAddress(context.PeriodKey, rowId, column.Column.Id);
+                    plan.Shadowed.Add(logical);
+                    if (column.OwnerComputes)
+                    {
+                        plan.OwnerOnly.Add(logical);
+                    }
                 }
             }
 
@@ -228,7 +237,7 @@ public sealed partial class PatchCellsHandler
                 continue; // адреса власника — нижче, на логічній адресі
             }
 
-            if (!plan.Shadowed.Contains(address) || (value.IsCalculated && Text(value) is not null))
+            if (!plan.Shadowed.Contains(address) || (value.IsCalculated && !plan.OwnerOnly.Contains(address) && Text(value) is not null))
             {
                 result[address] = value;
             }

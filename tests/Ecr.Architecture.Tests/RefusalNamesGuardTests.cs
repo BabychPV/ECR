@@ -19,7 +19,7 @@ public sealed partial class RefusalNamesGuardTests
     /// <summary>Texts for those who configure templates, permits and sources, and "no such table or column".</summary>
     private static readonly Dictionary<string, int> WithoutName = new(StringComparer.Ordinal)
     {
-        ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = 3,
+        ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = 2,
         ["src/Ecr.Application/Calculations/MethodologyAuthoringHandlers.cs"] = 5,
         ["src/Ecr.Application/Documents/CreateRowHandler.cs"] = 1,
         ["src/Ecr.Application/Documents/DeleteRowHandler.cs"] = 1,

@@ -240,7 +240,8 @@ public sealed class GetValidationResultHandlerTests
 
         var result = await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
 
-        Assert.Equal("Колонка «QTY» обязательна.", Assert.Single(result!).Message);
+        // The stored code gives way to the header the version has for this column now (fx-names-in-validation).
+        Assert.Equal("Колонка «Volume» обязательна.", Assert.Single(result!).Message);
     }
 
     [Fact]

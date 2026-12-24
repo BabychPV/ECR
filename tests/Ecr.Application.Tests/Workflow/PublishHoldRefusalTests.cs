@@ -167,6 +167,29 @@ public sealed class PublishHoldRefusalTests
         }
     }
 
+    /// <summary>A job of many documents: the refusal says which one it is and how far, in every language.</summary>
+    [Theory]
+    [InlineData(false, SourceCascadePendingCheck.ProjectPendingMessageKey)]
+    [InlineData(true, SourceCascadePendingCheck.RegistryPendingMessageKey)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Job_of_many_documents_is_named_with_its_progress(bool registry, string key)
+    {
+        var gate = Substitute.For<ISourceCascadePendingGate>();
+        gate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(CascadePendingReason.OwnRecalculation);
+        gate.GetQueueHoldAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns((QueueHold?)null);
+        gate.GetSharedJobAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(new SharedJobHold(registry, 40, 12, 3));
+
+        var refusal = (await SourceCascadePendingCheck.FindAsync(gate, DocumentId, Period, "Submit", CancellationToken.None))!.Details!;
+
+        Assert.Equal((key, "40", "12", "3"), (refusal["messageKey"], refusal["percent"], refusal["ahead"], refusal["minutes"]));
+        Assert.Contains(key, SheetMonthState.ShortLivedGateKeys);
+        var texts = Texts();
+        foreach (var language in new[] { "en", "ru", "kz" })
+        {
+            Assert.Equal("ahead,minutes,percent", Names(texts[(key, language)]));
+        }
+    }
+
     private static string Names(string text)
         => string.Join(',', Regex.Matches(text, "\\{(\\w+)\\}", RegexOptions.None, TimeSpan.FromSeconds(1)).Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal));
 

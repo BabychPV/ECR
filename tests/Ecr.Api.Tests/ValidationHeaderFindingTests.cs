@@ -82,7 +82,9 @@ public sealed class ValidationHeaderFindingTests(SqlServerFixture sql)
         Assert.Equal(0, finding.GetProperty("tableDefId").GetInt32());
         Assert.Null(finding.GetProperty("rowKey").GetString());
         Assert.Null(finding.GetProperty("columnCode").GetString());
-        Assert.Contains("PERMIT", finding.GetProperty("message").GetString(), StringComparison.Ordinal);
+        // The field is named by its label; the code stays out of the sentence.
+        Assert.Contains("Permit", finding.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("PERMIT", finding.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });

@@ -38,7 +38,7 @@ public sealed class ReopenDocumentHandler(
     // зв'язки (підтвердження впливу / причина / відмова), запис підтвердження в журнал безпеки; `null` — тестові фабрики.
     ISourceImpactAssessor? sourceImpact = null,
     IAuditWriter? audit = null,
-    // fx-reopen-after-version-migration: a sheet returned from approved whose numbers are older than the last version migration.
+    // A sheet returned from approved: the runs since the approval skipped it, so its month is calculated once more.
     IUnlockedMonthRecalculation? unlocked = null,
 
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the reopen transaction; `null` — the old
@@ -228,6 +228,7 @@ public sealed class ReopenDocumentHandler(
         ApprovedRecalculationOverride? approvedOverride = null;
         IReadOnlyList<CalculationTarget> toRecalculate = [];
         RecalcIntentRef? sourceIntent = null;
+        RecalcIntentRef? monthIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             reopenedFromApproved = false;
@@ -330,6 +331,11 @@ public sealed class ReopenDocumentHandler(
                     .ConfigureAwait(false);
             }
 
+            // The month itself, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
+            monthIntent = await recalcOutbox
+                .TryAddAsync(Calculations.RecalcIntents.ForDocumentPeriods(projectId, toRecalculate), innerCt)
+                .ConfigureAwait(false);
+
             // integ-recalc-self-heal (A4): the dependents' recalculation commits with the reopen. ⛔ The intent is the last write of
             // every change: all of them take the locks of the job queue first and those of the outbox after.
             sourceIntent = await recalcOutbox
@@ -345,7 +351,9 @@ public sealed class ReopenDocumentHandler(
         // First after the commit: a failure of a later step must not lose the recalculation.
         if (unlocked is not null)
         {
-            await unlocked.EnqueueAsync(toRecalculate, CancellationToken.None).ConfigureAwait(false);
+            await recalcOutbox
+                .AfterCommitAsync(monthIntent, () => unlocked.EnqueueAsync(toRecalculate, CancellationToken.None), CancellationToken.None)
+                .ConfigureAwait(false);
         }
 
         if (sheetCopyId is null)

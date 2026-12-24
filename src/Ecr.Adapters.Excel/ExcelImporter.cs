@@ -1101,7 +1101,8 @@ public sealed class ExcelImporter(
         {
             throw stray.ColumnCode is null
                 ? OverwriteNotConflict(stray.TableCode, stray.RowKey)
-                : SplitNotReplaceable(stray.TableCode, stray.RowKey, stray.ColumnCode);
+                : SplitNotReplaceable(
+                    stray.TableCode, stray.RowKey, stray.ColumnCode, ShownName(plan, stray.ColumnCode, stray.TableInstanceId));
         }
 
         return (plan with { Tables = tables }, overwritten);
@@ -1119,8 +1120,20 @@ public sealed class ExcelImporter(
                 ["rowKey"] = rowKey ?? string.Empty,
             });
 
+    /// <summary>
+    /// The name of the column as the preview showed it at a divided cell; <c>null</c> - it showed none there, and then only the code
+    /// the client sent is repeated: the column may be one this person must not see.
+    /// </summary>
+    private static LocalizedText? ShownName(ImportPlan plan, string columnCode, long? tableInstanceId)
+        => plan.Tables
+            .Where(t => t.TableInstanceId == tableInstanceId)
+            .SelectMany(t => t.Splits ?? [])
+            .Select(s => s.Change)
+            .FirstOrDefault(c => string.Equals(c.ColumnCode, columnCode, StringComparison.Ordinal))?.ColumnNameL10n;
+
     /// <summary>Refusal: the marked cell is not a divided one the workbook leaves empty.</summary>
-    private static BusinessRuleException SplitNotReplaceable(string tableCode, string rowKey, string columnCode)
+    private static BusinessRuleException SplitNotReplaceable(
+        string tableCode, string rowKey, string columnCode, LocalizedText? columnName)
         => new(
             "ECR-IMP-0422",
             "Only a divided cell that is empty in the workbook can be replaced.",
@@ -1130,6 +1143,7 @@ public sealed class ExcelImporter(
                 ["tableCode"] = tableCode,
                 ["rowKey"] = rowKey,
                 ["columnCode"] = columnCode,
+                ["columnName"] = columnName,
             });
 
     /// <summary>

@@ -21,8 +21,8 @@ namespace Ecr.Application.Ports;
 /// <item>обчислювані стовпці (<c>ColumnDef.IsComputed</c>) і комірки з <c>IsCalculated = 1</c> — в екземплярі
 /// перегляду; ✎ LAND-YEAR L1 (D-474 варіант A): лише для версій з розкладкою <c>YearWithMonthColumns</c>
 /// (<see cref="RoutesComputedVersion"/>) обчислюваний стовпець має того самого власника, що й введений: місячний
-/// <c>m</c> — період <c>m</c>, не-місячний — якір року. Комірки з <c>IsCalculated = 1</c> введених стовпців (формула
-/// рівня комірки) — як і раніше, в екземплярі перегляду.</item>
+/// <c>m</c> — період <c>m</c>, не-місячний — якір року. ✎ fx-one-cell-two-numbers: an ENTERED column that a formula writes into
+/// (a formula of one cell) has the same owner there; before, every month kept and showed its own computed copy.</item>
 /// </list>
 /// <para>
 /// Застосовується лише коли разом: прапор <c>Collection:MonthColumnRouting</c> увімкнено, проєкт
@@ -200,4 +200,15 @@ public sealed record MonthRoutingInstance(
 /// <summary>Колонка з чужим власником і період цього власника.</summary>
 /// <param name="Column">Колонка.</param>
 /// <param name="OwnerPeriod">Період екземпляра-власника.</param>
-public sealed record ForeignColumn(ColumnDef Column, PeriodKey OwnerPeriod);
+/// <param name="WrittenByFormula">
+/// The column is of entered values, but a formula of the table writes into some of its cells (<see cref="Recalculation.FormulaOutputs.ColumnsOf"/>);
+/// only in a version that routes computed columns (<see cref="IMonthColumnRouter.RoutesComputedVersion"/>).
+/// </param>
+public sealed record ForeignColumn(ColumnDef Column, PeriodKey OwnerPeriod, bool WrittenByFormula = false)
+{
+    /// <summary>
+    /// ⛔ The one rule of who computes: the month that owns the column. The opened month neither computes nor shows a copy of its own - two
+    /// copies are two numbers as soon as one of the months is approved. The report views hold the same rule (<c>Sql/05-rpt-views.sql</c>).
+    /// </summary>
+    public bool OwnerComputes => Column.IsComputed || WrittenByFormula;
+}

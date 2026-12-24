@@ -508,17 +508,18 @@ public sealed class SubmitSheetHandler(
         {
             // ✎ B2 L2 (знахідка 15): значення шапки — у Id полів версії ПЕРІОДУ (як `snapshot`), а не чинної версії.
             var rawHeader = await headers.GetValuesForVersionAsync(documentId, templateVersionId, ct).ConfigureAwait(false);
-            var emptyCodes = Validation.RequiredHeaderCheck.EmptyCodes(requiredHeaderFields, rawHeader);
-            if (emptyCodes.Count > 0)
+            var emptyFields = Validation.RequiredHeaderCheck.EmptyFields(requiredHeaderFields, rawHeader);
+            if (emptyFields.Count > 0)
             {
                 throw new BusinessRuleException(
                     ErrorCodes.HeaderValueInvalid,
-                    $"Подання неможливе: порожніх обов'язкових полів шапки — {emptyCodes.Count}.",
+                    $"Подання неможливе: порожніх обов'язкових полів шапки — {emptyFields.Count}.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = RequiredHeaderMessageKey,
-                        ["headerFieldCodes"] = string.Join(", ", emptyCodes),
-                        ["fields"] = emptyCodes,
+                        ["headerFieldCodes"] = Validation.RequiredHeaderCheck.Codes(emptyFields),
+                        ["headerFieldNames"] = Validation.RequiredHeaderCheck.Names(emptyFields),
+                        ["fields"] = emptyFields.Select(f => f.Code).ToList(),
                     });
             }
         }

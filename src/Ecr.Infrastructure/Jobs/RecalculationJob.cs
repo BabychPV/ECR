@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
@@ -459,6 +461,39 @@ public sealed partial class RecalculationJob(
         }
     }
 
+    /// <summary>
+    /// Whether, in a month of the request, a sheet other than <paramref name="sheetDefId"/> was marked as out of date (an entry without a
+    /// row, see <see cref="UnlockedMonthRecalculation"/>) after the last run that calculated the whole document. A run that a newer one
+    /// replaced served the mark too, therefore not only the current one.
+    /// </summary>
+    private async Task<bool> OtherSheetIsMarkedAsync(int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
+    {
+        var (first, last) = request switch
+        {
+            { PeriodKey: { } period } => (period, period),
+            { Year: { } year } => ((year * 100) + 1, (year * 100) + 12),
+            _ => (0, int.MaxValue),
+        };
+        return await db.Database
+            .SqlQuery<int>(FormattableStringFactory.Create($$"""
+                SELECT COUNT(*) AS Value
+                  FROM (SELECT rc.PeriodKey, MAX(rc.ChangedAt) AS MarkedAt
+                          FROM aud.RowChange AS rc
+                          JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
+                         WHERE rc.DocumentId = {0} AND rc.PeriodKey BETWEEN {1} AND {2} AND rc.TableRowId = 0 AND rc.[Action] = 3
+                           AND rc.Origin IN ({3}, {4}, {5}) AND t.SheetDefId <> {6}
+                         GROUP BY rc.PeriodKey) AS m
+                 WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                    WHERE r.ProjectId = {7} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
+                                      AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
+                                      AND {{Persistence.FullCalculation.Since("r")}} IS NOT NULL)
+                """,
+                request.DocumentId, first, last, CellChangeOrigins.SheetReturned, CellChangeOrigins.MethodologyPublished,
+                CellChangeOrigins.VersionMigration, sheetDefId, projectId))
+            .SingleAsync(ct)
+            .ConfigureAwait(false) > 0;
+    }
+
     /// <summary>Review MED-1: the in-process chain's cursor per job (queued payload, next month's payload, when).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Queued, string Next, DateTime At)>
         ChainCursors = new(StringComparer.Ordinal);
@@ -578,6 +613,15 @@ public sealed partial class RecalculationJob(
 
             await FanOutAsync(jobs, request with { ProjectId = projectId }, progress, ct).ConfigureAwait(false);
             return;
+        }
+
+        // A run of one sheet carries the numbers of the other sheets over and is newer than their marks "out of date": the old number would
+        // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
+        // calculated, whatever sheet was asked for.
+        if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
+            && await OtherSheetIsMarkedAsync(projectId, request, onlySheet, ct).ConfigureAwait(false))
+        {
+            request = request with { SheetDefId = null };
         }
 
         // ⛔ Серіалізація ЗА ДОКУМЕНТОМ (P4, борг перед I2). Річна задача
@@ -2640,10 +2684,12 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// Колонка, число якої період-читач бере в періоду-власника і яку переписує прогін власника: <c>Calculated</c> (результат
-    /// методології) і ✎ F7 <c>Formula</c> (формула шаблону, яку переписує й каскад формул).
+    /// методології) і ✎ F7 <c>Formula</c> (формула шаблону, яку переписує й каскад формул). fx-one-cell-two-numbers: and an entered
+    /// column that a formula writes into; for one foreign column the same rule is <see cref="ForeignColumn.OwnerComputes"/>.
     /// </summary>
-    private static bool OwnerReadColumn(Domain.Enums.CellDataType type)
-        => type is Domain.Enums.CellDataType.Calculated or Domain.Enums.CellDataType.Formula;
+    private static bool HasOwnerReadColumn(Domain.Entities.Configuration.TableDef table)
+        => table.Columns.Any(c => !c.IsDeleted && c.IsComputed)
+           || Application.Recalculation.FormulaOutputs.ColumnsOf(table).Overlaps(table.Columns.Where(c => !c.IsDeleted).Select(c => c.Id));
 
     /// <summary>
     /// ✎ B2 L4: маршрут документа для проходів читачів за РОКОМ — (документ, рік) → маршрут версії періоду цього року, або
@@ -2761,7 +2807,7 @@ public sealed partial class RecalculationJob(
                 var owned = (await monthRouter!
                         .ForeignColumnsAsync(routing, table, new PeriodKey(inPeriod.Key), ct)
                         .ConfigureAwait(false))
-                    .Where(f => OwnerReadColumn(f.Column.DataType) && scope.Contains(f.OwnerPeriod.Value))
+                    .Where(f => f.OwnerComputes && scope.Contains(f.OwnerPeriod.Value))
                     .ToList();
                 if (owned.Count == 0)
                 {
@@ -2906,17 +2952,28 @@ public sealed partial class RecalculationJob(
     /// </summary>
     private Task<List<Domain.Entities.Configuration.TableDef>> VersionTablesAsync(int templateVersionId, CancellationToken ct)
     {
-        Task<List<Domain.Entities.Configuration.TableDef>> LoadAsync(CancellationToken token)
+        async Task<List<Domain.Entities.Configuration.TableDef>> LoadAsync(CancellationToken token)
         {
             VersionTablesLoads++;
-            return db.TableDefs
+
+            // The router needs the formulas of a table (ForeignColumn.WrittenByFormula). The structure in the cache has them: the same
+            // objects, not a second copy of thousands of formula texts.
+            if (metadataCache is not null)
+            {
+                var structure = await metadataCache.GetAsync(templateVersionId, token).ConfigureAwait(false);
+                return [.. structure.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).OrderBy(t => t.Id)];
+            }
+
+            return await db.TableDefs
                 .AsNoTracking()
                 .AsSplitQuery()
                 .Include(t => t.Columns)
+                .Include(t => t.Formulas)
                 .Where(t => !t.IsDeleted
                             && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == templateVersionId))
                 .OrderBy(t => t.Id)
-                .ToListAsync(token);
+                .ToListAsync(token)
+                .ConfigureAwait(false);
         }
 
         return metadataCache is null
@@ -2927,7 +2984,7 @@ public sealed partial class RecalculationJob(
     private async Task<OwnerReaderMetadata?> LoadOwnerReaderMetadataAsync(int templateVersionId, CancellationToken ct)
     {
         var tables = (await VersionTablesAsync(templateVersionId, ct).ConfigureAwait(false))
-            .Where(t => monthRouter!.AppliesToTable(t) && t.Columns.Any(c => !c.IsDeleted && OwnerReadColumn(c.DataType)))
+            .Where(t => monthRouter!.AppliesToTable(t) && HasOwnerReadColumn(t))
             .ToList();
         if (tables.Count == 0)
         {
