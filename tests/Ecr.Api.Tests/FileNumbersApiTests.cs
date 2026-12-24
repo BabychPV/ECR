@@ -242,13 +242,43 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         var user = await UserAsync(s.Doc).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignInAsync(app, user).ConfigureAwait(true);
-        var before = await StoredAsync(s).ConfigureAwait(true);
+        var stored = await StoredAsync(s).ConfigureAwait(true);
         var file = await ExportAsync(app, client, s, "xlsx").ConfigureAwait(true);
-        var blank = Edit(
-            file, ((s.RowKeys[0], s.Codes["M3"]), null), ((s.RowKeys[4], s.Codes["M3"]), null),
-            ((s.RowKeys[0], s.Codes["M11"]), null), ((s.RowKeys[0], s.Codes["L"]), null));
 
-        foreach (var (name, book) in new[] { ("unchanged", file), ("without defaults", blank) })
+        // A file from before: the cells of the defaults were left blank, and its fingerprints say so.
+        byte[] earlier;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Doc.TableDefId && c.DefaultValue != null)
+                .Select(c => new { c.Id, c.DefaultValue }).ToListAsync().ConfigureAwait(true);
+            var rows = await db.Database.SqlQuery<RowDefaultsText>(
+                $"SELECT Id, CellDefaultsJson AS Text FROM cfg.RowDef WHERE TableDefId = {s.Doc.TableDefId} AND CellDefaultsJson IS NOT NULL")
+                .ToListAsync().ConfigureAwait(true);
+            Assert.Equal((3, 2), (columns.Count, rows.Count));
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE cfg.ColumnDef SET DefaultValue = NULL WHERE TableDefId = {s.Doc.TableDefId};
+                UPDATE cfg.RowDef SET CellDefaultsJson = NULL WHERE TableDefId = {s.Doc.TableDefId};
+                """).ConfigureAwait(true);
+            using (var before = new EcrApiFactory(sql))
+            {
+                using var person = await SignInAsync(before, user).ConfigureAwait(true);
+                earlier = await ExportAsync(before, person, s, "xlsx").ConfigureAwait(true);
+            }
+
+            foreach (var column in columns)
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DefaultValue = {column.DefaultValue} WHERE Id = {column.Id}").ConfigureAwait(true);
+            }
+
+            foreach (var row in rows)
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET CellDefaultsJson = {row.Text} WHERE Id = {row.Id}").ConfigureAwait(true);
+            }
+        }
+
+        Assert.DoesNotContain((s.RowKeys[0], s.Codes["M3"]), ReadExcel(earlier, instanceId: null).Keys);
+
+        foreach (var (name, book) in new[] { ("unchanged", file), ("without defaults", earlier) })
         {
             var preview = await PreviewAsync(app, client, s, book).ConfigureAwait(true);
             foreach (var list in new[] { "changes", "rejected", "conflicts", "overwritable" })
@@ -258,7 +288,7 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
             }
 
             await ApplyAsync(app, client, s, preview).ConfigureAwait(true);
-            Assert.True(before == await StoredAsync(s).ConfigureAwait(true), $"{name}: something was stored");
+            Assert.True(stored == await StoredAsync(s).ConfigureAwait(true), $"{name}: something was stored");
         }
 
         // Another number in such a cell is an edit.
@@ -453,7 +483,7 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         return cells;
     }
 
-    private static byte[] Edit(byte[] file, params ((string Row, string Column) Cell, decimal? Value)[] edits)
+    private static byte[] Edit(byte[] file, params ((string Row, string Column) Cell, decimal Value)[] edits)
     {
         using var workbook = new XLWorkbook(new MemoryStream(file));
         var block = Assert.Single(MapOf(workbook).Tables);
@@ -461,7 +491,7 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         {
             var target = workbook.Worksheet(block.SheetName).Cell(
                 block.Rows.Single(r => r.RowKey == cell.Row).Number, block.Columns.Single(c => c.Code == cell.Column).Number);
-            target.Value = value is { } number ? number : Blank.Value;
+            target.Value = value;
         }
 
         using var saved = new MemoryStream();
@@ -575,6 +605,8 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         await db.SaveChangesAsync().ConfigureAwait(false);
         return name;
     }
+
+    private sealed record RowDefaultsText(int Id, string Text);
 
     private sealed record Scenario(TestDocument Doc, Dictionary<string, string> Codes, IReadOnlyList<string> RowKeys);
 
