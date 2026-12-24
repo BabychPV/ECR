@@ -8,9 +8,22 @@ import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
 import { t } from '@/shared/i18n';
 import { requestCellNavigation } from './cellNavigation';
 import { sinceSubmissionKey } from './sinceSubmissionKey';
-import { publishSinceSubmission, sinceSubmissionCellKey, type SinceSubmissionMark } from './sinceSubmissionMarks';
+import { publishSinceSubmission, sinceSubmissionCellKey, type ShowValue, type SinceSubmissionMark } from './sinceSubmissionMarks';
 
 type ChangedCells = components['schemas']['ChangedCellsDto'];
+
+/** The words of a mark: the submitted value in the format the grid gives. */
+export function sinceSubmissionMark(submittedValue: string | null, source: string | null): SinceSubmissionMark {
+  const shown = (show: ShowValue): string => (submittedValue === null ? t('grid.sinceSubmission.empty') : show(submittedValue));
+
+  return {
+    hint: (show) =>
+      source === null
+        ? t('grid.sinceSubmission.hint', { value: shown(show) })
+        : t('grid.sinceSubmission.hintSource', { value: shown(show), source }),
+    submitted: (show) => t('grid.sinceSubmission.submitted', { value: shown(show) }),
+  };
+}
 
 export interface SinceSubmissionProps {
   readonly documentId: number;
@@ -46,7 +59,7 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
     const byTable = new Map<string, Map<string, SinceSubmissionMark>>();
     for (const cell of cells) {
       const table = byTable.get(cell.tableCode) ?? new Map<string, SinceSubmissionMark>();
-      table.set(sinceSubmissionCellKey(cell.rowKey, cell.columnCode), { submittedValue: cell.submittedValue, source: cell.source });
+      table.set(sinceSubmissionCellKey(cell.rowKey, cell.columnCode), sinceSubmissionMark(cell.submittedValue, cell.source));
       byTable.set(cell.tableCode, table);
     }
     publishSinceSubmission(byTable);

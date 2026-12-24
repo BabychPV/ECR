@@ -12,6 +12,7 @@ import { gridColumns } from '../DocumentGrid';
 import { publishFocus, resetFocus } from '../focusStore';
 import { GridFormulaBar } from '../GridFormulaBar';
 import { SheetWorkspace } from '../SheetWorkspace';
+import { sinceSubmissionMark } from '../SinceSubmission';
 
 /**
  * fx-source-changed-cells-in-grid: a cell whose value is not the submitted one any more is framed in the table while its month is
@@ -154,8 +155,8 @@ const slice: TableSliceDto = {
 };
 
 const marks = new Map([
-  ['R1|C1', { submittedValue: '1234.5', source: 'SRC-A' }],
-  ['R1|K1', { submittedValue: null, source: null }],
+  ['R1|C1', sinceSubmissionMark('1234.5', 'SRC-A')],
+  ['R1|K1', sinceSubmissionMark(null, null)],
 ]);
 
 function cellProps(rowKey: string, code: string, given: unknown = marks): Record<string, unknown> {

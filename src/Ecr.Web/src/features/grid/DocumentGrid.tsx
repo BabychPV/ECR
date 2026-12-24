@@ -92,7 +92,7 @@ import {
   type PiText,
 } from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
-import { NoSinceSubmission, sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
+import { sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
 import {
   publishTableAttention,
@@ -4385,7 +4385,7 @@ export function gridColumns(
   groupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map(),
 
   // Cells of a submitted month whose value isn't the submitted one any more (`sinceSubmissionMarks`).
-  changedSince: SinceSubmissionCells = NoSinceSubmission,
+  changedSince?: SinceSubmissionCells,
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4762,23 +4762,16 @@ export function gridColumns(
         const calcErrorHintText = calcError === null ? null : calcErrorHint(calcError);
 
         // A frame on top of the state; the submitted value in words, in the format of the column.
-        const changed = changedSince.size === 0 ? undefined : changedSince.get(sinceSubmissionCellKey(rowKey, column.code));
-        const changedHint =
-          changed === undefined
-            ? null
-            : t(changed.source === null ? 'grid.sinceSubmission.hint' : 'grid.sinceSubmission.hintSource', {
-                value:
-                  changed.submittedValue === null
-                    ? t('grid.sinceSubmission.empty')
-                    : lookupEntries === null
-                      ? display(changed.submittedValue)
-                      : lookupCellDisplay(
-                          changed.submittedValue,
-                          lookupEntries,
-                          column.lookupRegistryDefId === null ? undefined : unlistedLabelsByRegistryId.get(column.lookupRegistryDefId),
-                        ),
-                source: changed.source ?? '',
-              });
+        const changed = changedSince?.get(sinceSubmissionCellKey(rowKey, column.code));
+        const changedHint = changed?.hint((value) =>
+          lookupEntries === null
+            ? display(value)
+            : lookupCellDisplay(
+                value,
+                lookupEntries,
+                column.lookupRegistryDefId === null ? undefined : unlistedLabelsByRegistryId.get(column.lookupRegistryDefId),
+              ),
+        );
 
         // ⛔ Directive registry-lookup / cell-style, PR B2: the template
         // author's styling is a LAYER UNDER any state (`cellStateOf` above),
@@ -4914,7 +4907,7 @@ export function gridColumns(
           ...(isOutOfWindow ? { 'data-out-of-window': 'true' } : {}),
           ...(manual === null ? {} : { 'data-formula-manual': 'true' }),
           ...(calcError === null ? {} : { 'data-calc-error': calcError.kind }),
-          ...(changed === undefined ? {} : { 'data-since-submission': 'true' }),
+          ...(changed && { 'data-since-submission': 'true' }),
 
           // ⚠ That a rule painted the cell — as an attribute, not only colour: the test
           // and a person with developer tools see the reason for the highlight.

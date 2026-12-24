@@ -52,7 +52,7 @@ interface GridFormulaBarProps {
   /** ✎ DOCUX: value display by the same rule as the cell (`Lookup` shows the record name, not the id). */
   readonly displayOf?: (columnCode: string, value: unknown) => string | null;
   /** Cells of a submitted month whose value isn't the submitted one any more. */
-  readonly changedSince?: SinceSubmissionCells;
+  readonly changedSince?: SinceSubmissionCells | undefined;
 }
 
 export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
@@ -118,14 +118,9 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
   // The hint of the cell needs a mouse; the keyboard and touch read the submitted value here.
   const changed = model === null ? undefined : props.changedSince?.get(sinceSubmissionCellKey(model.rowKey, model.columnCode));
   const submitted =
-    changed === undefined || model === null || column === undefined
-      ? null
-      : t('grid.sinceSubmission.submitted', {
-          value:
-            changed.submittedValue === null
-              ? t('grid.sinceSubmission.empty')
-              : (props.displayOf?.(model.columnCode, changed.submittedValue) ?? cellDisplayMemo(column)(changed.submittedValue)),
-        });
+    model === null || column === undefined
+      ? undefined
+      : changed?.submitted((value) => props.displayOf?.(model.columnCode, value) ?? cellDisplayMemo(column)(value));
 
   return (
     <Group
@@ -175,7 +170,7 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
             {value}
           </Text>
 
-          {submitted !== null && (
+          {submitted !== undefined && (
             <Text size="xs" fw={600} data-formula-bar-submitted="" title={submitted}>
               {submitted}
             </Text>

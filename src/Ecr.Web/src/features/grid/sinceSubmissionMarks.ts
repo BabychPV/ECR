@@ -7,11 +7,14 @@ import { useSyncExternalStore } from 'react';
  * ⚠ Another state than a source value that waits because its month is approved: there the cell keeps the approved number, here it
  * already has the new one and the month is only submitted.
  */
+export type ShowValue = (value: string) => string;
+
+/** ⚠ The words are made by the lazy `SinceSubmission`: the chunk of the grid is at its size limit. */
 export interface SinceSubmissionMark {
-  /** The submitted value in the storage format; `null` — the cell was empty. */
-  readonly submittedValue: string | null;
-  /** Code of the source of the present value; `null` — it was calculated. */
-  readonly source: string | null;
+  /** What happened and the submitted value, for the hint of the cell; `show` writes a value as the column does. */
+  readonly hint: (show: ShowValue) => string;
+  /** The submitted value alone, for the line above the table. */
+  readonly submitted: (show: ShowValue) => string;
 }
 
 /** `sinceSubmissionCellKey` → mark. */
@@ -20,7 +23,6 @@ export type SinceSubmissionCells = ReadonlyMap<string, SinceSubmissionMark>;
 /** Address of a cell inside its table: a year sheet shows the cells of all its months, so neither month nor row id. */
 export const sinceSubmissionCellKey = (rowKey: string, columnCode: string): string => `${rowKey}|${columnCode}`;
 
-export const NoSinceSubmission: SinceSubmissionCells = new Map();
 let tables: ReadonlyMap<string, SinceSubmissionCells> = new Map();
 const listeners = new Set<() => void>();
 
@@ -39,9 +41,9 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Marks of one table; the same object until the list changes. */
-export function useSinceSubmissionCells(tableCode: string | undefined): SinceSubmissionCells {
-  const read = (): SinceSubmissionCells => (tableCode === undefined ? NoSinceSubmission : (tables.get(tableCode) ?? NoSinceSubmission));
+/** Marks of one table, `undefined` — none; the same object until the list changes. */
+export function useSinceSubmissionCells(tableCode: string | undefined): SinceSubmissionCells | undefined {
+  const read = (): SinceSubmissionCells | undefined => (tableCode === undefined ? undefined : tables.get(tableCode));
 
   return useSyncExternalStore(subscribe, read, read);
 }
