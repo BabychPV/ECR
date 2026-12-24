@@ -1,11 +1,16 @@
+using System.Data.Common;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -79,6 +84,115 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         }
 
         Assert.Equal(before, await AnswerAsync(builder, document.TemplateVersionId));
+    }
+
+    /// <summary>Metadata cache of the job; <c>null</c> - none, every job reads the rules itself.</summary>
+    private Func<EcrDbContext, IMetadataCache>? _metadata;
+
+    /// <summary>The second question about a published version, by another job, costs no command and gives the same rules.</summary>
+    [Fact]
+    public async Task The_rules_of_a_published_version_are_read_once_for_all_jobs()
+    {
+        var (builder, document) = await CrossReadVersionAsync();
+        await PublishAsync(document.TemplateVersionId);
+        var read = await AnswerAsync(builder, document.TemplateVersionId);
+
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        _metadata = db => new MetadataCache(memory, db);
+        var first = await CountedAnswerAsync(document.TemplateVersionId);
+        var second = await CountedAnswerAsync(document.TemplateVersionId);
+
+        Assert.True(first.Commands > 0);
+        Assert.Equal(0, second.Commands);
+        Assert.NotEmpty(read);
+        Assert.Equal(read, first.Answer);
+        Assert.Equal(read, second.Answer);
+    }
+
+    /// <summary>
+    /// A draft is read each time: its change is seen by the next job without any invalidation, also the last change before a
+    /// publication made by another server.
+    /// </summary>
+    [Fact]
+    public async Task A_changed_draft_and_a_version_published_after_it_are_seen_at_once()
+    {
+        var (builder, document) = await CrossReadVersionAsync();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        _metadata = db => new MetadataCache(memory, db);
+        var before = (await CountedAnswerAsync(document.TemplateVersionId)).Answer;
+
+        await DependencyAsync(document.TableDefId, kind: 0, table: document.TableDefId, column: null, offset: -1);
+        var draft = (await CountedAnswerAsync(document.TemplateVersionId)).Answer;
+        Assert.Equal(before.Count + 1, draft.Count);
+
+        await DependencyAsync(document.TableDefId, kind: 0, table: document.TableDefId, column: null, offset: -2);
+        await PublishAsync(document.TemplateVersionId);
+        var published = (await CountedAnswerAsync(document.TemplateVersionId)).Answer;
+        Assert.Equal(before.Count + 2, published.Count);
+
+        _metadata = null;
+        Assert.Equal(await AnswerAsync(builder, document.TemplateVersionId), published);
+    }
+
+    /// <summary>A new version beside a kept one is read, and the two together give the same as one question for both.</summary>
+    [Fact]
+    public async Task A_new_version_beside_a_kept_one_is_read_and_adds_its_rules()
+    {
+        var (_, kept) = await CrossReadVersionAsync();
+        await PublishAsync(kept.TemplateVersionId);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        _metadata = db => new MetadataCache(memory, db);
+        await CountedAnswerAsync(kept.TemplateVersionId);
+
+        var (_, added) = await CrossReadVersionAsync();
+        await PublishAsync(added.TemplateVersionId);
+        var both = (await CountedAnswerAsync(kept.TemplateVersionId, added.TemplateVersionId)).Answer;
+
+        _metadata = null;
+        var read = (await CountedAnswerAsync(kept.TemplateVersionId, added.TemplateVersionId)).Answer;
+        Assert.Equal(read, both);
+        Assert.True(both.Count > (await CountedAnswerAsync(kept.TemplateVersionId)).Answer.Count);
+    }
+
+    /// <summary>A draft with a calculated month column that a formula reads.</summary>
+    private async Task<(TestDocumentBuilder Builder, TestDocument Document)> CrossReadVersionAsync()
+    {
+        var builder = new TestDocumentBuilder(Sql.ConnectionString);
+        var document = await builder.BuildAsync(monthColumns: 6);
+        var column = await ColumnAsync(document.TableDefId, CellDataType.Calculated, month: 7);
+        await DependencyAsync(document.TableDefId, kind: 0, table: document.TableDefId, column: column, offset: null);
+        return (builder, document);
+    }
+
+    private async Task PublishAsync(int versionId)
+    {
+        await using var db = Sql.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {versionId}");
+    }
+
+    /// <summary>The rules as a new job with a context of its own gets them, and the commands it sent for them.</summary>
+    private async Task<(List<string> Answer, int Commands)> CountedAnswerAsync(params int[] versionIds)
+    {
+        var counter = new CommandCounter();
+        await using var db = Sql.CreateContext(counter);
+        var answer = await NewJob(new TestDocumentBuilder(Sql.ConnectionString), db, Press, null, null, null)
+            .CrossReadRulesAsync(versionIds, CancellationToken.None);
+        Assert.NotNull(answer);
+        return ([.. answer!.Select(x => x.ToString()).Order(StringComparer.Ordinal)], counter.Count);
+    }
+
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private async Task<List<string>> AnswerAsync(TestDocumentBuilder builder, int versionId)
