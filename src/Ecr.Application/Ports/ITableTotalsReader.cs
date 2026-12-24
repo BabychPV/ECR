@@ -18,7 +18,7 @@ public interface ITableTotalsReader
     public Task<TableVersionState> StateAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
-    /// Filled cells of live rows by column, summed by the database; <c>null</c> - the source of the period is the archive, use
+    /// Stored cells of live rows by column, summed by the database, those left empty on purpose as a group of their own; <c>null</c> - the source of the period is the archive, use
     /// the slice.
     /// </summary>
     /// <param name="tableInstanceId">Table instance.</param>
@@ -38,7 +38,7 @@ public interface ITableTotalsReader
 /// <param name="Rows">All rows; 0 - the period is in the archive or the table is empty.</param>
 public sealed record TableVersionState(ulong Highest, int LiveRows, int Rows);
 
-/// <summary>Cells of one column: all numeric ones as one group, each other one by itself.</summary>
+/// <summary>Cells of one column: all numeric ones as one group, all empty ones as one, each other one by itself.</summary>
 /// <param name="ColumnDefId">Column.</param>
 /// <param name="Value">Value of the group; for the numeric group <c>ValueNumeric</c> is the SUM.</param>
 /// <param name="Cells">How many cells.</param>

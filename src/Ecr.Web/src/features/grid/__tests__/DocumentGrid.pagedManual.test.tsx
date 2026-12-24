@@ -5,7 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
 import { requestCellNavigation, useCellNavigation } from '../cellNavigation';
-import { putPendingEdit, resetPending } from '../pendingStore';
+import { pendingSlice, putPendingEdit, resetPending } from '../pendingStore';
+import { publishSelection } from '../selectionStore';
 import { DocumentGrid } from '../DocumentGrid';
 import { compactSlice } from '../sliceFetch';
 
@@ -56,6 +57,9 @@ let total = 2000;
 /** Rows with a manual value, in grid order. */
 let manual: string[] = [];
 let queryFails = false;
+let rowsFail = false;
+/** Rows the reader may not change (a locked row). */
+let locked: string[] = [];
 let asked: string[] = [];
 let sent: unknown[] = [];
 let version = 1;
@@ -68,7 +72,7 @@ const positionOf = (rowKey: string): number => Number(rowKey.slice(1)) - 1;
 
 function sliceOf(rowKeys: readonly string[]): TableSliceDto {
   return {
-    cellConfirmations: {}, cellPermissions: {}, periodKey: Period, tableInstanceId: 1,
+    cellConfirmations: {}, cellPermissions: Object.fromEntries(locked.filter((rowKey) => rowKeys.includes(rowKey)).map((rowKey) => [`${rowKey}:V`, 'RowLocked'])), periodKey: Period, tableInstanceId: 1,
     formulaOverride: {
       canOverride: true, overridableColumns: ['V'], overridableCells: [],
       manualCells: Object.fromEntries(manual.filter((rowKey) => rowKeys.includes(rowKey)).map((rowKey) => [`${rowKey}:V`, { reason: 'a', setBy: 'x', setAt: '2026-09-30T10:00:00Z' }])),
@@ -108,7 +112,10 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Response {
   if (init?.method === 'PATCH') {
     const body = JSON.parse(String(init.body)) as { rows: { rowKey: string; cells: { value: unknown }[] }[] };
     sent.push(...body.rows);
-    for (const row of body.rows) if (row.cells[0]?.value === null) manual = manual.filter((rowKey) => rowKey !== row.rowKey);
+    for (const row of body.rows) {
+      manual = manual.filter((rowKey) => rowKey !== row.rowKey);
+      if (row.cells[0]?.value !== null) manual = [...manual, row.rowKey].sort((a, b) => positionOf(a) - positionOf(b));
+    }
     version += 1;
     return json({ appliedCells: 1, rowVersions: Object.fromEntries(body.rows.map((row) => [row.rowKey, `v${String(version)}`])), validation: [] });
   }
@@ -116,6 +123,7 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Response {
   if (url.pathname.endsWith('/compact')) {
     return json({ ...compactSlice(sliceOf(keysFrom(0, PageRows))), totalRows: total, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } });
   }
+  if (rowsFail && url.pathname.endsWith('/rows')) return json({ title: 'x', status: 500 }, 500);
   if (url.pathname.endsWith('/rows')) return pageOf(Number(url.searchParams.get('from')), keysFrom(Number(url.searchParams.get('from')), Number(url.searchParams.get('count'))));
   if (url.pathname.endsWith('/rows/by-keys')) {
     const { rowKeys } = JSON.parse(String(init?.body)) as { rowKeys: string[] };
@@ -136,6 +144,8 @@ beforeEach(() => {
   total = 2000;
   manual = ['R4', 'R1980'];
   queryFails = false;
+  rowsFail = false;
+  locked = [];
   asked = [];
   sent = [];
   version = 1;
@@ -148,6 +158,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  publishSelection(1, Period, null);
   cancelAutosave();
   resetPending();
   vi.unstubAllGlobals();
@@ -364,5 +375,90 @@ describe('a long table: a jump from a remark', () => {
     await waitFor(() => expect(document.querySelector('[data-testid="tq-hidden-row"]')).not.toBeNull());
     click('[data-tq-show-hidden]');
     await waitFor(() => expect(seen.jumps).toEqual([1499]));
+  });
+});
+
+/** «Restore formula» acts on the whole selection or says before the click what it acts on; never on the loaded part without a word. */
+describe('a long table: restoring the formula in a selection that reaches rows not loaded', () => {
+  const button = (): HTMLButtonElement | null => document.querySelector('[data-restore-formula]');
+  const unsaved = (): string[] => [...pendingSlice(1, Period).values()].map((edit) => `${edit.rowKey}=${String(edit.value)}`).sort();
+  const saved = (): string[] =>
+    (sent as { rowKey: string; cells: { value: unknown }[] }[]).map((row) => `${row.rowKey}=${String(row.cells[0]?.value)}`).sort();
+  async function select(fromRow: number, toRow: number): Promise<void> {
+    act(() => publishSelection(1, Period, { fromRow, toRow, fromColumn: 0, toColumn: 0 }));
+    await waitFor(() => expect(button()).not.toBeNull());
+  }
+
+  it('the button names the number of selected rows; the rows are read on the click and every manual value of them goes', async () => {
+    manual = ['R4', 'R70', 'R120', 'R1980'];
+    await open();
+    await select(0, 149);
+    expect(button()?.textContent).toContain('grid.formulaOverride.restoreRows (count=150)');
+    asked = [];
+    fireEvent.click(button() as HTMLElement);
+    await waitFor(() => expect(saved()).toEqual(['R120=null', 'R4=null', 'R70=null']));
+    expect(asked.filter((url) => url.startsWith('rows?from=50&')).length).toBe(1);
+    expect(manual).toEqual(['R1980']);
+  });
+
+  it('one click is one step back: Ctrl+Z gives back all 60 manual values, more than the history has steps', async () => {
+    manual = keysFrom(0, 60);
+    await open();
+    await select(0, 149);
+    fireEvent.click(button() as HTMLElement);
+    await waitFor(() => expect(manual).toEqual([]));
+    await waitFor(() => expect(unsaved()).toEqual([]));
+    await wait(100);
+
+    sent = [];
+    fireEvent.keyDown(screen.getByTestId('revogrid-stub'), { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(manual).toEqual(keysFrom(0, 60)));
+    expect(saved()).toHaveLength(60);
+    expect(seen.warnings).toEqual([]);
+  });
+
+  it('a row that cannot be read: nothing is changed, not even in the loaded rows, and it is said', async () => {
+    await open();
+    await select(0, 149);
+    rowsFail = true;
+    fireEvent.click(button() as HTMLElement);
+    await waitFor(() => expect(seen.warnings.join()).toContain('grid.formulaOverride.restoreRowsNotRead'));
+    expect([...unsaved(), ...saved()]).toEqual([]);
+  });
+
+  it('more rows than are read at once: the button is off and says how many are allowed', async () => {
+    await open();
+    await select(0, 599);
+    expect(button()?.disabled).toBe(true);
+    expect(button()?.title).toContain('grid.formulaOverride.restoreTooManyRows (count=600, max=500)');
+  });
+
+  it('no manual value among the rows: it is said', async () => {
+    await open();
+    await select(60, 69);
+    fireEvent.click(button() as HTMLElement);
+    await waitFor(() => expect(seen.warnings.join()).toContain('grid.formulaOverride.restoreNothing'));
+    expect([...unsaved(), ...saved()]).toEqual([]);
+  });
+
+  it('a manual value the person may not change stays, and it is said how many', async () => {
+    manual = ['R4', 'R70', 'R120'];
+    locked = ['R70'];
+    await open();
+    await select(0, 149);
+    fireEvent.click(button() as HTMLElement);
+    await waitFor(() => expect(saved()).toEqual(['R120=null', 'R4=null']));
+    expect(seen.warnings.join()).toContain('grid.formulaOverride.restoredPart (done=2, count=3)');
+  });
+
+  it('all selected rows are loaded: the number of manual values, nothing is read', async () => {
+    manual = ['R4', 'R7', 'R1980'];
+    await open();
+    await select(0, 9);
+    expect(button()?.textContent).toContain('grid.formulaOverride.restoreMany (count=2)');
+    asked = [];
+    fireEvent.click(button() as HTMLElement);
+    await waitFor(() => expect(saved()).toEqual(['R4=null', 'R7=null']));
+    expect(asked.filter((url) => url.startsWith('rows'))).toEqual([]);
   });
 });

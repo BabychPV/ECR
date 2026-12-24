@@ -68,6 +68,7 @@ export type TableSliceDto = Schemas['TableSliceDto'];
 export type CompactTableSliceDto = Schemas['CompactTableSliceDto'];
 /** doc-server-paging PR 1: a page of rows (`GET …/rows?from&count&rowset`, `POST …/rows/by-keys`). */
 export type CompactRowsPageDto = Schemas['CompactRowsPageDto'];
+export type LostReferenceRowsDto = Schemas['LostReferenceRowsDto'];
 export type TablePagingDto = Schemas['TablePagingDto'];
 
 /**

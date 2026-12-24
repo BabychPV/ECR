@@ -4,7 +4,7 @@ import type { TableSliceDto } from '@/api/types';
 import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { isTotalableColumn, totalOfColumn, type ColumnTotal } from './gridTotals';
-import { selectionStats } from './selectionStats';
+import { hasRowsNotLoaded, isWholeColumns, selectionStats, wholeColumnStats } from './selectionStats';
 import type { QueryResult, TableQuery } from './tableQuery';
 
 /* Lazy: the sums of the status bar - only with a filter or a selected range. */
@@ -40,14 +40,34 @@ export function ShownSum({ view, query, result, totals, overlay }: ShownSumSourc
   );
 }
 
+interface SelectionSumsProps {
+  readonly source: Parameters<typeof selectionStats>[0];
+  /** A long table: the numbers of its bottom row; `null` - every row is here. */
+  readonly totals: ReadonlyMap<string, ColumnTotal> | null;
+  /** Why the numbers of the bottom row are not there now (loading, unavailable). */
+  readonly totalsNote: string | null;
+  readonly children: ReactNode;
+}
+
 /** «Average · Count · Sum» of a selected range; `children` - what the bar shows when there is nothing to sum. */
-export function SelectionSums({ source, children }: { readonly source: Parameters<typeof selectionStats>[0]; readonly children: ReactNode }): ReactNode {
+export function SelectionSums({ source, totals, totalsNote, children }: SelectionSumsProps): ReactNode {
   // ⛔ C1-05: a pass over all cells of the range (up to 500x60) with `BigInt` arithmetic: only when the inputs change (`source` is memoised).
-  const stats = useMemo(() => selectionStats(source), [source]);
-  if (stats === null) return children;
+  // Whole columns of a long table: the server's numbers, for every row and not for the ones scrolled to.
+  const whole = totals !== null && isWholeColumns(source) ? totals : null;
+  const stats = useMemo(() => (whole === null ? selectionStats(source) : wholeColumnStats(source, whole)), [source, whole]);
+  const note = whole !== null ? totalsNote : hasRowsNotLoaded(source) ? t('grid.status.loadedOnly') : null;
+  if (stats === null || (whole !== null && note !== null)) {
+    return note === null ? children : (
+      <>
+        <Text size="xs" c="dimmed" data-testid="grid-status-partial">{note}</Text>
+        {children}
+      </>
+    );
+  }
 
   return (
     <>
+      {note !== null && <Text size="xs" c="dimmed" data-testid="grid-status-partial">{note}</Text>}
       <Text size="xs" c="dimmed" data-testid="grid-status-average">
         {t('grid.status.average')} <b>{formatDecimal(stats.average) ?? stats.average}</b>
       </Text>

@@ -20337,6 +20337,34 @@
         ],
         "type": "object"
       },
+      "LostReferenceRowsDto": {
+        "description": "doc-server-paging: the rows of the WHOLE table whose reference is lost (`GET …/rows/lost-references`), whatever pages the reader has loaded.",
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/CompactRowsPageDto",
+            "description": "The first of them in grid order, with the rights, masking and maps of any other page."
+          },
+          "positions": {
+            "description": "Grid positions of the listed rows, in the order of the page.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many there are, listed here or not.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "positions",
+          "page"
+        ],
+        "type": "object"
+      },
       "MaintenanceWindowNotice": {
         "description": "Вікно обслуговування для банера.",
         "properties": {
@@ -65608,6 +65636,81 @@
           }
         },
         "summary": "doc-server-paging (PR 1): rows of the table by row key, in grid order; unknown keys are skipped.",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/lost-references": {
+      "get": {
+        "description": "Same rights, masking and maps as the slice. At most `Documents:Paging:MaxRows` rows, the first in grid order; `total` counts all.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LostReferenceRowsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LostReferenceRowsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/LostReferenceRowsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "doc-server-paging: rows of the whole table whose reference is lost, for the list of document problems.",
         "tags": [
           "Cells"
         ]

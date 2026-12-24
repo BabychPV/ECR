@@ -127,8 +127,10 @@ public sealed class TableQueryCellReaderTests(PagingDatabase database) : IClassF
     /// <summary>EF writes a statement line by line, so only the line ends may differ from the text in the code.</summary>
     private static string Lines(string text) => text.ReplaceLineEndings("\n").Trim();
 
+    /// <summary>Entered cells of the wanted columns only: the columns come with the request, not from <c>cfg.ColumnDef</c>.</summary>
     private static bool FiltersOwnersByColumn(string text)
-        => text.Contains("[OwnerPeriodKey]", StringComparison.Ordinal) && text.Contains("ColumnDefId] =", StringComparison.Ordinal);
+        => text.Contains("[OwnerPeriodKey]", StringComparison.Ordinal) && text.Contains("@owners", StringComparison.Ordinal)
+           && text.Contains("c.IsCalculated = 0", StringComparison.Ordinal);
 
     private static List<string> Texts(IEnumerable<CellRecord> cells)
         => [.. cells.Select(c => $"{c.Address} {c.Value}").Order(StringComparer.Ordinal)];

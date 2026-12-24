@@ -49,6 +49,22 @@ export async function readViewPage(
   return undefined;
 }
 
+/** How often a read overtaken by own saves is made again before it counts as failed. */
+const ReadAttempts = 4;
+
+/**
+ * An answer no own write has overtaken (G1-01, as for the pages of the loader): one of before the write would put the old value and row
+ * version back into the loaded pages, and the next edit of the row would be refused as somebody else's.
+ */
+export async function settledRead(client: QueryClient, at: SliceAddress, ask: () => Promise<CompactRowsPageDto>): Promise<CompactRowsPageDto> {
+  for (let attempt = 1; attempt <= ReadAttempts; attempt += 1) {
+    const before = writeCountOf(client, at);
+    const dto = await ask();
+    if (writeCountOf(client, at) === before) return dto;
+  }
+  throw new Error('The rows were being saved all the time.');
+}
+
 /** Stores rows as an entry of `KeyedView`; the same rows in loaded pages take the fresh copy too (version, values). */
 export function storeKeyed(client: QueryClient, at: SliceAddress, dto: CompactRowsPageDto): void {
   const frame = syncFrame(client, at, dto);
@@ -76,7 +92,7 @@ export async function readRowsByKeys(
   chunk: number,
 ): Promise<void> {
   for (let i = 0; i < wanted.length; i += chunk) {
-    const dto = await askRows(documentId, at, wanted.slice(i, i + chunk));
+    const dto = await settledRead(client, at, () => askRows(documentId, at, wanted.slice(i, i + chunk)));
     storeKeyed(client, at, dto);
   }
 }

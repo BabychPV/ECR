@@ -10213,6 +10213,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/lost-references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * doc-server-paging: rows of the whole table whose reference is lost, for the list of document problems.
+         * @description Same rights, masking and maps as the slice. At most `Documents:Paging:MaxRows` rows, the first in grid order; `total` counts all.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LostReferenceRowsDto"];
+                        "text/json": components["schemas"]["LostReferenceRowsDto"];
+                        "text/plain": components["schemas"]["LostReferenceRowsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
         parameters: {
             query?: never;
@@ -51280,6 +51337,18 @@ export interface components {
              * @description Скільки значень без придатного відповідника (разом зі значеннями без запису).
              */
             unmappedValues: number;
+        };
+        /** @description doc-server-paging: the rows of the WHOLE table whose reference is lost (`GET …/rows/lost-references`), whatever pages the reader has loaded. */
+        LostReferenceRowsDto: {
+            /** @description The first of them in grid order, with the rights, masking and maps of any other page. */
+            page: components["schemas"]["CompactRowsPageDto"];
+            /** @description Grid positions of the listed rows, in the order of the page. */
+            positions: number[];
+            /**
+             * Format: int32
+             * @description How many there are, listed here or not.
+             */
+            total: number;
         };
         /** @description Вікно обслуговування для банера. */
         MaintenanceWindowNotice: {

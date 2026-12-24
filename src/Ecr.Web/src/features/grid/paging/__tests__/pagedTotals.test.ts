@@ -88,6 +88,33 @@ describe('server totals of a long table', () => {
     expect(totals.view(slice, pending(''), None).get('QTY')).toEqual({ sum: '89.5', count: 8 });
   });
 
+  it('an edit of a cell left empty on purpose adds its whole number: such a cell never had the default of the column', async () => {
+    apiFetch.mockResolvedValueOnce(answer(version(6)));
+    const totals = engine();
+    totals.ask(frame);
+    await tick(0);
+    const blank = {
+      ...slice,
+      columns: slice.columns.map((item) => (item.code === 'QTY' ? { ...item, defaultValue: '3' } : item)),
+      rows: slice.rows.map((row) => ({ ...row, cells: { ...row.cells, QTY: null } })),
+    } as unknown as TableSliceDto;
+    const pending = new Map([['r1:QTY', { rowKey: 'r1', columnCode: 'QTY', value: '11' }]]);
+    expect(totals.view(blank, pending, None).get('QTY')).toEqual({ sum: '111', count: 10 });
+  });
+
+  it('an unsaved edit stays in the sum when its row has left the cache; one of a balance row stays out of it', async () => {
+    for (const [rowKind, sum] of [['Data', '100.5'], ['Balance', '100']] as const) {
+      apiFetch.mockResolvedValueOnce(answer(version(6)));
+      const totals = engine();
+      totals.ask(frame);
+      await tick(0);
+      const loaded = { ...slice, rows: slice.rows.map((row) => ({ ...row, rowKind })) } as TableSliceDto;
+      const pending = new Map([['r1:QTY', { rowKey: 'r1', columnCode: 'QTY', value: '11', before: '10.5' }]]);
+      expect(totals.view(loaded, pending, None).get('QTY')?.sum).toBe(sum);
+      expect(totals.view({ ...slice, rows: [] }, pending, None).get('QTY')?.sum).toBe(sum);
+    }
+  });
+
   it('the own edit of a balance or a group row, saved or not, is no part of the total: it holds a sum of other rows', async () => {
     for (const rowKind of ['Balance', 'Group', 'Header', 'Note']) {
       client = newClient();

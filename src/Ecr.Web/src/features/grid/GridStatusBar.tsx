@@ -2,7 +2,8 @@ import { lazy, memo, Suspense, useDeferredValue, useMemo, type JSX } from 'react
 import { Group, Text } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
-import type { TotalsEdit } from './gridTotals';
+import type { ColumnTotal, TotalsEdit } from './gridTotals';
+import { isPlaceholderRow } from './paging/pagedSource';
 import { useSelectedRange } from './selectionStore';
 import type { ShownSumSource } from './statusSums';
 import { isDataRow } from './tableQueryBasics';
@@ -22,6 +23,9 @@ interface GridStatusBarProps {
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
   /** Sum of the query column over the SHOWN rows (only with an active filter): "Σ Name: 12 of 40 shown". */
   readonly shownSum?: ShownSumSource | null;
+  /** A long table: the numbers of its bottom row (a selection of whole columns shows them); absent - every row is here. */
+  readonly totals?: ReadonlyMap<string, ColumnTotal> | null;
+  readonly totalsNote?: string | null;
 }
 
 /**
@@ -50,7 +54,8 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
   );
 
   // Rows of data, as «N of M rows» of the filter counts them; group, balance and note rows are named separately.
-  const dataRows = useMemo(() => slice.rows.filter(isDataRow).length, [slice]);
+  // While some rows are not loaded their kind is not known: all rows are counted, or the number would change with the scrolling.
+  const dataRows = useMemo(() => (slice.rows.some(isPlaceholderRow) ? slice.rows : slice.rows.filter(isDataRow)).length, [slice]);
   const structureRows = slice.rows.length - dataRows;
 
   const size = (
@@ -77,7 +82,7 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
         size
       ) : (
         <Suspense fallback={size}>
-          <SelectionSums source={source}>{size}</SelectionSums>
+          <SelectionSums source={source} totals={props.totals ?? null} totalsNote={props.totalsNote ?? null}>{size}</SelectionSums>
         </Suspense>
       )}
     </Group>

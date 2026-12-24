@@ -13,7 +13,7 @@ import { dropView, type SliceAddress } from './pageCache';
 import type { TotalsSource } from './pagedTotals';
 import type { SliceFrame } from './pageFetch';
 import type { Applied, QueryHost } from './useServerQuery';
-import { clearView, hatchAfterEdit, viewStateOf } from './viewState';
+import { clearView, hatchAfterEdit } from './viewState';
 
 export type ColumnDistinctDto = components['schemas']['ColumnDistinctDto'];
 /** ⚠ `totals`/`watermark` are the server's since PR 4 `aab3db511`; the generated contract gets them with its next regeneration. */
@@ -180,32 +180,20 @@ export { sameOrNext } from '../tableQuery';
 // One lazy chunk for what a long table asks the server besides its pages.
 export { applyLate, stepLate } from './lateRows';
 export { locateRow } from './locateRow';
+export { readLostRows } from './lostRows';
 export { readManualCells } from './manualCells';
 export { tellPageFailed } from './pageFailed';
 
-/** Rows a Formula column's kind is read from, as `kindsOf` does. */
-const KindSample = 50;
-
 /**
  * #1434, DESIGN §3 R4: rows of the frozen view that no longer match. The local predicate runs on every loaded row, as in a table of one
- * page (an edit, a recalculated number); a marked row whose page has left the cache keeps its mark. ⚠ A condition on a Formula column:
- * its kind (number or text) is guessed from the loaded rows and may differ from the server's, so only edited rows are judged by it -
- * never a whole page marked by a wrong guess.
+ * page (an edit, a recalculated number); a marked row whose page has left the cache keeps its mark.
  */
 export function markStale(
-  client: QueryClient, at: SliceAddress, viewToken: string, view: TableSliceDto, query: TableQuery, edited: Iterable<string>, context: QueryContext,
+  client: QueryClient, at: SliceAddress, viewToken: string, view: TableSliceDto, query: TableQuery, context: QueryContext,
 ): ReadonlySet<string> {
-  const { hatch } = viewStateOf(client, at, viewToken);
   const known = view.rows.filter((row) => row.rowKey !== '');
-  const guessed = query.filters.some((filter) => view.columns.find((column) => column.code === filter.col)?.dataType === 'Formula');
-  if (!guessed) return hatchAfterEdit(client, at, viewToken, { ...view, rows: known }, query, known.map((row) => row.rowKey), context).hatch;
 
-  const keys = new Set([...hatch, ...edited]);
-  if (keys.size === 0) return hatch;
-  const asked = known.filter((row) => keys.has(row.rowKey));
-  const rows = [...new Set([...known.slice(0, KindSample), ...asked])];
-
-  return hatchAfterEdit(client, at, viewToken, { ...view, rows }, query, asked.map((row) => row.rowKey), context).hatch;
+  return hatchAfterEdit(client, at, viewToken, { ...view, rows: known }, query, known.map((row) => row.rowKey), context).hatch;
 }
 
 /** The view is left: its pages and marks go. */

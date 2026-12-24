@@ -134,6 +134,11 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
                     groups.Add(new ColumnCellGroup(column, new CellValueData { ValueNumeric = ToDecimal(reader.GetSqlDecimal(1)) }, numbers));
                 }
 
+                if (reader.GetInt32(4) is > 0 and var empty)
+                {
+                    groups.Add(new ColumnCellGroup(column, new CellValueData { IsEmpty = true }, empty));
+                }
+
                 if (reader.GetInt32(3) > numbers + reader.GetInt32(4))
                 {
                     others.Add(column);

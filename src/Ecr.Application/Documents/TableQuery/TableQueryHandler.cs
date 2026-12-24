@@ -102,7 +102,7 @@ public sealed class TableQueryHandler(
         View view, TableViewQuery query, List<string> codes, string language, CancellationToken ct)
     {
         var kinds = TableQueryEngine.KindsOf([.. view.Columns.Where(c => codes.Contains(c.Code, StringComparer.Ordinal))], view.Rows);
-        TableQueryValidator.CheckOperators(query, code => kinds[code].Kind);
+        TableQueryValidator.CheckOperators(query, f => TableQueryEngine.KindForOp(kinds[f.Col].Column, f.Op, kinds[f.Col].Kind));
         var sortLookups = query.Sort.Select(s => view.Columns.First(c => c.Code == s.Col)).ToList();
         var labelOf = await LabelsAsync(sortLookups, language, ct).ConfigureAwait(false);
         return TableQueryEngine.Apply(view.Columns, view.Rows, query, language, labelOf);

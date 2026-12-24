@@ -277,6 +277,7 @@ public sealed class MonthRoutedCellStore(
     /// (календар року може зробити власником сам період перегляду); остаточний відбір — точний, у пам'яті,
     /// за <see cref="ForeignColumn.OwnerPeriod"/> (<c>OverlayDocumentAsync</c>).
     /// </para>
+    /// <para>The product reads by <see cref="OwnerCellsOfDocumentAsync"/> and <see cref="OwnedCellsOfDocumentAsync"/>; the tests compare them with this query.</para>
     /// </remarks>
     public static IQueryable<MonthOwnerCellRow> OwnerCellsQuery(
         EcrDbContext db,
@@ -522,7 +523,7 @@ public sealed class MonthRoutedCellStore(
         return [.. cells.OrderBy(c => c.OwnerPeriodKey).ThenBy(c => c.RowId).ThenBy(c => c.ColumnDefId)];
     }
 
-    /// <summary>The statement of <see cref="OwnerComputedCellsOfDocumentAsync"/>: one batch, one round trip.</summary>
+    /// <summary>The statement of <see cref="OwnedCellsOfDocumentAsync"/>: one batch, one round trip.</summary>
     /// <remarks>
     /// <para>
     /// The order document -> rows -> cells, the <c>CAST</c> and <c>MAXDOP 1</c> are those of <see cref="OwnerCellsSql"/>, for the same
@@ -538,7 +539,39 @@ public sealed class MonthRoutedCellStore(
     /// A value typed by hand into a calculated column is not calculated, so <c>IsCalculated</c> is returned, not filtered.
     /// </para>
     /// </remarks>
-    internal const string OwnerComputedCellsSql = """
+    internal const string OwnerComputedCellsSql = OwnedInstances + OwnedCells + RowsOfInstance + CellsOfRow + OwnedCellsEnd;
+
+    /// <summary>The same read without the calculated cells.</summary>
+    private const string OwnerEnteredCellsSql = OwnedInstances + OwnedCells + RowsOfInstance + CellsOfRow + EnteredOnly + OwnedCellsEnd;
+
+    private const string OwnerCellsOfRowsSql = OwnerKeys + OwnedInstances + OwnedCells + RowsOfKeys + CellsOfRow + OwnedCellsEnd;
+
+    private const string OwnerEnteredCellsOfRowsSql =
+        OwnerKeys + OwnedInstances + OwnedCells + RowsOfKeys + CellsOfRow + EnteredOnly + OwnedCellsEnd;
+
+    private const string EnteredOnly = " AND c.IsCalculated = 0";
+
+    /// <summary>With <see cref="RowsOfKeys"/>, the same read of a few rows: a seek per owner instance and row key.</summary>
+    private const string OwnerKeys = """
+        DECLARE @k TABLE (RowKey nvarchar(100) NOT NULL PRIMARY KEY);
+        INSERT @k (RowKey) SELECT DISTINCT CAST([value] AS nvarchar(100)) COLLATE DATABASE_DEFAULT FROM OPENJSON(@keys);
+
+        """;
+
+    private const string RowsOfKeys = """
+        @i AS i
+                          CROSS JOIN @k AS x
+                          INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = x.RowKey AND r.IsDeleted = 0
+        """;
+
+    private const string RowsOfInstance = """
+        @i AS i
+                          INNER LOOP JOIN doc.TableRow AS r
+                             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+        """;
+
+    private const string OwnedInstances = """
         DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
         INSERT @i (PeriodKey, Id)
         SELECT i.PeriodKey, i.Id
@@ -548,31 +581,44 @@ public sealed class MonthRoutedCellStore(
             ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.TableDefId = CAST(t.[value] AS int) AND i.SheetCopyId IS NULL
         OPTION (MAXDOP 1);
 
+        """;
+
+    private const string OwnedCells = """
+
         SELECT c.PeriodKey AS [OwnerPeriodKey], CAST(0 AS bigint) AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString,
                c.ValueNumeric, c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId,
                c.IsEmpty, c.IsCalculated
           FROM (SELECT w.p AS PeriodKey, CAST(x.[value] AS int) AS ColumnDefId
                   FROM OPENJSON(@owners) WITH (p int '$.p', c nvarchar(max) '$.c' AS JSON) AS w
                  CROSS APPLY OPENJSON(w.c) AS x) AS k
-         INNER HASH JOIN (@i AS i
-                          INNER LOOP JOIN doc.TableRow AS r
-                             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+         INNER HASH JOIN (
+        """;
+
+    private const string CellsOfRow = """
+
                           INNER LOOP JOIN doc.CellValue AS c
-                             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id)
+                             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+        """;
+
+    private const string OwnedCellsEnd = """
+        )
             ON k.ColumnDefId = c.ColumnDefId AND k.PeriodKey = c.PeriodKey
         OPTION (MAXDOP 1);
         """;
 
     /// <summary>
-    /// The stored cells of the given calculated columns, each in the period that owns it. The read starts from the table instances
+    /// The stored cells of the given columns, each in the period that owns it. The read starts from the table instances
     /// of the document, so its cost does not depend on other documents or on the plan the server compiled.
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document of the owners.</param>
     /// <param name="columns">Columns with their owner periods; repeated pairs count once.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal static Task<List<MonthOwnerCellRow>> OwnerComputedCellsOfDocumentAsync(
-        EcrDbContext db, long documentId, IEnumerable<ForeignColumn> columns, CancellationToken ct)
+    /// <param name="rowKeys">Only rows with these keys (a page of the table); <c>null</c> - all.</param>
+    /// <param name="enteredOnly">Without the calculated cells: the columns are entered ones (<see cref="ForeignColumn.OwnerComputes"/> is not set).</param>
+    internal static Task<List<MonthOwnerCellRow>> OwnedCellsOfDocumentAsync(
+        EcrDbContext db, long documentId, IEnumerable<ForeignColumn> columns, CancellationToken ct,
+        IReadOnlyCollection<string>? rowKeys = null, bool enteredOnly = false)
     {
         var owners = columns
             .GroupBy(f => f.OwnerPeriod.Value)
@@ -582,15 +628,26 @@ public sealed class MonthRoutedCellStore(
                 t = g.Select(f => f.Column.TableDefId).Distinct(),
                 c = g.Select(f => f.Column.Id).Distinct(),
             });
+        var parameters = new List<SqlParameter> { new("@documentId", documentId), Json("@owners", owners) };
+        if (rowKeys is not null)
+        {
+            parameters.Add(Json("@keys", rowKeys));
+        }
+
         return db.Database
             .SqlQueryRaw<MonthOwnerCellRow>(
-                OwnerComputedCellsSql,
-                new SqlParameter("@documentId", documentId),
-                new SqlParameter("@owners", System.Data.SqlDbType.NVarChar, -1)
+                (rowKeys is not null, enteredOnly) switch
                 {
-                    Value = System.Text.Json.JsonSerializer.Serialize(owners),
-                })
+                    (true, true) => OwnerEnteredCellsOfRowsSql,
+                    (true, false) => OwnerCellsOfRowsSql,
+                    (false, true) => OwnerEnteredCellsSql,
+                    (false, false) => OwnerComputedCellsSql,
+                },
+                [.. parameters])
             .ToListAsync(ct);
+
+        static SqlParameter Json(string name, object value)
+            => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = System.Text.Json.JsonSerializer.Serialize(value) };
     }
 
     /// <summary>The document, its owner periods (with the mark of an anchor) and tables, as <see cref="OwnerCellsSql"/> takes them.</summary>
@@ -773,7 +830,7 @@ public sealed class MonthRoutedCellStore(
             ? []
             : await LoadOwnerCellsAsync(documentId, inputEntries, largeTable, ct, rowKeys, columnFilter).ConfigureAwait(false);
 
-        await OverlayComputedAsync(documentId, entries, viewRows, result, ct, rowKeys, columnFilter).ConfigureAwait(false);
+        await OverlayComputedAsync(documentId, entries, viewRows, result, ct, rowKeys).ConfigureAwait(false);
 
         if (ownerCells.Count == 0)
         {
@@ -852,8 +909,7 @@ public sealed class MonthRoutedCellStore(
         Dictionary<long, Dictionary<string, long>> viewRows,
         Dictionary<long, List<CellRecord>> result,
         CancellationToken ct,
-        IReadOnlyCollection<string>? rowKeys = null,
-        IReadOnlySet<int>? columnFilter = null)
+        IReadOnlyCollection<string>? rowKeys = null)
     {
         var computedEntries = entries.Where(e => e.ForeignComputed.Count > 0).ToList();
         if (computedEntries.Count == 0)
@@ -864,20 +920,9 @@ public sealed class MonthRoutedCellStore(
         OwnerComputedQueryCount++;
         var ownerPeriods = computedEntries.SelectMany(e => e.ForeignComputed.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
         var tableDefIds = computedEntries.Select(e => e.Instance.TableDefId).Distinct().ToList();
-        var anchors = computedEntries.SelectMany(e => e.ForeignComputed.Values.Where(f => !f.Column.IsMonthColumn)
-            .Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
-        var rows = rowKeys is null
-            ? await OwnerComputedCellsOfDocumentAsync(
-                    db, documentId,
-                    computedEntries.SelectMany(e => e.ForeignComputed.Values)
-                        .Where(f => columnFilter is null || columnFilter.Contains(f.Column.Id)),
-                    ct)
-                .ConfigureAwait(false)
-            : await OwnerComputedCellsQuery(
-                    db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys,
-                    [.. computedEntries.SelectMany(e => e.ForeignComputed.Keys).Distinct()])
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
+        var rows = await OwnedCellsOfDocumentAsync(
+                db, documentId, computedEntries.SelectMany(e => e.ForeignComputed.Values), ct, rowKeys)
+            .ConfigureAwait(false);
 
         // integ-recalc-atomic-visibility (review MED-4): inside a recalculation step an owner's computed cells may be computed
         // but not written yet - the formula layer takes precedence over the stored values, as in the port's slice reads.
@@ -1011,6 +1056,7 @@ public sealed class MonthRoutedCellStore(
     /// ⛔ Ключ партиції — у предикаті кожної з трьох таблиць документа (як <see cref="OwnerCellsQuery"/>). Власника
     /// колонки визначає з'єднання за PK <c>cfg.ColumnDef</c>, а не список колонок (див. перф-примітку там). Надмножина
     /// (календар може зробити власником сам перегляд) — остаточний відбір у пам'яті за <see cref="ForeignColumn.OwnerPeriod"/>.
+    /// The product reads by <see cref="OwnedCellsOfDocumentAsync"/>; the tests compare it with this query.
     /// </remarks>
     public static IQueryable<MonthOwnerCellRow> OwnerComputedCellsQuery(
         EcrDbContext db,
@@ -1089,18 +1135,21 @@ public sealed class MonthRoutedCellStore(
         if (_ownerCache is null)
         {
             OwnerQueryCount++;
+            if (rowKeys is not null || columnFilter is not null)
+            {
+                // A page of rows or a few columns (the plan holds only the wanted ones): the owners are known, nothing else is read.
+                return await OwnedCellsOfDocumentAsync(
+                        db, documentId, entries.SelectMany(e => e.ForeignInputs.Values), ct, rowKeys, enteredOnly: true)
+                    .ConfigureAwait(false);
+            }
+
             var ownerPeriods = entries.SelectMany(e => e.ForeignInputs.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
             var tableDefIds = entries.Select(e => e.Instance.TableDefId).Distinct().ToList();
             var anchors = entries
                 .SelectMany(e => e.ForeignInputs.Values.Where(f => !f.Column.IsMonthColumn).Select(f => f.OwnerPeriod.Value))
                 .Distinct().ToList();
-            return rowKeys is null && columnFilter is null
-                ? await OwnerCellsOfDocumentAsync(db, documentId, ownerPeriods, tableDefIds, anchors, ct, largeTable: largeTable)
-                    .ConfigureAwait(false)
-                : await OwnerCellsQuery(db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys)
-                    .OfColumns(columnFilter)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false);
+            return await OwnerCellsOfDocumentAsync(db, documentId, ownerPeriods, tableDefIds, anchors, ct, largeTable: largeTable)
+                .ConfigureAwait(false);
         }
 
         // Що потрібно: (період-власник, таблиця) → колонки з цим власником.
@@ -1397,20 +1446,4 @@ public sealed class MonthOwnerCellRow
     /// запит введених комірок читає тільки <c>IsCalculated = 0</c> і поле не заповнює).
     /// </summary>
     public bool IsCalculated { get; init; }
-}
-
-/// <summary>doc-server-paging PR 4: owner cells of a few columns.</summary>
-file static class OwnerCellColumns
-{
-    /// <summary>Only these columns; <c>null</c> - the SAME query object, so the SQL of the other callers does not change.</summary>
-    public static IQueryable<MonthOwnerCellRow> OfColumns(this IQueryable<MonthOwnerCellRow> cells, IReadOnlySet<int>? columnDefIds)
-    {
-        if (columnDefIds is null)
-        {
-            return cells;
-        }
-
-        int[] ids = [.. columnDefIds];
-        return cells.Where(c => ids.Contains(c.ColumnDefId));
-    }
 }

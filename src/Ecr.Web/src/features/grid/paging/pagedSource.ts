@@ -1,4 +1,6 @@
 import type { RowDto, TableSliceDto } from '@/api/types';
+import { rowKeyOfCellKey } from '../permissions';
+import { sliceReadAt } from '../sliceReadTime';
 import type { SliceFrame, SlicePage } from './pageFetch';
 
 /**
@@ -41,8 +43,15 @@ export function composeSlice(frame: SliceFrame, pages: ReadonlyMap<number, Slice
     });
   }
 
-  return withPageMaps(frame, [...pages.values()], rows);
+  const slice = withPageMaps(frame, [...pages.values()], rows);
+  orders.set(slice, frame.rowsetToken);
+
+  return slice;
 }
+
+/** The order (`rowsetToken`) the positions of a slice of `composeSlice` belong to. */
+const orders = new WeakMap<TableSliceDto, string>();
+export const orderOf = (slice: TableSliceDto): string | undefined => orders.get(slice);
 
 /**
  * The view of a server query: rows in ITS order (`rowKey`s), each from any loaded page, `PlaceholderRow` where the row is not loaded.
@@ -99,6 +108,26 @@ export function rowPositionIn(slice: TableSliceDto | undefined, rowKey: string):
   return slice.rows.findIndex((row) => row.rowKey === rowKey);
 }
 
+/**
+ * The page with the latest read of each row; `null` - no row is in two pages, so nothing has to be chosen (the natural order alone).
+ * ⛔ A mark says something by its ABSENCE too: a union with a page read earlier kept a lock or an error the server had taken away.
+ */
+function latestPages(pages: readonly SlicePage[]): ReadonlyMap<string, SlicePage> | null {
+  const latest = new Map<string, SlicePage>();
+  let shared = false;
+  for (const page of pages) {
+    for (const { rowKey } of page.slice.rows) {
+      const known = latest.get(rowKey);
+      if (known !== undefined) shared = true;
+      if (known === undefined || sliceReadAt(page.slice) >= sliceReadAt(known.slice)) latest.set(rowKey, page);
+    }
+  }
+
+  return shared ? latest : null;
+}
+
+const isLatest = (latest: ReadonlyMap<string, SlicePage>, page: SlicePage, key: string): boolean => (latest.get(rowKeyOfCellKey(key)) ?? page) === page;
+
 function withPageMaps(frame: SliceFrame, pages: readonly SlicePage[], rows: RowDto[]): TableSliceDto {
   // ⛔ Per-cell maps (keys `rowKey:code`) come from the PAGES only. The frame of an open response still carries page 0's maps, and
   // an edit (colour reset, patch) rewrites the page, not the frame: seeding from the frame brought removed keys back (e2e
@@ -108,14 +137,17 @@ function withPageMaps(frame: SliceFrame, pages: readonly SlicePage[], rows: RowD
   for (const name of CellMaps) maps[name] = frame.slice[name] == null ? frame.slice[name] : {};
   const outOfWindow: string[] = [];
   const manual: Record<string, unknown> = {};
+  const latest = latestPages(pages);
 
   for (const page of pages) {
+    const own = <T extends object>(map: T): T =>
+      latest === null ? map : (Object.fromEntries(Object.entries(map).filter(([key]) => isLatest(latest, page, key))) as T);
     for (const name of CellMaps) {
       const map = page.slice[name];
-      if (map != null) maps[name] = Object.assign(maps[name] ?? {}, map);
+      if (map != null) maps[name] = Object.assign(maps[name] ?? {}, own(map));
     }
-    outOfWindow.push(...(page.slice.outOfWindowCells ?? []));
-    Object.assign(manual, page.slice.formulaOverride?.manualCells);
+    outOfWindow.push(...(page.slice.outOfWindowCells ?? []).filter((key) => latest === null || isLatest(latest, page, key)));
+    Object.assign(manual, own(page.slice.formulaOverride?.manualCells ?? {}));
   }
   const override = frame.slice.formulaOverride;
 
