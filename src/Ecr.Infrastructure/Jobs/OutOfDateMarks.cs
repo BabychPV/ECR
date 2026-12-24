@@ -20,7 +20,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// the job: the list is the only place to add it (test <c>OutOfDateMarksTests</c>).
 /// </para>
 /// <para>
-/// Not marked: an approved sheet (no calculation would touch it) and a month without a current run.
+/// Not marked: a month without a current run and an approved sheet (no calculation would touch it), except for
+/// <see cref="CellChangeOrigins.ReadByOtherMonth"/>: there the number stays and the mark says that its input is another one now.
 /// </para>
 /// </remarks>
 public static class OutOfDateMarks
@@ -44,6 +45,7 @@ public static class OutOfDateMarks
         CellChangeOrigins.MethodologyPublished,
         CellChangeOrigins.VersionMigration,
         CellChangeOrigins.CalculationSettings,
+        CellChangeOrigins.ReadByOtherMonth,
     ];
 
     /// <summary>Says that the results of the sheets are out of date, until a run that starts later.</summary>
@@ -63,6 +65,7 @@ public static class OutOfDateMarks
         ArgumentNullException.ThrowIfNull(sheets);
         RequireListed(origin);
 
+        var approvedToo = origin == CellChangeOrigins.ReadByOtherMonth;
         var marked = 0;
         var now = clock.UtcNow;
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
@@ -79,10 +82,10 @@ public static class OutOfDateMarks
                                     FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                                    WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND t.SheetDefId = m.s
-                                     AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                     AND ({approvedToo} = 1 OR NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
                                                       WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
                                                         AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
-                                                        AND a.Status = {(byte)DocumentStatus.Approved})
+                                                        AND a.Status = {(byte)DocumentStatus.Approved}))
                                    ORDER BY t.Ordinal, i.Id) AS ti
                      WHERE EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                     WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
@@ -114,10 +117,10 @@ public static class OutOfDateMarks
                                       ON i.PeriodKey = (m.p / 100) * 100 + k.n AND i.DocumentId = m.d
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                                    WHERE t.SheetDefId = m.s
-                                     AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                     AND ({approvedToo} = 1 OR NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
                                                       WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
                                                         AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
-                                                        AND a.Status = {(byte)DocumentStatus.Approved})
+                                                        AND a.Status = {(byte)DocumentStatus.Approved}))
                                    ORDER BY t.Ordinal, i.PeriodKey, i.Id) AS ti
                      WHERE NOT EXISTS (SELECT 1 FROM doc.TableInstance AS own WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                          JOIN cfg.TableDef AS ot ON ot.Id = own.TableDefId
