@@ -1,6 +1,8 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeCellBindingTests.Conflict.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.Extensions.DependencyInjection;

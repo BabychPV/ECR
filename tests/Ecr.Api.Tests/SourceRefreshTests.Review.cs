@@ -19,6 +19,92 @@ namespace Ecr.Api.Tests;
 public sealed partial class SourceRefreshTests
 {
     /// <summary>
+    /// The row is being edited at every attempt of the write: the refresh is not over, and the sheet cannot be approved, until the value has come
+    /// with the repeat. Before, the refresh ended well and the value was lost.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("AC", "AC-2")]
+    public async Task Approval_waits_for_a_value_that_met_a_row_being_edited(bool window)
+    {
+        var w = window ? await RowsWorldAsync(events: false) : await WorldAsync(monthsInColumns: false);
+        var busy = new BusyRow();
+        using var app = new EcrApiFactory(sql)
+        {
+            Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
+            ExtraServices = services =>
+            {
+                services.RemoveAll<IExternalDataSource>();
+                services.AddSingleton<IExternalDataSource>(new RowsSource(w.SourceName, refuses: false));
+                services.RemoveAll<ICollectionRunner>();
+                services.AddScoped<ICollectionRunner>(sp => new Runner(new Source { Value = 7m }, sp.GetRequiredService<EcrDbContext>()));
+                var real = services.Last(s => s.ServiceType == typeof(ICellPatcher));
+                services.AddScoped(sp => BusyPatcher.Over(
+                    (ICellPatcher)(real.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, real.ImplementationType!)), busy));
+            },
+        };
+        using var approver = await SignInAsync(app, w.Approver);
+        await PostAsync(approver, w, HttpStatusCode.Accepted);
+        await UntilAsync(() => Task.FromResult(busy.Met == 1));
+        using (var refused = await ApproveAsync(approver, w))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        }
+
+        await using var db = Context();
+        await EndedAsync(db, w);
+
+        var numbers = await (
+                from r in db.TableRows.AsNoTracking()
+                where r.PeriodKeyValue == PeriodKeyValue && r.TableInstanceId == w.Doc.TableInstanceId && !r.IsDeleted
+                join c in db.CellValues.AsNoTracking() on new { r.PeriodKeyValue, r.Id } equals new { c.PeriodKeyValue, Id = c.TableRowId }
+                where c.ColumnDefId == w.ColumnId && c.ValueNumeric != null
+                select c.ValueNumeric!.Value)
+            .ToListAsync();
+        Assert.True(numbers.Contains(window ? 8m : 7m), $"The refresh is over, the numbers are: {string.Join("; ", numbers)}");
+        Assert.Null(await StateAsync(approver, w));
+    }
+
+    /// <summary>Whether a write has met the row that is being edited.</summary>
+    private sealed class BusyRow
+    {
+        private int _met;
+
+        public int Met => Volatile.Read(ref _met);
+
+        public bool TryMeet() => Interlocked.CompareExchange(ref _met, 1, 0) == 0;
+    }
+
+    /// <summary>The first write of the integration is answered as after three attempts on a row that was changed each time.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1852", Justification = "DispatchProxy derives from this type at run time.")]
+    private class BusyPatcher : System.Reflection.DispatchProxy
+    {
+        private ICellPatcher _inner = null!;
+        private BusyRow _row = null!;
+
+        public static ICellPatcher Over(ICellPatcher inner, BusyRow row)
+        {
+            var proxy = Create<ICellPatcher, BusyPatcher>();
+            var busy = (BusyPatcher)(object)proxy;
+            busy._inner = inner;
+            busy._row = row;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(ICellPatcher.ApplyIntegrationAsync)
+                && args!.OfType<IReadOnlyList<IntegrationCellValue>>().FirstOrDefault() is { Count: > 0 } cells && _row.TryMeet())
+            {
+                return Task.FromResult(new IntegrationWriteResult(0, [], WriteConflicts: [.. cells.Select(c => $"{c.RowKey}:V")]));
+            }
+
+            return targetMethod.Invoke(_inner, args);
+        }
+    }
+
+    /// <summary>
     /// More rows than one portion: approval waits until the last row is read, and a source that refuses them is asked once for each row.
     /// </summary>
     [Theory]
