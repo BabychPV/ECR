@@ -171,10 +171,11 @@ public sealed partial class DependentMonthsApiTests
         var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
         await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [10, 11, 12]).ConfigureAwait(true);
         await TakeOverAsync(s, monthColumns: false).ConfigureAwait(true);
+        await CalculateFreeAsync(s).ConfigureAwait(true);
         await AllowAsync(s, EditRules.OverrideFormulaPermission).ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Fuel, 5m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchManualAsync(client, s, row: 1, "6", "5")).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
@@ -183,7 +184,7 @@ public sealed partial class DependentMonthsApiTests
         await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.Forbidden, PatchManualAsync(client, s, row: 1, "8", "6")).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.Forbidden, PatchManualAsync(client, s, row: 1, null, "6")).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 7m))).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Fuel, 7m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
         Assert.Equal([7m, 6m, 6m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
     }
@@ -255,6 +256,25 @@ public sealed partial class DependentMonthsApiTests
                 filterJson: null, periodOffset: null, sortOrder: 0));
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// FREE becomes a calculated column, and its first row takes FUEL. In a table kept once a year only a calculated column takes a number typed in
+    /// place of a formula; a formula of one cell in a column people type into does not.
+    /// </summary>
+    private static async Task CalculateFreeAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.ColumnDef SET DataType = {(int)CellDataType.Formula} WHERE Id = {s.ColumnIds[Free]}").ConfigureAwait(false);
+        var formula = new FormulaDef(
+            s.Doc.TableDefId, FormulaScope.Cell, $"[{s.TableCode}].[{s.RowKeys[0]}].[{s.ColumnCodes[Fuel]}]", ExpressionDialect.Template);
+        formula.AssignCell(s.Doc.RowDefIds[0], s.ColumnIds[Free]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+            formula.Id, dependsOnKind: 0, s.Doc.TableDefId, s.RowKeys[0], s.ColumnIds[Fuel], filterJson: null, periodOffset: null, sortOrder: 0));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>Types a number in place of the formula of FREE, or removes it (<paramref name="value"/> is <c>null</c>).</summary>
@@ -343,17 +363,27 @@ public sealed partial class DependentMonthsApiTests
     public async Task The_fill_does_not_change_what_an_approved_month_shows(bool approved, int? november, string? also, int filled)
     {
         var (s, other) = await OldTableAsync().ConfigureAwait(true);
-        var january = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Anchor)).ConfigureAwait(true);
         await using (var db = s.Builder.CreateContext())
         {
-            void Show(TestPeriodInstance month, int period, decimal number) => db.CellValues.Add(new CellValue(
-                new CellAddress(new PeriodKey(period), month.RowIds[0], s.ColumnIds[Free]), s.Doc.TableDefId,
+            // The scenario already has January's copy of the table.
+            var firstKey = s.RowKeys[0];
+            var january = await (
+                    from instance in db.TableInstances.AsNoTracking()
+                    where instance.PeriodKeyValue == Anchor && instance.DocumentId == s.Doc.DocumentId && instance.TableDefId == s.Doc.TableDefId
+                    join kept in db.TableRows.AsNoTracking() on new { Period = instance.PeriodKeyValue, Instance = instance.Id }
+                        equals new { Period = kept.PeriodKeyValue, Instance = kept.TableInstanceId }
+                    where kept.RowKeyValue == firstKey
+                    select kept.Id)
+                .SingleAsync().ConfigureAwait(true);
+
+            void Show(long rowId, int period, decimal number) => db.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(period), rowId, s.ColumnIds[Free]), s.Doc.TableDefId,
                 new CellValueData { ValueNumeric = number, IsCalculated = true }));
 
             Show(january, Anchor, 5m);
             if (november is { } shown)
             {
-                Show(other, November, shown);
+                Show(other.RowIds[0], November, shown);
             }
 
             if (also == "manual")
