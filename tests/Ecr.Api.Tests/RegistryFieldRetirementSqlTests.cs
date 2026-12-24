@@ -172,7 +172,7 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         return (usage.Uses.Count, seen.Total, seen.Format());
     }
 
-    private RegistryFieldRetirementHandler Retirement(EcrDbContext db)
+    private RegistryFieldRetirementHandler Retirement(EcrDbContext db, IAuditWriter? audit = null)
     {
         var (user, clock) = Actors();
         var access = Access(Ecr.Application.Registries.SaveRegistryDefinitionHandler.Permission,
@@ -185,7 +185,7 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
             new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()), clock);
         return new RegistryFieldRetirementHandler(
             new RegistryStore(db), new RegistryKeyStore(db), store, readers, new RegistryBindingLock(db),
-            new UnitOfWork(db, clock, user), Substitute.For<IAuditWriter>(), access, user, clock);
+            new UnitOfWork(db, clock, user), audit ?? Substitute.For<IAuditWriter>(), access, user, clock);
     }
 
     private async Task PublishAsync(int versionId, IAuditWriter audit)
