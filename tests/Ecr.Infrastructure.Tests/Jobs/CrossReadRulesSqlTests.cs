@@ -186,17 +186,22 @@ public sealed class CrossReadRulesSqlTests(SqlServerFixture sql, ITestOutputHelp
             await FillAsync(db, own.SheetDefId, tables: 60, columns: 30, dependencies: 8, ct);
             await FillAsync(db, other.SheetDefId, tables: 300, columns: 30, dependencies: 1, ct);
             await db.Database.OpenConnectionAsync(ct);
-            string[] tables = ["SheetDef", "TableDef", "ColumnDef", "FormulaDef", "FormulaDependency"];
-            foreach (var table in tables)
-            {
-                await db.Database.ExecuteSqlRawAsync($"UPDATE STATISTICS cfg.{table} WITH FULLSCAN", ct);
-            }
+            await db.Database.ExecuteSqlRawAsync("""
+                UPDATE STATISTICS cfg.SheetDef WITH FULLSCAN;
+                UPDATE STATISTICS cfg.TableDef WITH FULLSCAN;
+                UPDATE STATISTICS cfg.ColumnDef WITH FULLSCAN;
+                UPDATE STATISTICS cfg.FormulaDef WITH FULLSCAN;
+                UPDATE STATISTICS cfg.FormulaDependency WITH FULLSCAN;
+                """, ct);
 
             var good = await PagesAsync(db, own.TemplateVersionId, ct);
-            foreach (var table in tables)
-            {
-                await db.Database.ExecuteSqlRawAsync($"UPDATE STATISTICS cfg.{table} WITH ROWCOUNT = 1, PAGECOUNT = 1", ct);
-            }
+            await db.Database.ExecuteSqlRawAsync("""
+                UPDATE STATISTICS cfg.SheetDef WITH ROWCOUNT = 1, PAGECOUNT = 1;
+                UPDATE STATISTICS cfg.TableDef WITH ROWCOUNT = 1, PAGECOUNT = 1;
+                UPDATE STATISTICS cfg.ColumnDef WITH ROWCOUNT = 1, PAGECOUNT = 1;
+                UPDATE STATISTICS cfg.FormulaDef WITH ROWCOUNT = 1, PAGECOUNT = 1;
+                UPDATE STATISTICS cfg.FormulaDependency WITH ROWCOUNT = 1, PAGECOUNT = 1;
+                """, ct);
 
             var wrong = await PagesAsync(db, own.TemplateVersionId, ct);
 

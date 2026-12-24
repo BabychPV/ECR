@@ -194,6 +194,10 @@ public sealed class LayerRulesTests
 
         // Reads no table: one row for each month the caller put into the parameter.
         ("src/Ecr.Infrastructure/Persistence/MonthTemplateVersions.cs", "FROM OPENJSON({json})", 1),
+
+        // Not a whole table: the formulas of the versions the caller names. A dependency left out is a month that is not recalculated;
+        // above its ceiling the caller takes every later month for a reader.
+        ("src/Ecr.Infrastructure/Jobs/CrossReadRulesSql.cs", "(For(versionIds))", 1),
     ];
 
     /// <summary>
