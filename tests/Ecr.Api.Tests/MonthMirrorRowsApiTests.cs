@@ -617,12 +617,16 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         public string RowKeyOf(int period) => RowKey;
     }
 
-    private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(Scenario s, bool flag, bool measured = false)
+    private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(
+        Scenario s, bool flag, bool measured = false, bool databaseQueue = false)
     {
         Environment.SetEnvironmentVariable(FlagVariable, flag ? "true" : "false");
         try
         {
-            var app = new EcrApiFactory(sql);
+            var app = new EcrApiFactory(sql)
+            {
+                Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = databaseQueue ? "Database" : "Quartz" },
+            };
             app.Server.PreserveExecutionContext = measured;
             var client = app.CreateClient();
             var login = await client.PostAsJsonAsync(
