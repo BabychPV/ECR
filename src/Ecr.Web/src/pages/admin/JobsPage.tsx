@@ -180,7 +180,7 @@ export function JobsPage(): JSX.Element {
   // a surprise. ✎ UI-28: the flag is in the address (`?mine=1`), like the rest of
   // the row's filters: «Back» returns the whole view, not half.
   const mineOnly = mine === '1';
-  const jobs = useRecentJobs(mineOnly, { projectId: projectFilter, parentJobId: parent });
+  const jobs = useRecentJobs(mineOnly, { projectId: projectFilter, parentJobId: parent, state });
   const all = jobs.data;
 
   const [finding, setFinding] = useState(false);
