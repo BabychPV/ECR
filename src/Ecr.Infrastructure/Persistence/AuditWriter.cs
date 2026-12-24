@@ -23,7 +23,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⚠ The file is absent from the `05-skeleton.md` §1 tree (`Q-050`); the <c>aud.*</c> tables
 /// are created by `11-audit-tables.sql` (`Q-049`).
 /// </remarks>
-public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = null) : IAuditWriter
+public sealed class AuditWriter(
+    EcrDbContext db, StaleCountsEpoch? staleEpoch = null, Jobs.ReaderMonthMarks? readerMonths = null) : IAuditWriter
 {
     /// <summary>The scale of all <c>ChangedAt</c> columns — <c>datetime2(3)</c>.</summary>
     /// <remarks>
@@ -217,6 +218,18 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
                 // ✎ C-1: a value calculation error event does not change the value — it does not make the document "dirty".
                 .Where(c => !CellChangeOrigins.IsNotInput(c.Origin))
                 .Select(c => (c.Address.PeriodKey.Value, c.DocumentId)));
+
+        // fx-common-column-freshness: a common column of a year is journalled under the first month only. The other months that read it
+        // are told in the same transaction: a submission right after the edit must not see them as up to date.
+        if (readerMonths is not null)
+        {
+            await readerMonths
+                .OnInputsWrittenAsync(
+                    changes.Where(c => !CellChangeOrigins.IsNotInput(c.Origin))
+                        .Select(c => (c.DocumentId, c.Address.PeriodKey.Value, c.Address.ColumnDefId)),
+                    ct)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>Translates the log into table parameter rows.</summary>

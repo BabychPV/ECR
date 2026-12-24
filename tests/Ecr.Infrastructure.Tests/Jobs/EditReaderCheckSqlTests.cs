@@ -97,6 +97,22 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(wakesTheYear ? WholeYear : OnlyEdited, await QueuedAsync(s, yearLayout: true));
     }
 
+    /// <summary>fx-common-column-freshness: a script that takes the edited column from ANOTHER table names the table, not the column.</summary>
+    [Fact]
+    public async Task A_script_that_reads_the_table_of_the_column_wakes_the_year()
+    {
+        var s = await ArrangeAsync();
+        var version = await BindAsync(s, s.Doc.TableDefId, s.Doc.ColumnDefIds[^1], Reader.ScriptReadsOther);
+        Assert.Equal(OnlyEdited, await QueuedAsync(s, yearLayout: true));
+
+        await ExecuteAsync(
+            $"""
+            INSERT INTO calc.MethodologyReadTable (MethodologyVersionId, TableCode)
+            SELECT {version}, t.Code FROM cfg.TableDef AS t WHERE t.Id = {s.Doc.TableDefId};
+            """);
+        Assert.Equal(WholeYear, await QueuedAsync(s, yearLayout: true));
+    }
+
     /// <summary>AC-D2: nothing is remembered between edits, in one context and for one document.</summary>
     [Fact]
     public async Task A_binding_and_a_version_added_just_before_the_edit_count()
@@ -299,9 +315,11 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
             s.Doc.TableDefId, EcrCode.Create(s.ColumnCode),
             new LocalizedText(new Dictionary<string, string> { ["en"] = "c" }), 1, CellDataType.Decimal);
         typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(column, columnId);
+        await using var templates = s.Builder.CreateContext();
+        var sheets = await templates.SheetDefs.AsNoTracking().Include(x => x.Tables).Where(x => x.Id == s.Doc.SheetDefId).ToListAsync();
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(s.Doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(new TemplateVersionSnapshot(
-            s.Doc.TemplateVersionId, 0, [], new Dictionary<int, ColumnDef> { [columnId] = column },
+            s.Doc.TemplateVersionId, 0, sheets, new Dictionary<int, ColumnDef> { [columnId] = column },
             new Dictionary<(int, string), RowDef>()));
         var layouts = Substitute.For<ITemplateLayoutRegistry>();
         layouts.HasAny.Returns(true);
