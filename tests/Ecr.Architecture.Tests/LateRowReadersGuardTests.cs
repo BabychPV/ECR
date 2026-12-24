@@ -247,7 +247,7 @@ public sealed partial class LateRowReadersGuardTests
         RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Read();
 
-    [GeneratedRegex(@"\bLateRows\s*\.LeaveOutAsync\(|\.GetLateRowIdsAsync\(|\bLateRowReader\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\bLateRows\s*\.LeaveOutAsync\(|\bLateRowRule\.IsLate\(|\.GetLateRowIdsAsync\(|\bLateRowReader\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Asks();
 
     [GeneratedRegex(@"\s(?://|--).*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
