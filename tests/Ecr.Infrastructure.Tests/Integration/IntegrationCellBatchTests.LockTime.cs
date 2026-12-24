@@ -48,7 +48,7 @@ public sealed partial class IntegrationCellBatchTests
     public async Task The_merged_write_does_not_keep_people_waiting()
     {
         var results = await MeasureLocksAsync(
-            (MaterializeCollectedDataJob.WriteBatchSize, MaterializeCollectedDataJob.MaxCellsPerBatch / MaterializeCollectedDataJob.WriteBatchSize),
+            (MaterializeCollectedDataJob.DefaultWriteBatchSize, MaterializeCollectedDataJob.MaxCellsPerBatch / MaterializeCollectedDataJob.DefaultWriteBatchSize),
             (MaterializeCollectedDataJob.MaxCellsPerBatch / 20, 20));
 
         Assert.All(results, r => Assert.True(Math.Max(r.Held, Math.Max(r.SameRow, r.Submit)) <= 3_000, r.ToString()));
