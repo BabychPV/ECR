@@ -145,6 +145,7 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
             Period, document.DocumentId, document.TableDefId, null, rowKey, document.ColumnDefIds[0], 1, entries[2].Id,
             new DateOnly(2027, 6, 1), new DateOnly(2027, 6, 14), 5m));
         var field = new HeaderFieldDef(document.TemplateVersionId, EcrCode.Create("PermitRef"), Text("Permit"), 1, CellDataType.Lookup);
+        field.SetLookup(registry.Id);
         db.HeaderFieldDefs.Add(field);
         await db.SaveChangesAsync();
         db.DocumentHeaderValues.Add(new DocumentHeaderValue(
