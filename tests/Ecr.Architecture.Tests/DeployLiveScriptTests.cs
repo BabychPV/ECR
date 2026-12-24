@@ -707,6 +707,8 @@ public sealed class DeployLiveScriptTests
               function Test-PortListen($p) { -not (($c -in 'NOAPI', 'FINISHED' -and $p -eq 1) -or ($c -eq 'NOWEB' -and $p -eq 2)) }
               $script:ready = if ($c -eq 'UNREADY') { 503 } else { 200 }; $script:liveSha = if ($c -eq 'FINISHED') { 'abcdef' } else { 'eee' }
               $script:log = ''; $script:downAt = $null; Write-DownNotice; "DOWN $c [$($script:log)]" }
+            $script:workerFailed = 'x'; $script:liveSha = 'eee'; function Test-PortListen($p) { $false }
+            $script:log = ''; Write-DownNotice; "DOWN WORKER [$($script:log)]"; $script:workerFailed = ''
             $f = Join-Path $PSScriptRoot 'backup-stopped.json'; Set-Content $f '{ not json'
             try { Close-StoppedRecord; "BAD goes on, kept=$(Test-Path $f), aside=$(@(Get-ChildItem "$f.bad-*").Count)" } catch { 'BAD throws' }
             $main = $ast.Extent.Text
@@ -721,6 +723,7 @@ public sealed class DeployLiveScriptTests
             Assert.Contains($"DOWN {down} [live is DOWN (the API is not ready or the web port is closed). Go on: Deploy-Live.ps1 -Sha abc", output, StringComparison.Ordinal);
         }
 
+        Assert.Contains("-From WorkerSwitch (-From Start is refused", output, StringComparison.Ordinal);
         Assert.Contains("DOWN FINISHED [live is DOWN (the API is not ready or the web port is closed). This deploy is written as finished (-From is refused)", output, StringComparison.Ordinal);
         Assert.Contains("BAD goes on, kept=False, aside=1", output, StringComparison.Ordinal);
         Assert.Contains("ROUTE True", output, StringComparison.Ordinal);
@@ -772,6 +775,52 @@ public sealed class DeployLiveScriptTests
         }
 
         Assert.Equal(3, Regex.Matches(output, "CALLER ").Count);
+    }
+
+    /// <summary>
+    /// The way back skips the start only when the previous build is really usable (ready API and web), and a missing
+    /// worker service does not stop it.
+    /// </summary>
+    [Fact]
+    public void DL_32_відкат_перезапускає_нездоровий_стенд_і_не_падає_без_служби()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-Rollback' }, $true).Extent.Text))
+            $full = 'f' * 40; $old = 'abcdef012' + ('0' * 31)
+            function Invoke-Git { $full }
+            function Get-LiveShaLines { @() }
+            function Get-DeployLiveHistory($l) { [pscustomobject]@{ Current = [pscustomobject]@{ Sha = $full }; Previous = [pscustomobject]@{ Sha = $old; App = 'app-old'; Worker = 'worker-old' } } }
+            function Get-Version($f) { 'abcdef012' }
+            function Test-Path($p) { $true }
+            function Get-Content { param([Parameter(Position = 0)]$Path, [switch]$Raw, $Encoding) if ($Path -eq 'pids') { "{`"app`":$(ConvertTo-Json $script:app),`"api`":7,`"web`":8}" } else { '' } }
+            function Get-DeployRollbackPlan($a, $b) { [pscustomobject]@{ Allowed = $true; Reason = 'ok' } }
+            function Get-TreeMigrations($s) { }
+            function Get-DbMigrations { }
+            function Test-Elevated { $true }
+            function Assert-DeployQuietTime($d) { }
+            function Assert-DeployDowntimeFits($d, $s, $w) { }
+            function Test-PortListen($p) { $true }
+            function Test-StandUp { $script:up }
+            function Stop-App($d) { $script:did += "stop $(Split-Path $d -Leaf);" }
+            function Start-App($d, $h, [switch]$WithoutWorker) { $script:did += "start$(if ($WithoutWorker) { ' noworker' });" }
+            function Get-WorkerDir { if ($script:svc) { 'x' } else { throw 'REFUSED: no EcrWorker service' } }
+            function Get-Service($n) { [pscustomobject]@{ Status = 'Stopped' } }
+            function Stop-Worker([switch]$NoDrain) { }
+            function Set-Worker($d) { }
+            function New-DeployLiveShaLine { 'line' }
+            function Log($m) { }
+            $Sha = 'f'; $h9 = 'fffffffff'; $DryRun = $false; $StateDir = $PSScriptRoot
+            $W = [pscustomobject]@{ Target = 'Live'; Port = 1; WebPort = 2; Out = $PSScriptRoot; AppsRoot = $PSScriptRoot; PidsFile = 'pids'; LiveShaFile = (Join-Path $PSScriptRoot 'rb-sha.txt') }
+            foreach ($c in 'UP', 'UNREADY', 'NOSERVICE') {
+              $script:up = $c -eq 'UP'; $script:svc = $c -ne 'NOSERVICE'; $script:did = ''
+              $script:app = Join-Path $PSScriptRoot $(if ($c -eq 'NOSERVICE') { 'app-new' } else { 'app-old' })
+              try { Invoke-Rollback; "RB $c [$($script:did)]" } catch { "RB $c [$($script:did)] $($_.Exception.Message)" } }
+            """);
+        Assert.Contains("RB UP []", output, StringComparison.Ordinal);
+        Assert.Contains("RB UNREADY [stop app-old;start;]", output, StringComparison.Ordinal);
+        Assert.Contains("RB NOSERVICE [stop app-new;start noworker;] the previous API runs, but EcrWorker did NOT start", output, StringComparison.Ordinal);
     }
 
     /// <summary>

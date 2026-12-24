@@ -273,7 +273,7 @@ function Restore-PreviousVersion([string]$Why) {
     $noWorker = $false
     if ($W.Target -eq 'Live') {
         try { if ((Get-Service EcrWorker).Status -ne 'Running') { Start-Service EcrWorker } } catch { $failed += "worker: $($_.Exception.Message)" }
-        $noWorker = (Get-Service EcrWorker).Status -ne 'Running'
+        $noWorker = (Get-Service EcrWorker -ErrorAction SilentlyContinue).Status -ne 'Running'    # a missing service never keeps the API down
         if ($noWorker -and -not $failed.Count) { $failed += 'worker: not Running' }
     }
     try { Start-App $script:cur.App $script:cur.Sha.Substring(0, 9) -WithoutWorker:$noWorker; $script:downAt = $null } catch { $failed += "API: $($_.Exception.Message)" }
@@ -565,10 +565,10 @@ function Step-Grants {
 function Step-WorkerSwitch {
     if ($W.Target -eq 'Copy') { Log "worker: copy has no service; $($W.WorkerDir) is $(Get-Version "$($W.WorkerDir)\Ecr.Worker.exe")"; return }
     if ($DryRun) { Log "worker: would point EcrWorker to $($W.WorkerDir) and start it"; return }
-    if ((Get-Service EcrWorker).Status -ne 'Stopped') { throw 'EcrWorker is not Stopped' }
     # A worker that does not switch or start must not keep people without the stand: the API runs without it (queue
     # Database, executor Worker), recalculation jobs wait in the database and are not lost. The run still ends as failed.
     try {
+        if ((Get-Service EcrWorker).Status -ne 'Stopped') { throw 'EcrWorker is not Stopped' }
         $v = Get-Version "$($W.WorkerDir)\Ecr.Worker.exe"; if ($v -notlike "*$h9*") { throw "worker $($W.WorkerDir) is $v" }
         & icacls $W.WorkerDir /grant 'NT SERVICE\EcrWorker:(OI)(CI)RX' | Out-Null; if ($LASTEXITCODE) { throw "icacls rc $LASTEXITCODE" }
         Set-Worker $W.WorkerDir
@@ -707,10 +707,16 @@ function Invoke-Rollback {
     $t = Get-Date
     if ($running -and $running -ne $prevApp) { Stop-App $running }
     $workerFailed = ''
-    if ($W.Target -eq 'Live' -and ((Get-WorkerDir) -ne $prevWorker -or (Get-Service EcrWorker).Status -ne 'Running')) {
-        try { Stop-Worker -NoDrain; Set-Worker $prevWorker } catch { $workerFailed = $_.Exception.Message; Log "WORKER FAILED, the API is started anyway: $workerFailed" }
+    if ($W.Target -eq 'Live') {
+        try { if ((Get-WorkerDir) -ne $prevWorker -or (Get-Service EcrWorker).Status -ne 'Running') { Stop-Worker -NoDrain; Set-Worker $prevWorker } }
+        catch { $workerFailed = $_.Exception.Message; Log "WORKER FAILED, the API is started anyway: $workerFailed" }
     }
-    if ($running -ne $prevApp) { Start-App $prevApp $p9 -WithoutWorker:([bool]$workerFailed) } else { Log 'rollback: the previous app already runs' }
+    # "Already runs" means people can use it: a listening but unready API, or no web, is started again.
+    if ($running -eq $prevApp -and (Test-StandUp)) { Log 'rollback: the previous app already runs' }
+    else {
+        if ($pids -and ($running -eq $prevApp -or (-not $running -and $W.WebPort -and (Test-PortListen $W.WebPort)))) { Stop-App ([string]$pids.app) }
+        Start-App $prevApp $p9 -WithoutWorker:([bool]$workerFailed)
+    }
     $sec = [int]((Get-Date) - $t).TotalSeconds
     $pids = Get-Content $W.PidsFile -Raw | ConvertFrom-Json
     $line = New-DeployLiveShaLine $target.Sha (Get-Date) $target.App ([int]$pids.api) "ROLLBACK from $h9 in $sec s; no migration, no restore; $(if ($prevWorker) { Split-Path $prevWorker -Leaf } else { 'no worker service' }); Deploy-Live.ps1 -Rollback"
@@ -736,8 +742,8 @@ function Invoke-RepairWorker {
 }
 # Asked of the port, not of this run's memory: a failed rollback or a resumed run stopped nothing itself.
 function Test-StandUp {
-    # people come through the web port, and an API that listens may still be unready
-    if (-not (Test-PortListen $W.Port) -or -not (Test-PortListen $W.WebPort)) { return $false }
+    # people come through the web port, and an API that listens may still be unready (a copy has no web)
+    if (-not (Test-PortListen $W.Port) -or ($W.WebPort -and -not (Test-PortListen $W.WebPort))) { return $false }
     try { (Invoke-WebRequest "$($W.Base)/health/ready" -UseBasicParsing -TimeoutSec 30).StatusCode -eq 200 } catch { $false }
 }
 # A deploy written into LIVE-SHA cannot be resumed with -From.
@@ -747,6 +753,7 @@ function Write-DownNotice {
     $since = if ($script:downAt) { " since $($script:downAt.ToString('HH:mm:ss'))" } else { '' }
     $confirm = "-Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9'"
     $next = if (Test-DeployFinished) { "This deploy is written as finished (-From is refused): go back with Deploy-Live.ps1 $confirm -Rollback, or forward with a new deploy of a fixed commit" }
+            elseif ($script:workerFailed) { "Go on: Deploy-Live.ps1 $confirm -From WorkerSwitch (-From Start is refused while EcrWorker does not run). Or go back: the same with -Rollback" }
             else { "Go on: Deploy-Live.ps1 $confirm -From <the failed or next step>. Or go back: the same with -Rollback" }
     Log "live is DOWN$since (the API is not ready or the web port is closed). $next (-Rollback is refused once a migration is committed: then only forward). A database restore = only by the human's separate word."
 }
@@ -761,7 +768,7 @@ function Assert-StepTime([string]$Step) {
 }
 # ---------- main ----------
 try {
-    if ($Rollback) { Invoke-Rollback; Log "rollback OK in $([int]((Get-Date) - $script:t0).TotalSeconds) s"; exit 0 }
+    if ($Rollback) { Invoke-Rollback; Write-DownNotice; Log "rollback OK in $([int]((Get-Date) - $script:t0).TotalSeconds) s"; exit 0 }
     if ($RepairWorker) { Invoke-RepairWorker; exit 0 }
     $steps = Get-DeployStepRange $From $To
     $downtime = [array]::IndexOf((Get-DeploySteps), $To) -ge [array]::IndexOf((Get-DeploySteps), 'Stop')
