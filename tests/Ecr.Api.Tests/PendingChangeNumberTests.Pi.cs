@@ -256,15 +256,6 @@ public sealed partial class PendingChangeNumberTests
         => new(entityId, doc.ProjectId, doc.DocumentId, doc.TableInstanceId, PeriodKeyValue, JanuaryFrom, JanuaryFrom.AddDays(31));
 
     /// <summary>Key of the first row and code of the column; the cell holds 5.</summary>
-    private static async Task<(string Row, string Column)> FirstCellAsync(EcrDbContext db, TestDocument doc, int columnId)
-    {
-        db.CellValues.Add(new CellValue(
-            new CellAddress(January, doc.RowIds[0], columnId), doc.TableDefId, new CellValueData { ValueNumeric = 5m }));
-        await db.SaveChangesAsync();
-        var row = await db.TableRows.Where(r => r.PeriodKeyValue == PeriodKeyValue && r.Id == doc.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
-        return (row, await ColumnCodeAsync(db, columnId));
-    }
-
     private static async Task<(ColumnDef Start, ColumnDef End)> DateColumnsAsync(EcrDbContext db, TestDocument doc)
     {
         var start = new ColumnDef(doc.TableDefId, EcrCode.Create("D_START"), Name("Start"), 10, CellDataType.Date);
