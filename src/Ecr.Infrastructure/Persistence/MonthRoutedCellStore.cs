@@ -350,9 +350,9 @@ public sealed class MonthRoutedCellStore(
     /// <see cref="RecalcQueryHintInterceptor"/> leaves batches alone; a read by keys gains nothing from a parallel plan.
     /// </para>
     /// </remarks>
-    internal const string OwnerCellsSql = OwnerInstancesSql + "\n" + OwnerCellsSelect;
+    internal const string OwnerCellsSql = OwnerInstancesSql + OwnerCellsSelect;
 
-    /// <summary>The first part of the owner statements: the instances of the document into <c>@i</c>.</summary>
+    /// <summary>The first part of the owner statements: the instances of the document into <c>@i</c>; ends with a line break.</summary>
     private const string OwnerInstancesSql = """
         DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL, IsAnchor bit NOT NULL,
                           PRIMARY KEY (PeriodKey, Id));
@@ -361,6 +361,7 @@ public sealed class MonthRoutedCellStore(
           FROM OPENJSON(@periods) WITH (p int '$.p', a bit '$.a') AS w
          INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
          WHERE i.TableDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@tables));
+
         """;
 
     /// <summary>The second part: the entered cells of the instances in <c>@i</c>.</summary>
@@ -402,34 +403,47 @@ public sealed class MonthRoutedCellStore(
     /// <para>
     /// One entered cell costs about as much as 16 calculated ones, so the primary key is taken from one entered cell per row and per 16
     /// columns of the table. The columns stand for the cells of a row, because counting the cells would cost as much as reading them;
-    /// a table with few stored cells may keep the index for nothing. The count of the entered cells stops at that number and reads only
-    /// the index: where the answer is «few», it about doubles the reads of a read that is cheap anyway.
+    /// a table with few stored cells may keep the index for nothing. The entered cells are counted in about 250 rows spread over the
+    /// table, and the count stops at that number: asked of every row it doubled the read where the answer is «few». Deleted rows count too: leaving them out costs a lookup a row. Rows that differ
+    /// from the counted ones can cost the slower way, never another result.
     /// </para>
     /// <para>
-    /// <c>IsCalculated ^ 1 = 1</c> is <c>IsCalculated = 0</c> written so that the filtered index can't answer it; the column is never null.
+    /// Both answers name their index: the server's own choice follows the average of the whole cell table, not this one, and was the
+    /// wrong one in both directions. <c>IsCalculated ^ 1 = 1</c> is <c>IsCalculated = 0</c> written so that the filtered index can't
+    /// answer it; the column is never null.
     /// </para>
     /// </remarks>
-    internal static readonly string OwnerCellsOfLargeTableSql = OwnerInstancesSql + "\n" + """
-        DECLARE @need bigint, @entered bigint;
+    internal static readonly string OwnerCellsOfLargeTableSql = OwnerInstancesSql + """
+        DECLARE @step bigint, @need bigint, @entered bigint;
+        SELECT @step = COUNT_BIG(*) / 250 + 1
+          FROM @i AS i
+         INNER LOOP JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+        OPTION (MAXDOP 1);
+        DECLARE @s TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL);
+        INSERT @s (PeriodKey, Id, TableDefId)
+        SELECT r.PeriodKey, r.Id, i.TableDefId
+          FROM @i AS i
+         INNER LOOP JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+         WHERE r.Id % @step = 0
+        OPTION (MAXDOP 1);
         SELECT @need = COALESCE(SUM(t.RowsOfTable * CASE WHEN k.ColumnsOfTable > 16 THEN k.ColumnsOfTable ELSE 16 END) / 16, 0)
-          FROM (SELECT i.TableDefId, COUNT_BIG(*) AS RowsOfTable
-                  FROM @i AS i
-                 INNER LOOP JOIN doc.TableRow AS r
-                    ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
-                 GROUP BY i.TableDefId) AS t
+          FROM (SELECT TableDefId, COUNT_BIG(*) AS RowsOfTable FROM @s GROUP BY TableDefId) AS t
          CROSS APPLY (SELECT COUNT_BIG(*) AS ColumnsOfTable FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = t.TableDefId) AS k
         OPTION (MAXDOP 1);
         SELECT @entered = COUNT_BIG(*)
           FROM (SELECT TOP (@need) c.ColumnDefId
-                  FROM @i AS i
-                 INNER LOOP JOIN doc.TableRow AS r
-                    ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+                  FROM @s AS s
                  INNER LOOP JOIN doc.CellValue AS c
-                    ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0) AS e
+                    ON c.PeriodKey = s.PeriodKey AND c.TableRowId = s.Id AND c.IsCalculated = 0) AS e
         OPTION (MAXDOP 1);
-        IF @entered = @need
-        """ + "\n" + OwnerCellsSelect.Replace("c.IsCalculated = 0", "c.IsCalculated ^ 1 = 1", StringComparison.Ordinal)
-        + "\nELSE\n" + OwnerCellsSelect;
+        IF @entered = @need AND @need > 0
+
+        """ + OwnerCellsSelect.Replace("c.IsCalculated = 0", "c.IsCalculated ^ 1 = 1", StringComparison.Ordinal) + """
+
+        ELSE
+
+        """ + OwnerCellsSelect.Replace(
+            "doc.CellValue AS c", "doc.CellValue AS c WITH (FORCESEEK (IX_CellValue_Fill (PeriodKey, TableRowId)))", StringComparison.Ordinal);
 
     /// <summary>
     /// The rows of <see cref="OwnerCellsQuery"/> (without row keys), sorted by period, row and column. The read starts from the
