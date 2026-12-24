@@ -4,6 +4,8 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
+using Ecr.Infrastructure.Jobs;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -26,8 +28,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// every start.
 /// </para>
 /// <para>
-/// ⛔ It runs in the start itself, before the first request is answered: a request that has read the old layout would save its value into a
-/// month that is not read any more, however well the change is locked.
+/// ⛔ It runs in the start itself, before the first request and the first job: whoever has read the old layout would save a value into a month
+/// that is not read any more, however well the change is locked.
 /// </para>
 /// </remarks>
 public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadata, IBackgroundJobScheduler jobs, ILogger logger)
@@ -41,28 +43,65 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
     /// <summary>Tests only: these versions alone.</summary>
     internal IReadOnlyCollection<int>? OnlyVersions { get; init; }
 
-    /// <summary>The step of the start; a failure does not stop it, and the next start tries again.</summary>
+    /// <summary>
+    /// How long one start may take over it. The rest of the tables stay as they are, which is how they were before the update, and the next start
+    /// goes on with them: the script that updates an installation waits a minute for the application to answer.
+    /// </summary>
+    internal TimeSpan Budget { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// The step of the start, the same in the application and in the worker: whichever comes first does it, the other one waits for it. So none of
+    /// them has read a version yet when its layout changes. A failure does not stop the start, and the next one tries again.
+    /// </summary>
     /// <param name="services">Services of the application.</param>
     /// <param name="logger">Log of the start.</param>
     /// <param name="ct">Cancellation.</param>
-    public static async Task RunAtStartAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
+    /// <param name="again">Ask again about the tables left last time; the worker starts its processes too often for that.</param>
+    public static async Task RunAtStartAsync(IServiceProvider services, ILogger logger, CancellationToken ct, bool again = true)
     {
         try
         {
             await using var scope = services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
-            if (await StateAsync(db, DoneKey, ct).ConfigureAwait(false) is null or { Waiting.Count: > 0 })
+            if (await StateAsync(db, DoneKey, ct).ConfigureAwait(false) is { } state && (!again || state.Waiting.Count == 0))
             {
-                await new RowMonthFill(
-                        db, scope.ServiceProvider.GetRequiredService<IMetadataCache>(),
-                        scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>(), logger)
-                    .RunAsync(ct).ConfigureAwait(false);
+                return;
             }
+
+            var fill = new RowMonthFill(
+                db, scope.ServiceProvider.GetRequiredService<IMetadataCache>(),
+                scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>(), logger);
+            await fill.RunAloneAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             LogStopped(logger, ex.GetType().Name, ex.Message);
         }
+    }
+
+    /// <summary>Runs, unless another process does it right now: then waits until that one is ready.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Tables that got their months; <c>null</c> - another process has decided them.</returns>
+    internal async Task<int?> RunAloneAsync(CancellationToken ct)
+    {
+        var connection = db.Database.GetConnectionString()!;
+        var resource = "ecr:row-month-fill:" + Key;
+        await using (var own = await SqlDistributedLock.TryAcquireAsync(connection, resource, ct).ConfigureAwait(false))
+        {
+            if (own is not null)
+            {
+                return await RunAsync(ct).ConfigureAwait(false);
+            }
+        }
+
+        // The lock goes with the connection of its owner: a process that was killed doesn't hold it.
+        await using var after = await SqlDistributedLock.AcquireAsync(connection, resource, Budget + TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+        if (after is null)
+        {
+            LogStopped(logger, nameof(TimeoutException), "another process is still at it");
+        }
+
+        return null;
     }
 
     /// <summary>Decides every table that has no months yet.</summary>
@@ -86,14 +125,30 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
                 select new { table.Id, Table = table.Code, Sheet = sheet.Code, VersionId = version.Id, version.TemplateId })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        if (waiting is not null)
+        {
+            // Those the last start did not come to are the first ones: a table that takes too long doesn't keep the others waiting for ever.
+            tables = [.. tables.OrderBy(t => waiting.IndexOf(t.Id))];
+        }
 
         var filled = 0;
         var left = new List<int>();
         var templates = new HashSet<int>();
-        foreach (var table in tables)
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (Budget > TimeSpan.Zero)
         {
-            ct.ThrowIfCancellationRequested();
+            budget.CancelAfter(Budget);
+        }
+        else
+        {
+            await budget.CancelAsync().ConfigureAwait(false);
+        }
+
+        for (var i = 0; i < tables.Count; i++)
+        {
+            var table = tables[i];
             var name = $"{table.Sheet}.{table.Table}";
+            string? doubt;
             var rows = await db.RowDefs.Where(r => r.TableDefId == table.Id && !r.IsDeleted).OrderBy(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
             var (months, reason) = RowMonthProof.Prove(rows);
 
@@ -108,7 +163,7 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
             {
                 LogUnproven(logger, name, table.VersionId, reason!);
             }
-            else if (await SaveAsync(table.VersionId, table.Id, rows, months, ct).ConfigureAwait(false) is { } doubt)
+            else if ((doubt = await SaveInTimeAsync(table.VersionId, table.Id, rows, months, budget.Token, ct).ConfigureAwait(false)) is not null)
             {
                 left.Add(table.Id);
                 LogLeft(logger, name, table.VersionId, doubt);
@@ -121,6 +176,12 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
             }
 
             db.ChangeTracker.Clear();
+            if (budget.IsCancellationRequested && i + 1 < tables.Count)
+            {
+                left.InsertRange(0, tables.Skip(i + 1).Select(t => t.Id));
+                LogOutOfTime(logger, tables.Count - i - 1);
+                break;
+            }
         }
 
         await SaveStateAsync(upTo, left, ct).ConfigureAwait(false);
@@ -131,6 +192,28 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
         }
 
         return filled;
+    }
+
+    /// <summary><see cref="SaveAsync"/> within the time of the start: out of time the table stays as it is.</summary>
+    private async Task<string?> SaveInTimeAsync(
+        int versionId, int tableDefId, List<RowDef> rows, IReadOnlyDictionary<int, byte> months, CancellationToken budget, CancellationToken ct)
+    {
+        string? doubt;
+        try
+        {
+            doubt = await SaveAsync(versionId, tableDefId, rows, months, budget).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or SqlException && budget.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return "the start has no more time to compare its months";
+        }
+
+        if (doubt is null)
+        {
+            await metadata.InvalidateAsync(versionId, ct).ConfigureAwait(false);
+        }
+
+        return doubt;
     }
 
     /// <summary>Decides and saves in one transaction, with the documents of the table held: nobody types or approves in between.</summary>
@@ -169,11 +252,6 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
                 await transaction.CommitAsync(token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
-        if (doubt is null)
-        {
-            await metadata.InvalidateAsync(versionId, ct).ConfigureAwait(false);
-        }
-
         return doubt;
     }
 
@@ -201,7 +279,7 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
                  FETCH NEXT FROM documents INTO @resource;
                  WHILE @@FETCH_STATUS = 0 AND @code >= 0
                  BEGIN
-                     EXEC @code = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+                     EXEC @code = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;
                      FETCH NEXT FROM documents INTO @resource;
                  END
                  CLOSE documents;
@@ -256,6 +334,10 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
         Message = "Table {Table} of template version {VersionId} holds its months in rows, but it stays a separate copy in every month: {Reason}. "
                   + "One table of the year would lose or change what these months show. Every start tries again.")]
     private static partial void LogLeft(ILogger logger, string table, int versionId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Months of the rows of year tables: no more time in this start, {Count} tables stay a separate copy in every month until the next one.")]
+    private static partial void LogOutOfTime(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Months of the rows of year tables: not decided ({Type}: {Error}); the next start tries again.")]
     private static partial void LogStopped(ILogger logger, string type, string error);

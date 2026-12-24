@@ -349,7 +349,7 @@ public static partial class StartupSequence
         await RegistryUseCompletionBackfill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
 
         // 5d) fx-month-rows-two-numbers: the months of the rows of year tables, once after the update. Here and not in a job: before the first
-        //     request, so that no one saves by the old layout.
+        //     request, so that no one saves by the old layout; the worker does the same before its jobs. At most 20 seconds a start.
         await RowMonthFill.RunAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
 
         Lap(logger, lap, "4b вʼюхи rpt.v_* (постановка)");

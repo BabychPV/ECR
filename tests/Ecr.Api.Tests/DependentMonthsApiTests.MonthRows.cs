@@ -410,6 +410,37 @@ public sealed partial class DependentMonthsApiTests
         Assert.False(await db.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// The start gives the fill a limited time. Out of time the table stays as it is, and the next start goes on with it; two processes that start
+    /// together do it once, the second one waits for the first.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task The_fill_stops_in_time_goes_on_at_the_next_start_and_runs_once()
+    {
+        var (s, _) = await OldTableAsync().ConfigureAwait(true);
+        using var app = Boot();
+        Assert.Equal(0, await FillAsync(app, s, FillKeyOf(s), TimeSpan.Zero).ConfigureAwait(true));
+        await using (var check = s.Builder.CreateContext())
+        {
+            Assert.False(await check.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
+        }
+
+        // The first process holds the lock until the second one has asked for it.
+        var resource = "ecr:row-month-fill:" + FillKeyOf(s);
+        var first = await SqlDistributedLock.TryAcquireAsync(sql.ConnectionString, resource, CancellationToken.None).ConfigureAwait(true);
+        Assert.NotNull(first);
+        await using var scope = app.Services.CreateAsyncScope();
+        var second = Fill(scope.ServiceProvider, s, FillKeyOf(s), TimeSpan.FromSeconds(20)).RunAloneAsync(CancellationToken.None);
+        await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(true);
+        Assert.False(second.IsCompleted);
+        await first.DisposeAsync().ConfigureAwait(true);
+        Assert.Null(await second.ConfigureAwait(true));
+
+        Assert.Equal(1, await FillAsync(app, s, FillKeyOf(s)).ConfigureAwait(true));
+    }
+
     /// <summary>A table of a version made before rows could have a month: twelve rows named by the months, a copy in October and in November.</summary>
     private async Task<(Scenario S, TestPeriodInstance November)> OldTableAsync()
     {
@@ -440,17 +471,20 @@ public sealed partial class DependentMonthsApiTests
 
     private static string FillKeyOf(Scenario s) => $"Test.RowMonths.{s.Doc.TemplateVersionId.ToString(CultureInfo.InvariantCulture)}";
 
-    private static async Task<int> FillAsync(EcrApiFactory app, Scenario s, string key)
+    private static async Task<int> FillAsync(EcrApiFactory app, Scenario s, string key, TimeSpan? budget = null)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        return await new RowMonthFill(
-                scope.ServiceProvider.GetRequiredService<EcrDbContext>(), scope.ServiceProvider.GetRequiredService<IMetadataCache>(),
-                scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>(), NullLogger.Instance)
-        {
-            Key = key,
-            OnlyVersions = [s.Doc.TemplateVersionId],
-        }.RunAsync(CancellationToken.None).ConfigureAwait(false);
+        return await Fill(scope.ServiceProvider, s, key, budget ?? TimeSpan.FromMinutes(1)).RunAsync(CancellationToken.None).ConfigureAwait(false);
     }
+
+    private static RowMonthFill Fill(IServiceProvider services, Scenario s, string key, TimeSpan budget) => new(
+        services.GetRequiredService<EcrDbContext>(), services.GetRequiredService<IMetadataCache>(),
+        services.GetRequiredService<IBackgroundJobScheduler>(), NullLogger.Instance)
+    {
+        Key = key,
+        OnlyVersions = [s.Doc.TemplateVersionId],
+        Budget = budget,
+    };
 
     private static async Task<decimal?[]> FreeOfRowsAsync(HttpClient client, Scenario s)
     {
