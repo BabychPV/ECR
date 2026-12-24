@@ -88,6 +88,20 @@ describe('server totals of a long table', () => {
     expect(totals.view(slice, pending(''), None).get('QTY')).toEqual({ sum: '89.5', count: 8 });
   });
 
+  it('an edit of a cell left empty on purpose adds its whole number: such a cell never had the default of the column', async () => {
+    apiFetch.mockResolvedValueOnce(answer(version(6)));
+    const totals = engine();
+    totals.ask(frame);
+    await tick(0);
+    const blank = {
+      ...slice,
+      columns: slice.columns.map((item) => (item.code === 'QTY' ? { ...item, defaultValue: '3' } : item)),
+      rows: slice.rows.map((row) => ({ ...row, cells: { ...row.cells, QTY: null } })),
+    } as unknown as TableSliceDto;
+    const pending = new Map([['r1:QTY', { rowKey: 'r1', columnCode: 'QTY', value: '11' }]]);
+    expect(totals.view(blank, pending, None).get('QTY')).toEqual({ sum: '111', count: 10 });
+  });
+
   it('an unsaved edit stays in the sum when its row has left the cache; one of a balance row stays out of it', async () => {
     for (const [rowKind, sum] of [['Data', '100.5'], ['Balance', '100']] as const) {
       apiFetch.mockResolvedValueOnce(answer(version(6)));

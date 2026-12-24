@@ -169,7 +169,7 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         var expected = ExpectedTotals(full.RootElement);
 
         // The defaults and the uneven cells really took part.
-        Assert.Equal(2500, expected[codes[doc.ColumnDefIds[4]]].Count);
+        Assert.Equal(2499, expected[codes[doc.ColumnDefIds[4]]].Count); // the absent cell has the default, the one left empty has not
         Assert.Equal(2499, expected[codes[doc.ColumnDefIds[5]]].Count);
         using var before = await GetAsync(client, $"{table}/totals").ConfigureAwait(true);
         var a = before.RootElement;
@@ -379,14 +379,15 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         foreach (var row in compact.GetProperty("rows").EnumerateArray()
                      .Where(r => only is null || only.Contains(r.GetProperty("k").GetString()!)))
         {
-            // Cell, else row default, else column default; only numbers are addends.
+            // Cell, else row default, else column default; only numbers are addends. A cell left empty on purpose (null) has no default (D-491).
             var cells = row.GetProperty("c").EnumerateArray().ToList();
             var own = Enumerable.Range(0, cells.Count / 2)
                 .ToDictionary(i => columns[cells[i * 2].GetInt32()], i => cells[(i * 2) + 1].ValueKind == JsonValueKind.Null ? null : cells[(i * 2) + 1].ToString());
             foreach (var code in summed)
             {
-                var value = own.GetValueOrDefault(code)
-                    ?? (row.TryGetProperty("d", out var d) ? Text(d, code) : null) ?? defaults[code];
+                var value = own.TryGetValue(code, out var stored)
+                    ? stored
+                    : (row.TryGetProperty("d", out var d) ? Text(d, code) : null) ?? defaults[code];
                 if (decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var addend))
                 {
                     var (sum, count) = totals.GetValueOrDefault(code);
