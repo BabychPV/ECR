@@ -98,12 +98,23 @@ const saved = async (): Promise<PermitTypeColumn[]> => {
   return put.mock.calls.at(-1)![1].headerFields ?? [];
 };
 
+const NotOnForm = /The permit form doesn’t show this field yet/;
+
 describe('permit header in the type editor', () => {
+  it.each([
+    ['a field without a role: the inspector says that the permit form does not show it', 'Extended', 1],
+    ['a field with a role: nothing of the kind', 'Closed', 0],
+  ])('%s', async (_name, code, count) => {
+    await open(`&panel=${code}`);
+    expect(within(await screen.findByTestId('header-field-inspector')).queryAllByText(NotOnForm)).toHaveLength(count);
+  });
+
   it('adds a flag: the code comes from the name, and the whole header is saved', async () => {
     await open('');
     fireEvent.click(screen.getByRole('button', { name: 'Add flag' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a flag' });
     await waitFor(() => expect(within(dialog).getByText('It is empty in the 42 existing permits.')).toBeTruthy());
+    expect(within(dialog).getByText(NotOnForm)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText('Name (English)'), { target: { value: 'Goes to report C' } });
     expect((within(dialog).getByLabelText('Code') as HTMLInputElement).value).toBe('Goes_to_report_C');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add flag' }));
