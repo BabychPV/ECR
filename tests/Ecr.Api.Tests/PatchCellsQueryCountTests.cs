@@ -82,6 +82,9 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     /// </remarks>
     private const int MaxCommands = 24;
 
+    /// <summary>The same with the queue in the database, the mode of installations: the job is queued in the transaction of the edit.</summary>
+    private const int MaxDatabaseQueueCommands = 24;
+
     private const string Password = "Api-Patch-Ratchet-2026!";
 
     private const int Rows = 10;
@@ -161,19 +164,22 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     }
 
     /// <param name="yearTemplateExists">The database holds a year template of another document, so the router of month columns is on.</param>
+    /// <param name="databaseQueue">The queue is in the database, as in installations.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "WR-04")]
-    public async Task PATCH_100_комірок_у_теплому_стані_не_перевищує_стелю_звернень(bool yearTemplateExists)
+    public async Task PATCH_100_комірок_у_теплому_стані_не_перевищує_стелю_звернень(bool yearTemplateExists, bool databaseQueue)
     {
         var scenario = await ArrangeAsync().ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
             LayoutRegistry = yearTemplateExists ? OtherYearTemplateRegistry.Instance : EmptyLayoutRegistry.Instance, // B121
+            Settings = databaseQueue ? new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" } : [],
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
@@ -247,8 +253,10 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
             $"Теплі заміри розходяться: {string.Join(", ", rounds.Select(r => r.Total))}.\n"
             + string.Join("\n", rounds.Select(r => r.Detail)));
 
-        Assert.True(worst.Total == MaxCommands,
-            $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {MaxCommands}. "
+        var expected = databaseQueue ? MaxDatabaseQueueCommands : MaxCommands;
+        Assert.True(
+            worst.Total == expected,
+            $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {expected}. "
             + $"Заміри: {string.Join(", ", rounds.Select(r => r.Total))}.\n{worst.Detail}");
     }
 
