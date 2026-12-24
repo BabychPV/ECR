@@ -176,6 +176,23 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
     await waitFor(() => expect(lists).toEqual([asked]));
   });
 
+  // Type and search look through the jobs received, and there are never more than 50: a person must know that an older one can be missing.
+  it.each([
+    ['?q=taras', 'Search', true],
+    ['?type=Ecr.Application.Ports.IExcelExportJob', 'the type', true],
+    ['?q=taras&state=Succeeded', 'Search among one state', true],
+    ['?state=FannedOut', 'a finer reading of Succeeded', true],
+    ['', 'no search', false],
+    ['?state=Succeeded', 'only the state, which the server filters', false],
+    ['?q=taras&state=Failed', 'two failures, all received', false],
+  ])('%s (%s): the line about the newest 50 is shown = %s', async (search, _what, expected) => {
+    respondLikeServer();
+    show(`/admin/jobs${search}`);
+    await waitFor(() => expect(document.querySelector('tbody [data-job-open]') ?? screen.queryByText('⟦jobs.noMatch⟧')).not.toBeNull());
+
+    expect(screen.queryByText('⟦jobs.newestOnly (count=50)⟧') !== null).toBe(expected);
+  });
+
   it('N4-03: «усі провалені» (state без since) показує і старий провал', async () => {
     const old = { ...jobs[2], jobId: 'old-fail', updatedAt: '2026-01-01T00:00:00Z' };
 

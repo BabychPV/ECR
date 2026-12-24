@@ -5,7 +5,7 @@ import { Link, generatePath } from 'react-router-dom';
 import type { JobSummary } from '@/api/types';
 import { routes } from '@/app/routes';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { useCancelJob, useRecentJobs } from '@/features/jobs/api';
+import { JobListCeiling, storedStateOf, useCancelJob, useRecentJobs } from '@/features/jobs/api';
 import { useJobStatus } from '@/features/jobs/useJobStatus';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { isProjectRecalculation, progressOf, projectRecalcTitle, recalcProgressText } from '@/features/recalc/recalcProgress';
@@ -259,6 +259,10 @@ export function JobsPage(): JSX.Element {
       (state !== 'Failed' || since !== FailedWindow || isWithinLastDay(job.updatedAt)),
   );
 
+  // These look through the jobs received only; the other filters are the server's.
+  const searchesReceived = needle !== '' || type !== null || (state !== null && storedStateOf(state) !== state);
+  const newestOnly = searchesReceived && all !== undefined && all.length >= JobListCeiling;
+
   const summary = panel === null ? undefined : all?.find((job) => job.jobId === panel);
 
   // ⚠ State for the drawer FOOTER — from `GET /jobs/{id}` (the same request that reads
@@ -468,6 +472,11 @@ export function JobsPage(): JSX.Element {
           {/* ✎ Acceptance 08.11, a5: human-readable permission name (`permission.System.ViewHealth`), not the raw code. */}
           {t('jobs.mineOnlyHint', { permission: permissionLabel('System.ViewHealth') })}
         </Text>
+        {newestOnly && (
+          <Text size="sm" c="dimmed" mb="xs" role="status">
+            {t('jobs.newestOnly', { count: JobListCeiling })}
+          </Text>
+        )}
         </>
       }
       table={

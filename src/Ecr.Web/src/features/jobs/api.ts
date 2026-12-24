@@ -12,6 +12,9 @@ import { showApiError } from '@/shared/ui/notify';
  * "unreachable from the interface".
  */
 
+/** The most jobs one answer holds (`ListJobsHandler.MaxLimit`): a list this long may have left older jobs out. */
+export const JobListCeiling = 50;
+
 /** How often to poll the list while it contains an unfinished job. */
 const ListPollMs = 3000;
 
@@ -49,7 +52,7 @@ export interface JobsScope {
 }
 
 /** The state the server keeps: these three are finer readings of `Succeeded`, made for the answer only, and unknown to its filter. */
-function storedStateOf(shown: string): string {
+export function storedStateOf(shown: string): string {
   return shown === 'SucceededWithErrors' || shown === 'SucceededWithIssues' || shown === 'FannedOut' ? 'Succeeded' : shown;
 }
 
