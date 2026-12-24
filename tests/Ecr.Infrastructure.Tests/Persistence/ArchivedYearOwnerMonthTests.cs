@@ -99,11 +99,15 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql) : IDisposa
             Assert.True(views.Count >= 2, $"views found: {string.Join(", ", views)}");
 
             var expected = string.Join("; ", Opened.Select(p => $"{p} 11.00 31.00"));
-            Assert.All(await WideAsync(), x => Assert.Equal(expected, x));
+            var before = await WideAsync();
+            Assert.Equal(2, before.Count(x => x == expected));
+
+            // The other views with this column show one month of the year; it has the same numbers.
+            Assert.All(before, x => Assert.True(x.Length > 0 && expected.Contains(x, StringComparison.Ordinal), x));
 
             await ArchiveAsync(s);
 
-            Assert.All(await WideAsync(), x => Assert.Equal(expected, x));
+            Assert.Equal(before, await WideAsync());
 
             async Task<List<string>> WideAsync()
             {
