@@ -136,6 +136,77 @@ internal static class StaleFormulaRegistries
              ELSE 0 END = 1
         """;
 
+    /// <summary>
+    /// fx-registry-change-month-without-run: the lines "document, month, table, registry, moment of the change" of the months WITHOUT any
+    /// current run (its own or of the whole project) whose template formulas read a registry that changed after the month was calculated by
+    /// edits. One text for the card of a document, and for the lists, the map and the impact list that follow it.
+    /// </summary>
+    /// <param name="where">
+    /// The filter of the tables of the month, in the aliases <c>ti</c> (<c>doc.TableInstance</c>) and <c>d</c> (<c>doc.Document</c>); its
+    /// parameters are numbered by the caller.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// The rule (decision of the coordinator, 24.12): a table instance with a live formula that reads the registry (the edge
+    /// <c>cfg.RegistryUse</c>, <c>SourceKind = 0</c>), at least one stored calculated value of the formula's column (<c>doc.CellValue.IsCalculated</c>;
+    /// a formula without a column - any calculated cell), and no current run. Nothing else is read about the rows: typing in a row does not
+    /// hide the change, and a recalculation (it creates a run) takes the mark away.
+    /// </para>
+    /// <para>
+    /// Two exceptions keep false marks few: an instance created after the change (the month was opened after it), and a sheet approved
+    /// after the change (only a change after the approval counts: nobody could clear that mark).
+    /// </para>
+    /// <para>
+    /// The formulas that read a registry that ever changed come first, as a small set behind a <c>TOP</c> barrier (a seek of each formula by
+    /// its table scanned the index for every table: 24,000 pages for one document); then the tables of the month with the check of the run; the stored value is an <c>EXISTS</c> that stops
+    /// at the first row (a seek on the key <c>PeriodKey, TableRowId</c> of <c>doc.CellValue</c>). It ends with the last condition: a <c>WHERE</c>
+    /// is not to follow.
+    /// </para>
+    /// </remarks>
+    public static string EditOnly(string where) => $"""
+        SELECT reads.DocumentId AS DocumentId, reads.PeriodKey AS PeriodKey, reads.TableDefId AS TableDefId,
+               rd.Id AS RegistryDefId, rd.Code AS Code, rd.DataChangedAt AS ChangedAt
+          FROM (SELECT DISTINCT TOP (2147483647)
+                       ti.Id AS TableInstanceId, ti.DocumentId AS DocumentId, ti.PeriodKey AS PeriodKey, ti.TableDefId AS TableDefId,
+                       ti.SheetCopyId AS SheetCopyId, ti.CreatedAt AS CreatedAt, fc.ColumnDefId AS ColumnDefId, tr0.RegistryDefId AS RegistryDefId
+                  FROM (SELECT DISTINCT TOP (2147483647) f.Id AS FormulaId, f.TableDefId AS TableDefId, u.RegistryDefId AS RegistryDefId
+                          FROM cfg.RegistryDef AS rg
+                          JOIN cfg.RegistryUse AS u ON u.RegistryDefId = rg.Id AND u.SourceKind = 0
+                          JOIN cfg.FormulaDef AS f WITH (INDEX(IX_FormulaDef_Table)) ON f.Id = u.SourceId AND f.IsDeleted = 0
+                         WHERE rg.DataChangedAt IS NOT NULL) AS tr0
+                  JOIN doc.TableInstance AS ti ON ti.TableDefId = tr0.TableDefId
+                  JOIN doc.Document AS d ON d.Id = ti.DocumentId
+                  JOIN cfg.FormulaDef AS fc ON fc.Id = tr0.FormulaId
+                 WHERE {where}
+                   AND NOT EXISTS (SELECT 1
+                                     FROM calc.CalculationRun AS r
+                                    WHERE r.ProjectId = d.ProjectId
+                                      AND r.PeriodKey = ti.PeriodKey
+                                      AND r.Status = N'Current'
+                      AND (r.DocumentId IS NULL OR r.DocumentId = d.Id))) AS reads
+          JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId
+         WHERE reads.CreatedAt < rd.DataChangedAt
+           AND EXISTS (SELECT 1
+                         FROM doc.TableRow AS tr
+                        WHERE tr.PeriodKey = reads.PeriodKey
+                          AND tr.TableInstanceId = reads.TableInstanceId
+                          AND tr.IsDeleted = 0
+                          AND EXISTS (SELECT 1
+                                        FROM doc.CellValue AS cv
+                                       WHERE cv.PeriodKey = tr.PeriodKey
+                                         AND cv.TableRowId = tr.Id
+                                         AND cv.IsCalculated = 1
+                                         AND (reads.ColumnDefId IS NULL OR cv.ColumnDefId = reads.ColumnDefId)))
+           AND NOT EXISTS (SELECT 1
+                             FROM cfg.TableDef AS ld
+                             JOIN wf.ApprovalState AS st
+                               ON st.DocumentId = reads.DocumentId AND st.SheetDefId = ld.SheetDefId AND st.PeriodKey = reads.PeriodKey
+                              AND (st.SheetCopyId = reads.SheetCopyId OR (st.SheetCopyId IS NULL AND reads.SheetCopyId IS NULL))
+                            WHERE ld.Id = reads.TableDefId
+                              AND st.Status = 2
+                              AND st.ApprovedAt >= rd.DataChangedAt)
+        """;
+
     /// <summary>The newest current run of each document, its own or of the whole project.</summary>
     private static string NewestRuns(string documents, string period) => $"""
         (SELECT fr.DocumentId AS DocumentId, MAX(fr.RunId) AS RunId

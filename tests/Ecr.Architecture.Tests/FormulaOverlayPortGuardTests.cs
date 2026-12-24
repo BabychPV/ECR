@@ -112,7 +112,7 @@ public sealed partial class FormulaOverlayPortGuardTests
         ["src/Ecr.Infrastructure/Persistence/PermitStore.cs"] =
             "permit usage pages and counts (FindUsagesAsync, CountUsedInDocumentsAsync, CountTypeUsedInDocumentsAsync) - "
             + "API reads of the stored state, not methodology inputs",
-        ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] =
+        ["src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs"] =
             "fx-registry-change-month-without-run: freshness of a month without a run asks only whether a row holds a STORED "
             + "calculated value (IsCalculated = 1) - the stored state the out-of-date mark is about, not a methodology input",
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] =

@@ -1505,7 +1505,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 var edits = await EditOnlyFormulaRegistriesAsync(documentId, [periodKey], ct).ConfigureAwait(false);
                 if (edits.TryGetValue(periodKey, out var edit))
                 {
-                    return Freshness(edit.CalculatedAt, null, edit.Changed);
+                    return Freshness(null, null, edit);
                 }
             }
 
@@ -1665,14 +1665,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             ? []
             : rows.Where(r => r.RunId is null && FormulaRegistries(r.FormulaRegistriesJson).Count == 0).Select(r => r.PeriodKey).ToList();
         var edits = withoutRun.Count == 0
-            ? new Dictionary<int, EditOnlyMonth>()
+            ? new Dictionary<int, List<RegistryChangeRow>>()
             : await EditOnlyFormulaRegistriesAsync(documentId, withoutRun, ct).ConfigureAwait(false);
 
         foreach (var row in rows)
         {
             if (edits.TryGetValue(row.PeriodKey, out var edit))
             {
-                result[row.PeriodKey] = Freshness(edit.CalculatedAt, null, edit.Changed);
+                result[row.PeriodKey] = Freshness(null, null, edit);
                 continue;
             }
 
@@ -1690,95 +1690,38 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
     /// <summary>
     /// fx-registry-change-month-without-run: months of the document without any current run (its own or of the whole project) whose
-    /// template formulas read a registry that changed after the formula cells were calculated by edits. One statement for all months.
+    /// template formulas read a registry that changed after the month was calculated by edits: <see cref="StaleFormulaRegistries.EditOnly"/>,
+    /// the one text of the rule. One statement for all months; the moment shown is the one of the registry change.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// An edit calculates the formula cells of its row and touches the row (<c>doc.TableRow.ModifiedAt</c>, B04 §2.4); without a run
-    /// there is no other moment of the calculation. A month is out of date when a registry read by a live template formula
-    /// (<c>cfg.RegistryUse</c>, <c>SourceKind = 0</c>, <c>SourceId = cfg.FormulaDef.Id</c>) changed after the OLDEST live row of the
-    /// formula's table that holds a stored calculated value of the formula's column (<c>doc.CellValue.IsCalculated = 1</c>; a formula
-    /// without a column - any calculated cell of the row). A prepared row without such a value calculated nothing: it does not count.
-    /// </para>
-    /// <para>
-    /// Gate first: the formulas that read a registry come from the tables of the month (<c>UQ_TableInstance</c>) and only the registries
-    /// that ever changed are kept, behind a <c>TOP</c> barrier; the rows of a table are read only for such a pair, and a row only once
-    /// per pair: <c>MIN</c> over the rows older than the change, with the calculated cell as a seek (<c>EXISTS</c> on the key
-    /// <c>PeriodKey, TableRowId</c> of <c>doc.CellValue</c>). A month with a run is left to the run (<c>NOT EXISTS</c>).
-    /// </para>
-    /// <para>
-    /// ⚠ Limit (card fx-registry-indirect-month-without-run): the stamp is the row's, not the cell's; a later edit of the row that did not
-    /// recalculate the formula hides the change, and a formula that reads such a cell is not followed.
-    /// </para>
-    /// </remarks>
-    private async Task<Dictionary<int, EditOnlyMonth>> EditOnlyFormulaRegistriesAsync(
+    private async Task<Dictionary<int, List<RegistryChangeRow>>> EditOnlyFormulaRegistriesAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
         var periodsJson = JsonSerializer.Serialize(periodKeys);
         var rows = await db.Database
-            .SqlQuery<EditOnlyRegistryRow>($"""
-                SELECT p.PeriodKey AS PeriodKey, rd.Code AS Code, rd.DataChangedAt AS ChangedAt, oldest.At AS CalculatedAt
-                  FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({periodsJson}) AS j) AS p
-                  JOIN doc.Document AS d
-                    ON d.Id = {documentId}
-                   AND NOT EXISTS (SELECT 1
-                                     FROM calc.CalculationRun AS r
-                                    WHERE r.ProjectId = d.ProjectId
-                                      AND r.PeriodKey = p.PeriodKey
-                                      AND r.Status = N'Current'
-                                      AND (r.DocumentId IS NULL OR r.DocumentId = d.Id))
-                 CROSS APPLY (SELECT DISTINCT TOP (2147483647)
-                                     ti.Id AS TableInstanceId, f.ColumnDefId AS ColumnDefId, u.RegistryDefId AS RegistryDefId
-                                FROM doc.TableInstance AS ti
-                                JOIN cfg.FormulaDef AS f WITH (INDEX(IX_FormulaDef_Table))
-                                  ON f.TableDefId = ti.TableDefId AND f.IsDeleted = 0
-                                JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = f.Id
-                                JOIN cfg.RegistryDef AS rg ON rg.Id = u.RegistryDefId AND rg.DataChangedAt IS NOT NULL
-                               WHERE ti.PeriodKey = p.PeriodKey
-                                 AND ti.DocumentId = d.Id) AS reads
-                  JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId
-                 CROSS APPLY (SELECT MIN(tr.ModifiedAt) AS At
-                                FROM doc.TableRow AS tr
-                               WHERE tr.PeriodKey = p.PeriodKey
-                                 AND tr.TableInstanceId = reads.TableInstanceId
-                                 AND tr.IsDeleted = 0
-                                 AND tr.ModifiedAt < rd.DataChangedAt
-                                 AND EXISTS (SELECT 1
-                                               FROM doc.CellValue AS cv
-                                              WHERE cv.PeriodKey = tr.PeriodKey
-                                                AND cv.TableRowId = tr.Id
-                                                AND cv.IsCalculated = 1
-                                                AND (reads.ColumnDefId IS NULL OR cv.ColumnDefId = reads.ColumnDefId))) AS oldest
-                 WHERE oldest.At IS NOT NULL
-                """)
+            .SqlQuery<EditOnlyRegistryRow>(FormattableStringFactory.Create($$"""
+                SELECT DISTINCT x.PeriodKey AS PeriodKey, x.Code AS Code, x.ChangedAt AS ChangedAt
+                  FROM ({{StaleFormulaRegistries.EditOnly("ti.DocumentId = {0} AND ti.PeriodKey IN (SELECT CAST(j.value AS int) FROM OPENJSON({1}) AS j)")}}) AS x
+                """, documentId, periodsJson))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // ⛔ L3-01: `SqlQuery` returns `datetime2` without a kind.
-        var result = new Dictionary<int, EditOnlyMonth>();
+        // L3-01: `SqlQuery` returns `datetime2` without a kind.
+        var result = new Dictionary<int, List<RegistryChangeRow>>();
         foreach (var row in rows)
         {
-            var at = DateTime.SpecifyKind(row.CalculatedAt, DateTimeKind.Utc);
-            var change = new RegistryChangeRow(row.Code, DateTime.SpecifyKind(row.ChangedAt, DateTimeKind.Utc));
-            if (result.TryGetValue(row.PeriodKey, out var known))
+            if (!result.TryGetValue(row.PeriodKey, out var list))
             {
-                known.Changed.Add(change);
-                result[row.PeriodKey] = known with { CalculatedAt = at < known.CalculatedAt ? at : known.CalculatedAt };
+                result[row.PeriodKey] = list = [];
             }
-            else
-            {
-                result[row.PeriodKey] = new EditOnlyMonth(at, [change]);
-            }
+
+            list.Add(new RegistryChangeRow(row.Code, DateTime.SpecifyKind(row.ChangedAt, DateTimeKind.Utc)));
         }
 
         return result;
     }
 
     /// <summary>fx-registry-change-month-without-run: a line of <see cref="EditOnlyFormulaRegistriesAsync"/>.</summary>
-    public sealed record EditOnlyRegistryRow(int PeriodKey, string Code, DateTime ChangedAt, DateTime CalculatedAt);
-
-    /// <summary>A month calculated only by edits: the oldest stamp of its calculated rows and the registries changed after it.</summary>
-    private sealed record EditOnlyMonth(DateTime CalculatedAt, List<RegistryChangeRow> Changed);
+    public sealed record EditOnlyRegistryRow(int PeriodKey, string Code, DateTime ChangedAt);
 
     /// <summary>
     /// The answer for one month: a registry read by a methodology and by a formula is named once. ⛔ L3-01: the moments come from SQL

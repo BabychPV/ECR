@@ -14,7 +14,7 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// fx-registry-change-month-without-run: the edges of the repair - empty rows, one filled row, the recalculation that clears the mark,
-/// an approved month, and the known gap of the first version (card fx-registry-indirect-month-without-run).
+/// an approved month, the indirect case and an edit that recalculates one row (card fx-registry-indirect-month-without-run).
 /// </summary>
 public sealed partial class RegistryEditOnlyMonthStaleTests
 {
@@ -66,7 +66,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         var freshness = await FreshnessAsync(s).ConfigureAwait(true);
         var status = await StatusAsync(app, client, s).ConfigureAwait(true);
         Assert.True(
-            Stale(status, s.PeriodKey) && freshness.Stale && freshness.CalculatedAt is not null
+            Stale(status, s.PeriodKey) && freshness.Stale
             && freshness.Registries.Contains(s.RegistryCode, StringComparison.Ordinal),
             $"expected: month {s.PeriodKey} marked by its one filled row, registry {s.RegistryCode} named; " + Describe(status, freshness));
     }
@@ -151,22 +151,20 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     }
 
     /// <summary>
-    /// KNOWN RED: indirect case, card fx-registry-indirect-month-without-run. Expected red on CI until the second version; no Skip
-    /// (honesty-guard forbids it).
+    /// Indirect case (card fx-registry-indirect-month-without-run): a formula that reads a formula cell, and the edit of an input that no
+    /// formula reads.
     /// </summary>
     /// <remarks>
     /// FY = [FX] * 3 reads the cell FX, and only FX reads the registry (its edge; FY has none). C2 = 21 is typed: FX = 42, FY = 126, both
     /// from the registry as it was. The registry changes; then the person types C1, which no formula reads: neither FX nor FY is
-    /// calculated again, both still hold numbers of the old registry, and the month must be marked. The first version judges by the
-    /// stamp of the ROW (<c>doc.TableRow.ModifiedAt</c>) of rows that hold a calculated value of the formula that names the registry; the
-    /// edit of C1 moved that stamp past the change, and the formula that reads FX is not followed. The second version must judge by the
-    /// moment each calculated cell of FX and of every formula downstream of it (<c>cfg.FormulaDependency</c>) was calculated.
+    /// calculated again, both still hold numbers of the old registry, and the month must stay marked. The rule does not look at the stamp of
+    /// a row any more: a stored calculated value of the column of FX, and no run, is enough.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-registry-indirect-month-without-run")]
-    public async Task Known_red_a_formula_that_reads_a_registry_cell_keeps_the_mark_after_an_edit_of_another_input()
+    public async Task A_formula_that_reads_a_registry_cell_keeps_the_mark_after_an_edit_of_another_input()
     {
         var s = await ArrangeAsync(indirect: true).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
@@ -185,9 +183,41 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         var status = await StatusAsync(app, client, s).ConfigureAwait(true);
         Assert.True(
             Stale(status, s.PeriodKey) && freshness.Stale && freshness.Registries.Contains(s.RegistryCode, StringComparison.Ordinal),
-            $"KNOWN RED (card fx-registry-indirect-month-without-run): FX = 42 and FY = 126 come from registry {s.RegistryCode} as it was "
-            + $"before the change; the later edit of {s.OtherInputCode} calculated neither; month {s.PeriodKey} must be marked; "
-            + Describe(status, freshness));
+            $"expected: FX = 42 and FY = 126 come from registry {s.RegistryCode} as it was before the change; the later edit of "
+            + $"{s.OtherInputCode} calculated neither; month {s.PeriodKey} is marked; " + Describe(status, freshness));
+    }
+
+    /// <summary>
+    /// One row is recalculated by an edit after the change, the other is not: the month stays marked. An edit writes one entry of the
+    /// calculation for the row it touches, and the other row still holds the old number; the mark must not read that entry as "fresh".
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-change-month-without-run")]
+    public async Task One_row_recalculated_by_an_edit_after_the_change_does_not_clear_the_mark()
+    {
+        var s = await ArrangeAsync(rowCount: 2).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await PublishFormulasAsync(app, client, s).ConfigureAwait(true);
+        await PatchAsync(app, client, s, 0, s.InputCode, 21m).ConfigureAwait(true);
+        await PatchAsync(app, client, s, 1, s.InputCode, 5m).ConfigureAwait(true);
+        await ExpectFormulaAsync(app, client, s, 0, s.FormulaCode, 42m).ConfigureAwait(true);
+        await ExpectFormulaAsync(app, client, s, 1, s.FormulaCode, 10m).ConfigureAwait(true);
+
+        await ChangeRegistryAsync(s).ConfigureAwait(true);
+        await PatchAsync(app, client, s, 0, s.InputCode, 22m).ConfigureAwait(true);
+        await ExpectFormulaAsync(app, client, s, 0, s.FormulaCode, 44m).ConfigureAwait(true);
+        await ExpectNoRunAsync(s).ConfigureAwait(true);
+        await Task.Delay(GetCacheDelay()).ConfigureAwait(true);
+
+        var freshness = await FreshnessAsync(s).ConfigureAwait(true);
+        var status = await StatusAsync(app, client, s).ConfigureAwait(true);
+        Assert.True(
+            Stale(status, s.PeriodKey) && freshness.Stale && freshness.Registries.Contains(s.RegistryCode, StringComparison.Ordinal),
+            $"expected: row 0 was recalculated by its edit, row 1 still holds 10 of the old registry {s.RegistryCode}; "
+            + $"month {s.PeriodKey} is marked; " + Describe(status, freshness));
     }
 
     private static bool Listed(JsonElement status, int periodKey)

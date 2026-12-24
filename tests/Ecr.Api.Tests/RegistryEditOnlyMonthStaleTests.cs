@@ -27,7 +27,8 @@ namespace Ecr.Api.Tests;
 /// <c>PATCH …/cells</c>, and the mark is read through the real <c>GET …/calc-status</c> and the single freshness source.
 /// <para>
 /// Mutation (by reading; not run): drop the call of <c>EditOnlyFormulaRegistriesAsync</c> in <c>MethodologyStore</c> - this test and
-/// <c>One_filled_row_among_empty_ones_marks_the_month</c> are red; drop <c>cv.IsCalculated = 1</c> - the empty rows test is red.
+/// <c>One_filled_row_among_empty_ones_marks_the_month</c> are red; drop <c>cv.IsCalculated = 1</c> in <c>StaleFormulaRegistries.EditOnly</c> -
+/// the empty rows test is red; replace the check of the run by a journal of the calculation - the one-row test is green only if the mark stays.
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
