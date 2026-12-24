@@ -1740,11 +1740,12 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     private static readonly string RunOfSheets = $"""
         CROSS APPLY (SELECT CASE WHEN {FullCalculation.IsKnownFull("cur")} OR ISJSON(cur.ModulesProfileJson) = 0 THEN NULL
                                  ELSE JSON_QUERY(cur.ModulesProfileJson, '$.sheets') END AS Json) AS sheets
-        CROSS APPLY (SELECT STRING_AGG(CAST(a.SheetDefId AS nvarchar(max)), N',') AS Ids
-                       FROM wf.ApprovalState AS a
-                       JOIN cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
-                       JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0
-                      WHERE a.DocumentId = d.Id AND a.PeriodKey = cur.PeriodKey AND a.SheetCopyId IS NULL AND a.Status = 2) AS approved
+        CROSS APPLY (SELECT STUFF((SELECT CONCAT(N',', a.SheetDefId)
+                                     FROM wf.ApprovalState AS a
+                                     JOIN cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
+                                     JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0
+                                    WHERE a.DocumentId = d.Id AND a.PeriodKey = cur.PeriodKey AND a.SheetCopyId IS NULL AND a.Status = 2
+                                      FOR XML PATH(N'')), 1, 1, N'') AS Ids) AS approved
         CROSS APPLY (SELECT COALESCE((SELECT MIN(TRY_CAST(e.value AS datetime2(3))) FROM OPENJSON(sheets.Json) AS e
                                             WHERE CONCAT(N',', approved.Ids, N',') NOT LIKE CONCAT(N'%,', e.[key], N',%')), cur.StartedAt) AS StartedAt) AS r
         """;
