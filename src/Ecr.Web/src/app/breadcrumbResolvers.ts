@@ -171,6 +171,12 @@ function documentKeyResolution(queryClient: QueryClient, params: CrumbParams): C
   return fetching ? { status: 'loading' } : { status: 'unavailable' };
 }
 
+/** ✎ fx-tab-title: kind of period of the document (`Monthly`…) from the page cache, for the month part of the tab title. */
+export function resolveDocumentPeriodKind(queryClient: QueryClient, params: CrumbParams): string | undefined {
+  const { data } = documentQueryData(queryClient, 'document', params);
+  return (data as DocumentSummary | undefined)?.periodKind ?? undefined;
+}
+
 /** ✎ fx-live-b72-meds (AC-4): назва документа (`nameL10n`) з кешу сторінки; немає назви — `undefined`. */
 export function resolveDocumentName(queryClient: QueryClient, params: CrumbParams): string | undefined {
   const { data } = documentQueryData(queryClient, 'document', params);
