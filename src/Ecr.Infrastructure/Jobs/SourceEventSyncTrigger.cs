@@ -33,15 +33,27 @@ internal static class SourceEventSyncTrigger
     /// <param name="db">Контекст (той самий, що в транзакції переходу).</param>
     /// <param name="jobs">Черга.</param>
     /// <param name="documentId">Документ.</param>
-    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="sheetDefIds">Аркуші.</param>
     /// <param name="ct">Токен скасування.</param>
-    public static async Task EnqueueForSheetAsync(
-        EcrDbContext db, IBackgroundJobScheduler jobs, long documentId, int sheetDefId, CancellationToken ct)
+    public static async Task EnqueueForSheetsAsync(
+        EcrDbContext db, IBackgroundJobScheduler jobs, long documentId, IReadOnlyCollection<int> sheetDefIds, CancellationToken ct)
+    {
+        // The entities of all sheets together: the queue locks a job target until the end of the transaction, so they go in one order.
+        var entities = new HashSet<int>();
+        foreach (var sheetDefId in sheetDefIds)
+        {
+            entities.UnionWith(await OfSheetAsync(db, documentId, sheetDefId, ct).ConfigureAwait(false));
+        }
+
+        await EnqueueAsync(jobs, entities, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<List<int>> OfSheetAsync(EcrDbContext db, long documentId, int sheetDefId, CancellationToken ct)
     {
         // ⛔ B2 (знахідка 16): повернуто аркуш періоду «до X» — аркуш СТАРОЇ версії, а мапінг після переносу «з місяця» вже
         // на таблиці нової: та сама таблиця іншої версії на цьому аркуші теж рахується (тим самим запитом).
         var correspondences = MappingTargetResolver.Correspondences(db);
-        var entities = await (
+        return await (
                 from m in db.SourceEventMaps.AsNoTracking()
                 join t in db.TableDefs.AsNoTracking() on m.TableDefId equals t.Id
                 join e in db.SourceEntities.AsNoTracking() on m.SourceEntityId equals e.Id
@@ -53,8 +65,6 @@ internal static class SourceEventSyncTrigger
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-
-        await EnqueueAsync(jobs, entities, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -90,7 +100,7 @@ internal static class SourceEventSyncTrigger
         await EnqueueAsync(jobs, entities, ct).ConfigureAwait(false);
     }
 
-    private static async Task EnqueueAsync(IBackgroundJobScheduler jobs, List<int> entities, CancellationToken ct)
+    private static async Task EnqueueAsync(IBackgroundJobScheduler jobs, IEnumerable<int> entities, CancellationToken ct)
     {
         // ⚠ Без вікна: задача сама бере повну звірку (усі відкриті періоди документів мапінгів), а не lookback.
         foreach (var entityId in entities.Order())

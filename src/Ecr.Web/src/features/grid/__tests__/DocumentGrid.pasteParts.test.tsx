@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave, scheduleAutosave, useDocumentPending } from '../autosave';
 import { pendingSlice, putPendingEdit, resetPending } from '../pendingStore';
-import { PatchCellsMaxCells } from '../patchParts';
+import { PatchCellsMaxCells } from '../saveInParts';
 import { DocumentGrid } from '../DocumentGrid';
 // The grid loads it when it mounts; here it must be ready at the first paste.
 import '../pastePlan';

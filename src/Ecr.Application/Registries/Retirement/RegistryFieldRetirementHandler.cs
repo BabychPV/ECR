@@ -209,6 +209,9 @@ public sealed class RegistryFieldRetirementHandler(
         var definitions = (await registries.ListDefinitionsAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Id);
         var reading = await readers.FindAsync(definition, field, definitions, ct).ConfigureAwait(false);
         uses.AddRange(reading.Select(r => r.Use));
+
+        // A report keeps the column of a retired field, empty for new entries: it is named, it does not refuse.
+        uses.AddRange(await store.ListReportDatasetUsesAsync(definition.Code, field.Code, ct).ConfigureAwait(false));
         foreach (var (cannotTell, messageKey) in new[]
                  {
                      (false, "err.ECR-REG-0422.retireRead"), (true, "err.ECR-REG-0422.retireCannotTell"),

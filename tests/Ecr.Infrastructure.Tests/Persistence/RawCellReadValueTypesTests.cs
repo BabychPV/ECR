@@ -70,7 +70,7 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         var expected = await MonthRoutedCellStore
             .OwnerComputedCellsQuery(db, s.Document.DocumentId, periods, tables, periods)
             .ToListAsync();
-        var actual = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+        var actual = await MonthRoutedCellStore.OwnedCellsOfDocumentAsync(
             db, s.Document.DocumentId, await OwnedByJanuaryAsync(db, s), CancellationToken.None);
 
         Assert.Equal(s.Values.Count, actual.Count);
@@ -91,6 +91,23 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
 
         Assert.Equal(s.Values.Count, read.Count);
         Assert.All(s.Values, v => Assert.Equal(v.Value, read[v.Key]));
+    }
+
+    /// <summary>The columns a filter, a sort or a totals row asks for.</summary>
+    [Fact]
+    public async Task Read_of_chosen_columns_returns_every_kind_of_value()
+    {
+        var s = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var reader = new TableQueryCellReader(db, archive: null, routing: null!); // the owner overlay is another method
+
+        var read = await reader.ReadColumnsAsync(
+            s.Document.TableInstanceId, s.Document.PeriodKey, [.. s.Values.Keys.Select(k => k.ColumnDefId)], CancellationToken.None);
+
+        Assert.NotNull(read);
+        Assert.Equal(s.Values.Count, read.Count);
+        Assert.All(read, c => Assert.Equal(s.Values[c.Address], c.Value));
+        Assert.All(read, c => Assert.Equal(s.Document.TableDefId, c.TableDefId));
     }
 
     /// <summary>The check of the value a user saw: the same value is accepted, any other is a conflict that names the stored one.</summary>
@@ -134,7 +151,7 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         {
             _ = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
                 db, s.Document.DocumentId, [January], [s.Document.TableDefId], [January], CancellationToken.None);
-            _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+            _ = await MonthRoutedCellStore.OwnedCellsOfDocumentAsync(
                 db, s.Document.DocumentId, await OwnedByJanuaryAsync(db, s), CancellationToken.None);
             _ = await new NormalizedCellStore(db).ReadCellsAsync([.. s.Values.Keys], CancellationToken.None);
         }

@@ -114,6 +114,9 @@ function FieldDrawer({
             {t('registries.fieldPanel.usedBy')}
           </Text>
           <RegistryUsageList usage={{ items: usage.data.uses, total: usage.data.uses.length }} />
+          {!retired && usage.data.uses.some((use) => use.kind === 'reportDataset') && (
+            <Alert color="yellow">{t('registries.fieldPanel.reports')}</Alert>
+          )}
           {refusals.map((refusal) => (
             <Alert key={`${refusal.messageKey}:${JSON.stringify(refusal.params)}`} color="yellow">
               {t(refusal.messageKey, refusal.params)}

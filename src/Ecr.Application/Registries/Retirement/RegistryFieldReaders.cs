@@ -106,6 +106,9 @@ public sealed class RegistryFieldReaders(
         result.AddRange((await store.ListPermitRuleReadersAsync(registry.Id, field.Code, ct).ConfigureAwait(false))
             .Select(u => new RegistryFieldReader(u, CannotTell: false)));
 
+        result.AddRange((await store.ListPermitBindingReadersAsync(registry.Id, field.Code, templates, ct).ConfigureAwait(false))
+            .Select(u => new RegistryFieldReader(u, CannotTell: false)));
+
         // A literal field name of a rule is in the recorded paths above; a computed one is not recorded anywhere.
         foreach (var (owner, rule) in await store.ListFieldRulesAsync(ct).ConfigureAwait(false))
         {

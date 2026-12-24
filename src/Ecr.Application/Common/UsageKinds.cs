@@ -97,6 +97,12 @@ public static class UsageKinds
     /// <summary>A permit rule of a calculation stream.</summary>
     public const string CalcStreamRule = "calcStreamRule";
 
+    /// <summary>A binding that puts a field of a permit table on a sheet.</summary>
+    public const string PermitBinding = "permitBinding";
+
+    /// <summary>A published report data set that takes a field from the view of a registry.</summary>
+    public const string ReportDataset = "reportDataset";
+
     /// <summary>Усі види — рефлексією, щоб новий член не треба було дописувати вдруге.</summary>
     public static IReadOnlyList<string> All { get; } =
         [.. typeof(UsageKinds)

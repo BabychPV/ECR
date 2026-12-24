@@ -5,7 +5,6 @@ import type { PermitTypeColumn } from '../../api/types';
 import { dataTypeLabel } from '../labels';
 import { fieldName, roleOf, type HeaderRoleDef } from './headerRoles';
 import { headerTypeOptions } from './headerTypes';
-import { Note } from './Note';
 
 export interface HeaderFieldInspectorProps {
   readonly column: PermitTypeColumn;
@@ -93,14 +92,9 @@ export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClos
           </Text>
           <Text size="sm">{role === undefined ? t('permits.editor.header.inspector.noRole') : role.name}</Text>
           {role === undefined ? (
-            <Stack gap="xs" mt="xs">
-              <Note tone="warning" role="status">
-                <Text size="sm">{t('permits.editor.header.notOnForm')}</Text>
-              </Note>
-              <Text size="xs" c="dimmed">
-                {t('permits.editor.header.inspector.noRoleHint')}
-              </Text>
-            </Stack>
+            <Text size="xs" c="dimmed">
+              {t('permits.editor.header.inspector.noRoleHint')}
+            </Text>
           ) : (
             <Button size="xs" variant="default" mt="xs" onClick={() => onChangeRole(role.code)}>
               {t('permits.editor.header.inspector.changeRole')}

@@ -17,6 +17,7 @@ namespace Ecr.Application.Permits;
 /// <param name="ActualEnd">Фактична дата закінчення.</param>
 /// <param name="Flags">Прапорці звітних форм.</param>
 /// <param name="Version">Початок останнього системного періоду запису й значень (жетон конкуренції).</param>
+/// <param name="Further">Stored values of the header fields without a role, by field id (<see cref="PermitFurtherFields"/>).</param>
 internal sealed record PermitHeader(
     RegistryEntry Entry,
     string Number,
@@ -24,7 +25,8 @@ internal sealed record PermitHeader(
     DateOnly? IssueDate,
     DateOnly? ActualEnd,
     PermitReportingFlags Flags,
-    DateTime? Version)
+    DateTime? Version,
+    IReadOnlyDictionary<int, RegistryRowValue> Further)
 {
     /// <summary>Стан на дату.</summary>
     /// <param name="asOf">Дата.</param>
@@ -62,6 +64,8 @@ internal sealed class PermitReader(
     IClock clock)
 {
     private const int Chunk = 500;
+
+    private static readonly Dictionary<int, RegistryRowValue> NoFurther = [];
 
     /// <summary>Сьогодні (UTC) - дата за замовчуванням для стану.</summary>
     internal DateOnly Today => DateOnly.FromDateTime(clock.UtcNow);
@@ -114,6 +118,7 @@ internal sealed class PermitReader(
             .ToList();
 
         var roles = PermitHeaderRoles.Of(view.Header);
+        var further = PermitFurtherFields.Of(view.Header).Select(f => f.Id).ToHashSet();
         var result = new List<PermitHeader>(entries.Count);
         foreach (var chunk in entries.Chunk(Chunk))
         {
@@ -136,7 +141,10 @@ internal sealed class PermitReader(
                     Date(PermitFieldRoles.ActualEnd),
                     new PermitReportingFlags(
                         Flag(PermitFieldRoles.Form300), Flag(PermitFieldRoles.Form301), Flag(PermitFieldRoles.Form302), Flag(PermitFieldRoles.Tox)),
-                    slice.Versions.TryGetValue(entry.Id, out var version) ? version : null));
+                    slice.Versions.TryGetValue(entry.Id, out var version) ? version : null,
+                    further.Count == 0
+                        ? NoFurther
+                        : values[entry.Id].Where(v => further.Contains(v.RegistryFieldDefId)).ToDictionary(v => v.RegistryFieldDefId)));
             }
         }
 
@@ -189,7 +197,8 @@ internal sealed class PermitReader(
             [],
             header.Version is { } version ? RegistryRowVersion.Encode(version) : string.Empty,
             header.Version,
-            header.Entry.ChangedByUserId is { } user ? names.GetValueOrDefault(user) : null);
+            header.Entry.ChangedByUserId is { } user ? names.GetValueOrDefault(user) : null,
+            PermitFurtherFields.Dtos(view.Header, header.Further));
     }
 
     /// <summary>Рядки переліку для одного типу (підсумки таблиць - по таблиці одним запитом).</summary>

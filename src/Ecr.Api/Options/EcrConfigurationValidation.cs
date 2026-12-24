@@ -89,9 +89,13 @@ public static partial class EcrConfigurationValidation
         // AN-190: нуль версій — не «вимкнути прогрів» (для цього Startup:WarmEditPath), а прогрів, що нічого не гріє.
         (Infrastructure.Jobs.EditPathWarmer.MaxVersionsKey, 1),
         ("Jobs:QueueDepth:RefreshSeconds", 5),
+        ("Jobs:RowMonths:CompareSeconds", 1), // how long the first start of an update compares the months of one table with months in rows (about 0.5 s for a document with 80,000 cells); the application answers only after it
 
         // AN-116: нуль задач Excel одночасно — не «без межі», а книги, яких не бере ніхто.
         (Infrastructure.Jobs.JobLaneMap.ExcelMaxConcurrencyKey, 1),
+        (Infrastructure.Jobs.SourceRefreshSettings.ReuseMinutesKey, 0),
+        (Infrastructure.Jobs.SourceRefreshSettings.MaxReadingMinutesKey, 1),
+        (Infrastructure.Jobs.SourceRefreshSettings.MaxHoldMinutesKey, 1),
         (Infrastructure.Jobs.QuartzJobTypeLimiter.ThreadCountKey, 1),
 
         // ✎ CALC-ENGINE-PERF (крок 1): запасна пауза повтору задачі понад межу — від 1 мс.
@@ -112,6 +116,16 @@ public static partial class EcrConfigurationValidation
 
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
         ("Jobs:Recalculation:InteractiveReserved", 0),
+
+        // doc-server-paging (PR 1): page size of a document table (cells per page, smallest and largest page).
+        (DocumentPagingOptions.CellBudgetKey, 1),
+        (DocumentPagingOptions.MinRowsKey, 1),
+        (DocumentPagingOptions.MaxRowsKey, 1),
+        (DocumentPagingOptions.DistinctCapKey, 1),
+        (DocumentPagingOptions.MaxFiltersKey, 1),
+        (DocumentPagingOptions.MaxSortLevelsKey, 1),
+        (DocumentPagingOptions.MaxFilterValuesKey, 1),
+        (DocumentPagingOptions.MaxSearchLengthKey, 1),
 
         // PR4 (W1): MAXDOP hint of recalculation reads; never above the server/database MAXDOP; 0 - no hint.
         (Infrastructure.Persistence.RecalcQueryHintInterceptor.MaxDopKey, 0),

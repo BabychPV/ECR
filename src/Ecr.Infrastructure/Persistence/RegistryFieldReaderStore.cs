@@ -1,9 +1,12 @@
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.ReportDatasets;
 using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,6 +19,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldReaderStore
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
     private const string Binary = "Latin1_General_BIN2";
 
     /// <inheritdoc />
@@ -262,6 +267,175 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         }
 
         return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UsageItemDto>> ListPermitBindingReadersAsync(
+        int registryDefId, string fieldCode, IReadOnlyDictionary<int, string> versions, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(versions);
+
+        var ids = versions.Keys.ToList();
+        var bound = await BoundColumns()
+            .Where(b => ids.Contains(b.VersionId) && b.RegistryDefId == registryDefId && b.FieldCode == fieldCode)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return
+        [
+            .. bound.Select(b => new UsageItemDto(
+                UsageKinds.PermitBinding, Text(b.BindingId), Place(b) + versions[b.VersionId], null)),
+        ];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PermitBindingRead>> ListPermitBindingReadsAsync(int templateVersionId, CancellationToken ct)
+    {
+        var bound = await BoundColumns().Where(b => b.VersionId == templateVersionId).ToListAsync(ct).ConfigureAwait(false);
+        var registryIds = bound.Select(b => b.RegistryDefId).Distinct().ToList();
+        var codes = await db.RegistryDefs.AsNoTracking()
+            .Where(d => registryIds.Contains(d.Id))
+            .ToDictionaryAsync(d => d.Id, d => d.Code, ct).ConfigureAwait(false);
+
+        return [.. bound.Select(b => new PermitBindingRead(Place(b), codes[b.RegistryDefId], b.FieldCode))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UsageItemDto>> ListReportDatasetUsesAsync(
+        string registryCode, string fieldCode, CancellationToken ct)
+    {
+        var sources = await (
+                from source in db.Set<ReportDatasetSource>().AsNoTracking()
+                where source.JoinsJson != null && source.JoinsJson.Contains(registryCode)
+                join revision in db.Set<ReportDatasetRevision>().AsNoTracking() on source.RevisionId equals revision.Id
+                where revision.Status == ReportDatasetRevisionStatus.Published
+                join dataset in db.Set<ReportDataset>().AsNoTracking() on revision.DatasetId equals dataset.Id
+                where dataset.IsActive
+                select new { SourceId = source.Id, source.JoinsJson, DatasetId = dataset.Id, dataset.Code })
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (sources.Count == 0)
+        {
+            return [];
+        }
+
+        var sourceIds = sources.Select(s => s.SourceId).ToList();
+        var maps = (await db.Set<ReportDatasetMap>().AsNoTracking()
+                .Where(m => sourceIds.Contains(m.SourceId) && m.ArgsJson != null)
+                .Select(m => new { m.SourceId, m.ArgsJson })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(m => m.SourceId, m => m.ArgsJson!);
+
+        return
+        [
+            .. sources.Where(s => TakesField(s.JoinsJson!, maps[s.SourceId], registryCode, fieldCode))
+                .Select(s => (s.DatasetId, s.Code))
+                .Distinct()
+                .Select(s => new UsageItemDto(UsageKinds.ReportDataset, Text(s.DatasetId), s.Code, null)),
+        ];
+    }
+
+    /// <summary>
+    /// Whether a join of the registry takes the field: as a key, or as a column of the data set. The view names a column by the
+    /// code of the field (and <c>code_Code</c>, <c>code_Id</c>, <c>code_Name</c> for a lookup).
+    /// </summary>
+    private static bool TakesField(string joinsJson, IEnumerable<string> maps, string registryCode, string fieldCode)
+    {
+        bool IsColumn(string? column)
+            => column is not null
+               && new[] { string.Empty, "_Code", "_Id", "_Name" }
+                   .Any(suffix => string.Equals(column, fieldCode + suffix, StringComparison.OrdinalIgnoreCase));
+
+        var joins = (JsonSerializer.Deserialize<List<DatasetJoinSpec>>(joinsJson, Json) ?? [])
+            .Where(j => string.Equals(j.Target?.Registry, registryCode, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (joins.Count == 0)
+        {
+            return false;
+        }
+
+        if (joins.Any(j => j.Keys.Any(k => IsColumn(k.Target))))
+        {
+            return true;
+        }
+
+        var aliases = joins.Select(j => j.Alias).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var args in maps)
+        {
+            using var document = JsonDocument.Parse(args);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("join", out var join) || join.GetString() is not { } alias || !aliases.Contains(alias))
+            {
+                continue;
+            }
+
+            if (root.TryGetProperty("column", out var column) && IsColumn(column.GetString()))
+            {
+                return true;
+            }
+
+            if (root.TryGetProperty("columns", out var columns) && columns.ValueKind == JsonValueKind.Array
+                && columns.EnumerateArray().Any(c => IsColumn(c.GetString())))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Columns of active bindings, with the registry of the permit table they read.</summary>
+    private IQueryable<BoundColumn> BoundColumns()
+        => from binding in db.PermitSheetBindings.AsNoTracking()
+           where binding.IsActive
+           from mapped in binding.Columns
+           join permitTable in db.PermitTypeTables.AsNoTracking() on binding.PermitTypeTableId equals permitTable.Id
+           join type in db.PermitTypeDefs.AsNoTracking() on binding.PermitTypeDefId equals type.Id
+           join version in db.TemplateVersions.AsNoTracking() on binding.TemplateVersionId equals version.Id
+           join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+           join column in db.ColumnDefs.AsNoTracking() on mapped.SheetColumnDefId equals column.Id
+           join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
+           join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+           where !column.IsDeleted && !table.IsDeleted && !sheet.IsDeleted
+           select new BoundColumn
+           {
+               BindingId = binding.Id,
+               VersionId = version.Id,
+               RegistryDefId = permitTable.RegistryDefId,
+               FieldCode = mapped.PermitFieldCode,
+               PermitType = type.Code,
+               PermitTable = permitTable.Code,
+               Template = template.Code,
+               Version = version.Version,
+               Sheet = sheet.Code,
+               Table = table.Code,
+               Column = column.Code,
+           };
+
+    private static string Place(BoundColumn b)
+        => $"{b.PermitType}.{b.PermitTable} → {b.Template} v{b.Version}: {b.Sheet}.{b.Table}.{b.Column}";
+
+    private sealed class BoundColumn
+    {
+        public int BindingId { get; init; }
+
+        public int VersionId { get; init; }
+
+        public int RegistryDefId { get; init; }
+
+        public required string FieldCode { get; init; }
+
+        public required string PermitType { get; init; }
+
+        public required string PermitTable { get; init; }
+
+        public required string Template { get; init; }
+
+        public required string Version { get; init; }
+
+        public required string Sheet { get; init; }
+
+        public required string Table { get; init; }
+
+        public required string Column { get; init; }
     }
 
     /// <inheritdoc />

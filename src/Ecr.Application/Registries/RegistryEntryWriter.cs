@@ -879,6 +879,17 @@ public sealed class RegistryEntryWriter(
         }, ct).ConfigureAwait(false);
     }
 
+    private static BusinessRuleException RetiredValue(RegistryDef definition, RegistryFieldDef field)
+        => new(
+            "ECR-REG-0422",
+            $"Field {field.Code} of registry {definition.Code} is retired: it takes no value.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-REG-0422.retiredFieldValue",
+                ["registryCode"] = definition.Code,
+                ["fieldCode"] = field.Code,
+            });
+
     /// <summary>Записує значення полів типізовано за <c>RegistryFieldDef.DataType</c>.</summary>
     /// <remarks>
     /// ⚠ Тип береться з опису поля, а не з типу переданого об'єкта. Інакше число, що прийшло
@@ -902,13 +913,18 @@ public sealed class RegistryEntryWriter(
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="fieldsByCode">Поля опису за кодом, якщо виклик уже їх зібрав (пакет); <c>null</c> - зібрати тут.</param>
+    /// <param name="keepStoredGaps">
+    /// <c>true</c> - a required field that is empty already and isn't in <paramref name="values"/> doesn't refuse the write: ending a permit
+    /// must stay possible after its type got a new required field.
+    /// </param>
     internal async Task<IReadOnlyList<RegistryValueFieldChange>> ApplyValuesAsync(
         RegistryDef definition,
         RegistryEntry entry,
         IReadOnlyDictionary<string, object?> values,
         RegistryValuesPrefetch? prefetch,
         CancellationToken ct,
-        IReadOnlyDictionary<string, RegistryFieldDef>? fieldsByCode = null)
+        IReadOnlyDictionary<string, RegistryFieldDef>? fieldsByCode = null,
+        bool keepStoredGaps = false)
     {
         if (values is null || values.Count == 0)
         {
@@ -969,11 +985,16 @@ public sealed class RegistryEntryWriter(
             var field = fields[code];
             var isNew = !existing.TryGetValue(field.Id, out var value);
 
-            // A retired field takes no new value. A new entry is made without it, so a copy or an import of an old one still works;
-            // a stored value is read only.
-            if (field.IsRetired && isNew && (!entry.IsPersisted || IsBlank(CellValueReader.Normalize(raw))))
+            // A retired field takes no new value and nothing is dropped without a word: an empty one is skipped, a value is
+            // refused. A stored value is read only.
+            if (field.IsRetired && isNew)
             {
-                continue;
+                if (IsBlank(CellValueReader.Normalize(raw)))
+                {
+                    continue;
+                }
+
+                throw RetiredValue(definition, field);
             }
 
             if (isNew)
@@ -1000,15 +1021,7 @@ public sealed class RegistryEntryWriter(
             {
                 if (field.IsRetired)
                 {
-                    throw new BusinessRuleException(
-                        "ECR-REG-0422",
-                        $"Field {field.Code} of registry {definition.Code} is retired: its values are read only.",
-                        new Dictionary<string, object?>
-                        {
-                            ["messageKey"] = "err.ECR-REG-0422.retiredFieldValue",
-                            ["registryCode"] = definition.Code,
-                            ["fieldCode"] = field.Code,
-                        });
+                    throw RetiredValue(definition, field);
                 }
 
                 changes.Add(new RegistryValueFieldChange(code, oldValue, newValue));
@@ -1020,7 +1033,7 @@ public sealed class RegistryEntryWriter(
         // вище його вже стер, — обов'язкове поле очищувалося ручною правкою, пакетом, CSV і синком.
         // Рядок із самих пробілів — теж «не заповнено»: інакше він гасив поле первинного ключа.
         var missing = definition.Fields
-            .Where(f => f.IsRequiredFor(entry.LevelId))
+            .Where(f => f.IsRequiredFor(entry.LevelId) && (!keepStoredGaps || values.ContainsKey(f.Code)))
             .Where(f => !final.TryGetValue(f.Id, out var v) || IsBlank(RawValue(v, f.DataType)))
             .Select(f => f.Code)
             .ToList();

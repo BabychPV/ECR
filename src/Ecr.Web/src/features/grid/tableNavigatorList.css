@@ -1,0 +1,204 @@
+/*
+ * What stands inside the list of the tables (`TableNavigator`) and the constructor's tree: loaded with them, after the grid
+ * (grid chunk budget). The panel itself, its place, the narrow strip and the plain list are in `tableNavigator.css`.
+ */
+
+.ecr-tnav-progress {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ecr-border);
+}
+
+.ecr-tnav-progress-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 4px;
+  min-width: 0;
+  font-size: calc(12px * var(--ecr-fs, 1));
+  color: var(--ecr-muted);
+  /* ✎ fx-sheet-header-ui: the row wraps inside the panel (previously nowrap — it overflowed onto the grid toolbar; "Issues: 1" was not visible). */
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ecr-tnav-progress-line > .ecr-tnav-bad,
+.ecr-tnav-progress-line > .ecr-tnav-warn {
+  white-space: nowrap;
+}
+
+.ecr-tnav-progress-line b {
+  font-weight: 500;
+  color: var(--ecr-text);
+}
+
+.ecr-tnav-progress-line .ecr-tnav-bad {
+  color: var(--ecr-danger);
+}
+
+.ecr-tnav-progress-line .ecr-tnav-warn {
+  color: var(--ecr-text);
+}
+
+.ecr-tnav-tools {
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--ecr-border);
+}
+
+.ecr-tnav-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.ecr-tnav-search > svg {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ecr-muted);
+  pointer-events: none;
+}
+
+.ecr-tnav-search input {
+  flex: 1;
+  min-width: 0;
+  height: var(--ecr-ctl-height, 28px);
+  padding: 0 8px 0 28px;
+  border: 1px solid var(--ecr-border-strong);
+  border-radius: 4px;
+  background: var(--ecr-surface);
+  color: var(--ecr-text);
+  font: inherit;
+  font-size: calc(13px * var(--ecr-fs, 1));
+}
+
+.ecr-tnav-search input::placeholder {
+  color: var(--ecr-muted);
+}
+
+.ecr-tnav-search input:focus-visible {
+  outline: 2px solid var(--ecr-focus);
+  outline-offset: -2px;
+}
+
+.ecr-tnav-tree {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.ecr-tnav-no {
+  flex: none;
+  width: 30px;
+  font: 400 calc(12px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
+  color: var(--ecr-muted);
+}
+
+.ecr-tnav-item[aria-selected='true'] .ecr-tnav-no {
+  color: inherit;
+}
+
+.ecr-tnav-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font: 500 calc(12px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
+  background: color-mix(in srgb, var(--ecr-danger) 14%, transparent);
+  color: var(--ecr-danger);
+}
+
+/* AN-69: rows without a methodology rule - the mockup's `warning` tone; theme colour text, to keep contrast. */
+.ecr-tnav-norule {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font: 500 calc(12px * var(--ecr-fs, 1))/1 var(--mantine-font-family-monospace);
+  background: var(--ecr-warning-soft);
+  box-shadow: inset 0 0 0 1px var(--ecr-warning);
+  color: var(--ecr-text);
+}
+
+/* State dots — the mockup's `index.html` (`.dot.*`). */
+.ecr-dot {
+  flex: none;
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ecr-muted);
+}
+
+.ecr-dot[data-state='filled'] {
+  background: var(--ecr-muted);
+}
+
+.ecr-dot[data-state='partial'] {
+  background: linear-gradient(90deg, var(--ecr-muted) 50%, transparent 50%);
+}
+
+.ecr-dot[data-state='empty'] {
+  border-color: var(--ecr-faint);
+}
+
+.ecr-dot[data-state='none'] {
+  border-style: dashed;
+  border-color: var(--ecr-faint);
+}
+
+.ecr-dot[data-state='unknown'] {
+  border-color: transparent;
+}
+
+.ecr-dot[data-state='error'] {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--ecr-danger);
+  border-color: var(--ecr-danger);
+}
+
+.ecr-tnav-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 20px 16px;
+  text-align: center;
+  color: var(--ecr-muted);
+  font-size: calc(13px * var(--ecr-fs, 1));
+}
+
+.ecr-tnav-empty button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--ecr-border-strong);
+  border-radius: 4px;
+  background: var(--ecr-surface);
+  color: var(--ecr-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ecr-tnav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--ecr-border);
+  font-size: calc(12px * var(--ecr-fs, 1));
+  color: var(--ecr-muted);
+}

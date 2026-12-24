@@ -24,13 +24,16 @@ const Field: components['schemas']['RegistryFieldDto'] = {
   unitId: null,
 };
 
-function serve(refusals: readonly { messageKey: string; params: Record<string, string> }[]): void {
+function serve(
+  refusals: readonly { messageKey: string; params: Record<string, string> }[],
+  uses: readonly { kind: string; id: string; label: string; route: null }[] = [],
+): void {
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const body = url.endsWith('/fields/OLD_AREA/usage')
-        ? { fieldCode: 'OLD_AREA', retiredAt: null, entriesWithValue: 48, definitionVersion: 3, uses: [], refusals }
+        ? { fieldCode: 'OLD_AREA', retiredAt: null, entriesWithValue: 48, definitionVersion: 3, uses, refusals }
         : {};
       return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }));
     }),
@@ -68,6 +71,14 @@ describe('RegistryFieldPanel', () => {
     show();
 
     await waitFor(() => expect(retireButton().disabled).toBe(false));
+  });
+
+  it('warns about a report data set and still offers to retire', async () => {
+    serve([], [{ kind: 'reportDataset', id: '7', label: 'PumpHours', route: null }]);
+    show();
+
+    expect(await screen.findByText('⟦registries.fieldPanel.reports⟧')).toBeTruthy();
+    expect(retireButton().disabled).toBe(false);
   });
 
   it('stays unavailable while the page says why', async () => {

@@ -1858,6 +1858,30 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
+    public async Task<SliceRowsDecisions> PageDecisionsAsync(
+        AccessProfile profile, TableInstanceRef instance, DocumentReadScope scope, IReadOnlyDictionary<long, string> rowKeys,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(instance);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(rowKeys);
+
+        // Inside a ReuseSliceContexts scope the shared conditions win: they are already read.
+        var slices = _reusedSlices is null
+            ? await BuildSliceContextsAsync(profile, [instance.TableInstanceId], ct, new KnownSlice(instance, scope.Snapshot)).ConfigureAwait(false)
+            : await SliceContextsAsync(profile, [instance.TableInstanceId], ct).ConfigureAwait(false);
+        var slice = slices[instance.TableInstanceId];
+        var own = rowKeys.OrderBy(r => r.Key).Select(r => (r.Key, RowKey.Create(r.Value))).ToList();
+        return new SliceRowsDecisions(
+            DecideSlice(profile, slice, own, ignoreColumnFlags: false),
+            DecideSlice(profile, slice, own, ignoreColumnFlags: true));
+    }
+
+    /// <summary>What the caller of a page has already read about its only instance.</summary>
+    private sealed record KnownSlice(TableInstanceRef Instance, TemplateVersionSnapshot Snapshot);
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⛔ <c>DIRECTIVE-14-ARCH.md</c>, <c>WR-03</c>. На відміну від
     /// <see cref="CanEditSliceAsync"/> рядки читаються ЛИШЕ ті, що входять у
@@ -2873,7 +2897,7 @@ public sealed class AccessDecisionService(
 
     /// <summary>Збирає умови зрізів (<see cref="SliceContextsAsync"/> без повторного використання).</summary>
     private async Task<IReadOnlyDictionary<long, SliceContext>> BuildSliceContextsAsync(
-        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
+        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct, KnownSlice? known = null)
     {
         var ids = tableInstanceIds.Distinct().ToList();
 
@@ -2882,7 +2906,9 @@ public sealed class AccessDecisionService(
         // (`RowStore.TableInstancesByIdQuery`). Набір рядків той самий, що й
         // без ключа: незнайдене шукається ще раз колишнім запитом, тож
         // відмова нижче спрацьовує рівно тоді, коли й раніше.
-        var instances = await RowStore.FindTableInstancesAsync(
+        var instances = known?.Instance is { } one
+            ? [new SliceInstance(one.TableInstanceId, one.DocumentId, one.TableDefId, one.PeriodKey, one.SheetCopyId)]
+            : await RowStore.FindTableInstancesAsync(
                 db,
                 ids,
                 q => q.Select(t => new SliceInstance(t.Id, t.DocumentId, t.TableDefId, t.PeriodKeyValue, t.SheetCopyId)),
@@ -2946,7 +2972,7 @@ public sealed class AccessDecisionService(
 
             var snapshot = batch is not null && batch.Snapshots.TryGetValue(documentId, out var batchSnapshot)
                 ? batchSnapshot
-                : await SnapshotAsync(documentId, ct).ConfigureAwait(false);
+                : known?.Snapshot ?? await SnapshotAsync(documentId, ct).ConfigureAwait(false);
 
             // ⛔ Аркуш визначається ДО побудови умов, а не лишається нульовим.
             // З <c>sheetDefId: null</c> стан робочого процесу не читався взагалі й
@@ -4275,6 +4301,23 @@ public sealed class AccessDecisionService(
 
         return EditRules.MeetsSubmit(
             profile, context.ProjectId, EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }));
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TakesPartInSheetAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, long? sheetCopyId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (profile.IsSimulation)
+        {
+            return false;
+        }
+
+        var context = await BuildContextAsync(documentId, periodKey, sheetDefId, ct, sheetCopyId).ConfigureAwait(false);
+        context = await WithSheetCodeAsync(profile, documentId, context, ct).ConfigureAwait(false);
+        context = await WithParticipationAsync(profile, documentId, context, ct).ConfigureAwait(false);
+        return EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) >= GrantLevel.Write
+               || EditRules.ReachesApproval(profile, context);
     }
 
     /// <inheritdoc />

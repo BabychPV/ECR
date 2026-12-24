@@ -90,6 +90,7 @@ public sealed class RenewPermitHandler(
         EnsureNoTwin(all);
 
         var values = PermitInput.HeaderValues(view.Header, source.Number, source.Location, null, null, source.Flags, clearEmpty: false);
+        PermitFurtherFields.AddTo(view.Header, request?.Fields, source.Further, takeOver: true, values, currentUser.Language);
         long createdId = 0;
         var copied = 0;
 
@@ -176,7 +177,8 @@ public sealed class RenewPermitHandler(
             if (!result.Applied)
             {
                 var failure = result.Errors[0];
-                throw PermitErrors.RenewRowInvalid(table.Table.Code, olds[failure.Row - 1].Code, failure.MessageKey);
+                throw PermitErrors.RenewRowInvalid(
+                    table.Table.Code, olds[failure.Row - 1].Code, failure.MessageKey, table.Def.NameL10n.Labelled(table.Table.Code));
             }
 
             foreach (var row in result.Rows)
@@ -203,7 +205,9 @@ public sealed class RenewPermitHandler(
 
         foreach (var value in source)
         {
-            if (!fields.TryGetValue(value.RegistryFieldDefId, out var field) || field.Id == table.PermitField.Id)
+            // A retired field is not carried into the new permit: new entries don't have it. Nothing on a sheet reads it, or
+            // it could not have been retired.
+            if (!fields.TryGetValue(value.RegistryFieldDefId, out var field) || field.IsRetired || field.Id == table.PermitField.Id)
             {
                 continue;
             }

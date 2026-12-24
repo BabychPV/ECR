@@ -85,6 +85,14 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
             ? string.Create(CultureInfo.InvariantCulture, $"ecr:sheet-edit:{documentId}:{sheetDefId}:{periodKey}:c{copy}")
             : string.Create(CultureInfo.InvariantCulture, $"ecr:sheet-edit:{documentId}:{sheetDefId}:{periodKey}");
 
+    /// <summary>The name of <see cref="ResourceOf"/> as an expression of SQL, for a command that finds the sheets itself.</summary>
+    /// <param name="documentId">Column with the document.</param>
+    /// <param name="sheetDefId">Column with the sheet.</param>
+    /// <param name="periodKey">Column with the month.</param>
+    /// <param name="sheetCopyId">Column with the copy; <c>NULL</c> in it — the original.</param>
+    internal static string ResourceSql(string documentId, string sheetDefId, string periodKey, string sheetCopyId)
+        => $"CONCAT(N'ecr:sheet-edit:', {documentId}, N':', {sheetDefId}, N':', {periodKey}, N':c' + CAST({sheetCopyId} AS nvarchar(20)))";
+
     /// <summary>Ім'я ресурсу <c>sp_getapplock</c> СТРУКТУРИ документа (L6-02).</summary>
     /// <param name="documentId">Документ.</param>
     /// <remarks>

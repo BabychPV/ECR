@@ -171,6 +171,9 @@ public sealed class LayerRulesTests
     /// </summary>
     private static readonly (string Path, string Read, int Count)[] ReadWhole =
     [
+        // Names of the month columns that were read by key just above: twelve a table and version. A name left out would be offered to a second value.
+        ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<MonthNameRow>", 1),
+
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 
@@ -202,6 +205,9 @@ public sealed class LayerRulesTests
 
         // Not a whole table: the document and the month are in the query this one is built on.
         ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)", 1),
+
+        // The rows of one page: their ids are the parameter, each a seek.
+        ("src/Ecr.Infrastructure/Persistence/CellStyleStore.cs", "FROM OPENJSON({ids})", 1),
 
         // Reads no table: one row for each month the caller put into the parameter.
         ("src/Ecr.Infrastructure/Persistence/MonthTemplateVersions.cs", "FROM OPENJSON({json})", 1),

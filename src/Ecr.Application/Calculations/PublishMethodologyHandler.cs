@@ -53,7 +53,9 @@ public sealed class PublishMethodologyHandler(
     IBindingMonthStore? bindingMonths = null,
     // integ-recalc-self-heal (A3): the range recalculation as an intent in the publish transaction; `null` (manual assembly,
     // tests) — the old after-commit enqueue.
-    IRecalcOutbox? recalcOutbox = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    IRecalcOutbox? recalcOutbox = null,
+    // publish-both-at-once: null (manual assembly, tests) - no template is published beside this methodology.
+    IPublicationOrder? order = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
     /// <summary>The range-recalculation intent written by the publish transaction of this request (A3).</summary>
     private RecalcIntentRef? _publishIntent;
@@ -1912,6 +1914,22 @@ public sealed class PublishMethodologyHandler(
                 var verdicts = await JudgeAsync(methodology, version, testCases, token).ConfigureAwait(false);
                 var greenTest = !methodology.RequiresGoldenSet || GoldenSet.IsGreen(verdicts, testCases);
                 RejectRedGoldenSet(version, verdicts, greenTest);
+
+                // publish-both-at-once: from here to the commit no template version is published. After the golden set, so that nobody
+                // waits for it; a template version published since the first read brings its tables now.
+                if (order is not null)
+                {
+                    await order.EnterMethodologyAsync(token).ConfigureAwait(false);
+                    var followed = await scriptChecks
+                        .FollowNewTablesAsync(methodology, version, from, checkedScript, token).ConfigureAwait(false);
+                    if (followed is not null)
+                    {
+                        checkedScript = followed;
+                        added = [.. added, .. followed.Added ?? []];
+                    }
+
+                    await uow.SaveChangesAsync(token).ConfigureAwait(false);
+                }
 
                 if (added.Count > 0 && bindingMonths is not null)
                 {

@@ -198,14 +198,14 @@ describe('validateForPublish', () => {
     expect(keys(validateForPublish({ ...draftFixture(), tables: [] }, headerRoles))).toEqual(['noTables']);
     expect(validateForPublish(draftFixture(), headerRoles)).toEqual([]);
   });
-  it('a required role without a field, and a required field without a role', () => {
+  it('a required role without a field; a required field without a role is no reason to refuse', () => {
     const { headerFields } = draftFixture();
     const bare = headerFields.map((field) => (field.systemRole === 'permit.actualEnd' ? { ...field, systemRole: null } : field));
     expect(validateForPublish({ ...draftFixture(), headerFields: bare }, headerRoles).map((p) => [p.messageKey, p.params])).toEqual([
       ['err.ECR-PRM-0422.headerRoleRequired', { role: 'permit.actualEnd' }],
     ]);
     const extra = [...headerFields, column('Extra', { required: true })];
-    expect(keys(validateForPublish({ ...draftFixture(), headerFields: extra }, headerRoles))).toEqual(['headerRequiredWithoutRole']);
+    expect(keys(validateForPublish({ ...draftFixture(), headerFields: extra }, headerRoles))).toEqual([]);
   });
 });
 

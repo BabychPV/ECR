@@ -196,10 +196,13 @@ public sealed partial class ReportViewYearComputedTests
     /// <param name="computed">
     /// Also calculated columns of September (K_M09) and of the year (Y_TOTAL), an entered one of January (N_M01), and a table T2 on a sheet S2.
     /// </param>
-    private async Task<Version> AddMixedVersionAsync(int templateId, bool computed = false)
+    /// <param name="number">Number of the version.</param>
+    /// <param name="september">Kind of K_M09.</param>
+    private async Task<Version> AddMixedVersionAsync(
+        int templateId, bool computed = false, string number = "1", CellDataType september = CellDataType.Calculated)
     {
         await using var db = _sql.CreateContext();
-        var version = new TemplateVersion(templateId, "1", 1, Now);
+        var version = new TemplateVersion(templateId, number, 1, Now);
         db.TemplateVersions.Add(version);
         await db.SaveChangesAsync();
         _versions.Add(version.Id);
@@ -232,7 +235,7 @@ public sealed partial class ReportViewYearComputedTests
             otherTableId = otherTable.Id;
             foreach (var (tableId, code, month, type) in new[]
                      {
-                         (table.Id, "K_M09", (byte?)9, CellDataType.Calculated), (table.Id, "Y_TOTAL", null, CellDataType.Calculated),
+                         (table.Id, "K_M09", (byte?)9, september), (table.Id, "Y_TOTAL", null, CellDataType.Calculated),
                          (table.Id, "N_M01", (byte?)1, CellDataType.Decimal), (otherTable.Id, "O_M09", (byte?)9, CellDataType.Decimal),
                      })
             {

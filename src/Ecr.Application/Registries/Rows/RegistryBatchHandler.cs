@@ -555,7 +555,9 @@ public sealed partial class RegistryBatchHandler(
         {
             var state = upserts[error.Row - 1];
             var code = CodeOf(error.MessageKey);
-            state.Fail(error.Field, code, error.MessageKey, ("fields", error.Field), ("code", error.Key));
+            state.Fail(
+                error.Field, code, error.MessageKey,
+                [("fields", error.Field), ("code", error.Key), .. (error.Params ?? new Dictionary<string, string>()).Select(p => (p.Key, (string?)p.Value))]);
         }
 
         return [.. result.Rows.Select(r => r with { Row = states.IndexOf(upserts[r.Row - 1]) })];

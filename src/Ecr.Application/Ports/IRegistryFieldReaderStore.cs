@@ -61,6 +61,30 @@ public interface IRegistryFieldReaderStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<UsageItemDto>> ListPermitRuleReadersAsync(int registryDefId, string fieldCode, CancellationToken ct);
 
+    /// <summary>
+    /// Active bindings of these template versions that put the field of a permit table on a sheet: a renewed permit takes its
+    /// cells from that field.
+    /// </summary>
+    /// <param name="registryDefId">Registry of the field.</param>
+    /// <param name="fieldCode">Field.</param>
+    /// <param name="versions">Versions, each with what is added to the name of its reader (the months).</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<UsageItemDto>> ListPermitBindingReadersAsync(
+        int registryDefId, string fieldCode, IReadOnlyDictionary<int, string> versions, CancellationToken ct);
+
+    /// <summary>What the active bindings of one template version read: the publication of the version asks.</summary>
+    /// <param name="templateVersionId">Version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<PermitBindingRead>> ListPermitBindingReadsAsync(int templateVersionId, CancellationToken ct);
+
+    /// <summary>
+    /// Published report data sets that take the field from the view of its registry. They are named, they don't refuse.
+    /// </summary>
+    /// <param name="registryCode">Registry.</param>
+    /// <param name="fieldCode">Field.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<UsageItemDto>> ListReportDatasetUsesAsync(string registryCode, string fieldCode, CancellationToken ct);
+
     /// <summary>Entries that hold a value of the field.</summary>
     /// <param name="registryFieldDefId">Field.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -73,6 +97,12 @@ public interface IRegistryFieldReaderStore
 /// <param name="PeriodKey">Period key.</param>
 /// <param name="Start">First day of the period.</param>
 public sealed record UnapprovedMonth(int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start);
+
+/// <summary>A field of a permit table that a binding puts on a sheet.</summary>
+/// <param name="Reader">The place, as a person knows it.</param>
+/// <param name="RegistryCode">Registry of the permit table.</param>
+/// <param name="FieldCode">Field.</param>
+public sealed record PermitBindingRead(string Reader, string RegistryCode, string FieldCode);
 
 /// <summary>One recorded read of a field path.</summary>
 /// <param name="RegistryDefId">Registry the path starts at.</param>

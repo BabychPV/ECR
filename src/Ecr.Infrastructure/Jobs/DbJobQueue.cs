@@ -789,6 +789,78 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         """;
 
     /// <summary>
+    /// Locks the waiting row <c>@first</c> by its key. One that is being claimed is waited for; it runs by then, does not match and stays
+    /// unlocked: a caller with a long transaction must not hold up the heartbeat of a running job.
+    /// </summary>
+    internal const string LockFirstSql = """
+            SELECT @first = f.JobId
+            FROM itg.JobProgress AS f WITH (UPDLOCK, ROWLOCK, INDEX(PK_JobProgress), FORCESEEK)
+            WHERE f.JobId = @first AND f.[State] = 'Queued';
+        """;
+
+    /// <summary>
+    /// Takes the target, finds its waiting row without a lock and locks it (<see cref="LockFirstSql"/>). The one order of locks for everybody
+    /// who needs more than one row of a target: the target itself, the waiting row, the running row, and only then the entries in the indexes
+    /// of targets. Who changes a single row (claim, cancel, complete) takes the row and its entries, and fits into that order.
+    /// </summary>
+    /// <remarks>
+    /// The lock of the target makes the look sure: without it a row that another request has just put there is found only in the index, that
+    /// is entry first and row after it, while a third request already goes the right way. It is held until the end of the transaction, like
+    /// the entry in the index before, and stands in the same place: after the locks of documents, months and their journal, because a change
+    /// queues its jobs with its last statement.
+    /// <para>
+    /// ⛔ A deadlock on it is no error for the server, only a return code. Nobody goes on without the lock: the number
+    /// <see cref="SqlStallClassifier.JobTargetNotLockedNumber"/> is treated like a deadlock everywhere (repeated, else "database busy").
+    /// </para>
+    /// <para>
+    /// The lock is asked for without a time of its own, so the limit of the session counts (<c>@@LOCK_TIMEOUT</c>): a cell change that waits
+    /// too long is refused like on any other lock (<see cref="LockWaitGuard.JobTargetLockTimeoutNumber"/>, "the data are busy"); a session
+    /// without a limit waits until its command ends.
+    /// </para>
+    /// </remarks>
+    internal const string LockWaitingOfTargetSql = """
+            DECLARE @first nvarchar(100) = NULL, @targetLock nvarchar(255) = N'ecr.job-target.' + UPPER(@target), @locked int = 0;
+            IF @target IS NOT NULL
+                EXEC @locked = sys.sp_getapplock @Resource = @targetLock, @LockMode = 'Exclusive', @LockOwner = 'Transaction';
+            IF @locked < 0
+            BEGIN
+                -- Ends what this statement began; the transaction of a caller is the caller's to end.
+                IF @@TRANCOUNT > 1 COMMIT TRANSACTION;
+                ELSE ROLLBACK TRANSACTION;
+                SET @locked = IIF(@locked = -1, 51222, 51205);
+                THROW @locked, N'The lock of a job target was not granted.', 1;
+            END;
+            IF @target IS NOT NULL
+                SELECT @first = p.JobId
+                FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
+                WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Queued';
+            IF @first IS NOT NULL
+        """ + "\n" + LockFirstSql;
+
+    /// <summary>
+    /// The second step of that order for a request that supersedes the running job: its owner holds the row before any entry of the target,
+    /// whether the job completes, is retried or goes on to its next step.
+    /// </summary>
+    private const string LockSupersededSql = """
+            DECLARE @superseded nvarchar(100) = NULL;
+            IF @supersede = 1 AND @target IS NOT NULL
+                SELECT @superseded = p.JobId
+                FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Running), FORCESEEK)
+                WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Running';
+            IF @superseded IS NOT NULL
+                SELECT @superseded = f.JobId
+                FROM itg.JobProgress AS f WITH (UPDLOCK, ROWLOCK, INDEX(PK_JobProgress), FORCESEEK)
+                WHERE f.JobId = @superseded AND f.[State] = 'Running';
+        """;
+
+    /// <summary>
+    /// The same for the owner of a running job that gives it back: its own row is read here without a lock and locked only after the waiting
+    /// one, because a request that supersedes the running job goes the same way.
+    /// </summary>
+    internal const string LockWaitingBehindOwnerSql =
+        "SELECT @target = TargetKey FROM itg.JobProgress WITH (READCOMMITTED) " + OwnedBy + ";\n" + LockWaitingOfTargetSql + "\nSET @target = NULL;";
+
+    /// <summary>
     /// Постановка з коалесценцією: UPDLOCK+HOLDLOCK тримає слот цілі в
     /// <c>UX_JobProgress_Target_Queued</c> до кінця транзакції.
     /// </summary>
@@ -799,13 +871,18 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// таблицю — постановки на різні цілі стають у чергу одна за одною. З
     /// підказкою діапазон — лише ключ цілі; якщо фільтр індексу колись перестане
     /// збігатися із запитом, SQL Server відмовить (8622), а не просканує мовчки.
+    /// <para>
+    /// ⛔ The row is locked by its own key first and by its entry in the index after it (<see cref="LockWaitingOfTargetSql"/>), in the order of the claim, which
+    /// takes the row and then its entry in the index of targets. The other way round they wait for each other (error 1205): the person who
+    /// pressed waits for the detection, up to five seconds, and gets "database busy".
+    /// </para>
     /// </remarks>
     internal static readonly string EnqueueSql = """
         /* ecr:jobqueue-enqueue */
         BEGIN TRANSACTION;
         DECLARE @jobId nvarchar(100) = NULL, @outcome int = 0;
         DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0;
-        """ + "\n    DECLARE @available datetime2(3) = " + DelayedFromNow + ";\n" + MergeDeclarations + "\n" + """
+        """ + "\n    DECLARE @available datetime2(3) = " + DelayedFromNow + ";\n" + MergeDeclarations + "\n" + LockWaitingOfTargetSql + "\n" + LockSupersededSql + "\n" + """
         IF @target IS NOT NULL
             SELECT @jobId = q.JobId, @basePayload = q.Payload
             FROM itg.JobProgress AS q WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
@@ -893,6 +970,24 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             FROM OPENJSON(@batch) WITH (o int, i nvarchar(100), c nvarchar(64), l varchar({{JobLanes.MaxLength}}),
                 p nvarchar(max), t nvarchar({{JobProgress.MaxTargetKeyLength}}), u int, r nvarchar({{JobProgress.MaxCorrelationIdLength}}),
                 d bigint, w bigint, s bit, m nvarchar(100)) AS r;
+            -- Several targets in one transaction: all their locks first, in one order for everybody.
+            DECLARE @locks TABLE (Place int NOT NULL PRIMARY KEY, Name nvarchar(255) NOT NULL);
+            IF @targets IS NOT NULL
+                INSERT INTO @locks (Place, Name)
+                SELECT CAST([key] AS int), N'ecr.job-target.' + UPPER([value] COLLATE DATABASE_DEFAULT) FROM OPENJSON(@targets);
+            DECLARE @place int = -1, @next nvarchar(255), @granted int;
+            WHILE @targets IS NOT NULL
+            BEGIN
+                SET @next = NULL;
+                SELECT TOP (1) @place = Place, @next = Name FROM @locks WHERE Place > @place ORDER BY Place;
+                IF @next IS NULL BREAK;
+                EXEC @granted = sys.sp_getapplock @Resource = @next, @LockMode = 'Exclusive', @LockOwner = 'Transaction';
+                IF @granted < 0
+                BEGIN
+                    SET @granted = IIF(@granted = -1, 51222, 51205);
+                    THROW @granted, N'The lock of a job target was not granted.', 1;
+                END;
+            END;
             DECLARE @out TABLE (Ord int NOT NULL PRIMARY KEY, JobId nvarchar(100) NULL, Outcome int NOT NULL);
             DECLARE @ord int = -1, @tranAtStart int = @@TRANCOUNT, @newId nvarchar(100), @code nvarchar(64),
                 @lane varchar({{JobLanes.MaxLength}}), @payload nvarchar(max), @target nvarchar({{JobProgress.MaxTargetKeyLength}}), @user int,
@@ -909,6 +1004,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             {{body}}
                 END TRY
                 BEGIN CATCH
+                    -- A deadlock without a transaction of the caller has undone this row only. The batch stops at it; the caller queues it
+                    -- on its own, with repeats, and sends the rest, as for a duplicate key.
+                    IF @tranAtStart = 0 AND ERROR_NUMBER() IN (1205, 51205)
+                    BEGIN
+                        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+                        INSERT INTO @out (Ord, JobId, Outcome) VALUES (@ord, NULL, -1);
+                        BREAK;
+                    END;
                     -- ⛔ Огляд #1352: приречена транзакція — лише кинути (відкат зробить викликач). Відкат тут і продовження
                     -- поставили б решту пакета в autocommit, тобто задачі для PATCH, який уже відкочено.
                     IF XACT_STATE() = -1 THROW;
@@ -993,8 +1096,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         r.GetInt32(1) == 1 ? JobEnqueueOutcome.CoalescedIntoQueued : JobEnqueueOutcome.Created);
                 }, ct).ConfigureAwait(false);
             }
-            catch (SqlException ex) when (IsDuplicateKey(ex) && attempt < 3)
+            catch (SqlException ex) when (attempt < 3
+                && (IsDuplicateKey(ex) || (SqlStallClassifier.IsDeadlock(ex) && db.Database.CurrentTransaction is null)))
             {
+                // A deadlock has rolled back this statement and nothing else: there is no transaction of a caller to be told about it.
             }
         }
     }
@@ -1016,6 +1121,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             m = JobPayloadMerge.ArrayPathOf(request.JobCode),
         }).ToList();
 
+        // Without a transaction of the caller every row has one of its own and holds one target at a time. The order is that of the text,
+        // the same for every process.
+        var targets = db.Database.CurrentTransaction is null
+            ? null
+            : JsonSerializer.Serialize(requests.Select(r => r.TargetKey?.ToUpperInvariant()).OfType<string>()
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+
         var results = new JobEnqueueResult?[requests.Count];
         var start = 0;
         while (start < rows.Count)
@@ -1025,6 +1137,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             await RunAsync(EnqueueBatchSql, p =>
             {
                 p.Add("@batch", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(chunk);
+                p.Add("@targets", SqlDbType.NVarChar, -1).Value = Db(start == 0 ? targets : null);
                 p.Add("@maxPayload", SqlDbType.Int).Value = JobQueueLimits.MaxPayloadLength;
                 BindDeferral(p);
                 AddShown(p);
@@ -1428,6 +1541,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             DECLARE @available datetime2(3) = {DelayedFromNow};
             DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0, @payload nvarchar(max) = NULL;
             {MergeDeclarations}
+            {LockWaitingBehindOwnerSql}
             SELECT @target = TargetKey, @ok = 1, @code = JobCode, @addPayload = Payload
             FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
             -- Стеля відкладень (борг O1): момент ПЕРШОГО відкладення — у payload-об'єкті;
@@ -1554,6 +1668,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             BEGIN TRANSACTION;
             DECLARE @target nvarchar(200), @behind nvarchar(100), @ok int = 0;
             DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0, @payload nvarchar(max) = NULL;
+            {LockWaitingBehindOwnerSql}
             SELECT @target = TargetKey, @ok = 1 FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
             IF @ok = 1 AND @target IS NOT NULL
                 SELECT @behind = JobId
@@ -2015,12 +2130,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             : null;
 
         // Один UPDATE лише по Queued: гонки «стала Running між двома запитами» немає, виконувана не чіпається.
+        // The target and the row come first, in the order of the enqueue; the update alone would take the entry in the index before the row.
         return RunAsync(
-            """
+            "BEGIN TRANSACTION;\n" + LockWaitingOfTargetSql + "\n" + """
             UPDATE q SET [State] = 'Cancelled', LeaseUntil = NULL, UpdatedAt = @shown, [Message] = ISNULL(@covered, q.[Message])
             OUTPUT 1
             FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_Queued))
             WHERE q.TargetKey = @target AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued' AND q.Lane IS NOT NULL;
+            COMMIT TRANSACTION;
             """,
             p =>
             {

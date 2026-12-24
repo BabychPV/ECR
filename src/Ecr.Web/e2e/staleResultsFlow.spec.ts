@@ -7,7 +7,7 @@ import { DocumentId, mockDocumentCard, PeriodKey, signIn, StaleSince } from './s
  * БЕЗ перезавантаження після правки комірки, кнопка «Recalculate» у банері.
  * Запуск: `tools/e2e-stand.ps1 … -Grep "застарі"`; модальні перевірки — також під `-Grep "модальний"`.
  *
- * ⚠ Стенд не тримає застарілих документів: ознака `resultsStale` підмінена над справжніми відповідями
+ * ⚠ Стендовий документ не застарілий (застарілими можуть бути документи інших тестів): ознака `resultsStale` підмінена над справжніми відповідями
  * (перелік, зведення, картка), постановка перерахунку й задача — маршрутами. Вхід, сітка, правка комірки,
  * шухляда й навігація — справжні.
  */
@@ -35,8 +35,12 @@ test.describe('застарілі результати: перелік, My tasks
       const response = await route.fetch({ url: url.toString() });
       if (!response.ok()) return route.fulfill({ response });
       const body = (await response.json()) as { items: Record<string, unknown>[] };
+      // The replaced list says for EVERY document whether it is stale, as the replaced summary does (1). An earlier test may leave
+      // a really stale document on the stand: the chip shows max(summary, stale rows on the page) and then says «(2)».
       const items = body.items.map((item) =>
-        String(item['id']) === DocumentId ? { ...item, resultsStale: true, resultsStaleSince: StaleSince } : item,
+        String(item['id']) === DocumentId
+          ? { ...item, resultsStale: true, resultsStaleSince: StaleSince }
+          : { ...item, resultsStale: false, resultsStaleSince: null },
       );
       return route.fulfill({
         json: { ...body, items: filtered ? items.filter((item) => item['resultsStale'] === true) : items },
@@ -57,8 +61,9 @@ test.describe('застарілі результати: перелік, My tasks
     await page.goto(`/?periodKey=${PeriodKey}`);
 
     // Початок: позначка у рядку стендового документа.
-    const mark = page.locator('[data-results-stale="true"]').first();
-    await expect(mark).toBeVisible({ timeout: 60_000 });
+    const mark = page.locator('[data-results-stale="true"]');
+    await expect(mark).toHaveCount(1, { timeout: 60_000 });
+    await expect(mark).toBeVisible();
 
     // Сам input чіпа Mantine схований поза в'юпортом: клік іде по його підпису.
     const chip = page.getByRole('checkbox', { name: /\(1\)/ });

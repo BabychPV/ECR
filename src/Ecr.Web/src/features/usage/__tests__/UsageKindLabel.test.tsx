@@ -44,6 +44,9 @@ const Kinds = [
   'document',
   // A permit rule of a calculation stream reads a field of its permit header.
   'calcStreamRule',
+  // A binding of a permit table to a sheet and a report data set read a field too.
+  'permitBinding',
+  'reportDataset',
 ] as const;
 
 function label(kind: string): HTMLElement {

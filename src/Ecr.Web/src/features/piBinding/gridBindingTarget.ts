@@ -4,12 +4,9 @@ import type { BindingMonthColumn, BindingTarget } from './bindingModel';
 /*
  * ✎ D-603: «Bind to PI…» from the document grid — the dialog target for a selected monthly cell.
  *
- * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the module statically imports `DocumentGrid`, so here only types
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): `DocumentGrid` loads this module only for a person who may bind, and here are only types
  * (`import type`) and pure functions — no React, Mantine, or `bindingModel`/`bindingApi` at run time.
  */
-
-/** The action's right — the same as «Bind to PI…» in the builder's «PI» tab (`TemplateVersionPage` → `canManagePiBindings`). */
-export const PiBindPermission = 'Integration.Manage';
 
 const NumericTypes: readonly string[] = ['Decimal', 'Int'];
 const FormulaTypes: readonly string[] = ['Formula', 'Calculated'];

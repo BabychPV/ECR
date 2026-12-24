@@ -99,3 +99,44 @@ describe('«+ Filter» offers only the columns without a condition', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('⟦grid.query.searchColumn⟧')));
   });
 });
+
+/**
+ * The bar of a long table knows only its loaded rows; the server filters all of them. Nothing the values are filled with may take away an
+ * operator the column needs, and what was applied stays what it was.
+ */
+describe('the operators of a formula column', () => {
+  const formula = (values: readonly (string | null)[]): TableSliceDto => {
+    const base = table({ Total: 'Formula' });
+    const row = base.rows[0];
+
+    return {
+      ...base,
+      rows: values.map((value, i) => ({ ...row, rowKey: value === null ? '' : `r${String(i)}`, cells: value === null ? {} : { TOTAL: value } })),
+    } as unknown as TableSliceDto;
+  };
+  const operators = (): string[] => Array.from(document.querySelectorAll('[data-tq-operator] option')).map((one) => (one as HTMLOptionElement).value);
+  const NumberOps = ['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'between'];
+  const TextOps = ['contains', 'equals', 'startsWith'];
+  async function choose(slice: TableSliceDto): Promise<void> {
+    await openList(slice, []);
+    fireEvent.click(document.querySelector('[data-tq-column="TOTAL"]') as HTMLElement);
+    await waitFor(() => expect(operators().length).toBeGreaterThan(0));
+  }
+
+  it('the first rows are not loaded or empty: the kind comes from the ones that have a value', async () => {
+    await choose(formula([...Array.from({ length: 60 }, () => null), '12.5', '7']));
+    expect(operators()).toEqual([...NumberOps, 'empty', 'notEmpty']);
+  });
+
+  it('no value is known yet: the operators of numbers and of texts are offered', async () => {
+    await choose(formula([null, '', null]));
+    expect(operators()).toEqual([...NumberOps, ...TextOps, 'empty', 'notEmpty']);
+  });
+
+  it('a condition on numbers is changed after a text has appeared among the values: its operator is still in the list', async () => {
+    render(<Bar slice={formula(['5', 'n/a'])} start={{ filters: [{ col: 'TOTAL', op: 'gt', v: '3' }], sort: [] }} />);
+    fireEvent.click(document.querySelector('[data-tq-chip="TOTAL"] button') as HTMLElement);
+    await waitFor(() => expect(operators()).toContain('gt'));
+    expect((document.querySelector('[data-tq-operator]') as HTMLSelectElement).value).toBe('gt');
+  });
+});

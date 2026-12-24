@@ -34,6 +34,10 @@ export interface TableAttention {
   readonly tableDefId?: number;
   readonly periodKey: number;
   readonly rows: readonly RowAttentionItem[];
+  /** Rows with a lost reference in the whole of a long table, when that is known: more than `rows` lists if there are very many. */
+  readonly lostTotal?: number;
+  /** The lost references of the rest of a long table could not be read: `rows` are of the loaded rows only, and Issues says so. */
+  readonly lostUnread?: boolean;
   /** Closed columns (rejection `PeriodClosed`) — "January–August"; `null` — none. */
   readonly lockedMonths: string | null;
   /**
@@ -110,9 +114,14 @@ export function attentionForPeriod(all: readonly TableAttention[], periodKey: nu
   );
 }
 
+/** Rows with a lost reference that are counted, but not listed. */
+export function unlistedLostRows(table: TableAttention): number {
+  return Math.max(0, (table.lostTotal ?? 0) - table.rows.filter((row) => row.severity !== 'Warning').length);
+}
+
 /** How many rows of the period need attention. */
 export function attentionRowCount(all: readonly TableAttention[], periodKey: number): number {
-  return attentionForPeriod(all, periodKey).reduce((sum, table) => sum + table.rows.length, 0);
+  return attentionForPeriod(all, periodKey).reduce((sum, table) => sum + table.rows.length + unlistedLostRows(table), 0);
 }
 
 export function useTableAttention(): readonly TableAttention[] {

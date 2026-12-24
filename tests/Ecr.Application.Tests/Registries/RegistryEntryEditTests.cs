@@ -166,10 +166,12 @@ public sealed class RegistryEntryEditTests
             () => Get().HandleAsync("PERMITS", EntryId, CancellationToken.None));
     }
 
-    /// <summary>A copy of an old entry still sends the retired field: the new entry is made without it.</summary>
-    [Fact]
+    /// <summary>A copy of an old entry may send the retired field: a value is refused, an empty one is skipped.</summary>
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
-    public async Task A_new_entry_does_not_get_a_value_of_a_retired_field()
+    [InlineData("kept from the original")]
+    [InlineData(null)]
+    public async Task A_new_entry_does_not_drop_a_value_of_a_retired_field_without_a_word(string? sent)
     {
         var definition = Definition();
         definition.AddField(Field(definition.Id, "Area", CellDataType.String, 1, 11));
@@ -178,14 +180,24 @@ public sealed class RegistryEntryEditTests
         definition.AddField(note);
         Arrange(definition, Entry(EntryId, definition.Id, "OLD", Names(("en", "Old"))), []);
 
-        await Upsert().HandleAsync(
+        var error = await Record.ExceptionAsync(() => Upsert().HandleAsync(
             new RegistryEntryUpsertDto(
                 null, definition.Id, "COPY", Names(("en", "Copy")), null,
-                new Dictionary<string, object?> { ["Area"] = "a", ["Note"] = "kept from the original" }),
-            CancellationToken.None);
+                new Dictionary<string, object?> { ["Area"] = "a", ["Note"] = sent }),
+            CancellationToken.None));
 
-        _registries.Received(1).AddValue(Arg.Any<RegistryValue>());
-        _registries.Received(1).AddValue(Arg.Is<RegistryValue>(v => v.RegistryFieldDefId == 11));
+        if (sent is null)
+        {
+            Assert.Null(error);
+            _registries.Received(1).AddValue(Arg.Any<RegistryValue>());
+        }
+        else
+        {
+            var refused = Assert.IsType<BusinessRuleException>(error);
+            Assert.Equal("err.ECR-REG-0422.retiredFieldValue", refused.Details!["messageKey"]);
+        }
+
+        _registries.DidNotReceive().AddValue(Arg.Is<RegistryValue>(v => v.RegistryFieldDefId == 12));
     }
 
     private UpsertRegistryEntryHandler Upsert()

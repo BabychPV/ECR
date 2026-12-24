@@ -109,6 +109,11 @@ param(
     # поведінка рівно та сама, що й до його появи.
     [switch] $Upgrade,
 
+    # Folder of an ALREADY PUBLISHED API (Ecr.Api.dll inside). Only with -Upgrade: the seed is run by that build, nothing is
+    # compiled here and no `dotnet ef` runs - the database must have no pending migration (checked below). Used by
+    # tools/live/Deploy-Live.ps1, so that nothing is built while the stand is down.
+    [string] $PrebuiltApp = '',
+
     # AN-10 (D-265): довірений акаунт, якому видається роль `ecr_viewer`
     # («бачить усе», лише читання). Порожньо — роль лишається порожньою.
     # Це НЕ акаунт служби застосунку (див. 05-rpt-views.sql).
@@ -362,13 +367,27 @@ if ($Upgrade) {
     Write-Host "Оновлюю наявну базу $Database (без DROP/CREATE)…"
 }
 
-Write-Host 'Генерую migration.sql…'
 New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
-Invoke-NativeStep "dotnet ef migrations script" {
-    dotnet ef migrations script --idempotent `
-        --project (Join-Path $root 'src/Ecr.Infrastructure') `
-        --startup-project (Join-Path $root 'src/Ecr.Infrastructure') `
-        --output $migration | Out-Null
+if ($PrebuiltApp) {
+    if (-not $Upgrade) { throw '-PrebuiltApp works with -Upgrade only' }
+    if (-not (Test-Path (Join-Path $PrebuiltApp 'Ecr.Api.dll'))) { throw "-PrebuiltApp: no Ecr.Api.dll in $PrebuiltApp" }
+    # No script is made here, so none is applied: refuse when the database lacks a migration of this tree.
+    $inTree = @(Get-ChildItem (Join-Path $root 'src/Ecr.Infrastructure/Persistence/Migrations') -Filter '2*.cs' |
+        Where-Object { $_.Name -notmatch '\.Designer\.cs$' } | ForEach-Object { $_.BaseName })
+    $inDb = @(& sqlcmd -S $Server @sqlAuth -C -b -h -1 -W -d $Database -Q 'SET NOCOUNT ON; SELECT MigrationId FROM __EFMigrationsHistory' |
+        ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    if ($LASTEXITCODE) { throw "-PrebuiltApp: cannot read __EFMigrationsHistory of $Database" }
+    $pending = @($inTree | Where-Object { $inDb -notcontains $_ })
+    if (-not $inTree.Count -or $pending.Count) { throw "-PrebuiltApp: apply the migrations first; pending: $($pending -join ', ')" }
+}
+else {
+    Write-Host 'Генерую migration.sql…'
+    Invoke-NativeStep "dotnet ef migrations script" {
+        dotnet ef migrations script --idempotent `
+            --project (Join-Path $root 'src/Ecr.Infrastructure') `
+            --startup-project (Join-Path $root 'src/Ecr.Infrastructure') `
+            --output $migration | Out-Null
+    }
 }
 
 if (-not $Upgrade) {
@@ -481,6 +500,7 @@ throw "Скрипти є в дереві, але не виконуються: $(
 
 foreach ($name in $scripts) {
     if ($name -eq '<migration>') {
+        if ($PrebuiltApp) { continue }
         Write-Host '  migration.sql'
         Invoke-Sql -Db $Database -File $migration
     }
@@ -609,9 +629,11 @@ if ($Documents -gt 0 -or $Upgrade) {
     # видна нізвідки — вивід показував стан минулої збірки і виглядав як стан
     # дерева. Той самий клас пастки, що й інкрементне складання, яке ховає
     # попередження.
-    Write-Host 'Складаю (щоб --no-build нижче взяв поточне дерево)…'
-    Invoke-NativeStep "dotnet build" {
-        dotnet build (Join-Path $root 'Ecr.sln') -v q --nologo | Out-Null
+    if (-not $PrebuiltApp) {
+        Write-Host 'Складаю (щоб --no-build нижче взяв поточне дерево)…'
+        Invoke-NativeStep "dotnet build" {
+            dotnet build (Join-Path $root 'Ecr.sln') -v q --nologo | Out-Null
+        }
     }
 
     if ($Upgrade) { Write-Host 'Старт застосунку: seed поверх наявних даних…' }
@@ -645,14 +667,26 @@ if ($Documents -gt 0 -or $Upgrade) {
     # ⚠ Вивід іде у файл: інакше падіння старту виглядає як «не піднявся» без
     # жодної причини — а причина там же, у першому рядку логу.
     $log = Join-Path $artifacts 'setup-dev-db.api.log'
-    $project = '"' + (Join-Path $root 'src/Ecr.Api') + '"'
-
     $startArgs = @{
         PassThru               = $true
-        FilePath               = 'dotnet'
-        ArgumentList           = "run --project $project --no-build --no-launch-profile"
         RedirectStandardOutput = $log
         RedirectStandardError  = "$log.err"
+    }
+    if ($PrebuiltApp) {
+        # A self-contained publish (the MSI payload) has an exe and no shared framework to run the dll with.
+        $exe = Join-Path $PrebuiltApp 'Ecr.Api.exe'
+        $runtimeConfig = Join-Path $PrebuiltApp 'Ecr.Api.runtimeconfig.json'
+        $startArgs.WorkingDirectory = $PrebuiltApp
+        if ((Test-Path $runtimeConfig) -and (Get-Content $runtimeConfig -Raw) -match '"includedFrameworks"') { $startArgs.FilePath = $exe }
+        else {
+            $startArgs.FilePath = 'dotnet'
+            $startArgs.ArgumentList = '"' + (Join-Path $PrebuiltApp 'Ecr.Api.dll') + '"'
+        }
+    }
+    else {
+        $project = '"' + (Join-Path $root 'src/Ecr.Api') + '"'
+        $startArgs.FilePath = 'dotnet'
+        $startArgs.ArgumentList = "run --project $project --no-build --no-launch-profile"
     }
     if ($onWindows) { $startArgs.WindowStyle = 'Hidden' }
     try { $api = Start-Process @startArgs } finally { $env:ECR_Startup__SeedOnly = $seedOnlyBefore }

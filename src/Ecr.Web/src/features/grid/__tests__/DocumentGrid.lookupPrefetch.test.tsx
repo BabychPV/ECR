@@ -59,9 +59,11 @@ function renderWithHead(dataType: 'Lookup' | 'Decimal'): string[] {
         return json([{ id: 42, code: 'REG_A', nameL10n: { en: 'A' }, kind: 'Dictionary', isTemporal: false }]);
       }
       if (url.includes('/api/v1/registries/REG_A/entries')) return json([]);
-      if (url.includes('/tables/1/compact?rows=')) return json({ ...compactSlice(headOf(dataType)), totalRows: 500 });
+      if (url.includes('/tables/1/compact?rows=')) {
+        return json({ ...compactSlice(headOf(dataType)), totalRows: 500, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: 100 } });
+      }
 
-      // The whole slice (and the rest) does not respond: the check - that the list does not wait for it.
+      // ✎ Paging: the table's rows (pages) do not respond: the check - that the list does not wait for them.
       return await new Promise<Response>(() => undefined);
     }),
   );
@@ -91,7 +93,9 @@ describe('DocumentGrid: перелік цілей Lookup — паралельн�
     const requested = renderWithHead('Lookup');
 
     await waitFor(() => expect(requested.some((u) => u.includes('/api/v1/registries?includePermitHeaders=true'))).toBe(true));
-    expect(requested.some((u) => u.endsWith('/tables/1/compact'))).toBe(true);
+    // The rows are still in flight (a page read), and the whole slice is never asked (paging).
+    expect(requested.some((u) => u.includes('/tables/1/rows?from=0'))).toBe(true);
+    expect(requested.some((u) => /\/tables\/1(\/compact)?$/.test(u))).toBe(false);
   });
 
   // debts-1216 (#2): reference entries also do not wait for the slice - columns are known from the first screen. Mutation: take Lookup columns

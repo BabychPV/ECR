@@ -23,11 +23,15 @@ public sealed record ScriptMaterializeOptions(bool Publish);
 /// <param name="BoundOutputCodes">Виходи, що мають хоч одну активну прив'язку (після додавання).</param>
 /// <param name="DependencyMethodologyIds">Методології, від яких залежить версія (імпорти й джерела результатів).</param>
 /// <param name="Added">The added bindings themselves, tracked: the publication may still switch one of them off.</param>
+/// <param name="RowTables">Codes of the tables the script calculates.</param>
+/// <param name="LiveTableIds">The live tables with these codes, read before the check of the script.</param>
 public sealed record ScriptMaterialization(
     int AddedBindings,
     IReadOnlyList<string> BoundOutputCodes,
     IReadOnlyList<int> DependencyMethodologyIds,
-    IReadOnlyList<CalculationBinding>? Added = null)
+    IReadOnlyList<CalculationBinding>? Added = null,
+    IReadOnlyList<string>? RowTables = null,
+    IReadOnlyList<int>? LiveTableIds = null)
 {
     /// <summary>
     /// Asks again about retired registry fields and keeps the rows of the registries locked until the commit; call right before

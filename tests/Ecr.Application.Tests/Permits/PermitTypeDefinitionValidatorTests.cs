@@ -50,7 +50,8 @@ public sealed partial class PermitTypeDefinitionValidatorTests
     [Fact]
     public void Registry_role_is_accepted_on_its_data_type_only()
     {
-        PermitTypeDefinitionValidator.Validate("T1", Content(Table("T", Key("A"), Col("B", "Int") with { SystemRole = "substance.code" })), null);
+        var fits = Content(Table("T", Key("A"), Col("B", "Int") with { SystemRole = "substance.code" }));
+        Assert.Null(Record.Exception(() => PermitTypeDefinitionValidator.Validate("T1", fits, null)));
         Refused("roleType", Content(Table("T", Key("A"), Col("B", "Date") with { SystemRole = "substance.code" })));
         Refused("roleUnknown", Content(Table("T", Key("A"), Col("B", "String") with { SystemRole = "no.such.role" })));
     }

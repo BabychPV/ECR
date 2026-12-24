@@ -41,7 +41,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PRM-4096.notRenewable', N'en', N'The permit {id} is a draft: only an active or expired permit can be renewed.', 1),
     (N'err.ECR-PRM-0422.endReasonTooShort', N'en', N'The reason for ending the permit early must have at least {min} characters.', 1),
     (N'err.ECR-PRM-0422.endDateOutOfRange', N'en', N'The end date {endDate} must be after the start {from} and not later than the current end {to}.', 1),
-    (N'err.ECR-PRM-0422.renewRowInvalid', N'en', N'Row "{rowCode}" of table "{tableCode}" could not be copied into the new draft: {reason}.', 1)
+    (N'err.ECR-PRM-0422.renewRowInvalid', N'en', N'Row "{rowCode}" of table "{tableCode}" could not be copied into the new draft: {reason}. Correct the row in the old permit and renew again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
