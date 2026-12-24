@@ -96,7 +96,9 @@ public sealed record CheckIssueCounts(
                         g.Key.TableDefId, g.Key.RowKey, g.All(m => m.RuleCode == EmptyRequiredInputRule) ? 1 : 0)),
             ])
         {
-            Source = source,
+            Source = source is not null && messages.Any(SheetMonthState.IsShortLivedGate)
+                ? source with { RunId = CheckSourceNote.Awaited }
+                : source,
         };
     }
 
