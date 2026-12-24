@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext } from '@playwright/test';
 import { openDocumentMore } from './documentMore';
-import { waitCalcIdle } from './calcIdle';
+import { submitWhenRecalcDone } from './calcIdle';
 import { createMultiSheetDocument } from './multiSheet';
 
 /**
@@ -174,10 +174,7 @@ test.describe('approvalQueue: черга «До погодження» на ре
       }
       expect(written, 'жодна з перших колонок рядка 0 не прийняла значення (PATCH …/cells)').toBe(true);
 
-      await waitCalcIdle(admin.request, DocumentId, PeriodKey); // ✎ b48: подання одразу після PATCH — чекаємо кінця тихого перерахунку (422 ECR-SUB-4221)
-      const submit = await admin.request.post(`/api/v1/documents/${DocumentId}/submit`, {
-        data: { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true },
-      });
+      const submit = await submitWhenRecalcDone(admin.request, DocumentId, { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true });
       expect(submit.status(), `submit: ${await submit.text()}`).toBe(204);
 
       // ── 2. Погоджувач бачить аркуш у черзі ───────────────────────────────────────
