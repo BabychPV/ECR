@@ -19,3 +19,11 @@ nightly consistency check names them too.
 a wrong month is corrected in a new version.
 
 **Database.** Migration `MR02RowDefMonthNumber`: column `cfg.RowDef.MonthNumber`. No new rights for the service account.
+
+**Going back to the previous build** (migration `MR02RowDefMonthNumber` down):
+
+- The months of the rows are kept in `cfg.KeptRowMonth`, and the next update puts them back. Values entered meanwhile are not lost: these tables
+  stay one table of the year in the previous build too.
+- After the migration down, run `05-rpt-views.sql` of the previous build. The view procedures of this build read `cfg.RowDef.MonthNumber` and fail
+  without it, for example when a template is published.
+- Do not start recalculations while the previous build runs: it does not know the months of the rows, so it can change rows of an approved month.
