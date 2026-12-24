@@ -123,7 +123,11 @@ public sealed class ExcelExportJob(
                 var required = rowStatusVisibility is null
                     ? new Dictionary<int, RowStatusColumns>()
                     : await rowStatusVisibility
-                        .RequiredColumnsAsync([.. statusLines.Select(l => (l.TemplateVersionId, l.TableDefId)).Distinct()], ct)
+                        .RequiredColumnsAsync(
+                            task.DocumentId,
+                            [.. statusLines.Select(l => l.PeriodKey).Distinct()],
+                            [.. statusLines.Select(l => (l.TemplateVersionId, l.TableDefId)).Distinct()],
+                            ct)
                         .ConfigureAwait(false);
                 var scopes = statusLines.Select(l => l.PeriodKey).Distinct()
                     .ToDictionary(p => p, p => scope.InPeriod(new Ecr.Domain.ValueObjects.PeriodKey(p)));

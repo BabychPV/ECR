@@ -1765,7 +1765,11 @@ public sealed partial class DocumentVersionMigrationStore(
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    /// <remarks>One seek per table, month and column asked for; a move that was interrupted has the values on the target column.</remarks>
+    /// <remarks>
+    /// One seek per table, month and column asked for; a move that was interrupted has the values on the target column. R4: an approval
+    /// that holds its bindings shows the results of those, whatever is bound now. It stays on the sheet and the columns of the source
+    /// until the move ends, so both sheets and both columns are asked for.
+    /// </remarks>
     public async Task<IReadOnlyList<VersionMigrationHiddenValue>> ListHiddenValuesAsync(
         IReadOnlyCollection<long> documentIds, IReadOnlyList<VersionMigrationColumn> columns, IReadOnlyList<VersionMigrationAddedColumn> added,
         int fromPeriodKey, CancellationToken ct)
@@ -1779,25 +1783,38 @@ public sealed partial class DocumentVersionMigrationStore(
         var documents = JsonSerializer.Serialize(documentIds);
         var pairs = JsonSerializer.Serialize(columns.SelectMany(c => new[]
         {
-            new { s = c.SourceColumnDefId, n = c.TargetColumnDefId, t = (int?)null },
-            new { s = c.TargetColumnDefId, n = c.TargetColumnDefId, t = (int?)null },
-        }).Concat(added.Select(c => new { s = c.ColumnDefId, n = c.ColumnDefId, t = (int?)c.SourceTableDefId })));
+            new { s = c.SourceColumnDefId, n = c.TargetColumnDefId, t = (int?)null, o = c.SourceColumnDefId },
+            new { s = c.TargetColumnDefId, n = c.TargetColumnDefId, t = (int?)null, o = c.SourceColumnDefId },
+        }).Concat(added.Select(c => new { s = c.ColumnDefId, n = c.ColumnDefId, t = (int?)c.SourceTableDefId, o = c.ColumnDefId })));
         return await db.Database
             .SqlQuery<VersionMigrationHiddenValue>($"""
                 SELECT DISTINCT ti.DocumentId, ti.SheetCopyId, c.n AS ColumnDefId, ti.PeriodKey
                 FROM   OPENJSON({documents}) d
                 JOIN   doc.TableInstance ti ON ti.DocumentId = CAST(d.[value] AS bigint) AND ti.PeriodKey >= {fromPeriodKey}
-                JOIN   (SELECT p.s AS Id, p.n, p.t, d.TableDefId, d.IsMonthColumn, d.MonthNumber
-                        FROM   OPENJSON({pairs}) WITH (s int, n int, t int) p JOIN cfg.ColumnDef d ON d.Id = p.s) c
+                JOIN   (SELECT p.s AS Id, p.n, p.t, p.o, d.TableDefId, d.IsMonthColumn, d.MonthNumber,
+                               st.SheetDefId AS SourceSheetId, tt.SheetDefId AS TargetSheetId
+                        FROM   OPENJSON({pairs}) WITH (s int, n int, t int, o int) p
+                        JOIN   cfg.ColumnDef d  ON d.Id = p.s
+                        JOIN   cfg.ColumnDef sc ON sc.Id = p.o
+                        JOIN   cfg.TableDef st  ON st.Id = ISNULL(p.t, sc.TableDefId)
+                        JOIN   cfg.ColumnDef tc ON tc.Id = p.n
+                        JOIN   cfg.TableDef tt  ON tt.Id = tc.TableDefId) c
                        ON ti.TableDefId IN (c.TableDefId, c.t) AND (c.t IS NULL OR c.IsMonthColumn = 0 OR c.MonthNumber = ti.PeriodKey % 100)
+                OUTER APPLY (SELECT TOP (1) a.ApprovedBindingSetId AS SetId
+                             FROM   wf.ApprovalState a
+                             WHERE  a.DocumentId = ti.DocumentId AND a.PeriodKey = ti.PeriodKey AND a.SheetDefId IN (c.SourceSheetId, c.TargetSheetId)
+                               AND  a.Status = 2 AND a.ApprovedBindingSetId IS NOT NULL
+                               AND  (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))) h
                 WHERE  EXISTS (SELECT 1 FROM doc.TableRow r
                                JOIN   doc.CellValue cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = c.Id AND cv.IsEmpty = 0
                                WHERE  r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0)
-                   OR  EXISTS (SELECT 1 FROM cfg.CalculationBinding b
+                   OR  EXISTS (SELECT 1
+                               FROM   (SELECT p.OutputCode FROM cfg.CalculationBinding p WHERE h.SetId IS NULL AND p.ColumnDefId = c.Id AND p.IsActive = 1
+                                       UNION ALL
+                                       SELECT i.OutputCode FROM cfg.ApprovedBindingSetItem i WHERE i.SetId = h.SetId AND i.ColumnDefId IN (c.Id, c.o)) b
                                JOIN   calc.CalculationResult res ON res.PeriodKey = ti.PeriodKey AND res.DocumentId = ti.DocumentId
                                                                 AND res.TableInstanceId = ti.Id AND res.OutputCode = b.OutputCode
-                               JOIN   calc.CalculationRun run    ON run.Id = res.CalculationRunId AND run.Status = N'Current'
-                               WHERE  b.ColumnDefId = c.Id AND b.IsActive = 1)
+                               JOIN   calc.CalculationRun run    ON run.Id = res.CalculationRunId AND run.Status = N'Current')
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -3581,6 +3598,14 @@ public sealed partial class DocumentVersionMigrationStore(
 
     /// <summary>6. Склад документа і робочий процес: аркуш той самий, змінився лише його опис.</summary>
     private const string WorkflowSql = """
+        -- R4: the hidden rows of an approval go before it (foreign key without cascade).
+        DELETE h
+        FROM   wf.ApprovedHiddenRow h
+        JOIN   wf.ApprovalState a ON a.Id = h.ApprovalStateId
+        JOIN   @docs d ON d.Id = a.DocumentId
+        WHERE  a.PeriodKey >= @fromPeriod
+          AND  NOT EXISTS (SELECT 1 FROM @sheetMap m WHERE m.o = a.SheetDefId);
+
         DELETE a
         FROM   wf.ApprovalState a
         JOIN   @docs d ON d.Id = a.DocumentId
@@ -3594,6 +3619,8 @@ public sealed partial class DocumentVersionMigrationStore(
         JOIN   @sheetMap m ON m.o = a.SheetDefId
         WHERE  a.PeriodKey >= @fromPeriod;
 
+        -- R4: the bindings an approval holds follow it to the new sheet, table and columns.
+        """ + "\n" + ApprovedBindingSetSql.Translate + "\n" + """
         UPDATE e
         SET    e.SheetDefId = m.n
         FROM   wf.ApprovalEvent e
