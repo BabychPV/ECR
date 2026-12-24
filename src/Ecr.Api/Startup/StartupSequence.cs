@@ -348,8 +348,8 @@ public static partial class StartupSequence
         //     versions): one job, only while something is left. After step 5, so that the new job isn't taken for an abandoned one.
         await RegistryUseCompletionBackfill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
 
-        // 5d) fx-month-rows-two-numbers: the months of the rows of year tables, once after the update.
-        await RowMonthFill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+        // 5d) The months of the rows of year tables are NOT recorded here yet: this build's RowMonthFill does not compare approved and open months,
+        //     so a table could show other numbers afterwards. Lane fx-month-rows-two-numbers brings the repaired one and its start.
 
         Lap(logger, lap, "4b вʼюхи rpt.v_* (постановка)");
 

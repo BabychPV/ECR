@@ -9,9 +9,12 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -165,6 +168,66 @@ public sealed partial class DependentMonthsApiTests
         await SetStatusAsync(s, 1, DocumentStatus.Approved).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.Forbidden, PatchAsync(client, s, row: 0, (Free, 9m))).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 1, (Free, 8m))).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The start of this build leaves such a table alone: its fill does not compare the months yet, and an approved month could show other numbers.
+    /// ⛔ Lane fx-month-rows-two-numbers brings the repaired fill: with it this test is removed or turned around.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task The_start_of_the_application_does_not_record_months_yet()
+    {
+        var s = await ArrangeAsync(rows: 12).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.Static, []).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET RowMode = {(int)TableRowMode.Fixed} WHERE Id = {s.Doc.TableDefId}").ConfigureAwait(true);
+            for (var month = 1; month <= 12; month++)
+            {
+                var label = JsonSerializer.Serialize(new { en = CultureInfo.GetCultureInfo("en-US").DateTimeFormat.GetMonthName(month) });
+                await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET LabelL10n = {label} WHERE Id = {s.Doc.RowDefIds[month - 1]}").ConfigureAwait(true);
+            }
+        }
+
+        var before = await TableStateAsync(s).ConfigureAwait(true);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        using (var app = Boot())
+        using (var started = app.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+               {
+                   services.RemoveAll<IBackgroundJobScheduler>();
+                   services.AddSingleton(jobs);
+               })))
+        using (var client = started.CreateClient())
+        {
+            var health = await client.GetAsync(new Uri("/health/live", UriKind.Relative)).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        }
+
+        // The start has queued its other jobs, so an empty list would not be an answer.
+        var queued = jobs.ReceivedCalls().SelectMany(c => c.GetMethodInfo().GetGenericArguments()).ToList();
+        Assert.Contains(typeof(IReportViewsJob), queued);
+        Assert.DoesNotContain(typeof(IRowMonthFillJob), queued);
+        Assert.Equal(before, await TableStateAsync(s).ConfigureAwait(true));
+        await using var after = s.Builder.CreateContext();
+        Assert.Equal(0, (await after.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys_ecr.SystemSetting WHERE [Key] = {RowMonthFill.DoneKey}")
+            .ToListAsync().ConfigureAwait(true)).Single());
+    }
+
+    /// <summary>Layout of the table, months of its rows, and its cells.</summary>
+    private static async Task<string> TableStateAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        return (await db.Database.SqlQuery<string>($"""
+            SELECT CONCAT((SELECT LayoutKind FROM cfg.TableDef WHERE Id = {s.Doc.TableDefId}), '|',
+                          (SELECT COUNT(*) FROM cfg.RowDef WHERE TableDefId = {s.Doc.TableDefId} AND MonthNumber IS NOT NULL), '|',
+                          COUNT(*), '|', CHECKSUM_AGG(BINARY_CHECKSUM(c.PeriodKey, c.TableRowId, c.ColumnDefId, c.ValueNumeric, c.ValueString))) AS Value
+              FROM doc.TableInstance AS i
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+              JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+             WHERE i.TableDefId = {s.Doc.TableDefId}
+            """).ToListAsync().ConfigureAwait(false)).Single();
     }
 
     private static async Task<int> FillAsync(EcrApiFactory app, Scenario s, string key)

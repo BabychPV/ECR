@@ -182,6 +182,9 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Persistence/PeriodStore.cs", "db.PeriodPolicies", 1),
         ("src/Ecr.Infrastructure/Persistence/Deletion/SourceDeletionStore.cs", "db.SourceDeletions", 1),
 
+        // The month keys of all projects, each once: twelve a year. A month left out could hold a typed value nobody would see any more.
+        ("src/Ecr.Infrastructure/Persistence/RowMonthFill.cs", "db.Periods", 1),
+
         // Permit groups and types: tens. A missing one takes its rows off the permit sheets.
         ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroups", 4),
         ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroupMembers", 1),
