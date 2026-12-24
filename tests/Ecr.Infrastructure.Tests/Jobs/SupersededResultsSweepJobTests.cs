@@ -924,7 +924,7 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
     public async Task The_kept_run_of_a_submission_is_not_a_finding()
     {
-        var stand = await PurgeKit.ArrangeAsync(database.ConnectionString, 202706);
+        var stand = await PurgeKit.ArrangeAsync(database.ConnectionString, 202707);
         await using (var db = stand.Builder.CreateContext())
         {
             var kept = await PurgeKit.AddRunAsync(db, stand, "Superseded", T0);
