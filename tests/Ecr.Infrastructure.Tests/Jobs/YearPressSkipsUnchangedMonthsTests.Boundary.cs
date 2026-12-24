@@ -16,6 +16,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </summary>
 public sealed partial class YearPressSkipsUnchangedMonthsTests
 {
+    private TimeSpan? _boundaryMaxAge;
+
     private const string BoundaryStatement = "FROM aud.CellChange WITH (TABLOCK, HOLDLOCK)";
 
     /// <summary>All months in one claim: the journal is locked once, and every month stores that boundary.</summary>
@@ -67,6 +69,23 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         Assert.Equal(1, locks);
         Assert.All(await BoundariesAsync(document.DocumentId, before), Assert.Null);
+    }
+
+    /// <summary>A boundary past its age is taken anew: an old one would show months as out of date that are not.</summary>
+    [Fact]
+    public async Task A_boundary_past_its_age_is_taken_anew()
+    {
+        var (builder, document) = await ArrangeAsync();
+        _stepBudget = 600_000;
+        _boundaryMaxAge = TimeSpan.Zero;
+        var locks = 0;
+
+        using (new SqlClientCommandCounter(new CommandTally(), command => CountLock(command.CommandText, ref locks)))
+        {
+            Assert.Equal(Months, Assert.Single(await ClaimsOfPressAsync(builder, document, screen: 202601, full: true)));
+        }
+
+        Assert.Equal(Months.Length, locks);
     }
 
     /// <summary>One month a claim (no budget): every claim takes its own boundary, since others may have written in between.</summary>
