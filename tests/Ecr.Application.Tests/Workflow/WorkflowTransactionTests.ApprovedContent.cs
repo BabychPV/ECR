@@ -132,6 +132,36 @@ public sealed partial class WorkflowTransactionTests
         Assert.Equal(1, await db.ApprovedBindingSets.CountAsync(s => s.SheetDefId == world.SheetDefId));
     }
 
+    /// <summary>The row condition is a part of the content: a set that differs in nothing else is another set.</summary>
+    /// <remarks>Mutation: leave <c>i.MatchJson</c> out of the hash in <c>ApprovedBindingSetSql.Save</c> - the second approval gets the first set.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Content_that_differs_only_in_the_row_condition_is_another_set()
+    {
+        const string Changed = """{"rowKey":"R1"}""";
+        var world = await ArrangeAsync(submitted: true);
+        var bound = await AddBindingsAsync(world, "A");
+        await ApproveWithContentAsync(world, step: null);
+        var (first, _) = await ContentAsync(world);
+
+        await ReopenAsync(world, "correction");
+        await using (var db = CreateContext())
+        {
+            (await db.CalculationBindings.SingleAsync(b => b.Id == bound["A"])).Update(Changed, isActive: true);
+            await db.SaveChangesAsync();
+        }
+
+        await SubmitAgainAsync(world);
+        await ApproveWithContentAsync(world, step: null);
+
+        var (second, _) = await ContentAsync(world);
+        Assert.NotEqual(first, second);
+        await using var check = CreateContext();
+        Assert.Equal(Changed, (await check.ApprovedBindingSetItems.AsNoTracking().SingleAsync(i => i.SetId == second)).MatchJson);
+        Assert.Equal("""{"rowKey":"$row"}""", (await check.ApprovedBindingSetItems.AsNoTracking().SingleAsync(i => i.SetId == first)).MatchJson);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
