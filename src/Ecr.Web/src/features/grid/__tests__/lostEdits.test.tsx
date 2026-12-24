@@ -8,7 +8,7 @@ import { apiFetch, setLoginRedirect } from '@/api/client';
 import { useDocumentPending } from '@/features/grid/autosave';
 import { putPendingEdit, resetPending } from '@/features/grid/pendingStore';
 import { peekLostEdits } from '@/features/grid/lostEdits';
-import { queryKeys } from '@/api/queryKeys';
+import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import type { TableSliceDto } from '@/api/types';
 import { LoginPage } from '@/pages/LoginPage';
 
@@ -253,7 +253,8 @@ describe('незбережені правки при обриві сесії', (
 
     async function lose(slice: TableSliceDto): Promise<void> {
       const client = new QueryClient();
-      client.setQueryData(queryKeys.slices.one(1, 202609), slice);
+      // ✎ Paging: the rows the grid has loaded (frame + page).
+      seedSlice(client, slice);
       const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), {
         wrapper: ({ children }: { children: ReactNode }): JSX.Element => (
           <QueryClientProvider client={client}>{children}</QueryClientProvider>

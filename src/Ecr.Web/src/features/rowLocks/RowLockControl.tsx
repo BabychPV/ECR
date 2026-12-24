@@ -8,7 +8,8 @@ import { useFocusedCell } from '@/features/grid/focusStore';
 import { useSelectedRange } from '@/features/grid/selectionStore';
 import { rowDisplayName } from '@/features/permits/history/rowName';
 import { t } from '@/shared/i18n';
-import { can, useSession, type MeDto } from '@/shared/session/useSession';
+import { useSession } from '@/shared/session/useSession';
+import { mayLockRows } from './mayLockRows';
 import { activeLocksByRow, pickedRowKeys, type LockTable } from './rowLockModel';
 import { useRowLocksRefresh } from './useRowLocks';
 
@@ -16,25 +17,7 @@ import { useRowLocksRefresh } from './useRowLocks';
 const RowLockDialog = lazy(() => import('./RowLockDialog'));
 const RowLocksPanel = lazy(() => import('./RowLocksPanel'));
 
-/** The right with which the server accepts locking and unlocking anyone's lock (`Document.RowLock`, B75). */
-export const RowLockPermission = 'Document.RowLock';
-
-/**
- * ✎ B143 (D-538): whether to show «Lock rows…».
- *
- * The decision is the SERVER's: `DocumentSummary.canLockRows` is computed by the same rule as `POST …/row-locks` (a holder of
- * `Document.RowLock` or the document owner with Write on the table; simulation, archive, archiving and a closed period — no).
- * `true` — show (also for an owner without the right, which `/me` does not know); `false` — do not show even to a rights holder:
- * the server would refuse anyway.
- *
- * ⚠ No flag (`undefined`/`null`: the card has not arrived yet, a card without a period, an older server) — the fallback rule
- * from before B143: the `Document.RowLock` right from `/me`.
- */
-export function mayLockRows(canLockRows: boolean | null | undefined, me: MeDto | undefined): boolean {
-  if (typeof canLockRows === 'boolean') return canLockRows;
-
-  return can(me, RowLockPermission);
-}
+export { mayLockRows, RowLockPermission } from './mayLockRows';
 
 interface RowLockControlProps {
   readonly documentId: number;
@@ -70,6 +53,9 @@ export function RowLockControl({ documentId, periodKey, tableInstanceId, table, 
   if (!allowed && locks.length === 0) return null;
 
   const picked = pickedRowKeys(slice.rows, range, focus?.rowIndex ?? null);
+  // ✎ Paging: the selection reaches rows not loaded yet (no key) - none of it can be locked until they are here.
+  const waiting = picked.includes('');
+  const hint = waiting ? t('grid.rowLoading') : picked.length === 0 ? t('rowLock.pickHint') : null;
   const hintId = `row-lock-hint-${String(tableInstanceId)}`;
   const rowName = (rowKey: string): string => rowDisplayName(slice, rowKey);
 
@@ -78,17 +64,17 @@ export function RowLockControl({ documentId, periodKey, tableInstanceId, table, 
       {allowed && (
         <Button
           variant="default"
-          disabled={picked.length === 0}
-          {...(picked.length === 0 ? { title: t('rowLock.pickHint'), 'aria-describedby': hintId } : {})}
+          disabled={hint !== null}
+          {...(hint !== null ? { title: hint, 'aria-describedby': hintId } : {})}
           onClick={() => {
-            if (picked.length > 0) setOpen('lock');
+            if (hint === null) setOpen('lock');
           }}
           data-row-lock-open
         >
           {t('rowLock.lockAction')}
         </Button>
       )}
-      {allowed && picked.length === 0 && <VisuallyHidden id={hintId}>{t('rowLock.pickHint')}</VisuallyHidden>}
+      {allowed && hint !== null && <VisuallyHidden id={hintId}>{hint}</VisuallyHidden>}
 
       {locks.length > 0 && (
         <Button variant="subtle" onClick={() => setOpen('list')} data-row-locks-open data-row-locks-count={locks.length}>

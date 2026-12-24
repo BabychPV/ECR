@@ -1,12 +1,11 @@
-import type { JSX } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '@/api/client';
-import { queryKeys } from '@/api/queryKeys';
-import type { TableSliceDto } from '@/api/types';
+import { useEffect, useState, type JSX } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ensureRows, findLoadedRow, loadedSliceOf } from '@/features/grid/paging/pagedRows';
 import { CellSplitDialog } from './CellSplitDialog';
 import { rowDisplayName } from './rowName';
 import { cellKey, permitGridMarksOf } from './splitModel';
 import { closeCellSplit, type SplitTarget } from './splitRequest';
+import { useRowsRevision } from './rowsRevision';
 import { usePermitHistory } from './usePermitHistory';
 
 /**
@@ -15,15 +14,25 @@ import { usePermitHistory } from './usePermitHistory';
  * permits from the permit history.
  */
 export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }): JSX.Element {
+  const queryClient = useQueryClient();
   const history = usePermitHistory(target.documentId, target.periodKey);
-  // Subscribed, without a request of its own (the grid reads the slice): after a conflict the save needs the NEW row version,
-  // and the slice may arrive later than the history that has just redrawn this window. A table that is not on the screen (the list
-  // after an import) has no slice yet: it is read once, otherwise the save would have no row version.
-  const slice = useQuery<TableSliceDto>({
-    queryKey: queryKeys.slices.one(target.tableInstanceId, target.periodKey),
-    queryFn: () => apiFetch<TableSliceDto>(`/api/v1/documents/${String(target.documentId)}/tables/${String(target.tableInstanceId)}`),
-    enabled: (query) => query.state.data === undefined,
-  }).data;
+  // ✎ Paging (DESIGN §6 R2): the row from a loaded page, else read by key; the column from the frame.
+  const at = { tableInstanceId: target.tableInstanceId, periodKey: target.periodKey };
+  // Subscribed: after a conflict the save needs the NEW row version, which may arrive later than the history that has just redrawn
+  // this window.
+  useRowsRevision(queryClient, String(target.tableInstanceId), target.periodKey);
+  const [readError, setReadError] = useState<unknown>(null);
+  useEffect(() => {
+    let live = true;
+    if (findLoadedRow(queryClient, at, target.rowKey, true) !== undefined) return undefined;
+    void ensureRows(queryClient, target.documentId, at, [target.rowKey]).catch((error: unknown) => {
+      if (live) setReadError(error);
+    });
+    return () => {
+      live = false;
+    };
+  }, [queryClient, target.documentId, target.tableInstanceId, target.periodKey, target.rowKey]);
+  const slice = loadedSliceOf(queryClient, at);
   const row = slice?.rows.find((candidate) => candidate.rowKey === target.rowKey);
   const column = slice?.columns.find((candidate) => candidate.code === target.columnCode);
   const mark =
@@ -45,6 +54,7 @@ export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }
       baseVersion={row?.rowVersion ?? null}
       seen={row?.cells[target.columnCode] ?? null}
       fromHeader={permitGridMarksOf(history.data, target.tableDefId, target.sheetCopyId).rows.get(target.rowKey)?.permitSource === 'header'}
+      readError={readError}
       onClose={closeCellSplit}
     />
   );

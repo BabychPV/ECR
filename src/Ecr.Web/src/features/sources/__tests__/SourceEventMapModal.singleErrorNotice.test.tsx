@@ -50,7 +50,7 @@ function respond(): void {
       if (path === '/api/v1/documents/100/tables') {
         return json([{ tableDefId: 200, tableInstanceId: 300, allowsDynamicRows: true, tableCode: 'FLARE_RECORD', sheetCode: 'S1' }]);
       }
-      if (path === '/api/v1/documents/100/tables/300') {
+      if (path === '/api/v1/documents/100/tables/300/compact') {
         return json({
           columns: [
             { id: 1, code: 'Start', header: 'Start', dataType: 'Date', lookupRegistryDefId: null, unitId: null },

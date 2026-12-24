@@ -160,7 +160,7 @@ const FilteredSorted = { filters: [{ col: 'A', op: 'ge', v: '3' }], sort: [{ col
  * it in a loop, and the import cannot finish meanwhile: on a slow machine the file hung with 100 % CPU, no output.
  */
 beforeAll(async () => {
-  await Promise.all([import('../TableQueryBar'), import('../CellColorMenu'), import('../ConflictPanel'), import('../GridNoticeBlocks'), import('../GridViewMenu'), import('../GridDialogs')]);
+  await Promise.all([import('../TableQueryBar'), import('../GridCellColour'), import('../ConflictPanel'), import('../GridNoticeBlocks'), import('../GridViewMenu'), import('../GridDialogs')]);
 });
 
 afterEach(() => {

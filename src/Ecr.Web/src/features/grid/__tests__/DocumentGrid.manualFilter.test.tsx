@@ -6,7 +6,7 @@ import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '@/features/grid/autosave';
 import { resetPending } from '@/features/grid/pendingStore';
 import { DocumentGrid } from '@/features/grid/DocumentGrid';
-import { manualIndexOf } from '@/features/grid/formulaOverride';
+import { manualIndexOf } from '@/features/grid/manualIndex';
 
 /**
  * ✎ D-461: "Only rows with manual values" — a counter of manual cells, a grid row filter (RevoGrid source),

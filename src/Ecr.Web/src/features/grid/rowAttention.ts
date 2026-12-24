@@ -147,6 +147,9 @@ export function lockedRowsOf(
 ): LockedRowItem[] {
   const own: ColumnMonth = { monthNumber: slice.periodKey % 100, periodKey: slice.periodKey };
   const items: LockedRowItem[] = [];
+  if (!hasClosedCells(slice)) return items;
+  // ⛔ Paging: this runs on every page that lands - per row its OWN cells only (a per-row scan of the whole table was rows²,
+  // seconds of main thread on a 5 000-row table, `rowAttention.lockedRowsScale.test.ts`).
   for (const [index, row] of slice.rows.entries()) {
     const codes = lockedColumnsOf(slice, row.rowKey);
     if (codes.size === 0) continue;

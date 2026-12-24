@@ -10,6 +10,7 @@ import { HeaderSplitBanner } from '../HeaderSplitBanner';
 import { RowPermitSection } from '../RowPermitSection';
 import { permitGridMarksOf } from '../splitModel';
 import { historyOf, seaWaterRow } from './historyFixture';
+import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 
 /**
  * Feature (j) accessibility in both themes, with the real seeded texts (a key without a seed row would show `⟦key⟧`):
@@ -32,10 +33,13 @@ afterEach(cleanup);
 
 function client(): QueryClient {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  queries.setQueryData(queryKeys.slices.one(41, 202602), {
+  // ✎ Paging: the table lives in the paged cache (frame + page 0), not under the old whole-slice key.
+  seedSlice(queries, {
+    tableInstanceId: 41,
+    periodKey: 202602,
     columns: [{ code: 'Permit', dataType: 'Lookup', lookupRegistryDefId: 90, header: 'Permit', unitSymbol: null }],
     rows: [{ rowKey: 'R1', label: 'Sea Water Intake', rowVersion: 'v', cells: {} }],
-  });
+  } as never);
   queries.setQueryData(queryKeys.registries.lookupTargets(), [{ id: 90, code: 'PRM_WATER', kind: 'PermitType', nameL10n: {} }]);
   queries.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], [
     { id: 11, code: 'KZ04TST00000004', display: 'KZ04TST00000004', validFrom: '2021-02-15', validTo: '2026-02-14' },
@@ -114,10 +118,12 @@ describe('feature (j): accessibility', { timeout: 120_000 }, () => {
         rows: [seaWaterRow({ tableDefId: 801, tableCode: 'AIR', rowKey: 'NO2', columnCode: 'PermitNo', permitSource: 'header', splitMonths: [month] })],
         cellsNeedingSplit: 1,
       });
-      queries.setQueryData(queryKeys.slices.one(51, 202602), {
+      seedSlice(queries, {
+        tableInstanceId: 51,
+        periodKey: 202602,
         columns: [{ code: 'Feb', dataType: 'Decimal', unitSymbol: 't' }],
         rows: [{ rowKey: 'NO2', label: 'Nitrogen dioxide', rowVersion: 'v', cells: {} }],
-      });
+      } as never);
       const tables = [{ tableDefId: 801, sheetCopyId: null, tableInstanceId: 51, tableCode: 'AIR', tableNameL10n: { values: { en: 'Air emissions' } } }];
       const { container } = render(
         <Shell colorScheme={colorScheme}>

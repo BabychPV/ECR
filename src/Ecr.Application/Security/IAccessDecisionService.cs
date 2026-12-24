@@ -231,6 +231,21 @@ public interface IAccessDecisionService
         AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct);
 
     /// <summary>
+    /// doc-server-paging: <see cref="SliceRowsDecisionsAsync"/> for a page the caller has just read in the same request. The
+    /// instance, the template structure (from <paramref name="scope"/>) and the keys of the rows are taken from the caller
+    /// instead of being read again; everything that decides a RIGHT (document, period, sheet state, locks, assignments,
+    /// period rules) is still read here.
+    /// </summary>
+    /// <param name="profile">Access profile.</param>
+    /// <param name="instance">The resolved instance.</param>
+    /// <param name="scope">Read scope of the document of the instance (<see cref="ReadScopeAsync"/>).</param>
+    /// <param name="rowKeys">Live rows of the page: row id to row key.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<SliceRowsDecisions> PageDecisionsAsync(
+        AccessProfile profile, Ports.TableInstanceRef instance, DocumentReadScope scope, IReadOnlyDictionary<long, string> rowKeys,
+        CancellationToken ct);
+
+    /// <summary>
     /// Те саме, що <see cref="CanEditSliceAsync"/>, але для КІЛЬКОХ зрізів
     /// одним викликом — за сталу кількість звернень до бази, а не за
     /// кількість таблиць (P8, перегляд імпорту книги).

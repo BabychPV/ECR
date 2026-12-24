@@ -156,6 +156,20 @@ public sealed class TableSliceOwnerColumnsApiTests(SqlServerFixture sql)
         Assert.Equal(FilledParts, PartsNaming(answer.RootElement, s.M11));
     }
 
+    /// <summary>The counter and the steps of a long table are made with the same mask as the slice's manual cells.</summary>
+    [Fact]
+    public async Task Manual_cells_of_a_long_table_follow_the_same_rule()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var masked = await ReadAsync(s, s.OctoberOnly, routing: true, "/manual-cells?step=-1").ConfigureAwait(true);
+        Assert.Equal(1, masked.RootElement.GetProperty("count").GetInt32());
+        Assert.Equal(s.M10, masked.RootElement.GetProperty("cell").GetProperty("columnCode").GetString());
+
+        using var full = await ReadAsync(s, s.OctoberNovember, routing: true, "/manual-cells?step=-1").ConfigureAwait(true);
+        Assert.Equal(2, full.RootElement.GetProperty("count").GetInt32());
+        Assert.Equal(s.M11, full.RootElement.GetProperty("cell").GetProperty("columnCode").GetString());
+    }
+
     /// <summary>Top parts of the slice with an address <c>rowKey:columnCode</c> of the column (a key or a list item), at any depth.</summary>
     private static List<string> PartsNaming(JsonElement answer, string code)
     {

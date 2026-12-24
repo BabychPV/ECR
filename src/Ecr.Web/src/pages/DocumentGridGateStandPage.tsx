@@ -111,11 +111,12 @@ function bigSlice(size: { readonly rows: number; readonly columns: number }): Re
 }
 
 /**
- * fx-head-preview-raw-codes: `?head=rows` (or `names`, rows with names) — a long table with added rows that arrives in two steps, as on the server:
- * its first rows at once, the names of the registries after 0.7 s, the rest after 2.5 s. All values are made up.
+ * fx-head-preview-raw-codes: `?head=rows` (or `names`, rows with names) — a long table with added rows read by pages, as on the server:
+ * its first page at once, the names of the registries after 0.7 s, every other page after 2.5 s (grey rows until then). All values are made up.
  */
 const headMode = (): string | null => new URLSearchParams(window.location.search).get('head');
-const HeadRows = 40;
+/** A page is shorter than the screen: grey rows are in view until the next pages come. */
+const HeadPageRows = 10;
 const HeadTotal = 400;
 const HeadNames: Readonly<Record<string, readonly (readonly [number, string])[]>> = {
   REG7: [[7525, 'North field'], [7526, 'South field']],
@@ -123,7 +124,7 @@ const HeadNames: Readonly<Record<string, readonly (readonly [number, string])[]>
 };
 const after = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-function headSlice(rows: number): Record<string, unknown> {
+function headSlice(rows: number, from = 0): Record<string, unknown> {
   const grouped = (one: Record<string, unknown>, more: Record<string, unknown>): Record<string, unknown> => ({ ...one, headerGroupId: 1, ...more });
 
   return {
@@ -138,12 +139,13 @@ function headSlice(rows: number): Record<string, unknown> {
       { ...column('ACTIVE', 5, 'Bool', false), header: 'Active' },
       ...Array.from({ length: 12 }, (_, i) => ({ ...column(`M${String(i + 1)}`, i + 6, 'Decimal', false), header: `Month ${String(i + 1)}` })),
     ],
-    rows: Array.from({ length: rows }, (_, i) => ({
+    rows: Array.from({ length: rows }, (_, n) => from + n).map((i) => ({
       rowKey: `r${String(i + 1).padStart(4, '0')}`, rowKind: headMode() === 'names' ? 'Item' : 'Dynamic', label: headMode() === 'names' ? `Pump ${String(i + 1)}` : null,
       isOrphaned: false, ordinal: i, rowVersion: `v${String(i)}`,
       cells: {
         REGION: 7525 + (i % 2), PLACE: 7528 + (i % 2), NAME: `Pump ${String(i + 1)}`, VOLUME: `${String(i)}.5000000000`, SINCE: '2026-03-05T00:00:00', ACTIVE: i % 3 !== 0,
         ...Object.fromEntries(Array.from({ length: 12 }, (_, m) => [`M${String(m + 1)}`, String(i + m)])),
+        ...stored.get(`r${String(i + 1).padStart(4, '0')}`),
       },
     })),
   };
@@ -272,11 +274,29 @@ function installStandServer(): void {
     const path = new URL(url, window.location.origin).pathname;
 
     if (headMode() !== null) {
+      const asked = new URL(url, window.location.origin).searchParams;
+      const rowset = { totalRows: HeadTotal, rowsetToken: 'stand-1' };
+      const part = (from: number, count: number): ReturnType<typeof compactOf> =>
+        compactOf(headSlice(Math.max(0, Math.min(count, HeadTotal - from)), from) as unknown as Parameters<typeof compactOf>[0]);
       if (/\/tables\/\d+\/compact$/.test(path)) {
-        const first = new URL(url, window.location.origin).searchParams.has('rows');
-        await after(first ? 100 : 2_500);
+        await after(100);
+        const paging = { cellBudget: 0, minRows: 0, maxRows: 2_000, pageRows: HeadPageRows };
 
-        return json({ ...compactOf(headSlice(first ? HeadRows : HeadTotal) as unknown as Parameters<typeof compactOf>[0]), ...(first ? { totalRows: HeadTotal } : {}) });
+        return json({ ...part(0, Math.min(Number(asked.get('rows')), HeadPageRows)), ...rowset, hasRowLabels: headMode() === 'names', paging });
+      }
+      if (/\/tables\/\d+\/rows$/.test(path)) {
+        await after(2_500);
+        const from = Number(asked.get('from'));
+        const page = part(from, Number(asked.get('count')));
+
+        return json({ from, page: { ...page, slice: { ...page.slice, columns: [] } }, ...rowset, rowsetChanged: false });
+      }
+      if (/\/tables\/\d+\/totals$/.test(path)) return json({ columns: {}, watermark: 'AAAAAAAAAAk=', ...rowset });
+      if (/\/tables\/\d+\/rows\/by-keys$/.test(path)) {
+        const wanted = (JSON.parse(String(init?.body)) as { rowKeys: string[] }).rowKeys;
+        const page = compactOf(headSlice(HeadTotal) as unknown as Parameters<typeof compactOf>[0]);
+
+        return json({ from: null, page: { ...page, slice: { ...page.slice, columns: [] }, rows: page.rows.filter((row) => wanted.includes(row.k)) }, ...rowset, rowsetChanged: false });
       }
       const registry = /\/registries\/(REG\d)\/entries$/.exec(path)?.[1];
       if (registry !== undefined) {

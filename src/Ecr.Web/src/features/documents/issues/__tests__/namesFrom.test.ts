@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import type { DocumentTableDto, TableSliceDto } from '@/api/types';
-import { queryKeys } from '@/api/queryKeys';
+import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { namesFrom } from '../useDocumentIssues';
 
 /**
@@ -13,7 +13,8 @@ const Guid = 'adc95dc2bdb84fa0bce2d80e0defc581';
 
 function names(rows: { rowKey: string; label: string | null }[]) {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(queryKeys.slices.one(7, Period), { columns: [], rows } as unknown as TableSliceDto);
+  // Paging: the rows the grid has loaded (frame + page), not a whole-slice entry.
+  seedSlice(queryClient, { tableInstanceId: 7, periodKey: Period, columns: [], rows, cellPermissions: {}, cellConfirmations: {} } as unknown as TableSliceDto);
 
   return namesFrom(queryClient, Period, new Map(), [{ tableInstanceId: 7, tableDefId: 70 } as unknown as DocumentTableDto]);
 }
