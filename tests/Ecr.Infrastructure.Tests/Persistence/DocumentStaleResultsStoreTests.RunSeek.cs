@@ -130,17 +130,20 @@ public sealed partial class DocumentStaleResultsStoreTests
     /// </summary>
     /// <param name="several">The freshness of several months.</param>
     /// <param name="registries">Changed registries the methodology of the document reads; another methodology reads as many more.</param>
+    /// <param name="elsewhere">Changed registries that other methodologies read, one each: the plan started from them.</param>
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(false, 10)]
-    [InlineData(false, 80)]
-    [InlineData(true, 1)]
-    [InlineData(true, 10)]
-    [InlineData(true, 80)]
+    [InlineData(false, 1, 0)]
+    [InlineData(false, 1, 25)]
+    [InlineData(false, 10, 0)]
+    [InlineData(false, 80, 0)]
+    [InlineData(true, 1, 0)]
+    [InlineData(true, 1, 25)]
+    [InlineData(true, 10, 0)]
+    [InlineData(true, 80, 0)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-stale-results-current-run")]
-    public async Task Freshness_reads_the_run_once_for_all_changed_registries(bool several, int registries)
+    public async Task Freshness_reads_the_run_once_for_all_changed_registries(bool several, int registries, int elsewhere)
     {
         const int Period = 202609;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -154,6 +157,11 @@ public sealed partial class DocumentStaleResultsStoreTests
         {
             ids.Add(await RegistryAsync(db, $"FR{tag}{i}", Now.AddHours(1), version));
             ids.Add(await RegistryAsync(db, $"FO{tag}{i}", Now.AddHours(1), other));
+        }
+
+        for (var i = 0; i < elsewhere; i++)
+        {
+            ids.Add(await RegistryAsync(db, $"FE{tag}{i}", Now.AddHours(1), other + 1_000_000 + i));
         }
 
         try
