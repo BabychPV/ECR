@@ -2,6 +2,8 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -56,7 +58,8 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
 
     /// <summary>
     /// Few documents are looked up, many are read with the whole index: the answer is the same. A later month of a year whose table stands in
-    /// the first month only, two templates at once, and a document that names no template yet.
+    /// the first month only, two templates at once, and a document that names no template yet. The month of the first document is approved; of the
+    /// second one only a copy of the sheet is, which does not approve the month.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -80,18 +83,41 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
             Assert.Null(await db.Documents.Where(d => d.Id == unnamed.DocumentId).Select(d => d.TemplateId).SingleAsync());
             await db.TableInstances.Where(i => i.PeriodKeyValue == later && (i.DocumentId == named.DocumentId || i.DocumentId == unnamed.DocumentId))
                 .ExecuteDeleteAsync();
+            if (!await db.DocumentSheets.AnyAsync(s => s.DocumentId == unnamed.DocumentId))
+            {
+                db.DocumentSheets.Add(new DocumentSheet(unnamed.DocumentId, unnamed.SheetDefId));
+                await db.SaveChangesAsync();
+            }
+
+            var copy = await new DocumentSheetCopyStore(db).AddCopyAsync(unnamed.DocumentId, unnamed.SheetDefId, CancellationToken.None);
+            db.ApprovalStates.AddRange(Approved(named, later), Approved(unnamed, later, copy.SheetCopyId));
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+                VALUES (202601, NEXT VALUE FOR doc.TableInstanceSeq, {unnamed.DocumentId}, {unnamed.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME(), {copy.SheetCopyId});
+                """);
 
             var months = await new BindingMonthStore(db)
                 .ListCalculatedAsync([named.TableDefId, unnamed.TableDefId], byDocument, CancellationToken.None);
 
             Assert.Equal(
-                new[] { (named.DocumentId, later), (unnamed.DocumentId, later) }.Order(), months.Select(m => (m.DocumentId, m.PeriodKey)));
+                new[] { (named.DocumentId, later, true), (unnamed.DocumentId, later, false) }.Order(),
+                months.Select(m => (m.DocumentId, m.PeriodKey, m.Approved)));
         }
         finally
         {
             await SupersedeAsync(named);
             await SupersedeAsync(unnamed);
         }
+    }
+
+    private static ApprovalState Approved(TestDocument chain, int period, long? sheetCopyId = null)
+    {
+        var at = new DateTime(2026, 1, 11, 8, 0, 0, DateTimeKind.Utc);
+        var state = new ApprovalState(chain.DocumentId, chain.SheetDefId, period, sheetCopyId);
+        state.Submit(1, at);
+        state.Approve(1, at);
+        return state;
     }
 
     /// <summary>Asks for the months, checks the answer and sends the recorded commands again to see their pages.</summary>
