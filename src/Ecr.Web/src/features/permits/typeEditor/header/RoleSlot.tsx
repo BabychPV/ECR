@@ -29,6 +29,8 @@ export interface RoleSlotProps {
   readonly onUndo: (roleCode: string) => void;
 }
 
+const HintValue = '__hint__:';
+
 const noField = (): string => t('permits.editor.header.none');
 
 /** One role: its name, the selector of the field, and under it whatever needs attention. */
@@ -49,6 +51,15 @@ export function RoleSlot({ role, roles, columns, published, pending, permitCount
   const moved = mine === null && publishedCode !== undefined && !sameCode(holder?.code, publishedCode);
   const typeName = dataTypeLabel(role.dataType);
 
+  const left = [
+    wrongType.length > 0 ? t('permits.editor.header.slot.leftType', { count: wrongType.length }) : '',
+    heldByOther.length > 0 ? t('permits.editor.header.slot.leftHeld', { count: heldByOther.length }) : '',
+  ].filter((part) => part !== '');
+  const hint =
+    offered.length === 0 && holder === undefined
+      ? t('permits.editor.header.slot.noFit', { type: typeName })
+      : [t('permits.editor.header.slot.onlyType', { type: typeName }), ...left].join(' ');
+
   const data = [
     { value: '', label: role.required ? t('permits.editor.header.slot.choose') : t('permits.editor.header.slot.notUsed') },
     ...offered.map((column) => ({ value: column.code, label: t('permits.editor.header.slot.option', { name: fieldName(column), code: column.code }) })),
@@ -61,16 +72,9 @@ export function RoleSlot({ role, roles, columns, published, pending, permitCount
       disabled: true,
       label: t('permits.editor.header.slot.optionHeld', { name: fieldName(column), code: column.code, role: t(other.nameKey) }),
     })),
+    // The explanation stands inside the opened list as its last line, which cannot be chosen; nothing under the closed selector.
+    { value: `${HintValue}${role.code}`, disabled: true, label: hint },
   ];
-  const left = [
-    wrongType.length > 0 ? t('permits.editor.header.slot.leftType', { count: wrongType.length }) : '',
-    heldByOther.length > 0 ? t('permits.editor.header.slot.leftHeld', { count: heldByOther.length }) : '',
-  ].filter((part) => part !== '');
-  const hint =
-    offered.length === 0 && holder === undefined
-      ? t('permits.editor.header.slot.noFit', { type: typeName })
-      : [t('permits.editor.header.slot.onlyType', { type: typeName }), ...left].join(' ');
-
   return (
     <Stack gap="xs" className="ph-slot" data-role={role.code}>
       <NativeSelect
@@ -81,7 +85,6 @@ export function RoleSlot({ role, roles, columns, published, pending, permitCount
             {role.required && <span className="ph-req"> {t('permits.editor.header.slot.required')}</span>}
           </>
         }
-        description={hint}
         data={data}
         value={shown}
         disabled={readOnly}

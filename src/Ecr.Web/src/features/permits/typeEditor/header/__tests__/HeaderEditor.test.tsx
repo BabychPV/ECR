@@ -49,9 +49,12 @@ describe('HeaderEditor: the strip', () => {
       'Closed on (Closed)',
       'Extended until (Extended)',
       'Issued on (Issued) - already used as Issue date',
+      'Only fields of type Date are offered. Fields of another type are left out: 6. Already used as another role: 1.',
     ]);
+    // The explanation is the last line of the list and cannot be chosen; nothing stands under the closed selector.
+    expect((within(beta).getAllByRole('option').at(-1) as HTMLOptionElement).disabled).toBe(true);
+    expect(beta.getAttribute('aria-describedby')).toBeNull();
     expect((within(beta).getByRole('option', { name: /Issued on/ }) as HTMLOptionElement).disabled).toBe(true);
-    expect(screen.getAllByText(/Only fields of type Date are offered\. Fields of another type are left out: 6\. Already used as another role: 1\./)).toHaveLength(2);
   });
 
   it('says so when the header has no field of a fitting type', async () => {
@@ -59,7 +62,7 @@ describe('HeaderEditor: the strip', () => {
     renderWithMantine(<Harness initial={nineFields().filter((c) => c.dataType !== 'Bool')} publishedRoles={{}} />);
     await open(user);
     await user.click(screen.getByText(/Fixed flag columns/));
-    expect(screen.getAllByText('This header has no field of type Yes / No. Add one to set this role.')).toHaveLength(2);
+    expect(screen.getAllByText('This header has no field of type Yes / No. Add one to set this role.', { selector: 'option' })).toHaveLength(2);
   });
 });
 
@@ -192,7 +195,7 @@ describe('HeaderEditor: the table and the inspector', () => {
     expect(screen.getAllByRole('row')).toHaveLength(61);
     expect(screen.getByText(/0 of 1 set/)).toBeTruthy();
     await open(user);
-    expect(within(select(/Permit number/)).getAllByRole('option')).toHaveLength(1 + 15);
+    expect(within(select(/Permit number/)).getAllByRole('option')).toHaveLength(1 + 15 + 1);
     expect(Roles).toHaveLength(6);
   });
 });

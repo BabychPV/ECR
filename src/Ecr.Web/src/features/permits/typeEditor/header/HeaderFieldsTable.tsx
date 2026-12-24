@@ -8,6 +8,8 @@ export interface HeaderFieldsTableProps {
   readonly columns: readonly PermitTypeColumn[];
   readonly roles: readonly HeaderRoleDef[];
   readonly selectedCode: string | null;
+  /** The inspector is open and the table is narrow: one tag per row, the rest as "+N" with the full list in the tooltip. */
+  readonly compact?: boolean | undefined;
   readonly onSelect: (code: string) => void;
   /** A role tag was pressed: the owner opens the strip and moves focus to the selector of that role. */
   readonly onChangeRole: (roleCode: string) => void;
@@ -17,7 +19,7 @@ export interface HeaderFieldsTableProps {
  * The header fields: name with the code under it, type, required, part of key, and the role the field is used as.
  * A long name is cut with an ellipsis and the full text is in the tooltip. A row opens the inspector (Enter/Space).
  */
-export function HeaderFieldsTable({ columns, roles, selectedCode, onSelect, onChangeRole }: HeaderFieldsTableProps): JSX.Element {
+export function HeaderFieldsTable({ columns, roles, selectedCode, compact = false, onSelect, onChangeRole }: HeaderFieldsTableProps): JSX.Element {
   const wrap = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
   useLayoutEffect(() => {
@@ -41,7 +43,7 @@ export function HeaderFieldsTable({ columns, roles, selectedCode, onSelect, onCh
 
   return (
     <div ref={wrap} className="ph-table-wrap" {...(scrolls ? { tabIndex: 0, role: 'region', 'aria-label': t('permits.editor.header.table.region') } : {})}>
-      <table className="ph-table">
+      <table className={compact ? 'ph-table ph-compact' : 'ph-table'}>
         <thead>
           <tr>
             <th scope="col">{t('permits.editor.header.table.field')}</th>
@@ -101,7 +103,14 @@ export function HeaderFieldsTable({ columns, roles, selectedCode, onSelect, onCh
                         {t(role.nameKey)}
                       </button>
                     )}
-                    {column.dataType === 'Bool' && <span className="ph-tag">{t('permits.editor.header.table.flag')}</span>}
+                    {column.dataType === 'Bool' &&
+                      (compact && role !== undefined ? (
+                        <span className="ph-tag" title={t('permits.editor.header.table.flag')} aria-label={t('permits.editor.header.table.flag')}>
+                          +1
+                        </span>
+                      ) : (
+                        <span className="ph-tag">{t('permits.editor.header.table.flag')}</span>
+                      ))}
                   </span>
                 </td>
               </tr>

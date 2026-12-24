@@ -116,6 +116,25 @@
   width: 9rem;
 }
 
+/* Inspector open: the narrow columns shrink so that "Used as" stays in view, and every row keeps one height. */
+.ph-compact th:nth-child(1) {
+  width: 38%;
+}
+
+.ph-compact th:nth-child(2) {
+  width: 5.5rem;
+}
+
+.ph-compact th:nth-child(3),
+.ph-compact th:nth-child(4) {
+  width: 4.25rem;
+}
+
+.ph-compact th,
+.ph-compact td {
+  padding-inline: var(--mantine-spacing-xs);
+}
+
 .ph-table td {
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
   border-bottom: 1px solid var(--mantine-color-default-border);
@@ -163,12 +182,19 @@
 
 .ph-tags {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
   gap: var(--mantine-spacing-xs);
 }
 
 .ph-tag {
   display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 0 var(--mantine-spacing-xs);
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);

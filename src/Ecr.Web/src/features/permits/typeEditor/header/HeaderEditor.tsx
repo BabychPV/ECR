@@ -155,7 +155,7 @@ export function HeaderEditor({
             onUndo={undo}
           />
         </div>
-        <HeaderFieldsTable columns={columns} roles={roles} selectedCode={selectedCode} onSelect={onSelect} onChangeRole={jumpToRole} />
+        <HeaderFieldsTable columns={columns} roles={roles} selectedCode={selectedCode} compact={selected !== undefined} onSelect={onSelect} onChangeRole={jumpToRole} />
       </div>
       {selected !== undefined && (
         <HeaderFieldInspector
