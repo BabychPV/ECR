@@ -76,7 +76,6 @@ import {
   manualCellHint,
   manualCellOf,
   overrideIntentOf,
-  restorableCellsIn,
   splitOverrideEdits,
 } from './formulaOverride';
 import {
@@ -84,7 +83,6 @@ import {
   loadedPiText,
   overrideKindOf,
   piSourceOf,
-  restoreLabelOf,
   usePiText,
   type OverrideKind,
   type PiText,
@@ -141,6 +139,7 @@ const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDi
 const GridDialogs = lazy(() => import('./GridDialogs'));
 const GridRowActions = lazy(() => import('./GridRowActions'));
 const GridViewMenu = lazy(() => import('./GridViewMenu'));
+const RestoreFormulaButton = lazy(() => import('./RestoreFormulaButton'));
 const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }));
 const RoundedNotice = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }));
 const PatchNoticesAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }));
@@ -2456,29 +2455,28 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const applyEditedValueRef = useRef(applyEditedValue);
   applyEditedValueRef.current = applyEditedValue;
 
-  /**
-   * ✎ D-461: "Restore formula" — the manual cells of the selection (a toolbar button; Delete on a cell does the same).
-   * ⚠ Only those the server lets us write (`decide`): otherwise the button would promise what `captureEdit` will reject.
-   */
-  const restorableCells = useMemo(() => {
-    if (view === undefined || readOnly) return [];
-    const current = view;
-    const columns = columnIndexOf(current);
-
-    return restorableCellsIn(current, styleSelection, styleOffset).filter((cell) => {
-      const column = columns.get(cell.columnCode);
-      return column !== undefined && decide(current, cell.rowKey, column).editable;
-    });
-  }, [view, readOnly, styleSelection, styleOffset]);
-
-  const restoreFormula = useCallback(() => {
-    for (const cell of restorableCells) {
-      const captured = applyEditedValue({ rowKey: cell.rowKey, columnCode: cell.columnCode, raw: '' });
+  /** ✎ D-461: "Restore formula" of the toolbar (`RestoreFormulaButton`); `table` - rows read for it that the grid has not drawn. */
+  const mayRestore = useRef(false);
+  mayRestore.current = !readOnly;
+  const restoreFormula = useCallback((cells: readonly { rowKey: string; columnCode: string }[], table?: TableSliceDto): boolean => {
+    // Rows were read meanwhile: nothing is written into a table nobody sees or that was closed.
+    if (gridContainer.current === null || !mayRestore.current) return false;
+    for (const cell of cells) {
+      const captured = applyEditedValueRef.current({ rowKey: cell.rowKey, columnCode: cell.columnCode, raw: '' }, table);
       if (captured !== null) {
         setOverrides((current) => new Map(current).set(cellKey(cell.rowKey, cell.columnCode), null));
       }
     }
-  }, [restorableCells, applyEditedValue]);
+
+    return true;
+  }, []);
+  const readForRestore = useCallback(
+    (first: number, last: number) =>
+      data === undefined
+        ? Promise.reject(new Error('The table is not open.'))
+        : import('./paging/loadRange').then((module) => module.loadRange(queryClient, documentId, { tableInstanceId, periodKey }, data, shownOrder, first, last)),
+    [data, queryClient, documentId, tableInstanceId, periodKey, shownOrder],
+  );
 
   /*
    * ✎ D-603: "Bind to PI…" for ONE selected monthly cell without a binding — the `Integration.Manage` right
@@ -4157,12 +4155,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             {t('grid.recalcFailed')}
           </Badge>
         )}
-        {/* ✎ D-461: restore the formula in the selected manual cells (Delete does the same).
-            ✎ D-603: manual instead of PI — "Restore value from PI" (the same PATCH `null`). */}
-        {restorableCells.length > 0 && view !== undefined && (
-          <Button variant="default" onClick={restoreFormula} data-restore-formula>
-            {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
-          </Button>
+        {/* ✎ D-461: restore the formula in the selected manual cells (Delete does the same). */}
+        {view !== undefined && styleSelection !== null && !readOnly && (
+          <Suspense fallback={null}>
+            <RestoreFormulaButton view={view} readOnly={readOnly} range={styleSelection} labelOffset={styleOffset} readRows={readForRestore} onRestore={restoreFormula} />
+          </Suspense>
         )}
         {piBindTarget !== null && (
           <Button
