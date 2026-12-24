@@ -1779,7 +1779,7 @@ BEGIN
     FETCH NEXT FROM cur_oor INTO @ord, @tpl, @sheet, @tbl, @shape, @calc;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) WHEN @shape = 1 
+        SET @view = CASE WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) WHEN @shape = 1
                          -- One of its sources reads the view with every month column: that one has all the others too.
                          THEN (SELECT MAX(rpt.fn_DatasetMonthView(s.Id)) FROM cfg.ReportDatasetSource AS s
                                 WHERE s.RevisionId = @rev AND s.TemplateCode = @tpl AND s.SheetCode = @sheet AND s.TableCode = @tbl AND s.Shape = 1)
