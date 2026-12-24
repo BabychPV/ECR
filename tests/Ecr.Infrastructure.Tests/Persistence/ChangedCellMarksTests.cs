@@ -2,9 +2,13 @@
 using System.Globalization;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -30,16 +34,12 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
         var (doc, db) = await ArrangeAsync(cells);
         await using var _ = db;
         await WriteAsync(db, doc, [.. Enumerable.Range(0, cells).Select(row => Cell(doc, row, 1, "1", "2"))]);
-        var own = doc.DocumentId.ToString(CultureInfo.InvariantCulture);
         IReadOnlyList<SubmittedMonthColumns> scope =
         [
             .. Enumerable.Range(0, months).Select(m => new SubmittedMonthColumns(doc.PeriodKey.Value + m, Submitted.AddMinutes(-m), doc.ColumnDefIds)),
         ];
 
-        using var counter = new SqlClientCommandCounter(
-            new CommandTally(),
-            command => command.Parameters.Contains("@documentId")
-                       && Convert.ToString(command.Parameters["@documentId"].Value, CultureInfo.InvariantCulture) == own);
+        using var counter = new SqlClientCommandCounter(new CommandTally(), command => IsOf(command, doc));
         using var cache = new ChangedCellMarkCache();
         var read = await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
         Assert.Equal((cells, false), (read.Stored.Count, read.MoreStored));
@@ -101,6 +101,147 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
         // The copy of the sheet has none of the changes of the original.
         Assert.Empty((await Store(db).ReadChangedCellsAsync(doc.DocumentId, 1, scope, 100, CancellationToken.None)).Stored);
     }
+
+    /// <summary>
+    /// Ten people open the sheet at the same moment after a change: each asks the cheap question, one of them reads, all get that answer.
+    /// Twenty rounds, each with an empty cache: the moments fall differently every time.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task Ten_askers_at_once_cost_one_read()
+    {
+        const int askers = 10;
+        const int rounds = 20;
+        var (doc, db) = await ArrangeAsync(3);
+        await using var _ = db;
+        await WriteAsync(db, doc, Cell(doc, 0, 1, "1", "2"), Cell(doc, 1, 1, "1", "2"));
+        IReadOnlyList<SubmittedMonthColumns> scope = [new(doc.PeriodKey.Value, Submitted, doc.ColumnDefIds)];
+        using var counter = new SqlClientCommandCounter(new CommandTally(), command => IsOf(command, doc));
+
+        for (var round = 1; round <= rounds; round++)
+        {
+            counter.Tally.Reset();
+            using var cache = new ChangedCellMarkCache();
+            var answers = await Task.WhenAll(Enumerable.Range(0, askers).Select(asker => Task.Run(
+                () => Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None))));
+
+            Assert.All(answers, a => Assert.Same(answers[0], a));
+            Assert.Equal((round, askers + 1), (round, counter.Tally.Snapshot().Total));
+
+            // The next asker after a save has the state after it.
+            await WriteAsync(db, doc, Cell(doc, 2, 1 + round, round % 2 == 1 ? "1" : "2", round % 2 == 1 ? "2" : "1"));
+            var next = await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
+            Assert.Equal(round % 2 == 1 ? 3 : 2, next.Stored.Count);
+        }
+    }
+
+    /// <summary>The rows that a rule asks about are read in one command, whatever the number of tables and rows.</summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1, 40)]
+    [InlineData(6, 2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task Rows_of_the_rules_cost_one_command_for_all_tables(int tables, int rows)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: 202601, columnCount: 2, rowCount: rows, ct: CancellationToken.None);
+        List<TestDocument> all = [doc];
+        while (all.Count < tables)
+        {
+            all.Add(await builder.AddTableAsync(doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, columnCount: 2, rowCount: rows));
+        }
+
+        await using var db = builder.CreateContext();
+        var columns = await ArrangeResultsAsync(db, all);
+        IReadOnlyList<SubmittedMonthColumns> scope = [new(doc.PeriodKey.Value, Submitted, columns)];
+
+        Measuring.Value = true;
+        ChangedCells read;
+        using var counter = new SqlClientCommandCounter(
+            new CommandTally(), command => Measuring.Value && command.CommandText.Contains("[CellValue]", StringComparison.Ordinal));
+        try
+        {
+            read = await new AuditReader(db, cells: new NormalizedCellStore(db))
+                .ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
+        }
+        finally
+        {
+            Measuring.Value = false;
+        }
+
+        Assert.Equal(tables * rows, read.Results.Count);
+        Assert.Equal(all.SelectMany(t => t.RowIds).Order(), read.RowTexts.Keys.Order());
+        Assert.All(read.RowTexts.Values, texts => Assert.Contains("A", texts.Values));
+        Assert.Equal(1, counter.Tally.Snapshot().Total);
+    }
+
+    private static readonly AsyncLocal<bool> Measuring = new();
+
+    /// <summary>In every table a calculated column with a rule, submitted as 1 and calculated again as 2.</summary>
+    private static async Task<List<int>> ArrangeResultsAsync(EcrDbContext db, List<TestDocument> tables)
+    {
+        const string output = "OUT_CSS";
+        var doc = tables[0];
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Changed cells" });
+        var methodology = new Methodology(EcrCode.Create($"CMT{tag}"), name);
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, Submitted);
+        db.MethodologyVersions.Add(version);
+        var columns = new List<int>();
+        foreach (var table in tables)
+        {
+            var column = new ColumnDef(table.TableDefId, EcrCode.Create($"CC_{table.TableDefId}"), name, 100, CellDataType.Calculated);
+            db.ColumnDefs.Add(column);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new CalculationBinding(
+                table.TableDefId, column.Id, methodology.Id, output,
+                $"{{\"{table.ColumnDefIds[0].ToString(CultureInfo.InvariantCulture)}\":\"A\"}}"));
+            columns.Add(column.Id);
+            foreach (var row in table.RowIds)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, IsCalculated, IsEmpty)
+                    VALUES ({doc.PeriodKey.Value}, {row}, {table.ColumnDefIds[0]}, {table.TableDefId}, {"A"}, 0, 0)
+                    """);
+            }
+        }
+
+        await db.SaveChangesAsync();
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        foreach (var (finished, value) in new[] { (Submitted.AddHours(-1), 1m), (Submitted.AddDays(1), 2m) })
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.CalculationRun SET Status = {CalculationRun.SupersededStatus} WHERE DocumentId = {doc.DocumentId} AND Status = {CalculationRun.CurrentStatus}");
+            var run = new CalculationRun(doc.ProjectId, doc.PeriodKey.Value, triggeredByUserId: null, finished.AddMinutes(-1), doc.DocumentId);
+            run.Complete("Succeeded", finished, "{}", errorMessage: null);
+            run.MakeCurrent();
+            db.CalculationRuns.Add(run);
+            await db.SaveChangesAsync();
+            foreach (var table in tables)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO calc.CalculationResult
+                        (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+                    SELECT NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {version.Id}, tr.PeriodKey, {doc.DocumentId}, tr.RowKey, {output}, {value},
+                           {unit}, tr.TableInstanceId
+                      FROM doc.TableRow AS tr
+                     WHERE tr.PeriodKey = {doc.PeriodKey.Value} AND tr.TableInstanceId = {table.TableInstanceId}
+                    """);
+            }
+        }
+
+        return columns;
+    }
+
+    private static bool IsOf(System.Data.Common.DbCommand command, TestDocument doc)
+        => command.Parameters.Contains("@documentId")
+           && Convert.ToInt64(command.Parameters["@documentId"].Value, CultureInfo.InvariantCulture) == doc.DocumentId;
 
     private static AuditReader Store(EcrDbContext db, ChangedCellMarkCache? cache = null) => new AuditReader(db, changedCells: cache);
 

@@ -134,6 +134,14 @@ describe('the sheet asks once and says how many cells changed', () => {
     await screen.findByText(/grid\.sinceSubmission\.atLeast/);
     expect(screen.getByText(/grid\.sinceSubmission\.resultsNotCompared/)).toBeTruthy();
   });
+
+  it('more changes than were looked at and none of the newest differs: never «at least 0»', async () => {
+    answer = { cells: [], moreCells: true, resultsNotCompared: 0 };
+    workspace('Submitted');
+    await screen.findByText(/grid\.sinceSubmission\.newestSame/);
+    expect(screen.queryByText(/grid\.sinceSubmission\.(atLeast|count)/)).toBeNull();
+    expect(screen.queryByTestId('since-submission-next')).toBeNull();
+  });
 });
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {

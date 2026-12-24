@@ -33,11 +33,9 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
         var s = await ArrangeAsync();
         try
         {
-            var type = s.Doc.ColumnDefIds[0];
             await using (var db = s.Builder.CreateContext())
             {
-                await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"UPDATE doc.CellValue SET ValueString = {"B"} WHERE PeriodKey = {Jan} AND TableRowId = {s.Doc.RowIds[1]} AND ColumnDefId = {type}");
+                await SetTypeAsync(db, s, s.Doc.RowIds[1], "B");
                 var older = await BindAsync(db, s, 11, Newer, RuleOf(s.Doc, "A"));
                 older.Update("{}", olderBindingForEveryRow);
                 await db.SaveChangesAsync();
@@ -240,6 +238,86 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
             await CleanAsync(s);
         }
     }
+
+    /// <summary>
+    /// November was calculated again and the run of its submission is gone. A number whose rule the row doesn't meet is shown nowhere, so
+    /// there is nothing to compare; with a binding for every row the same number is shown, and it is said that it can't be compared.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_result_that_no_cell_shows_is_not_counted_as_not_compared(bool bindingForEveryRow, int expected)
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                await SetTypeAsync(db, s, s.Doc.RowIds[0], "B");
+                if (bindingForEveryRow)
+                {
+                    var code = s.Codes["CC11"];
+                    var column = await db.ColumnDefs.SingleAsync(c => c.TableDefId == s.Doc.TableDefId && c.Code == code);
+                    (await db.CalculationBindings.SingleAsync(b => b.ColumnDefId == column.Id)).Update("{}", isActive: true);
+                    await db.SaveChangesAsync();
+                }
+            }
+
+            using var app = Boot();
+            var seen = await ReadAsync(app, s, await AddUserAsync(s, Jan, Nov));
+
+            Assert.Equal(expected, seen.GetProperty("resultsNotCompared").GetInt32());
+        }
+        finally
+        {
+            await CleanAsync(s);
+        }
+    }
+
+    /// <summary>
+    /// The value a rule asks for is changed in January and nothing has been calculated yet: the next reader of November sees the answer
+    /// for the new value, not the one that was kept. This reader doesn't see January.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_changed_value_of_a_rule_is_seen_by_the_next_reader()
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            var nov = s.Instances[Nov];
+            await RunAsync(s.Builder, s.Doc, Nov, NovSubmitted.AddHours(-1), current: false, wholeProject: false, Of(s, nov, 0, Output, 44m));
+            await RunAsync(s.Builder, s.Doc, Nov, NovSubmitted.AddDays(4), current: true, wholeProject: false, Of(s, nov, 0, Output, 55m));
+
+            using var app = Boot();
+            var user = await AddUserAsync(s, Nov, Nov);
+            Assert.Equal([$"{Nov} {s.Rows[0]} {s.Codes["CC11"]} 44 result"], Results(await ReadAsync(app, s, user), Nov));
+
+            await using (var db = s.Builder.CreateContext())
+            {
+                await SetTypeAsync(db, s, s.Doc.RowIds[0], "B");
+            }
+
+            await JournalAsync(
+                s.Builder, s.Doc.DocumentId,
+                Change(Jan, s.Doc.RowIds[0], s.Rows[0], s.Doc.ColumnDefIds[0], NovSubmitted.AddDays(5), "A", "B"));
+
+            Assert.Empty(Results(await ReadAsync(app, s, user), Nov));
+        }
+        finally
+        {
+            await CleanAsync(s);
+        }
+    }
+
+    private static Task<int> SetTypeAsync(EcrDbContext db, Scenario s, long row, string value)
+        => db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.CellValue SET ValueString = {value} WHERE PeriodKey = {Jan} AND TableRowId = {row} AND ColumnDefId = {s.Doc.ColumnDefIds[0]}");
 
     private static async Task<(int Id, int VersionId)> AddMethodologyAsync(EcrDbContext db, string name)
     {
