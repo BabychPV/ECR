@@ -14,7 +14,7 @@ import { isFieldSetChanged } from '../lib/lifecycleText';
 import { DateField } from './DateField';
 import { FurtherFields } from './FurtherFields';
 import { furtherText } from './furtherText';
-import { furtherBody, furtherErrors, missingFields, valuesOf, type FurtherField, type FurtherValues } from './furtherModel';
+import { furtherBody, furtherErrors, missingFields, valuesOf, type FurtherValues } from './furtherModel';
 import { localName, PermitLocationMax, PermitNumberMax } from './names';
 import { permitKeys } from './permitQueries';
 import './permit.css';
