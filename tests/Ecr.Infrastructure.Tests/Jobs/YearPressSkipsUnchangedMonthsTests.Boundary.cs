@@ -16,8 +16,6 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </summary>
 public sealed partial class YearPressSkipsUnchangedMonthsTests
 {
-    private TimeSpan? _boundaryMaxAge;
-
     private const string BoundaryStatement = "FROM aud.CellChange WITH (TABLOCK, HOLDLOCK)";
 
     /// <summary>All months in one claim: the journal is locked once, and every month stores that boundary.</summary>
@@ -71,13 +69,51 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.All(await BoundariesAsync(document.DocumentId, before), Assert.Null);
     }
 
-    /// <summary>A boundary past its age is taken anew: an old one would show months as out of date that are not.</summary>
-    [Fact]
-    public async Task A_boundary_past_its_age_is_taken_anew()
+    /// <summary>
+    /// Another document is written while the claim runs, and the job this queues is parked: its months are ahead, so the chain closes it
+    /// as done. Those months read the other document anew, so they take a boundary that holds the edit; with the older one an approval
+    /// right after would leave a mark no recalculation removes.
+    /// </summary>
+    /// <param name="cascade">A cascade over all months ahead, parked at the end of a month; otherwise a job of one month, parked when
+    /// that month begins.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Months_after_a_parked_job_take_a_boundary_that_holds_its_edit(bool cascade)
     {
         var (builder, document) = await ArrangeAsync();
+        var source = await builder.BuildAsync(periodKey: 202601, columnCount: 1, rowCount: 1, monthColumns: 1);
         _stepBudget = 600_000;
-        _boundaryMaxAge = TimeSpan.Zero;
+        var before = await MaxRunIdAsync();
+        var edit = 0L;
+        string? job = null;
+        _runnerFactory = at => new EditingRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            async period =>
+            {
+                if (period != 202602 || job is not null)
+                {
+                    return;
+                }
+
+                await CellChangeAsync(source, 202601, source.ColumnDefIds[0], "UserEdit", Press);
+                await using var db = Sql.CreateContext();
+                edit = await db.Database.SqlQuery<long>($"SELECT MAX(Id) AS [Value] FROM aud.CellChange WHERE DocumentId = {source.DocumentId}").SingleAsync();
+                await using var host = NewHost();
+                job = cascade
+                    ? await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                        CalculationTrigger.SourceCascadeTargetOf(document.DocumentId, Year),
+                        new
+                        {
+                            document.DocumentId, PeriodKey = (int?)null, Year, RecalculateSubmitted = true, SourceHop = 1,
+                            CascadePeriods = Months.Skip(2).ToArray(),
+                        },
+                        CancellationToken.None)
+                    : await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                        CalculationTrigger.AutoTargetOf(document.DocumentId, new PeriodKey(202603)),
+                        new { document.DocumentId, PeriodKey = 202603 },
+                        CancellationToken.None);
+            });
         var locks = 0;
 
         using (new SqlClientCommandCounter(new CommandTally(), command => CountLock(command.CommandText, ref locks)))
@@ -85,7 +121,18 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
             Assert.Equal(Months, Assert.Single(await ClaimsOfPressAsync(builder, document, screen: 202601, full: true)));
         }
 
-        Assert.Equal(Months.Length, locks);
+        Assert.NotNull(job);
+        Assert.NotEqual("Queued", (await RowAsync(job!))!.State);
+        await using var read = Sql.CreateContext();
+        var months = await read.CalculationRuns.AsNoTracking()
+            .Where(r => r.DocumentId == document.DocumentId && r.Id > before && r.PeriodKey != null)
+            .Select(r => new { Period = r.PeriodKey!.Value, Boundary = r.InputsCellChangeWatermark })
+            .ToListAsync();
+        Assert.Equal(Months.Length, months.Count);
+        Assert.All(months, m => Assert.True((m.Boundary >= edit) == (m.Period >= 202603), $"month {m.Period}: boundary {m.Boundary}, edit {edit}"));
+
+        // One lock for the claim and one for the parking, not one a month.
+        Assert.Equal(2, locks);
     }
 
     /// <summary>One month a claim (no budget): every claim takes its own boundary, since others may have written in between.</summary>
