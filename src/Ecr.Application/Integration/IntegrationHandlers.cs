@@ -344,7 +344,7 @@ public sealed class ListJobsHandler(
     /// <summary>✎ PERF-10: стеля задач переліку, яким рахується місце в черзі (по запиту на задачу).</summary>
     public const int MaxPositioned = 10;
 
-    /// <summary>The most jobs in one answer; older ones are read page by page (<see cref="JobListScope.Offset"/>).</summary>
+    /// <summary>The most jobs in one answer; older ones are read page by page (<see cref="JobListScope.Before"/>).</summary>
     public const int MaxLimit = 50;
 
     /// <summary>
@@ -366,6 +366,28 @@ public sealed class ListJobsHandler(
     /// </remarks>
     public static readonly string[] KnownStates =
         ["Queued", "Running", "Succeeded", "Failed", "Cancelled"];
+
+    /// <summary>The place the page goes on from; <c>null</c> - the newest page.</summary>
+    private static JobListCursor? CursorOf(string? before, string? beforeId)
+    {
+        if (string.IsNullOrEmpty(before) && string.IsNullOrEmpty(beforeId))
+        {
+            return null;
+        }
+
+        // The column holds UTC: a value without an offset is read as such, not as the server's local time.
+        if (!string.IsNullOrEmpty(beforeId)
+            && DateTime.TryParse(
+                before, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at))
+        {
+            return new JobListCursor(at, beforeId);
+        }
+
+        throw new BusinessRuleException(
+            ErrorCodes.RequestInvalid,
+            "The place to go on the job list from is incomplete.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.jobCursor" });
+    }
 
     /// <summary>
     /// The access rule and the filter of the job list, one place for the list and for its total
@@ -503,19 +525,9 @@ public sealed class ListJobsHandler(
                 });
         }
 
-        if (scope.Offset < 0)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid,
-                "The offset of the job list is negative.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-REQ-0422.jobOffset",
-                    ["offset"] = scope.Offset,
-                });
-        }
+        var cursor = CursorOf(scope.Before, scope.BeforeId);
 
-        var items = await jobs.ListRecentAsync(filter with { Offset = scope.Offset }, limit ?? MaxLimit, ct).ConfigureAwait(false);
+        var items = await jobs.ListRecentAsync(filter with { Before = cursor }, limit ?? MaxLimit, ct).ConfigureAwait(false);
 
         var messages = await JobProgressMessageResolver
             .ResolveManyAsync(catalog, currentUser.Language, [.. items.Select(i => i.Message)], ct)

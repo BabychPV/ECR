@@ -394,21 +394,42 @@ public sealed class JobListMineTests(SqlServerFixture sql)
             failed.Add(await AddJobAsync(author.UserId, _tag, "Failed", now).ConfigureAwait(true));
         }
 
+        // And an older one, so that a page goes on into another moment.
+        failed.Add(await AddJobAsync(author.UserId, _tag, "Failed", now.AddMinutes(-1)).ConfigureAwait(true));
+
         await AddJobAsync(author.UserId, _tag, "Succeeded", now).ConfigureAwait(true);
         await AddJobAsync(stranger.UserId, _tag, "Failed", now).ConfigureAwait(true);
 
-        var first = await IdsAsync(client, app, "mine=true&state=Failed&limit=2").ConfigureAwait(true);
-        var second = await IdsAsync(client, app, "mine=true&state=Failed&limit=2&offset=2").ConfigureAwait(true);
-        var third = await IdsAsync(client, app, "mine=true&state=Failed&limit=2&offset=4").ConfigureAwait(true);
-        var past = await IdsAsync(client, app, "mine=true&state=Failed&limit=2&offset=5").ConfigureAwait(true);
+        var (first, afterFirst) = await PageAsync(client, app, "mine=true&state=Failed&limit=2", null).ConfigureAwait(true);
+        var (second, afterSecond) = await PageAsync(client, app, "mine=true&state=Failed&limit=2", afterFirst).ConfigureAwait(true);
+        var (third, afterThird) = await PageAsync(client, app, "mine=true&state=Failed&limit=2", afterSecond).ConfigureAwait(true);
+        var (past, _) = await PageAsync(client, app, "mine=true&state=Failed&limit=2", afterThird).ConfigureAwait(true);
 
-        Assert.Equal([2, 2, 1, 0], new[] { first.Count, second.Count, third.Count, past.Count });
+        Assert.Equal([2, 2, 2, 0], new[] { first.Count, second.Count, third.Count, past.Count });
         Assert.Equal(
             failed.Order(StringComparer.Ordinal),
             first.Concat(second).Concat(third).Order(StringComparer.Ordinal));
 
-        Assert.Equal(5, await TotalAsync(client, app, "mine=true&state=Failed").ConfigureAwait(true));
-        Assert.Equal(6, await TotalAsync(client, app, "mine=true").ConfigureAwait(true));
+        // The list of everybody's jobs orders equal moments the other way round, and has its own place to go on from.
+        var admin = await SignedInAsync(app, ViewHealth).ConfigureAwait(true);
+        using var allowed = admin.Client;
+        var all = new List<string>();
+        var place = (string?)null;
+        for (var page = 0; page < 5; page++)
+        {
+            (var ids, place) = await PageAsync(allowed, app, $"code={_tag}&state=Failed&limit=2", place).ConfigureAwait(true);
+            all.AddRange(ids);
+            if (ids.Count < 2)
+            {
+                break;
+            }
+        }
+
+        Assert.Equal(7, all.Count);
+        Assert.Equal(7, all.Distinct(StringComparer.Ordinal).Count());
+
+        Assert.Equal(6, await TotalAsync(client, app, "mine=true&state=Failed").ConfigureAwait(true));
+        Assert.Equal(7, await TotalAsync(client, app, "mine=true").ConfigureAwait(true));
         Assert.Equal(0, await TotalAsync(client, app, "mine=true&state=Failed&code=none").ConfigureAwait(true));
     }
 
@@ -445,7 +466,8 @@ public sealed class JobListMineTests(SqlServerFixture sql)
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [InlineData("jobs?mine=true&offset=-1", "err.ECR-REQ-0422.jobOffset")]
+    [InlineData("jobs?mine=true&beforeId=x", "err.ECR-REQ-0422.jobCursor")]
+    [InlineData("jobs?mine=true&before=yesterday&beforeId=x", "err.ECR-REQ-0422.jobCursor")]
     [InlineData("jobs/count?mine=true&state=Frozen", "err.ECR-REQ-0422.jobState")]
     [InlineData("jobs/count?mine=true&kind=nope", "err.ECR-REQ-0422.jobKind")]
     public async Task A_wrong_page_or_filter_is_refused(string address, string messageKey)
@@ -459,6 +481,25 @@ public sealed class JobListMineTests(SqlServerFixture sql)
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Contains(messageKey, await refused.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+    }
+
+    /// <summary>One page of the list from <paramref name="place"/>, and the place after it (<c>null</c> - nothing on it).</summary>
+    private static async Task<(List<string> Ids, string? Place)> PageAsync(
+        HttpClient client, EcrApiFactory app, string query, string? place)
+    {
+        var response = await client
+            .GetAsync(new Uri($"/api/v1/jobs?{query}{place}", UriKind.Relative)).ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {app.ErrorsText}");
+
+        var items = (await response.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(true)).EnumerateArray().ToList();
+        var ids = items.Select(i => i.GetProperty("jobId").GetString()!).ToList();
+
+        // The value the server gave goes back to it unchanged, as the screen does.
+        return (ids, items.Count == 0
+            ? place
+            : $"&before={Uri.EscapeDataString(items[^1].GetProperty("updatedAt").GetString()!)}"
+              + $"&beforeId={Uri.EscapeDataString(ids[^1])}");
     }
 
     /// <summary>The total of <c>GET /jobs/count</c>; fails with the text of the server when it is not 200.</summary>

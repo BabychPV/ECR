@@ -528,15 +528,21 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // Jobs of one moment need a fixed order, or a page could repeat one and miss another. The direction of JobId
         // follows the index that serves the filter (JobId is its last, hidden column), so the order costs no sort:
         // CreatedBy + UpdatedAt DESC is read forward, State + UpdatedAt is read backward.
-        var newest = Matching(filter).OrderByDescending(p => p.UpdatedAt);
+        var after = Matching(filter);
+        if (filter.Before is { } last)
+        {
+            // "<=" first: the index is sought from the place, so a deep page reads as much as the newest one.
+            var (at, id) = (last.UpdatedAt, last.JobId);
+            after = after.Where(p => p.UpdatedAt <= at);
+            after = filter.CreatedByUserId is null
+                ? after.Where(p => p.UpdatedAt < at || string.Compare(p.JobId, id) < 0)
+                : after.Where(p => p.UpdatedAt < at || string.Compare(p.JobId, id) > 0);
+        }
+
+        var newest = after.OrderByDescending(p => p.UpdatedAt);
         IQueryable<JobProgress> page = filter.CreatedByUserId is null
             ? newest.ThenByDescending(p => p.JobId)
             : newest.ThenBy(p => p.JobId);
-
-        if (filter.Offset > 0)
-        {
-            page = page.Skip(filter.Offset);
-        }
 
         // ⚠ Лівий join: системна задача (автор null) чи видалений автор
         // лишаються в переліку з CreatedByDisplayName = null.

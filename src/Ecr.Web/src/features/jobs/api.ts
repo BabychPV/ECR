@@ -25,13 +25,22 @@ export const JobListCeiling = 50;
  * the server takes it from the session. A "whose jobs" parameter would turn an exemption
  * from the permission into a way to read someone else's queue.
  */
-export function recentJobsUrl(mine: boolean, scope: JobsScope = {}, offset = 0): string {
+export function recentJobsUrl(mine: boolean, scope: JobsScope = {}, before: JobsCursor | null = null): string {
   const query = jobListParams(mine, scope);
-  if (offset > 0) query.set('offset', String(offset));
+  if (before !== null) {
+    query.set('before', before.before);
+    query.set('beforeId', before.beforeId);
+  }
 
   const text = query.toString();
 
   return text === '' ? '/api/v1/jobs' : `/api/v1/jobs?${text}`;
+}
+
+/** Where the next page goes on from: the last job already given, as the server gave it. */
+export interface JobsCursor {
+  readonly before: string;
+  readonly beforeId: string;
 }
 
 /** URL of the number of jobs the list has under the same filters, all pages together. */

@@ -15508,8 +15508,10 @@ export interface paths {
                     mine?: boolean;
                     /** @description Скільки повернути, 1…50. */
                     limit?: number;
-                    /** @description How many of the newest matching jobs to skip: the next page. The total is `GET /jobs/count`. */
-                    offset?: number;
+                    /** @description The next page: `updatedAt` of the last job of the page before. The total is `GET /jobs/count`. */
+                    before?: string;
+                    /** @description The `jobId` of that job; comes together with `before`, otherwise `422`. */
+                    beforeId?: string;
                     /** @description Без успішних перерахунків формул — для шухляди «Мої задачі». */
                     hideRoutine?: boolean;
                     /** @description Лише задачі проєкту: документні — його документів, а також перерахунки всього проєкту. */

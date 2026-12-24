@@ -73738,12 +73738,19 @@
             }
           },
           {
-            "description": "How many of the newest matching jobs to skip: the next page. The total is `GET /jobs/count`.",
+            "description": "The next page: `updatedAt` of the last job of the page before. The total is `GET /jobs/count`.",
             "in": "query",
-            "name": "offset",
+            "name": "before",
             "schema": {
-              "format": "int32",
-              "type": "integer"
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `jobId` of that job; comes together with `before`, otherwise `422`.",
+            "in": "query",
+            "name": "beforeId",
+            "schema": {
+              "type": "string"
             }
           },
           {

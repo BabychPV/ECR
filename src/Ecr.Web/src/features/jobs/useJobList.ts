@@ -1,8 +1,9 @@
+import { useRef } from 'react';
 import { useInfiniteQuery, type InfiniteData, type UseInfiniteQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import type { JobSummary } from '@/api/types';
-import { JobListCeiling, jobCountUrl, recentJobsUrl, type JobsScope } from '@/features/jobs/api';
+import { JobListCeiling, jobCountUrl, recentJobsUrl, type JobsCursor, type JobsScope } from '@/features/jobs/api';
 import { UnchangedPollSteps, unchangedBackoffMs } from '@/shared/polling/pollBackoff';
 
 type JobListCount = components['schemas']['JobListCount'];
@@ -10,7 +11,7 @@ type JobListCount = components['schemas']['JobListCount'];
 /** One page of the job list. */
 export interface JobListPage {
   readonly items: readonly JobSummary[];
-  /** Jobs under the filters, all pages together; read with the first page only (`mergePages` takes it from there). */
+  /** Jobs under the filters, all pages together; on the first page only (`mergePages` takes it from there). */
   readonly totalCount: number | null;
 }
 
@@ -20,15 +21,39 @@ const ListPollMs = 3000;
 /** How often to ask again for the jobs of one state: as often as their number above the list (`useJobsSummary`). */
 const StateListPollMs = 10_000;
 
-/** A page and, for the first one, the total: a page that is not full is the whole list, so there is nothing to ask. */
-async function readPage(mine: boolean, scope: JobsScope, offset: number): Promise<JobListPage> {
-  const items = (await apiFetch<JobSummary[] | null>(recentJobsUrl(mine, scope, offset))) ?? [];
-  if (offset > 0) return { items, totalCount: null };
+/** The longest a total is shown without asking again: counting reads every matching job, the poll of the list does not. */
+const TotalLifeMs = 60_000;
+
+/** The total last read and what it was read for. */
+interface KnownTotal {
+  readonly url: string;
+  readonly at: number;
+  readonly total: number;
+}
+
+/**
+ * A page and, for the first one, the total: a page that is not full is the whole list, so there is nothing to ask.
+ * The total is asked on opening and on a change of filter, then at most once a minute.
+ */
+async function readPage(
+  mine: boolean,
+  scope: JobsScope,
+  before: JobsCursor | null,
+  known: { current: KnownTotal | null },
+): Promise<JobListPage> {
+  const items = (await apiFetch<JobSummary[] | null>(recentJobsUrl(mine, scope, before))) ?? [];
+  if (before !== null) return { items, totalCount: null };
   if (items.length < JobListCeiling) return { items, totalCount: items.length };
 
-  const count = await apiFetch<JobListCount | null>(jobCountUrl(mine, scope));
+  const url = jobCountUrl(mine, scope);
+  const last = known.current;
+  if (last !== null && last.url === url && Date.now() - last.at < TotalLifeMs) return { items, totalCount: last.total };
 
-  return { items, totalCount: count?.total ?? null };
+  const count = await apiFetch<JobListCount | null>(url);
+  if (count === null) return { items, totalCount: null };
+  known.current = { url, at: Date.now(), total: count.total };
+
+  return { items, totalCount: count.total };
 }
 
 /**
@@ -42,22 +67,25 @@ async function readPage(mine: boolean, scope: JobsScope, offset: number): Promis
 export function useJobList(
   mine: boolean,
   scope: JobsScope = {},
-): UseInfiniteQueryResult<InfiniteData<JobListPage, number>> {
+): UseInfiniteQueryResult<InfiniteData<JobListPage, JobsCursor | null>> {
   const projectId = scope.projectId ?? null;
   const parentJobId = scope.parentJobId ?? null;
   const state = scope.state ?? null;
+  const known = useRef<KnownTotal | null>(null);
 
   return useInfiniteQuery({
     // ⚠ `mine` is part of the key: otherwise toggling the flag would show a cached answer to a DIFFERENT question -
     // own jobs posing as all.
     queryKey: ['jobs', 'list', mine, projectId, parentJobId, state],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) => readPage(mine, { projectId, parentJobId, state }, pageParam),
+    initialPageParam: null as JobsCursor | null,
+    queryFn: ({ pageParam }) => readPage(mine, { projectId, parentJobId, state }, pageParam, known),
     getNextPageParam: (last, pages) => {
-      const next = pages.length * JobListCeiling;
+      const job = last.items.at(-1);
+      const loaded = pages.reduce((sum, page) => sum + page.items.length, 0);
       const total = pages[0]?.totalCount ?? null;
+      if (last.items.length < JobListCeiling || job === undefined || (total !== null && loaded >= total)) return undefined;
 
-      return last.items.length < JobListCeiling || (total !== null && next >= total) ? undefined : next;
+      return { before: job.updatedAt, beforeId: job.jobId };
     },
     refetchInterval: (query) => {
       const pages = query.state.data?.pages ?? [];

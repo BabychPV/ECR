@@ -57,7 +57,20 @@ public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelpe
             var (first, page1) = await ReadsAsync(store => store.ListRecentAsync(filter, 50, default));
 
             // The twentieth page goes on from the 950th job.
-            var (deep, page20) = await ReadsAsync(store => store.ListRecentAsync(filter with { Offset = 950 }, 50, default));
+            JobListCursor last;
+            string[] expected;
+            await using (var db = sql.CreateContext())
+            {
+                var ordered = db.JobProgresses.AsNoTracking()
+                    .Where(p => p.State == "Failed")
+                    .OrderByDescending(p => p.UpdatedAt)
+                    .ThenByDescending(p => p.JobId);
+                var at = await ordered.Skip(949).Select(p => new { p.UpdatedAt, p.JobId }).FirstAsync();
+                last = new JobListCursor(at.UpdatedAt, at.JobId);
+                expected = await ordered.Skip(950).Take(50).Select(p => p.JobId).ToArrayAsync();
+            }
+
+            var (deep, page20) = await ReadsAsync(store => store.ListRecentAsync(filter with { Before = last }, 50, default));
 
             var measured = string.Create(
                 CultureInfo.InvariantCulture, $"logical reads with {total} failed jobs: count {count}, page 1 {page1}, page 20 {page20}");
@@ -66,7 +79,7 @@ public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelpe
 
             Assert.True(total >= Jobs, measured);
             Assert.Equal(50, first.Count);
-            Assert.Equal(50, deep.Count);
+            Assert.Equal(expected, deep.Select(j => j.JobId).ToArray());
             Assert.True(count <= CountCeiling && page1 <= PageCeiling && page20 <= PageCeiling, measured);
         }
         finally

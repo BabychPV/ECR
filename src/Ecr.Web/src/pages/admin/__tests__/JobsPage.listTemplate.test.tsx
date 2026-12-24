@@ -62,7 +62,7 @@ function LocationProbe(): JSX.Element | null {
   return null;
 }
 
-function show(entry = '/admin/jobs'): void {
+function show(entry = '/admin/jobs'): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
@@ -75,6 +75,8 @@ function show(entry = '/admin/jobs'): void {
       </MemoryRouter>
     </MantineProvider>,
   );
+
+  return client;
 }
 
 function shownIds(): string[] {
@@ -152,8 +154,9 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
         const matching = queue.filter((job) => state === null || job['state'] === state);
         if (url.pathname === '/api/v1/jobs/count') return json({ total: matching.length });
         if (hold(url, asked.filter((one) => one === label).length)) return new Promise<Response>(() => {});
-        const offset = Number(url.searchParams.get('offset') ?? '0');
-        return json(matching.slice(offset, offset + 50));
+        const beforeId = url.searchParams.get('beforeId');
+        const start = beforeId === null ? 0 : matching.findIndex((job) => job['jobId'] === beforeId) + 1;
+        return json(matching.slice(start, start + 50));
       }),
     );
     return asked;
@@ -162,7 +165,9 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
   const loadMore = (): HTMLElement => screen.getByRole('button', { name: '⟦documents.more⟧' });
 
   it('a state with 120 jobs says 120 and gives all of them, page by page', async () => {
-    const asked = respondInPages([...failures(120, 60), { ...jobs[3]! }]);
+    const queue = [...failures(120, 60), { ...jobs[3]! }];
+    const asked = respondInPages(queue);
+    const after = (i: number): string => `before=${encodeURIComponent(String(queue[i]!['updatedAt']))}&beforeId=old-${String(i)}`;
     show('/admin/jobs?state=Failed&mine=1');
 
     expect(await screen.findByText('⟦common.shownOf (shown=50, total=120)⟧')).toBeTruthy();
@@ -178,9 +183,26 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
     expect(asked).toEqual([
       'jobs?mine=true&state=Failed',
       'jobs/count?mine=true&state=Failed',
-      'jobs?mine=true&state=Failed&offset=50',
-      'jobs?mine=true&state=Failed&offset=100',
+      `jobs?mine=true&state=Failed&${after(49)}`,
+      `jobs?mine=true&state=Failed&${after(99)}`,
     ]);
+  });
+
+  it('the total is asked on opening and then at most once a minute, not with every poll', async () => {
+    const asked = respondInPages(failures(120, 60));
+    const client = show('/admin/jobs?state=Failed');
+    const counts = (): number => asked.filter((one) => one.startsWith('jobs/count')).length;
+    const lists = (): number => asked.filter((one) => one.startsWith('jobs?')).length;
+    expect(await screen.findByText('⟦common.shownOf (shown=50, total=120)⟧')).toBeTruthy();
+
+    const started = Date.now();
+    await client.refetchQueries({ queryKey: ['jobs', 'list'] });
+    expect([lists(), counts()]).toEqual([2, 1]);
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(started + 61_000);
+    await client.refetchQueries({ queryKey: ['jobs', 'list'] });
+    expect([lists(), counts()]).toEqual([3, 2]);
+    clock.mockRestore();
   });
 
   it('without filters the older jobs can be loaded too', async () => {
@@ -211,7 +233,7 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
 
   it('«Load more» during a poll still brings the page', async () => {
     // The second reading of the first page (the poll) never answers.
-    respondInPages(failures(60, 1), (url, nth) => !url.searchParams.has('offset') && nth === 2);
+    respondInPages(failures(60, 1), (url, nth) => !url.searchParams.has('beforeId') && nth === 2);
     show();
 
     expect(await screen.findByText('⟦common.shownOf (shown=50, total=60)⟧')).toBeTruthy();
