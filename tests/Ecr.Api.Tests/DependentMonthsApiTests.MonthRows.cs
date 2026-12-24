@@ -40,8 +40,9 @@ public sealed partial class DependentMonthsApiTests
         var october = await RowTextAsync(client, s, s.Doc.TableInstanceId, 0).ConfigureAwait(true);
         Assert.Equal((3m, 6m), (NumberIn(october, s, Fuel), NumberIn(october, s, "M12")));
         var other = await RowTextAsync(client, s, november.TableInstanceId, 0).ConfigureAwait(true);
+        decimal?[] expected = same ? [3m, 6m] : [null, null];
         Assert.True(
-            (NumberIn(other, s, Fuel), NumberIn(other, s, "M12")) == (same ? (3m, 6m) : (null, null)),
+            expected.SequenceEqual([NumberIn(other, s, Fuel), NumberIn(other, s, "M12")]),
             $"typed 3 in October, opened in November: {other}");
     }
 
