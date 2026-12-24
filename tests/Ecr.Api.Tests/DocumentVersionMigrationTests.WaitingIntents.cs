@@ -33,9 +33,32 @@ public sealed partial class DocumentVersionMigrationTests
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
+        var started = DateTime.UtcNow;
         await MigrateAsync(client, s, app).ConfigureAwait(true);
 
-        await FailFirstEnqueue.AssertHealedAsync(plan, outbox: true).ConfigureAwait(true);
+        try
+        {
+            await FailFirstEnqueue.AssertHealedAsync(plan, outbox: true).ConfigureAwait(true);
+        }
+        finally
+        {
+            await Task.Delay(TimeSpan.FromSeconds(15)).ConfigureAwait(true);
+            Console.WriteLine($"PROBE own document {s.Doc.DocumentId} project {s.Doc.ProjectId} period {s.Doc.PeriodKey.Value} started {started:HH:mm:ss.fff}");
+            foreach (var call in plan.Calls)
+            {
+                Console.WriteLine("PROBE call " + call);
+            }
+
+            await using var probe = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            var from = started.AddMinutes(-2);
+            foreach (var i in await probe.RecalcOutbox.AsNoTracking()
+                         .Where(i => i.DispatchedAt == null || i.DispatchedAt >= from).OrderBy(i => i.Id).ToListAsync().ConfigureAwait(true))
+            {
+                Console.WriteLine(
+                    $"PROBE intent {i.Id} {i.Kind} {i.DedupKey} created {i.CreatedAt:HH:mm:ss.fff} available {i.AvailableAt:yyyy-MM-dd HH:mm:ss.fff} "
+                    + $"dispatched {i.DispatchedAt:HH:mm:ss.fff} attempts {i.Attempts} {i.PayloadJson}");
+            }
+        }
     }
 
     /// <summary>

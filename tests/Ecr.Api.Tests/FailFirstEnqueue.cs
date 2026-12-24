@@ -34,6 +34,9 @@ internal class FailFirstEnqueue : DispatchProxy
         /// <summary>Targets enqueued without a failure.</summary>
         public ConcurrentQueue<string> Enqueued { get; } = new();
 
+        /// <summary>Every call of the job type, the failed one too: time, method, target, payload.</summary>
+        public ConcurrentQueue<string> Calls { get; } = new();
+
         internal bool TakeFailure() => Interlocked.CompareExchange(ref _failures, 1, 0) == 0;
     }
 
@@ -126,13 +129,17 @@ internal class FailFirstEnqueue : DispatchProxy
             return Call(targetMethod, args);
         }
 
+        var call = $"{DateTime.UtcNow:HH:mm:ss.fff} {targetMethod.Name} "
+                   + System.Text.Json.JsonSerializer.Serialize(args!.Where(a => a is not CancellationToken).Select(Described));
         if (_plan.TakeFailure())
         {
+            _plan.Calls.Enqueue("FAILED " + call);
             return targetMethod.ReturnType == typeof(Task<string>)
                 ? FailAsync<string>(targetMethod, args)
                 : FailAsync<IReadOnlyList<string>>(targetMethod, args);
         }
 
+        _plan.Calls.Enqueue("queued " + call);
         if (args![0] is IReadOnlyList<(string TargetKey, object? Payload)> many)
         {
             many.ToList().ForEach(m => _plan.Enqueued.Enqueue(m.TargetKey));
@@ -144,6 +151,11 @@ internal class FailFirstEnqueue : DispatchProxy
 
         return Call(targetMethod, args);
     }
+
+    private static object? Described(object? argument)
+        => argument is IReadOnlyList<(string TargetKey, object? Payload)> many
+            ? many.Select(m => new { m.TargetKey, m.Payload }).ToList()
+            : argument;
 
     private async Task<T> FailAsync<T>(MethodInfo method, object?[]? args)
     {
