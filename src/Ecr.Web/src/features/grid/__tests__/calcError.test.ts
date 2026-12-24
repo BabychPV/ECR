@@ -42,4 +42,17 @@ describe('calcError (C-1)', () => {
       'grid.calcError.blockedHidden',
     );
   });
+
+  it('a mark of an approved month names the changed cell with its month and is never called an error', () => {
+    const mark: CellCalcError = {
+      kind: 'Blocked',
+      errorCode: '#APPROVED',
+      since: Since,
+      source: { tableCode: 'T', rowKey: 'R1', columnCode: 'M10', periodKey: 202610 },
+    };
+    const hint = calcErrorHint(mark);
+    expect(hint).toContain('grid.calcError.approved (');
+    expect(hint).toMatch(/source=T · M10 \(R1\) · .*2026/);
+    expect(calcErrorHint({ ...mark, source: null })).toContain('grid.calcError.approvedHidden');
+  });
 });

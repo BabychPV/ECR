@@ -82,6 +82,22 @@ describe('FormulaErrorsBanner (C-1)', () => {
     expect(screen.getByTestId('document-formula-errors-summary').textContent).toContain('count=2');
   });
 
+  it('marks of an approved month have their own heading and text: no "formula error", no "Submit is blocked"', () => {
+    const mark: FormulaErrorIssue = { ...Blocked, errorCode: '#APPROVED', dependentCount: 0 };
+    show([mark, { ...mark, columnCode: 'E' }]);
+
+    const banner = screen.getByTestId('document-formula-errors');
+    expect(banner.textContent).toContain('document.formulaErrors.approvedTitle');
+    expect(banner.textContent).toContain('document.formulaErrors.approvedSummary');
+    expect(banner.textContent).not.toContain('document.formulaErrors.title');
+    expect(banner.textContent).not.toContain('document.formulaErrors.summary');
+    // Two cells with one source are two lines: each has its own cell to open.
+    const lines = screen.getAllByTestId('document-formula-error');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]!.textContent).toContain('document.formulaErrors.approvedBy (source=T1 · C (R7)');
+    expect(lines[0]!.textContent).not.toContain('blockedBy');
+  });
+
   it('«Перейти до комірки» відкриває саме цю комірку: екземпляр, рядок, колонка', async () => {
     const onOpenCell = show([Own, Blocked]);
 

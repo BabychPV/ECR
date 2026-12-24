@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/DependentMonthsApiTests.ApprovedMark.cs
 using System.Net;
+using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,20 @@ public sealed partial class DependentMonthsApiTests
         var mark = Assert.Single(await MarksAsync(s).ConfigureAwait(true));
         Assert.Equal((November, s.ColumnIds["M11"], (int?)View, (int?)s.ColumnIds["M10"]),
             (mark.PeriodKey, mark.ColumnDefId, mark.SourcePeriodKey, mark.SourceColumnDefId));
+
+        // The person sees where and why.
+        using (var answer = await client.GetAsync(new Uri(
+                   $"/api/v1/documents/{s.Doc.DocumentId}/calculation-issues?periodKey={November}", UriKind.Relative)).ConfigureAwait(true))
+        {
+            var body = await answer.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.True(answer.StatusCode == HttpStatusCode.OK, body);
+            using var json = JsonDocument.Parse(body);
+            var shown = Assert.Single(json.RootElement.GetProperty("formulaErrors").EnumerateArray());
+            Assert.Equal((FormulaError.ApprovedCode, "M11", "M10", View), (
+                shown.GetProperty("errorCode").GetString(), shown.GetProperty("columnCode").GetString(),
+                shown.GetProperty("source").GetProperty("columnCode").GetString(),
+                shown.GetProperty("source").GetProperty("periodKey").GetInt32()));
+        }
 
         // The total of the year calculates with the approved number: the mark is no error.
         Assert.Equal(5m, await KeptAsync(s, Free, Anchor).ConfigureAwait(true));

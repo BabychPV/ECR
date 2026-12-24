@@ -224,6 +224,22 @@ describe('CalculationIssuesPanel (B78)', () => {
     expect(unmatched!.textContent).not.toContain('document.calcIssues.fillMarked');
   });
 
+  it('fx-approved-month-mark: a mark of an approved month does not say that submission may be refused', () => {
+    const mark: FormulaErrorIssue = {
+      ...hse400(1, 'M11', 'November', ''),
+      kind: 'Blocked',
+      errorCode: '#APPROVED',
+      formula: null,
+      inputs: null,
+      sourceTemplateCode: null,
+    };
+    show(rowsOf({ formulaErrors: [mark], formulaErrorTotal: 1 }));
+
+    expect(screen.getByTestId('document-calc-issues').getAttribute('data-blocking')).toBe('false');
+    expect(screen.getByTestId('document-calc-issue').getAttribute('data-kind')).toBe('approvedNumber');
+    expect(screen.getByTestId('document-calc-issue-title').textContent).toContain('document.calcIssues.approvedNumber.title');
+  });
+
   it('рядки поза розрахунком — причина «рядки», інформаційний тон, «Показати рядки» відкриває перший', async () => {
     const onOpenCell = show(rowsOf({ issues: [issue(1, 2), issue(1, 5)] }));
 
