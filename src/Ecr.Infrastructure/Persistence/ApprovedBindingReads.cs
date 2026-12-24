@@ -12,11 +12,19 @@ internal static class ApprovedBindingReads
     internal sealed record Held(int PeriodKey, long? SheetCopyId, int TableDefId, IReadOnlyList<ApprovedSetItem> Items);
 
     /// <summary>What the approved months of a year hold for the columns of the whole year of one table.</summary>
+    /// <param name="Year">Year.</param>
+    /// <param name="TableDefId">Table.</param>
     /// <param name="ColumnDefIds">The columns they decide, also those they hold with nothing.</param>
+    /// <param name="Items">Held bindings.</param>
     internal sealed record HeldYear(int Year, int TableDefId, IReadOnlySet<int> ColumnDefIds, IReadOnlyList<ApprovedSetItem> Items);
 
     /// <summary>A binding of a column of the whole year in one table instance of the first month.</summary>
+    /// <param name="TableInstanceId">Table instance.</param>
+    /// <param name="TableDefId">Its table.</param>
+    /// <param name="ColumnDefId">Column without a month.</param>
     /// <param name="MethodologyId">Methodology; 0 - the approved month holds the column with nothing.</param>
+    /// <param name="OutputCode">Output.</param>
+    /// <param name="MatchJson">Condition for the row.</param>
     /// <param name="Held">An approved month holds it (<c>cfg.v_YearResultBinding</c>); otherwise it is a present one.</param>
     /// <param name="Used">The output is bound to another column of the table now; for a held one also to the same column.</param>
     internal sealed record YearLine(
