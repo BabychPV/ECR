@@ -1,4 +1,4 @@
-using Ecr.Application.Calculations.Scripting;
+﻿using Ecr.Application.Calculations.Scripting;
 using Ecr.Application.Errors;
 using Ecr.Application.Permits.Dto;
 using Ecr.Application.Registries;
@@ -63,6 +63,57 @@ public sealed class PermitBindingRetiredFieldTests(SqlServerFixture sql)
         var reader = (string)refused.Details["reader"]!;
         Assert.Contains(TypeCode, reader, StringComparison.Ordinal);
         Assert.Contains(binding, reader, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_permit_with_a_value_in_a_retired_header_field_is_renewed_without_it_and_the_screens_are_told()
+    {
+        await using var h = await PermitHarness.CreateAsync(
+            sql,
+            [
+                .. PermitHarness.EverythingWithData, SaveRegistryDefinitionHandler.Permission,
+                PublishRegistryDefinitionHandler.Permission,
+            ]);
+        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        var header = (await h.Permits.FindByCodeAsync(TypeCode, default))!.HeaderRegistryDefId;
+        await using (var db = sql.CreateContext())
+        {
+            db.RegistryFieldDefs.Add(new RegistryFieldDef(
+                header, EcrCode.Create("Extra"), PermitHarness.Text("Extra"), CellDataType.String, 100));
+            await db.SaveChangesAsync();
+        }
+
+        await using var create = await h.NextRequestAsync();
+        var permit = await create.CreatePermit.HandleAsync(
+            new CreatePermitRequest(
+                TypeCode, "RH-1", null, null, new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), null,
+                new Dictionary<string, string?> { ["Extra"] = "kept in the old permit" }),
+            default);
+        await using var activate = await h.NextRequestAsync();
+        await activate.ActivatePermit.HandleAsync(permit.Id, default);
+
+        await using var retire = await h.NextRequestAsync();
+        var definition = (await retire.Registries.FindDefinitionByIdAsync(header, default))!;
+        await Retirement(retire).RetireAsync(
+            definition.Code, "Extra", "no longer collected", $"\"{definition.DefinitionVersion}\"", CancellationToken.None);
+
+        await using var renew = await h.NextRequestAsync();
+        var renewed = await renew.RenewPermit.HandleAsync(permit.Id, null, default);
+        Assert.Null(renewed.Fields.Single(f => f.Code == "Extra").Value);
+
+        // The screens can only hide or lock a field they are told about.
+        await using var read = await h.NextRequestAsync();
+        var old = await read.GetPermit.HandleAsync(permit.Id, default);
+        Assert.Equal("kept in the old permit", old.Fields.Single(f => f.Code == "Extra").Value);
+        Assert.Contains(
+            "\"IsRetired\":true", System.Text.Json.JsonSerializer.Serialize(old.Fields.Single(f => f.Code == "Extra")),
+            StringComparison.Ordinal);
+        await using var type = await h.NextRequestAsync();
+        var shown = await type.Get.HandleAsync(TypeCode, default);
+        Assert.Contains(
+            "\"IsRetired\":true", System.Text.Json.JsonSerializer.Serialize(shown.HeaderFields.Single(f => f.Code == "Extra")),
+            StringComparison.Ordinal);
     }
 
     /// <summary>A published template version whose sheet table takes the field through a binding; returns the column's place.</summary>
