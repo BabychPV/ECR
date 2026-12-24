@@ -6,8 +6,7 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>The same counts for a month that lies in the archive: one statement for each of the live ones.</summary>
 /// <remarks>
-/// A month is the archive's when the document has no live table in it, as for the page of a table
-/// (<see cref="RowStore.GetTableInstancesAsync"/>). The cells are compressed by column and a scan of the
+/// Whether a month is the archive's: <see cref="ArchivedDocumentMonth"/>. The cells are compressed by column and a scan of the
 /// month reads three columns of them. The index by row (IX_arc_CellValue_Row) does not have <c>IsCalculated</c>, so a seek per row looks every
 /// cell up in the compressed table: measured on 6 million cells of a month, 250 ms of CPU and 125,000 pages instead of 31 ms and 1,200.
 /// ⛔ The server sometimes takes the seek by itself (4,391 pages for one document of 1,000 entered cells instead of 53), so the scan is
@@ -15,19 +14,16 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed partial class TableFillStore
 {
-    /// <summary>Rows by table; nothing when the month is live and just empty.</summary>
+    /// <summary>Rows by table.</summary>
     private Task<List<TableRowCountRow>> ArchivedRowCountsAsync(long documentId, int key, CancellationToken ct)
         => db.Database
             .SqlQuery<TableRowCountRow>($"""
-                IF EXISTS (SELECT 1 FROM doc.TableInstance l WHERE l.PeriodKey = {key} AND l.DocumentId = {documentId} AND l.SheetCopyId IS NULL)
-                SELECT TOP (0) 0 AS TableDefId, 0 AS [RowCount], CAST(0 AS bigint) AS TableInstanceId;
-                ELSE
                 SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
                 FROM arc.TableInstance t
                 JOIN arc.TableRow r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
                 WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
                 GROUP BY t.TableDefId
-                OPTION (RECOMPILE);
+                OPTION (RECOMPILE)
                 """)
             .ToListAsync(ct);
 
