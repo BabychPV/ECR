@@ -138,6 +138,7 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(itemKindText('DefaultValue')).toBe('⟦documents.migrateKindDefaultValue⟧');
     expect(itemKindText('LockedMonthRowsAppear')).toBe('⟦documents.migrateKindLockedMonthRowsAppear⟧');
     expect(itemKindText('LockedMonthRowsDisappear')).toBe('⟦documents.migrateKindLockedMonthRowsDisappear⟧');
+    expect(itemKindText('ColumnAfterApproval')).toBe('⟦documents.migrateKindColumnAfterApproval⟧');
     expect(itemKindText('YearTotalFormula')).toBe('⟦documents.migrateKindYearTotalFormula⟧');
   });
 
