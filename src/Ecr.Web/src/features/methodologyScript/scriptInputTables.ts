@@ -104,6 +104,7 @@ export function inputTablesFromDtos(tables: readonly ScriptTableDto[]): ScriptIn
         dataType: known?.dataType ?? column.dataType,
         isMonthColumn: (known?.isMonthColumn ?? false) || column.isMonthColumn,
         monthNumber: known?.monthNumber ?? column.monthNumber,
+        monthName: known?.monthName ?? column.monthName,
       });
     }
     for (const alias of table.monthAliases) entry.aliases.add(alias);

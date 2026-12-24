@@ -39,6 +39,8 @@ export interface ScriptInputColumn {
   readonly isMonthColumn: boolean;
   /** Month the column is bound to; not given — not known. */
   readonly monthNumber?: number | null;
+  /** Name a script reads the column by month under; told by the server, the code is never parsed here. */
+  readonly monthName?: string | null;
 }
 
 export interface ScriptInputTable {
@@ -75,20 +77,6 @@ export const PeriodMembers: readonly string[] = [
 
 /** Characters after which Monaco opens completion. */
 export const ScriptTriggerCharacters: readonly string[] = ['.', '[', '"'];
-
-/** Usual code of a month column: the name and the month. */
-const UsualMonthCode = /^(.+)_M(0[1-9]|1[0-2])$/;
-
-/**
- * Name whose month the column holds by its usual code; `null` — it has another code or the month of another column. Whether a column is
- * a month at all is told by the server, never by the code.
- */
-function usualMonthName(column: ScriptInputColumn): string | null {
-  const match = UsualMonthCode.exec(column.code);
-  if (match === null) return null;
-  const month = column.monthNumber ?? null;
-  return month === null || month === Number(match[2]) ? (match[1] ?? null) : null;
-}
 
 interface SnippetDef {
   readonly label: string;
@@ -223,8 +211,8 @@ function columnItems(table: ScriptInputTable): ScriptCompletionItem[] {
   const seen = new Set<string>();
   const items: ScriptCompletionItem[] = [];
   for (const column of table.columns) {
-    // A month column with another code is read by its own code here; by month it is read under its alias (below).
-    const monthName = column.isMonthColumn ? usualMonthName(column) : null;
+    // A month column without such a name is read by its own code here; by month it is read under its alias (below).
+    const monthName = column.monthName ?? null;
     const monthly = monthName !== null;
     const name = monthName ?? column.code;
     if (seen.has(name)) continue;
