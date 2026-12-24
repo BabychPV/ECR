@@ -75,14 +75,14 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PRM-0422.bindingNotReadOnly', N'en', N'Column "{columnCode}" must be read-only: its value is written by the system.', 1),
     (N'err.ECR-PRM-0422.bindingTooManyRows', N'en', N'The permit has {count} rows but table "{tableCode}" holds at most {max}.', 1),
     (N'err.ECR-PRM-0422.bindingTypeUnknown', N'en', N'The permit type "{typeCode}" does not exist.', 1),
-    (N'err.ECR-PRM-0422.bindingPermitTableUnknown', N'en', N'The permit type "{typeCode}" has no table "{tableCode}".', 1),
+    (N'err.ECR-PRM-0422.bindingPermitTableUnknown', N'en', N'The permit type "{typeCode}" has no table "{tableCode}". Pick a table of this permit type.', 1),
     (N'err.ECR-PRM-0422.bindingEnumUnknown', N'en', N'Value "{value}" of "{field}" is not known.', 1),
     (N'err.ECR-PRM-0422.bindingIdentityChanged', N'en', N'Binding "{bindingCode}" cannot be pointed at another table or type: delete it and create a new one.', 1),
     (N'err.ECR-PRM-0422.bindingPreviewPeriodRequired', N'en', N'Previewing from a document needs the period (periodKey).', 1),
     (N'err.ECR-PRM-0422.bindingPreviewPeriodUnknown', N'en', N'The project of the document has no period {periodKey}.', 1),
     (N'err.ECR-PRM-0404.binding', N'en', N'Permit binding "{bindingCode}" does not exist in this template version.', 1),
     (N'err.ECR-PRM-4101', N'en', N'Permit binding already exists', 1),
-    (N'err.ECR-PRM-4101.sheet', N'en', N'Table {tableDefId} of this version is already bound ("{bindingCode}"): one sheet table takes one permit.', 1),
+    (N'err.ECR-PRM-4101.sheet', N'en', N'Table {tableDefId} of this version is already bound ("{bindingCode}"): one sheet table takes one permit. Pick another table, or change the existing binding.', 1),
     (N'err.ECR-PRM-4101.code', N'en', N'Binding code "{bindingCode}" is already taken (codes are unique across the whole system).', 1),
     (N'err.ECR-SCHM-0409.permitBindingBreaking', N'en', N'Deleting the permit binding "{bindingCode}" is a breaking change: documents are already attached to this version and their rows were created from the permit.', 1)
        ) AS v ([Key], Lang, Val, Scope)

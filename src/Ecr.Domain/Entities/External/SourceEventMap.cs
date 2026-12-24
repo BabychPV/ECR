@@ -109,6 +109,7 @@ public sealed class SourceEventMap : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-INT-0422.eventMapTargetNotDynamic",
                     ["tableCode"] = table.Code,
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                     ["rowMode"] = table.RowMode.ToString(),
                 });
         }
