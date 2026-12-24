@@ -56,11 +56,7 @@ public sealed class ArchivedYearOwnerMonthApiTests(SqlServerFixture sql)
             Assert.DoesNotContain("2222.25", before.Page, StringComparison.Ordinal);
             Assert.Contains("1111.25", before.Export, StringComparison.Ordinal);
 
-            await ExecuteAsync($"""
-                UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
-                 WHERE Id IN (SELECT ProjectId FROM doc.Period WHERE PeriodKey BETWEEN {January} AND {Last});
-                EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {January}, @ToPeriodKey = {Last};
-                """).ConfigureAwait(true);
+            await ArchiveAsync(doc).ConfigureAwait(true);
             archived = true;
 
             Assert.Equal(before, await ShownAsync(doc, userName).ConfigureAwait(true));
@@ -69,19 +65,76 @@ public sealed class ArchivedYearOwnerMonthApiTests(SqlServerFixture sql)
         {
             if (archived)
             {
-                await ExecuteAsync(
-                    $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {January}, @ToPeriodKey = {Last};")
-                    .ConfigureAwait(true);
+                await RestoreAsync(doc).ConfigureAwait(true);
             }
 
             await ExecuteAsync($"UPDATE cfg.TemplateVersion SET Layout = 0 WHERE Id = {doc.TemplateVersionId}").ConfigureAwait(true);
         }
     }
 
-    /// <summary>The cells of the page of May and its JSON export, from an application that has just started: nothing cached.</summary>
-    private async Task<(string Page, string Export)> ShownAsync(TestDocument doc, string userName)
+    /// <summary>
+    /// archived-late-rows: with a table per month the first month holds the rows of the whole year. Approved, its page and its export show the
+    /// rows it was approved with, also after the year has gone to the archive.
+    /// </summary>
+    [Fact]
+    public async Task The_approved_first_month_of_an_archived_year_does_not_show_a_later_row()
     {
-        using var app = new EcrApiFactory(sql);
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, January, Last).ConfigureAwait(true);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            January, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12)
+            .ConfigureAwait(true);
+        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(May)).ConfigureAwait(true);
+        var userName = await UserAsync(builder, doc).ConfigureAwait(true);
+        await ApprovedMonths.ApproveAsync(sql, doc.DocumentId, doc.SheetDefId, new PeriodKey(January)).ConfigureAwait(true);
+        await ExecuteAsync($"""
+            DECLARE @late bigint = NEXT VALUE FOR doc.TableRowSeq;
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+            VALUES ({January}, @late, {doc.TableInstanceId}, N'LATER', 2, 0, SYSUTCDATETIME());
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            VALUES ({January}, {doc.RowIds[0]}, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 1111.25, 0, 0),
+                   ({January}, @late, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 3333.25, 0, 0);
+            """).ConfigureAwait(true);
+        var archived = false;
+        try
+        {
+            var before = await ShownAsync(doc, userName, January, allVersions: true).ConfigureAwait(true);
+            Assert.All(new[] { before.Page, before.Export }, x => Assert.Contains("1111.25", x, StringComparison.Ordinal));
+            Assert.All(new[] { before.Page, before.Export }, x => Assert.DoesNotContain("3333.25", x, StringComparison.Ordinal));
+
+            await ArchiveAsync(doc).ConfigureAwait(true);
+            archived = true;
+
+            Assert.Equal(before, await ShownAsync(doc, userName, January, allVersions: true).ConfigureAwait(true));
+        }
+        finally
+        {
+            if (archived)
+            {
+                await RestoreAsync(doc).ConfigureAwait(true);
+            }
+
+            await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId}").ConfigureAwait(true);
+        }
+    }
+
+    private Task ArchiveAsync(TestDocument doc)
+        => ExecuteAsync($"""
+            UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
+             WHERE Id IN (SELECT ProjectId FROM doc.Period WHERE PeriodKey BETWEEN {January} AND {Last});
+            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {January}, @ToPeriodKey = {Last};
+            """);
+
+    private Task RestoreAsync(TestDocument doc)
+        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {January}, @ToPeriodKey = {Last};");
+
+    /// <summary>The cells of the page of the month and its JSON export, from an application that has just started: nothing cached.</summary>
+    private async Task<(string Page, string Export)> ShownAsync(TestDocument doc, string userName, int period = May, bool allVersions = false)
+    {
+        using var app = new EcrApiFactory(sql)
+        {
+            Settings = new Dictionary<string, string> { ["Collection:MonthColumnRouting"] = allVersions ? "true" : "false" },
+        };
         using var client = app.CreateClient();
         using var login = await client.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password }).ConfigureAwait(false);
@@ -96,7 +149,7 @@ public sealed class ArchivedYearOwnerMonthApiTests(SqlServerFixture sql)
 
         using var scope = app.Services.CreateScope();
         var export = await scope.ServiceProvider.GetRequiredService<DocumentDataExporter>()
-            .ExportAsync(doc.DocumentId, May, "json", includeFormulas: false, hiddenTables: null, hiddenColumns: null, CancellationToken.None)
+            .ExportAsync(doc.DocumentId, period, "json", includeFormulas: false, hiddenTables: null, hiddenColumns: null, CancellationToken.None)
             .ConfigureAwait(false);
         return (page, Encoding.UTF8.GetString(export));
     }
