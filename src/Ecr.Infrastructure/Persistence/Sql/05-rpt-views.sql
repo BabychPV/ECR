@@ -943,11 +943,12 @@ WHERE 1 = CASE WHEN p.IsYear = 1 AND own.Mo > 0 AND p.Present & POWER(2, own.Mo 
     END;
 
     -- An approved month never changes by itself. In a monthly version every sheet has the columns of all months, so a value of month k may
-    -- stand on the sheet of another month. It counts with the status of the sheet it stands on: while month k is approved and that
-    -- sheet isn't, month k does not have it. s - the sheets of such versions (ids); a year version needs no rule, it reads month k from month k.
+    -- stand on the sheet of another month. An approved month k takes only its own sheet, whatever the state of the others: with a later
+    -- approval of the other sheet its number would move too. s - the sheets of such versions (ids); a year version needs no rule, it reads
+    -- month k from month k. The state asked for is that of month k: the row (w) knows only the one of its own sheet.
     DECLARE @sheets nvarchar(max) = (SELECT MAX(j.s) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (s nvarchar(max) N'$.s') AS j);
     DECLARE @approved nvarchar(max) = CASE WHEN @sheets IS NOT NULL AND EXISTS (SELECT 1 FROM @mo WHERE Mo > 0) THEN CONCAT(CAST(N'' AS nvarchar(max)), N'
-NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100 AND w.[_Status] <> 2 AND w.[_WorkflowMode] = 0
+NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100 AND w.[_WorkflowMode] = 0
            AND EXISTS (SELECT 1 FROM wf.ApprovalState AS ka JOIN doc.Project AS kp ON kp.Id = w.[_ProjectId] AND kp.PeriodKind = 0
                          LEFT JOIN doc.DocumentSheet AS ks ON ks.Id = ka.SheetCopyId
                         WHERE ka.DocumentId = w.[_DocumentId] AND ka.SheetDefId IN (', @sheets, N')

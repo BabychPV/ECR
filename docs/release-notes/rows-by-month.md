@@ -23,9 +23,9 @@ one than before in these cases:
 - "Rows by month" for a document of a monthly version, when the table later became a year table: values that stood in the sheet of another month
   were left out, now they are there. So are the columns without a month from February on (rows with `_Month` 0): in a monthly version every
   month has its own, as in templates that have only monthly versions.
-- "Rows by month" of monthly versions, also where a template has no others: an approved month no longer has values that stand in the sheet of
-  another month, as long as that sheet is not approved. They are there again when it is. Before, the total of an approved month moved with an
-  edit in a draft.
+- "Rows by month" of monthly versions, also where a template has no others: an approved month has only the values of its own sheet, not
+  those that stand in its column on the sheet of another month. Before, the total of an approved month moved with an edit or an approval of
+  another sheet. The table views (not "Rows by month") still show such a value, in the row of the month whose sheet it stands on.
 
 **Database.** Scripts `05-rpt-views.sql` and `17-rpt-datasets.sql`; no migration. Beside `rpt.v_*_m` there is a second view `rpt.v_*_mm` for the
 tables this concerns; data sets choose it by themselves. The views are built again in the background after the

@@ -8,7 +8,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 
 /// <summary>
 /// rpt-month-rows-by-field: "rows by month" of a monthly version. Its sheets have the columns of all months, so a value of September may stand
-/// on the sheet of March. An approved September does not move with a March that is still a draft.
+/// on the sheet of March. An approved September has only its own sheet: it moves neither with an edit of March nor with its approval.
 /// </summary>
 public sealed partial class ReportViewYearComputedTests
 {
@@ -16,7 +16,7 @@ public sealed partial class ReportViewYearComputedTests
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Requirement", "rpt-month-rows-by-field")]
-    public async Task An_approved_month_takes_nothing_from_a_sheet_that_is_not_approved(bool yearVersionLater)
+    public async Task An_approved_month_takes_only_its_own_sheet(bool yearVersionLater)
     {
         try
         {
@@ -33,13 +33,17 @@ public sealed partial class ReportViewYearComputedTests
             await ExecuteAsync($"UPDATE doc.CellValue SET ValueNumeric = 200 WHERE PeriodKey = 209903 AND TableDefId = {version.TableId} AND ColumnDefId = {version.Cols["C_M09"]}");
             Assert.All(await SeptemberAsync(views, doc), sum => Assert.Equal(5m, sum));
 
-            // Submitted is not approved.
+            // Neither the submission nor the approval of March moves the approved September.
             await StatesAsync(doc, version.TableId, (209909, 2), (209903, 1));
             Assert.All(await SeptemberAsync(views, doc), sum => Assert.Equal(5m, sum));
 
-            // Both approved: the value counts, and its row has the status of its own sheet.
             await StatesAsync(doc, version.TableId, (209909, 2), (209903, 2));
-            Assert.All(await SeptemberAsync(views, doc), sum => Assert.Equal(205m, sum));
+            Assert.All(await SeptemberAsync(views, doc), sum => Assert.Equal(5m, sum));
+
+            // The wide view still has the value, in the row of March.
+            Assert.All(
+                await Task.WhenAll(views.Select(v => QueryAsync($"SELECT [C_M09] FROM rpt.[{v[..^2]}] WHERE _DocumentId = {doc} AND _PeriodKey = 209903 AND _RowKey = N'R1'"))),
+                rows => Assert.Equal(200m, Assert.Single(rows)[0]));
 
             // The approval of March does not hide values of an open September.
             await StatesAsync(doc, version.TableId, (209903, 2));
