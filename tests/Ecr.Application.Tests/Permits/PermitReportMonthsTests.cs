@@ -22,9 +22,9 @@ public sealed class PermitReportMonthsTests
     {
         PermitReportMonth[] months = [new("S1", periodKey, "Form300")];
 
-        Assert.Equal(expected, PermitReportMonths.Changed(months, [Window], []).Count == 1);
-        Assert.Equal(expected, PermitReportMonths.Changed(months, [], [Window]).Count == 1);
-        Assert.Empty(PermitReportMonths.Changed(months, [Window], [Window]));
+        Assert.Equal(expected, Changed(months, [Window], []).Count == 1);
+        Assert.Equal(expected, Changed(months, [], [Window]).Count == 1);
+        Assert.Empty(Changed(months, [Window], [Window]));
     }
 
     [Fact]
@@ -33,7 +33,11 @@ public sealed class PermitReportMonthsTests
     {
         PermitReportMonth[] months = [new("S2", 202604, "Form300"), new("S1", 202604, "FORM300"), new("S1", 202604, "Form300"), new("S3", 202604, "Tox")];
 
-        Assert.Equal([("S1", 202604), ("S2", 202604)], PermitReportMonths.Changed(months, [Window], [Window with { PermitNumber = "r-1" }]));
-        Assert.Equal(2, PermitReportMonths.Changed(months, [Window], [Window with { ValidTo = new(2026, 5, 15) }]).Count);
+        Assert.Equal([("S1", 202604), ("S2", 202604)], Changed(months, [Window], [Window with { PermitNumber = "r-1" }]));
+        Assert.Equal(2, Changed(months, [Window], [Window with { ValidTo = new(2026, 5, 15) }]).Count);
     }
+
+    private static IReadOnlyList<(string StreamCode, int PeriodKey)> Changed(
+        PermitReportMonth[] months, PermitReportWindow[] before, PermitReportWindow[] after)
+        => PermitReportMonths.Touched(months, PermitReportMonths.ChangedWindows(before, after));
 }
