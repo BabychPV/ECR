@@ -51,7 +51,7 @@ public sealed partial class RecalculationJob
     /// <remarks>The number of commands does not depend on rows, columns or months.</remarks>
     private async Task<YearResultHold?> HeldYearResultsAsync(
         long documentId, int period, IReadOnlyList<CalculationBindingRef> bindings, RecalculationRequest request,
-        IReadOnlyDictionary<int, HashSet<int>>? approved, CancellationToken ct)
+        Dictionary<int, HashSet<int>>? approved, CancellationToken ct)
     {
         var month = new PeriodKey(period);
         if (bindings.Count == 0 || documentId <= 0 || monthRouter is not { Enabled: true } || !month.IsValid
