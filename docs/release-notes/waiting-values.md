@@ -13,4 +13,4 @@ If the month is returned while the source is being read, the number is written, 
 
 Others see the numbers and whom to ask. Limits from a permit are not kept yet.
 
-**After the update.** A new empty table and one new index on `wf.ApprovalState` (migration `WV01WaitingCellValue`), no new right (the one for reopening is asked), no new setting. A number that was held back before the update appears when its source is read for that month again. An ordinary collection reads only its own window, so for older months that is a collection started by hand for the period, or the return of the month.
+**After the update.** Two new empty tables (the values, and the months that hold them back) and one new index on `wf.ApprovalState` (migration `WV01WaitingCellValue`), no new right (the one for reopening is asked), no new setting. A number that was held back before the update appears when its source is read for that month again. An ordinary collection reads only its own window, so for older months that is a collection started by hand for the period, or the return of the month.
