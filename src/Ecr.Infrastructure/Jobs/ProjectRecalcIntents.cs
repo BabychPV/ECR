@@ -33,11 +33,13 @@ internal static class ProjectRecalcIntents
     /// <summary>
     /// Rows <c>(DedupKey, Id, Attempts, AvailableAt)</c>: the unclaimed intents of the projects of <c>@projects</c> (JSON list), a seek per
     /// kind and project, without payloads. The intents of other projects are not read.
+    /// The range is what the index is sought by: SQL Server 2019 may refuse the forced seek by a pattern put together in the statement (error 8622,
+    /// <see cref="ProjectMonthsJobs"/>). After the colon a key goes on with a digit or <c>sha:</c>, so it is below <c>z</c>.
     /// </summary>
     public static readonly string WaitingOfProjectsSql = $"""
         {OfProjectsPart(RecalcIntents.MigrationRecalc, "o.DedupKey = CONCAT(N'project', p.Id)")}
         UNION ALL
-        {OfProjectsPart(RecalcIntents.DocumentPeriods, "o.DedupKey LIKE CONCAT(N'project', p.Id, N':%')")}
+        {OfProjectsPart(RecalcIntents.DocumentPeriods, "o.DedupKey >= CONCAT(N'project', p.Id, N':') AND o.DedupKey < CONCAT(N'project', p.Id, N':z') AND o.DedupKey LIKE CONCAT(N'project', p.Id, N':%')")}
         """;
 
     /// <summary>Whether the intent <c>o</c> of one of <see cref="Kinds"/> is of a project of <c>@projects</c>.</summary>
