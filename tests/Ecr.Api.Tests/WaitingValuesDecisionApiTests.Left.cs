@@ -48,6 +48,8 @@ public sealed partial class WaitingValuesDecisionApiTests
             await ObserveRowsAsync(builder, doc, [(rowKey, "7.5")], doc.ColumnDefIds[0], blocker);
 
             using var app = CreateApp(routing: false);
+            // Else the commands run outside the flow that says whose they are.
+            app.Server.PreserveExecutionContext = true;
             using var ofOne = await SignInAsync(app, one);
             using var ofOther = await SignInAsync(app, other);
 

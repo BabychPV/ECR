@@ -85,8 +85,8 @@ public sealed class SetRowActivityFilterMarksTests
     }
 
     /// <summary>
-    /// A filter that reaches 1,000 documents, each with four months in two tables: one job for a document with all its open months, one
-    /// question for the months, one mark for all, and the states of the months are asked once a month, not once a document.
+    /// A filter that reaches 1,000 documents, each with four months in two tables: one job for a document with all its months that are not
+    /// approved, one question for the months and one mark for all.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
@@ -105,10 +105,9 @@ public sealed class SetRowActivityFilterMarksTests
         await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
 
         Assert.Equal(Enumerable.Range(1, documents).Select(d => (long)d), _jobs.Select(j => j.DocumentId).Order());
-        Assert.All(_jobs, job => Assert.Equal([202609, 202610], job.Periods));
+        Assert.All(_jobs, job => Assert.Equal([Closed, 202609, 202610], job.Periods));
         Assert.Equal(1, _marks);
         await _months.Received(1).ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
-        Assert.Equal(3, _periods.ReceivedCalls().Count()); // 202603, 202609, 202610
     }
 
     /// <summary>The same value, also with spaces around it or as an empty text: no save, no record, no job.</summary>

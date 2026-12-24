@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
 import type { DocumentTableDto } from '@/api/types';
 import { auditValueText } from '@/features/audit/auditValue';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { atLineStart } from '@/features/grid/rowKeyText';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
@@ -65,6 +66,11 @@ function ValuesTable({ issue, documentId, periodKey, tables, names }: Omit<Waiti
     // The values are others than those on the screen: the list is read again.
     onError: () => refreshCalcIssues(queryClient, documentId),
   });
+  const moreLoading = usePendingLoading(more.isPending);
+  // A second press before the answer would put the same values in twice.
+  const readMore = (): void => {
+    if (!more.isPending) more.mutate();
+  };
   if (issue.values.length === 0) return null;
   const values = all ? known : known.slice(0, FirstValues);
 
@@ -105,7 +111,7 @@ function ValuesTable({ issue, documentId, periodKey, tables, names }: Omit<Waiti
           <Text size="xs" c="dimmed">
             {t('issues.waiting.first', { shown: known.length, count: issue.count })}
           </Text>
-          <Button size="xs" variant="subtle" loading={more.isPending} onClick={() => more.mutate()} data-waiting-next="">
+          <Button size="xs" variant="subtle" loading={moreLoading} onClick={readMore} data-waiting-next="">
             {t('issues.waiting.next', { count: Math.min(PageSize, issue.count - known.length) })}
           </Button>
         </Group>
