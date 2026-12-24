@@ -1353,7 +1353,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// на цю комірку. Відкочена правка лишає комірку необчисленою до наступного прогону — у безпечний бік.
     ///
     /// <c>LOOP JOIN, MAXDOP 1</c>: every cell and every row of a foreign key is looked up by its key, in the order of the table parameter.
-    /// Without the hint a large batch got a parallel hash plan that read the rows and the cells of the whole month: under HOLDLOCK and for
+    /// Without the hint a large batch got a plan that scanned the rows and the cells of the whole month (Merge Join): under HOLDLOCK and for
     /// the foreign key check that locks rows of other tables and documents, in no fixed order, and a single edit reuses the same plan.
     /// </remarks>
     private static async Task<int> UpsertAsync(
