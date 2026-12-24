@@ -11,7 +11,7 @@ namespace Ecr.Application.Permits;
 /// </summary>
 /// <remarks>
 /// ⚠ Істина про опублікований тип — самі реєстри, а не знімок: приховані реєстри можна змінити кодом, і
-/// знімок збрехав би. Шапка не читається: її поля фіксовані (<see cref="PermitHeaderFields"/>).
+/// знімок збрехав би. The header is read the same way: its fields belong to the type.
 /// </remarks>
 internal sealed class PermitTypeReader(IRegistryStore registries, IPermitTypeStore permits)
 {
@@ -50,14 +50,51 @@ internal sealed class PermitTypeReader(IRegistryStore registries, IPermitTypeSto
                 Copy(table.NameL10n.Values),
                 table.Ordinal,
                 columns,
-                await RulesAsync(table.RegistryDefId, ct).ConfigureAwait(false)));
+                await RulesAsync(table.RegistryDefId, ct).ConfigureAwait(false),
+                table.SystemRole));
         }
 
+        var header = await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
         return new PermitTypeContent(
             Copy(type.NameL10n.Values),
             PermitTypeCodec.CategoryName(type.Category),
             result,
-            await RulesAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false));
+            await RulesAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false),
+            await HeaderFieldsAsync(header, metas, codeById, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>Header fields of a type whose draft says nothing about them: the published ones, before the first publication the initial ones.</summary>
+    /// <param name="type">Type.</param>
+    /// <param name="header">Its header registry.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<PermitTypeColumnDto>> HeaderFieldsAsync(PermitTypeDef type, RegistryDef? header, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        if (header is null || header.Fields.Count == 0)
+        {
+            return PermitHeaderFields.Initial;
+        }
+
+        var metas = (await permits.ListFieldMetasAsync(type.Id, ct).ConfigureAwait(false)).ToDictionary(m => m.RegistryFieldDefId);
+        return await HeaderFieldsAsync(header, metas, [], ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<PermitTypeColumnDto>> HeaderFieldsAsync(
+        RegistryDef? header, Dictionary<int, PermitFieldMeta> metas, Dictionary<int, string> codeById, CancellationToken ct)
+    {
+        if (header is null || header.Fields.Count == 0)
+        {
+            return PermitHeaderFields.Initial;
+        }
+
+        var fields = new List<PermitTypeColumnDto>();
+        foreach (var field in header.Fields.OrderBy(f => f.Ordinal).ThenBy(f => f.Id))
+        {
+            metas.TryGetValue(field.Id, out var meta);
+            fields.Add(await ColumnAsync(field, meta, codeById, ct).ConfigureAwait(false));
+        }
+
+        return PermitHeaderFields.WithMissingRoles(fields);
     }
 
     internal static Dictionary<string, string> Copy(IReadOnlyDictionary<string, string> values)
@@ -99,7 +136,8 @@ internal sealed class PermitTypeReader(IRegistryStore registries, IPermitTypeSto
             listCode,
             meta?.ListSiblingTableCode,
             choices,
-            field.Ordinal);
+            field.Ordinal,
+            field.SystemRole);
     }
 
     private async Task<IReadOnlyList<PermitTypeRuleDto>> RulesAsync(int registryDefId, CancellationToken ct)

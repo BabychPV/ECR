@@ -1,4 +1,5 @@
 import { useState, type JSX } from 'react';
+import { Stack, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { formatDate } from '@/shared/format/datetime';
@@ -12,6 +13,8 @@ import { endDateOutOfRangeText, sentenceDate } from '../lib/lifecycleText';
 import { PermitsPaths } from '../shell/permitPaths';
 import { type LifecycleDialogId } from './lifecycleDialogIds';
 import { focusHeadingAfterNavigation, pageHeading } from './focusHeadingAfterNavigation';
+import { FurtherFields } from './FurtherFields';
+import { furtherBody, furtherErrors, missingFields, type FurtherValues } from './furtherModel';
 import { localName } from './names';
 import { permitKeys } from './usePermitData';
 
@@ -35,6 +38,10 @@ export function LifecycleDialogs({ permit, dialog, onClose }: LifecycleDialogsPr
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [endError, setEndError] = useState<string | null>(null);
+  // Fields the type requires now and this permit lacks: an ended permit can't be changed, so the renewal asks for them.
+  const missing = missingFields(permit.fields);
+  const [added, setAdded] = useState<FurtherValues>({});
+  const [checked, setChecked] = useState(false);
 
   function refresh(next?: Permit): void {
     if (next !== undefined) queryClient.setQueryData(permitKeys.item(permit.id), next);
@@ -77,7 +84,7 @@ export function LifecycleDialogs({ permit, dialog, onClose }: LifecycleDialogsPr
 
   const renew = useMutation<Permit, Error, void>({
     mutationKey: ['permits', 'item', permit.id, 'renew'],
-    mutationFn: () => renewPermit(permit.id),
+    mutationFn: () => (missing.length === 0 ? renewPermit(permit.id) : renewPermit(permit.id, { validTo: null, fields: furtherBody(missing, added) })),
     onSuccess: (next) => {
       refresh();
       showDone(t('permits.page.done.renewed'));
@@ -169,10 +176,25 @@ export function LifecycleDialogs({ permit, dialog, onClose }: LifecycleDialogsPr
           ]}
           verb={t('permits.page.renew.verb')}
           isPending={renew.isPending}
-          onConfirm={() => renew.mutate()}
+          onConfirm={() => {
+            setChecked(true);
+            if (Object.keys(furtherErrors(missing, added)).length === 0) renew.mutate();
+          }}
           returnFocusTo={moreButton}
           onClose={onClose}
-        />
+        >
+          {missing.length === 0 ? null : (
+            <Stack gap="sm">
+              <Text size="sm">{t('permits.further.renewText')}</Text>
+              <FurtherFields
+                fields={missing}
+                values={added}
+                errors={checked ? furtherErrors(missing, added) : {}}
+                onChange={(code, value) => setAdded((current) => ({ ...current, [code]: value }))}
+              />
+            </Stack>
+          )}
+        </ConfirmModal>
       );
     case 'delete':
       return (

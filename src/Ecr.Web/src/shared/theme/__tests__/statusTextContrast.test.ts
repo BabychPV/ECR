@@ -48,6 +48,8 @@ const variables = [
   '--mantine-color-statusWarning-text',
   '--mantine-color-statusSuccess-text',
   '--mantine-color-dimmed',
+  // Error under a field (`Input.Error`).
+  '--mantine-color-error',
 ] as const;
 
 const cases = variables.flatMap((name) => (['light', 'dark'] as const).map((scheme) => [name, scheme] as const));

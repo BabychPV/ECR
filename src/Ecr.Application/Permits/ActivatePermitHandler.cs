@@ -44,7 +44,7 @@ public sealed class ActivatePermitHandler(
     /// <param name="permitId">Дозвіл.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="NotFoundException"><c>ECR-PRM-0404</c>.</exception>
-    /// <exception cref="BusinessRuleException"><c>ECR-PRM-0422 typeNotPublished</c>.</exception>
+    /// <exception cref="BusinessRuleException"><c>ECR-PRM-0422</c>: typeNotPublished, fieldsRequired.</exception>
     /// <exception cref="ConcurrencyConflictException"><c>ECR-PRM-4096 notDraft</c>, <c>ECR-PRM-4092</c>.</exception>
     public async Task<PermitDto> HandleAsync(long permitId, CancellationToken ct)
     {
@@ -76,6 +76,9 @@ public sealed class ActivatePermitHandler(
             {
                 throw PermitErrors.Overlap(permitId, other.Entry.Id, current.Number);
             }
+
+            // A field may have become required after the draft was made; from now on the permit is read by reports and sheets.
+            PermitFurtherFields.RequireFilled(view.Header, current.Further, currentUser.Language);
 
             entry.Activate();
             try

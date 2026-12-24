@@ -302,3 +302,56 @@ SELECT TOP (@Limit + 1)
  GROUP BY x.Id, x.PeriodKey, x.DocumentId, x.SheetCode
  ORDER BY x.Id
 OPTION (RECOMPILE);
+
+-- @rule FIELD_ROLE_MISSING
+-- A registry the application reads by field roles, without one of them: the header of a published permit type, a registry whose
+-- entries are substances of a methodology (without the role the entry code is taken), the NAE tree. A type with only ONE of the
+-- two emission tables is reported on its header: the import needs both.
+-- Not about numbers of one project or subject: skipped when the pass has such a scope.
+-- FOR XML PATH, not STRING_AGG: the oldest supported server is 2016 (D-101).
+WITH need AS (
+    SELECT t.HeaderRegistryDefId AS RegistryDefId, v.Role
+      FROM cfg.PermitTypeDef AS t
+     CROSS JOIN (VALUES (N'permit.number'), (N'permit.location'), (N'permit.issueDate'), (N'permit.actualEnd')) AS v (Role)
+     WHERE t.Status = 1
+    UNION
+    SELECT t.RegistryDefId, v.Role
+      FROM cfg.PermitTypeTable AS t
+      JOIN cfg.PermitTypeDef AS p ON p.Id = t.PermitTypeDefId AND p.Status = 1
+      JOIN (VALUES (N'air.sources', N'air.nae'), (N'air.sources', N'air.region'), (N'air.sources', N'air.area'),
+                    (N'air.sources', N'air.siteLabel'), (N'air.sources', N'air.productionCode'), (N'air.sources', N'air.sourceName'),
+                    (N'air.sources', N'air.quantity'), (N'air.sources', N'air.hoursPerYear'), (N'air.sources', N'air.pointName'),
+                    (N'air.sources', N'air.sourceType'), (N'air.sources', N'air.height'), (N'air.sources', N'air.diameter'),
+                    (N'air.sources', N'air.velocity'), (N'air.sources', N'air.volume'), (N'air.sources', N'air.temperature'),
+                    (N'air.sources', N'air.x1'), (N'air.sources', N'air.y1'), (N'air.sources', N'air.x2'),
+                    (N'air.sources', N'air.y2'), (N'air.sourceSubstances', N'air.source'), (N'air.sourceSubstances', N'air.substance'),
+                    (N'air.sourceSubstances', N'air.gramsPerSecond'), (N'air.sourceSubstances', N'air.mgPerNm3'), (N'air.sourceSubstances', N'air.tonsPerYear')) AS v (TableRole, Role)
+        ON v.TableRole = t.SystemRole
+    UNION
+    SELECT p.HeaderRegistryDefId, v.Role
+      FROM cfg.PermitTypeDef AS p
+     CROSS JOIN (VALUES (N'air.sources'), (N'air.sourceSubstances')) AS v (Role)
+     WHERE p.Status = 1
+       AND EXISTS (SELECT 1 FROM cfg.PermitTypeTable AS t
+                    WHERE t.PermitTypeDefId = p.Id AND t.SystemRole IN (N'air.sources', N'air.sourceSubstances'))
+       AND NOT EXISTS (SELECT 1 FROM cfg.PermitTypeTable AS t WHERE t.PermitTypeDefId = p.Id AND t.SystemRole = v.Role)
+    UNION
+    SELECT e.RegistryDefId, N'substance.code'
+      FROM (SELECT DISTINCT SubstanceEntryId FROM calc.MethodologySubstance) AS s
+      JOIN dic.RegistryEntry AS e ON e.Id = s.SubstanceEntryId
+    UNION
+    SELECT d.Id, N'nae.code' FROM cfg.RegistryDef AS d WHERE d.SystemRole = N'nae.tree'),
+missing AS (
+    SELECT d.Id, d.Code, n.Role
+      FROM need AS n
+      JOIN cfg.RegistryDef AS d ON d.Id = n.RegistryDefId
+     WHERE @ProjectId IS NULL AND @CalcSubjectId IS NULL
+       AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS f WHERE f.RegistryDefId = d.Id AND f.SystemRole = n.Role))
+SELECT TOP (@Limit + 1)
+       CAST(m.Id AS bigint) AS EntityId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS bigint) AS DocumentId, CAST(NULL AS bigint) AS RunId,
+       CAST(CONCAT(m.Code, N': ', STUFF((SELECT N', ' + r.Role FROM missing AS r WHERE r.Id = m.Id ORDER BY r.Role
+                                            FOR XML PATH(''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'')) AS nvarchar(400)) AS Info,
+       COUNT(*) AS Cnt
+  FROM missing AS m
+ GROUP BY m.Id, m.Code
+ ORDER BY m.Id;

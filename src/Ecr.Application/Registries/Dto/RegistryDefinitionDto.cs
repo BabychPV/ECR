@@ -232,6 +232,10 @@ public sealed record RegistryHistoryEntryDto(
 /// поле всіх рівнів; <c>null</c> — без змін (клієнт, що про рівні не знає, прив'язку не знімає; нове поле — усі рівні).
 /// Обов'язковість прив'язаного поля діє лише для записів його рівня.
 /// </param>
+/// <param name="SystemRole">
+/// Role of the field for the application (<c>substance.code</c>, <c>nae.code</c>): the field is found by it, whatever its code. Empty string -
+/// remove the role; <c>null</c> - unchanged. One role - one field of a registry.
+/// </param>
 public sealed record RegistryFieldSaveDto(
     int? Id,
     string Code,
@@ -244,7 +248,8 @@ public sealed record RegistryFieldSaveDto(
     int? UnitId,
     Domain.Enums.RegistryRelationKind? RelationKind = null,
     Domain.Enums.ParentDeletePolicy? OnParentDelete = null,
-    string? LevelCode = null);
+    string? LevelCode = null,
+    string? SystemRole = null);
 
 /// <summary>Правило, яке зберігає конструктор.</summary>
 /// <param name="Id"><c>null</c> — нове правило; інакше — правка наявного.</param>

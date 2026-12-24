@@ -21,6 +21,9 @@ export type PermitTypeTable = components['schemas']['PermitTypeTableDto'];
 /** Type table column (and header field). */
 export type PermitTypeColumn = components['schemas']['PermitTypeColumnDto'];
 
+/** A role the application or the reports look for in the permit header. */
+export type PermitHeaderRole = components['schemas']['PermitHeaderRoleDto'];
+
 /** Type or table check: expression, level `Warn`/`Block`. */
 export type PermitTypeRule = components['schemas']['PermitTypeRuleDto'];
 

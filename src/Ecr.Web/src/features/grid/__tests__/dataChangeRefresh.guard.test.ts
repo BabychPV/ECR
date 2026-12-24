@@ -29,6 +29,8 @@ const ChangesData: Readonly<Record<string, readonly string[]>> = {
   'PUT /permit-history/splits': ['features/permits/history/usePermitChanges.ts'],
   'POST /sheets/{}/copies': ['features/documents/sheetCopies/SheetCopyBar.tsx'],
   'DELETE /sheet-copies/{}': ['features/documents/sheetCopies/SheetCopyBar.tsx'],
+  // The data changes when the job of the server has ended, not with the answer.
+  'POST /source-refresh': ['features/documents/sourceRefresh/SourceRefresh.tsx'],
 };
 
 /** Actions that do not change the input data of an open document (or remove the document itself). */
@@ -46,8 +48,9 @@ const NotData: ReadonlySet<string> = new Set([
   'PATCH /tables/{}/cell-styles', 'PUT /sheets/{}/name', 'POST /row-locks', 'DELETE /row-locks/{}',
   'POST /tables/{}/messages', 'PATCH /tables/{}/messages/{}', 'DELETE /tables/{}/messages/{}', 'PUT /tables/{}/read',
   'POST /export', 'POST /calculation-results/year/export', 'POST /import/preview',
-  // A read sent as POST (paging lanes, `integ-doc-paging-2`).
+  // Reads sent as POST (paging): rows by key, a filter/sort of a long table, a search in the values of a column.
   'POST /tables/{}/rows/by-keys',
+  'POST /tables/{}/query', 'POST /tables/{}/columns/{}/distinct',
 ]);
 
 const Prefix = /^\/api\/v1\/documents\/\{[^}]+\}/;

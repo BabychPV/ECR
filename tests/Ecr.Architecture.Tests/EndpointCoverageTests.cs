@@ -420,7 +420,7 @@ public sealed partial class EndpointCoverageTests
             "Текст причини несумісності звіту імпорту шаблону: reason.messageKey з сервера."),
 
         new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/gridPieces.ts",
-            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded"],
+            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded", "grid.listNotLoaded"],
             "A part of the grid loaded for an action could not be loaded (lazyPiece)."),
 
         new("features/grid/permissions.ts", "Hints[reason]", 1, "features/grid/permissions.ts",
@@ -439,6 +439,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.recalculation", "jobs.kind.formulaRecalculation", "jobs.kind.excelExport",
                 "jobs.kind.excelImport", "jobs.kind.materializeCollectedData",
                 "jobs.kind.collection", "jobs.kind.sourceEventSync", "jobs.kind.rowWindowFetch", "jobs.kind.revalidateDocument",
+                "jobs.kind.sourceRefresh",
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
                 "jobs.kind.projectMonthsRecalculation",
                 "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
@@ -446,7 +447,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.calcSubjectSync",
 
                 // P-4b (D-479): вʼюхи SSRS після публікації — фонова задача злиття на шаблон.
-                "jobs.kind.reportViews", "jobs.kind.registryUseCompletion",
+                "jobs.kind.reportViews", "jobs.kind.registryUseCompletion", "jobs.kind.rowMonthFill",
 
                 // FP-7: повторювані задачі конкретного класу (`typeof(TJob).FullName`).
                 "jobs.kind.archive", "jobs.kind.datasetRangeCheck", "jobs.kind.notification", "jobs.kind.outboxRetry", "jobs.kind.partitionCheck",
@@ -458,6 +459,12 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.sourceDeletionPurge",
             ],
             "Назва типу фонової задачі (KindKeys)."),
+        new("features/documents/sourceRefresh/SourceRefresh.tsx", "denied", 1, null,
+            [
+                "err.ECR-ACCS-0403.sourceRefreshNotParticipant", "err.ECR-DOC-0409.sourceRefreshApproved",
+                "err.ECR-DOC-0409.sourceRefreshPeriodNotOpen", "err.ECR-DOC-0422.sourceRefreshNoSources",
+            ],
+            "Why the newest values of the source cannot be asked for: deniedKey of RefreshFromSourceHandler."),
         // ✎ integ-source-delete-cascade: діалог наслідків видалення і кошик джерел — закриті набори з контракту/збирачів сервера.
         new("features/integration/SourceDeleteDialog.tsx", "`sources.delete.title.${kind}`", 1, null,
             ["sources.delete.title.DataSource", "sources.delete.title.SourceEntity", "sources.delete.title.CalcSubject"],

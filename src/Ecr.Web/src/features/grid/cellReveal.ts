@@ -86,8 +86,12 @@ export async function showGridColumn(container: ParentNode, x: number, pinnedSta
   const target = viewportOfColumn(x, pinnedStart);
   if (grid === null || target.colType === 'colPinStart') return;
   revealSeq += 1;
+  const seq = revealSeq;
   await grid.componentOnReady?.();
-  if (!cellVisible(grid, `[data-rgcol="${String(target.x)}"]`, 'x')) await grid.scrollToColumnIndex?.(target.x);
+  if (cellVisible(grid, `[data-rgcol="${String(target.x)}"]`, 'x')) return;
+  await grid.scrollToColumnIndex?.(target.x);
+  // A table that has only just come is not laid out yet, or drops its scroll with the next drawing.
+  if (grid.scrollToColumnIndex !== undefined) void keepColumnScrolled(grid, target.x, seq);
 }
 
 /** How long the page is held in place after navigation. */

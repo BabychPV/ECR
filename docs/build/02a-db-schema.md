@@ -199,9 +199,9 @@ SELECT @sql = STRING_AGG(
              -- or could not be initialized», бо шлях уже зайнятий першою.
              -- Це не лише про тести: dev і test на спільному сервері — це
              -- звичайна ситуація (`Q-055`).
-             + N', FILENAME = ' + QUOTENAME(
+             + N', FILENAME = N''' + REPLACE(
                    CASE WHEN f.UseArchivePath = 1 THEN @ArchivePath ELSE @DataPath END
-                   + @db + N'_' + f.LogicalName + N'.ndf', '''')
+                   + @db + N'_' + f.LogicalName + N'.ndf', N'''', N'''''') + N''''
              + N', SIZE = ' + CAST(sz.SizeMb AS nvarchar(10)) + N'MB'
              + N', FILEGROWTH = ' + CAST(sz.GrowthMb AS nvarchar(10)) + N'MB)'
              + N' TO FILEGROUP ' + QUOTENAME(f.FileGroup) + N';'

@@ -1,6 +1,7 @@
 // src/Ecr.Application/Templates/HeaderFieldDefHandlers.cs
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
@@ -37,7 +38,7 @@ public sealed class GetHeaderFieldDefsHandler(
     internal static HeaderFieldDefDto Map(HeaderFieldDef field)
         => new(
             field.Id, field.Code, field.LabelL10n, field.Ordinal, field.DataType,
-            field.IsRequired, field.LookupRegistryDefId);
+            field.IsRequired, field.LookupRegistryDefId, field.SystemRole);
 }
 
 /// <summary>
@@ -128,6 +129,8 @@ public sealed class SaveHeaderFieldDefHandler(
                 });
         }
 
+        CheckFieldRole(version, ecrCode.Value, command);
+
         // ✎ RC16-2: неіснуюча ціль - 422 з ключем, а не 500 на FK_HeaderFieldDef_Registry.
         // Лише при створенні або зміні цілі (див. `SaveColumnDefHandler`): публікація відсіє висяче посилання.
         var bindsRegistry = command.DataType == CellDataType.Lookup
@@ -211,7 +214,51 @@ public sealed class SaveHeaderFieldDefHandler(
         {
             field.SetLookup(lookupId);
         }
+
+        if (command.SystemRole is { } role)
+        {
+            field.AssignSystemRole(role.Trim() is { Length: > 0 } text ? text : null);
+        }
     }
+
+    /// <summary>integ-registry-field-roles: the role is known, fits the field type and no other live field of the version has it.</summary>
+    private static void CheckFieldRole(TemplateVersion version, string code, SaveHeaderFieldDefCommand command)
+    {
+        if (command.SystemRole?.Trim() is not { Length: > 0 } role)
+        {
+            return;
+        }
+
+        if (!DocumentHeaderRoles.Allowed.TryGetValue(role, out var types))
+        {
+            throw RoleRefused("err.ECR-TMPL-0422.headerFieldRoleUnknown", code, role, string.Join(", ", DocumentHeaderRoles.Allowed.Keys));
+        }
+
+        if (!types.Contains(command.DataType))
+        {
+            throw RoleRefused("err.ECR-TMPL-0422.headerFieldRoleType", code, role, string.Join(", ", types));
+        }
+
+        var other = version.HeaderFields.FirstOrDefault(f => !f.IsDeleted
+            && !string.Equals(f.Code, code, StringComparison.Ordinal)
+            && string.Equals(f.SystemRole, role, StringComparison.Ordinal));
+        if (other is not null)
+        {
+            throw RoleRefused("err.ECR-TMPL-0422.headerFieldRoleTaken", code, role, other.Code);
+        }
+    }
+
+    private static BusinessRuleException RoleRefused(string messageKey, string code, string role, string allowed)
+        => new(
+            ErrorCodes.TemplateInvalid,
+            $"Role {role} of header field {code} is refused ({allowed}).",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = messageKey,
+                ["headerFieldCode"] = code,
+                ["role"] = role,
+                ["allowed"] = allowed,
+            });
 
     private static string Describe(HeaderFieldDef field)
         => System.Text.Json.JsonSerializer.Serialize(new
@@ -222,6 +269,7 @@ public sealed class SaveHeaderFieldDefHandler(
             field.DataType,
             field.IsRequired,
             field.LookupRegistryDefId,
+            field.SystemRole,
         });
 }
 
@@ -231,12 +279,14 @@ public sealed class SaveHeaderFieldDefHandler(
 /// <param name="DataType">Тип даних; незмінний після створення.</param>
 /// <param name="IsRequired">Обов'язковість заповнення.</param>
 /// <param name="LookupRegistryDefId">Довідник; лише для <see cref="CellDataType.Lookup"/>.</param>
+/// <param name="SystemRole">Role of the field; empty string - remove, <c>null</c> - unchanged.</param>
 public sealed record SaveHeaderFieldDefCommand(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
     CellDataType DataType,
     bool IsRequired,
-    int? LookupRegistryDefId);
+    int? LookupRegistryDefId,
+    string? SystemRole = null);
 
 /// <summary>Поле шапки у відповіді на читання/запис через ці обробники.</summary>
 public sealed record HeaderFieldDefDto(
@@ -246,4 +296,5 @@ public sealed record HeaderFieldDefDto(
     int Ordinal,
     CellDataType DataType,
     bool IsRequired,
-    int? LookupRegistryDefId);
+    int? LookupRegistryDefId,
+    string? SystemRole = null);

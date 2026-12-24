@@ -45,6 +45,8 @@ export interface CellNavigationTarget {
  * "already done" and do nothing.
  */
 export interface CellNavigationRequest extends CellNavigationTarget {
+  /** Paging: the known place of the row in the table's own order - its page need not be loaded. */
+  readonly position?: number;
   readonly seq: number;
 }
 

@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// Точки — щогодинні, тож сума за вікно = годин у вікні × значення точки.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class MaterializeCellBindingTests(SqlServerFixture sql)
+public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
 {
     private static readonly DateTime AfterAll = new(2027, 3, 15, 9, 0, 0, DateTimeKind.Utc);
 

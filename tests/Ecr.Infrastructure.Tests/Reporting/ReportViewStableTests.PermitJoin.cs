@@ -221,6 +221,14 @@ public sealed partial class ReportViewStableTests
             }
         }
 
+        // The views find the tables and the fields by role.
+        foreach (var (code, role) in new[] { ("AIR_SOURCES", "air.sources"), ("AIR_SOURCE_SUBSTANCES", "air.sourceSubstances") })
+        {
+            (await db.PermitTypeTables.SingleAsync(t => t.PermitTypeDefId == type.Id && t.Code == code)).AssignSystemRole(role);
+        }
+
+        await db.SaveChangesAsync();
+
         // НАЕ й речовини - власні довідники прогону (поле з кодом NaeCode / SUBSTANCE_CODE, як у промислових довідниках).
         var nae = new RegistryDef(EcrCode.Create($"NAE_{tag}"), Name("NAE"), isTemporal: false);
         var substance = new RegistryDef(EcrCode.Create($"SUB_{tag}"), Name("Substances"), isTemporal: false);
@@ -228,15 +236,22 @@ public sealed partial class ReportViewStableTests
         await db.SaveChangesAsync();
 
         var fields = new Dictionary<string, int>(StringComparer.Ordinal);
-        async Task<int> FieldAsync(int def, string code, CellDataType dataType, int? target = null, bool compose = false)
+        async Task<int> FieldAsync(int def, string code, CellDataType dataType, int? target = null, bool compose = false, string? role = null)
         {
             var existing = await db.RegistryFieldDefs.FirstOrDefaultAsync(f => f.RegistryDefId == def && f.Code == code);
             if (existing is not null)
             {
+                if (role is not null)
+                {
+                    existing.AssignSystemRole(role);
+                    await db.SaveChangesAsync();
+                }
+
                 return existing.Id;
             }
 
             var field = new RegistryFieldDef(def, EcrCode.Create(code), Name(code), dataType, 1);
+            field.AssignSystemRole(role);
             if (target is { } t)
             {
                 field.PointTo(t);
@@ -252,17 +267,17 @@ public sealed partial class ReportViewStableTests
             return field.Id;
         }
 
-        fields["H:Permit_Number"] = await FieldAsync(header, "Permit_Number", CellDataType.String);
-        fields["H:Location"] = await FieldAsync(header, "Location", CellDataType.String);
+        fields["H:Permit_Number"] = await FieldAsync(header, "Permit_Number", CellDataType.String, role: "permit.number");
+        fields["H:Location"] = await FieldAsync(header, "Location", CellDataType.String, role: "permit.location");
         fields["S:PERMIT"] = await FieldAsync(sources, "PERMIT", CellDataType.Lookup, header, compose: true);
-        fields["S:NAE"] = await FieldAsync(sources, "NAE", CellDataType.Lookup, nae.Id);
-        fields["S:SOURCE_NAME"] = await FieldAsync(sources, "SOURCE_NAME", CellDataType.String);
+        fields["S:NAE"] = await FieldAsync(sources, "NAE", CellDataType.Lookup, nae.Id, role: "air.nae");
+        fields["S:SOURCE_NAME"] = await FieldAsync(sources, "SOURCE_NAME", CellDataType.String, role: "air.sourceName");
         fields["U:PERMIT"] = await FieldAsync(substances, "PERMIT", CellDataType.Lookup, header, compose: true);
-        fields["U:SOURCE"] = await FieldAsync(substances, "SOURCE", CellDataType.Lookup, sources);
-        fields["U:SUBSTANCE"] = await FieldAsync(substances, "SUBSTANCE", CellDataType.Lookup, substance.Id);
-        fields["U:TONS_PER_YEAR"] = await FieldAsync(substances, "TONS_PER_YEAR", CellDataType.Decimal);
-        var naeCode = await FieldAsync(nae.Id, "NaeCode", CellDataType.String);
-        var substanceCode = await FieldAsync(substance.Id, "SUBSTANCE_CODE", CellDataType.String);
+        fields["U:SOURCE"] = await FieldAsync(substances, "SOURCE", CellDataType.Lookup, sources, role: "air.source");
+        fields["U:SUBSTANCE"] = await FieldAsync(substances, "SUBSTANCE", CellDataType.Lookup, substance.Id, role: "air.substance");
+        fields["U:TONS_PER_YEAR"] = await FieldAsync(substances, "TONS_PER_YEAR", CellDataType.Decimal, role: "air.tonsPerYear");
+        var naeCode = await FieldAsync(nae.Id, "NaeCode", CellDataType.String, role: "nae.code");
+        var substanceCode = await FieldAsync(substance.Id, "SUBSTANCE_CODE", CellDataType.String, role: "substance.code");
 
         return new AirKit(header, sources, substances, nae.Id, substance.Id, naeCode, substanceCode, fields);
     }

@@ -2,7 +2,7 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
 import { formatLocale } from '@/shared/format';
 import { decimalTextOf } from './rounding';
-import { effectiveDefault } from './rowDefaults';
+import { storedOrDefault } from './rowDefaults';
 import { finish, StepRows, type Steps } from './slicedWork';
 import { isDataRow } from './tableQueryBasics';
 
@@ -40,6 +40,12 @@ export interface ColumnTotal {
   readonly sum: string;
   /** How many cells took part in it. */
   readonly count: number;
+}
+
+/** What the totals cells read when they are drawn; `note` - why there are no sums yet (server totals of a long table). */
+export interface TotalsView {
+  readonly get: (columnCode: string) => ColumnTotal | undefined;
+  readonly note?: () => string | null;
 }
 
 /**
@@ -106,7 +112,7 @@ function valueAt(
   if (overlay.overrides?.has(key) === true) return overlay.overrides.get(key);
 
   // ✎ B175: the row default overrides the column default — the same one the grid shows (`gridRows`).
-  return row.cells[column.code] ?? effectiveDefault(row, column) ?? '';
+  return storedOrDefault(row, column);
 }
 
 /**

@@ -809,6 +809,7 @@ public sealed partial class MaterializeCollectedDataJob
                     task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
 
                 applied += written.Applied;
+                _conflicts |= written.WriteConflicts is { Count: > 0 };
                 kept += written.KeptManual.Count;
 
                 // ⛔ HSE301 A4: new numbers are a recalculation of the document for the period; the queue merges repeats.

@@ -424,6 +424,11 @@ public sealed class RegistryFieldDefConfiguration : IEntityTypeConfiguration<Reg
                .OnDelete(DeleteBehavior.Restrict)
                .HasConstraintName("FK_RegField_Level");
         builder.HasIndex(x => x.LevelId).HasDatabaseName("IX_RegistryFieldDef_Level").HasFilter("[LevelId] IS NOT NULL");
+
+        // integ-permit-field-roles: one field per role in a registry.
+        builder.Property(x => x.SystemRole).HasMaxLength(64);
+        builder.HasIndex(x => new { x.RegistryDefId, x.SystemRole }).IsUnique().HasFilter("[SystemRole] IS NOT NULL")
+               .HasDatabaseName("UX_RegistryFieldDef_SystemRole");
     }
 }
 

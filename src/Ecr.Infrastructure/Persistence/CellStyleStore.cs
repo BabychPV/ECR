@@ -25,6 +25,30 @@ public sealed class CellStyleStore(EcrDbContext db) : ICellStyleStore
     }
 
     /// <inheritdoc />
+    /// <remarks>One plan for a page of any size: the ids are one JSON parameter, each a seek on <c>PK_CellStyle</c>.</remarks>
+    public async Task<IReadOnlyList<CellStyle>> ReadRowsAsync(
+        PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        if (rowIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = System.Text.Json.JsonSerializer.Serialize(rowIds);
+        return await db.CellStyles
+            .FromSql($"""
+                SELECT s.*
+                  FROM OPENJSON({ids}) WITH (Id bigint '$') AS j
+                 INNER LOOP JOIN doc.CellStyle AS s WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId)))
+                    ON s.PeriodKey = {periodKey.Value} AND s.TableRowId = j.Id
+                """)
+            .AsNoTracking()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellStyle>>> ReadInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct)
     {

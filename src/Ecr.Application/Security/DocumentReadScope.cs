@@ -32,6 +32,10 @@ public sealed class DocumentReadScope
     private readonly int _projectId;
     private readonly PeriodKey? _period;
     private readonly TemplateVersionSnapshot _snapshot;
+
+    /// <summary>The template structure these bounds were built on (all versions of the project's periods, merged).</summary>
+    public TemplateVersionSnapshot Snapshot => _snapshot;
+
     private readonly IReadOnlyList<ParticipationGrant> _grants;
     private readonly int? _ownerUserId;
     private readonly Dictionary<int, byte> _monthOfColumn;

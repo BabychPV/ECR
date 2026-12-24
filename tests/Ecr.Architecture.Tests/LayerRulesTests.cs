@@ -182,6 +182,9 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Persistence/PeriodStore.cs", "db.PeriodPolicies", 1),
         ("src/Ecr.Infrastructure/Persistence/Deletion/SourceDeletionStore.cs", "db.SourceDeletions", 1),
 
+        // The month keys of all projects, each once: twelve a year. A month left out could hold a typed value nobody would see any more.
+        ("src/Ecr.Infrastructure/Persistence/RowMonthFill.cs", "db.Periods", 1),
+
         // Permit groups and types: tens. A missing one takes its rows off the permit sheets.
         ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroups", 4),
         ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroupMembers", 1),
@@ -202,6 +205,9 @@ public sealed class LayerRulesTests
 
         // Not a whole table: the document and the month are in the query this one is built on.
         ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)", 1),
+
+        // The rows of one page: their ids are the parameter, each a seek.
+        ("src/Ecr.Infrastructure/Persistence/CellStyleStore.cs", "FROM OPENJSON({ids})", 1),
 
         // Reads no table: one row for each month the caller put into the parameter.
         ("src/Ecr.Infrastructure/Persistence/MonthTemplateVersions.cs", "FROM OPENJSON({json})", 1),
