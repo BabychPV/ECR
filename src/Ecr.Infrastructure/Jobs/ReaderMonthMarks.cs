@@ -39,7 +39,9 @@ public sealed class ReaderMonthMarks(
     // Remembers the columns that no other month reads: an edit of a month then asks nothing. Without it every edit asks.
     IMemoryCache? memory = null, CacheLifetimes? lifetimes = null,
     // The names under which scripts read a column; without it only common columns written by people are marked.
-    IMetadataCache? metadata = null)
+    IMetadataCache? metadata = null,
+    // The gate of the automatic recalculation: the formulas of a document without methodologies then ask the database nothing.
+    BoundTablesCache? boundTables = null)
 {
     private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool Frozen);
 
@@ -127,9 +129,10 @@ public sealed class ReaderMonthMarks(
     /// it are marked with it. The formulas of a calculation are not followed: its run would find its own months out of date.
     /// </summary>
     /// <param name="editedMonths">Months whose own journal holds the edit.</param>
-    public IDisposable FollowFormulas(IEnumerable<int> editedMonths)
+    /// <param name="templateVersions">Template versions of the document, if they are already read; <c>null</c> - not known.</param>
+    public IDisposable FollowFormulas(IEnumerable<int> editedMonths, Func<IReadOnlySet<int>?>? templateVersions = null)
     {
-        _pass = new EditPass([.. editedMonths]);
+        _pass = new EditPass([.. editedMonths], templateVersions);
         return new Following(this);
     }
 
@@ -175,7 +178,7 @@ public sealed class ReaderMonthMarks(
     private async Task MarkReadersAsync(
         EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct)
     {
-        if (metadata is null)
+        if (metadata is null || await HasNoMethodologyAsync(pass, ct).ConfigureAwait(false))
         {
             return;
         }
@@ -240,6 +243,30 @@ public sealed class ReaderMonthMarks(
                 await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// No table of the document has a methodology. Bindings are remembered for <see cref="BoundTablesCache.Lifetime"/>, as for the automatic
+    /// recalculation; anything not known is asked.
+    /// </summary>
+    private async Task<bool> HasNoMethodologyAsync(EditPass pass, CancellationToken ct)
+    {
+        if (boundTables is null || metadata is null || pass.TemplateVersions?.Invoke() is not { Count: > 0 } versions)
+        {
+            return false;
+        }
+
+        var bound = await boundTables.GetAsync(db, ct).ConfigureAwait(false);
+        foreach (var versionId in versions)
+        {
+            var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+            if (snapshot.Sheets.SelectMany(s => s.Tables).Any(t => bound.Contains(t.Id)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private async Task<Dictionary<int, int>> VersionsOfAsync(EditPass pass, IEnumerable<int> columnIds, CancellationToken ct)
@@ -336,8 +363,10 @@ public sealed class ReaderMonthMarks(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-    private sealed class EditPass(HashSet<int> months)
+    private sealed class EditPass(HashSet<int> months, Func<IReadOnlySet<int>?>? templateVersions = null)
     {
+        public Func<IReadOnlySet<int>?>? TemplateVersions { get; } = templateVersions;
+
         /// <summary>Months whose own journal holds the edit.</summary>
         public HashSet<int> Months { get; } = months;
 
