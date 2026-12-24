@@ -33,6 +33,10 @@ export interface AskedMonth {
   readonly seq: number;
 }
 
+/** One count for all sheets and documents: whoever remembers the last request it has seen may outlive a sheet. */
+let requests = 0;
+const nextRequest = (): number => (requests += 1);
+
 interface Entry {
   picks: { decide: number | null; reopen: number | null };
   /** By the state mark of a column. */
@@ -79,8 +83,7 @@ export function pickDecisionMonth(documentId: number, sheetDefId: number, period
  */
 export function chooseMarkedMonth(documentId: number, sheetDefId: number, periodKey: number, kind: DecisionKind): void {
   pickDecisionMonth(documentId, sheetDefId, periodKey, kind);
-  const entry = entryOf(keyOf(documentId, sheetDefId));
-  entry.marked = { periodKey, seq: (entry.marked?.seq ?? 0) + 1 };
+  entryOf(keyOf(documentId, sheetDefId)).marked = { periodKey, seq: nextRequest() };
   changed();
 }
 
@@ -96,7 +99,7 @@ export function useMarkedMonth(documentId: number, sheetDefId: number): AskedMon
 let columnShown: (AskedMonth & { readonly documentId: number }) | null = null;
 
 export function showMonthColumn(documentId: number, periodKey: number): void {
-  columnShown = { documentId, periodKey, seq: (columnShown?.seq ?? 0) + 1 };
+  columnShown = { documentId, periodKey, seq: nextRequest() };
   changed();
 }
 

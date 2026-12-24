@@ -163,15 +163,7 @@ public sealed class RecalculateDocumentHandler(
         if (sheetDefId is { } targetSheetId
             && !await documents.HasSheetAsync(documentId, targetSheetId, ct).ConfigureAwait(false))
         {
-            throw new Errors.NotFoundException(
-                "ECR-DOC-0404",
-                $"Аркуша {targetSheetId} немає в складі документа {documentId}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-DOC-0404.sheetNotInDocument",
-                    ["sheetDefId"] = targetSheetId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                });
+            throw DocumentVisibility.SheetNotInDocument(documentId, targetSheetId);
         }
 
         // ⛔ Схований від читача аркуш — та сама відмова, що й аркуш поза складом.

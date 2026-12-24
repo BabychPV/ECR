@@ -1,3 +1,4 @@
+using Ecr.Application.Health.JobWindows;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,12 @@ namespace Ecr.Api.Startup;
 /// ⚠ Вимикається ключем <see cref="EnabledKey"/> (за замовчуванням увімкнено). Вимикає його лише тестовий хост
 /// (<c>EcrApiFactory</c>): там журнал спільної бази колекції заповнюють інші тести старими годинниками, і наздоганяння
 /// запускало б справжні нічні задачі на кожному старті хоста.
+/// </para>
+/// <para>
+/// The consistency check reads the whole database, so it is caught up only at night: inside the night window of the cleanup
+/// (<see cref="SupersededPurgeOptions.InNightWindowAt"/>), the only night window an administrator sets. A daytime start leaves it to the
+/// nightly schedule; if the service is down every night, the <c>consistency</c> health card says that the check is overdue.
+/// A run by hand does not come through here and starts at any hour.
 /// </para>
 /// </remarks>
 public static class NightlyCatchUp
@@ -90,13 +97,18 @@ public static class NightlyCatchUp
     /// <param name="ct">Скасування.</param>
     /// <param name="purge">Налаштування прибирання прогонів (нічне вікно); <c>null</c> — лише правило доби.</param>
     /// <param name="zone">Пояс нічного вікна; <c>null</c> — пояс сервера.</param>
+    /// <param name="checkTime">
+    /// Scheduled time of the consistency check: when it still comes in this night, the schedule starts the check and the catch-up
+    /// does not; <c>null</c> - unknown.
+    /// </param>
     public static async Task<IReadOnlyList<string>> EnqueueMissedAsync(
         IReadOnlyDictionary<string, DateTime> lastRuns,
         IBackgroundJobScheduler scheduler,
         DateTime utcNow,
         CancellationToken ct,
         SupersededPurgeOptions? purge = null,
-        TimeZoneInfo? zone = null)
+        TimeZoneInfo? zone = null,
+        JobWindow? checkTime = null)
     {
         ArgumentNullException.ThrowIfNull(lastRuns);
         ArgumentNullException.ThrowIfNull(scheduler);
@@ -105,9 +117,10 @@ public static class NightlyCatchUp
         // одразу, хоч би якою свіжою була відмітка (нічний бюджет задачі не дасть видаляти двічі за вікно). Поза вікном —
         // правило доби, як для решти (прохід лише лічить; видалення зробить найближчий тік вікна).
         var sweepWindowOpen = purge is { Enabled: true } && purge.InNightWindowAt(utcNow, zone ?? TimeZoneInfo.Local);
+        var checkAllowed = CheckMayStart(purge ?? SupersededPurgeOptions.Off, utcNow, zone ?? TimeZoneInfo.Local, checkTime);
         var missed = Codes
             .Where(code => lastRuns.TryGetValue(code, out var last)
-                           && (utcNow - last > MaxAge
+                           && ((utcNow - last > MaxAge && (checkAllowed || code != Infrastructure.Jobs.ConsistencyCheckJob.Code))
                                || (sweepWindowOpen && code == Infrastructure.Jobs.SupersededResultsSweepJob.Code)))
             .ToList();
 
@@ -139,6 +152,11 @@ public static class NightlyCatchUp
 
         return missed;
     }
+
+    /// <summary>Whether an overdue consistency check may start now: it is night, and its own schedule does not start it later this night.</summary>
+    private static bool CheckMayStart(SupersededPurgeOptions night, DateTime utcNow, TimeZoneInfo zone, JobWindow? checkTime)
+        => night.NightWindowUtc(utcNow, zone) is { } window
+           && !(checkTime is { } time && time.NextRunUtc(utcNow, zone) < window.EndUtc);
 
     /// <summary>Ціль постановки наздоганяння (<see cref="IBackgroundJobScheduler.EnqueueCoalescedAsync{TJob}"/>).</summary>
     /// <remarks>
