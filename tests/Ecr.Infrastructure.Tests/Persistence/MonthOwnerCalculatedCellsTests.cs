@@ -54,6 +54,33 @@ public sealed class MonthOwnerCalculatedCellsTests(SqlServerFixture sql) : IDisp
     }
 
     /// <summary>
+    /// fx-one-cell-two-numbers: a page has at most 2,000 rows (<c>GetTableSliceHandler.MaxHeadRows</c>), and its columns are asked for by id. With
+    /// 150 of them the statement must stay below the 2,100 parameters of SQL Server and find the same cells.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task A_full_page_with_many_columns_fits_into_one_statement()
+    {
+        var s = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var key = await db.TableRows.AsNoTracking().Where(r => s.Document.RowIds.Contains(r.Id)).OrderBy(r => r.Id)
+            .Select(r => r.RowKeyValue).FirstAsync();
+        int[] periods = [.. Enumerable.Range(1, 12).Select(m => (Year * 100) + m)];
+        int[] wanted = [.. s.Expected.Keys];
+        int[] columns = [.. wanted, .. Enumerable.Range(1, 150 - wanted.Length).Select(i => int.MaxValue - i)];
+
+        var few = await MonthRoutedCellStore.OwnerComputedCellsQuery(
+            db, s.Document.DocumentId, periods, [s.Document.TableDefId], [periods[0]], [key], wanted).ToListAsync();
+        var full = await MonthRoutedCellStore.OwnerComputedCellsQuery(
+            db, s.Document.DocumentId, periods, [s.Document.TableDefId], [periods[0]],
+            [key, .. Enumerable.Range(1, 1999).Select(i => $"NOROW{i}")], columns).ToListAsync();
+
+        Assert.NotEmpty(few);
+        Assert.Equal(
+            few.Select(c => (c.OwnerPeriodKey, c.ColumnDefId)).Order(), full.Select(c => (c.OwnerPeriodKey, c.ColumnDefId)).Order());
+    }
+
+    /// <summary>
     /// AC-D: June shows, for each calculated column, the cell of the month that owns it: every kind of value, a value typed by hand
     /// (not calculated) as such, an own stale copy of June hidden.
     /// </summary>

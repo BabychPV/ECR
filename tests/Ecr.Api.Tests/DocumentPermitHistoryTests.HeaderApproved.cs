@@ -122,9 +122,14 @@ public sealed partial class DocumentPermitHistoryTests
             ("ECR-ACCS-0403", messageKey, "DocumentApproved"),
             (problem.GetProperty("errorCode").GetString(), problem.GetProperty("messageKey").GetString(), problem.GetProperty("reason").GetString()));
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var code = await db.TableInstances.Where(t => t.Id == s.TableInstanceId)
+        var sheet = await db.TableInstances.Where(t => t.Id == s.TableInstanceId)
             .Join(db.TableDefs, t => t.TableDefId, d => d.Id, (_, d) => d.SheetDefId)
-            .Join(db.SheetDefs, id => id, h => h.Id, (_, h) => h.Code).SingleAsync().ConfigureAwait(false);
-        Assert.Equal($"{code}: {month}", problem.GetProperty("sheets").GetString());
+            .Join(db.SheetDefs, id => id, h => h.Id, (_, h) => h).AsNoTracking().SingleAsync().ConfigureAwait(false);
+        Assert.Equal($"{sheet.Code}: {month}", problem.GetProperty("sheets").GetString());
+
+        // fx-names-in-refusals: the codes stay for scripts, the sentence has the names.
+        var named = $"{sheet.NameL10n.Get("en")}: {month}";
+        Assert.Equal(named, problem.GetProperty("sheetNames").GetString());
+        Assert.Contains(named, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 }

@@ -22,10 +22,9 @@ import { monthQuery } from '@/shared/documentMonth';
 /** The right required by `POST …/recalculate-impacted` (`RecalculateImpactedHandler.Permission`). */
 export const RecalculatePermission = 'Calculation.Recalculate';
 
-/** Methodology code from the `methodology:<code>` label, a phrase for `template:<code>` (template formulas); another label — as is. */
+/** Who reads the registry: the code of `methodology:<code>`, the table of `formula:<sheet>.<table>`; another label — as is. */
 export function viaLabel(via: string): string {
-  if (via.startsWith('template:')) return t('registries.impact.viaTemplate', { template: via.slice('template:'.length) });
-
+  if (via.startsWith('formula:')) return t('registries.impact.viaFormula', { table: via.slice('formula:'.length) });
   return via.startsWith('methodology:') ? via.slice('methodology:'.length) : via;
 }
 

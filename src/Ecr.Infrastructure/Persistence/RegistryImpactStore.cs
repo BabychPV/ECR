@@ -19,8 +19,8 @@ public sealed class RegistryImpactStore(
     /// ⚠ Зв'язок «документ → довідник» виводиться, а не зберігається: актуальний прогін
     /// (<c>Status = Current</c>) дав результат за версією методології, а ребра версії
     /// (<c>cfg.RegistryUse</c>, <c>SourceKind = 1</c>) кажуть, що ця версія читає довідник.
-    /// Template formulas (<c>SourceKind = 0</c>) leave no rows in <c>calc.CalculationResult</c>: their documents come from the tables of
-    /// the document and its newest current run (<see cref="FormulaDocuments"/>), by the rule of <see cref="StaleFormulaRegistries"/>.
+    /// A formula of the TEMPLATE (<c>SourceKind = 0</c>) leaves no result there: its documents are found by their tables
+    /// (<see cref="FormulaReaders"/>), and such a month is affected until a run of the document that began after the change is current.
     /// <para>
     /// The list offers only what a recalculation would do: open months, and closed ones while the project window is open
     /// (<see cref="IPeriodStore.ListProjectsInRecalculationWindowAsync"/>) or while the month is reopened for the document.
@@ -93,6 +93,15 @@ public sealed class RegistryImpactStore(
     /// </remarks>
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(int registryDefId, int year, CancellationToken ct)
         => QueryAsync(registryDefId, db.Documents.AsNoTracking(), ct, (year * 100, (year * 100) + 99));
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(
+        int registryDefId, int year, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        return QueryAsync(registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, (year * 100, (year * 100) + 99));
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -312,116 +321,93 @@ public sealed class RegistryImpactStore(
         var knowsNow = clock is not null;
         var now = clock?.UtcNow ?? default;
 
-        var query =
+        var months =
+            from document in documents
+            join period in db.Periods.AsNoTracking() on document.ProjectId equals period.ProjectId
+            where period.PeriodKeyValue >= firstPeriod && period.PeriodKeyValue <= lastPeriod
+                  && (anyState || period.State == PeriodState.Open || period.State == PeriodState.Grace
+                      || (period.State == PeriodState.Closed
+                          && (windowed.Contains(document.ProjectId)
+                              || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == document.Id && x.PeriodKeyValue == period.PeriodKeyValue
+                                                                                && x.ClosedAt == null && x.OpenUntil > now)))))
+            select new { document.Id, document.BusinessKey, document.ProjectId, PeriodKey = period.PeriodKeyValue, period.State };
+
+        var methodologies =
             from use in db.RegistryUses.AsNoTracking()
             where use.SourceKind == RegistryUse.MethodologyVersionSource && use.RegistryDefId == registryDefId
-            join result in db.CalculationResults.AsNoTracking()
-                on use.SourceId equals result.MethodologyVersionId
+            join result in db.CalculationResults.AsNoTracking() on use.SourceId equals result.MethodologyVersionId
             join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
             where run.Status == CalculationRun.CurrentStatus
                   && (anyRun || (run.InputsAsOfUtc ?? run.StartedAt) < changedAt)
-                  && result.PeriodKey >= firstPeriod && result.PeriodKey <= lastPeriod
-            join document in documents on result.DocumentId equals document.Id
-            join period in db.Periods.AsNoTracking()
-                on new { document.ProjectId, result.PeriodKey }
-                equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
-            where anyState || period.State == PeriodState.Open || period.State == PeriodState.Grace
-                  || (period.State == PeriodState.Closed
-                      && (windowed.Contains(document.ProjectId)
-                          || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == document.Id && x.PeriodKeyValue == result.PeriodKey
-                                                                            && x.ClosedAt == null && x.OpenUntil > now))))
+            join month in months on new { Id = result.DocumentId, result.PeriodKey } equals new { Id = (long?)month.Id, month.PeriodKey }
             join version in db.MethodologyVersions.AsNoTracking() on use.SourceId equals version.Id
             join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
-            select new
-            {
-                document.Id,
-                document.BusinessKey,
-                document.ProjectId,
-                result.PeriodKey,
-                period.State,
-                methodology.Code,
-                OfTemplate = false,
-            };
-
-        // A change of a source document reaches a registry only through methodologies: their own list, no template formulas.
-        var all = changedAt is not { } changed
-            ? query.Distinct()
-            : query.Union(FormulaDocuments(registryDefId, documents, changed, anyState, windowed, clock?.UtcNow).Select(r => new
-            {
-                r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, r.Code, OfTemplate = true,
-            }));
-        var rows = await all
-            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey).ThenBy(r => r.OfTemplate).ThenBy(r => r.Code)
+            select new { month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, MethodologyCode = methodology.Code };
+        var byMethodology = await methodologies
+            .Distinct()
+            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey).ThenBy(r => r.MethodologyCode)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(r => new RegistryImpactRow(
-            r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State,
-            r.OfTemplate ? string.Empty : r.Code, r.OfTemplate ? r.Code : null))];
+        // A recalculation makes its run current even in a document without methodologies, so a recalculated month leaves the list.
+        var byFormula = await (
+                from read in FormulaReaders(db, [registryDefId])
+                join month in months on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
+                where anyRun || !db.CalculationRuns.Any(run => run.Status == CalculationRun.CurrentStatus
+                                                              && run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
+                                                              && (run.DocumentId == month.Id || run.DocumentId == null)
+                                                              && (run.InputsAsOfUtc ?? run.StartedAt) >= changedAt)
+                join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
+                join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                select new { month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, Sheet = sheet.Code, Table = table.Code })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return
+        [
+            .. byMethodology.Select(r => new RegistryImpactRow(r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, r.MethodologyCode))
+                .Concat(byFormula.OrderBy(r => r.Sheet, StringComparer.Ordinal).ThenBy(r => r.Table, StringComparer.Ordinal)
+                    .Select(r => new RegistryImpactRow(
+                        r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, string.Empty, $"{r.Sheet}.{r.Table}")))
+                .OrderBy(r => r.DocumentId).ThenBy(r => r.PeriodKey),
+        ];
     }
 
     /// <summary>
-    /// Documents of the same months as the list of methodologies (<see cref="QueryAsync"/>) whose template formulas read the registry and whose newest current run (own or of the whole project)
-    /// started before the change. No run - no line.
+    /// The one answer to "who reads these reference lists by a formula of its template": the tables with such a formula, in every month of a
+    /// document that has them. Opening a month creates all its tables, so a month that only shows a value kept in another month is there too.
     /// </summary>
-    private IQueryable<FormulaDocument> FormulaDocuments(
-        int registryDefId, IQueryable<Ecr.Domain.Entities.Documents.Document> documents, DateTime changedAt,
-        bool anyState, IReadOnlyList<int> windowed, DateTime? clockNow)
+    /// <param name="db">The context.</param>
+    /// <param name="registryDefIds">Reference lists.</param>
+    internal static IQueryable<FormulaReader> FormulaReaders(EcrDbContext db, IReadOnlyCollection<int> registryDefIds)
     {
-        var runs = FullCalculation.Moments(db);
-        var knowsNow = clockNow is not null;
-        var now = clockNow ?? default;
-
-        return
-           from use in db.RegistryUses.AsNoTracking()
-           where use.SourceKind == RegistryUse.TemplateFormulaSource && use.RegistryDefId == registryDefId
-           join formula in db.FormulaDefs.AsNoTracking() on use.SourceId equals formula.Id
-           where !formula.IsDeleted
-           join instance in db.TableInstances.AsNoTracking() on formula.TableDefId equals instance.TableDefId
-           join document in documents on instance.DocumentId equals document.Id
-           join period in db.Periods.AsNoTracking()
-               on new { document.ProjectId, PeriodKey = instance.PeriodKeyValue }
-               equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
-           where anyState || period.State == PeriodState.Open || period.State == PeriodState.Grace
-                 || (period.State == PeriodState.Closed
-                     && (windowed.Contains(document.ProjectId)
-                         || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == document.Id && x.PeriodKeyValue == instance.PeriodKeyValue
-                                                                           && x.ClosedAt == null && x.OpenUntil > now))))
-           where runs
-               .Where(r => r.ProjectId == document.ProjectId && r.PeriodKey == instance.PeriodKeyValue
-                           && (r.DocumentId == null || r.DocumentId == document.Id))
-               .OrderByDescending(r => r.Id)
-               .Select(r => (DateTime?)r.Since)
-               .FirstOrDefault() < changedAt
-           join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
-           join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
-           join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
-           join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
-           select new FormulaDocument
-           {
-               Id = document.Id,
-               BusinessKey = document.BusinessKey,
-               ProjectId = document.ProjectId,
-               PeriodKey = instance.PeriodKeyValue,
-               State = period.State,
-               Code = template.Code,
-           };
+        var ids = registryDefIds.ToList();
+        var tables = (
+                from use in db.RegistryUses.AsNoTracking()
+                where use.SourceKind == RegistryUse.TemplateFormulaSource && ids.Contains(use.RegistryDefId)
+                join formula in db.FormulaDefs.AsNoTracking() on use.SourceId equals formula.Id
+                select new { use.RegistryDefId, formula.TableDefId })
+            .Distinct();
+        return from table in tables
+               join instance in db.TableInstances.AsNoTracking() on table.TableDefId equals instance.TableDefId
+               select new FormulaReader
+               {
+                   RegistryDefId = table.RegistryDefId, TableDefId = table.TableDefId, DocumentId = instance.DocumentId,
+                   PeriodKey = instance.PeriodKeyValue,
+               };
     }
 
-    /// <summary>A document of <see cref="FormulaDocuments"/>.</summary>
-    private sealed class FormulaDocument
+    /// <summary>Row of <see cref="FormulaReaders"/>: property names, so EF translates what is composed over it.</summary>
+    internal sealed class FormulaReader
     {
-        public long Id { get; init; }
+        public int RegistryDefId { get; init; }
 
-        public string BusinessKey { get; init; } = string.Empty;
+        public int TableDefId { get; init; }
 
-        public int ProjectId { get; init; }
+        public long DocumentId { get; init; }
 
         public int PeriodKey { get; init; }
-
-        public PeriodState State { get; init; }
-
-        public string Code { get; init; } = string.Empty;
     }
 
     /// <summary>Документи дозволених проєктів — фільтр іде в SQL, до <c>TOP</c> (S18).</summary>

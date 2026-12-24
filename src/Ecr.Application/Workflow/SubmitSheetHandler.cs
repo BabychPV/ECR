@@ -214,15 +214,7 @@ public sealed class SubmitSheetHandler(
             || (sheetCopyId is { } copy
                 && !await documents.HasSheetCopyAsync(documentId, sheetDefId, copy, ct).ConfigureAwait(false)))
         {
-            throw new NotFoundException(
-                "ECR-DOC-0404",
-                $"Аркуша {sheetDefId} немає в складі документа {documentId}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-DOC-0404.sheetNotInDocument",
-                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                });
+            throw Documents.DocumentVisibility.SheetNotInDocument(documentId, sheetDefId);
         }
 
         // ⛔ Схований від читача аркуш — та сама відмова, що й аркуш поза складом, ДО перевірки
@@ -310,24 +302,26 @@ public sealed class SubmitSheetHandler(
             throw new AccessDeniedException(
                 "ECR-ACCS-0403",
                 $"Подання аркуша {sheetDefId} відхилено: {decision.Reason}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-ACCS-0403.submitDenied",
-                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["reason"] = decision.Reason.ToString(),
-                    // ✎ D-285: «рівень замалий» для ПОДАННЯ має власний текст — він
-                    // називає право Document.Submit; загальний `deny.InsufficientGrantLevel`
-                    // бачать і при вставці в комірку, і при погодженні.
-                    // ✎ D-441: «період ще не відкрито» для ПОДАННЯ теж має власний текст —
-                    // загальний `deny.PeriodNotOpenYet` говорить про введення даних.
-                    ["reasonKey"] = decision.Reason switch
+                await Documents.RefusedSheet.NameAsync(
+                    new Dictionary<string, object?>
                     {
-                        EditDenyReason.InsufficientGrantLevel => SubmitInsufficientLevelReasonKey,
-                        EditDenyReason.PeriodNotOpenYet => SubmitPeriodNotOpenReasonKey,
-                        EditDenyReason.NoGrant => SubmitNoRightReasonKey,
-                        _ => $"deny.{decision.Reason}",
+                        ["messageKey"] = "err.ECR-ACCS-0403.submitDenied",
+                        ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["reason"] = decision.Reason.ToString(),
+                        // ✎ D-285: «рівень замалий» для ПОДАННЯ має власний текст — він
+                        // називає право Document.Submit; загальний `deny.InsufficientGrantLevel`
+                        // бачать і при вставці в комірку, і при погодженні.
+                        // ✎ D-441: «період ще не відкрито» для ПОДАННЯ теж має власний текст —
+                        // загальний `deny.PeriodNotOpenYet` говорить про введення даних.
+                        ["reasonKey"] = decision.Reason switch
+                        {
+                            EditDenyReason.InsufficientGrantLevel => SubmitInsufficientLevelReasonKey,
+                            EditDenyReason.PeriodNotOpenYet => SubmitPeriodNotOpenReasonKey,
+                            EditDenyReason.NoGrant => SubmitNoRightReasonKey,
+                            _ => $"deny.{decision.Reason}",
+                        },
                     },
-                });
+                    documents, documentId, sheetDefId, sheetCopyId, ct).ConfigureAwait(false));
         }
 
         // ✎ B80 (N2b, R3.1 A3): місяць документа-джерела (HSE400) не затверджено — подання неможливе. Після рішення про
@@ -514,17 +508,18 @@ public sealed class SubmitSheetHandler(
         {
             // ✎ B2 L2 (знахідка 15): значення шапки — у Id полів версії ПЕРІОДУ (як `snapshot`), а не чинної версії.
             var rawHeader = await headers.GetValuesForVersionAsync(documentId, templateVersionId, ct).ConfigureAwait(false);
-            var emptyCodes = Validation.RequiredHeaderCheck.EmptyCodes(requiredHeaderFields, rawHeader);
-            if (emptyCodes.Count > 0)
+            var emptyFields = Validation.RequiredHeaderCheck.EmptyFields(requiredHeaderFields, rawHeader);
+            if (emptyFields.Count > 0)
             {
                 throw new BusinessRuleException(
                     ErrorCodes.HeaderValueInvalid,
-                    $"Подання неможливе: порожніх обов'язкових полів шапки — {emptyCodes.Count}.",
+                    $"Подання неможливе: порожніх обов'язкових полів шапки — {emptyFields.Count}.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = RequiredHeaderMessageKey,
-                        ["headerFieldCodes"] = string.Join(", ", emptyCodes),
-                        ["fields"] = emptyCodes,
+                        ["headerFieldCodes"] = Validation.RequiredHeaderCheck.Codes(emptyFields),
+                        ["headerFieldNames"] = Validation.RequiredHeaderCheck.Names(emptyFields),
+                        ["fields"] = emptyFields.Select(f => f.Code).ToList(),
                     });
             }
         }
@@ -659,9 +654,9 @@ public sealed class SubmitSheetHandler(
         {
             var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
             var plans = await requiredInputs
-                .PlanManyAsync(documentId, key.Value, templateVersionId, [.. sheetInstances.Select(i => tables[i.TableDefId]).Distinct()], ct, snapshot)
+                .PlanManyAsync(documentId, key.Value, templateVersionId, [.. sheetInstances.Select(i => (tables[i.TableDefId], i.SheetCopyId))], ct, snapshot)
                 .ConfigureAwait(false);
-            var planned = sheetInstances.Where(i => plans.ContainsKey(i.TableDefId)).ToList();
+            var planned = sheetInstances.Where(i => plans.ContainsKey((i.TableDefId, i.SheetCopyId))).ToList();
             var unread = planned.Select(i => i.TableInstanceId).Where(id => !cellsByInstance.ContainsKey(id)).ToList();
             IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> extraCells = unread.Count == 0
                 ? new Dictionary<long, IReadOnlyList<CellRecord>>()
@@ -680,7 +675,7 @@ public sealed class SubmitSheetHandler(
                 var cells = cellsByInstance.TryGetValue(id, out var read) ? read : extraCells.GetValueOrDefault(id) ?? [];
                 rowIdsByTable.TryAdd(table.Id, rowIds);
                 var listed = Documents.RequiredInputs.RequiredInputsScanner.Scan(
-                    plans[table.Id], table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
+                    plans[(table.Id, instance.SheetCopyId)], table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
                     Math.Max(0, MaxRequiredInputMessages - requiredInputsListed),
                     m => m.Severity == ValidationSeverity.Error, out var total);
                 blocking.AddRange(listed);

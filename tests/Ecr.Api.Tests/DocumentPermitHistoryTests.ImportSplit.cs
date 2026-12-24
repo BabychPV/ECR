@@ -134,6 +134,12 @@ public sealed partial class DocumentPermitHistoryTests
     {
         var s = await ArrangeSplitAsync("2026-01-31", header: false).ConfigureAwait(true);
         var other = await TextColumnAsync(s).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            (await db.ColumnDefs.SingleAsync(c => c.Id == s.DataColumnId).ConfigureAwait(true)).Rename(Text("Fuel volume"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await DivideAsync(app, client, s, "2026-01-15", header: false, 5.5m, 7.25m).ConfigureAwait(true);
@@ -147,6 +153,11 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, forced.Status);
         Assert.Equal(
             "err.ECR-IMP-0422.splitNotReplaceable", JsonDocument.Parse(forced.Body).RootElement.GetProperty("messageKey").GetString());
+
+        // fx-names-in-validation: the refusal calls the column by its name; the code stays a parameter of the answer.
+        var refusal = JsonDocument.Parse(forced.Body).RootElement;
+        Assert.Contains("the marked cell Fuel volume cannot", refusal.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal(s.DataColumnCode, refusal.GetProperty("columnCode").GetString());
         Assert.Equal("old", await CellOfAsync(s, other).ConfigureAwait(true));
 
         var plain = await ApplyBookAsync(client, s, preview).ConfigureAwait(true);

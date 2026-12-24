@@ -4,6 +4,7 @@ using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -24,7 +25,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// червоний; (3) прибрати <c>run.Status == Current</c> → <c>Застарілий_прогін_не_замикає</c> червоний.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class GasCompositionStoreLockTests(SqlServerFixture sql)
+public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 11, 24, 10, 0, 0, DateTimeKind.Utc);
 
@@ -173,6 +174,110 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql)
         Assert.Empty(await DependentsAsync(f.Ids));
     }
 
+    /// <summary>
+    /// A document that reads the composition only by a formula of its template is a dependent too, in one
+    /// command whatever the number of documents. A closed month and a document without the table are not.
+    /// </summary>
+    [Theory]
+    [InlineData(PeriodState.Open, 1)]
+    [InlineData(PeriodState.Open, 300)]
+    [InlineData(PeriodState.Closed, 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Reader_by_a_template_formula_is_a_dependent(PeriodState state, int documents)
+    {
+        var f = await ArrangeAsync(state, current: false, names: false);
+        await using (var db = Context())
+        {
+            var instance = await db.TableInstances.AsNoTracking().SingleAsync(i => i.DocumentId == f.DocumentId);
+            var formula = new FormulaDef(instance.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+            formula.AssignColumn(await db.ColumnDefs.Where(c => c.TableDefId == instance.TableDefId).MinAsync(c => c.Id));
+            db.FormulaDefs.Add(formula);
+            var project = await db.Documents.Where(d => d.Id == f.DocumentId).Select(d => d.ProjectId).SingleAsync();
+            var others = Enumerable.Range(1, documents - 1).Select(n => new Document(project, $"GD{_tag}{n}", 1, Now)).ToList();
+            db.Documents.AddRange(others);
+            await db.SaveChangesAsync();
+            db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, f.Ids.Composition, "X"));
+            if (others.Count > 0)
+            {
+                var first = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", others.Count, CancellationToken.None);
+                db.TableInstances.AddRange(others.Select((d, n) => new TableInstance(new PeriodKey(f.PeriodKey), first + n, d.Id, instance.TableDefId, Now)));
+
+                // The rest of a database: 40 more tables of every document, so the reads are not those of an almost empty table.
+                var sheet = await db.TableDefs.Where(t => t.Id == instance.TableDefId).Select(t => t.SheetDefId).SingleAsync();
+                var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "t" });
+                var tables = Enumerable.Range(1, 40).Select(n => new TableDef(
+                    sheet, EcrCode.Create($"OT{n}_{_tag}"), name, n + 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed)).ToList();
+                db.TableDefs.AddRange(tables);
+                await db.SaveChangesAsync();
+                first = await new BulkCellLoader(sql.ConnectionString, 1000)
+                    .ReserveIdsAsync("doc.TableInstanceSeq", others.Count * tables.Count, CancellationToken.None);
+                db.TableInstances.AddRange(others.SelectMany(d => tables.Select(t => (Document: d.Id, Table: t.Id)))
+                    .Select((x, n) => new TableInstance(new PeriodKey(f.PeriodKey), first + n, x.Document, x.Table, Now)));
+            }
+
+            db.Documents.Add(new Document(project, $"GN{_tag}", 1, Now));
+            await db.SaveChangesAsync();
+        }
+
+        var cost = new Jobs.StatementCost();
+        await using var read = cost.Context(sql.ConnectionString);
+        var store = new GasCompositionStore(read);
+        await store.ListDependentDocumentsAsync(f.Ids, CancellationToken.None);
+        var warm = cost.Reads;
+        var dependents = await store.ListDependentDocumentsAsync(f.Ids, CancellationToken.None);
+
+        var reads = cost.Reads - warm;
+        output.WriteLine($"documents {documents}: commands {cost.Commands - 1}, logical reads {reads}");
+        Assert.True(reads > 0, "The reads were not measured.");
+        Assert.Equal(2, cost.Commands);
+        Assert.Equal(state == PeriodState.Open ? documents : 0, dependents.Count);
+        Assert.All(dependents, d => Assert.Equal((f.Ids.Composition, f.PeriodKey), (d.RegistryDefId, d.PeriodKey)));
+        Assert.Equal(state == PeriodState.Open, (await DependentsAsync(f.Ids)).ContainsKey(f.Ids.Composition));
+    }
+
+    /// <summary>
+    /// A value kept once a year, or in the month of its column, is shown in every month of the document. Opening a month creates all its
+    /// tables, whoever owns the values, so every opened month is a dependent, not only the owner; a month nobody opened has nothing to approve.
+    /// </summary>
+    [Theory]
+    [InlineData(TableLayoutKind.PerPeriodInstance)]
+    [InlineData(TableLayoutKind.MonthsInColumns)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-476")]
+    public async Task Every_opened_month_that_shows_the_formula_is_a_dependent(TableLayoutKind layout)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(layoutKind: layout, monthColumns: 12);
+        PeriodKey march = new(202603), may = new(202605);
+        await builder.AddPeriodAsync(document, march);
+        await builder.AddPeriodAsync(document, may);
+        await using var db = Context();
+        var registry = new RegistryDef(EcrCode.Create($"GO{_tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "go" }), false);
+        var formula = new FormulaDef(document.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(document.MonthColumnDefIds[0]);
+        db.RegistryDefs.Add(registry);
+        db.FormulaDefs.Add(formula);
+        db.DocumentSheets.Add(new DocumentSheet(document.DocumentId, document.SheetDefId));
+        await db.SaveChangesAsync();
+        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registry.Id, "X"));
+        await db.SaveChangesAsync();
+        await db.TemplateVersions.Where(v => v.Id == document.TemplateVersionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+        await db.Periods.Where(p => p.ProjectId == document.ProjectId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        await new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(Now))
+            .EnsureTableInstancesAsync(document.DocumentId, march, CancellationToken.None);
+
+        var dependents = await new GasCompositionStore(db).ListDependentDocumentsAsync(new GasRegistryIds(-1, -2, registry.Id, -3), CancellationToken.None);
+
+        Assert.Equal(
+            [(document.DocumentId, document.PeriodKey.Value), (document.DocumentId, march.Value)],
+            dependents.Select(d => (d.DocumentId, d.PeriodKey)).Order());
+    }
+
     /// <summary>The registry part of a publication: the implicit use through the substance list or the row filter, plus the named one.</summary>
     private async Task PublishImplicitUseAsync(Fixture f, bool rowFilter, bool named)
     {
@@ -212,7 +317,7 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql)
         return await new GasCompositionStore(db).ListDependentYearsAsync(ids, CancellationToken.None);
     }
 
-    private sealed record Fixture(GasRegistryIds Ids, int PeriodKey, int VersionId, (DateOnly PeriodStart, DateOnly PeriodEnd) Bounds = default);
+    private sealed record Fixture(GasRegistryIds Ids, int PeriodKey, int VersionId, (DateOnly PeriodStart, DateOnly PeriodEnd) Bounds, long DocumentId);
 
     /// <summary>Документ, методологія, що читає «склад» (власний довідник тесту), і актуальний прогін за період документа.</summary>
     private async Task<Fixture> ArrangeAsync(PeriodState state, bool approve = false, bool current = true, bool names = true)
@@ -267,7 +372,7 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
 
         // Інші три Id — неіснуючі довідники: залежність тримає лише «склад».
-        return new Fixture(new GasRegistryIds(-1, -2, registry.Id, -3), document.PeriodKey.Value, version.Id, (period.PeriodStart, period.PeriodEnd));
+        return new Fixture(new GasRegistryIds(-1, -2, registry.Id, -3), document.PeriodKey.Value, version.Id, (period.PeriodStart, period.PeriodEnd), document.DocumentId);
     }
 
     private EcrDbContext Context()

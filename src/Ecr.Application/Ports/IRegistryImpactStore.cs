@@ -31,6 +31,8 @@ public interface IRegistryImpactStore
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Рядки, впорядковані за документом і періодом; один рядок на методологію.</returns>
     /// <remarks>
+    /// A document that reads the registry by a formula of its template is listed too, one row per table
+    /// (<see cref="RegistryImpactRow.FormulaTable"/>), until it is recalculated after the change.
     /// A closed month is listed while the project window is open (or while the month is reopened for the document): a recalculation
     /// covers it. After that it is not, nor is a month with every sheet approved: the list must not offer what nobody would do.
     /// <see cref="PeriodState.Scheduled"/> теж поза переліком — чисел там ще немає.
@@ -77,6 +79,19 @@ public interface IRegistryImpactStore
     /// задача в черзі, межа — рік.
     /// </remarks>
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(int registryDefId, int year, CancellationToken ct);
+
+    /// <summary>
+    /// The rows of <see cref="ListImpactedForYearAsync(int, int, CancellationToken)"/> of these documents only: whether the job that is going to
+    /// read the whole list will find them. One rule for both, or submit would let a document through that the job recalculates later.
+    /// </summary>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="year">Year of the periods.</param>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The rows.</returns>
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(
+        int registryDefId, int year, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => [.. (await ListImpactedForYearAsync(registryDefId, year, ct).ConfigureAwait(false)).Where(r => documentIds.Contains(r.DocumentId))];
 
     /// <summary>
     /// B179 L2 (замінює N3 <c>ListBoundConsumersForYearAsync</c>): документи шаблонів <paramref name="templateIds"/> у
@@ -127,9 +142,7 @@ public interface IRegistryImpactStore
 /// <param name="PeriodKey">Період результатів.</param>
 /// <param name="PeriodState">Стан періоду: <c>Open</c> або <c>Grace</c>.</param>
 /// <param name="MethodologyCode">Код методології, версія якої читає довідник.</param>
-/// <param name="TemplateCode">
-/// fx-registry-use-complete: the registry is read by a formula of this template (<paramref name="MethodologyCode"/> is empty then).
-/// </param>
+/// <param name="FormulaTable">Sheet and table (<c>SHEET.TABLE</c>) whose template formula reads the registry; then there is no methodology.</param>
 public sealed record RegistryImpactRow(
     long DocumentId, string BusinessKey, int ProjectId, int PeriodKey, PeriodState PeriodState, string MethodologyCode,
-    string? TemplateCode = null);
+    string? FormulaTable = null);

@@ -162,22 +162,8 @@ public sealed partial class SupersededResultsSweepJob(
     /// </summary>
     /// <param name="options">Налаштування з конфігурації процесу.</param>
     /// <param name="ct">Скасування.</param>
-    private async Task<SupersededPurgeOptions> WithLiveWindowAsync(SupersededPurgeOptions options, CancellationToken ct)
-    {
-        if (windows is null || Application.Health.JobWindows.JobWindowCatalog.Find(Code) is not { } definition)
-        {
-            return options;
-        }
-
-        var effective = await windows.GetAsync(definition, ct).ConfigureAwait(false);
-        if (effective.Source != Application.Health.JobWindows.JobWindowSource.System
-            || effective.Window.End is not { } end)
-        {
-            return options;
-        }
-
-        return options with { NightWindowStart = effective.Window.Start, NightWindowEnd = end, NightWindowInvalid = false };
-    }
+    private Task<SupersededPurgeOptions> WithLiveWindowAsync(SupersededPurgeOptions options, CancellationToken ct)
+        => options.WithLiveWindowAsync(windows, ct);
 
     private async Task<DeleteGate> DeleteGateAsync(SupersededPurgeOptions options, long thisRunId, CancellationToken ct)
     {

@@ -1056,6 +1056,7 @@ public sealed class ImportDiffBuilder
             {
                 ["messageKey"] = ImportMessageKeys.TooManyChanges,
                 ["tableCode"] = table.Code,
+                ["tableName"] = table.NameL10n,
                 ["maxChanges"] = MaxChanges,
             });
 

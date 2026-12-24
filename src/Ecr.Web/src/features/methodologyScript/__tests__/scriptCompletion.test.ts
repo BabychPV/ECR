@@ -121,6 +121,25 @@ describe('підказки: після крапки', () => {
     expect(hours[0]?.isSnippet).toBe(true);
   });
 
+  // months-by-data: which columns are months, and of which name, is told by the server, not by the end of the code.
+  it.each([
+    { codes: ['Volume_M01', 'Volume_M02'], monthAliases: [] },
+    { codes: ['JanVolume', 'FebVolume'], monthAliases: ['Volume'] },
+    { codes: ['Quantity_M02', 'Quantity_M01'], monthAliases: ['Volume'] },
+  ])('row. offers the value by month under the name a script can read: $codes', ({ codes, monthAliases }) => {
+    const columns = codes.map((code, i) => ({ code, dataType: 'Number', isMonthColumn: true, monthNumber: i + 1 }));
+    const result = at('var x = row.|', { outline: null, tables: [{ tableCode: 'T1', columns, monthAliases }] });
+
+    expect(result.filter((i) => i.isSnippet).map((i) => i.insertText)).toEqual(['Volume[${1:period.Month}]']);
+  });
+
+  it.each(['Volume_Total', 'Volume_M05'])('row. offers a column that is not a month as it is: %s', (code) => {
+    const columns = [{ code, dataType: 'Number', isMonthColumn: false }];
+    const result = at('var x = row.|', { outline: null, tables: [{ tableCode: 'T1', columns, monthAliases: [] }] });
+
+    expect(result.map((i) => i.insertText)).toEqual([code]);
+  });
+
   it('row. без outline — усі таблиці', () => {
     expect(labels(at('row.|', { outline: null }))).toEqual(
       expect.arrayContaining(['Land_Fuel', 'Gtu_Month']),

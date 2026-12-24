@@ -483,7 +483,7 @@ interface HealthSectionProps {
  * of the jobs screen instead of the config key (`Calculations:SupersededPurge:NightWindow`). Card names are identifiers
  * of `/health/ready` checks, not a job list (the server returns that).
  */
-const ScheduledCards: ReadonlySet<string> = new Set(['calcpurge']);
+const ScheduledCards: ReadonlySet<string> = new Set(['calcpurge', 'consistency']);
 
 /** «Change the night window» link to the schedules tab of the jobs screen. */
 function JobWindowsLink(): JSX.Element {

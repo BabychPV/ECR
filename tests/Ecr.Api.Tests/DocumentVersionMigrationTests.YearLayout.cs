@@ -163,6 +163,54 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
+    /// <summary>
+    /// months-by-data: the entered column F is linked to a column the old version has already. The preview and the refusal name both
+    /// columns and nothing is moved.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "months-by-data")]
+    public async Task Two_columns_of_one_name_and_month_are_refused_by_name()
+    {
+        var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
+        try
+        {
+            string september;
+            await using (var db = y.Builder.CreateContext())
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Decimal} WHERE Id = {y.SourceF}").ConfigureAwait(true);
+                db.MonthInputAliases.Add(new MonthInputAlias(y.TargetTableDefId, y.FCode, 9, y.TargetM9));
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                september = await db.ColumnDefs.Where(c => c.Id == y.TargetM9).Select(c => (string)c.Code).SingleAsync().ConfigureAwait(true);
+            }
+
+            using var app = CreateYearApp();
+            using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
+
+            var dry = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(true);
+            var report = JsonDocument.Parse(await dry.Content.ReadAsStringAsync().ConfigureAwait(true)).RootElement;
+            Assert.Contains("monthLinkConflict", report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+            var item = Assert.Single(report.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "MonthLinkConflict");
+            Assert.Equal(
+                ($"{y.TablePath}.{y.FCode}", $"{y.TablePath}.{september}"),
+                (item.GetProperty("path").GetString()!, item.GetProperty("newValue").GetString()!));
+
+            var refused = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(true);
+            var problem = await AssertProblemAsync(
+                refused, HttpStatusCode.UnprocessableEntity, "ECR-SCHM-0422", "err.ECR-SCHM-0422.migrateMonthLinkConflict").ConfigureAwait(true);
+            var detail = JsonDocument.Parse(problem).RootElement.GetProperty("detail").GetString()!;
+            Assert.Contains($"{y.TablePath}.{y.FCode}", detail, StringComparison.Ordinal);
+            Assert.Contains($"{y.TablePath}.{september}", detail, StringComparison.Ordinal);
+            Assert.DoesNotContain("{", detail, StringComparison.Ordinal);
+            Assert.Equal(y.SourceVersionId, await YearProjectVersionAsync(y).ConfigureAwait(true));
+        }
+        finally
+        {
+            await CleanupYearAsync(y).ConfigureAwait(true);
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

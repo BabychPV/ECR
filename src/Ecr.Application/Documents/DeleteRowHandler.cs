@@ -310,7 +310,8 @@ public sealed class DeleteRowHandler(
     /// month approved on another sheet has nothing to return on this one), as the refusal of an edit does; never the column.
     /// </remarks>
     private async Task EnsureNoSharedValueOfApprovedMonthAsync(
-        Dictionary<int, HashSet<(string Sheet, int Period)>> shared, List<TableInstanceRef> instances, RowKey key, CancellationToken ct)
+        Dictionary<int, HashSet<(string Sheet, int Period)>> shared, List<TableInstanceRef> instances, RowKey key,
+        AccessProfile profile, CancellationToken ct)
     {
         if (shared.Count == 0)
         {
@@ -339,14 +340,23 @@ public sealed class DeleteRowHandler(
             .ToList();
         if (months.Count > 0)
         {
+            // ⛔ A formula of another sheet may show the value, and the person need not see that sheet: neither its name nor its code
+            // is given then, only whom to ask.
+            var scope = await access.ReadScopeAsync(profile, instances[0].DocumentId, ct).ConfigureAwait(false);
+            var visible = months.Where(m => scope.InPeriod(new PeriodKey(m.Period)).CanReadSheetCode(m.Sheet)).ToList();
+            var sheetNames = (await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false)).Sheets
+                .DistinctBy(s => s.Code).ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal);
             throw new Errors.BusinessRuleException(
                 "ECR-ROW-0409",
                 "The row cannot be deleted: approved months show its shared values.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
-                    ["months"] = DependentMonthsRule.Describe(months),
-                });
+                visible.Count == 0
+                    ? new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonthsHidden" }
+                    : new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
+                        ["months"] = DependentMonthsRule.Describe(visible),
+                        ["sheetMonths"] = DependentMonthsRule.Describe(visible, sheetNames),
+                    });
         }
     }
 
@@ -509,7 +519,7 @@ public sealed class DeleteRowHandler(
 
         await EnsureNoSharedValueOfApprovedMonthAsync(
                 SharedColumnsOfApprovedMonths(columns, statuses, mirrorPeriods, table.SheetDefId, sheetCode ?? string.Empty, rowDecision, readers, readerStatuses),
-                mirrorInstances, key, ct)
+                mirrorInstances, key, profile, ct)
             .ConfigureAwait(false);
 
         var addresses = columns.ConvertAll(c => new CellAddress(periodKey, row.Id, c.Id));

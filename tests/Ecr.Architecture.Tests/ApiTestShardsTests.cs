@@ -34,13 +34,16 @@ public sealed partial class ApiTestShardsTests
     [GeneratedRegex(@"\b(?:class|record)\s+([A-Za-z_][A-Za-z0-9_]*)")]
     private static partial Regex TypeDecl();
 
+    [GeneratedRegex(@"\[(?:Fact|Theory)\b[\s\S]*?\bpublic\s+(?:async\s+)?(?:Task|ValueTask|void)\s+([^\s(<]+)\s*\(")]
+    private static partial Regex TestMethod();
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Кожен_клас_Api_Tests_потрапляє_рівно_в_одну_частину()
     {
         var shards = Shards();
-        var classes = ApiTestClasses();
+        var classes = ClassesOrMethods(shards);
         Assert.True(classes.Count > 100, $"Знайдено лише {classes.Count} класів у tests/Ecr.Api.Tests — розбір зламано?");
 
         var lastPart = shards.Max(s => s.Part);
@@ -73,13 +76,13 @@ public sealed partial class ApiTestShardsTests
     public void Кожен_префікс_шарда_відбирає_хоч_один_клас_і_не_є_початком_іншого()
     {
         var shards = Shards();
-        var classes = ApiTestClasses();
+        var classes = ClassesOrMethods(shards);
         var prefixes = shards.Where(s => !s.Rest).SelectMany(s => s.Prefixes).ToList();
 
-        Assert.Equal(prefixes.Count, prefixes.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(prefixes.Count, prefixes.Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
         var nested = prefixes
-            .SelectMany(a => prefixes.Where(b => a != b && b.StartsWith(a, StringComparison.Ordinal)).Select(b => $"'{a}' є початком '{b}'"))
+            .SelectMany(a => prefixes.Where(b => a != b && b.StartsWith(a, StringComparison.OrdinalIgnoreCase)).Select(b => $"'{a}' є початком '{b}'"))
             .ToList();
         Assert.Empty(nested);
 
@@ -193,8 +196,29 @@ public sealed partial class ApiTestShardsTests
         Assert.Contains("keys=", output, StringComparison.Ordinal);
     }
 
+    /// <summary>As the filter <c>FullyQualifiedName~</c> of <c>dotnet test</c> compares: letter case does not matter.</summary>
     private static bool Matches(string fqn, string prefix)
-        => fqn.Contains("Ecr.Api.Tests." + prefix, StringComparison.Ordinal);
+        => fqn.Contains("Ecr.Api.Tests." + prefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The classes; a class that the shards split (a prefix <c>Class.X</c>) stands as its test methods.</summary>
+    private static List<string> ClassesOrMethods(List<Shard> shards)
+    {
+        var classes = ApiTestClasses();
+        var split = classes
+            .Where(c => shards.SelectMany(s => s.Prefixes).Any(p => ("Ecr.Api.Tests." + p).StartsWith(c + ".", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var result = classes.Except(split, StringComparer.Ordinal).ToList();
+        foreach (var name in split)
+        {
+            var type = new Regex($@"\bclass\s+{Regex.Escape(name[(name.LastIndexOf('.') + 1)..])}\b", RegexOptions.None, TimeSpan.FromSeconds(5));
+            var methods = ApiTestFiles().Select(File.ReadAllText).Where(text => type.IsMatch(text))
+                .SelectMany(text => TestMethod().Matches(text)).Select(m => $"{name}.{m.Groups[1].Value}").Distinct(StringComparer.Ordinal).ToList();
+            Assert.True(methods.Count > 10, $"{name}: {methods.Count} test methods found, the class is split by methods - is the search broken?");
+            result.AddRange(methods);
+        }
+
+        return result;
+    }
 
     private static List<Shard> Shards()
     {
@@ -218,18 +242,18 @@ public sealed partial class ApiTestShardsTests
         return shards;
     }
 
+    private static IEnumerable<string> ApiTestFiles()
+    {
+        var sep = Path.DirectorySeparatorChar;
+        return Directory.EnumerateFiles(Path.Combine(Root(), "tests", "Ecr.Api.Tests"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{sep}obj{sep}", StringComparison.Ordinal) && !file.Contains($"{sep}bin{sep}", StringComparison.Ordinal));
+    }
+
     private static List<string> ApiTestClasses()
     {
-        var dir = Path.Combine(Root(), "tests", "Ecr.Api.Tests");
-        var sep = Path.DirectorySeparatorChar;
         var result = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in ApiTestFiles())
         {
-            if (file.Contains($"{sep}obj{sep}", StringComparison.Ordinal) || file.Contains($"{sep}bin{sep}", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
             var text = File.ReadAllText(file);
             var ns = NamespaceDecl().Match(text);
             if (!ns.Success)

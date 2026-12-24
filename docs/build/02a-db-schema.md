@@ -1148,6 +1148,41 @@ CREATE TABLE cfg.CalculationBinding
     CONSTRAINT FK_CalcBind_Column FOREIGN KEY (ColumnDefId) REFERENCES cfg.ColumnDef (Id)
 );
 GO
+
+-- R4: every read of the bindings of a few tables
+CREATE INDEX IX_CalculationBinding_Table ON cfg.CalculationBinding (TableDefId)
+    INCLUDE (IsActive, ColumnDefId, MethodologyId, OutputCode, MatchJson);
+GO
+
+-- R4: the bindings a sheet was approved with; one set per distinct content, never changed
+CREATE TABLE cfg.ApprovedBindingSet
+(
+    Id          int        IDENTITY(1,1) NOT NULL,
+    SheetDefId  int        NOT NULL,   -- no foreign key: a set outlives its documents
+    ContentHash binary(32) NOT NULL,   -- SHA-256, ApprovedBindingSetSql
+    CONSTRAINT PK_ApprovedBindingSet PRIMARY KEY (Id),
+    CONSTRAINT UQ_ApprovedBindingSet UNIQUE (SheetDefId, ContentHash)
+);
+GO
+
+CREATE TABLE cfg.ApprovedBindingSetItem
+(
+    SetId         int           NOT NULL,
+    BindingId     int           NOT NULL,   -- values of the approval, no foreign key to the live binding
+    TableDefId    int           NOT NULL,
+    ColumnDefId   int           NOT NULL,
+    MethodologyId int           NOT NULL,
+    OutputCode    nvarchar(64)  NOT NULL,
+    MatchJson     nvarchar(max) NOT NULL,
+    CONSTRAINT PK_ApprovedBindingSetItem PRIMARY KEY (SetId, BindingId),
+    CONSTRAINT FK_ApprovedBindingSetItem_Set FOREIGN KEY (SetId) REFERENCES cfg.ApprovedBindingSet (Id)
+);
+GO
+
+-- the report views ask for one table at a time
+CREATE INDEX IX_ApprovedBindingSetItem_Table ON cfg.ApprovedBindingSetItem (TableDefId, SetId)
+    INCLUDE (ColumnDefId, MethodologyId, OutputCode, MatchJson);
+GO
 ```
 
 ---
@@ -2654,12 +2689,27 @@ CREATE TABLE wf.ApprovalState
     ReopenedByUserId  int           NULL,
     ReopenReason      nvarchar(1000) NULL,
     RowVersion        rowversion    NOT NULL,
+    ApprovedBindingSetId int        NULL,       -- R4: result bindings of the approval; NULL - the present ones apply
+    ApprovedRowMark   bigint        NULL,       -- R4: rows with a larger id are later than the approval
     CONSTRAINT PK_ApprovalState PRIMARY KEY (Id),
     CONSTRAINT UQ_ApprovalState UNIQUE (DocumentId, SheetDefId, PeriodKey),
     CONSTRAINT FK_ApprState_Doc   FOREIGN KEY (DocumentId) REFERENCES doc.Document (Id),
     CONSTRAINT FK_ApprState_Sheet FOREIGN KEY (SheetDefId) REFERENCES cfg.SheetDef (Id),
+    CONSTRAINT FK_ApprState_BindingSet FOREIGN KEY (ApprovedBindingSetId) REFERENCES cfg.ApprovedBindingSet (Id),
+    -- R4: only an approved sheet holds content
+    CONSTRAINT CK_ApprState_Content CHECK (Status = 2 OR (ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL)),
     -- Reopen вимагає причини (D-67)
     CONSTRAINT CK_ApprState_Reopen CHECK (ReopenedAt IS NULL OR ReopenReason IS NOT NULL)
+);
+GO
+
+-- R4: rows hidden in an approved month (added to the year after the approval); written by the script for old approvals only
+CREATE TABLE wf.ApprovedHiddenRow
+(
+    ApprovalStateId bigint NOT NULL,
+    TableRowId      bigint NOT NULL,   -- doc.TableRow, no foreign key: the archive moves rows away
+    CONSTRAINT PK_ApprovedHiddenRow PRIMARY KEY (ApprovalStateId, TableRowId),
+    CONSTRAINT FK_ApprHiddenRow_State FOREIGN KEY (ApprovalStateId) REFERENCES wf.ApprovalState (Id)
 );
 GO
 

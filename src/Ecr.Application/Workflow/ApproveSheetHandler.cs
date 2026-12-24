@@ -49,7 +49,9 @@ public sealed class ApproveSheetHandler(
     Audit.SheetChangesSinceSubmission? changes = null,
     // Q-17: owner month of a column, for the texts of a refusal; `null` - test factories.
     IMonthColumnRouter? monthRouter = null,
-    IMetadataCache? metadata = null)
+    IMetadataCache? metadata = null,
+    // R4: what the sheet is approved with (bindings, row mark), stored with the final step; `null` - test factories.
+    IApprovedContentStore? approvedContent = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -379,15 +381,17 @@ public sealed class ApproveSheetHandler(
             throw new AccessDeniedException(
                 "ECR-ACCS-0403",
                 $"Затвердження аркуша {sheetDefId} відхилено: {decision.Reason}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-ACCS-0403.approveDenied",
-                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["reason"] = decision.Reason.ToString(),
-                    // ✎ UI-тест 20.11: «немає гранту» для ЗАТВЕРДЖЕННЯ має власний текст — загальний `deny.NoGrant`
-                    // говорить «немає права редагувати цю комірку» (як і в клієнті, `sheetDenial.ts`, D4).
-                    ["reasonKey"] = DenyReasonKey(decision.Reason),
-                });
+                await Documents.RefusedSheet.NameAsync(
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-ACCS-0403.approveDenied",
+                        ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["reason"] = decision.Reason.ToString(),
+                        // ✎ UI-тест 20.11: «немає гранту» для ЗАТВЕРДЖЕННЯ має власний текст — загальний `deny.NoGrant`
+                        // говорить «немає права редагувати цю комірку» (як і в клієнті, `sheetDenial.ts`, D4).
+                        ["reasonKey"] = DenyReasonKey(decision.Reason),
+                    },
+                    documents, documentId, sheetDefId, sheetCopyId, ct).ConfigureAwait(false));
         }
     }
 
@@ -485,6 +489,13 @@ public sealed class ApproveSheetHandler(
             }
 
             state.ApproveStep(userId, now, step?.NextStepId);
+
+            // R4: the final step only, for the original and for a sheet copy; under the exclusive lock of the sheet.
+            if (state.Status == DocumentStatus.Approved && approvedContent is not null)
+            {
+                var content = await approvedContent.CaptureAsync(sheetDefId, ct).ConfigureAwait(false);
+                state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            }
 
             // `BE-11`: проміжний крок — окрема дія, стан лишається `Submitted`.
             var action = step is { NextStepId: not null } ? ApprovalAction.ApproveStep : ApprovalAction.Approve;
