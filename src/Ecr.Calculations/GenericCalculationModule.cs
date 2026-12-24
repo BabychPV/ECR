@@ -285,9 +285,9 @@ public sealed class GenericCalculationModule(
 
         async Task<IReadOnlyList<int>> ResolveAsync()
         {
-            var definitions = codes.Count == 0
+            IEnumerable<int> named = codes.Count == 0
                 ? []
-                : await registryStore.FindDefinitionsAsync(codes, ct).ConfigureAwait(false);
+                : (await JobBatchedReads.RegistryIdsAsync(registryStore, codes, ct).ConfigureAwait(false)).Values;
 
             // ⛔ Аудит L7-06: `REGFIELD(@Stream, 'NAME')` читає запис, що прийшов
             // аргументом із Lookup-колонки, — коду довідника в тексті немає. Довідники
@@ -295,7 +295,7 @@ public sealed class GenericCalculationModule(
             IReadOnlyList<int> lookups = readsEntryFields
                 ? await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false)
                 : [];
-            return [.. definitions.Select(d => d.Id).Concat(lookups).Distinct().Order()];
+            return [.. named.Concat(lookups).Distinct().Order()];
         }
 
         // ⚠ Рев'ю AN-38, P3-7: у прогоні перелік — раз на методологію й набір кодів, а не
