@@ -75,7 +75,7 @@ public sealed class CoalescedRequeueScopeQuartzTests : IAsyncLifetime
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Кілька_злиттів_із_різних_знищених_scope_дають_одну_перепостановку_з_останнім_payload()
+    public async Task Requests_from_several_disposed_scopes_give_one_requeue_that_starts_from_the_first()
     {
         var env = await StartAsync(failQueueCalls: []);
 
@@ -99,8 +99,9 @@ public sealed class CoalescedRequeueScopeQuartzTests : IAsyncLifetime
 
         await env.AwaitOrErrorAsync(env.Job.SecondRan.Task);
 
-        // Усі задачі, що виконалися: перша й одна перепостановка з payload ОСТАННЬОГО злиття.
-        Assert.Equal(["{\"n\":1}", "{\"n\":4}"], env.Job.Payloads);
+        // Every job that ran: the first one and one requeue. A field without a merge rule stays as the first request of the run
+        // had it, as in a job that waits and in the queue in the database.
+        Assert.Equal(["{\"n\":1}", "{\"n\":2}"], env.Job.Payloads);
         Assert.Equal(2, env.QueuedIds.Count);
         Assert.Empty(env.Log.Errors);
     }

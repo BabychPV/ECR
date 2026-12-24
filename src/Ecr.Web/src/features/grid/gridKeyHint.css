@@ -60,25 +60,6 @@
   text-decoration: underline;
 }
 
-.ecr-keyhint-list {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  font-size: calc(13px * var(--ecr-fs, 1));
-}
-
-.ecr-keyhint-row {
-  display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
-  gap: 8px;
-  align-items: baseline;
-}
-
-.ecr-keyhint-row dd {
-  margin: 0;
-  color: var(--ecr-text);
-}
-
 .ecr-keyhint kbd,
 .ecr-keyhint-list kbd {
   font-family: var(--mantine-font-family-monospace);
@@ -89,41 +70,4 @@
   background: var(--ecr-sunken);
   color: var(--ecr-text);
   white-space: nowrap;
-}
-
-/*
- * ✎ DOCUX: legend of cell marks. The sample is the same class markup as a real cell (`cell-states.css`): here only the
- * grid's size and border, so that the markers (corners, stripes, the word "Required") have somewhere to stand. Tokens only.
- */
-.ecr-legend-list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-}
-
-.ecr-legend-row {
-  display: grid;
-  grid-template-columns: 96px 1fr;
-  align-items: center;
-  gap: 10px;
-}
-
-.ecr-legend-row dd {
-  margin: 0;
-  font-size: calc(12px * var(--ecr-fs, 1));
-}
-
-.ecr-legend-cell {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  box-sizing: border-box;
-  width: 96px;
-  height: 28px;
-  padding-left: 6px;
-  border: 1px solid var(--ecr-border);
-  background: var(--ecr-grid-surface);
-  color: var(--ecr-grid-text);
-  font-size: calc(12px * var(--ecr-fs, 1));
-  font-variant-numeric: tabular-nums;
 }

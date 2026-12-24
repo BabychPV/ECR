@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/GasCompositionStoreLockTests.cs
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -69,6 +70,38 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
 
         var period = Assert.Single(await LockedAsync(f.Ids));
         Assert.Equal(GasLockedPeriod.Approved, period.Reason);
+    }
+
+    /// <summary>
+    /// Only a copy of the sheet is approved, the original is open. A methodology calculates the tables of the original only
+    /// (<c>RecalculationJobSheetScopeResultsTests.An_approved_copy_has_no_results_of_a_methodology</c>), so the approved copy holds no number
+    /// of this composition and does not lock it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-476")]
+    public async Task An_approved_copy_of_a_sheet_does_not_lock_an_open_month()
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using (var db = Context())
+        {
+            var sheet = await db.TableInstances.Where(i => i.DocumentId == f.DocumentId)
+                .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId).FirstAsync();
+            var original = new DocumentSheet(f.DocumentId, sheet);
+            db.DocumentSheets.Add(original);
+            await db.SaveChangesAsync();
+            var copy = original.CreateCopy(2);
+            db.DocumentSheets.Add(copy);
+            await db.SaveChangesAsync();
+            var approval = new ApprovalState(f.DocumentId, sheet, f.PeriodKey, copy.Id);
+            approval.Submit(1, Now);
+            approval.Approve(1, Now);
+            db.ApprovalStates.Add(approval);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await LockedAsync(f.Ids));
     }
 
     [Fact]
@@ -145,6 +178,32 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
         Assert.Equal(f.PeriodKey, Assert.Single(locked).PeriodKey);
         Assert.Throws<Ecr.Application.Errors.BusinessRuleException>(() => GasCompositionRules.RequireUnlocked(edit, locked));
         Assert.Equal(state == PeriodState.Open, (await DependentsAsync(ids)).ContainsKey(ids.Component));
+    }
+
+    /// <summary>
+    /// fx-registry-use-complete: a use recorded without being named (lookup column, path, library, default) does not lock either. Whether
+    /// such a script should lock its closed months is a separate decision; until then edits that work today keep working.
+    /// </summary>
+    [Theory]
+    [InlineData(RegistryReadReasons.LookupColumn)]
+    [InlineData(RegistryReadReasons.ThroughRegistry)]
+    [InlineData(RegistryReadReasons.Library)]
+    [InlineData(RegistryReadReasons.ColumnDefault)]
+    [InlineData(RegistryReadReasons.PossibleLookupColumn)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-use-complete")]
+    public async Task Use_that_nobody_named_does_not_lock(string reason)
+    {
+        var f = await ArrangeAsync(PeriodState.Open, approve: true, names: false);
+        await using (var db = Context())
+        {
+            db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(f.VersionId, reason, f.Ids.Composition, fieldPath: null));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await LockedAsync(f.Ids));
+        Assert.Empty(await DependentsAsync(f.Ids));
     }
 
     /// <summary>

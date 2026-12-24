@@ -31,7 +31,16 @@ public sealed class ColumnDefaultValues(IMetadataCache metadata, IRegistryStore 
     public async Task<ColumnDefaultSet> ForVersionAsync(int templateVersionId, CancellationToken ct)
     {
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
-        if (snapshot is null || (!Candidates(snapshot).Any() && !RowCandidates(snapshot).Any()))
+        return snapshot is null ? ColumnDefaultSet.Empty : await ForSnapshotAsync(snapshot, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The defaults of a version whose structure the caller has read already: it is not read a second time.</summary>
+    /// <param name="snapshot">Structure of the version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<ColumnDefaultSet> ForSnapshotAsync(TemplateVersionSnapshot snapshot, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (!Candidates(snapshot).Any() && !RowCandidates(snapshot).Any())
         {
             return ColumnDefaultSet.Empty;
         }
@@ -45,7 +54,7 @@ public sealed class ColumnDefaultValues(IMetadataCache metadata, IRegistryStore 
         }
 
         var cached = await metadata.GetDerivedAsync(
-                templateVersionId, DerivedKind, token => BuildAsync(snapshot, token), ct,
+                snapshot.TemplateVersionId, DerivedKind, token => BuildAsync(snapshot, token), ct,
                 // Код, якого (ще) немає в довіднику, — не довше за вікно ревізії (той самий прийом, що D-461 F3).
                 shortLived: set => set.HasUnresolvedLookup)
             .ConfigureAwait(false);
@@ -367,5 +376,39 @@ public sealed class ColumnDefaultSet
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The same for the tables of a file: an exported cell nobody filled holds what the grid shows and the calculation takes.
+    /// </summary>
+    /// <param name="slices">Cells by table instance.</param>
+    /// <param name="instances">Table instances of the file.</param>
+    /// <param name="rowIds">Rows by table instance.</param>
+    /// <param name="period">Period of the file.</param>
+    public IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> Complete(
+        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices,
+        IReadOnlyList<TableInstanceRef> instances,
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
+        PeriodKey period)
+    {
+        ArgumentNullException.ThrowIfNull(slices);
+        ArgumentNullException.ThrowIfNull(instances);
+        ArgumentNullException.ThrowIfNull(rowIds);
+        if (IsEmpty)
+        {
+            return slices;
+        }
+
+        var all = new Dictionary<long, IReadOnlyList<CellRecord>>(slices);
+        foreach (var instance in instances)
+        {
+            if (rowIds.TryGetValue(instance.TableInstanceId, out var rows))
+            {
+                all[instance.TableInstanceId] = Complete(
+                    slices.GetValueOrDefault(instance.TableInstanceId) ?? [], instance.TableDefId, rows, period);
+            }
+        }
+
+        return all;
     }
 }

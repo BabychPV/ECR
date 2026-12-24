@@ -37,7 +37,7 @@ public sealed class RegistryLevelFilterTests
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(
             new AccessBuilder { UserId = 9 }.Permission(GetRegistryEntriesHandler.Permission).Build());
         _cache.GetOrAddAsync(
-                Arg.Any<string>(),
+                Arg.Any<RegistryEntryListKey>(),
                 Arg.Any<Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>>>(),
                 Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>>>(1)(default));

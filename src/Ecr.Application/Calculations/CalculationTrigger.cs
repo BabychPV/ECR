@@ -41,7 +41,10 @@ public sealed class CalculationTrigger(
     IPeriodStore periods,
     IWorkflowStore workflow,
     IDocumentStore documents,
-    IDocumentSheetCopyStore sheetCopies) : ICalculationTrigger
+    IDocumentSheetCopyStore sheetCopies,
+
+    // A first month with every sheet approved still calculates the rows of the open months it keeps; `null` - test factories without year tables.
+    IRowMonthAnchors? rowMonths = null) : ICalculationTrigger
 {
     /// <inheritdoc />
     public bool EnlistsInCallerTransaction => jobs.EnlistsInCallerTransaction;
@@ -185,6 +188,7 @@ public sealed class CalculationTrigger(
         }
 
         var pending = new List<CalculationTarget>();
+        var approved = new List<CalculationTarget>();
         foreach (var target in open)
         {
             var composition = included.GetValueOrDefault(target.DocumentId) ?? [];
@@ -195,6 +199,15 @@ public sealed class CalculationTrigger(
             {
                 pending.Add(target);
             }
+            else
+            {
+                approved.Add(target);
+            }
+        }
+
+        if (approved.Count > 0 && rowMonths is not null)
+        {
+            pending.AddRange(await rowMonths.WithOpenRowsAsync(approved, sheetDefId: null, ct).ConfigureAwait(false));
         }
 
         return pending;
@@ -582,6 +595,9 @@ public sealed class CalculationTrigger(
         };
 
     /// <inheritdoc />
+    public bool RequestsCascadesInBatch => CoalescesCascadePeriods && jobs.EnqueuesInBatch;
+
+    /// <inheritdoc />
     /// <remarks>
     /// The rule is the one of <see cref="RequestSourceCascadeAsync"/>: which months may be written (<see cref="FilterRecalculableAsync"/>,
     /// the same rule over batched reads), and a month that already waits in a job «with approved ones» goes as a seed. Compared with it by
@@ -596,7 +612,7 @@ public sealed class CalculationTrigger(
             .. targets.Distinct().GroupBy(t => (t.DocumentId, t.PeriodKey.Year)).OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year),
         ];
         var answers = new List<SourceCascadeEnqueued>(byYear.Count);
-        if (!CoalescesCascadePeriods || !jobs.EnqueuesInBatch)
+        if (!RequestsCascadesInBatch)
         {
             foreach (var months in byYear)
             {
@@ -759,7 +775,10 @@ public sealed class CalculationTrigger(
         var sheets = document?.Sheets is { } byPeriod && byPeriod.TryGetValue(periodKey.Value, out var prefetched)
             ? prefetched
             : await workflow.GetSheetsAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        return !await AllApprovedAsync(documentId, sheets, ct, document).ConfigureAwait(false);
+        return !await AllApprovedAsync(documentId, sheets, ct, document).ConfigureAwait(false)
+               || (rowMonths is not null
+                   && (await rowMonths
+                       .WithOpenRowsAsync([new CalculationTarget(documentId, periodKey)], sheetDefId: null, ct).ConfigureAwait(false)).Count > 0);
     }
 
     /// <summary>

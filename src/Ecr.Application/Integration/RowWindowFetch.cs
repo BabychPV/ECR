@@ -4,6 +4,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Errors;
 
 namespace Ecr.Application.Integration;
 
@@ -181,8 +182,12 @@ public static class RowWindowFetch
     /// <c>SourceError</c>) і вікно закрилося не раніше, ніж <paramref name="refetchWithinDays"/> діб тому;
     /// або вікно на момент читання ще не закрилося (<c>ToUtc &gt; RetrievedAt</c>).
     /// </returns>
+    /// <param name="triedSince">
+    /// A pass over the rows began then: what it has read already, with whatever result, is not read again in the same pass.
+    /// </param>
     public static bool NeedsFetch(
-        RowWindowValue? current, RowWindowSpan span, int refetchWithinDays, DateTime utcNow, RowWindowProvenance? expected = null)
+        RowWindowValue? current, RowWindowSpan span, int refetchWithinDays, DateTime utcNow, RowWindowProvenance? expected = null,
+        DateTime? triedSince = null)
     {
         ArgumentNullException.ThrowIfNull(span);
 
@@ -209,8 +214,19 @@ public static class RowWindowFetch
             return true;
         }
 
+        if (triedSince is { } since && current.RetrievedAt >= since)
+        {
+            return false;
+        }
+
         // ⛔ Вікно недочитане: читали, коли воно ще тривало, — значення було неповним.
         if (current.ToUtc > current.RetrievedAt)
+        {
+            return true;
+        }
+
+        // The number was read and not written because the row was being changed: it is there to be had, whatever the age of the window.
+        if (current is { Status: RowWindowValueStatus.SourceError, ErrorCode: ErrorCodes.CellConflict })
         {
             return true;
         }

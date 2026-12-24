@@ -41,8 +41,10 @@ public sealed class ReadPermitTests(SqlServerFixture sql)
         }
 
         await using var read = await h.NextRequestAsync();
-        var all = await read.ListPermits.HandleAsync(new CursorRequest(500), null, null, null, null, default);
-        Assert.True(ids.TrueForAll(id => all.Items.Any(i => i.Id == id)));
+
+        // Without a type, over all types; the codes of both hold the tag of this test, so permits of other tests take no place on the page.
+        var all = await read.ListPermits.HandleAsync(new CursorRequest(500), null, null, _tag, null, default);
+        Assert.Equal(ids, all.Items.Select(i => i.Id));
 
         var ofType = await read.ListPermits.HandleAsync(new CursorRequest(500), TypeCode, "Draft", null, null, default);
         Assert.Equal(["A-1", "A-2"], ofType.Items.Select(i => i.Number));

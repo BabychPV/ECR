@@ -81,6 +81,8 @@ function render(key: string, params: Record<string, string>): string | null {
     // (`reason`: `notApproved` | `reapproved`) — "no longer approved or approved again later".
     case 'consistency.finding.STALE_APPROVED_DEPENDENT':
       return t('consistency.finding.STALE_APPROVED_DEPENDENT', params);
+    case 'consistency.finding.RECALCULATION_UNREADABLE':
+      return t('consistency.finding.RECALCULATION_UNREADABLE', params);
     // ✎ 24.11 (audit "Consistency issues"): rules of calculation results and methodologies.
     case 'consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE':
       return t('consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE', params);
@@ -116,6 +118,28 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.CALC_SUBJECT_FAILED_AFTER_CURRENT', params);
     case 'consistency.finding.APPROVED_MONTH_CHANGED':
       return t('consistency.finding.APPROVED_MONTH_CHANGED', params);
+    case 'consistency.finding.FIELD_ROLE_MISSING':
+      return t('consistency.finding.FIELD_ROLE_MISSING', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_RECORDED':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_RECORDED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_TYPED':
+      return t('consistency.finding.MONTHS_IN_ROWS_TYPED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_PERIOD_FORMULA':
+      return t('consistency.finding.MONTHS_IN_ROWS_PERIOD_FORMULA', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_METHODOLOGY':
+      return t('consistency.finding.MONTHS_IN_ROWS_METHODOLOGY', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_MANUAL':
+      return t('consistency.finding.MONTHS_IN_ROWS_MANUAL', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_ARCHIVED':
+      return t('consistency.finding.MONTHS_IN_ROWS_ARCHIVED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_DIFFERS':
+      return t('consistency.finding.MONTHS_IN_ROWS_DIFFERS', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_COMPARED':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_COMPARED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_PROVEN':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_PROVEN', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_SHOWN':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_SHOWN', params);
     default:
       return null;
   }

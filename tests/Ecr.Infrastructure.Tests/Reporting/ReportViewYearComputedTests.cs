@@ -39,7 +39,10 @@ public sealed partial class ReportViewYearComputedTests : IAsyncLifetime
     private readonly List<long> _documents = [];
     private readonly List<int> _versions = [];
 
-    private sealed record Version(int VersionId, int TableId, Dictionary<string, int> Cols);
+    private sealed record Version(int VersionId, int TableId, Dictionary<string, int> Cols)
+    {
+        public int OtherTableId { get; init; }
+    }
 
     private sealed record Row(int Period, string RowKey, decimal? CM03, decimal? CM09, string? CM09Text, decimal? CY, decimal? KM09);
 
@@ -306,17 +309,17 @@ public sealed partial class ReportViewYearComputedTests : IAsyncLifetime
     /// Опублікована версія: аркуш S, таблиця T (MonthsInColumns): A (число, введена не-місячна; лише з <paramref name="withInput"/>),
     /// формули C_M03, C_M09 (місячні) і CY (не-місячна).
     /// </summary>
-    private async Task<Version> AddVersionAsync(int templateId, bool withInput = true)
+    private async Task<Version> AddVersionAsync(int templateId, bool withInput = true, string number = "1", TableLayoutKind layoutKind = TableLayoutKind.MonthsInColumns)
     {
         await using var db = _sql.CreateContext();
-        var version = new TemplateVersion(templateId, "1", 1, Now);
+        var version = new TemplateVersion(templateId, number, 1, Now);
         db.TemplateVersions.Add(version);
         await db.SaveChangesAsync();
         _versions.Add(version.Id);
         var sheet = new SheetDef(version.Id, EcrCode.Create("S"), Name("S"), 1);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync();
-        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, layoutKind, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
         var columns = new List<ColumnDef>();
@@ -532,23 +535,23 @@ public sealed partial class ReportViewYearComputedTests : IAsyncLifetime
             .Select(r => new Row((int)r[0]!, (string)r[1]!, (decimal?)r[2], (decimal?)r[3], (string?)r[4], (decimal?)r[5], (decimal?)r[6]))];
 
     /// <summary>Свої дані (документи 2099, Layout версій) прибираються після кожного тесту.</summary>
-    private async Task CleanupAsync()
+    private async Task CleanupAsync(int firstPeriod = 209901)
     {
         if (_documents.Count > 0)
         {
             var docs = string.Join(",", _documents);
             await ExecuteAsync($"""
-                DELETE FROM calc.CalculationResult WHERE DocumentId IN ({docs}) AND PeriodKey BETWEEN 209901 AND 209912;
+                DELETE FROM calc.CalculationResult WHERE DocumentId IN ({docs}) AND PeriodKey BETWEEN {firstPeriod} AND 209912;
                 DELETE FROM calc.CalculationIssue WHERE CalculationRunId IN (SELECT Id FROM calc.CalculationRun WHERE DocumentId IN ({docs}));
                 DELETE FROM calc.CalculationRun WHERE DocumentId IN ({docs});
                 DELETE cv FROM doc.CellValue AS cv
                   JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId
                   JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-                 WHERE ti.DocumentId IN ({docs}) AND ti.PeriodKey BETWEEN 209901 AND 209912;
+                 WHERE ti.DocumentId IN ({docs}) AND ti.PeriodKey BETWEEN {firstPeriod} AND 209912;
                 DELETE r FROM doc.TableRow AS r
                   JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-                 WHERE ti.DocumentId IN ({docs}) AND ti.PeriodKey BETWEEN 209901 AND 209912;
-                DELETE FROM doc.TableInstance WHERE DocumentId IN ({docs}) AND PeriodKey BETWEEN 209901 AND 209912;
+                 WHERE ti.DocumentId IN ({docs}) AND ti.PeriodKey BETWEEN {firstPeriod} AND 209912;
+                DELETE FROM doc.TableInstance WHERE DocumentId IN ({docs}) AND PeriodKey BETWEEN {firstPeriod} AND 209912;
                 DELETE FROM doc.DocumentSheet WHERE DocumentId IN ({docs}) AND CopyOfId IS NOT NULL;
                 DELETE FROM doc.DocumentSheet WHERE DocumentId IN ({docs});
                 """);

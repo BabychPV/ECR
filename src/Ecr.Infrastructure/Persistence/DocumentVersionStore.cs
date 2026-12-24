@@ -7,7 +7,7 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IDocumentVersionStore"/> над <see cref="EcrDbContext"/>.</summary>
 public sealed class DocumentVersionStore(
-    EcrDbContext db, ICellStore? cellStore = null, IMonthColumnRouter? router = null) : IDocumentVersionStore
+    EcrDbContext db, ICellStore? cellStore = null, IMonthColumnRouter? router = null, ArchiveAwareCellReader? archive = null) : IDocumentVersionStore
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<DocumentVersionRecord>> ListAsync(
@@ -52,14 +52,24 @@ public sealed class DocumentVersionStore(
                 .Select(i => i.Id)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
+            if (instanceIds.Count == 0 && archive is not null)
+            {
+                instanceIds = await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false);
+            }
+
             if (instanceIds.Count == 0)
             {
                 return [];
             }
 
             var slices = await cellStore.ReadSlicesAsync(instanceIds, periodKey, ct).ConfigureAwait(false);
+            // R4: a row added after the approval is no change of what was approved.
+            var late = (await LateRowReader
+                    .OfInstancesAsync(db, router, instanceIds, periodKey, Application.Security.LateRowsOf.Month, ct).ConfigureAwait(false))
+                .Select(r => r.RowId)
+                .ToHashSet();
             return SubmissionPayload.Read(SubmissionPayload.Write(
-                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p)));
+                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p && !late.Contains(c.Address.TableRowId))));
         }
 
         var cells = await (
@@ -78,6 +88,19 @@ public sealed class DocumentVersionStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        // A year in the archive has no live tables: without this every value looked removed since the submission.
+        // A live month that is just empty has its tables, so it never asks the archive.
+        if (cells.Count == 0 && cellStore is not null && archive is not null
+            && !await db.TableInstances.AsNoTracking()
+                .AnyAsync(i => i.PeriodKeyValue == p && i.DocumentId == documentId, ct)
+                .ConfigureAwait(false))
+        {
+            var archived = await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false);
+            var slices = await cellStore.ReadSlicesAsync(archived, periodKey, ct).ConfigureAwait(false);
+            return SubmissionPayload.Read(SubmissionPayload.Write(
+                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p)));
+        }
+
         // Той самий запис, що й у зрізі (SubmitSheetHandler): обидві сторони порівняння — одна форма.
         return SubmissionPayload.Read(SubmissionPayload.Write(cells.Select(c => new CellRecord(
             new CellAddress(periodKey, c.RowId, c.ColumnDefId),
@@ -95,7 +118,7 @@ public sealed class DocumentVersionStore(
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, RowLabel>> DescribeRowsAsync(
-        PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
     {
         if (rowIds.Count == 0)
         {
@@ -115,14 +138,22 @@ public sealed class DocumentVersionStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        if (rows.Count == 0 && archive is not null)
+        {
+            rows.AddRange(await archive.DescribeArchivedRowsAsync(documentId, periodKey, ids, ct).ConfigureAwait(false));
+        }
+
         return rows.ToDictionary(r => r.RowId, r => new RowLabel(r.TableCode, r.RowKey));
     }
+
+    /// <summary>The table instances of a document month that lies in the archive.</summary>
+    private static async Task<List<long>> ArchivedInstanceIdsAsync(
+        ArchiveAwareCellReader archive, long documentId, PeriodKey periodKey, CancellationToken ct)
+        => [.. (await archive.ReadArchivedTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false)).Select(i => i.TableInstanceId)];
 
     private sealed record CellRow(
         long RowId, int ColumnDefId, int TableDefId, decimal? Numeric, string? Text,
         DateTime? Date, bool? Bool, long? RegistryEntryId, int? UnitId);
-
-    private sealed record LabelRow(long RowId, string TableCode, string RowKey);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, string>> ColumnCodesAsync(

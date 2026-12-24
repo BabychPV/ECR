@@ -184,16 +184,28 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="bypassClosed">Читач обходить закриття (AC-45).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="viewer">Читач (як у <see cref="GetAsync"/>).</param>
+    /// <param name="approvedReads">
+    /// fx-approved-month-mark: months whose approved sheets read data changed after the approval. No run calculates them, so they are never
+    /// "recalculable", also when another sheet of the month is still open.
+    /// </param>
     public async Task<IReadOnlyList<CalcStaleMonthDto>> CalcStaleMonthsAsync(
-        long documentId, int periodKey, int? year, bool bypassClosed, CancellationToken ct, Security.AccessProfile? viewer = null)
+        long documentId, int periodKey, int? year, bool bypassClosed, CancellationToken ct, Security.AccessProfile? viewer = null,
+        IReadOnlyList<StaleMonthFact>? approvedReads = null)
     {
         int[] keys = year is { } y ? [.. Enumerable.Range(1, 12).Select(m => (y * 100) + m)] : [periodKey];
-        return
-        [
-            .. (await GetAsync(documentId, keys, tableDefIds: null, bypassClosed, ct, viewer).ConfigureAwait(false))
-                .Where(v => v.IsStale)
-                .Select(v => new CalcStaleMonthDto(v.PeriodKey, v.InputsChangedAt, v.Recalculable, v.LockedReason)),
-        ];
+        var stale = (await GetAsync(documentId, keys, tableDefIds: null, bypassClosed, ct, viewer).ConfigureAwait(false))
+            .Where(v => v.IsStale)
+            .Select(v => new CalcStaleMonthDto(v.PeriodKey, v.InputsChangedAt, v.Recalculable, v.LockedReason))
+            .ToList();
+        var approved = (approvedReads ?? []).Where(m => keys.Contains(m.PeriodKey) && !stale.Exists(s => s.PeriodKey == m.PeriodKey)).ToList();
+        if (approved.Count == 0)
+        {
+            return stale;
+        }
+
+        var shown = (await classifier.ClassifyAsync(documentId, approved, bypassClosed, ct, viewer).ConfigureAwait(false))
+            .Select(m => m with { Recalculable = false, LockedReason = m.LockedReason ?? CalcLockedReasons.Approved });
+        return [.. stale.Concat(shown).OrderBy(m => m.PeriodKey)];
     }
 
     /// <summary>Збережена перевірка проти живої свіжості місяця (AC-2).</summary>
@@ -273,6 +285,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             .ToList();
         result.AddRange(liveStale);
         result.AddRange(liveGates ?? []);
+        DropCoveredOverdueWarning(result);
         if (cache.Outdated)
         {
             result.Add(OutdatedNote(cache, revealChangedAt));
@@ -348,6 +361,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.NotQueuedMessageKey,
+        Workflow.SourceCascadePendingCheck.OverdueMessageKey,
         Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey,
         Workflow.SourceCascadePendingCheck.RegistryPendingMessageKey,
         Workflow.SourceCascadePendingCheck.SourceDataChangedMessageKey,
@@ -376,13 +391,14 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// The transient gates that end by themselves in seconds or minutes (a recalculation or a source cascade is running): left out
     /// of the stored validation counts, because nothing recounts those when the job ends. The other <see cref="TransientGateKeys"/>
     /// (source month not approved, no source document) last until a person acts, often for weeks, so they are counted: otherwise the
-    /// document list shows 0 errors while Issues shows one and submit refuses. A recalculation that cannot be started is counted
-    /// too: that may last for hours.
+    /// document list shows 0 errors while Issues shows one and submit refuses. A recalculation that cannot be started, and one
+    /// that cannot be read, are counted too: that may last for hours.
     /// </summary>
     public static readonly IReadOnlySet<string> ShortLivedGateKeys = new HashSet<string>(StringComparer.Ordinal)
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.NotQueuedMessageKey,
         Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey,
         Workflow.SourceCascadePendingCheck.RegistryPendingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
@@ -431,8 +447,27 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
         }
+        else if (await Workflow.SourceCascadePendingCheck.FindOverdueAsync(cascadeGate, documentId, periodKey, ct).ConfigureAwait(false)
+                 is { } overdue)
+        {
+            gates.Add(overdue);
+        }
 
         return gates;
+    }
+
+    /// <summary>
+    /// Leaves out the warning "the recalculation is not queued" where the refusal "the results are out of date" is already there: it
+    /// says the same about the numbers and stops the submission.
+    /// </summary>
+    /// <param name="messages">Findings of one month.</param>
+    public static void DropCoveredOverdueWarning(List<ValidationMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (messages.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey))
+        {
+            messages.RemoveAll(m => m.MessageKey == Workflow.SourceCascadePendingCheck.OverdueMessageKey);
+        }
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

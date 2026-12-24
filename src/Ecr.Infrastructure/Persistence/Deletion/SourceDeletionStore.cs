@@ -293,7 +293,6 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
     {
         var rows = await db.SourceDeletions.AsNoTracking()
             .OrderByDescending(d => d.Id)
-            .Take(200)
             .ToListAsync(ct).ConfigureAwait(false);
         var now = Now;
         return [.. rows.Select(r => ToView(r, now))];

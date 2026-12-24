@@ -2,6 +2,7 @@
 using System.Data;
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
@@ -65,7 +66,9 @@ public sealed partial class MaterializeCollectedDataJob
     /// <param name="Applied">Скільки комірок записано.</param>
     /// <param name="UnitFailures">Прив'язки, чиє значення не переводиться в одиницю цілі (відмова — в кінці задачі).</param>
     /// <param name="PeriodClosedRecorded">За період задачі вже лежить <c>SkippedPeriodClosed</c> — гілці мапінгів не дублювати.</param>
-    private sealed record CellBindingRun(int Applied, IReadOnlyList<string> UnitFailures, bool PeriodClosedRecorded)
+    /// <param name="Failure">Documents that could not be written: thrown at the end of the job, after the field mappings.</param>
+    private sealed record CellBindingRun(
+        int Applied, IReadOnlyList<string> UnitFailures, bool PeriodClosedRecorded, Exception? Failure = null)
     {
         public static CellBindingRun None { get; } = new(0, [], false);
     }
@@ -222,6 +225,7 @@ public sealed partial class MaterializeCollectedDataJob
     /// <param name="periodStart">Перший день періоду задачі.</param>
     /// <param name="periodEnd">Останній день періоду задачі.</param>
     /// <param name="timeZoneId">Пояс проєкту.</param>
+    /// <param name="waits">Whether the source has values held back by an approved month.</param>
     /// <param name="ct">Скасування.</param>
     private async Task<CellBindingRun> MaterializeCellBindingsAsync(
         MaterializeTask task,
@@ -229,6 +233,7 @@ public sealed partial class MaterializeCollectedDataJob
         DateOnly periodStart,
         DateOnly periodEnd,
         string? timeZoneId,
+        bool waits,
         CancellationToken ct)
     {
         if (!task.CellBindings)
@@ -371,14 +376,14 @@ public sealed partial class MaterializeCollectedDataJob
             closedRecorded |= closed.Key == task.PeriodKey;
         }
 
-        var applied = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, ct).ConfigureAwait(false);
+        var (applied, _, failure) = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, waits, ct).ConfigureAwait(false);
 
         if (events.Count > 0)
         {
             await coverage.RecordManyAsync(events, ct).ConfigureAwait(false);
         }
 
-        return new CellBindingRun(applied, unitFailures, closedRecorded);
+        return new CellBindingRun(applied, unitFailures, closedRecorded, failure);
     }
 
     /// <summary>
@@ -612,17 +617,18 @@ public sealed partial class MaterializeCollectedDataJob
     /// Значення PI згорток — у всі екземпляри їхніх періодів, і запис комірок відкритих періодів: одна команда
     /// <see cref="SyncCellsSql"/> на прогін, патчер — лише для екземплярів, де значення комірки справді інше.
     /// </summary>
-    /// <returns>Скільки комірок записано.</returns>
+    /// <returns>Скільки комірок записано, і документи, яких записати не вдалося.</returns>
     /// <remarks>
     /// ⛔ Запис у комірки — тим самим <c>ICellPatcher</c> (D-118: власного шляху в комірки немає): ця команда лише
     /// пише значення PI у свою таблицю й ВИБИРАЄ, кого кликати.
     /// </remarks>
-    private async Task<int> SyncBindingCellsAsync(
+    private async Task<WriteOutcome> SyncBindingCellsAsync(
         MaterializeTask task,
         int tableDefId,
         List<BindingFold> folds,
         List<BoundInstance> instances,
         List<CoverageEvent> events,
+        bool waits,
         CancellationToken ct)
     {
         var foldsJson = new SqlParameter("@folds", SqlDbType.NVarChar, -1)
@@ -690,122 +696,399 @@ public sealed partial class MaterializeCollectedDataJob
                 continue;
             }
 
-            toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true) { Source = source }));
+            toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)
+            {
+                Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, task.SourceEntityId, cell.Binding.EntityFieldMapId, _mark),
+                Source = source,
+            }));
         }
 
+        if (waits)
+        {
+            await SettleBindingsAsync(
+                    task, tableDefId, folds, [.. toWrite.Select(w => (w.Instance.Id, w.Cell.RowKey.ToUpperInvariant(), w.Cell.ColumnDefId))],
+                    ct)
+                .ConfigureAwait(false);
+        }
+
+        // Cells that are already right come back from the synchronisation as nothing at all, not as an empty write.
+        var written = toWrite.Select(w => w.Instance.Id).ToHashSet();
+        var periodsToWrite = planned.Select(p => p.Window.Period.Key).ToHashSet();
+        var untouched = instances.Where(i => periodsToWrite.Contains(i.PeriodKey) && !written.Contains(i.Id));
+
+        return await WriteInstancesAsync(
+                task, [.. toWrite.GroupBy(w => w.Instance, w => w.Cell).Select(g => new InstanceCells(g.Key, [.. g]))], ct,
+                [.. untouched.Select(i => new CalculationTarget(i.DocumentId, new PeriodKey(i.PeriodKey)))])
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The cells to be written into one table instance.</summary>
+    private sealed record InstanceCells(BoundInstance Instance, IReadOnlyList<IntegrationCellValue> Cells);
+
+    /// <summary>What came out of a write into many documents.</summary>
+    /// <param name="Applied">Cells written.</param>
+    /// <param name="Kept">Cells kept because a person edited them.</param>
+    /// <param name="Failure">What the job has to fail with at its end; the other documents are written all the same.</param>
+    private sealed record WriteOutcome(int Applied, int Kept, Exception? Failure);
+
+    /// <summary>Writes the cells of many table instances in batches - the only loop of the job over the documents.</summary>
+    /// <param name="task">The job.</param>
+    /// <param name="writes">The instances and their cells.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="untouched">Documents of the run with nothing to write: their results may still be owed a recalculation.</param>
+    /// <remarks>The events of a batch go into the coverage journal with that batch: a later failure does not take them back.</remarks>
+    private async Task<WriteOutcome> WriteInstancesAsync(
+        MaterializeTask task, IReadOnlyList<InstanceCells> writes, CancellationToken ct,
+        IReadOnlyList<CalculationTarget>? untouched = null)
+    {
         // ✎ D-118 / D-603 (рішення власника 18.12): екземпляри — пакетами через ПАКЕТНИЙ РЕЖИМ того самого шляху запису
         // (`ICellPatcher.ApplyIntegrationBatchAsync` → `PatchCellsHandler.HandleManyAsync`): наслідок кожного екземпляра
         // той самий, що й поштучно; відмова екземпляра — його наслідок (розбір — той самий `AfterRefusalAsync`).
         var applied = 0;
-        Exception? failure = null;
-        foreach (var chunk in toWrite.GroupBy(w => w.Instance).Chunk(WriteBatchSize))
+        var kept = 0;
+        var failed = new List<(BoundInstance Instance, Exception Error)>();
+        Exception? enqueueFailure = null;
+        var unchanged = new List<CalculationTarget>(untouched ?? []);
+        var databaseErrors = 0;
+        var perBatch = Math.Clamp(
+            MaxCellsPerBatch / Math.Max(1, writes.Select(w => w.Cells.Count).DefaultIfEmpty().Max()), 1, WriteBatchSize);
+        foreach (var chunk in writes.Chunk(perBatch))
         {
-            var outcomes = await patcher
-                .ApplyIntegrationBatchAsync(
-                    [.. chunk.Select(g => new IntegrationInstanceWrite(
-                        g.Key.DocumentId, g.Key.Id, new PeriodKey(g.Key.PeriodKey), [.. g.Select(w => w.Cell)]))],
-                    ct)
-                .ConfigureAwait(false);
-
-            var recalculate = new List<CalculationTarget>();
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo? thrown = null;
-            try
+            if (databaseErrors >= DatabaseErrorsInARow)
             {
-                for (var i = 0; i < chunk.Length; i++)
-                {
-                    var instance = chunk[i].Key;
-                    var periodKey = new PeriodKey(instance.PeriodKey);
-                    var outcome = outcomes[i];
+                var last = failed[^1].Error;
+                failed.AddRange(chunk.Select(w => (w.Instance, last)));
+                continue;
+            }
 
-                    IntegrationWriteResult written;
-                    List<RejectedCell> rejected;
-                    if (outcome.Refusal is null)
-                    {
-                        (written, rejected) = (outcome.Written!, []);
-                    }
-                    else if (IsRefusalOfCells(outcome.Refusal))
+            (var outcomes, databaseErrors, var known) = await ApplyBatchAsync(chunk, databaseErrors, ct).ConfigureAwait(false);
+
+            var events = new List<CoverageEvent>();
+            var recalculate = new List<CalculationTarget>();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo? cancelled = null;
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var instance = chunk[i].Instance;
+                var periodKey = new PeriodKey(instance.PeriodKey);
+                var outcome = outcomes[i];
+
+                IntegrationWriteResult written;
+                List<RejectedCell> rejected;
+                if (outcome.Refusal is null)
+                {
+                    (written, rejected) = (outcome.Written!, []);
+                }
+                else if (IsRefusalOfCells(outcome.Refusal))
+                {
+                    try
                     {
                         (written, rejected) = await AfterRefusalAsync(
                                 task with { DocumentId = instance.DocumentId, TableInstanceId = instance.Id },
                                 periodKey,
-                                [.. chunk[i].Select(w => w.Cell)],
+                                chunk[i].Cells,
                                 outcome.Refusal,
                                 ct)
                             .ConfigureAwait(false);
                     }
-                    else
+                    catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
                     {
-                        // Збій (не вердикт) — як і поштучно, задача падає; але записаним екземплярам пакета — їхній перерахунок.
-                        failure ??= outcome.Refusal;
+                        known = false;
+                        cancelled = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        known = false; // some of its cells may be written
+                        failed.Add((instance, ex));
                         continue;
                     }
-
-                    events.AddRange(written.KeptManual.Select(kept => new CoverageEvent(
-                        task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(kept))));
-                    events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
-                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
-                    events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(
-                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
-                    events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
-                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
-                    events.AddRange((written.SkippedApprovedMonth ?? []).Select(skip => new CoverageEvent(
-                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.ApprovedMonth(skip))));
-                    events.AddRange(rejected.Select(cell => new CoverageEvent(
-                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
-
-                    applied += written.Applied;
-
-                    // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
-                    if (written.Applied > 0)
-                    {
-                        recalculate.Add(new CalculationTarget(instance.DocumentId, periodKey));
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                thrown = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
-            }
-
-            // ✎ integ-calc-trigger-batch (D-118): постановка — ОДНИМ пакетним викликом на пакет запису, не на екземпляр: ті
-            // самі пари й те саме правило (B79/B83), читання рішення — сталою кількістю звернень на пакет. Після збою розбору
-            // пізнішого екземпляра вже записані однаково ставляться на перерахунок (поштучно вони стали б у чергу раніше).
-            // ⛔ Огляд #1352 (MED): збій постановки ПІСЛЯ збою розбору не підміняє первинний — постановка без скасування
-            // (скасування й було тим збоєм), її збій лише в журнал, далі кидається первинний.
-            if (recalculate.Count > 0 && recalculation is not null)
-            {
-                if (thrown is null)
-                {
-                    await recalculation.RequestManyAsync(recalculate, CascadeOrigins.System, ct).ConfigureAwait(false);
                 }
                 else
                 {
-                    try
-                    {
-                        await recalculation.RequestManyAsync(recalculate, CascadeOrigins.System, CancellationToken.None).ConfigureAwait(false);
-                    }
-                    catch (Exception enqueueFailure)
-                    {
-                        LogRecalculationAfterFailure(_logger, enqueueFailure, recalculate.Count);
-                    }
+                    // Not a verdict about the data: the job fails at its end, the other documents are written first.
+                    failed.Add((instance, outcome.Refusal));
+                    continue;
+                }
+
+                events.AddRange(written.KeptManual.Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(cell))));
+                events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
+                events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
+                events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
+                events.AddRange((written.SkippedApprovedMonth ?? []).Select(skip => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.ApprovedMonth(skip))));
+                events.AddRange(rejected.Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
+
+                applied += written.Applied;
+                _conflicts |= written.WriteConflicts is { Count: > 0 };
+                kept += written.KeptManual.Count;
+
+                // ⛔ HSE301 A4: new numbers are a recalculation of the document for the period; the queue merges repeats.
+                if (written.Applied > 0)
+                {
+                    recalculate.Add(new CalculationTarget(instance.DocumentId, periodKey));
+                }
+                else
+                {
+                    unchanged.Add(new CalculationTarget(instance.DocumentId, periodKey));
                 }
             }
 
-            thrown?.Throw();
+            // ✎ integ-calc-trigger-batch (D-118): one call per batch of writes, not per document. When it fails, the next run
+            // finds the cells unchanged and asks by the journal (RequestOwedAsync).
+            // Every write of the batch has stored an intent in its own transaction. It is closed only when this call has succeeded
+            // for everything that may have been written; otherwise it stays: submit and approval wait, and the dispatcher queues it.
+            var queued = known && (recalculate.Count == 0 || recalculation is not null);
+            if (recalculate.Count > 0 && recalculation is not null)
+            {
+                try
+                {
+                    await recalculation
+                        .RequestManyAsync(recalculate, CascadeOrigins.System, cancelled is null ? ct : CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (cancelled is not null || !ct.IsCancellationRequested)
+                {
+                    LogRecalculationAfterFailure(_logger, ex, recalculate.Count);
+                    enqueueFailure ??= ex;
+                    queued = false;
+                }
+            }
+
+            if (queued)
+            {
+                await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                patcher.LeaveRecalculationToDispatcher();
+            }
+
+            if (events.Count > 0)
+            {
+                await coverage.RecordManyAsync(events, cancelled is null ? ct : CancellationToken.None).ConfigureAwait(false);
+            }
+
+            cancelled?.Throw();
         }
 
-        if (failure is not null)
+        try
         {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            await RequestOwedAsync(task.ProjectId, unchanged, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogRecalculationAfterFailure(_logger, ex, unchanged.Count);
+            enqueueFailure ??= ex;
         }
 
-        return applied;
+        return new WriteOutcome(
+            applied, kept, failed.Count == 0 ? enqueueFailure : await NotWrittenAsync(task, failed, ct).ConfigureAwait(false));
     }
 
     /// <summary>
-    /// ✎ D-603: екземплярів на один пакетний запис — одна транзакція запису на пакет (D-29: не довга).
+    /// Asks again for documents whose cells were already right, but whose result is older than the collected values: the run
+    /// that wrote them could not ask (the queue refused, the process ended between the two).
     /// </summary>
-    private const int WriteBatchSize = 1000;
+    /// <remarks>
+    /// By the journal of changes, not by a mark of this run: it also finds what a run left that was given up. A document never
+    /// calculated has no result that could look current, and is not asked for on every run. One command for all of them.
+    /// ⛔ Both hints: without them the plan read the whole table of runs for every document and walked the journal by time.
+    /// Measured on a copy (5.9 million journal rows): 200 documents 280,000 pages, with the hints 3,900; 624 - 12,000.
+    /// </remarks>
+    private async Task RequestOwedAsync(int projectId, List<CalculationTarget> unchanged, CancellationToken ct)
+    {
+        if (recalculation is null || unchanged.Count == 0)
+        {
+            return;
+        }
+
+        var pairs = JsonSerializer.Serialize(unchanged.Distinct().Select(t => new { d = t.DocumentId, k = t.PeriodKey.Value }));
+        var owed = await db.Database
+            .SqlQuery<OwedRecalculation>($"""
+                SELECT j.DocumentId, j.PeriodKey
+                  FROM OPENJSON({pairs}) WITH (DocumentId bigint '$.d', PeriodKey int '$.k') AS j
+                 CROSS APPLY (SELECT MAX(r.StartedAt) AS StartedAt
+                                FROM calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                               WHERE r.Status = N'Current'
+                                 AND r.ProjectId = {projectId}
+                                 AND r.PeriodKey = j.PeriodKey
+                                 AND (r.DocumentId = j.DocumentId
+                                      OR (r.DocumentId IS NULL
+                                          AND EXISTS (SELECT 1
+                                                        FROM calc.CalculationResult AS c
+                                                       WHERE c.PeriodKey = j.PeriodKey
+                                                         AND c.DocumentId = j.DocumentId
+                                                         AND c.CalculationRunId = r.Id)))) AS run
+                 WHERE run.StartedAt IS NOT NULL
+                   AND EXISTS (SELECT 1
+                                 FROM aud.CellChange AS a WITH (FORCESEEK, INDEX(IX_CellChange_DocPeriodChanged))
+                                WHERE a.DocumentId = j.DocumentId
+                                  AND a.PeriodKey = j.PeriodKey
+                                  AND a.ChangedAt > run.StartedAt
+                                  AND a.Origin = {Application.Documents.CellChangeOrigins.Integration})
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        if (owed.Count > 0)
+        {
+            await recalculation
+                .RequestManyAsync([.. owed.Select(o => new CalculationTarget(o.DocumentId, new PeriodKey(o.PeriodKey)))], CascadeOrigins.System, ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A document and period whose result is older than its collected values.</summary>
+    internal sealed record OwedRecalculation(long DocumentId, int PeriodKey);
+
+    /// <summary>
+    /// The failure of the job when some documents could not be written, and the same in the coverage journal: which documents,
+    /// by the key people know them by.
+    /// </summary>
+    private async Task<DocumentsNotWrittenException> NotWrittenAsync(
+        MaterializeTask task, List<(BoundInstance Instance, Exception Error)> failed, CancellationToken ct)
+    {
+        foreach (var (instance, error) in failed)
+        {
+            LogInstanceFailed(_logger, error, task.SourceEntityId, instance.DocumentId, instance.PeriodKey);
+        }
+
+        // What a failed write left in the context must not be saved together with the journal.
+        db.ChangeTracker.Clear();
+        var named = failed
+            .GroupBy(f => f.Instance.PeriodKey)
+            .SelectMany(g => g.Select(f => f.Instance.DocumentId).Distinct().Take(DocumentsNotWrittenException.Named))
+            .Distinct()
+            .ToList();
+        var keys = new Dictionary<long, string>();
+        try
+        {
+            keys = await db.Documents.AsNoTracking()
+                .Where(d => named.Contains(d.Id))
+                .ToDictionaryAsync(d => d.Id, d => d.BusinessKey, ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (SafeErrorText.IsDatabaseError(ex))
+        {
+            // The database is gone: the numbers alone still name the documents.
+            LogNamesNotRead(_logger, ex, task.SourceEntityId);
+        }
+
+        var failure = Describe(failed);
+        try
+        {
+            await coverage
+                .RecordManyAsync(
+                    [.. failed.GroupBy(f => f.Instance.PeriodKey).Select(g => new CoverageEvent(
+                        task.SourceEntityId, new PeriodKey(g.Key), CollectionCoverage.SkippedWriteConflict,
+                        CoverageDetails.DocumentsNotWritten(Describe([.. g]))))],
+                    ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (SafeErrorText.IsDatabaseError(ex))
+        {
+            LogNamesNotRead(_logger, ex, task.SourceEntityId);
+        }
+
+        return failure;
+
+        DocumentsNotWrittenException Describe(List<(BoundInstance Instance, Exception Error)> of)
+            => new(
+                [.. of.Select(f => f.Instance.DocumentId).Distinct().Select(id => keys.TryGetValue(id, out var key)
+                    ? string.Create(CultureInfo.InvariantCulture, $"{key} ({id})")
+                    : id.ToString(CultureInfo.InvariantCulture))],
+                of.ConvertAll(f => f.Error));
+    }
+
+    /// <summary>
+    /// One batch of instances; when the batch as a whole fails (a timeout, a deadlock), the same instances one by one, so that
+    /// one document does not take the others with it.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Only a lost connection or a timeout counts towards <see cref="DatabaseErrorsInARow"/>, after which the rest is not
+    /// tried: the order of the documents is the same in every run, so three broken neighbours counted by any error would have
+    /// kept the documents after them from ever being written.
+    /// </remarks>
+    private async Task<(IReadOnlyList<IntegrationBatchOutcome> Outcomes, int DatabaseErrors, bool Known)> ApplyBatchAsync(
+        InstanceCells[] chunk, int databaseErrors, CancellationToken ct)
+    {
+        try
+        {
+            return (await patcher.ApplyIntegrationBatchAsync([.. chunk.Select(Write)], ct).ConfigureAwait(false), 0, true);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogBatchFailed(_logger, ex, chunk.Length);
+        }
+
+        var outcomes = new List<IntegrationBatchOutcome>(chunk.Length);
+        foreach (var one in chunk)
+        {
+            if (databaseErrors >= DatabaseErrorsInARow)
+            {
+                outcomes.Add(new IntegrationBatchOutcome(null, outcomes[^1].Refusal));
+                continue;
+            }
+
+            // What the failed write left in the context must not be saved together with this document.
+            db.ChangeTracker.Clear();
+            try
+            {
+                outcomes.Add((await patcher.ApplyIntegrationBatchAsync([Write(one)], ct).ConfigureAwait(false))[0]);
+                databaseErrors = 0;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                outcomes.Add(new IntegrationBatchOutcome(null, ex));
+                databaseErrors = IsDatabaseAway(ex) ? databaseErrors + 1 : 0;
+            }
+        }
+
+        // A write that failed with the connection may have been committed all the same.
+        return (outcomes, databaseErrors, false);
+
+        static IntegrationInstanceWrite Write(InstanceCells w)
+            => new(w.Instance.DocumentId, w.Instance.Id, new PeriodKey(w.Instance.PeriodKey), w.Cells);
+    }
+
+    /// <summary>A lost connection or a timeout of the database, not an answer about the data.</summary>
+    private static bool IsDatabaseAway(Exception error)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+        {
+            if (current is TimeoutException
+                || (current is SqlException sql && (sql.Class >= 20 || DatabaseAwayNumbers.Contains(sql.Number))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Timeout (-2), broken or refused connection, database not available.</summary>
+    private static readonly HashSet<int> DatabaseAwayNumbers = [-2, -1, 2, 53, 64, 121, 233, 4060, 10053, 10054, 10060, 10061];
+
+    /// <summary>Lost connections or timeouts one after another that mean the database is gone.</summary>
+    private const int DatabaseErrorsInARow = 3;
+
+    /// <summary>
+    /// Cells in one write transaction: a table with many mapped cells takes fewer instances per batch. The locks of all its sheets are held
+    /// until the commit, and a cell takes about half a millisecond (runner of GitHub, 24.12): 1,000 cells of 50 documents 0.4 s, 20,000
+    /// cells 9.8 s. A person who saves in a row that is being written, or submits such a sheet, waits that long.
+    /// </summary>
+    internal const int MaxCellsPerBatch = 1_000;
+
+    /// <summary>Table instances in one write transaction (D-29: short ones); 200 documents with two cells each hold their locks for 0.3 s.</summary>
+    internal const int DefaultWriteBatchSize = 200;
+
+    /// <summary>The same for this job; a test takes a smaller one.</summary>
+    internal int WriteBatchSize { get; set; } = DefaultWriteBatchSize;
 
     /// <summary>Мітка часу для <c>OPENJSON … datetime2</c>: ISO без суфікса зони (межі й так UTC).</summary>
     private static string Iso(DateTime utc) => utc.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture);

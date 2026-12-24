@@ -21,11 +21,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class MappingPreviewStore(EcrDbContext db) : IMappingPreviewStore
 {
-    /// <summary>Стеля мапінгів однієї сутності.</summary>
-    private const int MaxMaps = 2_000;
-
-    /// <summary>Стеля колонок цільових таблиць.</summary>
-    private const int MaxColumns = 5_000;
 
     /// <inheritdoc />
     public async Task<MappingPreviewData?> LoadAsync(
@@ -49,7 +44,6 @@ public sealed class MappingPreviewStore(EcrDbContext db) : IMappingPreviewStore
             .AsNoTracking()
             .Where(m => m.SourceEntityId == sourceEntityId)
             .OrderBy(m => m.SourceField)
-            .Take(MaxMaps)
             .Select(m => new
             {
                 m.Id,
@@ -166,7 +160,6 @@ public sealed class MappingPreviewStore(EcrDbContext db) : IMappingPreviewStore
             .Where(c => tableDefIds.Contains(c.TableDefId) && !c.IsDeleted)
             .OrderBy(c => c.TableDefId)
             .ThenBy(c => c.Ordinal)
-            .Take(MaxColumns)
             .Select(c => new
             {
                 c.Id,
@@ -180,38 +173,35 @@ public sealed class MappingPreviewStore(EcrDbContext db) : IMappingPreviewStore
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var ids = columns.ConvertAll(c => c.Id);
+        // On the server: the tables of a version have up to 15,000 columns.
+        var ofTables = db.ColumnDefs
+            .Where(c => tableDefIds.Contains(c.TableDefId) && !c.IsDeleted)
+            .Select(c => c.Id);
 
         var mapped = await db.EntityFieldMaps
             .AsNoTracking()
             .Where(m => m.IsActive
                         && m.TargetRowKey != null
                         && m.TargetColumnDefId != null
-                        && ids.Contains(m.TargetColumnDefId!.Value))
+                        && ofTables.Contains(m.TargetColumnDefId!.Value))
             .Select(m => m.TargetColumnDefId!.Value)
             .Distinct()
-            .OrderBy(id => id)
-            .Take(MaxColumns)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         var bound = await db.CalculationBindings
             .AsNoTracking()
-            .Where(b => b.IsActive && ids.Contains(b.ColumnDefId))
+            .Where(b => b.IsActive && ofTables.Contains(b.ColumnDefId))
             .Select(b => b.ColumnDefId)
             .Distinct()
-            .OrderBy(id => id)
-            .Take(MaxColumns)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         var computed = await db.FormulaDefs
             .AsNoTracking()
-            .Where(f => !f.IsDeleted && f.ColumnDefId != null && ids.Contains(f.ColumnDefId!.Value))
+            .Where(f => !f.IsDeleted && f.ColumnDefId != null && ofTables.Contains(f.ColumnDefId!.Value))
             .Select(f => f.ColumnDefId!.Value)
             .Distinct()
-            .OrderBy(id => id)
-            .Take(MaxColumns)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -265,7 +255,6 @@ public sealed class MappingPreviewStore(EcrDbContext db) : IMappingPreviewStore
             .AsNoTracking()
             .Where(u => ids.Contains(u.Id))
             .OrderBy(u => u.Id)
-            .Take(MaxMaps)
             .Select(u => new { u.Id, u.Code })
             .ToListAsync(ct)
             .ConfigureAwait(false);

@@ -45,15 +45,6 @@ vi.mock('@/features/permits/air/airApi', () => ({
   getAirScopeCodes: vi.fn(),
   getAirScopeFields: vi.fn(),
 }));
-// ✎ PR9c: коди таблиць AIR — від сервера (`/air-limits/schema`).
-vi.mock('@/features/permits/air/airSchema', async (importOriginal) => {
-  const schema = { typeCode: 'AIR', sourcesTable: 'AIR_SOURCES', substancesTable: 'AIR_SOURCE_SUBSTANCES' };
-  return {
-    ...(await importOriginal<typeof import('@/features/permits/air/airSchema')>()),
-    getAirSchema: () => Promise.resolve(schema),
-    useAirSchema: () => ({ data: schema, isSuccess: true, isPending: false, error: null }),
-  };
-});
 // ✎ no-hardcode-templates PR9b: код дерева НАЕ — від сервера за роллю `nae.tree`.
 vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/registries/systemRegistryCodes')>()),
@@ -103,6 +94,7 @@ function mount(props: { mayImport?: boolean; mayEditProfile?: boolean; mayAddCol
         <MemoryRouter>
           <AirImportWizard
             permitId={5}
+            typeCode="AIR"
             permitNumber="KZ09TST00000009"
             mayImport={props.mayImport ?? true}
             mayEditProfile={props.mayEditProfile ?? true}
@@ -171,7 +163,7 @@ describe('кроки 1-2: регіон і ділянка, файл', () => {
     expect(api.analyseAirImport).toHaveBeenCalledTimes(1);
     const [file, options] = api.analyseAirImport.mock.calls[0]!;
     expect(file.name).toBe('limits.xlsx');
-    expect(options).toEqual({ profileCode: 'ERA_TABLE_33' });
+    expect(options).toEqual({ profileCode: 'ERA_TABLE_33', typeCode: 'AIR' });
   });
 
   it('preview шле regionEntryId/areaEntryId (Registry) окремими полями', async () => {

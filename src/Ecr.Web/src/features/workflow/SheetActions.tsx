@@ -14,7 +14,7 @@ import type {
 } from '@/api/types';
 import { locksDataActions, type DocumentLock } from '@/features/documents/documentLock';
 import { recalcBlockOf, serverEligibility } from './recalcAvailability';
-import { calcStatusKey, getCalcStatus } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, getCalcStatus, refreshRuns } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 import { issueWarningCount } from './issueWarning';
 import { invalidateSlices } from '@/features/grid/sliceCache';
@@ -683,7 +683,7 @@ ull - there are no earlier ones. */
       })
     | null;
   readonly reject: { readonly ask: () => void; readonly periodKey: number | null } | null;
-  readonly reopen: (DecisionPeriod & { readonly ask: () => void }) | null;
+  readonly reopen: (DecisionPeriod & { readonly ask: () => void; readonly askFor: (periodKey: number) => void }) | null;
   /**
    * ✎ D-6 (item 4): recall - separate from the "Approve" target: one item per each month this person can recall
    * (yearly layout, "Recall: <month>"); outside it - one item without a month (`periodKey: null`). Empty - nothing.
@@ -1631,6 +1631,9 @@ export function useSheetActions({
     ? (calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade' && job.state === 'Running') ??
       calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade'))
     : undefined;
+  // The newest values of the source are on their way: the server refuses with `sourceRefreshPending` until they are written.
+  const sourceRefreshing = refreshRuns(calcStatus.data?.sourceRefresh);
+  const refreshReason = sourceRefreshing ? t('err.ECR-SUB-4221.sourceRefreshPending') : null;
   const recalcWaitText = !ownRecalcPending
     ? null
     : ownJob !== undefined && ownJob.state === 'Queued' && ownJob.queuePosition != null
@@ -1643,9 +1646,7 @@ export function useSheetActions({
       ? null
       : unapprovedSource !== null
         ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
-        : ownRecalcPending
-          ? t('document.notices.submitWaitsRecalc')
-          : null;
+        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : null));
 
   /*
    * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
@@ -1699,9 +1700,7 @@ export function useSheetActions({
       ? null
       : approveSource !== null
         ? t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: periodLabel(approveSource) })
-        : ownRecalcPending
-          ? t('document.notices.submitWaitsRecalc')
-          : null;
+        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : null));
 
   // ⛔ Stage 3 audit, lane "Documents core" (`lane3-workflow-buttons-not-grouped`,
   // a human finding with a screenshot): `DocumentPage.tsx` renders ONE
@@ -2094,6 +2093,7 @@ export function useSheetActions({
     reopen: canReopen
       ? {
           ask: () => askFresh('reopen', reopenMonthKey ?? periodKey),
+          askFor: (key: number) => askFresh('reopen', key),
           periodKey: monthly ? reopenMonthKey : null,
           options: reopenOptions,
           pick: (key: number) => pickDecisionMonth(documentId, sheetDefId, key, 'Approved'),

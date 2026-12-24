@@ -1,4 +1,5 @@
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
@@ -95,6 +96,43 @@ public sealed class SheetEditGateNoWaitTests(SqlServerFixture sql)
         await editorTransaction.RollbackAsync();
 
         Assert.Equal(DocumentStatus.Draft, status);
+    }
+
+    /// <summary>
+    /// Several sheets in one call: the second month is being submitted, so the call refuses at once instead of holding the first one for the
+    /// whole wait. The first one is waited for, unless the transaction already holds sheets.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "X6-02")]
+    [InlineData(1, false, false)]
+    [InlineData(0, true, false)]
+    [InlineData(0, false, true)]
+    public async Task Only_the_first_of_several_sheets_is_waited_for(int busy, bool holdsAny, bool waits)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(ct: CancellationToken.None);
+        SheetPeriod[] sheets = [new(doc.SheetDefId, null, doc.PeriodKey.Value), new(doc.SheetDefId, null, doc.PeriodKey.Value + 1)];
+
+        await using var submit = builder.CreateContext();
+        await using var submitTransaction = await submit.Database.BeginTransactionAsync();
+        await new SheetEditGate(submit)
+            .EnterSubmitAsync(doc.DocumentId, doc.SheetDefId, new(sheets[busy].PeriodKey), CancellationToken.None);
+
+        await using var writer = builder.CreateContext();
+        await using var writerTransaction = await writer.Database.BeginTransactionAsync();
+        var entering = new SheetEditGate(writer).EnterSheetsWaitingForFirstAsync(doc.DocumentId, sheets, holdsAny, CancellationToken.None);
+        if (waits)
+        {
+            Assert.True(await WaitUntilQueuedOrDoneAsync(entering), "The first sheet was not waited for.");
+            await submitTransaction.RollbackAsync();
+            Assert.Equal(2, (await entering.WaitAsync(TimeSpan.FromSeconds(20))).Count);
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => entering.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(ErrorCodes.SheetBusy, error.ErrorCode);
     }
 
     /// <summary>

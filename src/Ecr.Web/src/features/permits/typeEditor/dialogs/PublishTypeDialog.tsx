@@ -4,6 +4,9 @@ import type { PermitType } from '@/features/permits/api/types';
 import { t } from '@/shared/i18n';
 import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
+import { HeaderPublishImpact } from '../header/HeaderPublishImpact';
+import { headerRoleDefs, publishedRolesOf } from '../header/headerRoleDefs';
+import { canPublishHeader } from '../header/headerRoles';
 import { pickName } from './names';
 
 /** Minimum length of the publish reason: mirror of the server (`PermitTypeDefinitionValidator.MinReasonLength`). */
@@ -12,7 +15,8 @@ export const MinPublishReasonLength = 10;
 /**
  * The «Publish “<name>” vN?» dialog (mockup `publish-type`; Permits, PM-08c).
  *
- * Two states: a type without tables — a refusal dialog «Add a table before publishing» with the action
+ * A header without a required role — the reason, and nothing to publish.
+ * Otherwise two states: a type without tables — a refusal dialog «Add a table before publishing» with the action
  * «Add table…» (`onAddTable`); otherwise — a change reason of at least 10 characters (`ReasonModal`).
  *
  * ⚠ `permitCount` is optional: `PermitTypeDto` does not carry the permit count (it exists only in the
@@ -43,7 +47,17 @@ export function PublishTypeDialog({
 }: PublishTypeDialogProps): JSX.Element {
   const name = pickName(type.nameL10n);
   // The «no tables» branch renders a simple Modal; the reason branch — ReasonModal, which restores focus itself.
-  useRestoreFocus(opened && type.tables.length === 0);
+  const roles = headerRoleDefs(type.headerRoles);
+  const headerBlocked = !canPublishHeader(type.headerFields, roles);
+  useRestoreFocus(opened && (type.tables.length === 0 || headerBlocked));
+  const impact = (
+    <HeaderPublishImpact
+      columns={type.headerFields}
+      roles={roles}
+      published={publishedRolesOf(type.headerRoles)}
+      permitCount={permitCount ?? 0}
+    />
+  );
 
   if (type.tables.length === 0) {
     return (
@@ -66,6 +80,21 @@ export function PublishTypeDialog({
   }
 
   const version = type.draftVersion ?? type.version;
+  if (headerBlocked) {
+    return (
+      <Modal opened={opened} onClose={onClose} title={t('permits.editor.dialogs.publish.title', { name, version })}>
+        <Stack gap="md">
+          {impact}
+          <Group justify="flex-end" gap="xs">
+            <Button onClick={onClose} data-autofocus>
+              {t('common.close')}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    );
+  }
+
   const description =
     permitCount === undefined
       ? undefined
@@ -84,6 +113,8 @@ export function PublishTypeDialog({
       isPending={isPending}
       onConfirm={onSubmit}
       onClose={onClose}
-    />
+    >
+      {impact}
+    </ReasonModal>
   );
 }

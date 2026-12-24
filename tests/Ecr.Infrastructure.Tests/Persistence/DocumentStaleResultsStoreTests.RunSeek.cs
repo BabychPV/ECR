@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Xml.Linq;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -99,6 +101,10 @@ public sealed partial class DocumentStaleResultsStoreTests
         await SeekMonthAsync(builder, db, Period, SeekDocuments, rows: 1);   // newer runs of other documents
         await RefreshStatisticsAsync();
 
+        // As in a used database (793 uses of 79 registries on a copy of one). With hardly any use in the whole table the plan starts from
+        // them and reads the run once for each: at most as many times as there are uses, and there are few.
+        await using var uses = await OtherRegistryUsesAsync(db, tag, registries: 40, readers: 10, readBy: version + 1_000_000);
+
         var capture = new TextCapture("calc.CalculationResult");
         await using var captured = CapturingContext(capture);
         var store = new MethodologyStore(captured);
@@ -119,7 +125,7 @@ public sealed partial class DocumentStaleResultsStoreTests
                 Assert.True(cost.ResultReads <= 50, $"{hint}: {cost}");
 
                 // Nor per run in another table: a plan that starts from the runs of the month looks up the document for each of them.
-                Assert.True(cost.LookupReads <= 40, $"{hint}: {cost}");
+                Assert.True(cost.LookupReads <= 40, $"{hint}: {cost}\n{_operators}");
             }
         }
     }
@@ -230,6 +236,30 @@ public sealed partial class DocumentStaleResultsStoreTests
         return chain;
     }
 
+    /// <summary>Unchanged registries that methodologies of other documents read; gone with the end of the test.</summary>
+    private static async Task<IAsyncDisposable> OtherRegistryUsesAsync(EcrDbContext db, string tag, int registries, int readers, int readBy)
+    {
+        var defs = Enumerable.Range(0, registries)
+            .Select(i => new RegistryDef(EcrCode.Create($"FU{tag}{i}"), Name("Registry"), isTemporal: false)).ToList();
+        defs.ForEach(d => d.MarkDataChanged(Now.AddDays(-30)));
+        db.RegistryDefs.AddRange(defs);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.RegistryUses.AddRange(defs.SelectMany(d => Enumerable.Range(0, readers)
+            .Select(i => RegistryUse.ForMethodologyFormula(readBy + i, "F1", d.Id, "X"))));
+        await db.SaveChangesAsync(CancellationToken.None);
+        await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS cfg.RegistryUse; UPDATE STATISTICS cfg.RegistryDef;");
+        return new RegistryCleanup(db, [.. defs.Select(d => d.Id)]);
+    }
+
+    private sealed class RegistryCleanup(EcrDbContext db, int[] ids) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await db.RegistryUses.Where(u => ids.Contains(u.RegistryDefId)).ExecuteDeleteAsync();
+            await db.RegistryDefs.Where(r => ids.Contains(r.Id)).ExecuteDeleteAsync();
+        }
+    }
+
     private async Task RefreshStatisticsAsync()
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -264,6 +294,7 @@ public sealed partial class DocumentStaleResultsStoreTests
     {
         XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var operators = XDocument.Parse(await ActualPlanAsync(command)).Descendants(ns + "RelOp").ToList();
+        _operators = OperatorsText(operators);
         List<XElement> Of(params string[] tables) => [.. operators
             .Where(op => op.Elements().Any(e => e.Elements(ns + "Object").Any(o => tables.Contains((string?)o.Attribute("Table")))))];
         var results = Of("[CalculationResult]");

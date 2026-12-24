@@ -19,6 +19,9 @@ public sealed record PermitMaterialization(
 {
     /// <summary>Нічого не створено, попереджень немає.</summary>
     public static PermitMaterialization None { get; } = new(0, []);
+
+    /// <summary>Intents of the recalculation, stored in the transaction of these rows (<see cref="IPermitBindingService.RecalculationQueuedAsync"/>).</summary>
+    public IReadOnlyList<RecalcIntentTicket> Recalculation { get; init; } = [];
 }
 
 /// <summary>
@@ -40,6 +43,21 @@ public sealed record PermitMaterialization(
 public interface IPermitBindingService
 {
     /// <summary>
+    /// Locks what rows of a permit will show in: the month itself and, for a table kept once a year, every month that could be approved,
+    /// also of the sheets that read the table. One pass in the order of all writers.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month the tables are created in.</param>
+    /// <param name="tableDefIds">Tables that are about to get rows.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> - no table is bound to a permit: nothing is locked and <see cref="MaterializeAsync"/> has nothing to do.</returns>
+    /// <remarks>
+    /// Called in the transaction of the rows, after the lock of the structure and before any other lock of a sheet and any number of a row.
+    /// </remarks>
+    public Task<bool> EnterMonthsAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
+    /// <summary>
     /// Створює рядки з дозволу для ЩОЙНО створених екземплярів таблиць: рядки <c>P&lt;id&gt;</c> і значення
     /// зіставлених колонок (походження <c>Permit</c>).
     /// </summary>
@@ -49,11 +67,19 @@ public interface IPermitBindingService
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Скільки створено й чому щось не створено.</returns>
     /// <remarks>
-    /// ⚠ Викликач тримає спільний замок структури документа й транзакцію; без прив'язки до жодної з таблиць - один
-    /// дешевий запит і вихід.
+    /// ⚠ Викликач тримає спільний замок структури документа, замки місяців (<see cref="EnterMonthsAsync"/>) і транзакцію;
+    /// без прив'язки до жодної з таблиць - один дешевий запит і вихід.
     /// </remarks>
     public Task<PermitMaterialization> MaterializeAsync(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int> createdTableDefIds, CancellationToken ct);
+
+    /// <summary>
+    /// The caller has queued the recalculation of the formulas that read these rows. Without this call the intents of the rows hold submit
+    /// and approval, and the dispatcher recalculates the month.
+    /// </summary>
+    /// <param name="materialized">What <see cref="MaterializeAsync"/> returned, after its transaction is committed.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task RecalculationQueuedAsync(PermitMaterialization materialized, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>План прив'язки для документа: який дозвіл обрано й які рядки він породжує (читання, нічого не пише).</summary>
     /// <param name="view">Прив'язка.</param>

@@ -299,6 +299,28 @@ describe('DocumentPage: проблеми розрахунку документа
   );
 
   it(
+    'another month chosen in the strip: the hint of the link goes, and so does its jump that is still waiting for the table',
+    async () => {
+      show(`/documents/1?periodKey=${String(October)}`, 'YearWithMonthColumns');
+      const { currentCellNavigation, requestCellNavigation } = await import('@/features/grid/cellNavigation');
+
+      await waitFor(() => expect(document.querySelector('[data-year-link-notice]')).not.toBeNull(), { timeout: 60_000 });
+      const january = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(`[data-action-month="${String(Anchor)}"]`);
+        expect(found).not.toBeNull();
+        return found!;
+      }, { timeout: 60_000 });
+      requestCellNavigation({ tableDefId: 999, rowKey: 'R1', columnCode: 'M10' });
+      act(() => january.click());
+
+      await waitFor(() => expect(search()).toMatch(/focusMonth=1(&|$)/));
+      expect(document.querySelector('[data-year-link-notice]')).toBeNull();
+      await waitFor(() => expect(currentCellNavigation()).toBeNull());
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
     'рік: звичайне відкриття якоря (?periodKey=січень, без focusMonth) — сітка НЕ стрибає (огляд b11 #3, п. 5)',
     async () => {
       navigation.requests.length = 0;

@@ -344,6 +344,14 @@ public static partial class StartupSequence
             LogReportViewsFailed(logger, ex.Message);
         }
 
+        // 5c) fx-registry-use-complete: which registries the versions published before this rule read. Too long for the start (42 s for 210
+        //     versions): one job, only while something is left. After step 5, so that the new job isn't taken for an abandoned one.
+        await RegistryUseCompletionBackfill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+
+        // 5d) fx-month-rows-two-numbers: the months of the rows of year tables, once after the update. Here and not in a job: before the first
+        //     request, so that no one saves by the old layout; the worker does the same before its jobs. At most 20 seconds, once a build.
+        await RowMonthFill.RunAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+
         Lap(logger, lap, "4b вʼюхи rpt.v_* (постановка)");
 
         // ⚠ Запас партицій окремим кроком тут більше не рахується: його

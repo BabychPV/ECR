@@ -94,8 +94,22 @@ public interface IMonthColumnRouter
     public Task<MonthRoutingDocument?> GetDocumentAsync(long documentId, PeriodKey period, CancellationToken ct);
 
     /// <summary>
-    /// Екземпляри таблиць (ОДНИМ запитом), до яких маршрутизація застосовна, — за ідентифікатором. Екземпляр, якого
-    /// немає серед гарячих (архів, неіснуючий), або з не місячного проєкту, у результат не потрапляє.
+    /// Tells the router what the caller has just read about table instances. For those whose version is not routed it then answers "not
+    /// routed" from memory, both for the instance and for the document in that month. Routed versions are still read.
+    /// </summary>
+    /// <param name="instances">Instances with the template version of their own month.</param>
+    /// <remarks>
+    /// Without this every document pays the reads of the router as soon as one year template exists. Only for a request or a job that works
+    /// with these versions to its end; not for one that changes the version of the document afterwards.
+    /// </remarks>
+    public void RememberUnrouted(IEnumerable<TableInstanceRef> instances)
+    {
+    }
+
+    /// <summary>
+    /// Екземпляри таблиць (ОДНИМ запитом), до яких маршрутизація застосовна, — за ідентифікатором. Неіснуючий екземпляр або
+    /// з не місячного проєкту у результат не потрапляє. An instance whose year has gone to the archive is found there, by one more
+    /// query, and marked <see cref="MonthRoutingInstance.Archived"/>.
     /// </summary>
     /// <param name="tableInstanceIds">Ідентифікатори екземплярів.</param>
     /// <param name="periodKey">Період екземплярів, якщо він відомий викликачеві (ключ партиції); інакше <c>null</c>.</param>
@@ -194,8 +208,9 @@ public sealed record MonthRoutingDocument(long DocumentId, int ProjectId, int Te
 /// <param name="Document">Документ екземпляра.</param>
 /// <param name="TableDefId">Таблиця.</param>
 /// <param name="PeriodKey">Період екземпляра (він же період перегляду).</param>
+/// <param name="Archived">The year lies in the archive: its rows and the cells of the owner months are read from there.</param>
 public sealed record MonthRoutingInstance(
-    long TableInstanceId, MonthRoutingDocument Document, int TableDefId, PeriodKey PeriodKey);
+    long TableInstanceId, MonthRoutingDocument Document, int TableDefId, PeriodKey PeriodKey, bool Archived = false);
 
 /// <summary>Колонка з чужим власником і період цього власника.</summary>
 /// <param name="Column">Колонка.</param>

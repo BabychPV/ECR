@@ -16,4 +16,10 @@ public static class CalcSubjectOutdated
 
     /// <summary>The last run failed: the numbers come from an earlier run.</summary>
     public const string LastRunFailed = "LastRunFailed";
+
+    /// <summary>
+    /// integ-recalc-self-heal: the source data of the month changed and the change is not calculated yet - the project window is closed or the
+    /// project is archived. The sync calculates the month by itself once the window is open again.
+    /// </summary>
+    public const string ChangeNotCalculated = "ChangeNotCalculated";
 }

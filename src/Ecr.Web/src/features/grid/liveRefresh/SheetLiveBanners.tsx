@@ -3,6 +3,7 @@ import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
 import { formatTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import type { ForeignChange } from './useSheetChanges';
+import './liveBanner.css';
 
 /** ✎ LIVE-STATUS: what the "Status changed" banner says. */
 export interface StatusNotice {

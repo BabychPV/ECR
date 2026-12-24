@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
-import type { DocumentTableDto, TableSliceDto, ValidationFindingDto } from '@/api/types';
+import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
+import type { SliceFrame } from '@/features/grid/paging/pageFetch';
+import { loadedSliceOf, rowPositionIn } from '@/features/grid/paging/pagedRows';
+import { rowIndexOf } from '@/features/grid/rowIndex';
 import {
   calculationIssuesKey,
   calculationIssuesYearKey,
@@ -18,7 +21,8 @@ import { noteRunEndRead, noteRunStarted, settleAlreadyRead } from '@/features/gr
 import { rowLabelsOf, useTableAttention } from '@/features/grid/rowAttentionStore';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
-import { splitIssuesByMonth, type MonthUnmatchedRows } from '../useUnmatchedRows';
+import type { MonthUnmatchedRows } from '../useUnmatchedRows';
+import { splitIssuesByMonth } from '../yearIssuesByMonth';
 import {
   buildDocumentIssues,
   calcFreshnessOf,
@@ -29,6 +33,8 @@ import {
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
 import { gateOf } from './documentIssueGates';
+import { distinctWaiting, waitingMarksOf } from './waitingIssues';
+import { publishWaitingMarks } from '@/features/grid/waitingMarks';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 
@@ -106,6 +112,14 @@ export function useDocumentIssues({
     return extra.length === 0 ? calc : [...calc, ...extra];
   }, [calc, copies, copyIds, periodKey, yearLayout]);
 
+  // The lists of the page (originals and the open copy) are already read by it: here only their cache.
+  const original = useCachedIssues(documentId, periodKey, null, yearLayout);
+  const activeCopy = useCachedIssues(documentId, periodKey, activeCopyId, yearLayout);
+  const waiting = useMemo(
+    () => distinctWaiting([original, activeCopy, ...copies].map((data) => data?.waitingValues)),
+    [original, activeCopy, copies],
+  );
+
   const edited = useMemo(() => {
     const keys = new Set<string>();
     for (const cell of saved.cells) {
@@ -132,13 +146,19 @@ export function useDocumentIssues({
         calcSaved,
         lockedMonths,
         submittedTables,
+        waiting,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,
       }),
     // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting],
   );
+
+  // The same list marks the cells and the months; a document without such values publishes nothing.
+  const marks = useMemo(() => waitingMarksOf(issues.items), [issues.items]);
+  useEffect(() => publishWaitingMarks(marks), [marks]);
+  useEffect(() => () => publishWaitingMarks(null), []);
 
   // ✎ fx-issues-counters-1215: sheets whose page month is SUBMITTED or APPROVED (`lockedMonths`) — the empty "This sheet"
   // explains why empty inputs are not counted (the person saw empty "*" next to "Nothing to fix").
@@ -221,6 +241,14 @@ function useRefreshAfterRecalculation(
   return data;
 }
 
+function useCachedIssues(documentId: number, periodKey: number, copyId: number | null, yearLayout: boolean): CalculationIssues | undefined {
+  return useQuery({
+    queryKey: yearLayout ? calculationIssuesYearKey(documentId, periodKey, copyId) : calculationIssuesKey(documentId, periodKey, copyId),
+    queryFn: () => getCalculationIssues(documentId, periodKey, copyId, yearLayout),
+    enabled: false,
+  }).data;
+}
+
 /** Template tables of the ORIGINAL sheets submitted or approved in the page month (a validation finding is about the original). */
 export function submittedTablesOf(
   sheetStates: Readonly<Record<string, string>> | undefined,
@@ -264,8 +292,10 @@ function copyMonths(periodKey: number, copyId: number, data: CalculationIssues |
 }
 
 /**
- * Row and column names: the table slice in the cache (the grid has already read it) — the row label and column heading; otherwise the label
- * known to the grid ("attention" rows), "Row N" by the server number, or the code.
+ * Row and column names (D-584, DESIGN-doc-server-paging R1): the column heading from the table's `'frame'` entry; the row label
+ * and position from the LOADED rows (a page knows its position; a row read by key - only its label), otherwise the label known to
+ * the grid ("attention" rows), "Row N" by the server number, or the code. ⛔ Never the whole slice.
+ * ⚠ Until the issues DTO carries `rowLabel`/`rowPosition` (server paging PR 1): the server number `rowNumber` is the fallback.
  */
 export function namesFrom(
   queryClient: QueryClient,
@@ -273,15 +303,15 @@ export function namesFrom(
   labels: ReadonlyMap<string, string>,
   tables: readonly DocumentTableDto[],
 ): IssueNames {
-  const slice = (tableInstanceId: number): TableSliceDto | undefined =>
-    queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(tableInstanceId, periodKey));
+  const frame = (tableInstanceId: number): SliceFrame | undefined =>
+    queryClient.getQueryData<SliceFrame>(queryKeys.slices.frame(tableInstanceId, periodKey));
   const defOf = new Map(tables.map((table) => [table.tableInstanceId, table.tableDefId]));
 
   return {
     rowName: (tableInstanceId, rowKey, rowNumber) => {
-      const rows = slice(tableInstanceId)?.rows;
-      const index = rows?.findIndex((row) => row.rowKey === rowKey) ?? -1;
-      const label = index >= 0 ? rows?.[index]?.label : null;
+      const loaded = loadedSliceOf(queryClient, { tableInstanceId, periodKey });
+      const label = (loaded === undefined ? undefined : rowIndexOf(loaded).get(rowKey))?.label;
+      const index = rowPositionIn(loaded, rowKey);
       const known = labels.get(`${String(defOf.get(tableInstanceId) ?? '')}:${rowKey}`);
       const named = typeof label === 'string' && label.trim().length > 0 ? label : known;
       const ordinal = index >= 0 ? index + 1 : rowNumber;
@@ -293,7 +323,7 @@ export function namesFrom(
       return position ?? rowKeyText(rowKey);
     },
     columnName: (tableInstanceId, columnCode) => {
-      const column = slice(tableInstanceId)?.columns.find((candidate) => candidate.code === columnCode);
+      const column = frame(tableInstanceId)?.slice.columns.find((candidate) => candidate.code === columnCode);
 
       return column !== undefined && column.header.length > 0 ? column.header : columnCode;
     },

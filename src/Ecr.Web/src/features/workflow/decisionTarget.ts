@@ -96,14 +96,25 @@ export function useMarkedMonth(documentId: number, sheetDefId: number): AskedMon
 }
 
 /** The month whose column the grids of the document have to show (a choice in the strip): they scroll, focus and selection stay. */
-let columnShown: (AskedMonth & { readonly documentId: number }) | null = null;
+let columnShown: (AskedMonth & { readonly documentId: number; readonly done: boolean }) | null = null;
 
 export function showMonthColumn(documentId: number, periodKey: number): void {
-  columnShown = { documentId, periodKey, seq: nextRequest() };
+  columnShown = { documentId, periodKey, seq: nextRequest(), done: false };
   changed();
 }
 
-export function useMonthColumnToShow(documentId: number): AskedMonth | null {
+/** A table has shown the column. The wish may be older than the table: it waits for one, and tables that come after that stay as they are. */
+export function monthColumnShown(seq: number): void {
+  if (columnShown?.seq === seq) columnShown = { ...columnShown, done: true };
+}
+
+/** The person went to another place of the document: a wish that no table has carried out yet is no longer wanted. */
+export function forgetMonthColumn(): void {
+  columnShown = null;
+  changed();
+}
+
+export function useMonthColumnToShow(documentId: number): (AskedMonth & { readonly done: boolean }) | null {
   const asked = useSyncExternalStore(subscribe, () => columnShown, () => null);
 
   return asked?.documentId === documentId ? asked : null;

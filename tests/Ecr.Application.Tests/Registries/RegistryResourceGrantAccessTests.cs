@@ -53,7 +53,7 @@ public sealed class RegistryResourceGrantAccessTests
             .Returns(call => call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1)));
 
         _cache.GetOrAddAsync(
-                Arg.Any<string>(),
+                Arg.Any<RegistryEntryListKey>(),
                 Arg.Any<Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>>>(),
                 Arg.Any<CancellationToken>())
             .Returns(new List<RegistryEntry>());

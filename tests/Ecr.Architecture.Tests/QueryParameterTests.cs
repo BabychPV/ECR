@@ -186,7 +186,8 @@ public sealed partial class QueryParameterTests
     private static partial Regex ActionRegex { get; }
 
     /// <summary>Ім'я параметра, позначеного <c>[FromQuery]</c>.</summary>
-    [GeneratedRegex(@"\[FromQuery\]\s*[\w?<>\[\],\s\.]*?(\w+)\s*(?:,|$|\))")]
+    /// <remarks>A parameter with a default value ends with <c>=</c>: without it the guard did not see such a parameter.</remarks>
+    [GeneratedRegex(@"\[FromQuery\]\s*[\w?<>\[\],\s\.]*?(\w+)\s*(?:,|=|$|\))")]
     private static partial Regex FromQueryRegex { get; }
 
     [GeneratedRegex(@"\$\{(?:[^{}]|\{[^{}]*\})*\}")]

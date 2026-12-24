@@ -38,7 +38,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// МУТАЦІЇ (локально): (1) <c>QuartzJobScheduler.MergesSourceMonths</c> → <c>false</c> — червоні «злиття», «несе місяці»
 /// й «лише період власника»; (2) у <c>RegistryImpactRecalculationJob</c> <c>routedMonth</c> → завжди <c>null</c> — червоний
 /// «лише період власника» і F5; (3) ворота F5 звужують рік (огляд b11) — червоний F5;
-/// (4) <c>QuartzSourceMonths.AccumulateDirty</c> повертає лише нове тіло — червоний «злиття з виконуваною».
+/// (4) <c>PendingRequeue.After</c> returns the new request only — червоний «злиття з виконуваною».
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]

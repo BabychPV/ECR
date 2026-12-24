@@ -1385,6 +1385,18 @@ public static class PublishChecks
         ];
 
     /// <summary>
+    /// D-474: the column has one value for the whole year, so the result of a month does not belong there. Asked by the check below and by
+    /// the publication before it connects a column (<see cref="TemplateOutputConnector"/>).
+    /// </summary>
+    /// <param name="layout">Layout of the version.</param>
+    /// <param name="table">Layout of the table.</param>
+    /// <param name="isMonthColumn">The column belongs to a month.</param>
+    public static bool HasOneValueForYear(TemplateLayout layout, TableLayoutKind table, bool isMonthColumn)
+        => layout == TemplateLayout.YearWithMonthColumns
+           && (table is TableLayoutKind.MonthsInColumns or TableLayoutKind.PerPeriodInstance)
+           && !isMonthColumn;
+
+    /// <summary>
     /// Розкладка «рік, місяці колонками» (<c>D-474</c>) несумісна з розрахунками, що залежать від місяця, у НЕмісячних
     /// колонках: відмова публікації.
     /// </summary>
@@ -1467,7 +1479,7 @@ public static class PublishChecks
             }
 
             var bound = columns.Values
-                .Where(c => !c.IsMonthColumn && boundColumns.Contains(c.Id))
+                .Where(c => boundColumns.Contains(c.Id) && HasOneValueForYear(version.Layout, table.LayoutKind, c.IsMonthColumn))
                 .Select(c => c.Code)
                 .OrderBy(c => c, StringComparer.Ordinal)
                 .ToList();
@@ -1626,7 +1638,8 @@ public static class PublishChecks
     }
 
     private static string ClusterSample(List<ActiveColumnBinding> cluster)
-        => string.Join(", ", cluster.Take(5).Select(b => $"{b.MethodologyCode}.{b.OutputCode}"));
+        => string.Join(", ", cluster.Take(5).Select(b => $"{b.MethodologyCode}.{b.OutputCode}"))
+            + (cluster.Count > 5 ? ", …" : string.Empty);
 
     /// <summary>Кластери прив'язок однієї колонки з еквівалентним предикатом (розміром ≥ 2).</summary>
     private static IEnumerable<(ActiveColumnBinding First, List<ActiveColumnBinding> Cluster, bool RuleSelected)>

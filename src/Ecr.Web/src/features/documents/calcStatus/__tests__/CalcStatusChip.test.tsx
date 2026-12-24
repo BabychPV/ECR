@@ -201,6 +201,15 @@ describe('CalcStatusChip', () => {
     expect(screen.queryByTestId('calc-status-action')).toBeNull();
   });
 
+  it('fx-approved-month-mark: an approved month with changed data is named with what to do, without an action', async () => {
+    show([dto({ staleMonths: [{ periodKey: 202603, since: '2026-04-01T09:00:00Z', recalculable: false, lockedReason: 'approved' }] })]);
+    await waitFor(() => expect(kind()).toBe('upToDate'));
+    const note = screen.getByTestId('calc-status-locked');
+    expect(note.textContent).toContain('calcStatus.approvedMonths');
+    expect(note.textContent).toContain('calcStatus.approvedMonthsHint');
+    expect(screen.queryByTestId('calc-status-action')).toBeNull();
+  });
+
   // ✎ doc-head-a2 (вада 7 «нормальне кричить»): у шапці (`quiet`) актуальний розрахунок без проблем — нічого; застаріло — чип на місці.
   it('quiet: «Calculated» без проблем не показується; застаріло — показується', async () => {
     show([dto({})], Idle, vi.fn(), false, false, false, true);

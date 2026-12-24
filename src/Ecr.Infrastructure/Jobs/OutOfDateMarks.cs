@@ -1,0 +1,160 @@
+// src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs
+using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Jobs;
+
+/// <summary>
+/// The one writer of "the results of this sheet in this month are out of date": an entry of <c>aud.RowChange</c> without a row, one per SHEET,
+/// document and month, at the first table of the sheet. The readers of the entries see it as an input change newer than the last run, so a
+/// run that starts later takes the mark away, and a run of one sheet does not lift the mark of another (<see cref="Origins"/>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// ⛔ ONE list of origins: <see cref="Origins"/> is what <see cref="MarkAsync"/> accepts and what <c>RecalculationJob.OtherSheetIsMarkedAsync</c>
+/// reads. An origin written by <see cref="MarkAsync"/> that is not in the list throws, so a new origin cannot be written and then be unseen by
+/// the job: the list is the only place to add it (test <c>OutOfDateMarksTests</c>).
+/// </para>
+/// <para>
+/// Not marked: an approved sheet (no calculation would touch it) and a month without a current run. A version without approval has no
+/// approved sheets: an old approved state of its document protects nothing, the calculation goes over it.
+/// </para>
+/// </remarks>
+public static class OutOfDateMarks
+{
+    /// <summary>Entries per statement. ⛔ Above about 5,000 locks of one statement the server locks the whole journal.</summary>
+    public const int PortionSize = 1000;
+
+    /// <summary>A sheet of a document in one month.</summary>
+    /// <param name="DocumentId">Document.</param>
+    /// <param name="PeriodKey">Month.</param>
+    /// <param name="SheetDefId">Sheet.</param>
+    public readonly record struct SheetMonth(long DocumentId, int PeriodKey, int SheetDefId);
+
+    /// <summary>
+    /// The origins of the entries of this kind (a row-less entry, <c>Action = 3</c>). <c>VersionMigration</c> is written by the migration of a
+    /// version itself; the others by <see cref="MarkAsync"/>.
+    /// </summary>
+    public static IReadOnlyList<string> Origins { get; } =
+    [
+        CellChangeOrigins.SheetReturned,
+        CellChangeOrigins.MethodologyPublished,
+        CellChangeOrigins.VersionMigration,
+        CellChangeOrigins.CalculationSettings,
+    ];
+
+    /// <summary>Says that the results of the sheets are out of date, until a run that starts later.</summary>
+    /// <param name="db">Context (its transaction, if any).</param>
+    /// <param name="clock">Clock of the entry.</param>
+    /// <param name="projectId">Project of the documents.</param>
+    /// <param name="sheets">Sheets of documents in months.</param>
+    /// <param name="origin">One of <see cref="Origins"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many entries were written.</returns>
+    /// <exception cref="ArgumentException">The origin is not in <see cref="Origins"/>.</exception>
+    public static async Task<int> MarkAsync(
+        EcrDbContext db, IClock clock, int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(sheets);
+        RequireListed(origin);
+
+        var marked = 0;
+        var now = clock.UtcNow;
+        foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
+        {
+            var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));
+            var own = await db.Database
+                .ExecuteSqlAsync(
+                    $"""
+                    INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                          Action, ChangedByUserId, Origin, CorrelationId)
+                    SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                      FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
+                     CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
+                                    FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                    JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                                   WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND t.SheetDefId = m.s
+                                     AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                                       JOIN cfg.SheetDef AS s ON s.Id = a.SheetDefId
+                                                       JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                                                                                    AND v.WorkflowMode <> {(byte)WorkflowMode.None}
+                                                      WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
+                                                        AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
+                                                        AND a.Status = {(byte)DocumentStatus.Approved})
+                                   ORDER BY t.Ordinal, i.Id) AS ti
+                     WHERE EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                    WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                      AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                    OPTION (RECOMPILE)
+                    """,
+                    ct)
+                .ConfigureAwait(false);
+
+            marked += own;
+            if (own == portion.Length)
+            {
+                continue; // At most one entry per sheet: every sheet has its mark and nothing is left for the second read.
+            }
+
+            // The sheets that found no table in their month (a year template may have none there): ONE more read for what is left, by the
+            // first table of the sheet in the twelve months of the year: one forced seek of
+            // UQ_TableInstance per month (a division of the key cannot seek and read the whole table: 14,000 reads per sheet). A mark that is not written is the error the marks are there to close.
+            marked += await db.Database
+                .ExecuteSqlAsync(
+                    $"""
+                    INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                          Action, ChangedByUserId, Origin, CorrelationId)
+                    SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                      FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
+                     CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
+                                    FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS k(n)
+                                    JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                      ON i.PeriodKey = (m.p / 100) * 100 + k.n AND i.DocumentId = m.d
+                                    JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                                   WHERE t.SheetDefId = m.s
+                                     AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                                       JOIN cfg.SheetDef AS s ON s.Id = a.SheetDefId
+                                                       JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                                                                                    AND v.WorkflowMode <> {(byte)WorkflowMode.None}
+                                                      WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
+                                                        AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
+                                                        AND a.Status = {(byte)DocumentStatus.Approved})
+                                   ORDER BY t.Ordinal, i.PeriodKey, i.Id) AS ti
+                     WHERE NOT EXISTS (SELECT 1 FROM doc.TableInstance AS own WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                         JOIN cfg.TableDef AS ot ON ot.Id = own.TableDefId
+                                        WHERE own.DocumentId = m.d AND own.PeriodKey = m.p AND ot.SheetDefId = m.s)
+                       AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                    WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                      AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                    OPTION (RECOMPILE)
+                    """,
+                    ct)
+                .ConfigureAwait(false);
+        }
+
+        if (marked > 0)
+        {
+            StaleCountsEpoch.Find(db)?.MarkDirty(db, sheets.Select(m => (m.PeriodKey, m.DocumentId)).Distinct());
+        }
+
+        return marked;
+    }
+
+    /// <summary>Refuses an origin the readers do not know.</summary>
+    /// <param name="origin">Origin of an entry.</param>
+    /// <exception cref="ArgumentException">The origin is not in <see cref="Origins"/>.</exception>
+    public static void RequireListed(string origin)
+    {
+        if (!Origins.Contains(origin, StringComparer.Ordinal))
+        {
+            throw new ArgumentException(
+                $"The origin '{origin}' is not in OutOfDateMarks.Origins: the job that reads the marks would not see it.", nameof(origin));
+        }
+    }
+}

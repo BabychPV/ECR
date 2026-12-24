@@ -2,6 +2,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type {
   DocumentSummary,
+  MethodologyDto,
   DocumentTableDto,
   PagedProjects,
   RegistryDefinitionDto,
@@ -12,6 +13,10 @@ import type {
 import { projectsQuery } from '@/features/projects/allProjects';
 import { templateCardKey } from '@/features/templates/templateCardQuery';
 import { localized } from '@/shared/i18n/localized';
+import { localName } from '@/features/permits/permit/names';
+import { datasetTitle } from '@/features/reportDatasets/listModel';
+import type { ReportDatasetEditor } from '@/features/reportDatasets/api';
+import type { Permit, PermitType } from '@/features/permits/api/types';
 import type { RouteHandle } from './routes';
 
 /**
@@ -119,11 +124,67 @@ function projectCodeLookup(params: CrumbParams): ResolverLookup {
   };
 }
 
+/**
+ * ✎ fx-tab-title: pages that open ONE thing by `:id` / `:code` name it in the tab and the breadcrumb, from the cache of
+ * the query the page itself runs (no request of ours; nothing is shown while the cache is empty).
+ */
+function methodologyNameLookup(params: CrumbParams): ResolverLookup {
+  const methodologyId = Number(params['id']);
+  if (!Number.isFinite(methodologyId)) return { key: undefined, read: () => undefined };
+
+  return {
+    key: queryKeys.methodologies.list(),
+    read: (data) => {
+      const item = (data as MethodologyDto[]).find((entry) => entry.id === methodologyId);
+      if (item === undefined) return undefined;
+      const name = localized(item.nameL10n);
+      return name.length > 0 ? name : item.code;
+    },
+  };
+}
+
+function permitNumberLookup(params: CrumbParams): ResolverLookup {
+  const permitId = Number(params['id']);
+  if (!Number.isInteger(permitId) || permitId <= 0) return { key: undefined, read: () => undefined };
+
+  // Same key as `permitKeys.item` (features/permits/permit/permitQueries.ts).
+  return { key: ['permits', 'item', permitId], read: (data) => (data as Permit).number };
+}
+
+function permitTypeNameLookup(params: CrumbParams): ResolverLookup {
+  const code = params['code'];
+  if (code === undefined || code.length === 0) return { key: undefined, read: () => undefined };
+
+  // Same key as `typeEditorKeys.detail` (features/permits/typeEditor/typeEditorKeys.ts).
+  return {
+    key: ['permits', 'types', code],
+    read: (data) => {
+      const type = data as PermitType;
+      const name = localName(type.nameL10n);
+      return name.length > 0 ? name : type.code;
+    },
+  };
+}
+
+function reportDatasetNameLookup(params: CrumbParams): ResolverLookup {
+  const datasetId = Number(params['id']);
+  if (!Number.isFinite(datasetId)) return { key: undefined, read: () => undefined };
+
+  return {
+    key: queryKeys.reportDatasets.editor(datasetId),
+    read: (data) => datasetTitle((data as ReportDatasetEditor).spec.name, (data as ReportDatasetEditor).spec.code),
+  };
+}
+
 const lookups: Record<Exclude<NonNullable<CrumbResolverId>, 'documentKey'>, (params: CrumbParams) => ResolverLookup> = {
   templateName: templateNameLookup,
   templateVersionLabel: templateVersionLabelLookup,
   registryName: registryNameLookup,
   projectCode: projectCodeLookup,
+  methodologyName: methodologyNameLookup,
+  permitNumber: permitNumberLookup,
+  permitTypeName: permitTypeNameLookup,
+  reportDatasetName: reportDatasetNameLookup,
 };
 
 /**
@@ -169,6 +230,12 @@ function documentKeyResolution(queryClient: QueryClient, params: CrumbParams): C
   if (businessKey !== undefined && businessKey.length > 0) return { status: 'resolved', text: businessKey };
 
   return fetching ? { status: 'loading' } : { status: 'unavailable' };
+}
+
+/** ✎ fx-tab-title: kind of period of the document (`Monthly`…) from the page cache, for the month part of the tab title. */
+export function resolveDocumentPeriodKind(queryClient: QueryClient, params: CrumbParams): string | undefined {
+  const { data } = documentQueryData(queryClient, 'document', params);
+  return (data as DocumentSummary | undefined)?.periodKind ?? undefined;
 }
 
 /** ✎ fx-live-b72-meds (AC-4): назва документа (`nameL10n`) з кешу сторінки; немає назви — `undefined`. */

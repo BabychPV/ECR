@@ -170,6 +170,7 @@ public sealed class CrossPeriodFanOut(
         }
 
         var instances = await InstancesAsync(shared, documentId, source, ct).ConfigureAwait(false);
+        router?.RememberUnrouted(instances);
         var readers = new SortedSet<int>();
         var carried = new HashSet<(int TableDefId, int ColumnDefId)>();
         var carriedInputs = new HashSet<(int TableDefId, int ColumnDefId, int? MonthNumber)>();
@@ -182,7 +183,7 @@ public sealed class CrossPeriodFanOut(
             var relevant = CrossPeriodReaders.ReadAcrossPeriods(dependencies, changed);
             var routed = CrossPeriodReaders.ReadsRoutedInput(
                 dependencies,
-                await RoutedInputsAsync(documentId, versionId, inputChanged, changed, ct).ConfigureAwait(false));
+                await RoutedInputsAsync(documentId, source, versionId, inputChanged, changed, ct).ConfigureAwait(false));
             if (relevant.Count == 0 && routed.Count == 0)
             {
                 continue;
@@ -324,6 +325,7 @@ public sealed class CrossPeriodFanOut(
     /// </remarks>
     private async Task<List<(int TableDefId, int ColumnDefId, int? MonthNumber)>> RoutedInputsAsync(
         long documentId,
+        PeriodKey period,
         int templateVersionId,
         IReadOnlyCollection<ValueTuple<int, int>>? inputChanged,
         IReadOnlyCollection<ValueTuple<int, int>> changed,
@@ -332,7 +334,7 @@ public sealed class CrossPeriodFanOut(
         var result = new List<(int TableDefId, int ColumnDefId, int? MonthNumber)>();
         var computedRouted = router is not null && router.RoutesComputedVersion(templateVersionId) && changed.Count > 0;
         if ((inputChanged is not { Count: > 0 } && !computedRouted) || router is not { Enabled: true } || metadata is null
-            || await router.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is null)
+            || await router.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is null)
         {
             return result;
         }

@@ -47,6 +47,7 @@ public sealed class JobRetryPolicyTests
     public void Тайм_аут_шматка_синку_не_повторює_задачу()
     {
         Assert.False(JobRetryPolicy.ShouldRetry(0, new SourceReadTimeoutException(ErrorCodes.SourceUnavailable, "шматок")));
+        Assert.False(JobRetryPolicy.ShouldRetry(0, new SourceRefreshFailedException(ErrorCodes.SourceUnavailable, "refresh")));
         Assert.True(JobRetryPolicy.ShouldRetry(0, new EcrException(ErrorCodes.SourceUnavailable, "шматок")));
         Assert.Equal(ErrorCodes.SourceUnavailable, JobRetryPolicy.ErrorCodeOf(new SourceReadTimeoutException(ErrorCodes.SourceUnavailable, "x")));
     }
@@ -84,6 +85,17 @@ public sealed class JobRetryPolicyTests
         Assert.False(JobRetryPolicy.IsWorthRetrying(tooDeep));
         Assert.False(JobRetryPolicy.ShouldRetry(0, tooDeep));
         Assert.Equal(ErrorCodes.ExpressionTooComplex, JobRetryPolicy.ErrorCodeOf(tooDeep));
+    }
+
+    /// <summary>A first document that can never be written does not take the repeat from the others.</summary>
+    [Fact]
+    public void Documents_not_written_are_tried_again_when_one_of_them_is_worth_it()
+    {
+        var never = new InsufficientExecutionStackException("too deep");
+        var later = new TimeoutException("test");
+
+        Assert.True(JobRetryPolicy.IsWorthRetrying(new DocumentsNotWrittenException(["A", "B"], [never, later])));
+        Assert.False(JobRetryPolicy.IsWorthRetrying(new DocumentsNotWrittenException(["A", "B"], [never, never])));
     }
 
     /// <summary>

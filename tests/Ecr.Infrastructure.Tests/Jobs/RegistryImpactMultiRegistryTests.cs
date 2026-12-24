@@ -78,7 +78,7 @@ public sealed class RegistryImpactMultiRegistryTests
             new RegistryImpactRecalculationRequest(Case, [.. Enumerable.Range(1, Documents).Select(d => (long)d)], "test"),
             Substitute.For<IJobProgress>(), CancellationToken.None);
 
-        Assert.Equal(Documents, trigger.ReceivedCalls().Count());
+        Assert.Equal(Documents, trigger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ICalculationTrigger.RequestSourceCascadeAsync)));
         await trigger.Received(1).RequestSourceCascadeAsync(
             7, 2026, Arg.Is<IReadOnlyCollection<int>>(p => p.Count == 12), 0, CascadeOrigins.SettingsChanged, Arg.Any<CancellationToken>());
     }

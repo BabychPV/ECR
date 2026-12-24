@@ -1162,7 +1162,7 @@ public sealed class ActivateProjectHandler(
         // зібрані поки період був `Scheduled`, лишались сирими назавжди.
         // ✎ recalc-window (план §6 п. 7): запис журналу про активацію — тією ж транзакцією, що й сама активація (доти
         // активація не лишала в журналі нічого).
-        IReadOnlyList<CalculationTarget> migrated = [];
+        RecalcIntentRef? migrated = null;
         async Task SaveAsync(CancellationToken token)
         {
             await uow.SaveChangesAsync(token).ConfigureAwait(false);
@@ -1208,7 +1208,7 @@ public sealed class ActivateProjectHandler(
                     token).ConfigureAwait(false);
             }
 
-            migrated = unlocked is null ? [] : await unlocked.MarkAsync(new UnlockedMonths(projectId), token).ConfigureAwait(false);
+            migrated = unlocked is null ? null : await unlocked.MarkAsync(new UnlockedMonths(projectId), token).ConfigureAwait(false);
         }
 
         // First after the commit: a failure of a later step must not lose the recalculation.

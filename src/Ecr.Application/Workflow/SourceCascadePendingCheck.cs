@@ -25,6 +25,15 @@ public static class SourceCascadePendingCheck
     /// </summary>
     public const string OwnRecalculationMessageKey = "err.ECR-SUB-4221.ownRecalculationPending";
 
+    /// <summary>Catalog key: a stored recalculation of the project cannot be read (<see cref="CascadePendingReason.NotQueued"/>).</summary>
+    public const string NotQueuedMessageKey = "err.ECR-SUB-4221.recalculationNotQueued";
+
+    /// <summary>
+    /// Catalog key of a WARNING, not of a refusal: that recalculation is older than the limit
+    /// (<see cref="CascadePendingReason.NotQueuedOverdue"/>).
+    /// </summary>
+    public const string OverdueMessageKey = "err.ECR-SUB-4221.recalculationOverdue";
+
     /// <summary>integ-recalc-self-heal: a methodology was published and the recalculation starts in a moment; nothing to do.</summary>
     public const string PublishWaitingMessageKey = "err.ECR-SUB-4221.publishWaiting";
 
@@ -54,6 +63,9 @@ public static class SourceCascadePendingCheck
 
     /// <summary>The same for the recalculation after a change of a registry.</summary>
     public const string RegistryPendingMessageKey = "err.ECR-SUB-4221.registryRecalculationPending";
+
+    /// <summary>Somebody asked for the newest values of the sources, and they are on their way.</summary>
+    public const string SourceRefreshMessageKey = "err.ECR-SUB-4221.sourceRefreshPending";
 
     /// <summary>All texts about a published methodology.</summary>
     public static IReadOnlyList<string> PublishMessageKeys { get; } =
@@ -153,9 +165,40 @@ public static class SourceCascadePendingCheck
         }
 
         var reason = await gate.GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        if (reason == CascadePendingReason.None)
+        if (reason is CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue)
         {
             return null;
+        }
+
+        if (reason == CascadePendingReason.SourceRefresh)
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{action}: the newest values of the sources are on their way to period {periodKey} of document {documentId}."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = SourceRefreshMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        if (reason == CascadePendingReason.NotQueued)
+        {
+            var waiting = await gate.GetWaitingAsync(documentId, periodKey, ct).ConfigureAwait(false);
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Refused: a stored recalculation of the project of document {documentId} cannot be read (intent {waiting?.IntentId})."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = NotQueuedMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    ["minutes"] = Math.Max(1, waiting?.HeldMinutes ?? 1).ToString(CultureInfo.InvariantCulture),
+                    ["intentId"] = waiting?.IntentId.ToString(CultureInfo.InvariantCulture),
+                });
         }
 
         if (reason == CascadePendingReason.PublishedMethodology
@@ -214,6 +257,41 @@ public static class SourceCascadePendingCheck
             {
                 ["messageKey"] = own ? OwnRecalculationMessageKey : MessageKey,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            });
+    }
+
+    /// <summary>
+    /// The warning of "Validate" after <see cref="FindAsync"/> found no refusal: a stored recalculation that cannot be read is older than it
+    /// may hold the month, so nothing stops the submission although the numbers may be old.
+    /// </summary>
+    /// <param name="gate">The gate; <c>null</c> - no check.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The warning; <c>null</c> - nothing waits, or it still holds.</returns>
+    public static async Task<Validation.ValidationMessage?> FindOverdueAsync(
+        ISourceCascadePendingGate? gate, long documentId, int periodKey, CancellationToken ct)
+    {
+        if (gate is null
+            || await gate.GetWaitingAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { HeldMinutes: 0 } waiting)
+        {
+            return null;
+        }
+
+        return new Validation.ValidationMessage(
+            Domain.Enums.ValidationSeverity.Warning,
+            ErrorCodes.SubmitBlocked,
+            "A stored recalculation of this project cannot be read; the numbers of this document may be out of date.",
+            TableDefId: 0,
+            RowKey: null,
+            ColumnCode: null,
+            BlocksSave: false,
+            MessageKey: OverdueMessageKey,
+            Params: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                ["minutes"] = waiting.WaitingMinutes.ToString(CultureInfo.InvariantCulture),
+                ["intentId"] = waiting.IntentId.ToString(CultureInfo.InvariantCulture),
             });
     }
 

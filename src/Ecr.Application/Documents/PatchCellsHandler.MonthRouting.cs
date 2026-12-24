@@ -1,5 +1,7 @@
 using Ecr.Application.Documents.Dto;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents;
@@ -259,6 +261,11 @@ public sealed partial class PatchCellsHandler
     /// </summary>
     private async Task PrepareRowMirrorAsync(RequestContext context, CancellationToken ct)
     {
+        if (context.MirrorIsPrepared)
+        {
+            return;
+        }
+
         context.MirrorInstances = null;
         context.MirrorAnchor = null;
 
@@ -286,7 +293,13 @@ public sealed partial class PatchCellsHandler
         CancellationToken ct)
     {
         var keys = context.Creations.Select(r => RowKey.Create(r.RowKey)).ToList();
-        var (batches, _) = await MirroredRowCreation.BatchesAsync(rowStore, mirror, keys, ordinal: 0, ct).ConfigureAwait(false);
+        // R4: a month approved before the row doesn't get it, as with an added empty row.
+        var (batches, _) = await MirroredRowCreation
+            .BatchesAsync(
+                rowStore, mirror, keys, ordinal: 0, ct,
+                new MirroredRowCreation.ApprovedMonths(
+                    context.Table.SheetDefId, [context.Instance.TableInstanceId, context.MirrorAnchor!.TableInstanceId]))
+            .ConfigureAwait(false);
         var created = await rowStore.CreateRowsBatchAsync(batches, ct).ConfigureAwait(false);
 
         var own = batches.FindIndex(b => b.TableInstanceId == context.Instance.TableInstanceId);
@@ -312,6 +325,69 @@ public sealed partial class PatchCellsHandler
         }
 
         return (created[own], journal);
+    }
+
+    /// <summary>R4: new rows of a year table while an approved month is shown - refused, as an added empty row is.</summary>
+    /// <param name="context">The request; its mirror instances are prepared.</param>
+    /// <param name="status">State of the sheet in the month of the request, read under its lock.</param>
+    /// <remarks>
+    /// Not in a yearly version: its page always stands on the first month and shows the rows of the whole year, so one open month is
+    /// enough; that every month is approved is refused with the state of the year.
+    /// </remarks>
+    private void EnsureNewRowsShown(RequestContext context, DocumentStatus status)
+    {
+        if (context.Creations.Count > 0 && context.MirrorInstances is not null && status == DocumentStatus.Approved
+            && !IsYearly(context))
+        {
+            throw NewRowsOfApprovedMonth(context);
+        }
+    }
+
+    /// <summary>The document has one page for the year (template layout "year with month columns").</summary>
+    /// <param name="context">The request.</param>
+    private bool IsYearly(RequestContext context)
+        => monthRouter?.RoutesComputedVersion(context.Instance.TemplateVersionId) == true;
+
+    /// <summary>R4: new rows of a yearly version that carry values of approved months; without the values they can be added.</summary>
+    /// <param name="context">The request.</param>
+    /// <param name="valuesOf">New rows that have such values, and the approved months of the values.</param>
+    /// <remarks>No <c>reason</c>, as in <see cref="NewRowsOfApprovedMonth"/>.</remarks>
+    private static AccessDeniedException NewRowValuesOfApprovedMonths(
+        RequestContext context, (SortedSet<int> Months, List<string> RowKeys) valuesOf)
+    {
+        var count = valuesOf.RowKeys.Count;
+        var months = string.Join(", ", valuesOf.Months.Select(p => MonthText(new PeriodKey(p))));
+        return new AccessDeniedException(
+            "ECR-ACCS-0403",
+            $"New rows have values of approved months ({months}).",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-ACCS-0403.newRowApprovedMonthValues",
+                ["months"] = months,
+                ["count"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["rowKeys"] = string.Join(", ", valuesOf.RowKeys.Take(MaxConflictDetails)),
+            });
+    }
+
+    private static string MonthText(PeriodKey period)
+        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{period.Sequence:00}.{period.Year}");
+
+    /// <remarks>
+    /// No <c>reason</c>: with it the grid shows its own short text for the cell, without the month and the ways out.
+    /// </remarks>
+    private static AccessDeniedException NewRowsOfApprovedMonth(RequestContext context)
+    {
+        var month = MonthText(context.PeriodKey);
+        return new AccessDeniedException(
+            "ECR-ACCS-0403",
+            $"No rows can be added while {month} is shown: the sheet is approved for that month.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-ACCS-0403.addRowsMonthApproved",
+                ["month"] = month,
+                ["count"] = context.Creations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["rowKeys"] = string.Join(", ", context.Creations.Take(MaxConflictDetails).Select(r => r.RowKey)),
+            });
     }
 
     private async Task<RoutedWrite?> RouteForeignOwnersAsync(

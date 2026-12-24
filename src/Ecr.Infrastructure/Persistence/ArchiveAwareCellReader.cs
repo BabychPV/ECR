@@ -186,10 +186,39 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return read.Cells;
     }
 
+    /// <summary>The same for some rows: the rows first, then a seek per row, so a page does not cost as much as the table.</summary>
+    private async Task<List<CellRecord>> ArchivedRowsAsync(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
+        => (await NormalizedCellStore.ReadSliceCommandAsync(
+                db,
+                """
+                SELECT r.TableInstanceId, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId,
+                       c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+                       c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+                FROM (SELECT t.PeriodKey, t.Id, t.TableInstanceId
+                      FROM arc.TableRow t
+                      WHERE t.TableInstanceId = @instance AND t.PeriodKey = @period AND t.IsDeleted = 0
+                        AND t.Id IN (SELECT CAST(j.value AS bigint) FROM OPENJSON(@rows) AS j)) r
+                INNER LOOP JOIN arc.CellValue c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId)))
+                  ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                ORDER BY c.TableRowId, c.ColumnDefId
+                """,
+                [
+                    new SqlParameter("@instance", tableInstanceId), new SqlParameter("@period", periodKey.Value),
+                    new SqlParameter("@rows", SqlDbType.NVarChar, -1) { Value = System.Text.Json.JsonSerializer.Serialize(rowIds) },
+                ],
+                CommandSource.FromSqlQuery,
+                byInstance: false,
+                ct)
+            .ConfigureAwait(false)).Cells;
+
     /// <summary>
     /// Slice cells from the archive by the instance identifier alone — without a
     /// period known in advance.
     /// </summary>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="rowIds">Only these rows (a page); <c>null</c> — every row.</param>
     /// <remarks>
     /// ⚠ Unlike <see cref="ReadAsync"/>, the caller here (F-13,
     /// <c>NormalizedCellStore.ReadSliceAsync</c>) does NOT know the <c>PeriodKey</c>:
@@ -200,7 +229,8 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// going into <c>arc.CellValue</c> — and the cell query itself ALREADY exists
     /// (<see cref="ArchivedAsync"/>), and there is no need to duplicate it here.
     /// </remarks>
-    public async Task<IReadOnlyList<CellRecord>> ReadArchivedSliceAsync(long tableInstanceId, CancellationToken ct)
+    public async Task<IReadOnlyList<CellRecord>> ReadArchivedSliceAsync(
+        long tableInstanceId, CancellationToken ct, IReadOnlyCollection<long>? rowIds = null)
     {
         var periodKeys = await db.Database
             .SqlQuery<int>($"""
@@ -216,7 +246,10 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             return [];
         }
 
-        return await ArchivedAsync(tableInstanceId, new PeriodKey(periodKeys[0]), ct).ConfigureAwait(false);
+        var period = new PeriodKey(periodKeys[0]);
+        return rowIds is null
+            ? await ArchivedAsync(tableInstanceId, period, ct).ConfigureAwait(false)
+            : await ArchivedRowsAsync(tableInstanceId, period, rowIds, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -291,6 +324,25 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
 
         return result;
     }
+
+    /// <summary>The code of the table and the key of archived rows, by their ids; an id the archive does not hold is left out.</summary>
+    /// <param name="documentId">Document of the rows: they are found through its tables, no index of the archive starts with the row id.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="rowIds">Rows.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<LabelRow>> DescribeArchivedRowsAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<LabelRow>($"""
+                SELECT r.Id AS RowId, td.Code AS TableCode, r.RowKey
+                FROM arc.TableInstance t
+                JOIN arc.TableRow r ON r.PeriodKey = {periodKey.Value} AND r.TableInstanceId = t.Id
+                JOIN cfg.TableDef td ON td.Id = t.TableDefId
+                WHERE t.PeriodKey = {periodKey.Value} AND t.DocumentId = {documentId}
+                  AND r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(rowIds)}) j)
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 
     /// <summary>Document table instances from the archive for a period.</summary>
     /// <remarks>
@@ -523,3 +575,6 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// <summary>The row identifier and the orphan flag — a projection of <c>arc.TableRow</c>.</summary>
     private sealed record ArchivedRowOrphanFlag(long Id, bool IsOrphaned);
 }
+
+/// <summary>A row as a person knows it: the code of its table and its key.</summary>
+internal sealed record LabelRow(long RowId, string TableCode, string RowKey);

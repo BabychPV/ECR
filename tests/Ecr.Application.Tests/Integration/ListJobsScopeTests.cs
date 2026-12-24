@@ -43,13 +43,14 @@ public sealed class ListJobsScopeTests
     {
         await Handler().HandleAsync(
             null, null, mine: true, 1, hideRoutine: false,
-            new JobListScope(ProjectId: 42, ParentJobId: "P-1", HideChildren: true, Kind: JobListKinds.ProjectRecalculation),
+            new JobListScope(ProjectId: 42, ParentJobId: "P-1", HideChildren: true, Kind: JobListKinds.ProjectRecalculation,
+                Before: "2026-12-24T10:00:00.5", BeforeId: "J-9"),
             CancellationToken.None);
 
         await _jobs.Received(1).ListRecentAsync(
             Arg.Is<JobListFilter>(f =>
                 f.CreatedByUserId == UserId && f.ProjectId == 42 && f.ParentJobId == "P-1" && f.HideChildren
-                && f.Kind == JobListKinds.ProjectRecalculation),
+                && f.Kind == JobListKinds.ProjectRecalculation && f.Before == new JobListCursor(new DateTime(2026, 12, 24, 10, 0, 0, 500, DateTimeKind.Utc), "J-9")),
             1,
             Arg.Any<CancellationToken>());
     }

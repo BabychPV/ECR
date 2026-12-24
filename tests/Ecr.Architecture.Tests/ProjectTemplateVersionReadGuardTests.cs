@@ -74,6 +74,12 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         // ОСТАННЬОГО кроку маршруту (повернення затвердженого) тепер, як і поточний крок, - версія ПЕРІОДУ шаблону
         // документа (RouteScopeAsync), тож читання чинної версії тут стало на одне менше.
         ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = (7, Kind.Current),
+
+        // Months in rows ask for the TEMPLATE of a document that has none written down yet, not for the version of a month: it is that of the
+        // project's main version, a move stays within a template, and the start fills the empty ones by the same rule (99-epilogue.sql).
+        ["src/Ecr.Infrastructure/Persistence/RowMonthFill.cs"] = (1, Kind.Current),
+        ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = (1, Kind.Current),
+        ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = (2, Kind.Current),
     };
 
     [Fact]
@@ -180,8 +186,6 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Application/Documents/DeleteRowHandler.cs"] = (1, "записувач: ворота дзеркального видалення рядка"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs"] = (3, "записувач: базовий стан gate-у, дзеркало рядків, власники введених колонок"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (1, "записувач (інтеграція): власники введених колонок"),
-        // ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 5): виняток «закритий якір року» (ClosedAnchorYearAsync) прибрано — читань 2 → 1.
-        ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] = (1, "перерахунок: ворота і ProjectId; рішення про обчислювані — за версією екземпляра / переданою версією"),
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (1, "записувач: дзеркала рядків якоря в новому екземплярі; таблиці — AppliesToTable"),
     };
 

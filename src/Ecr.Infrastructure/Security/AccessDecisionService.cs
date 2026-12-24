@@ -1687,7 +1687,7 @@ public sealed class AccessDecisionService(
     /// </summary>
     private readonly record struct RowClass(
         bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced,
-        HashSet<(int SheetDefId, int Period)>? ApprovedBefore);
+        HashSet<(int SheetDefId, int Period)>? ApprovedBefore, byte? Month);
 
     /// <summary>Рішення класу рядка за колонками (мемо зрізу): масив створюється при першому зверненні до класу.</summary>
     private static EditDecision?[] ByColumn(
@@ -1721,18 +1721,24 @@ public sealed class AccessDecisionService(
 
         foreach (var byPeriod in slices.GroupBy(s => s.Value.PeriodKey))
         {
-            var ids = byPeriod.Select(s => s.Key).ToList();
-
-            var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key)
-                    .Select(r => new { r.TableInstanceId, r.Id, r.RowKey })
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false))
-                .ToLookup(r => r.TableInstanceId);
+            var read = _reusedRows ?? [];
+            var ids = byPeriod.Select(s => s.Key).Where(id => !read.ContainsKey(id)).ToList();
+            if (ids.Count > 0)
+            {
+                var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key)
+                        .Select(r => new { r.TableInstanceId, r.Id, r.RowKey })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .ToLookup(r => r.TableInstanceId, r => (r.Id, r.RowKey));
+                foreach (var id in ids)
+                {
+                    read[id] = [.. rows[id]];
+                }
+            }
 
             foreach (var (tableInstanceId, slice) in byPeriod)
             {
-                var own = rows[tableInstanceId];
-                result[tableInstanceId] = DecideSlice(profile, slice, [.. own.Select(r => (r.Id, r.RowKey))], ignoreColumnFlags);
+                result[tableInstanceId] = DecideSlice(profile, slice, read[tableInstanceId], ignoreColumnFlags);
             }
         }
 
@@ -1796,7 +1802,8 @@ public sealed class AccessDecisionService(
                     var readOnly = def?.IsReadOnly ?? false;
                     var kind = def?.RowKind ?? RowKind.Item;
                     var approvedBefore = slice.ApprovedBeforeRow(row.RowKey);
-                    var plain = ByColumn(memo, new RowClass(readOnly, kind, false, false, false, approvedBefore), columns.Count);
+                    var month = slice.MonthOfRow(row.RowKey);
+                    var plain = ByColumn(memo, new RowClass(readOnly, kind, false, false, false, approvedBefore, month), columns.Count);
 
                     for (var i = 0; i < columns.Count; i++)
                     {
@@ -1811,7 +1818,7 @@ public sealed class AccessDecisionService(
                             if (computed || overridable || sourced)
                             {
                                 byColumn = ByColumn(
-                                    memo, new RowClass(readOnly, kind, computed, overridable, sourced, approvedBefore), columns.Count);
+                                    memo, new RowClass(readOnly, kind, computed, overridable, sourced, approvedBefore, month), columns.Count);
                             }
                         }
 
@@ -1855,6 +1862,30 @@ public sealed class AccessDecisionService(
             DecideSlice(profile, slice, own, ignoreColumnFlags: false),
             DecideSlice(profile, slice, own, ignoreColumnFlags: true));
     }
+
+    /// <inheritdoc />
+    public async Task<SliceRowsDecisions> PageDecisionsAsync(
+        AccessProfile profile, TableInstanceRef instance, DocumentReadScope scope, IReadOnlyDictionary<long, string> rowKeys,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(instance);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(rowKeys);
+
+        // Inside a ReuseSliceContexts scope the shared conditions win: they are already read.
+        var slices = _reusedSlices is null
+            ? await BuildSliceContextsAsync(profile, [instance.TableInstanceId], ct, new KnownSlice(instance, scope.Snapshot)).ConfigureAwait(false)
+            : await SliceContextsAsync(profile, [instance.TableInstanceId], ct).ConfigureAwait(false);
+        var slice = slices[instance.TableInstanceId];
+        var own = rowKeys.OrderBy(r => r.Key).Select(r => (r.Key, RowKey.Create(r.Value))).ToList();
+        return new SliceRowsDecisions(
+            DecideSlice(profile, slice, own, ignoreColumnFlags: false),
+            DecideSlice(profile, slice, own, ignoreColumnFlags: true));
+    }
+
+    /// <summary>What the caller of a page has already read about its only instance.</summary>
+    private sealed record KnownSlice(TableInstanceRef Instance, TemplateVersionSnapshot Snapshot);
 
     /// <inheritdoc />
     /// <remarks>
@@ -2242,11 +2273,12 @@ public sealed class AccessDecisionService(
         // MonthsInColumns підлягає стану СВОГО періоду k, а не періоду екземпляра. Підміняються лише ознаки періоду
         // (стан, стан аркуша); ґрант, роль, код аркуша, передачі й правила вікна — ті самі. Scheduled-період колонки
         // не блокує (внесення наперед), тож `MonthShared` уже несе для нього Open.
+        // fx-month-rows-two-numbers: a year table may hold its months in rows; the cell then belongs to the month of its ROW just the same.
         var shared = slice.Shared;
         int? columnPeriod = null;
-        if (column.IsMonthColumn
-            && column.MonthNumber is { } columnMonth
-            && slice.MonthShared.TryGetValue(columnMonth, out var monthContext))
+        var rowMonth = column.IsMonthColumn ? null : slice.MonthOfRow(rowKey);
+        var cellMonth = column.IsMonthColumn ? column.MonthNumber : rowMonth;
+        if (cellMonth is { } ofMonth && slice.MonthShared.TryGetValue(ofMonth, out var monthContext))
         {
             shared = monthContext.Context;
             columnPeriod = monthContext.PeriodKey;
@@ -2263,7 +2295,7 @@ public sealed class AccessDecisionService(
         // of a year have one owner too, it is one value for all months, so the year governs it as an entered one.
         var sharedManual = column.IsComputed && !ignoreColumnFlags && !newRow && slice.RoutesComputed
                            && slice.Overrides.Overridable(rowKey, column);
-        if (slice.Annual is { } annual && !column.IsMonthColumn && (!column.IsComputed || sharedManual))
+        if (slice.Annual is { } annual && cellMonth is null && !column.IsMonthColumn && (!column.IsComputed || sharedManual))
         {
             shared = annual.Context;
             annualPeriods = annual.Periods;
@@ -2335,7 +2367,7 @@ public sealed class AccessDecisionService(
             RowLockedByOther = slice.LockedRows.Contains(rowKey),
 
             // ✎ P-1201-LIMITS: місяць колонки — для області звуженої ролі заступника (маршрутизація власників чи ні).
-            ColumnMonth = column.IsMonthColumn ? column.MonthNumber : null,
+            ColumnMonth = cellMonth,
         };
 
         // ⛔ EA-B: «передача місяця». Факти правила — на КОЖНУ комірку (місяць
@@ -2353,7 +2385,7 @@ public sealed class AccessDecisionService(
                 delegation.Facts,
                 new EditSliceFacts(
                     slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
-                    column.IsMonthColumn, column.MonthNumber),
+                    cellMonth is not null, cellMonth),
                 delegation.UtcNow,
                 profile.ActsAsDeputyAt(slice.Shared.ProjectId, shared.SheetCode, shared.Period, context.ColumnMonth));
 
@@ -2381,7 +2413,7 @@ public sealed class AccessDecisionService(
                 (byte)slice.PeriodKey.Sequence,
                 slice.PeriodKey.Year,
                 slice.Rules.CurrentSequence,
-                column.MonthNumber,
+                column.MonthNumber ?? rowMonth,
                 sourceValues,
                 EmptyExpressions);
 
@@ -2446,7 +2478,7 @@ public sealed class AccessDecisionService(
         // aggregate of the year, as before).
         var sharedYearInput = annualPeriods is not null && !ignoreColumnFlags && !newRow;
         var sharedByIntegration = profile.IsIntegrationWriter
-                                  && !column.IsMonthColumn && !column.IsComputed && !ignoreColumnFlags && !newRow;
+                                  && cellMonth is null && !column.IsMonthColumn && !column.IsComputed && !ignoreColumnFlags && !newRow;
         if ((sharedYearInput || sharedByIntegration) && slice.ApprovedMonths.Count > 0)
         {
             decision = DependentMonthsRule.Apply(
@@ -2472,9 +2504,31 @@ public sealed class AccessDecisionService(
                     DependentReaderSheets = slice.OtherReaderSheets(column.Id),
                 };
             }
+            else if (rowMonth is { } ofRow)
+            {
+                // Kept with the shared values, protected by its own month only.
+                var month = (integrationYear * 100) + ofRow;
+                if (slice.ApprovedMonths.Contains(month))
+                {
+                    decision = DependentMonthsRule.Apply(
+                        decision, [new DependentMonthsBlock(slice.SheetDefId, slice.Shared.SheetCode ?? string.Empty, [month])]);
+                }
+
+                decision = decision with { IntegrationMonths = new IntegrationMonths([month], Shared: false) };
+            }
             else if (column is { IsMonthColumn: true, MonthNumber: { } ownerMonth } && ownerMonth != slice.PeriodKey.Sequence)
             {
                 decision = decision with { IntegrationMonths = new IntegrationMonths([(integrationYear * 100) + ownerMonth], Shared: false) };
+            }
+
+            // fx-permit-rows-year-locks: every month shows the new row, also one being approved now.
+            if (newRow)
+            {
+                decision = decision with
+                {
+                    NewRowMonths = slice.IntegrationLockMonths,
+                    DependentReaderSheets = slice.OtherReaderSheets(column.Id),
+                };
             }
         }
 
@@ -2580,6 +2634,22 @@ public sealed class AccessDecisionService(
         /// <summary>A computed shared value of the year has one owner too (the year layout; not a sheet copy).</summary>
         public bool RoutesComputed { get; init; }
 
+        /// <summary>
+        /// Months of the year whose rows are protected by their own month (<see cref="RowMonths"/>); empty - the table has no such rows, or it
+        /// is a copy of the sheet, which keeps each month for itself.
+        /// </summary>
+        public IReadOnlySet<int> RowMonthPeriods { get; init; } = NoRowMonths;
+
+        /// <summary>
+        /// The month that locks the cells of the row; <c>null</c> - every month (the row has none, or the year of the project does not hold it).
+        /// </summary>
+        public byte? MonthOfRow(string rowKey)
+            => RowMonthPeriods.Count > 0
+               && RowMonths.Of(Snapshot, TableDefId, rowKey) is { } month
+               && RowMonthPeriods.Contains((PeriodKey.Year * 100) + month)
+                ? month
+                : null;
+
         /// <summary>✎ D-461: які комірки зрізу можна замінити ручним значенням (за формулою чи наявною позначкою).</summary>
         public FormulaOverrideFacts Overrides { get; init; } = FormulaOverrideFacts.None;
 
@@ -2682,6 +2752,8 @@ public sealed class AccessDecisionService(
 
     private static readonly IReadOnlyDictionary<string, HashSet<(int SheetDefId, int Period)>> NoRowsAfterApproval =
         new Dictionary<string, HashSet<(int, int)>>();
+
+    private static readonly IReadOnlySet<int> NoRowMonths = new HashSet<int>();
 
     private static readonly IReadOnlySet<string> NoLockedRows = new HashSet<string>(StringComparer.Ordinal);
 
@@ -2809,18 +2881,27 @@ public sealed class AccessDecisionService(
     /// ⚠ Лише рішення ПОЗА транзакцією запису: те, що перевіряється під блокуванням (стан аркуша, передачі, блокування
     /// рядків), обробник читає під ним заново, а цей словник туди не дістає.
     /// </remarks>
-    public IDisposable ReuseSliceContexts()
+    public IDisposable ReuseSliceContexts(bool rowsStayAsTheyAre = false)
     {
         if (_reuseDepth++ == 0)
         {
             _reusedSlices = [];
         }
 
-        return new ReuseScope(this);
+        var keepsRows = rowsStayAsTheyAre && _reusedRows is null;
+        if (keepsRows)
+        {
+            _reusedRows = [];
+        }
+
+        return new ReuseScope(this, keepsRows);
     }
 
+    /// <summary>Rows (id and key) of whole slices already read inside a scope whose caller only reads; <c>null</c> - no such scope.</summary>
+    private Dictionary<long, List<(long Id, RowKey Key)>>? _reusedRows;
+
     /// <summary>Межа <see cref="ReuseSliceContexts"/>: остання закрита — словник геть.</summary>
-    private sealed class ReuseScope(AccessDecisionService owner) : IDisposable
+    private sealed class ReuseScope(AccessDecisionService owner, bool keepsRows) : IDisposable
     {
         private bool _disposed;
 
@@ -2832,6 +2913,11 @@ public sealed class AccessDecisionService(
             }
 
             _disposed = true;
+            if (keepsRows)
+            {
+                owner._reusedRows = null;
+            }
+
             if (--owner._reuseDepth == 0)
             {
                 owner._reusedSlices = null;
@@ -2841,7 +2927,7 @@ public sealed class AccessDecisionService(
 
     /// <summary>Збирає умови зрізів (<see cref="SliceContextsAsync"/> без повторного використання).</summary>
     private async Task<IReadOnlyDictionary<long, SliceContext>> BuildSliceContextsAsync(
-        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
+        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct, KnownSlice? known = null)
     {
         var ids = tableInstanceIds.Distinct().ToList();
 
@@ -2850,7 +2936,9 @@ public sealed class AccessDecisionService(
         // (`RowStore.TableInstancesByIdQuery`). Набір рядків той самий, що й
         // без ключа: незнайдене шукається ще раз колишнім запитом, тож
         // відмова нижче спрацьовує рівно тоді, коли й раніше.
-        var instances = await RowStore.FindTableInstancesAsync(
+        var instances = known?.Instance is { } one
+            ? [new SliceInstance(one.TableInstanceId, one.DocumentId, one.TableDefId, one.PeriodKey, one.SheetCopyId)]
+            : await RowStore.FindTableInstancesAsync(
                 db,
                 ids,
                 q => q.Select(t => new SliceInstance(t.Id, t.DocumentId, t.TableDefId, t.PeriodKeyValue, t.SheetCopyId)),
@@ -2897,7 +2985,7 @@ public sealed class AccessDecisionService(
         // fx-integration-approved-month: approved months of the documents, one read per call, only for an integration write
         // into a year sheet.
         Dictionary<(long DocumentId, int Year, SheetKey Sheet), List<int>>? integrationApproved = null;
-        Dictionary<(long DocumentId, int Year), IntegrationCalendar>? integrationCalendars = null;
+        Dictionary<(long DocumentId, int Year), Persistence.ApprovableMonths>? integrationCalendars = null;
 
         var groups = instances.GroupBy(i => (i.DocumentId, i.PeriodKeyValue)).ToList();
 
@@ -2914,7 +3002,7 @@ public sealed class AccessDecisionService(
 
             var snapshot = batch is not null && batch.Snapshots.TryGetValue(documentId, out var batchSnapshot)
                 ? batchSnapshot
-                : await SnapshotAsync(documentId, ct).ConfigureAwait(false);
+                : known?.Snapshot ?? await SnapshotAsync(documentId, ct).ConfigureAwait(false);
 
             // ⛔ Аркуш визначається ДО побудови умов, а не лишається нульовим.
             // З <c>sheetDefId: null</c> стан робочого процесу не читався взагалі й
@@ -3061,15 +3149,16 @@ public sealed class AccessDecisionService(
                 var dependents = GeneralInputDependents.None;
                 List<int> approvedMonths = [];
                 int? integrationYear = null;
-                var integrationCalendar = IntegrationCalendar.None;
+                var integrationCalendar = Persistence.ApprovableMonths.None;
                 IReadOnlyDictionary<int, (string Code, IReadOnlyList<int> Months)> otherApproved = NoOtherSheetsApproved;
                 IReadOnlyDictionary<int, IReadOnlyList<long>> readerCopies = NoReaderCopies;
                 var instanceTable = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
                 // ✎ b14 P2 (H4): «річна» таблиця — за предикатом роутера (MonthsInColumns АБО «екземпляр на період» версії
                 // «рік + місячні колонки», D-474: одна копія на рік у якорі), а не лише за LayoutKind.
-                var isMonthsTable = !profile.IsIntegrationWriter
-                    && !profile.IsSimulation
-                    && instanceTable is { LayoutKind: TableLayoutKind.MonthsInColumns or TableLayoutKind.PerPeriodInstance };
+                var isYearTable = instanceTable is not null && monthRouter?.AppliesToTable(instanceTable) == true;
+
+                // A copy of the sheet keeps its months apart: its rows have no month of their own.
+                var hasRowMonths = isYearTable && sheetKey.SheetCopyId is null && RowMonths.Has(instanceTable!);
                 // ✎ D-474 (6): місячна колонка належить СВОЄМУ періоду в будь-якій таблиці, не лише MonthsInColumns —
                 // січнева колонка таблиці PerPeriodInstance так само замкнена, коли січень закрито.
                 var hasOtherMonthColumn = !profile.IsIntegrationWriter
@@ -3081,16 +3170,15 @@ public sealed class AccessDecisionService(
                 // the shared values of a year sheet belong to every month, so an approved month refuses them.
                 if (profile.IsIntegrationWriter
                     && !snapshot.WorkflowNone
-                    && instanceTable is { LayoutKind: TableLayoutKind.MonthsInColumns or TableLayoutKind.PerPeriodInstance }
-                    && monthRouter?.AppliesToTable(instanceTable) == true)
+                    && isYearTable)
                 {
                     integrationApproved ??= await ApprovedMonthsAsync(
                         [.. instances.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
                     approvedMonths = integrationApproved.GetValueOrDefault((documentId, periodKey.Year, sheetKey)) ?? [];
                     integrationYear = periodKey.Year;
-                    integrationCalendars ??= await IntegrationCalendarsAsync(
-                        [.. instances.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
-                    integrationCalendar = integrationCalendars.GetValueOrDefault((documentId, periodKey.Year)) ?? IntegrationCalendar.None;
+                    integrationCalendars ??= await Persistence.ApprovableMonths.LoadAsync(
+                        db, clock.UtcNow, [.. instances.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
+                    integrationCalendar = integrationCalendars.GetValueOrDefault((documentId, periodKey.Year)) ?? Persistence.ApprovableMonths.None;
 
                     // Other sheets that read a shared value: their approved months show numbers made from it.
                     dependents = await DependentsAsync(dependentsByVersion, VersionOfSheet(snapshot, sheetDefId), ct)
@@ -3110,7 +3198,7 @@ public sealed class AccessDecisionService(
                 }
 
                 // ✎ D-474: маршрутизація — властивість версії шаблону, тож питаємо про ТАБЛИЦЮ, а не про прапор.
-                var annualRouting = isMonthsTable && monthRouter?.AppliesToTable(instanceTable!) == true;
+                var annualRouting = isYearTable && !profile.IsIntegrationWriter && !profile.IsSimulation;
                 if (hasOtherMonthColumn || annualRouting)
                 {
                     if (!monthStatesBySheet.TryGetValue(sheetKey, out var monthStates))
@@ -3205,7 +3293,7 @@ public sealed class AccessDecisionService(
                         }
                     }
 
-                    if (hasOtherMonthColumn && monthStates.Count > 0)
+                    if ((hasOtherMonthColumn || hasRowMonths) && monthStates.Count > 0)
                     {
                         monthShared = monthStates.ToDictionary(
                             s => s.Key,
@@ -3251,6 +3339,7 @@ public sealed class AccessDecisionService(
                     MonthShared = monthShared,
                     Annual = annual,
                     RoutesOwnership = annualRouting,
+                    RowMonthPeriods = !hasRowMonths ? NoRowMonths : (annual?.Periods ?? integrationCalendar.Months).ToHashSet(),
                     RoutesComputed = annualRouting && sheetKey.SheetCopyId is null
                                      && monthRouter!.RoutesComputedVersion(snapshot.TemplateVersionId),
                     LockedRows = LockedRowsOf(lockedRows, sheetKey.SheetCopyId, sheetCode, instanceTableCode),
@@ -3754,51 +3843,6 @@ public sealed class AccessDecisionService(
         return new MonthEnvironment(instancePeriod.Year, states, yearWindow);
     }
 
-    /// <summary>Months of a year in the calendar of a project (ascending) and those of them that could get an approval now.</summary>
-    private sealed record IntegrationCalendar(IReadOnlyList<int> Months, IReadOnlyList<int> CouldBeApproved)
-    {
-        public static readonly IntegrationCalendar None = new([], []);
-    }
-
-    /// <summary>The calendars of the documents by year. Two queries, whatever the number of documents.</summary>
-    /// <remarks>
-    /// A month can get an approval while a write runs only when it can be submitted (it isn't closed and has begun) or is
-    /// submitted already, also when closed. The stored state may lag behind the clock, so a month that has begun counts whatever
-    /// is stored, unless it is closed. The rest has nothing to protect and isn't locked.
-    /// </remarks>
-    private async Task<Dictionary<(long DocumentId, int Year), IntegrationCalendar>> IntegrationCalendarsAsync(
-        List<long> documentIds, CancellationToken ct)
-    {
-        var submitted = (await db.ApprovalStates
-                .AsNoTracking()
-                .Where(a => documentIds.Contains(a.DocumentId) && a.Status == DocumentStatus.Submitted)
-                .Select(a => new { a.DocumentId, a.PeriodKey })
-                .Distinct()
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .Select(a => (a.DocumentId, a.PeriodKey))
-            .ToHashSet();
-        var months = await (
-                from d in db.Documents.AsNoTracking()
-                join p in db.Periods.AsNoTracking() on d.ProjectId equals p.ProjectId
-                where documentIds.Contains(d.Id)
-                select new { d.Id, p.PeriodKeyValue, p.State, p.PeriodStart })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        // One day more: the project may be ahead of UTC.
-        var begun = DateOnly.FromDateTime(clock.UtcNow).AddDays(1);
-        return months
-            .GroupBy(m => (m.Id, new PeriodKey(m.PeriodKeyValue).Year))
-            .ToDictionary(
-                g => g.Key,
-                g => new IntegrationCalendar(
-                    [.. g.Select(m => m.PeriodKeyValue).Order()],
-                    [.. g.Where(m => submitted.Contains((m.Id, m.PeriodKeyValue))
-                                     || (m.State != PeriodState.Closed && (m.State != PeriodState.Scheduled || m.PeriodStart <= begun)))
-                        .Select(m => m.PeriodKeyValue).Order()]));
-    }
-
     /// <summary>Approved months (period keys, ascending) of the sheets and sheet copies of the documents, by year. One query.</summary>
     private async Task<Dictionary<(long DocumentId, int Year, SheetKey Sheet), List<int>>> ApprovedMonthsAsync(
         List<long> documentIds, CancellationToken ct)
@@ -4242,6 +4286,23 @@ public sealed class AccessDecisionService(
 
         return EditRules.MeetsSubmit(
             profile, context.ProjectId, EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }));
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TakesPartInSheetAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, long? sheetCopyId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (profile.IsSimulation)
+        {
+            return false;
+        }
+
+        var context = await BuildContextAsync(documentId, periodKey, sheetDefId, ct, sheetCopyId).ConfigureAwait(false);
+        context = await WithSheetCodeAsync(profile, documentId, context, ct).ConfigureAwait(false);
+        context = await WithParticipationAsync(profile, documentId, context, ct).ConfigureAwait(false);
+        return EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }) >= GrantLevel.Write
+               || EditRules.ReachesApproval(profile, context);
     }
 
     /// <inheritdoc />

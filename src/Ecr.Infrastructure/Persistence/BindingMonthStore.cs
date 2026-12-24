@@ -1,0 +1,235 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Infrastructure.Jobs;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary><see cref="IBindingMonthStore"/>: one statement per question.</summary>
+/// <param name="db">Context.</param>
+/// <param name="clock">Clock of the marks; <c>null</c> - the system one.</param>
+public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : IBindingMonthStore
+{
+    /// <inheritdoc />
+    /// <remarks>
+    /// No index of the instances starts with the table. The documents of the templates are looked up one by one while they are few;
+    /// otherwise the whole index is read once, which is then cheaper. So the price follows the documents of the templates, not the database.
+    /// A copy of a sheet has an approval of its own, so it is a line of its own: one open copy keeps the month open.
+    /// </remarks>
+    public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => tableDefIds.Count == 0
+            ? []
+            : await ListCalculatedAsync(tableDefIds, await FewDocumentsAsync(tableDefIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+
+    /// <summary>The same answer both ways.</summary>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="byDocument">Look up the documents of the templates instead of reading the index of all instances.</param>
+    /// <param name="ct">Cancellation.</param>
+    internal async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(
+        IReadOnlyCollection<int> tableDefIds, bool byDocument, CancellationToken ct)
+    {
+        // Few documents: every join looks up what it needs, whatever the statistics of the other documents say.
+        var (instances, join) = byDocument ? (InstancesOfTemplates, "INNER LOOP JOIN") : ("doc.TableInstance", "JOIN");
+
+        // ⛔ The hash join reads the instances once; joined table by table it was the whole index for each of them.
+        return await db.Database
+            .SqlQuery<CalculatedTableMonth>(FormattableStringFactory.Create($$"""
+                SELECT d.Id AS DocumentId, pe.PeriodKey AS PeriodKey, pe.PeriodEnd AS PeriodEnd, d.ProjectId AS ProjectId,
+                       CAST(MIN(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END) AS bit) AS Approved
+                  FROM (SELECT DISTINCT ti.DocumentId AS DocumentId, ti.PeriodKey / 100 AS Yr, td.SheetDefId AS SheetDefId,
+                               ti.SheetCopyId AS SheetCopyId, tv.WorkflowMode AS WorkflowMode
+                          FROM {{AskedTables}}
+                         INNER HASH JOIN {{instances}} AS ti ON ti.TableDefId = td.Id) AS y
+                  {{join}} doc.Document AS d ON d.Id = y.DocumentId
+                  {{join}} doc.Period AS pe
+                    ON pe.ProjectId = d.ProjectId
+                   AND pe.PeriodKey BETWEEN y.Yr * 100 + 1 AND y.Yr * 100 + 99
+                  LEFT {{(byDocument ? "LOOP " : string.Empty)}}JOIN wf.ApprovalState AS a
+                    ON a.DocumentId = d.Id AND a.SheetDefId = y.SheetDefId AND a.PeriodKey = pe.PeriodKey
+                   AND ISNULL(a.SheetCopyId, 0) = ISNULL(y.SheetCopyId, 0) AND y.WorkflowMode = 0
+                 WHERE EXISTS (SELECT 1
+                                 FROM calc.CalculationRun AS r
+                                WHERE r.ProjectId = d.ProjectId
+                                  AND r.PeriodKey = pe.PeriodKey
+                                  AND r.Status = N'Current'
+                                  AND (r.DocumentId = d.Id OR r.DocumentId IS NULL))
+                   AND {{NoSnapshot("pe.PeriodKey")}}
+                 GROUP BY d.Id, d.ProjectId, pe.PeriodKey, pe.PeriodEnd
+                """, JsonSerializer.Serialize(tableDefIds)))
+            .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether looking up the documents of the templates is cheaper than reading the index of all instances. A document costs about four
+    /// pages in each of its twelve months, a page of the index holds about 180 instances; the number of instances comes from the metadata.
+    /// </summary>
+    private async Task<bool> FewDocumentsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>(FormattableStringFactory.Create($$"""
+                SELECT CASE WHEN CAST(12 * 4 * 180 AS bigint)
+                                 * (SELECT COUNT_BIG(*)
+                                      FROM {{AskedTemplates}} AS asked
+                                     INNER LOOP JOIN doc.Document AS own WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON {{OfAskedTemplate}})
+                                 < (SELECT SUM(p.rows) FROM sys.partitions AS p
+                                     WHERE p.object_id = OBJECT_ID(N'doc.TableInstance') AND p.index_id IN (0, 1))
+                            THEN 1 ELSE 0 END AS Value
+                """, JsonSerializer.Serialize(tableDefIds)))
+            .SingleAsync(ct)
+            .ConfigureAwait(false) == 1;
+
+    private const string AskedTables = """
+        (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON({0}) AS j) AS t
+        JOIN cfg.TableDef AS td ON td.Id = t.Id
+        JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+        JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+        """;
+
+    /// <summary>
+    /// The templates of the asked tables, and no template: a document that names none is of the main template of its project (the start of the
+    /// application writes it in), so it is looked up too.
+    /// </summary>
+    private const string AskedTemplates = $"(SELECT tv.TemplateId AS TemplateId FROM {AskedTables} UNION SELECT NULL)";
+
+    private const string OfAskedTemplate =
+        "EXISTS (SELECT own.TemplateId INTERSECT SELECT asked.TemplateId)";
+
+    /// <summary>All instances of the documents of these templates, in the order in which they are looked up.</summary>
+    private const string InstancesOfTemplates = $"""
+        (SELECT i.DocumentId, i.PeriodKey, i.TableDefId, i.SheetCopyId
+           FROM {AskedTemplates} AS asked
+          INNER LOOP JOIN doc.Document AS own WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON {OfAskedTemplate}
+          INNER LOOP JOIN doc.Period AS op ON op.ProjectId = own.ProjectId
+          INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+             ON i.PeriodKey = op.PeriodKey AND i.DocumentId = own.Id)
+        """;
+
+    /// <inheritdoc />
+    public async Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableDefIds);
+        ArgumentNullException.ThrowIfNull(months);
+        var open = months.Where(m => !m.Approved).ToList();
+        if (open.Count == 0)
+        {
+            return;
+        }
+
+        var sheets = await db.TableDefs.AsNoTracking().Where(t => tableDefIds.Contains(t.Id)).Select(t => t.SheetDefId).Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var project in open.GroupBy(m => m.ProjectId).OrderBy(g => g.Key))
+        {
+            await OutOfDateMarks
+                .MarkAsync(
+                    db, clock ?? new SystemClock(), project.Key,
+                    [.. project.SelectMany(m => sheets.Select(s => new OutOfDateMarks.SheetMonth(m.DocumentId, m.PeriodKey, s)))],
+                    CellChangeOrigins.CalculationSettings, ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Three ways a number can change, all by results that the current run already holds:
+    /// (a) results of the bound output; (b) the month columns of calculated rows are shown by the code of the column for any methodology
+    /// bound to the table, so the last binding of a methodology carries them all; (c) results without a table instance (runs before
+    /// instances were recorded): the next run calculates an approved sheet that has no results of its own, so a switched on binding would
+    /// bring a new number into it.
+    /// Results without an instance count for every table: it is not known whose they are.
+    /// </remarks>
+    public async Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(
+        BindingNumbersQuestion change, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+
+        return await db.Database
+            .SqlQuery<ApprovedSheetNumbers>(FormattableStringFactory.Create($$"""
+                SELECT a.DocumentId AS DocumentId, a.PeriodKey AS PeriodKey, a.SheetDefId AS SheetDefId, a.SheetCopyId AS SheetCopyId
+                  FROM {{SheetOfTable}}
+                  JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 2 AND a.ApprovedBindingSetId IS NULL
+                 WHERE td.Id = {0}
+                   AND {{NoSnapshot("a.PeriodKey")}}
+                   AND EXISTS (SELECT 1
+                                 FROM {{CurrentResults}}
+                                WHERE {{OfTable("{0}")}}
+                                  AND ((v.MethodologyId = {2}
+                                        AND (cr.OutputCode = {3}
+                                             OR (EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc
+                                                          WHERE mc.TableDefId = {0} AND mc.IsMonthColumn = 1 AND mc.Code = cr.OutputCode)
+                                                 AND NOT EXISTS (SELECT 1 FROM cfg.CalculationBinding AS o
+                                                                  WHERE o.TableDefId = {0} AND o.MethodologyId = {2} AND o.IsActive = 1
+                                                                    AND NOT (o.ColumnDefId = {1} AND o.OutputCode = {3})))))
+                                       OR ({4} = CAST(1 AS bit)
+                                           AND cr.TableInstanceId IS NULL
+                                           AND NOT EXISTS (SELECT 1
+                                                             FROM calc.CalculationResult AS own
+                                                             JOIN doc.TableInstance AS oi
+                                                               ON oi.Id = own.TableInstanceId AND oi.PeriodKey = own.PeriodKey
+                                                              AND oi.TableDefId = {0}
+                                                            WHERE own.CalculationRunId = r.Id
+                                                              AND own.PeriodKey = a.PeriodKey
+                                                              AND own.DocumentId = a.DocumentId))))
+                """, change.TableDefId, change.ColumnDefId, change.MethodologyId, change.OutputCode, change.SwitchesOn))
+            .OrderBy(s => s.DocumentId).ThenBy(s => s.PeriodKey).ThenBy(s => s.SheetCopyId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The start of a run is stored in whole milliseconds, cut down: a run of the same millisecond may look older than the
+    /// change. A run of a whole year names no month: it counts when its project has one of the tables in any month.</remarks>
+    public async Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct)
+    {
+        var tables = JsonSerializer.Serialize(tableDefIds);
+        return await db.Database
+            .SqlQuery<int>($"""
+                SELECT CASE WHEN EXISTS (
+                         SELECT 1
+                           FROM calc.CalculationRun AS r
+                          WHERE r.Status IN (N'Running', N'Current')
+                            AND (r.StartedAt >= {since.AddMilliseconds(-1)} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
+                            AND EXISTS (SELECT 1
+                                          FROM doc.Document AS d
+                                          JOIN doc.TableInstance AS ti
+                                            ON ti.DocumentId = d.Id
+                                           AND ti.PeriodKey BETWEEN COALESCE(r.PeriodKey / 100 * 100 + 1, 0) AND COALESCE(r.PeriodKey / 100 * 100 + 99, 999999)
+                                           AND ti.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({tables}) AS j)
+                                         WHERE d.ProjectId = r.ProjectId AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)))
+                       THEN 1 ELSE 0 END AS Value
+                """)
+            .SingleAsync(ct)
+            .ConfigureAwait(false) == 1;
+    }
+
+    /// <summary>The month has no values saved when the year was archived: such a month shows the saved bindings.</summary>
+    private static string NoSnapshot(string period)
+        => $"NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS snap WHERE snap.PeriodKey = {period})";
+
+    /// <summary>The table with its sheet, when the version has approval at all: without it an old state locks nothing.</summary>
+    private const string SheetOfTable =
+        "(cfg.TableDef AS td JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId "
+        + "JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0)";
+
+    private static readonly string CurrentResults = CurrentResultsOf("a");
+
+    /// <summary>Results of the current runs of the month of <paramref name="month"/> (<c>DocumentId</c>, <c>PeriodKey</c>).</summary>
+    private static string CurrentResultsOf(string month) => $"""
+        doc.Document AS d
+        JOIN calc.CalculationRun AS r
+          ON r.ProjectId = d.ProjectId AND r.PeriodKey = {month}.PeriodKey AND r.Status = N'Current'
+         AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)
+        JOIN calc.CalculationResult AS cr
+          ON cr.CalculationRunId = r.Id AND cr.PeriodKey = {month}.PeriodKey AND cr.DocumentId = {month}.DocumentId
+        JOIN calc.MethodologyVersion AS v ON v.Id = cr.MethodologyVersionId AND d.Id = {month}.DocumentId
+        """;
+
+    private static string OfTable(string tableDefId) => $"""
+        (cr.TableInstanceId IS NULL
+         OR EXISTS (SELECT 1 FROM doc.TableInstance AS ti
+                     WHERE ti.Id = cr.TableInstanceId AND ti.PeriodKey = cr.PeriodKey AND ti.TableDefId = {tableDefId}))
+        """;
+}

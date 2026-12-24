@@ -22,6 +22,27 @@ internal static class PermitTypeErrors
                 ["max"] = PermitTypeLimits.MaxDraftJsonChars.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
 
+    /// <summary><c>422 ECR-PRM-0422 headerRoleApprovedMonths</c>: the move of a role would change reports of approved months.</summary>
+    /// <param name="roles">Roles that move and that the reports read.</param>
+    /// <param name="months">Approved months that would change, with the code of their stream.</param>
+    internal static BusinessRuleException RoleInApprovedMonths(IReadOnlyList<string> roles, IReadOnlyList<(string StreamCode, int PeriodKey)> months)
+    {
+        const int shown = 5;
+        var role = string.Join(", ", roles);
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var list = string.Join(", ", months.Take(shown).Select(m => string.Create(culture, $"{m.StreamCode} {m.PeriodKey / 100:0000}-{m.PeriodKey % 100:00}")));
+        return new(
+            ErrorCodes.PermitTypeInvalid,
+            $"Role {role} can't move: the reports of approved months read it ({list}).",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-PRM-0422.headerRoleApprovedMonths",
+                ["role"] = role,
+                ["count"] = months.Count.ToString(culture),
+                ["months"] = months.Count > shown ? list + ", …" : list,
+            });
+    }
+
     /// <summary><c>409 ECR-PRM-4091 code</c>: тип з таким кодом уже є.</summary>
     /// <param name="code">Код типу.</param>
     internal static BusinessRuleException Duplicate(string code)

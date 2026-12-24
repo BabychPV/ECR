@@ -67,6 +67,11 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
 
         // P6: мапінг EF (FK_Project_TV) зникає разом із колонкою.
         ["Ecr.Infrastructure.Persistence.Configurations.ProjectConfiguration"] = 1,    // P6
+
+        // P6: months in rows ask for the TEMPLATE of a document that has none written down yet (that of the project's main version, the same
+        // rule as 99-epilogue.sql), not for the version of a month: neither VersionOf nor the timeline answers that. Goes with such documents.
+        ["Ecr.Infrastructure.Persistence.RowMonthFill"] = 1,
+        ["Ecr.Infrastructure.Jobs.MonthRowsCheck"] = 1,
     };
 
     /// <summary>Сирий SQL: файл → кількість читань/записів <c>doc.Project.TemplateVersionId</c>.</summary>
@@ -82,6 +87,9 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         // P2/P5: ремонт сегментів — запасна версія проєкту, коли пари немає (9; ✎ B74 P3: порівняння вже з версією пари);
         // P6: ремонт подвійного запису B74:project-templates (3).
         ["src/Ecr.Infrastructure/Persistence/Sql/seed/99-epilogue.sql"] = 12,
+        // P6: the template of a document that has none written down yet, as in the list above.
+        ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = 1,
+        ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = 1,
     };
 
     [Fact]

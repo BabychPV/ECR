@@ -125,7 +125,6 @@ public sealed class GetExpressionMetadataHandler(
                 .Where(f => !f.IsDeleted)
                 .OrderBy(f => f.Ordinal)
                 .ThenBy(f => f.Code, StringComparer.Ordinal)
-                .Take(MaxHeaders)
                 .Select(f => new ExpressionSymbolDto(f.Code, null, f.DataType.ToString())),
         ];
     }
@@ -206,8 +205,6 @@ public sealed class GetExpressionMetadataHandler(
             symbol.UnitId is { } id && unitById.TryGetValue(id, out var code) ? code : null,
             symbol.Note);
 
-    /// <summary>Стеля полів шапки — межа запиту, не захист.</summary>
-    private const int MaxHeaders = 1_000;
 }
 
 /// <summary>Склад мови виразів для діалекту й контексту.</summary>

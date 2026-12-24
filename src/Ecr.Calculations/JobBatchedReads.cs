@@ -24,6 +24,19 @@ internal static class JobBatchedReads
                 .ConfigureAwait(false)
             : await store.ListLookupRegistryIdsAsync(methodologyId, ct).ConfigureAwait(false) ?? [];
 
+    /// <summary>Ids of the registries with these codes; in a recalculation job each code is read once per job.</summary>
+    /// <param name="store">Registry store of the asking branch.</param>
+    /// <param name="codes">Codes of registries.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Code to id, without regard to case; a code without a registry is left out.</returns>
+    public static async Task<IReadOnlyDictionary<string, int>> RegistryIdsAsync(
+        IRegistryStore store, IReadOnlyCollection<string> codes, CancellationToken ct)
+        => CalculationJobCache.Current is { } job
+            ? await job.RegistryIdsAsync(codes, store.FindDefinitionsAsync, ct).ConfigureAwait(false)
+            : (await store.FindDefinitionsAsync(codes, ct).ConfigureAwait(false) ?? [])
+                .GroupBy(d => d.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Масштаби колонок-приймачів виходів методології; <c>null</c> лише від підставного сховища поза задачею.</summary>
     /// <param name="store">Сховище прив'язок гілки, яка питає.</param>
     /// <param name="methodologyId">Методологія.</param>

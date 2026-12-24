@@ -14,6 +14,13 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class RegistryImpactStore(
     EcrDbContext db, IPeriodStore? periods = null, Ecr.Domain.Abstractions.IClock? clock = null) : IRegistryImpactStore
 {
+    /// <summary>
+    /// The seek on the month and the document is forced: left to itself the server read the table instances of every document of the month
+    /// and dropped the foreign ones after that (30,000 pages for one document beside 5,000 others).
+    /// </summary>
+    private const string TableInstancesOfADocument =
+        "SELECT * FROM doc.TableInstance WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))";
+
     /// <inheritdoc />
     /// <remarks>
     /// ⚠ Зв'язок «документ → довідник» виводиться, а не зберігається: актуальний прогін
@@ -49,15 +56,40 @@ public sealed class RegistryImpactStore(
         }
 
         var inWindow = await InWindowAsync(ct).ConfigureAwait(false) ?? [];
-        var rows = await QueryAsync(registryDefId, Visible(projectIds), ct, inWindow: inWindow).ConfigureAwait(false);
+        var offered = await OfferedAsync(registryDefId, Visible(projectIds), inWindow, ct).ConfigureAwait(false);
+        return [.. limit is { } top ? offered.Take(top) : offered];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListOfferedForDocumentsAsync(
+        int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var inWindow = await InWindowAsync(ct).ConfigureAwait(false) ?? [];
+        var rows = new List<RegistryImpactRow>();
+        foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
+        {
+            rows.AddRange(await OfferedAsync(
+                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), inWindow, ct)
+                .ConfigureAwait(false));
+        }
+
+        return rows;
+    }
+
+    /// <summary>The affected months that a recalculation would cover, of the given documents.</summary>
+    private async Task<IEnumerable<RegistryImpactRow>> OfferedAsync(
+        int registryDefId, IQueryable<Ecr.Domain.Entities.Documents.Document> documents, IReadOnlyList<int> inWindow, CancellationToken ct)
+    {
+        var rows = await QueryAsync(registryDefId, documents, ct, inWindow: inWindow).ConfigureAwait(false);
 
         // The months with every sheet approved go BEFORE the limit: nobody recalculates them, and closed months are mostly approved, so
         // they would fill the list. The rows are read without a limit for that; sorting them costs the same with and without it.
         var approved = await FullyApprovedMonths
             .FindAsync(db, [.. rows.Select(r => (r.DocumentId, r.PeriodKey)).Distinct()], ct)
             .ConfigureAwait(false);
-        var offered = rows.Where(r => !approved.Contains((r.DocumentId, r.PeriodKey)));
-        return [.. limit is { } top ? offered.Take(top) : offered];
+        return rows.Where(r => !approved.Contains((r.DocumentId, r.PeriodKey)));
     }
 
     /// <inheritdoc />
@@ -70,19 +102,22 @@ public sealed class RegistryImpactStore(
     /// <c>CalculationTrigger.WritableAsync</c>, as for the consumers of a source.
     /// </para>
     /// </remarks>
-    public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
         int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(documentIds);
 
-        if (documentIds.Count == 0)
+        // In portions: thousands of documents in one list go to the server as JSON, and the read may not end in time. The ids
+        // are sorted, so the rows stay ordered by document across the portions.
+        var rows = new List<RegistryImpactRow>();
+        foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
         {
-            return Task.FromResult<IReadOnlyList<RegistryImpactRow>>([]);
+            rows.AddRange(await QueryAsync(
+                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, anyState: true)
+                .ConfigureAwait(false));
         }
 
-        var ids = documentIds.Distinct().ToList();
-        return QueryAsync(
-            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, anyState: true);
+        return rows;
     }
 
     /// <inheritdoc />
@@ -183,7 +218,8 @@ public sealed class RegistryImpactStore(
                       && (period.State != PeriodState.Closed || everyClosed || windowed.Contains(d.ProjectId)
                           || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == d.Id && x.PeriodKeyValue == period.PeriodKeyValue
                                                                             && x.ClosedAt == null && x.OpenUntil > now)))
-                      && db.TableInstances.Any(i => i.PeriodKeyValue == period.PeriodKeyValue && i.DocumentId == d.Id && i.SheetCopyId == null)
+                      && db.TableInstances.FromSqlRaw(TableInstancesOfADocument)
+                          .Any(i => i.PeriodKeyValue == period.PeriodKeyValue && i.DocumentId == d.Id && i.SheetCopyId == null)
                 select new { d.Id, d.BusinessKey, d.ProjectId, d.TemplateId, PeriodKey = period.PeriodKeyValue })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -349,14 +385,16 @@ public sealed class RegistryImpactStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // A recalculation makes its run current even in a document without methodologies, so a recalculated month leaves the list.
+        // A recalculation makes its run current even in a document without methodologies, so a recalculated month leaves the list. The moment
+        // is that of the mark (FullCalculation): a run of one sheet did not calculate the others, and older results a full run took over
+        // for an approved sheet are results of methodologies, not of formulas.
+        var full = FullCalculation.Moments(db);
         var byFormula = await (
                 from read in FormulaReaders(db, [registryDefId])
                 join month in months on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
-                where anyRun || !db.CalculationRuns.Any(run => run.Status == CalculationRun.CurrentStatus
-                                                              && run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
-                                                              && (run.DocumentId == month.Id || run.DocumentId == null)
-                                                              && (run.InputsAsOfUtc ?? run.StartedAt) >= changedAt)
+                where anyRun || !full.Any(run => run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
+                                                 && (run.DocumentId == month.Id || run.DocumentId == null)
+                                                 && run.Since >= changedAt)
                 join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 select new { month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, Sheet = sheet.Code, Table = table.Code })
@@ -387,6 +425,7 @@ public sealed class RegistryImpactStore(
                 from use in db.RegistryUses.AsNoTracking()
                 where use.SourceKind == RegistryUse.TemplateFormulaSource && ids.Contains(use.RegistryDefId)
                 join formula in db.FormulaDefs.AsNoTracking() on use.SourceId equals formula.Id
+                where !formula.IsDeleted
                 select new { use.RegistryDefId, formula.TableDefId })
             .Distinct();
         return from table in tables

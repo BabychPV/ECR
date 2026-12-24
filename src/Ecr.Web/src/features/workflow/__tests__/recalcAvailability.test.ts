@@ -29,6 +29,12 @@ describe('recalcBlockOf', () => {
     expect(serverEligibility(undefined)).toEqual({ canRecalculate: null, lockedReason: null });
   });
 
+  it('fx-approved-month-mark: a marked approved month does not take "Recalculate" from the other months of the year', () => {
+    const approved = { recalculable: false, lockedReason: 'approved' };
+    expect(serverEligibility([approved])).toEqual({ canRecalculate: null, lockedReason: null });
+    expect(serverEligibility([approved, { recalculable: false, lockedReason: 'closed' }])).toEqual({ canRecalculate: false, lockedReason: 'closed' });
+  });
+
   it('ST-3: затверджений оригінал із копією-чернеткою — можна (сервер рахує копію); затверджено все — ні', () => {
     expect(recalcBlockOf({ yearLayout: false, state: 'Approved', sheetCode: 'S1', sheetStates: { S1: 'Approved', 'S1#5': 'Draft', S2: 'Approved' } })).toBeNull();
     expect(recalcBlockOf({ yearLayout: false, state: 'Draft', sheetCode: 'S1', sheetStates: { S1: 'Approved', 'S1#5': 'Approved', S2: 'Draft' } })).toBe('sheetApproved');

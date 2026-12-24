@@ -77,23 +77,87 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
         var consumer = await builder.BuildAsync(PeriodKeyValue);
         await builder.AddPeriodInstanceAsync(consumer, new PeriodKey(PeriodKeyValue + 1));
         await ScriptMethodologyAsync(consumer, $"rows from T1;\noutput OUT_A : one = DOCVALUE(\"APPSRC{_tag}\", \"FG_Internal\", \"Density20\");");
-        await using (var db = sql.CreateContext())
-        {
-            await using var tx = await db.Database.BeginTransactionAsync();
-            var content = await new ApprovedContentStore(db).CaptureAsync(consumer.SheetDefId, CancellationToken.None);
-            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(consumer.DocumentId, consumer.SheetDefId, PeriodKeyValue);
-            state.Submit(1, Now);
-            state.Approve(1, Now);
-            state.HoldApprovedContent(content.BindingSetId, content.RowMark);
-            db.ApprovalStates.Add(state);
-            await db.SaveChangesAsync();
-            await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {consumer.TableDefId}");
-            await tx.CommitAsync();
-        }
+        await ApproveAndSwitchOffAsync(consumer);
 
         await using var read = sql.CreateContext();
         Assert.Equal([$"APPSRC{_tag}"], (await DirectSourceProjectCheck.FindAsync(read, consumer.DocumentId, PeriodKeyValue, CancellationToken.None)).Missing);
         Assert.Empty((await DirectSourceProjectCheck.FindAsync(read, consumer.DocumentId, PeriodKeyValue + 1, CancellationToken.None)).Missing);
+    }
+
+    /// <summary>
+    /// R4 and the document list: a source of the methodology a month was approved with belongs to that document and that month. Another
+    /// document of the template, and another month asked together with it, keep the present methodologies; the list and the counter count
+    /// what the panel shows, although no present formula of the template reads a source any more.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "doc-list-source-issue-kinds")]
+    public async Task A_source_of_an_approval_belongs_to_its_document_and_month_in_the_panel_and_in_the_list()
+    {
+        const int next = PeriodKeyValue + 1;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var consumer = await builder.BuildAsync(PeriodKeyValue);
+        await builder.AddPeriodInstanceAsync(consumer, new PeriodKey(next));
+        var code = $"APPSRC{_tag}";
+        await ScriptMethodologyAsync(consumer, $"rows from T1;\noutput OUT_A : one = DOCVALUE(\"{code}\", \"FG_Internal\", \"Density20\");");
+        long other;
+        await using (var db = sql.CreateContext())
+        {
+            var document = new Ecr.Domain.Entities.Documents.Document(consumer.ProjectId, $"B{_tag}", 1, Now);
+            db.Documents.Add(document);
+            await db.SaveChangesAsync();
+            other = document.Id;
+        }
+
+        // A published version: the texts of a draft are never taken from the cache.
+        await using (var db = sql.CreateContext())
+        {
+            (await db.TemplateVersions.SingleAsync(v => v.Id == consumer.TemplateVersionId)).Publish(1, Now);
+            await db.SaveChangesAsync();
+        }
+
+        await ApproveAndSwitchOffAsync(consumer);
+
+        // The panel names the revision of the graph, so the texts of the methodologies may come from the cache.
+        var revision = $"rev{_tag}";
+        List<(long Document, List<int> Expected)> panels = [(consumer.DocumentId, [PeriodKeyValue]), (other, []), (consumer.DocumentId, [PeriodKeyValue])];
+        foreach (var (document, expected) in panels)
+        {
+            await using var db = sql.CreateContext();
+            var (found, _) = await DirectSourceProjectCheck.ReadAsync(
+                db, document, [PeriodKeyValue, next], CancellationToken.None, revision: revision);
+            Assert.Equal(expected, found.Where(f => f.Value.Missing.Count > 0).Select(f => f.Key).Order());
+        }
+
+        await using var read = sql.CreateContext();
+        var graph = DependencyGraphTestKit.Provider(read);
+        foreach (var (period, year, errors) in new (int?, int?, int)[] { (PeriodKeyValue, null, 1), (next, null, 0), (null, Year, 1) })
+        {
+            var page = await new DocumentStore(read, graph: graph).ListAsync(
+                consumer.ProjectId, new PeriodKeyFilter(period), new DocumentListFilter(null, null, Year: year),
+                new Ecr.Application.Common.CursorRequest(200), [consumer.ProjectId], CancellationToken.None);
+            Assert.Equal(errors, page.Items.Single(i => i.Id == consumer.DocumentId).ErrorCount ?? 0);
+            Assert.Equal(0, page.Items.Single(i => i.Id == other).ErrorCount ?? 0);
+        }
+
+        var counted = await new DocumentListSummaryStore(read, graph: graph).SummarizeYearAsync(
+            consumer.ProjectId, Year, [consumer.ProjectId], restrictions: null, currentUserId: null, CancellationToken.None);
+        Assert.Equal(1, counted.WithIssues);
+    }
+
+    /// <summary>Approves the sheet of the document with its bindings, then switches the bindings of the table off.</summary>
+    private async Task ApproveAndSwitchOffAsync(TestDocument consumer)
+    {
+        await using var db = sql.CreateContext();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var content = await new ApprovedContentStore(db).CaptureAsync(consumer.SheetDefId, CancellationToken.None);
+        var state = new Ecr.Domain.Entities.Workflow.ApprovalState(consumer.DocumentId, consumer.SheetDefId, PeriodKeyValue);
+        state.Submit(1, Now);
+        state.Approve(1, Now);
+        state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {consumer.TableDefId}");
+        await tx.CommitAsync();
     }
 
     [Fact]

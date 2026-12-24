@@ -68,14 +68,18 @@ public sealed partial class SourceCascadePendingGate
     /// <param name="partYear">Year of the part.</param>
     private CascadePendingReason HeldByPart(List<GateRow> rows, long documentId, int periodKey, long partDocumentId, int partYear)
     {
-        var part = rows.Where(r => IsPartOf(r, partDocumentId, partYear)).MaxBy(r => r.FailedAttempts ?? 0);
-        if (part is null)
+        var parts = rows.Where(r => IsPartOf(r, partDocumentId, partYear)).OrderByDescending(r => r.FailedAttempts ?? 0)
+            .Select(r => (Row: r, Payload: PayloadOf(r))).ToList();
+        if (!parts.Exists(p => p.Payload is not null))
         {
+            // A part that cannot be read never becomes a job: it holds for a limited time only, like every such intent.
+            RememberUnreadable(documentId, periodKey, parts.ConvertAll(p => p.Row));
             return CascadePendingReason.None;
         }
 
         // A part without the methodology in its payload: held all the same, with the text of a source change.
-        if (PayloadOf(part) is not { MethodologyId: { } methodologyId } payload)
+        var (part, payload) = parts.Find(p => p.Payload is not null);
+        if (payload is not { MethodologyId: { } methodologyId })
         {
             return CascadePendingReason.SourceCascade;
         }
@@ -94,7 +98,7 @@ public sealed partial class SourceCascadePendingGate
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException)
         {
-            return null; // the key of the part is enough to hold; the dispatcher reports the payload
+            return null; // the dispatcher reports the payload
         }
     }
 

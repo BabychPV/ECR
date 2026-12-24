@@ -56,7 +56,7 @@ public sealed class RegistryEntryDisplayTests
                 .Permission(UpsertRegistryEntryHandler.Permission)
                 .Build());
         _cache.GetOrAddAsync(
-                Arg.Any<string>(),
+                Arg.Any<RegistryEntryListKey>(),
                 Arg.Any<Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>>>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>

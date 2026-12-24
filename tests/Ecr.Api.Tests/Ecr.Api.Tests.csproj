@@ -16,6 +16,9 @@
   <ItemGroup>
     <!-- The synthetic ERA table 3.3 workbook (NAE plan N3/N4) is shared with the adapter tests, not copied. -->
     <Compile Include="..\Ecr.Adapters.Tests\Excel\RegistryImport\SyntheticEraTable33.cs" Link="Shared\SyntheticEraTable33.cs" />
+    <!-- The arrangement of a permit bound to a sheet (number tests) is shared with the infrastructure tests, not copied. -->
+    <Compile Include="..\Ecr.Infrastructure.Tests\Persistence\PermitHarness.cs" Link="Shared\PermitHarness.cs" />
+    <Compile Include="..\Ecr.Infrastructure.Tests\Persistence\PermitBindingHarness.cs" Link="Shared\PermitBindingHarness.cs" />
   </ItemGroup>
 
   <ItemGroup>

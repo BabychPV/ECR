@@ -31,6 +31,8 @@ export class GridAriaPlugin extends BasePlugin {
   private readonly observer: MutationObserver;
   private frame = 0;
   private headerRows = 1;
+  /** The cell a person's step goes to and that is not drawn yet. */
+  private step: string | null = null;
 
   constructor(revogrid: HTMLRevoGridElement, providers: PluginProviders) {
     super(revogrid, providers);
@@ -75,6 +77,11 @@ export class GridAriaPlugin extends BasePlugin {
       };
     });
 
+    // Before the library's own listener of `afterfocus`, which asks for `defaultPrevented`.
+    revogrid.addEventListener('mousedown', this.onMouseDown, true);
+    revogrid.addEventListener('applyfocus', this.onStep, true);
+    revogrid.addEventListener('afterfocus', this.onStepDrawn, true);
+
     // Stencil draws the header and attribution itself, there are no events for them — we add
     // attributes after each DOM change (no more often than once per frame).
     this.observer = new MutationObserver(() => {
@@ -87,6 +94,30 @@ export class GridAriaPlugin extends BasePlugin {
     this.observer.observe(revogrid, { childList: true, subtree: true });
     this.patchStatic();
   }
+
+  /** The grid stops the browser from moving the focus at a click: what had it lets it go here, so that a control outside with the focus is one gone to since. */
+  private readonly onMouseDown = (): void => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !this.revogrid.contains(active)) active.blur();
+  };
+
+  private readonly onStep = (event: Event): void => {
+    const { range, rowType, colType } = (event as CustomEvent<{ range: { x: number; y: number }; rowType: string; colType: string }>).detail;
+    this.step = [rowType, colType, range.y, range.x].join(':');
+  };
+
+  /**
+   * fx-grid-late-focus: the library gives a cell the browser's focus only once the cursor is drawn, a frame after a click and ~70 ms after an arrow
+   * or Enter; in a heavy table later. A person who has gone to another control since (Ctrl+Shift+L, a click on a button) lost it to the cell,
+   * and the next keys were typed into the table. ⛔ Only a person's own step: a jump from outside («Go to») is there to bring the focus in.
+   */
+  private readonly onStepDrawn = (event: Event): void => {
+    const { rowType, colType, rowIndex, colIndex } = (event as CustomEvent<{ rowType: string; colType: string; rowIndex: number; colIndex: number }>).detail;
+    const own = this.step === [rowType, colType, rowIndex, colIndex].join(':');
+    const active = document.activeElement;
+    if (own && active !== null && active !== document.body && !this.revogrid.contains(active)) event.preventDefault();
+    this.step = null;
+  };
 
   private rowIndexOf(type: string, index: number): number {
     const first = this.headerRows + 1;
@@ -171,6 +202,9 @@ export class GridAriaPlugin extends BasePlugin {
 
   override destroy(): void {
     this.observer.disconnect();
+    this.revogrid.removeEventListener('mousedown', this.onMouseDown, true);
+    this.revogrid.removeEventListener('applyfocus', this.onStep, true);
+    this.revogrid.removeEventListener('afterfocus', this.onStepDrawn, true);
     if (this.frame !== 0) cancelAnimationFrame(this.frame);
     super.destroy();
   }

@@ -266,6 +266,40 @@ public static class ReportDatasetValidator
                 schema = null;
             }
 
+            if (schema is { OneRowAYear: true } && DatasetSourceSchema.CutsYear(source.FromYearMonth, source.ToYearMonth))
+            {
+                result.Add(Error(
+                    schema.MonthRowsSplit ? "rds.check.yearRowBounds" : "rds.check.yearRowBoundsWhole",
+                    $"Source {ordinal}: this table keeps a whole year in one row, so its months cannot be bounds. "
+                    + (schema.MonthRowsSplit ? "Choose \"Rows by month\", or bounds from January to December." : "Choose bounds from January to December."),
+                    ordinal));
+            }
+
+            if (source.Shape == ReportDatasetSourceShape.MonthRows && schema is not null)
+            {
+                var table = $"{source.TemplateCode}.{source.SheetCode}.{source.TableCode}";
+                if (schema.MonthColumnsLeft is { Length: > 0 } left)
+                {
+                    result.Add(new DatasetDiagnostic(
+                        DatasetDiagnosticLevel.Warning,
+                        "rds.check.monthColumnsLeft",
+                        $"Source {ordinal}: \"Rows by month\" does not split these month columns of table {table}: {left}. "
+                        + "They come in the rows without a month. Link them by month in the template, or take them from \"Table rows\".",
+                        ordinal,
+                        MessageParams: P(("table", table), ("columns", left))));
+                }
+
+                if (schema.MonthNamesOther is { Length: > 0 } other)
+                {
+                    result.Add(new DatasetDiagnostic(
+                        DatasetDiagnosticLevel.Info,
+                        "rds.check.monthNamesOther",
+                        $"Source {ordinal}: the template gives some month columns of table {table} two names; the first is used: {other}.",
+                        ordinal,
+                        MessageParams: P(("table", table), ("names", other))));
+                }
+            }
+
             var sourceColumns = schema?.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
             CheckFilter(source, ordinal, sourceColumns, result);
             var joins = CheckJoins(source, ordinal, sourceColumns, joinSchemas, result);

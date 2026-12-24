@@ -239,11 +239,23 @@ public sealed class RefreshPermitBindingHandler(
             throw RowsLockedDenied(lockedKeys);
         }
 
+        // The months that kept cells as they were: the warning about them names the sheets by their names (AC-6).
+        var kept = new HashSet<(string Sheet, int Period)>();
+        Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? recording = protectedBy is null
+            ? null
+            : (rowKey, columnDefId) =>
+            {
+                var months = protectedBy(rowKey, columnDefId);
+                kept.UnionWith(months);
+                return months;
+            };
+
         var result = await service
             .RefreshAsync(
-                documentId, periodKey, instance.TableInstanceId, view, plan, ct, profile.UserId, protectedBy,
+                documentId, periodKey, instance.TableInstanceId, view, plan, ct, profile.UserId, recording,
                 keepRows: SourceMonthRule.KeepsRows(status))
             .ConfigureAwait(false);
+        result = await NamedWarningsAsync(result, kept, instance, documentId, profile, ct).ConfigureAwait(false);
 
         if (result.Added > 0 || result.Updated > 0)
         {
@@ -338,6 +350,26 @@ public sealed class RefreshPermitBindingHandler(
         }
 
         return (own[instance.PeriodKey], ProtectedBy);
+    }
+
+    /// <summary>Writes the sheets of the warning about approved months by their names; a sheet the person may not see stays by its code.</summary>
+    private async Task<PermitRefreshResult> NamedWarningsAsync(
+        PermitRefreshResult result, HashSet<(string Sheet, int Period)> kept, TableInstanceRef instance, long documentId, AccessProfile profile,
+        CancellationToken ct)
+    {
+        if (kept.Count == 0 || !result.Warnings.Any(w => w.MessageKey == PermitWarningNames.ApprovedMonthsKey))
+        {
+            return result;
+        }
+
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var visible = kept.Where(m => scope.InPeriod(new PeriodKey(m.Period)).CanReadSheetCode(m.Sheet)).Select(m => m.Sheet).ToHashSet(StringComparer.Ordinal);
+        var names = (await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false)).Sheets
+            .Where(s => visible.Contains(s.Code))
+            .DistinctBy(s => s.Code)
+            .ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal);
+
+        return result with { Warnings = [.. result.Warnings.Select(w => PermitWarningNames.Named(w, kept, names))] };
     }
 
     private async Task EnsureAssignmentsHoldAsync(

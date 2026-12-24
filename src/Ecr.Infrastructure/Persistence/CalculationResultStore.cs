@@ -837,6 +837,40 @@ public sealed partial class CalculationResultStore(
     /// <summary>Ceiling of reading the current results of a document-period: <see cref="MaxResults"/>; a test lowers it via <c>readCeiling</c> so as not to pour 50 thousand rows into the shared test database.</summary>
     private int Ceiling => readCeiling ?? MaxResults;
 
+    /// <summary>
+    /// How many rows a narrowed read may take: the ceiling is of ONE table and month, and a file reads all its tables at once. A ceiling
+    /// for them together would refuse a file whose every table opens in the grid.
+    /// </summary>
+    /// <param name="ceiling">Ceiling of one table.</param>
+    /// <param name="filter">What is read; <c>null</c> - the whole document, one ceiling.</param>
+    internal static int LimitOf(int ceiling, CurrentResultFilter? filter)
+        => (int)Math.Min(int.MaxValue - 1L, (long)ceiling * Math.Max(1, filter?.TableInstanceIds.Distinct().Count() ?? 1));
+
+    /// <summary>Whether some table has more results than the ceiling; a result without an instance counts for every table.</summary>
+    /// <param name="ceiling">Ceiling of one table.</param>
+    /// <param name="counts">Results by instance; one instance may repeat.</param>
+    /// <remarks>
+    /// No table above it - no more than <see cref="LimitOf"/> rows together, so a read cut at that limit always has a table above it.
+    /// </remarks>
+    internal static bool AnyTableOver(int ceiling, IEnumerable<(long? TableInstanceId, long Count)> counts)
+    {
+        var shared = 0L;
+        var own = new Dictionary<long, long>();
+        foreach (var (instance, count) in counts)
+        {
+            if (instance is { } id)
+            {
+                own[id] = own.GetValueOrDefault(id) + count;
+            }
+            else
+            {
+                shared += count;
+            }
+        }
+
+        return shared + own.Values.DefaultIfEmpty(0L).Max() > ceiling;
+    }
+
     /// <inheritdoc />
     /// <remarks>
     /// ⛔ A run is picked by <c>Status = Current</c>, not by the maximum
@@ -930,7 +964,7 @@ public sealed partial class CalculationResultStore(
             }
         }
 
-        if (rows.Count > Ceiling)
+        if (filter is null ? rows.Count > Ceiling : AnyTableOver(Ceiling, rows.Select(r => (r.TableInstanceId, 1L))))
         {
             throw new BusinessRuleException(
                 "ECR-CALC-0422",
@@ -984,7 +1018,7 @@ public sealed partial class CalculationResultStore(
             .ThenBy(r => r.OutputCode)
             .ThenBy(r => r.TableInstanceId)
             .ThenBy(r => r.SubstanceEntryId)
-            .Take(Ceiling + 1)
+            .Take(LimitOf(Ceiling, filter) + 1)
             .Select(r => new ResultProjection(
                 r.MethodologyVersionId,
                 r.SourceRowKey,

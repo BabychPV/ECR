@@ -172,6 +172,42 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// An opened period and a returned sheet queue the same jobs inside their transactions. They do it in one order, or two of them would
+    /// wait for each other at the locks of the job targets.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Opened_period_and_returned_sheet_queue_their_jobs_in_the_same_order()
+    {
+        await using var stand = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var source = await db.SourceEntities.Where(e => e.Id == stand.EntityId).Select(e => e.DataSourceId).SingleAsync();
+        var entity = new SourceEntity(source, $"Points{Guid.NewGuid():N}"[..20], RegistrySourceKind.External);
+        entity.Deactivate();
+        db.SourceEntities.Add(entity);
+        await db.SaveChangesAsync();
+        var map = EntityFieldMap.ToColumn(entity.Id, "Flow", stand.VolumeColumn);
+        map.SetMaterialization("R1", AggregationKind.Sum);
+        db.EntityFieldMaps.Add(map);
+        await db.SaveChangesAsync();
+
+        var opened = Substitute.For<IBackgroundJobScheduler>();
+        await new MaterializationScheduler(db, opened).EnqueueAfterTransitionAsync(stand.ProjectId, [202601], default);
+        var returned = Substitute.For<IBackgroundJobScheduler>();
+        await new MaterializationScheduler(db, returned).EnqueueAfterSheetReturnAsync(stand.DocumentId, stand.SheetDefId, 202601, default);
+
+        string[] expected = [nameof(ISourceEventSyncJob), nameof(IMaterializeCollectedDataJob)];
+        Assert.Equal(expected, Kinds(returned));
+        Assert.Equal(expected, Kinds(opened));
+
+        static string[] Kinds(IBackgroundJobScheduler jobs) =>
+        [
+            .. jobs.ReceivedCalls().Where(c => c.GetMethodInfo().IsGenericMethod).Select(c => c.GetMethodInfo().GetGenericArguments()[0].Name),
+        ];
+    }
+
+    /// <summary>
     /// Помісячне читання (<c>PiSqlClient:EventQueryChunk = Month</c>): подія через межу місяця й незакрита подія
     /// приходять у кількох шматках — один рядок і один зв'язок; обрізаний шматок вимикає Missing/видалення всього прогону.
     /// </summary>
@@ -480,13 +516,14 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
         DateTime? to = null,
         IReadOnlyList<SourceEventRemovalConfirmation>? confirm = null,
         SourceEventSyncOptions? options = null,
-        IJobProgress? progress = null)
+        IJobProgress? progress = null,
+        DateTime? at = null)
     {
         await using var scope = stand.Provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
 
         var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(Now);
+        clock.UtcNow.Returns(at ?? Now);
 
         var job = new SourceEventSyncJob(
             services.GetRequiredService<EcrDbContext>(),
@@ -495,16 +532,17 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
             services.GetRequiredService<ICoverageJournal>(),
             services.GetRequiredService<IntegrationActor>(),
             clock,
-            options: options);
+            options: options,
+            waiting: services.GetRequiredService<Ecr.Application.Documents.Waiting.WaitingValueRecorder>());
 
         // ⚠ Без вікна — повна звірка (як розклад і негайний синк); `to` — «зараз» годинника.
         await job.ExecuteAsync(
-            new SourceEventSyncRequest(stand.EntityId, from, to ?? Now, confirm is { Count: > 0 }, confirm),
+            new SourceEventSyncRequest(stand.EntityId, from, to ?? at ?? Now, confirm is { Count: > 0 }, confirm),
             progress ?? Substitute.For<IJobProgress>(),
             CancellationToken.None);
     }
 
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider(Func<Task>? beforeLocks = null, List<string>? patcherCalls = null)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -523,6 +561,20 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
 
         // ⚠ Черга перерахунку — підробка: Quartz тримає планувальник у глобальному репозиторії процесу.
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+
+        if (beforeLocks is not null)
+        {
+            Hook<ISheetEditGate>(services, name => name.StartsWith("EnterStructure", StringComparison.Ordinal) ? beforeLocks : null);
+        }
+
+        if (patcherCalls is not null)
+        {
+            Hook<ICellPatcher>(services, name =>
+            {
+                patcherCalls.Add(name);
+                return null;
+            });
+        }
 
         return services.BuildServiceProvider();
     }

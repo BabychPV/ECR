@@ -95,11 +95,17 @@ export function showErrorText(message: string): void {
   notifications.show({ color: 'statusError', message, closeButtonProps: notificationCloseButtonProps });
 }
 
-/** Shows a warning (action not performed for a known reason, not a request error). */
-export function showWarning(message: string): void {
+/**
+ * Shows a warning (action not performed for a known reason, not a request error).
+ *
+ * @param stays The warning is about work that is lost: it stays until the person closes it (in a few seconds nobody may be looking at the page), and
+ *   with this name there is one of it, however many times it happens.
+ */
+export function showWarning(message: string, stays?: string): void {
   notifications.show({
     color: 'statusWarning',
     message,
+    ...(stays === undefined ? {} : { id: stays, autoClose: false }),
     closeButtonProps: notificationCloseButtonProps,
   });
 }

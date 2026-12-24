@@ -45,6 +45,8 @@ function causeGroupOf(kind: string): string {
       return 'inputs';
     case 'CategoryRuleRejected':
       return 'rejected';
+    case 'YearResultHeld':
+      return 'year';
     default:
       return 'unmatched';
   }
