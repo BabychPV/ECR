@@ -79,6 +79,19 @@ describe('ConsistencyIssuesPage: перевірки останнього про�
     expect(within(rows[2]!).getByText('⟦consistency.checks.skipped⟧')).toBeTruthy();
   });
 
+  it('a rule guaranteed by the database key says so, not "not run"', async () => {
+    // Not read (`skipped`), yet its result is complete: a trusted foreign key rules the finding out.
+    const checks = [{ ruleCode: 'BROKEN_FK', found: 0, complete: true, skipped: true }, Checks[2]];
+    stub([], { ...Summary, lastRun: { ...Summary.lastRun, checks } });
+    show();
+
+    const block = await screen.findByRole('region', { name: '⟦consistency.checks.title (count=2)⟧' });
+    const rows = within(block).getAllByRole('listitem');
+    expect(within(rows[0]!).getByText('⟦consistency.checks.guaranteed⟧')).toBeTruthy();
+    expect(within(rows[0]!).queryByText('⟦consistency.checks.skipped⟧')).toBeNull();
+    expect(within(rows[1]!).getByText('⟦consistency.checks.skipped⟧')).toBeTruthy();
+  });
+
   it('клік по правилу фільтрує журнал за його кодом', async () => {
     stub([]);
     show();
@@ -119,7 +132,7 @@ describe('ConsistencyIssuesPage: перевірки останнього про�
     show();
 
     const document = await screen.findByRole('link', { name: '⟦consistency.openDocument (documentId=96, period=202609)⟧' });
-    expect(document.getAttribute('href')).toBe('/documents/96?periodKey=202609');
+    expect(document.getAttribute('href')).toBe('/documents/96?periodKey=202609&focusMonth=9');
     const methodology = screen.getByRole('link', { name: '⟦consistency.openMethodology (methodology=ECW_C11_03)⟧' });
     expect(methodology.getAttribute('href')).toBe('/admin/methodologies/17/versions');
     // Rule name — both in the finding row and in the checks block.

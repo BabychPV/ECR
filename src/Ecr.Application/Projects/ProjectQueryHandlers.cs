@@ -952,7 +952,9 @@ public sealed class ActivateProjectHandler(
     IProjectRolloverStore? rollovers = null,
     // ✎ project-window (етап 5b, §8.4): після активації синхронізація прив'язаних потоків ставиться в чергу — місяці, що
     // отримали власника, синхронізація сама позначає до перерахунку (§7.5); `null` (тести) — без постановки.
-    IBackgroundJobScheduler? jobs = null)
+    IBackgroundJobScheduler? jobs = null,
+    // fx-activate-after-version-migration: a draft has calculated numbers, but its months cannot be queued before they open.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>Тип події журналу безпеки про активацію проєкту.</summary>
     public const string ActivatedEventType = "ProjectActivated";
@@ -1160,6 +1162,7 @@ public sealed class ActivateProjectHandler(
         // зібрані поки період був `Scheduled`, лишались сирими назавжди.
         // ✎ recalc-window (план §6 п. 7): запис журналу про активацію — тією ж транзакцією, що й сама активація (доти
         // активація не лишала в журналі нічого).
+        IReadOnlyList<CalculationTarget> migrated = [];
         async Task SaveAsync(CancellationToken token)
         {
             await uow.SaveChangesAsync(token).ConfigureAwait(false);
@@ -1204,7 +1207,12 @@ public sealed class ActivateProjectHandler(
                         CorrelationId: currentUser.CorrelationId),
                     token).ConfigureAwait(false);
             }
+
+            migrated = unlocked is null ? [] : await unlocked.MarkAsync(new UnlockedMonths(projectId), token).ConfigureAwait(false);
         }
+
+        // First after the commit: a failure of a later step must not lose the recalculation.
+        Task EnqueueMigratedAsync() => unlocked?.EnqueueAsync(migrated, CancellationToken.None) ?? Task.CompletedTask;
 
         if (materialization is { EnlistsInCallerTransaction: true })
         {
@@ -1216,11 +1224,13 @@ public sealed class ActivateProjectHandler(
                     .ConfigureAwait(false);
             }, ct).ConfigureAwait(false);
 
+            await EnqueueMigratedAsync().ConfigureAwait(false);
             await RegisterNightlyAsync(projectId, ct).ConfigureAwait(false);
             return;
         }
 
         await uow.ExecuteInTransactionAsync(SaveAsync, ct).ConfigureAwait(false);
+        await EnqueueMigratedAsync().ConfigureAwait(false);
         await RegisterNightlyAsync(projectId, ct).ConfigureAwait(false);
 
         // ⛔ Матеріалізація PI для періодів, які перевела сама активація, — ПІСЛЯ

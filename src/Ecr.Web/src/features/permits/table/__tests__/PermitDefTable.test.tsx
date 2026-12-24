@@ -121,7 +121,7 @@ describe('PermitDefTable: вміст', () => {
   it('перша комірка рядка — його заголовок (th scope=row), липка', () => {
     show();
     const first = screen.getAllByRole('rowheader')[0]!;
-    expect(first.textContent).toBe('Caspian Sea (north)');
+    expect(first.textContent).toBe('Sample sea');
     expect(first.className).toContain('pm-first');
   });
 
@@ -157,7 +157,7 @@ describe('PermitDefTable: вміст', () => {
     // [Location group (…), Tributaries (…), Sub_Start, Sub_End, 4 числа, Σ місяців, Annual]
     expect(cells[0]?.textContent).toBe('…');
     expect(cells[1]?.textContent).toBe('…');
-    expect(cells.some((cell) => cell.textContent === '192.312')).toBe(true);
+    expect(cells.some((cell) => cell.textContent === '150.125')).toBe(true);
   });
 
   // ✎ 25.11 (людина: «числа в пермітах не вистачає місця»): спільне читабельне подання — ≤ 7 значущих, крихітні науковим
@@ -183,8 +183,8 @@ describe('PermitDefTable: вміст', () => {
     expect(tiny.getAttribute('title')).toBeNull();
   });
 
-  // AC-1 картки number-format-consistent (live b13: «75,435.96» поруч із «9363.267», «8.7E-7»). ⛔ Доказ: групування
-  // окремо на значення ('min2') → '9363.267' без розділювача, тест червоний.
+  // AC-1 картки number-format-consistent (live b13: «75,123.46» поруч із «9123.456», «9.2E-7»). ⛔ Доказ: групування
+  // окремо на значення ('min2') → '9123.456' без розділювача, тест червоний.
   it('групування одне на стовпець: є значення ≥ 10 000 — розділювач у всіх від 1 000; немає — ніде; без E', () => {
     const cols: PermitColumn[] = [
       { code: 'k', label: 'K', type: 'text' },
@@ -194,18 +194,18 @@ describe('PermitDefTable: вміст', () => {
     show({
       columns: cols,
       rows: [
-        { id: '1', k: 'a', limit: 75435.9612345, year: 2031 },
-        { id: '2', k: 'b', limit: 9363.267, year: 2030 },
-        { id: '3', k: 'c', limit: 8.7e-7, year: 9363 },
+        { id: '1', k: 'a', limit: 75123.4612345, year: 2031 },
+        { id: '2', k: 'b', limit: 9123.456, year: 2030 },
+        { id: '3', k: 'c', limit: 9.2e-7, year: 9123 },
       ],
       totals: { label: 'Σ', sums: { limit: 84799.2282345 } },
     });
     const column = (index: number): (string | null)[] =>
       screen.getAllByRole('row').slice(1, 4).map((row) => within(row).getAllByRole('cell')[index]?.textContent ?? null);
-    expect(column(0)).toEqual(['75,435.96', '9,363.267', '0.00000087']);
-    expect(column(1)).toEqual(['2031', '2030', '9363']);
+    expect(column(0)).toEqual(['75,123.46', '9,123.456', '0.00000092']);
+    expect(column(1)).toEqual(['2031', '2030', '9123']);
     const first = within(screen.getAllByRole('row')[1]!).getAllByRole('cell')[0]!;
-    expect(first.getAttribute('title')).toBe('75,435.9612345');
+    expect(first.getAttribute('title')).toBe('75,123.4612345');
     expect(screen.getByText('84,799.23')).toBeTruthy();
   });
 
@@ -221,12 +221,12 @@ describe('PermitDefTable: вміст', () => {
   it('рядок підсумків: підпис у першому стовпці, суми — під числовими', () => {
     show({
       initialMode: 'all',
-      totals: { label: 'Σ all 2 rows', sums: { Annual: 192.312, Jan: 24.5 } },
+      totals: { label: 'Σ all 2 rows', sums: { Annual: 150.125, Jan: 24.5 } },
     });
     const footer = document.querySelector('tfoot tr') as HTMLElement;
     expect(footer.querySelector('th')?.textContent).toBe('Σ all 2 rows');
     const texts = Array.from(footer.querySelectorAll('td')).map((td) => td.textContent);
-    expect(texts).toContain('192.312');
+    expect(texts).toContain('150.125');
     expect(texts).toContain('24.5');
     expect(footer.querySelectorAll('td')).toHaveLength(30);
   });

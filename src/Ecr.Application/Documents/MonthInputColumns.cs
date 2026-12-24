@@ -1,5 +1,6 @@
 // src/Ecr.Application/Documents/MonthInputColumns.cs
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Services;
 
 namespace Ecr.Application.Documents;
 
@@ -11,12 +12,14 @@ namespace Ecr.Application.Documents;
 /// </summary>
 internal static class MonthInputColumns
 {
+    private static readonly MonthColumnNames Unlinked = new([], MonthColumnCodes.Default);
+
     /// <summary>
-    /// Колонка місяця <paramref name="month"/> для коду, якого серед колонок немає: спершу псевдонім місячного входу версії
-    /// (<c>cfg.MonthInputAlias</c>, як <c>CalculationInputBuilder</c>), потім колонка <c>&lt;код&gt;_M&lt;mm&gt;</c> з прив'язкою
-    /// до того ж місяця (як <c>ScriptRuntime</c>, §13.2); інакше <c>null</c>.
+    /// Колонка місяця <paramref name="month"/> для коду, якого серед колонок немає, за спільним правилом
+    /// <see cref="MonthColumnNames"/>: зв'язок шаблону (<c>cfg.MonthInputAlias</c>), а для імені й колонки без зв'язку — звичайний
+    /// код місяця з прив'язкою до того ж місяця; інакше <c>null</c>.
     /// </summary>
-    /// <param name="snapshot">Знімок версії шаблону (псевдоніми); <c>null</c> — лише правило суфікса.</param>
+    /// <param name="snapshot">Знімок версії шаблону (псевдоніми); <c>null</c> — лише звичайний код.</param>
     /// <param name="tableDefId">Таблиця.</param>
     /// <param name="argument">Код аргументу/поля.</param>
     /// <param name="month">Місяць періоду 1..12; інше — <c>null</c>.</param>
@@ -34,24 +37,18 @@ internal static class MonthInputColumns
             return null;
         }
 
-        if (snapshot is not null)
+        var names = snapshot is null ? Unlinked : MonthColumnNames.Of(snapshot, tableDefId);
+        if (names.LinkedColumnOf(argument, month) is { } linked)
         {
-            foreach (var alias in snapshot.MonthInputAliasesFor(tableDefId, month))
-            {
-                if (string.Equals(alias.Alias, argument, StringComparison.OrdinalIgnoreCase)
-                    && byCode.Values.FirstOrDefault(c => c.Id == alias.ColumnDefId) is { } aliased)
-                {
-                    return aliased;
-                }
-            }
+            return byCode.Values.FirstOrDefault(c => c.Id == linked);
         }
 
-        return byCode.TryGetValue(
-                   argument + "_M" + month.ToString("00", System.Globalization.CultureInfo.InvariantCulture),
-                   out var suffixed)
-               && suffixed is { IsMonthColumn: true }
-               && suffixed.MonthNumber == month
-            ? suffixed
+        return names.UsualCodeOf(argument, month) is { } code
+               && byCode.TryGetValue(code, out var usual)
+               && usual is { IsMonthColumn: true }
+               && usual.MonthNumber == month
+               && !names.IsLinked(usual.Id)
+            ? usual
             : null;
     }
 }

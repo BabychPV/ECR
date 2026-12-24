@@ -22,6 +22,9 @@ public enum BindingState
     /// <summary>A column for the output exists, but nothing connects them (no binding).</summary>
     NotConnected,
 
+    /// <summary>The template links the output for some months, but not for this one (no binding).</summary>
+    MonthNotLinked,
+
     /// <summary>Switched off by a person.</summary>
     SwitchedOff,
 
@@ -79,8 +82,13 @@ public sealed record BindingCountsDto(int Tables, int Outputs, int Pairs, int Co
 /// <param name="TableCodes">Codes of the first tables; empty when the script names no table.</param>
 /// <param name="OutputCodes">The first outputs.</param>
 /// <param name="Counts">Full counts.</param>
+/// <param name="Months">Months (1 to 12) without a link; empty for the other kinds.</param>
 public sealed record BindingIssueDto(
-    BindingState State, IReadOnlyList<string> TableCodes, IReadOnlyList<string> OutputCodes, BindingCountsDto Counts);
+    BindingState State,
+    IReadOnlyList<string> TableCodes,
+    IReadOnlyList<string> OutputCodes,
+    BindingCountsDto Counts,
+    IReadOnlyList<int> Months);
 
 /// <summary>A binding in the full list.</summary>
 /// <param name="Binding">Binding.</param>

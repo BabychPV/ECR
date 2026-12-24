@@ -162,7 +162,7 @@ describe('CalculationResultsPage', () => {
     const open = await screen.findByTestId('cr-open-source');
     fireEvent.click(open);
     await waitFor(() =>
-      expect(screen.getByTestId('where').textContent).toBe('/documents/7?periodKey=202602&sheet=AIR&table=T1_2'),
+      expect(screen.getByTestId('where').textContent).toBe('/documents/7?periodKey=202602&focusMonth=2&sheet=AIR&table=T1_2'),
     );
   });
 
@@ -203,7 +203,7 @@ describe('CalculationResultsPage', () => {
     show();
     await screen.findByTestId('calc-results-grid');
     fireEvent.click(document.querySelector('[data-cr-month="3"]')!);
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/documents/7?periodKey=202603'));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/documents/7?periodKey=202603&focusMonth=3'));
   });
 
   it('річна розкладка: місяць результатів — останній із прогоном, клік на заголовку його змінює', async () => {

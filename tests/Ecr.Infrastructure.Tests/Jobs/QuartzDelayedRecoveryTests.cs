@@ -118,7 +118,7 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             Assert.False(await db.PendingDelayedJobs.AnyAsync(p => p.JobId == first));
         }
 
-        await Task.Delay(500);
+        // No wait: a repeat would come only from a second RecoverAsync scheduling it (it returned 0), not from time passing.
         Assert.Equal(1, job.Runs);
     }
 
@@ -136,11 +136,13 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             done = await jobs(db).EnqueueCoalescedDelayedAsync<IRecalculationJob>(
                 CalculationTrigger.AutoTargetOf(document, new PeriodKey(202610)),
                 new { DocumentId = document, PeriodKey = 202610 },
-                TimeSpan.FromMilliseconds(200),
+                TimeSpan.FromHours(1),
                 CancellationToken.None);
             Assert.True(await db.PendingDelayedJobs.AnyAsync(p => p.JobId == done));
         }
 
+        // The due time is far away, so the trace cannot vanish by itself on a slow runner; the test fires the job at the moment it chooses.
+        await schedulers[^1].TriggerJob(new JobKey(done));
         await job.First.Task.WaitAsync(Safety);
         await using (var db = Context())
         {
@@ -184,7 +186,7 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             await store.DeleteAsync(alive, CancellationToken.None);
         }
 
-        await Task.Delay(500);
+        // No wait: a repeat would come only from a second RecoverAsync scheduling it (it returned 0), not from time passing.
         Assert.Equal(1, job.Runs);
     }
 

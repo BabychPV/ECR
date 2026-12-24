@@ -7,3 +7,6 @@ export const revealPiece = lazyPiece<typeof import('./cellReveal')>(() => import
 
 export const revealGridCell = async (...cell: Parameters<typeof import('./cellReveal').revealGridCell>): Promise<boolean> =>
   (await (revealPiece.now() ?? revealPiece.get()))?.revealGridCell(...cell) ?? false;
+
+export const showGridColumn = async (...column: Parameters<typeof import('./cellReveal').showGridColumn>): Promise<void> =>
+  (await (revealPiece.now() ?? revealPiece.get()))?.showGridColumn(...column);

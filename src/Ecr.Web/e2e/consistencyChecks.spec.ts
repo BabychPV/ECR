@@ -65,7 +65,7 @@ test.describe('Consistency issues: перевірки останнього пр�
     await expect(page).not.toHaveURL(/ruleCode=/);
     const links = page.locator('[data-finding-links] a[href^="/documents/"]');
     if ((await links.count()) > 0) {
-      await expect(links.first()).toHaveAttribute('href', /^\/documents\/\d+\?periodKey=\d{6}$/);
+      await expect(links.first()).toHaveAttribute('href', /^\/documents\/\d+\?periodKey=\d{4}0?([1-9]|1[0-2])&focusMonth=\1$/);
     }
   });
 });

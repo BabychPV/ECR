@@ -46,7 +46,7 @@ describe('Permits: каркас — доступність', { timeout: 120_000 
         <Shell colorScheme={colorScheme}>
           <PermitEditorHead
             back={{ label: 'Back to Permits', href: '/admin/permits' }}
-            title="KZ06VCZ14825472"
+            title="KZ01TST00000001"
             mono
             subtitle="Air emission permit · Offshore complex"
             badge={<PermitStateBadge state="Active" />}

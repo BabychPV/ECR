@@ -67,7 +67,7 @@
     Collation of a NEW database (`-Upgrade` leaves the one it has). Default SQL_Latin1_General_CP1_CI_AS.
 
 .PARAMETER StartupTimeoutSec
-    Скільки чекати `/health/live` застосунку на старті із сідом. Умовчання 60 с
+    Скільки чекати `/health/live` застосунку на старті із сідом (з `-Upgrade` - кінця процесу). Умовчання 60 с
     (як і раніше); холодному CI-раннеру дають більше параметром.
 
 .EXAMPLE
@@ -84,7 +84,9 @@ param(
     # ⚠ Пароль bootstrap задається ПАРАМЕТРОМ, бо він діє лише на першому
     # старті (`D-115`): запис уже існує → змінна ігнорується. Скрипт, що
     # викликає цей, мусить знати той самий пароль, інакше не увійде.
-    [string] $BootstrapPassword = 'Dev-Bootstrap-2026!',
+    # Умовчання — вигадане, лише для тестових баз; іншого місця, де воно записане, немає:
+    # хто піднімає базу без цього параметра, бере пароль із виводу скрипта (ECR_Bootstrap__Password).
+    [string] $BootstrapPassword = 'Invented-Test-Default-0000!',
 
     # ⚠ Куди класти файли бази. Порожній рядок — типовий каталог інстансу
     # (поведінка до 2026-09-18). Умовчання нижче обирається за наявністю
@@ -628,6 +630,12 @@ if ($Documents -gt 0 -or $Upgrade) {
     # the seed start keeps the in-process Quartz queue unless the caller set one.
     if (-not $env:ECR_Jobs__Queue__Mode) { $env:ECR_Jobs__Queue__Mode = 'Quartz' }
 
+    # An update starts the application for the seed alone: it ends by itself with code 0, takes no background job and queues none.
+    # The real start afterwards does; before, every update left one job behind as failed.
+    # ⛔ Set for this child only: the caller's session may start the real application next.
+    $seedOnlyBefore = $env:ECR_Startup__SeedOnly
+    $env:ECR_Startup__SeedOnly = if ($Upgrade) { 'true' } else { $null }
+
     # ⚠ Шлях береться В ЛАПКИ: у ньому є пробіл («ECR Web»), а Start-Process
     # ділить -ArgumentList по пробілах і без лапок передає два аргументи.
     # ⛔ `--no-launch-profile` обов'язковий: інакше `dotnet run` бере
@@ -647,7 +655,9 @@ if ($Documents -gt 0 -or $Upgrade) {
         RedirectStandardError  = "$log.err"
     }
     if ($onWindows) { $startArgs.WindowStyle = 'Hidden' }
-    $api = Start-Process @startArgs
+    try { $api = Start-Process @startArgs } finally { $env:ECR_Startup__SeedOnly = $seedOnlyBefore }
+    # Without the handle taken now, ExitCode of a process that has ended is empty.
+    $null = $api.Handle
 
     try {
         $ready = $false
@@ -655,8 +665,11 @@ if ($Documents -gt 0 -or $Upgrade) {
             Start-Sleep -Milliseconds 500
 
             if ($api.HasExited) {
-                throw "Застосунок завершився з кодом $($api.ExitCode). Лог: $log"
+                if ($Upgrade -and $api.ExitCode -eq 0) { $ready = $true; break }
+                throw "Застосунок завершився з кодом $($api.ExitCode). Лог: $log ; помилки: $log.err (останні рядки: $((Get-Content -LiteralPath "$log.err" -Tail 5 -ErrorAction SilentlyContinue) -join ' | '))"
             }
+
+            if ($Upgrade) { continue }
 
             try {
                 $code = (Invoke-WebRequest -Uri "$appBase/health/live" `
@@ -666,13 +679,15 @@ if ($Documents -gt 0 -or $Upgrade) {
             catch { }
         }
 
+        if (-not $ready -and $Upgrade) { throw "Старт для seed не завершився за $StartupTimeoutSec с. Лог: $log" }
         if (-not $ready) { throw "Застосунок не піднявся за $StartupTimeoutSec с. Лог: $log" }
 
         # ⛔ Відповідь має дати САМЕ наш дочірній процес (дерево `dotnet run` →
         # `Ecr.Api`), а не чужий слухач на тому ж порту: інакше «seed виконано» —
         # неправда, а наслідок — порожні довідники й падіння DataGen далі.
         $owners = @(Get-PortListeners -Port $appPortChosen)
-        if ($owners.Count -gt 0) {
+        if ($Upgrade) { } # nothing of ours listens: the code 0 of our own process is the answer
+        elseif ($owners.Count -gt 0) {
             $mine = @(Get-DescendantPids -RootPid $api.Id)
             $foreign = @($owners | Where-Object { $mine -notcontains $_ })
             if ($foreign.Count -gt 0) {
@@ -703,6 +718,11 @@ if ($Documents -gt 0 -or $Upgrade) {
             Where-Object { $_ -match 'Seed: ' })
         foreach ($line in $seedLines) { Write-Host "  $($line.Trim())" }
         if ($seedLines.Count -eq 0) { Write-Host "  (рядків «Seed: …» у журналі старту немає; лог: $log)" }
+        # Steps that do not stop the start (methodology arguments, marks, AIR) only warn; the next start repeats them. Print them (not the exit notice itself).
+        foreach ($m in @(Select-String -Path $log -Pattern '^(warn|fail|crit):' -Context 0, 1 -ErrorAction SilentlyContinue)) {
+            $text = ($m.Line.Trim() + ' ' + (@($m.Context.PostContext) -join ' ').Trim())
+            if ($text -notmatch 'seed only \(Startup:SeedOnly\)') { Write-Host "  $text" }
+        }
     }
     else {
         # ⚠ Рік проєкту стенда — від годинника, у поясі проєкту DataGen (`Asia/Aqtau`, UTC+5 без переходів на

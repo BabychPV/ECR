@@ -145,12 +145,12 @@ public sealed class NaeNodeTypesTests
             [
                 El(@"Atyrau", "Air_Region"),
                 El(@"Atyrau\Offshore", "Air_OnShoreOffShore"),
-                El(@"Atyrau\Offshore\Island_A", "Air_Area", "Island A"),
-                El(@"Atyrau\Offshore\Island_A\Block_2", "Air_Area", "Block 2"),
-                El(@"Atyrau\Offshore\Island_A\Block_2\Folder", null),
-                El(@"Atyrau\Offshore\Island_A\Block_2\Folder\Gen_1", "Air_Unit", "Generator 1"),
-                El(@"Atyrau\Offshore\Island_A\Block_2\Folder\Gen_1\1085", "Equipment", "Stack 1085"),
-                El(@"Atyrau\Offshore\Island_A\36_pod", "Equipment"),
+                El(@"Atyrau\Offshore\Islet_X", "Air_Area", "Area 015"),
+                El(@"Atyrau\Offshore\Islet_X\Block_2", "Air_Area", "Block 2"),
+                El(@"Atyrau\Offshore\Islet_X\Block_2\Folder", null),
+                El(@"Atyrau\Offshore\Islet_X\Block_2\Folder\Gen_1", "Air_Unit", "Generator 1"),
+                El(@"Atyrau\Offshore\Islet_X\Block_2\Folder\Gen_1\1085", "Equipment", "Stack 1085"),
+                El(@"Atyrau\Offshore\Islet_X\36_pod", "Equipment"),
                 El(@"Mangistau", "Air_Region"),
                 El(@"Mangistau\ZPK_1", "Air_Area"),
                 El(@"Mangistau\ZPK_1\1085", "Equipment"),
@@ -162,12 +162,12 @@ public sealed class NaeNodeTypesTests
         var byCode = plan.Nodes.ToDictionary(n => n.Code);
         Assert.Equal(PlanLevels.Order(), plan.Nodes.Select(n => n.LevelCode).Order());
 
-        var island = byCode["S_ATYRAU_OFFSHORE_ISLAND_A"];
-        var block = byCode["S_ATYRAU_OFFSHORE_ISLAND_A_BLOCK_2"];
+        var island = byCode["S_ATYRAU_OFFSHORE_ISLET_X"];
+        var block = byCode["S_ATYRAU_OFFSHORE_ISLET_X_BLOCK_2"];
         Assert.Equal(island.Key, block.ParentKey);
         Assert.Equal("Block 2", block.Display["en"]);
 
-        var unit = byCode["G_ATYRAU_OFFSHORE_ISLAND_A_BLOCK_2_GEN_1"];
+        var unit = byCode["G_ATYRAU_OFFSHORE_ISLET_X_BLOCK_2_GEN_1"];
         Assert.Equal(block.Key, unit.ParentKey);
         var stack = byCode["N_ATYRAU_OFFSHORE_1085"];
         Assert.Equal(unit.Key, stack.ParentKey);

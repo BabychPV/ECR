@@ -150,6 +150,135 @@ public sealed partial class SourceImpactCascadeParityTests
         Assert.DoesNotContain(now, r => r.DocumentId == onlyCopy || r.DocumentId == withoutInstances);
     }
 
+    /// <summary>
+    /// A document that gets another template while the check runs stays in the warning: the check asks the version for the template it has
+    /// read. Otherwise the document would leave the answer in silence, together with its approved sheet.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "source-impact-versions")]
+    public async Task A_document_that_changes_its_template_during_the_check_stays_in_the_answer()
+    {
+        var (source, consumer, sheetDefId, _) = await ArrangeAsync(
+            spreadSource: false, crossMonth: false, approveFebruary: true, DocumentSourceState.ApprovedOnly);
+        var before = await AssessAsync(source, sheetDefId, SourceApprovalChange.Approved, null, withPlan: false);
+        Assert.Contains(before.Consumers, c => c.DocumentId == consumer.DocumentId && c.Approved);
+
+        await using var db = Sql.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var connection = db.Database.GetDbConnection();
+        var assessor = new SourceImpactAssessor(
+            db, SourceDependencyWorld.Graph(db), NewJob(db), periodStore: new PeriodStore(db, new TestClock(Now)));
+        var changed = 0;
+        SourceImpact? during = null;
+        using (var hook = new SqlClientCommandCounter(new CommandTally(), command =>
+               {
+                   if (!ReferenceEquals(command.Connection, connection))
+                   {
+                       return false;
+                   }
+
+                   // The months of the tables are read after the facts of the documents and before the versions.
+                   if (changed == 0 && ReadsMonthsOfTables(command.CommandText))
+                   {
+                       changed = SetTemplate(consumer.DocumentId, source.TemplateId);
+                   }
+
+                   return true;
+               }))
+        {
+            during = await assessor.AssessAsync(source.DocumentId, sheetDefId, YearKey, SourceApprovalChange.Approved, CancellationToken.None);
+            hook.AssertObserved();
+        }
+
+        Assert.Equal(1, changed);
+        Assert.Equal(before.Consumers.Select(c => (c.DocumentId, c.PeriodKey, c.Approved)), during.Consumers.Select(c => (c.DocumentId, c.PeriodKey, c.Approved)));
+        Assert.Equal(before.Hash, during.Hash);
+    }
+
+    /// <summary>
+    /// The change of one month reaches only the month that owns it, per template: where the owner month is on another version, every month
+    /// stays. Two templates of one project, so an owner looked up without the template gives a wrong answer.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "source-impact-versions")]
+    [InlineData(2, new[] { 2, 3 }, new[] { 2 })]
+    [InlineData(3, new[] { 1, 2, 3 }, new[] { 3 })]
+    public async Task The_owner_month_is_asked_for_each_template(int changedMonth, int[] movedInMarch, int[] unmoved)
+    {
+        var (source, consumer, _, _) = await ArrangeAsync(
+            spreadSource: false, crossMonth: false, approveFebruary: false, DocumentSourceState.ApprovedOnly);
+        await MarchOnAnotherVersionAsync(source.ProjectId, consumer);
+        var other = await new SourceDependencyWorld(Sql).DocumentAsync([1]);
+        await using (var arrange = Sql.CreateContext())
+        {
+            arrange.ProjectTemplateVersions.Add(
+                new ProjectTemplateVersion(source.ProjectId, other.TemplateId, SourceDependencyWorld.Period(1), other.TemplateVersionId));
+            await arrange.SaveChangesAsync();
+
+            // Only a monthly project has a month that owns the change.
+            await arrange.Projects.Where(p => p.Id == source.ProjectId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, PeriodKind.Monthly));
+        }
+
+        var ofOther = await AddConsumerAsync(source.ProjectId, other.TemplateId);
+        await AddInstancesAsync([ofOther], other.TableDefId, FirstQuarter);
+
+        await using var db = Sql.CreateContext();
+        var rows = await new RegistryImpactStore(db).ListTemplateConsumersRoutedAsync(
+            [consumer.TemplateId, other.TemplateId], SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(3), month: null,
+            routedMonth: changedMonth, new HashSet<int> { consumer.TemplateVersionId, other.TemplateVersionId }, CancellationToken.None);
+
+        Assert.Equal(movedInMarch.Select(SourceDependencyWorld.Period), rows.Where(r => r.DocumentId == consumer.DocumentId).Select(r => r.PeriodKey));
+        Assert.Equal(unmoved.Select(SourceDependencyWorld.Period), rows.Where(r => r.DocumentId == ofOther).Select(r => r.PeriodKey));
+    }
+
+    /// <summary>
+    /// Versions of many months in one question: of a template with two versions, of the main template of the project (no template named) and
+    /// of a template the project does not have - that month has no version and says so, it is not missing.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "source-impact-versions")]
+    public async Task A_month_without_a_version_is_answered_as_such()
+    {
+        var (source, consumer, _, _) = await ArrangeAsync(
+            spreadSource: false, crossMonth: false, approveFebruary: false, DocumentSourceState.ApprovedOnly);
+        await MarchOnAnotherVersionAsync(source.ProjectId, consumer);
+        var foreign = await new SourceDependencyWorld(Sql).DocumentAsync([1]);
+        var (january, march) = (SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(3));
+
+        await using var db = Sql.CreateContext();
+        var newer = await db.TemplateVersions.Where(v => v.TemplateId == consumer.TemplateId).MaxAsync(v => v.Id);
+        var main = await db.Projects.Where(p => p.Id == source.ProjectId).Select(p => p.TemplateVersionId).SingleAsync();
+        var found = await MonthTemplateVersions.FindAsync(
+            db,
+            [
+                (source.ProjectId, consumer.TemplateId, january),
+                (source.ProjectId, consumer.TemplateId, january),
+                (source.ProjectId, consumer.TemplateId, march),
+                (source.ProjectId, null, january),
+                (source.ProjectId, foreign.TemplateId, january),
+            ],
+            CancellationToken.None);
+
+        Assert.Equal(4, found.Count);
+        Assert.Equal(consumer.TemplateVersionId, found[(source.ProjectId, consumer.TemplateId, january)]);
+        Assert.Equal(newer, found[(source.ProjectId, consumer.TemplateId, march)]);
+        Assert.Equal(main, found[(source.ProjectId, null, january)]);
+        Assert.Null(found[(source.ProjectId, foreign.TemplateId, january)]);
+        Assert.Empty(await MonthTemplateVersions.FindAsync(db, [], CancellationToken.None));
+    }
+
+    private static bool ReadsMonthsOfTables(string? statement)
+        => statement is not null && statement.Contains("SELECT DISTINCT [t].[DocumentId], [t].[PeriodKey]", StringComparison.Ordinal)
+           && !statement.Contains("JOIN", StringComparison.Ordinal);
+
+    /// <summary>On its own connection, committed at once: another person's change.</summary>
+    private int SetTemplate(long documentId, int templateId)
+    {
+        using var db = Sql.CreateContext();
+        return db.Documents.Where(d => d.Id == documentId).ExecuteUpdate(s => s.SetProperty(d => d.TemplateId, (int?)templateId));
+    }
+
     private static bool AsksVersion(string statement) => statement.Contains("VersionOf]", StringComparison.Ordinal);
 
     /// <summary>Table instances may stand only in the DISTINCT subquery below the function, never beside or above it.</summary>

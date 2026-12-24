@@ -169,6 +169,7 @@ told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 bounded|src/Ecr.Adapters.Excel/ExcelExporter.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Adapters.Excel/ImportColumnNames.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxMonths)|1|slices or months asked by the grid; the rest is read on its own
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxSettleTables)|1|slices or months asked by the grid; the rest is read on its own
 bounded|src/Ecr.Api/Security/CspReportParser.cs|Take(MaxReportsPerRequest)|1|fixed size: mentions of a message, bytes of an address, reports of a request
@@ -193,6 +194,7 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods * Math.M
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)|1|months of one document year
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
+bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs|TOP(2147483647)|5|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
 bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document

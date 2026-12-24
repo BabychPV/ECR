@@ -151,7 +151,7 @@ public sealed class PasswordPolicyCheckTests
     public void Коротке_ім_я_не_шукається_в_паролі()
     {
         // Дволітерне ім'я заборонило б половину паролів без виграшу в стійкості.
-        PasswordPolicyCheck.Ensure(_users.Policy, "Kashagan-Ab-2026", "ab", "Новий пароль");
+        PasswordPolicyCheck.Ensure(_users.Policy, "Nordfield-Ab-2026", "ab", "Новий пароль");
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class PasswordPolicyCheckTests
     public void Блок_лист_невеликий_і_без_урахування_регістру()
     {
         Assert.True(PasswordPolicyCheck.IsCommon("QWERTYUIOP123"));
-        Assert.False(PasswordPolicyCheck.IsCommon("Kashagan-Winter-2026!"));
+        Assert.False(PasswordPolicyCheck.IsCommon("Nordfield-Winter-2026!"));
     }
 
     private async Task SetAsync(PasswordPath path, string password)

@@ -29,7 +29,7 @@
 - `.sync-local\coord\{AN,PE,AU,AA}.md` — рішення для кожної сесії; найновіше вгорі.
 - `.sync-local\ready\*.md` — листи готовності lane. `.sync-local\ready\d-new\*.txt` — тексти D-NEW для пакетного docs-коміту.
 - `.sync-local\reports\` — звіти, макети, журнали вікон (наприклад, `W15u-window.md`).
-- Пам'ять Claude: `C:\Users\Babyc\.claude\projects\H--ECR\memory\` (індекс `MEMORY.md`). Правила й рішення людини також лежать там.
+- Пам'ять Claude: `C:\Users\User\.claude\projects\H--ECR\memory\` (індекс `MEMORY.md`). Правила й рішення людини також лежать там.
 
 ## 3. Цикл злиття (CLAUDE.md + рішення 12–14.11)
 

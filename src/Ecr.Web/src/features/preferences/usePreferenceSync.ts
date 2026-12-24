@@ -64,10 +64,13 @@ const LanguagePattern = /^[a-z]{2,3}$/;
  * `loginLanguage` (A3, A4-01) — the language chosen on the sign-in screen (even if it coincides with the profile: the value saved in
  * settings may differ from the profile); `null` — there was no choice.
  *
+ * `onSettled` — called once when the server values are applied or could not be read: from then on the language is the one of the
+ * person (fx-first-request-language).
+ *
  * @returns Generation number: grows when a server value is applied that
  * a component with its own state (the density switch) must re-read.
  */
-export function usePreferenceSync(enabled: boolean, loginLanguage: string | null = null): number {
+export function usePreferenceSync(enabled: boolean, loginLanguage: string | null = null, onSettled?: () => void): number {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const setSchemeRef = useRef(setColorScheme);
   const [generation, setGeneration] = useState(0);
@@ -190,11 +193,14 @@ export function usePreferenceSync(enabled: boolean, loginLanguage: string | null
 
     const applied = sync.reconcile(query.data);
     if (applied.includes('density')) setGeneration((value) => value + 1);
-  }, [enabled, query.data, sync]);
+    onSettled?.();
+  }, [enabled, query.data, sync, onSettled]);
 
   useEffect(() => {
-    if (query.error !== null) reportFailure('GET', query.error);
-  }, [query.error]);
+    if (query.error === null) return;
+    reportFailure('GET', query.error);
+    onSettled?.();
+  }, [query.error, onSettled]);
 
   return generation;
 }

@@ -4,7 +4,7 @@ import { columnGrouping, expandExponentInput, formatDecimal, formatDecimalReadab
 
 /**
  * Один вигляд чисел у стовпці й полі (картка number-format-consistent, знахідка UI-проходу live b13 25.11):
- * «75,435.96» поруч із «9363.267» в одному стовпці «Emission limits», «8.7E-7» / «1.397E-9» у таблицях і полях.
+ * «75,123.46» поруч із «9123.456» в одному стовпці «Emission limits», «9.2E-7» / «1.397E-9» у таблицях і полях.
  *
  * AC-1: без експоненти (до точності сховища), групування однакове в стовпці незалежно від того, скорочено число чи ні.
  * ⛔ Доказ: повернути гілку наукового запису у `formatDecimalReadable` → «без експоненти» червоний; `columnGrouping`
@@ -38,13 +38,13 @@ describe('AC-1: без експоненти', () => {
   });
 
   it('число (double) в експоненті — розгорнуто без нових цифр', () => {
-    expect(formatDecimalReadable(8.7e-7)).toEqual({ text: '0.00000087', exact: '0.00000087', rounded: false });
+    expect(formatDecimalReadable(9.2e-7)).toEqual({ text: '0.00000092', exact: '0.00000092', rounded: false });
     expect(formatDecimalReadable(-9.8765e-7)?.text).toBe('-0.00000098765');
     expect(formatDecimalReadable(1e-25)?.text).toBe('0.0000000000000000000000001');
   });
 
   it('жоден вивід не містить E — і точний formatDecimal для числа теж', () => {
-    for (const value of [8.7e-7, 1.397e-9, 4.013e-13, '0.0000000000004013', 1e-25]) {
+    for (const value of [9.2e-7, 1.397e-9, 4.013e-13, '0.0000000000004013', 1e-25]) {
       expect(formatDecimalReadable(value)?.text).not.toMatch(/e/i);
       expect(formatDecimalReadable(value)?.exact).not.toMatch(/e/i);
     }
@@ -59,24 +59,24 @@ describe('AC-1: без експоненти', () => {
 
 describe('AC-1: групування одне на стовпець', () => {
   it('стовпець, де є ціла частина ≥ 10 000, — групуються всі значення від 1 000, скорочені й ні', () => {
-    const column = ['75435.9612345', '9363.267', '0.00000087', '2031'];
+    const column = ['75123.4612345', '9123.456', '0.00000092', '2031'];
     const grouping = columnGrouping(column);
     expect(grouping).toBe('always');
     expect(column.map((v) => formatDecimalReadable(v, undefined, undefined, grouping)?.text)).toEqual([
-      '75,435.96',
-      '9,363.267',
-      '0.00000087',
+      '75,123.46',
+      '9,123.456',
+      '0.00000092',
       '2,031',
     ]);
     // Підказка — тим самим правилом.
-    expect(formatDecimalReadable('75435.9612345', undefined, undefined, grouping)?.exact).toBe('75,435.9612345');
+    expect(formatDecimalReadable('75123.4612345', undefined, undefined, grouping)?.exact).toBe('75,123.4612345');
   });
 
   it('стовпець без значень ≥ 10 000 — ніде (рік/код лишається «2031»)', () => {
-    const column = [9363.267, 2031, '-9999.5', null, '', 'abc'];
+    const column = [9123.456, 2031, '-9999.5', null, '', 'abc'];
     const grouping = columnGrouping(column);
     expect(grouping).toBe('never');
-    expect(formatDecimalReadable(9363.267, undefined, undefined, grouping)?.text).toBe('9363.267');
+    expect(formatDecimalReadable(9123.456, undefined, undefined, grouping)?.text).toBe('9123.456');
     expect(formatDecimalReadable('2031', undefined, undefined, grouping)?.text).toBe('2031');
   });
 
@@ -93,7 +93,7 @@ describe('AC-1: групування одне на стовпець', () => {
 
   it('ru, always: нерозривний пробіл і для чотирьох цифр', () => {
     setLanguage('ru');
-    expect(norm(formatDecimalReadable('9363.267', undefined, undefined, 'always')?.text)).toBe('9 363,267');
+    expect(norm(formatDecimalReadable('9123.456', undefined, undefined, 'always')?.text)).toBe('9 123,456');
   });
 });
 
@@ -113,9 +113,9 @@ describe('AC-2: розбір вводу з експонентою', () => {
   });
 
   it('plainDecimal — точний канонічний рядок без експоненти й групування', () => {
-    expect(plainDecimal('0.0000008700000000')).toBe('0.00000087');
-    expect(plainDecimal(8.7e-7)).toBe('0.00000087');
-    expect(plainDecimal('75435.9612345000')).toBe('75435.9612345');
+    expect(plainDecimal('0.0000009200000000')).toBe('0.00000092');
+    expect(plainDecimal(9.2e-7)).toBe('0.00000092');
+    expect(plainDecimal('75123.4612345000')).toBe('75123.4612345');
     expect(plainDecimal('abc')).toBeNull();
   });
 });

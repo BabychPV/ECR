@@ -118,9 +118,9 @@ try {
     Assert-Equal '2026-03-01' (ConvertTo-IsoDate (Get-ValidTo ([datetime]'2026-02-28'))) 'ValidTo crosses month end'
     Assert-Equal '2026-12-31' (ConvertTo-IsoDate (Get-ValidTo ([datetime]'2026-12-31') -AddDays 0)) 'ValidTo offset is a parameter'
 
-    Assert-Equal '16.333' (ConvertTo-DecimalText '16.3329999999999984') 'excel double noise -> 15 significant digits'
+    Assert-Equal '14.777' (ConvertTo-DecimalText '14.7769999999999992') 'excel double noise -> 15 significant digits'
     Assert-Equal '1.5' (ConvertTo-DecimalText '1,5') 'comma decimal'
-    Assert-Equal '0.0000176' (ConvertTo-DecimalText '1.76E-05') 'exponent'
+    Assert-Equal '0.0000125' (ConvertTo-DecimalText '1.25E-05') 'exponent'
     Assert-Equal '0' (ConvertTo-DecimalText '0') 'zero is a value'
     Assert-True ($null -eq (ConvertTo-DecimalText '-')) 'dash -> null'
     Assert-True ($null -eq (ConvertTo-DecimalText '')) 'empty -> null'
@@ -147,10 +147,10 @@ try {
 
     # ------------------------------------------------------------ Air workbook: dates, test rows, duplicates, fallbacks
     $rowsOk = @(
-        @{ SubEn = 'NO2'; SubRu = 'x'; Code = '301'; SiteEn = 'Site A'; SiteRu = 'sa'; T = 0.6669955; Mg = 0; G = 0.4566289 },
-        @{ SubEn = 'NO2'; SubRu = 'x'; Code = '301'; SiteEn = 'Site B'; SiteRu = 'sb'; T = 0.0004104; Mg = 75435.958; G = 0.00684 },
+        @{ SubEn = 'NO2'; SubRu = 'x'; Code = '301'; SiteEn = 'Site A'; SiteRu = 'sa'; T = 0.7123455; Mg = 0; G = 0.4123289 },
+        @{ SubEn = 'NO2'; SubRu = 'x'; Code = '301'; SiteEn = 'Site B'; SiteRu = 'sb'; T = 0.0005105; Mg = 75123.458; G = 0.00567 },
         @{ SubEn = 'qwwe row'; SubRu = 'x'; Code = 'qwwe'; SiteEn = 'Site A'; SiteRu = 'sa'; T = 1; Mg = 1; G = 1 },
-        @{ SubEn = 'Soot'; SubRu = 'y'; Code = '328'; SiteEn = $null; SiteRu = 'only ru'; T = 3.75E-05; Mg = 0; G = 0 }
+        @{ SubEn = 'Soot'; SubRu = 'y'; Code = '328'; SiteEn = $null; SiteRu = 'only ru'; T = 2.75E-05; Mg = 0; G = 0 }
     )
     $air = Join-Path $tmp 'PermitsInfo.Year.xlsx'
     New-TestWorkbook -Path $air -Sheets @(
@@ -173,7 +173,7 @@ try {
     Assert-True ($null -eq $p1.ActualEnd) 'actual end equal to end -> not stored'
     Assert-Equal 'only ru' $p1.Rows[2].Values['Site_En'] 'empty Site (En) falls back to Site (Ru)'
     Assert-Equal '0' $p1.Rows[0].Values['Emission_mg_nm3'] 'zero stays a value'
-    Assert-Equal '0.0000375' $p1.Rows[2].Values['Emission_t_year'] 'exponent decimal mapped'
+    Assert-Equal '0.0000275' $p1.Rows[2].Values['Emission_t_year'] 'exponent decimal mapped'
     Assert-True (-not $p1.Rows[0].Values.Contains('PERMIT')) 'PERMIT is added by the batch builder only'
 
     $na = $plan.Plans | Where-Object { $_.Number -eq 'N/A' }
@@ -219,8 +219,8 @@ try {
         @{ Name = 'KZ03WASTE'; Cells = [ordered]@{
                 A1 = 'Permit / label: KZ03WASTE   |   KZ03WASTE   |   29.04.2026 - 31.12.2026   |   total: 4.0 t/year'
                 A2 = "Platform`nP"; B2 = "Place`nP"; C2 = "Waste code`nC"; D2 = "Waste type (EN)`nX"; E2 = "Waste type (RU)`nX"; F2 = "Category`nK"; G2 = "Permitted, t/year`nR"
-                A3 = 'Plat'; B3 = 'Storage'; C3 = '20 03 01'; D3 = 'Domestic'; E3 = 'ru'; G3 = 0.2271
-                A4 = 'Plat'; B4 = 'Storage'; C4 = '08 01 11*'; D4 = 'Paint'; E4 = 'ru'; G4 = 3.811 } },
+                A3 = 'Plat'; B3 = 'Storage'; C3 = '20 03 01'; D3 = 'Domestic'; E3 = 'ru'; G3 = 1.5
+                A4 = 'Plat'; B4 = 'Storage'; C4 = '08 01 11*'; D4 = 'Paint'; E4 = 'ru'; G4 = 2.5 } },
         @{ Name = 'Sheet2'; Cells = [ordered]@{ A1 = 'Platform' } }
     )
     $wplan = Build-LoadPlan -SourceDir $tmp -Books @($waste) -Only @('WASTE') -Options (Get-DefaultLoadOptions)

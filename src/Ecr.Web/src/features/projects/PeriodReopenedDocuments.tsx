@@ -14,6 +14,7 @@ import { t } from '@/shared/i18n';
 import { siteUntilText } from '@/shared/siteMoment';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { showApiError, showDone } from '@/shared/ui/notify';
+import { monthQuery } from '@/shared/documentMonth';
 
 interface PeriodReopenedDocumentsProps {
   readonly projectId: number;
@@ -99,7 +100,7 @@ export function PeriodReopenedDocuments({
         {items.map((item) => (
           <List.Item key={item.id} data-period-reopened-doc={item.documentId}>
             <Group gap="xs" wrap="wrap">
-              <Anchor component={Link} to={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`} size="sm">
+              <Anchor component={Link} to={`/documents/${String(item.documentId)}?${monthQuery(item.periodKey)}`} size="sm">
                 {item.documentName}
               </Anchor>
               {items.length > 1 && (

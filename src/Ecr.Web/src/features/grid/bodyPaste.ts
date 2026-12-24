@@ -30,7 +30,7 @@ export const ArmTtlMs = 30_000;
 let armed: HTMLElement | null = null;
 
 const EditableSelector = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
-const ModalSelector = '[role="dialog"], [aria-modal="true"], dialog[open]';
+export const ModalSelector = '[role="dialog"], [aria-modal="true"], dialog[open]';
 
 const outsideOf = (container: HTMLElement, target: EventTarget | null): boolean => !(target instanceof Node && container.contains(target));
 

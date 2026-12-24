@@ -9,7 +9,7 @@ namespace Ecr.Infrastructure.Tests.Security;
 /// <summary>Хешування паролів локальних облікових записів (ФВ-6.5).</summary>
 public sealed class PasswordHasherTests
 {
-    private const string Password = "Kashagan-2026-Winter!";
+    private const string Password = "Nordfield-2026-Winter!";
 
     private readonly PasswordHasher _hasher = new();
 

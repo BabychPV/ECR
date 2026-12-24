@@ -3,7 +3,8 @@
     Розбір xlsm Land -> модель Excel (JSON) -> модель побудови шаблону ECR (land-template.model.json).
 
 .DESCRIPTION
-    Python 3.12 + openpyxl (pip install openpyxl). Нічого не пише в репозиторій, окрім -OutModel.
+    Python 3.12 + openpyxl (pip install openpyxl). Нічого не пише в репозиторій, окрім -OutModel. Справжні записи довідників
+    замовника йдуть у приватну теку ($env:ECR_PRIVATE_DATA або C:\EcrData\private)\land-template, у моделі лишається приклад.
     Кроки: xlload.py (xlsm -> pickle), excel_model.py (аркуші/таблиці/колонки/DV/CF/формули), gen_ecr_model.py
     (довідники, колонки ECR, рядки Fixed, правила валідації, мостові формули, виходи методологій).
     compare_fe_be.py порівнює Front end і Back end (потрібні обидва xlsm).
@@ -21,6 +22,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
+. (Join-Path $here '..\LandPrivateData.Lib.ps1')
 $repo = (Resolve-Path (Join-Path $here '..\..\..')).Path
 $refDir = Join-Path $repo 'docs\delivery\reference-data\land-template'
 if (-not $AfPackage) { $AfPackage = Join-Path $refDir 'af-land-package.json' }
@@ -50,5 +52,10 @@ try {
     }
     py -3.12 (Join-Path $here 'gen_ecr_model.py') $OutModel
     Write-Host "Модель: $OutModel"
+    # Справжні записи довідників, замінених у моделі прикладом (LandPrivateData.Lib.ps1), - лише поза git.
+    $privateDir = Join-Path (Get-LandPrivateRoot) 'land-template'
+    New-Item -ItemType Directory -Force $privateDir | Out-Null
+    Copy-Item -LiteralPath 'registry-entries.json' (Join-Path $privateDir 'registry-entries.json') -Force
+    Write-Host "Приватні записи довідників: $privateDir"
 }
 finally { Pop-Location }

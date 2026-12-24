@@ -62,7 +62,7 @@ function readableSum(sum: number, grouping: DecimalGrouping): string {
 }
 
 /**
- * Thousands grouping PER COLUMN (card number-format-consistent, 25.11: "75,435.96" next to "9363.267"): if at least one
+ * Thousands grouping PER COLUMN (card number-format-consistent, 25.11: "75,123.46" next to "9123.456"): if at least one
  * column value or its total has an integer part ≥ 10 000 — the separator in all values from 1 000, otherwise nowhere.
  * The key — column code or `s-<group>` for a collapsed group.
  */

@@ -204,7 +204,8 @@ public sealed class DbBackgroundJobScheduler(
     /// одним зверненням (<see cref="IJobQueue.EnqueueManyAsync"/>); сигнал воркеру — один на пакет.
     /// </remarks>
     public async Task<IReadOnlyList<string>> EnqueueCoalescedManyAsync<TJob>(
-        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null)
+        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null,
+        TimeSpan? delay = null)
         where TJob : IBackgroundJob
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -216,7 +217,7 @@ public sealed class DbBackgroundJobScheduler(
         var requests = items.Select(item =>
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(item.TargetKey);
-            return RequestOf<TJob>(item.Payload, TargetKeyOf<TJob>(item.TargetKey), supersede: false, createdByUserId, delay: null);
+            return RequestOf<TJob>(item.Payload, TargetKeyOf<TJob>(item.TargetKey), supersede: false, createdByUserId, delay);
         }).ToList();
         var results = await queue.EnqueueManyAsync(requests, ct).ConfigureAwait(false);
         signal.NotifyAfterCommit((queue as DbJobQueue)?.Context, JobLaneMap.Of<TJob>());
