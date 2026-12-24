@@ -158,16 +158,16 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql) : IDisposa
             var half = await ShownAsync(s);
             Assert.Equal(before[$"slice {May}"], half[$"slice {May}"]);
             Assert.Equal(before[$"slices {May}"], half[$"slices {May}"]);
-
+        }
+        finally
+        {
+            // The part goes first, whatever the test has shown: the procedure refuses to bring a year back over rows that differ.
             await ExecuteAsync($"""
                 DELETE FROM doc.CellValue WHERE PeriodKey IN ({First}, {May}) AND TableDefId = {s.Document.TableDefId};
                 DELETE r FROM doc.TableRow AS r WHERE r.PeriodKey IN ({First}, {May})
                    AND r.TableInstanceId IN ({s.Months[First].Instance}, {s.Months[May].Instance});
                 DELETE FROM doc.TableInstance WHERE PeriodKey IN ({First}, {May}) AND DocumentId = {s.Document.DocumentId};
                 """);
-        }
-        finally
-        {
             await CleanupAsync(s);
         }
     }
