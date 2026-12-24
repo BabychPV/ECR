@@ -91,16 +91,14 @@ public sealed partial class RecalculationJob
         var computed = bindings.ToHashSet();
         var lines = await ApprovedBindingReads.OfYearColumnsAsync(db, documentId, period, columns.Keys, ct).ConfigureAwait(false);
         bool IsComputed(ApprovedBindingReads.YearLine l) => computed.Contains(new CalculationBindingRef(l.TableInstanceId, l.MethodologyId));
-        var ofRun = lines
-            .FindAll(l => tables.ContainsKey(l.TableDefId)
-                          && (l.MethodologyId == 0 || IsComputed(l)
-                              || (l.Held && !plan.CarriesOver(period, l.TableInstanceId, l.MethodologyId))));
-        if (!ofRun.Exists(l => l.MethodologyId != 0))
+        var outputs = YearOutputs(
+            lines.FindAll(l => tables.ContainsKey(l.TableDefId)), tables, columns,
+            l => IsComputed(l) || (l.Held && !plan.CarriesOver(period, l.TableInstanceId, l.MethodologyId)));
+        if (outputs.Count == 0)
         {
             return null;
         }
 
-        var outputs = YearOutputs(ofRun, tables, columns);
         var year = await OwnerYearKeysAsync(document.ProjectId, month.Year, ct).ConfigureAwait(false);
         var sheets = outputs.Select(o => o.Table.SheetDefId).Distinct().Order().ToList();
         List<SheetPeriod> locks = [.. sheets.SelectMany(s => year.Order().Select(p => new SheetPeriod(s, null, p)))];
@@ -138,8 +136,13 @@ public sealed partial class RecalculationJob
     /// The outputs of the run for the columns of the whole year. A column that an approved month decides takes the held ones; a present
     /// binding that the approval does not hold waits.
     /// </summary>
+    /// <param name="lines">All present and held bindings of these columns: they decide together whether the binding has changed.</param>
+    /// <param name="tables">Tables.</param>
+    /// <param name="columns">Codes of the columns.</param>
+    /// <param name="ofRun">Whether the run writes the result; what it takes over whole from the present run needs no holding.</param>
     private static List<YearOutput> YearOutputs(
-        List<ApprovedBindingReads.YearLine> lines, Dictionary<int, TableDef> tables, Dictionary<int, string> columns)
+        List<ApprovedBindingReads.YearLine> lines, Dictionary<int, TableDef> tables, Dictionary<int, string> columns,
+        Func<ApprovedBindingReads.YearLine, bool> ofRun)
     {
         static (int, string, string) Binding(ApprovedBindingReads.YearLine l) => (l.MethodologyId, l.OutputCode.ToUpperInvariant(), l.MatchJson);
 
@@ -150,7 +153,7 @@ public sealed partial class RecalculationJob
             var present = column.Where(l => !l.Held).Select(Binding).ToHashSet();
             var changed = held.Count > 0 && !held.SetEquals(present);
             outputs.AddRange(column
-                .Where(l => l.MethodologyId != 0)
+                .Where(l => l.MethodologyId != 0 && ofRun(l))
                 .Select(l => new YearOutput(
                     l.TableInstanceId, tables[l.TableDefId], l.MethodologyId, l.OutputCode.ToUpperInvariant(), columns[l.ColumnDefId],
                     changed, Waits: held.Count > 0 && !held.Contains(Binding(l)), Unused: changed && !l.Used))

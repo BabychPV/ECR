@@ -255,9 +255,11 @@ public sealed partial class YearResultInApprovedMonthTests
         return [.. issues.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() == "YearResultHeld")];
     }
 
-    private static async Task<int> JournalOfMarchAsync(World w, string operation)
+    private static Task<int> JournalOfMarchAsync(World w, string operation) => JournalAsync(w, 3, operation);
+
+    private static async Task<int> JournalAsync(World w, int month, string operation)
     {
-        var sheetAndMonth = RecalculationSkips.AuditCorrelation(w.Doc.DocumentId, w.Doc.SheetDefId, Period(3));
+        var sheetAndMonth = RecalculationSkips.AuditCorrelation(w.Doc.DocumentId, w.Doc.SheetDefId, Period(month));
         await using var db = w.Builder.CreateContext();
         return await db.Database
             .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM aud.StructureChange WHERE CorrelationId = {sheetAndMonth} AND Operation = {operation}")

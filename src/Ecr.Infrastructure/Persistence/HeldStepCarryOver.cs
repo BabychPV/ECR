@@ -21,7 +21,8 @@ internal static class HeldStepCarryOver
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// One command for all rows and columns. The step of a result names it (<c>ResultId</c>); the same result in the new run is found by
-    /// table, row, version, output and substance. A methodology that keeps no steps has none to copy.
+    /// table, row, version, output and substance. A methodology that keeps no steps has none to copy. The list names the versions of the
+    /// numbers that stay: another methodology of the table may have the same output code, and its steps are those of the new run.
     /// </remarks>
     public static Task<int> CopyAsync(
         EcrDbContext db, long runId, long documentId, int period, IReadOnlyCollection<long> presentRunIds,
@@ -29,7 +30,9 @@ internal static class HeldStepCarryOver
     {
         var runs = JsonSerializer.Serialize(presentRunIds);
         var outputs = JsonSerializer.Serialize(held
-            .SelectMany(h => h.Columns.Keys.Select(output => new { t = h.TableInstanceId, o = output.ToUpperInvariant() }))
+            .SelectMany(h => h.Kept
+                .Where(k => h.Columns.ContainsKey(k.Value.OutputCode))
+                .Select(k => new { t = h.TableInstanceId, v = k.Value.MethodologyVersionId, o = k.Value.OutputCode.ToUpperInvariant() }))
             .Distinct());
         var free = JsonSerializer.Serialize(held
             .SelectMany(h => h.FreeRows.Select(row => new { t = h.TableInstanceId, r = row }))
@@ -51,8 +54,8 @@ internal static class HeldStepCarryOver
              AND   (n.SubstanceEntryId = r.SubstanceEntryId OR (n.SubstanceEntryId IS NULL AND r.SubstanceEntryId IS NULL))
             WHERE  s.PeriodKey = {period} AND s.DocumentId = {documentId}
               AND  s.CalculationRunId IN (SELECT CAST(o.[value] AS bigint) FROM OPENJSON({runs}) AS o)
-              AND  EXISTS (SELECT 1 FROM OPENJSON({outputs}) WITH (t bigint, o nvarchar(64)) AS h
-                           WHERE h.t = r.TableInstanceId AND h.o = UPPER(r.OutputCode))
+              AND  EXISTS (SELECT 1 FROM OPENJSON({outputs}) WITH (t bigint, v int, o nvarchar(64)) AS h
+                           WHERE h.t = r.TableInstanceId AND h.v = r.MethodologyVersionId AND h.o = UPPER(r.OutputCode))
               AND  NOT EXISTS (SELECT 1 FROM OPENJSON({free}) WITH (t bigint, r nvarchar(100)) AS f
                                WHERE f.t = r.TableInstanceId AND f.r = r.SourceRowKey);
             """,
