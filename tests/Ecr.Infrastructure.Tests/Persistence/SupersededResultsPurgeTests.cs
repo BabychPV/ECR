@@ -426,6 +426,38 @@ public sealed class SupersededResultsPurgeTests(SqlServerFixture sql)
         Assert.True(await methodologies.AnyCalculationResultsAsync([f.VersionId], CancellationToken.None));
     }
 
+    /// <summary>
+    /// perf-queue-cleanup-outside-place: the pause lets others in between two portions of a large delete. A run of a document has a few
+    /// rows a table, and a pause after each such portion was two thirds of the cleanup of a project.
+    /// </summary>
+    [Theory]
+    [InlineData(500, false)]
+    [InlineData(2, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_cleanup_pauses_only_when_more_rows_of_the_table_may_follow(int batch, bool pauses)
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202607);
+        await using var db = f.Builder.CreateContext();
+        var victim = await PurgeKit.AddRunAsync(db, f, "Superseded", T0);
+        await PurgeKit.AddRunAsync(db, f, "Current", T0.AddHours(1));
+        await PurgeKit.InsertRowsAsync(db, f, victim, 5, 5, 5, "V");
+        var store = new CalculationResultStore(
+            db, new TestClock(T0), purgeOptions: PurgeKit.On(batch) with { PauseBetweenBatches = TimeSpan.FromMinutes(10) });
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var purge = store.PurgeSupersededRunsAsync([new SupersededRun(victim, f.Period, f.Document.DocumentId)], limit.Token);
+
+        if (pauses)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => purge);
+            return;
+        }
+
+        Assert.Equal(15, await purge);
+        Assert.False(await PurgeKit.RunExistsAsync(db, victim));
+    }
+
     private static async Task CompleteAsync(PurgeStand f, long runId, SupersededPurgeOptions options)
     {
         await using var db = f.Builder.CreateContext();
