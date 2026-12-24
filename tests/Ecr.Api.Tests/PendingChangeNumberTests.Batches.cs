@@ -81,7 +81,8 @@ public sealed partial class PendingChangeNumberTests
         // Everything that was queued runs, the formulas of all three documents too; the dispatcher does not come yet.
         await db.RecalcOutbox.Where(i => i.DispatchedAt == null)
             .ExecuteUpdateAsync(i => i.SetProperty(x => x.AvailableAt, DateTime.UtcNow.AddHours(1)));
-        using var app = WorkingHost(Middle.Methodology);
+        // The documents are above the row limit under which the job of the formulas asks for the methodology by itself.
+        using var app = WorkingHost(Middle.MethodologyOfHeavyDocument);
         using var approver = await SignInAsync(app, w.UserName);
         await SettledAsync(db);
         Assert.Equal(744m, await CellAsync(db, new Cell(doc.SheetDefId, target, held.Doc.RowIds[0])));
