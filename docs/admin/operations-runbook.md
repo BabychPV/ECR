@@ -427,6 +427,14 @@ IF @@ROWCOUNT = 0
 | `Database:MaxPoolSize` | ні | `200` | Ціле число, не менше 1. |
 | `Database:RecalcCommandTimeoutSeconds` | ні | `180` | Ціле число, не менше 30. |
 | `Database:SheetLockTimeoutSeconds` | ні | `30` | Ціле число, не менше 0. |
+| `Documents:Paging:CellBudget` | ні | `6000` | Ціле число, не менше 1. |
+| `Documents:Paging:DistinctCap` | ні | `5000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxFilters` | ні | `200` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxFilterValues` | ні | `5000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxRows` | ні | `2000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxSearchLength` | ні | `200` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxSortLevels` | ні | `20` | Ціле число, не менше 1. |
+| `Documents:Paging:MinRows` | ні | `20` | Ціле число, не менше 1. |
 | `Documents:StaleMap:MaxDop` | ні | `4` | Ціле число, не менше 0. Верхня межа паралелізму запитів карти застарілості (OPTION MAXDOP): діє min(значення, MAXDOP бази чи сервера), вище за налаштування сервера НІКОЛИ не піднімає; 0 — без підказки. Стенду з малою пам'яттю SQL Server — 2. |
 | `Documents:StaleMapWarm:Enabled` | ні | `true` | `true` або `false`. |
 | `Documents:StaleMapWarm:HotPeriodLimit` | ні | `2` | Ціле число, не менше 1. |
@@ -451,6 +459,9 @@ IF @@ROWCOUNT = 0
 | `Integration:SourceColumnHints:End` | ні | `EndTime` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Key` | ні | `ID,EventId,EventFrameID,ElementId` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Start` | ні | `StartTime` | Значення на старті не перевіряється. |
+| `Integration:SourceRefresh:MaxHoldMinutes` | ні | — | Ціле число, не менше 1. |
+| `Integration:SourceRefresh:MaxReadingMinutes` | ні | — | Ціле число, не менше 1. |
+| `Integration:SourceRefresh:ReuseMinutes` | ні | — | Ціле число, не менше 0. |
 | `Jobs:Api:MaxConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:ConsistencyCheck:OverdueAfterHours` | ні | — | Ціле число, не менше 1. |
 | `Jobs:DeploymentWindows` | ні | *порожньо* | Значення на старті не перевіряється. |
@@ -487,6 +498,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:YieldToQueuedAfterMs` | ні | `1` | Ціле число, не менше 0. how long a person's work waits before a running chain stops for it; 0 - never |
 | `Jobs:Recalculation:YieldToStartedAfterMs` | ні | `600000` | Ціле число, не менше 0. the same for a system chain between its steps; as short as YieldToSystemAfterMs, chains stop each other every month; 0 - never |
 | `Jobs:Recalculation:YieldToSystemAfterMs` | ні | `30000` | Ціле число, не менше 0. how long a system job waits before a running chain stops for it; shorter - more stops in a batch; 0 - never |
+| `Jobs:RowMonths:CompareSeconds` | ні | `15` | Ціле число, не менше 1. how long the first start of an update compares the months of one table with months in rows (about 0.5 s for a document with 80,000 cells); the application answers only after it |
 | `Jobs:ShutdownTimeoutSeconds` | ні | `120` | Ціле число, не менше 1. |
 | `Localization:ImportMaxBytes` | ні | `1048576` | Ціле число, не менше 1. |
 | `Logging:File:Directory` | ні | `%ProgramData%\ECR\logs` | Значення на старті не перевіряється. |
@@ -967,7 +979,7 @@ Server Agent немає — завдання обслуговування НЕ �
   точки). `RebuildAfter` без права `ALTER` — пропуск з `rebuildSkipped=true`; перебудову виконує DBA.
 - `MaintenanceRun` `superseded-results-sweep`, `DetailsJson`: `mode` (`delete`/`dryRun`/`disabled`/`aborted`),
   `deleteDeferred`, `statusHistogram`, `runCandidates`, `candidates` (dry-run) / `deleted` (за таблицями й
-  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`),
+  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`/`submissionGoingOn` — один із прогонів саме потрібен поданню, що триває; решту прибрано),
   `elapsedSeconds`, `recoveryModel`, `runIndexes`, `checkpointSkipped`, `rebuildSkipped`. Журнал Api: прогін прибрано
   (Information), підсумок проходу (Warning).
 - `runIndexes=false` — у базі немає індексів `*_Run` (не виконано `07-partition-tables.sql` цієї версії): прохід

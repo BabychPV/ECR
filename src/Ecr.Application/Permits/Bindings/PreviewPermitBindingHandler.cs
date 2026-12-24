@@ -30,7 +30,7 @@ public sealed record PermitPreviewQuery(
 /// <remarks>
 /// <para>
 /// Звідки береться дозвіл: з документа (<c>documentId</c> + <c>periodKey</c>) - об'єкт з поля шапки
-/// <see cref="PermitBindingFacility.HeaderFieldCode"/> або дозвіл з поля шапки прив'язки; без документа - з
+/// <see cref="Registries.DocumentHeaderRoles.Facility"/> або дозвіл з поля шапки прив'язки; без документа - з
 /// <c>facilityName</c> / <c>permitEntryId</c> і <c>periodEnd</c> (типово сьогодні). Явні параметри перекривають документ.
 /// Дозвіл не знайдено - це відповідь <c>200</c> з <c>permit.reasonIfNone</c>, а не помилка: саме це і треба показати.
 /// </para>
@@ -161,7 +161,7 @@ public sealed class PreviewPermitBindingHandler(
             }
 
             var (names, entryId) = await PermitDocumentSource
-                .ReadAsync(headers, registries, documentId, view.Binding.SelectionRule, view.HeaderFieldCode, ct)
+                .ReadAsync(headers, registries, documentId, view.Binding.SelectionRule, view.HeaderFieldCode, view.FacilityFieldCode, ct)
                 .ConfigureAwait(false);
             facilityNames.AddRange(names);
             headerEntryId = entryId;

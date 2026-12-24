@@ -12,7 +12,6 @@ import type { AirAnalysis, AirImportResult, AirPreview, ImportSpec } from '../ai
 import {
   AddColumnError,
   addPermitTableColumn,
-  AirType,
   fieldFor,
   withColumnField,
   type AddColumnProblem,
@@ -59,6 +58,8 @@ import '../air.css';
 
 export interface AirImportWizardProps {
   readonly permitId: number;
+  /** Type of the permit: its tables, scope columns and added columns are read, whatever the code is. */
+  readonly typeCode: string;
   /** Permit number: the "Region and site" step shows it, like the "Import Parameters" dialog in Excel. */
   readonly permitNumber: string;
   /** Right `Registry.EditData` and not a simulation; without it the steps are read-only, and "Next"/"Apply" are disabled. */
@@ -105,7 +106,7 @@ function stepHint(step: ImportStep, profileSaved: boolean): string {
  * 3 Matching → 4 Preview (+ "Apply") → 5 Result. Everything that changes on the server — only step 4; steps 1-3
  * write nothing.
  */
-export function AirImportWizard({ permitId, permitNumber, mayImport, mayEditProfile, mayAddColumn = false }: AirImportWizardProps): JSX.Element {
+export function AirImportWizard({ permitId, typeCode, permitNumber, mayImport, mayEditProfile, mayAddColumn = false }: AirImportWizardProps): JSX.Element {
   const [step, setStep] = useState<ImportStep>('scope');
   const [scopeIssue, setScopeIssue] = useState<'region' | 'area' | null>(null);
   const [draft, setDraft] = useState<ImportDraft>(EmptyDraft);
@@ -139,7 +140,7 @@ export function AirImportWizard({ permitId, permitNumber, mayImport, mayEditProf
   const previewCall = usePreviewAirImport(permitId);
   const apply = useApplyAirImport(permitId);
   const saveProfile = useSaveImportProfile();
-  const scopeFields = useAirScopeFields();
+  const scopeFields = useAirScopeFields(typeCode);
   const scopeCodes = useAirScopeCodes();
   // Re-import: a permit that already has rows under ONE region/area starts the scope step from it (the same card query as the tab).
   const card = useAirLimits(permitId);
@@ -156,16 +157,16 @@ export function AirImportWizard({ permitId, permitNumber, mayImport, mayEditProf
       ? {}
       : scopeFormFields(scopeFields.data, scopeCodes.data, snapshot.region, snapshot.area);
   const profile = useImportProfile(step === 'mapping' ? draft.profileCode : undefined);
-  const columnNames = useAirColumnNames(step === 'mapping' || step === 'preview');
+  const columnNames = useAirColumnNames(typeCode, step === 'mapping' || step === 'preview');
   const analysing = usePendingLoading(analyse.isPending);
   const previewing = usePendingLoading(previewCall.isPending);
   const applying = usePendingLoading(apply.isPending);
   const saving = usePendingLoading(saveProfile.isPending || readingCurrent);
   const queryClient = useQueryClient();
   const addColumn = useMutation<string, Error, NewColumnRequest>({
-    mutationKey: ['permits', 'types', AirType, 'add-column'],
+    mutationKey: ['permits', 'types', typeCode, 'add-column'],
     mutationFn: (request) =>
-      addPermitTableColumn(request, t('permits.air.import.add.reason', { name: request.name, column: request.letter })),
+      addPermitTableColumn(typeCode, request, t('permits.air.import.add.reason', { name: request.name, column: request.letter })),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['permits', 'types'] }),
   });
   const addingColumn = usePendingLoading(addColumn.isPending);
@@ -220,7 +221,7 @@ export function AirImportWizard({ permitId, permitNumber, mayImport, mayEditProf
     if (override !== undefined || fileOverride !== undefined) patchDraft({ file, spec: current.spec });
     const snapshot = current.spec;
     analyse.mutate(
-      { file, options: buildOptions(current) },
+      { file, options: { ...buildOptions(current), typeCode } },
       {
         onSuccess: (data) => {
           setAnalysis(data);

@@ -40,7 +40,8 @@ public sealed class GetDocumentCalcStatusHandler(
     // ✎ D-577 (огляд M7): короткий кеш застарілості, актуального прогону й провалу на документ і період; без нього — щоразу.
     IMemoryCache? cache = null,
     // ✎ B2 L0 (A-1): шаблон документа для шкали пари (проєкт, шаблон); без нього (тести) — основний шаблон проєкту.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+    ISourceRefreshStore? refreshes = null)
 {
     /// <summary>
     /// ✎ Огляд M7: скільки живе кеш частини «застарілість + провал». Ключ несе склад живих задач документа (JobId і стан) і
@@ -120,6 +121,7 @@ public sealed class GetDocumentCalcStatusHandler(
                 StartedByDisplayName: hidden ? null : job.CreatedByDisplayName));
         }
 
+        var refresh = refreshes is null ? null : await RefreshAsync(documentId, key.Value, year is not null, hidden, ct).ConfigureAwait(false);
         return new DocumentCalcStatusDto(
             documentId,
             key.Value,
@@ -135,7 +137,27 @@ public sealed class GetDocumentCalcStatusHandler(
                 : new CalcFailureDto(
                     failure.JobId, Utc(failure.FailedAt)!.Value, failure.ErrorCode, failure.CorrelationId,
                     CalcJobKinds.Of(failure.TargetKey ?? failure.JobId, failure.CreatedByUserId),
-                    Own: me is not null && failure.CreatedByUserId == me));
+                    Own: me is not null && failure.CreatedByUserId == me),
+            refresh);
+    }
+
+    /// <summary>The refresh from the sources of the month on the screen: everybody who has the sheet open sees that approval waits for it.</summary>
+    private async Task<SourceRefreshStateDto?> RefreshAsync(
+        long documentId, int periodKey, bool yearLayout, bool hidden, CancellationToken ct)
+    {
+        if (await refreshes!.FindLiveAsync(documentId, periodKey, wholeYear: true, ct).ConfigureAwait(false) is { } live)
+        {
+            return new SourceRefreshStateDto(live.Step.ToString(), live.Percent, hidden ? null : live.Sources, null);
+        }
+
+        var cacheKey = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"source-refresh-failure:{documentId}:{periodKey}");
+        if (cache is null || !cache.TryGetValue(cacheKey, out SourceRefreshFailure? failure))
+        {
+            failure = await refreshes.LastFailureAsync(documentId, periodKey, yearLayout, clock.UtcNow - FailureWindow, ct).ConfigureAwait(false);
+            cache?.Set(cacheKey, failure, CacheLifetime);
+        }
+
+        return failure is null ? null : new SourceRefreshStateDto("Failed", 0, hidden ? null : failure.Sources, failure.FailedAt);
     }
 
     /// <summary>
@@ -165,7 +187,11 @@ public sealed class GetDocumentCalcStatusHandler(
 
         IReadOnlyList<CalcStaleMonthDto> months = hidden
             ? []
-            : await state.CalcStaleMonthsAsync(documentId, key.Value, year, bypassClosed, ct, viewer).ConfigureAwait(false);
+            : await state
+                .CalcStaleMonthsAsync(
+                    documentId, key.Value, year, bypassClosed, ct, viewer,
+                    await store.ApprovedReadsChangedAsync(documentId, ct).ConfigureAwait(false))
+                .ConfigureAwait(false);
 
         var floor = clock.UtcNow - FailureWindow;
         var failure = await store

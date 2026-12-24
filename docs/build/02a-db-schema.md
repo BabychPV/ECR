@@ -199,9 +199,9 @@ SELECT @sql = STRING_AGG(
              -- or could not be initialized», бо шлях уже зайнятий першою.
              -- Це не лише про тести: dev і test на спільному сервері — це
              -- звичайна ситуація (`Q-055`).
-             + N', FILENAME = ' + QUOTENAME(
+             + N', FILENAME = N''' + REPLACE(
                    CASE WHEN f.UseArchivePath = 1 THEN @ArchivePath ELSE @DataPath END
-                   + @db + N'_' + f.LogicalName + N'.ndf', '''')
+                   + @db + N'_' + f.LogicalName + N'.ndf', N'''', N'''''') + N''''
              + N', SIZE = ' + CAST(sz.SizeMb AS nvarchar(10)) + N'MB'
              + N', FILEGROWTH = ' + CAST(sz.GrowthMb AS nvarchar(10)) + N'MB)'
              + N' TO FILEGROUP ' + QUOTENAME(f.FileGroup) + N';'
@@ -2628,6 +2628,57 @@ CREATE TABLE ext.LegacyColumnMapping
     CONSTRAINT FK_LCM_Column FOREIGN KEY (ColumnDefId) REFERENCES cfg.ColumnDef (Id)
 );
 GO
+```
+
+### `ext.WaitingCellValue` — значення джерела, що чекають повернення погодженого місяця
+
+Міграція `WV01WaitingCellValue`. Один рядок на комірку й вид джерела; зникає, коли значення записано або воно вже не чекає.
+Без зовнішніх ключів на `doc.*` (архівація). Нових прав БД не потрібно.
+
+```sql
+CREATE TABLE ext.WaitingCellValue
+(
+    PeriodKey       int           NOT NULL,   -- період екземпляра-власника комірки
+    TableInstanceId bigint        NOT NULL,
+    RowKey          nvarchar(100) NOT NULL,
+    ColumnDefId     int           NOT NULL,
+    Origin          tinyint       NOT NULL,   -- 1 збір, 2 подія, 3 вікно рядка, 4 дозвіл
+    DocumentId      bigint        NOT NULL,
+    TableDefId      int           NOT NULL,
+    Value           nvarchar(max) NULL,       -- як текст; NULL = джерело очищує комірку
+    Reason          tinyint       NOT NULL,   -- 1 погоджений місяць, 2 конфлікт, 3 місяць закрито, 4 потрібне підтвердження, 5 відхилено
+    BlockersJson    nvarchar(max) NOT NULL,   -- аркуші, копії й місяці, що блокують
+    SourceEntityId  int           NULL,
+    MapId           int           NULL,
+    Since           datetime2(3)  NOT NULL,   -- з якого часу чекає саме це значення
+    LastSeenAt      datetime2(3)  NOT NULL,
+    LeftAt          datetime2(3)  NULL,       -- людина вирішила лишити погоджене; стосується Value, інше число стирає
+    LeftByUserId    int           NULL,
+    LeftApproved    nvarchar(max) NULL,       -- що стояло в комірці тоді; інше погоджене число робить рішення недійсним
+    RowVersion      rowversion    NOT NULL,   -- росте на кожне «ще чекає»: старіший прохід рядка не прибере
+    BlockersHash    binary(32)    NOT NULL,   -- SHA-256 від BlockersJson: перелік документів рахує за ним, тексту не читає
+    CONSTRAINT PK_WaitingCellValue PRIMARY KEY (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin),
+    CONSTRAINT CK_WCV_Kinds CHECK (Origin BETWEEN 1 AND 4 AND Reason BETWEEN 1 AND 5),
+    CONSTRAINT CK_WCV_Blockers CHECK (ISJSON(BlockersJson) = 1),
+    CONSTRAINT CK_WCV_Hash CHECK (BlockersHash = CAST(HASHBYTES('SHA2_256', BlockersJson) AS binary(32))),
+    CONSTRAINT CK_WCV_Left CHECK ((LeftAt IS NULL AND LeftByUserId IS NULL) OR (LeftAt IS NOT NULL AND LeftByUserId IS NOT NULL))
+);
+CREATE INDEX IX_WaitingCellValue_Document ON ext.WaitingCellValue (DocumentId, TableDefId, PeriodKey);
+CREATE INDEX IX_WaitingCellValue_Source ON ext.WaitingCellValue (SourceEntityId, MapId);
+CREATE INDEX IX_WaitingCellValue_Undecided ON ext.WaitingCellValue (DocumentId, BlockersHash) INCLUDE (TableDefId, LastSeenAt, LeftAt)
+    WHERE LeftAt IS NULL;
+-- Місяці, які називає набір блокувань (ключ — SHA-256 його тексту; рядок не змінюється). Пише той самий запис, що й значення;
+-- набори, яких не називає жодне значення, прибирає нічна перевірка. CopyKey 0 — оригінал аркуша.
+CREATE TABLE ext.WaitingBlockerMonth
+(
+    BlockersHash    binary(32)    NOT NULL,
+    SheetDefId      int           NOT NULL,
+    CopyKey         bigint        NOT NULL,
+    PeriodKey       int           NOT NULL,
+    CONSTRAINT PK_WaitingBlockerMonth PRIMARY KEY (BlockersHash, SheetDefId, CopyKey, PeriodKey)
+);
+-- Та сама міграція: стани документа одним діапазоном.
+CREATE INDEX IX_ApprovalState_Document ON wf.ApprovalState (DocumentId, PeriodKey) INCLUDE (SheetDefId, SheetCopyId, Status, ReopenedAt);
 ```
 
 ---

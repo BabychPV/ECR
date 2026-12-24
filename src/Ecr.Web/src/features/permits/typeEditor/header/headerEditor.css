@@ -1,0 +1,316 @@
+/*
+ * Header of a permit type (roles on top). Colours and spacing are theme tokens only, so the light and the dark theme
+ * come by themselves. Widths checked at 1366 and 1600 px.
+ */
+
+.ph-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.ph-editor.ph-with-aside {
+  /* On the page the menu and the tree leave about 790 px at 1366: there the inspector gives way, so "Used as" is readable. */
+  grid-template-columns: minmax(0, 1fr) clamp(18rem, 36%, 22rem);
+}
+
+.ph-main {
+  min-width: 0;
+  container: ph-main / inline-size;
+}
+
+.ph-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.ph-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mantine-spacing-sm) var(--mantine-spacing-xl);
+  align-items: start;
+}
+
+/* Label on the left, selector on the right, the hint under the selector. */
+.ph-slot .mantine-InputWrapper-root {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+  grid-template-areas:
+    'l i'
+    '. d'
+    '. e';
+  column-gap: var(--mantine-spacing-sm);
+  align-items: center;
+}
+
+.ph-slot .mantine-InputWrapper-label {
+  grid-area: l;
+}
+
+/* Narrower than on a 1600 px screen: the label goes above the selector, so "name (code)" of the chosen field is not cut. */
+@container ph-main (max-width: 56rem) {
+  .ph-slot .mantine-InputWrapper-root {
+    display: block;
+  }
+}
+
+/* The inspector is open beside, or the window is narrow: one role in a line, the label on the left again. */
+@container ph-main (max-width: 38rem) {
+  .ph-slots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ph-slot .mantine-InputWrapper-root {
+    display: grid;
+  }
+}
+
+.ph-slot .mantine-Input-wrapper {
+  grid-area: i;
+}
+
+.ph-slot .mantine-InputWrapper-description {
+  grid-area: d;
+  margin-top: 2px;
+}
+
+.ph-req {
+  color: var(--mantine-color-dimmed);
+  font-weight: 400;
+}
+
+.ph-slot .ph-note,
+.ph-slot .ph-warn {
+  margin-inline-start: 0;
+}
+
+.ph-strip summary {
+  cursor: pointer;
+}
+
+.ph-strip details > summary:focus-visible,
+.ph-row:focus-visible,
+.ph-tag-role:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.ph-table-wrap {
+  overflow-x: auto;
+}
+
+.ph-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.ph-table th {
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  color: var(--mantine-color-dimmed);
+  font-weight: 600;
+  text-align: start;
+}
+
+/* The field name takes what is left; "Used as" has room for a role and two tags. */
+.ph-table th:nth-child(2) {
+  width: 16%;
+}
+
+.ph-table th:nth-child(3) {
+  width: 8rem;
+}
+
+.ph-table th:nth-child(4) {
+  width: 7rem;
+}
+
+.ph-table th:nth-child(5) {
+  width: 15rem;
+}
+
+.ph-table td {
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  vertical-align: middle;
+}
+
+.ph-c {
+  text-align: center !important;
+}
+
+/* Inspector open: every column but the first has the width of its own text, the field name takes the rest. One height per row. */
+.ph-table.ph-compact th:nth-child(2) {
+  width: 4.75rem;
+}
+
+.ph-table.ph-compact th:nth-child(3) {
+  width: 4.25rem;
+}
+
+.ph-table.ph-compact th:nth-child(4) {
+  width: 3.25rem;
+}
+
+.ph-table.ph-compact th:nth-child(5) {
+  width: 10.5rem;
+}
+
+.ph-table.ph-compact :is(th, td) {
+  padding-inline: var(--mantine-spacing-xs);
+}
+
+.ph-table.ph-compact .ph-c {
+  padding-inline: 0;
+}
+
+/* A long word of a heading ("Обязательное") goes on in the next line instead of over the neighbour. */
+.ph-table.ph-compact th {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+
+.ph-row {
+  cursor: pointer;
+}
+
+.ph-row:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.ph-row[aria-selected='true'] {
+  background: var(--mantine-primary-color-light);
+}
+
+.ph-name {
+  min-width: 0;
+}
+
+.ph-cut {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ph-mono {
+  font-family: var(--mantine-font-family-monospace);
+  color: var(--mantine-color-dimmed);
+}
+
+.ph-empty {
+  padding: var(--mantine-spacing-lg);
+  color: var(--mantine-color-dimmed);
+  text-align: center;
+}
+
+.ph-tags {
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  gap: var(--mantine-spacing-xs);
+}
+
+.ph-tag {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 var(--mantine-spacing-xs);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: transparent;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.6;
+}
+
+.ph-tag-role {
+  border-color: var(--mantine-primary-color-filled);
+  color: var(--mantine-primary-color-light-color);
+  cursor: pointer;
+}
+
+.ph-aside {
+  min-width: 0;
+  border-inline-start: 1px solid var(--mantine-color-default-border);
+}
+
+.ph-aside-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.ph-aside-h h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--mantine-font-size-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ph-aside-b {
+  padding: var(--mantine-spacing-md);
+}
+
+.ph-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Status notes: the status palette of the theme, with its own text colour for the light and the dark theme. */
+.ph-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+  border: 1px solid transparent;
+  border-radius: var(--mantine-radius-sm);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.ph-box[data-tone='warning'] {
+  border-color: var(--mantine-color-statusWarning-outline);
+  background: var(--mantine-color-statusWarning-light);
+  color: var(--mantine-color-statusWarning-light-color);
+}
+
+.ph-box[data-tone='error'] {
+  border-color: var(--mantine-color-statusError-outline);
+  background: var(--mantine-color-statusError-light);
+  color: var(--mantine-color-statusError-light-color);
+}
+
+.ph-box p,
+.ph-box .mantine-Text-root {
+  color: inherit;
+}
+
+.ph-box-title {
+  font-weight: 600;
+}
+
+.ph-more {
+  flex: none;
+}

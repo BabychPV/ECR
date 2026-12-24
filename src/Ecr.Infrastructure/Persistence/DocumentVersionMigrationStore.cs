@@ -3411,7 +3411,7 @@ public sealed partial class DocumentVersionMigrationStore(
         """;
 
     /// <summary>Екземпляри таблиць (їх мало: документи × таблиці × періоди) — одним оператором.</summary>
-    private const string InstancesSql = """
+    private const string InstancesSql = $"""
         -- ✎ D-603: значення PI комірок екземплярів, яких нова версія не має, — ключа на екземпляр немає, тож явно й ДО
         -- видалення екземпляра. Значення решти екземплярів лишаються: їх перезгортає синк за прив'язками версії.
         DELETE sv
@@ -3419,6 +3419,44 @@ public sealed partial class DocumentVersionMigrationStore(
         JOIN   @instances i ON i.PeriodKey = sv.PeriodKey AND i.Id = sv.TableInstanceId
         WHERE  sv.PeriodKey IN (SELECT PeriodKey FROM @periods)
           AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId);
+
+        -- fx-held-back-values: values that wait for the return of an approved month follow their cells. A cell the target version does
+        -- not have waits for nothing. Sheets in BlockersJson are translated too; one without a counterpart does not block any more, and a
+        -- value left without blockers is queued by the nightly check. When two columns become one, the value seen last stays.
+        DELETE w
+        FROM   ext.WaitingCellValue w
+        JOIN   @instances i      ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
+        LEFT JOIN @columnMap m   ON m.o = w.ColumnDefId
+        WHERE  m.o IS NULL
+           OR  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
+           OR  EXISTS (SELECT 1
+                       FROM   ext.WaitingCellValue x
+                       JOIN   @columnMap mx ON mx.o = x.ColumnDefId
+                       WHERE  x.PeriodKey = w.PeriodKey AND x.TableInstanceId = w.TableInstanceId AND x.RowKey = w.RowKey
+                         AND  x.Origin = w.Origin AND x.ColumnDefId <> w.ColumnDefId AND mx.n = m.n
+                         AND  (x.LastSeenAt > w.LastSeenAt OR (x.LastSeenAt = w.LastSeenAt AND x.ColumnDefId > w.ColumnDefId)));
+
+        UPDATE w
+        SET    w.ColumnDefId = m.n,
+               w.TableDefId = m.t,
+               w.BlockersJson = k.json,
+               w.BlockersHash = CAST(HASHBYTES('SHA2_256', k.json) AS binary(32))
+        FROM   ext.WaitingCellValue w
+        JOIN   @instances i  ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
+        JOIN   @columnMap m  ON m.o = w.ColumnDefId
+        CROSS APPLY (SELECT COALESCE((SELECT s.n AS sheetDefId, b.copyId, JSON_QUERY(b.periods) AS periods, b.shared
+                                      FROM   OPENJSON(w.BlockersJson)
+                                             WITH (sheetDefId int, copyId bigint, periods nvarchar(max) AS JSON, shared bit) b
+                                      JOIN   @sheetMap s ON s.o = b.sheetDefId
+                                      FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]') AS json) k;
+
+        DECLARE @sets TABLE (h binary(32) NOT NULL PRIMARY KEY, json nvarchar(max) NOT NULL, kept bit NOT NULL);
+        INSERT INTO @sets (h, json, kept)
+        SELECT w.BlockersHash, MAX(w.BlockersJson), 0
+        FROM   ext.WaitingCellValue w
+        JOIN   @instances i  ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
+        GROUP BY w.BlockersHash;
+        {WaitingValueStore.RecordSetsSql}
 
         DELETE ti
         FROM   doc.TableInstance ti

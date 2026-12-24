@@ -12,8 +12,16 @@ public sealed partial class RegistryUseCompletionBackfill
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Registry uses are not complete for template versions {Templates} and methodology versions {Methodologies}: a change of a "
-                  + "registry they read without a record does not mark their months out of date. Every start tries them again.")]
-    private static partial void LogFailed(ILogger logger, string templates, string methodologies);
+                  + "registry they read without a record does not mark their months out of date. "
+                  + "The next start tries them again, {MaxTries} tries in all.")]
+    private static partial void LogFailed(ILogger logger, string templates, string methodologies, int maxTries);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Registry uses of {Count} published versions could not be read in {MaxTries} tries, and this build does not try them again: "
+                  + "{Versions}. A change of a registry they read does not mark their months out of date. After such a change recalculate their "
+                  + "documents by hand, or publish a new version of the template or methodology and move the documents to it. If the reason is "
+                  + "removed, delete the row {Setting} of sys_ecr.SystemSetting and restart the service: all versions are read again.")]
+    private static partial void LogGivenUp(ILogger logger, int count, int maxTries, string versions, string setting);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Registry uses of the {Kind} version {VersionId} were not recorded ({Type}: {Error}).")]
     private static partial void LogVersionFailed(ILogger logger, string kind, int versionId, string type, string error);

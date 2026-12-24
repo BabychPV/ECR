@@ -218,6 +218,9 @@ Ecr.Infrastructure.Jobs.EditPathWarmupService.Register(
 builder.Services.AddSingleton<Ecr.Infrastructure.Jobs.UserRequestActivity>();
 builder.Services.AddScoped<Ecr.Infrastructure.Persistence.StaleMapWarmer>();
 builder.Services.AddHostedService<Ecr.Api.Startup.StaleMapWarmService>();
+// doc-server-paging (PR 1): page size of a document table (Documents:Paging).
+builder.Services.Configure<Ecr.Api.Options.DocumentPagingOptions>(
+    builder.Configuration.GetSection(Ecr.Api.Options.DocumentPagingOptions.Section));
 // ⛔ U8: стандартні 30 с зупинки хоста обривали перерахунок, імпорт чи збір
 // посеред роботи. Тепер задачі отримують скасування на зупинці
 // (`RecurringScheduleService.StopAsync`, до Quartz), а хост чекає, поки вони запишуть `Cancelled`
@@ -309,6 +312,7 @@ builder.Services.AddHealthChecks()
     // The air permit types the start could not deploy: repeated by the sweep, yellow meanwhile.
     .AddCheck<Ecr.Api.Health.AirTypesHealthCheck>("airtypes", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.ApprovedContentHealthCheck>("approvedcontent", tags: ["ready"])
+    .AddCheck<Ecr.Api.Health.RegistryUsesHealthCheck>("registryuses", tags: ["ready"])
     // Вʼюхи звітних наборів rpt.ds_*: опублікована редакція без своєї вʼюхи — жовтий (звіт читає попередню або нічого).
     .AddCheck<Ecr.Api.Health.ReportDatasetsHealthCheck>("reportdatasets", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.TimeZoneDatabaseHealthCheck>("tzdata", tags: ["ready"])

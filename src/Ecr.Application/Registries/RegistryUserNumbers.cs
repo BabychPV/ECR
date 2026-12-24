@@ -4,6 +4,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Localization;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Registries;
@@ -15,6 +16,9 @@ namespace Ecr.Application.Registries;
 /// <param name="Reading">Прочитання (<see cref="NumberTextKind.Ambiguous"/> або <see cref="NumberTextKind.NotNumber"/>).</param>
 public sealed record RegistryNumberTextError(string FieldCode, CellDataType DataType, string Value, NumberTextReading Reading)
 {
+    /// <summary>The text is a number, but with more digits than are stored: it is refused, not rounded.</summary>
+    private bool IsTooLong => Reading.Kind == NumberTextKind.Number;
+
     /// <summary>Ключ каталогу «не число».</summary>
     public const string NotNumberKey = "err.ECR-REG-0422.valueNotNumber";
 
@@ -22,18 +26,16 @@ public sealed record RegistryNumberTextError(string FieldCode, CellDataType Data
     public const string AmbiguousKey = "err.ECR-REG-0422.valueAmbiguousSeparator";
 
     /// <summary>Ключ каталогу цієї відмови.</summary>
-    public string MessageKey => Reading.Kind == NumberTextKind.Ambiguous ? AmbiguousKey : NotNumberKey;
+    public string MessageKey
+        => IsTooLong ? RegistryValue.NumberTooLongKey : Reading.Kind == NumberTextKind.Ambiguous ? AmbiguousKey : NotNumberKey;
 
     /// <summary>Параметри відмови: поле, значення, тип і — для неоднозначного — причина з обома прочитаннями.</summary>
     public IReadOnlyDictionary<string, object?> Details()
     {
-        var details = new Dictionary<string, object?>
-        {
-            ["messageKey"] = MessageKey,
-            ["fieldCode"] = FieldCode,
-            ["value"] = Value,
-            ["dataType"] = DataType.ToString(),
-        };
+        var details = IsTooLong ? RegistryValue.NumberTooLongDetails(Value) : new Dictionary<string, object?> { ["value"] = Value };
+        details["messageKey"] = MessageKey;
+        details["fieldCode"] = FieldCode;
+        details["dataType"] = DataType.ToString();
 
         if (Reading.Kind == NumberTextKind.Ambiguous)
         {
@@ -49,12 +51,13 @@ public sealed record RegistryNumberTextError(string FieldCode, CellDataType Data
     public BusinessRuleException ToException()
         => new(
             "ECR-REG-0422",
-            Reading.Kind == NumberTextKind.Ambiguous
+            IsTooLong ? $"Field {FieldCode}: the number {Value} has too many digits."
+                : Reading.Kind == NumberTextKind.Ambiguous
                 ? $"Поле «{FieldCode}»: роздільник у «{Value}» неоднозначний (розряди чи десятковий)."
                 : $"Поле «{FieldCode}»: «{Value}» не є числом.",
             new Dictionary<string, object?>(Details())
             {
-                ["messageKey"] = Reading.Kind == NumberTextKind.Ambiguous ? AmbiguousKey : NotNumberKey,
+                ["messageKey"] = MessageKey,
             });
 }
 
@@ -114,7 +117,7 @@ public static class RegistryUserNumbers
             }
 
             var reading = CultureNumberReader.Read(text, culture);
-            if (reading.Kind != NumberTextKind.Number)
+            if (reading.Kind != NumberTextKind.Number || !RegistryValue.Fits(reading.Value, text))
             {
                 error = new RegistryNumberTextError(code, dataType, text, reading);
                 return null;

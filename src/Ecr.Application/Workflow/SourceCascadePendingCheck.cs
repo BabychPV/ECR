@@ -64,6 +64,9 @@ public static class SourceCascadePendingCheck
     /// <summary>The same for the recalculation after a change of a registry.</summary>
     public const string RegistryPendingMessageKey = "err.ECR-SUB-4221.registryRecalculationPending";
 
+    /// <summary>Somebody asked for the newest values of the sources, and they are on their way.</summary>
+    public const string SourceRefreshMessageKey = "err.ECR-SUB-4221.sourceRefreshPending";
+
     /// <summary>All texts about a published methodology.</summary>
     public static IReadOnlyList<string> PublishMessageKeys { get; } =
     [
@@ -165,6 +168,20 @@ public static class SourceCascadePendingCheck
         if (reason is CascadePendingReason.None or CascadePendingReason.NotQueuedOverdue)
         {
             return null;
+        }
+
+        if (reason == CascadePendingReason.SourceRefresh)
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{action}: the newest values of the sources are on their way to period {periodKey} of document {documentId}."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = SourceRefreshMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                });
         }
 
         if (reason == CascadePendingReason.NotQueued)

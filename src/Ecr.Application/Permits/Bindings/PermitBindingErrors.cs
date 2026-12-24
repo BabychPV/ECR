@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Permits.Bindings;
 
@@ -122,7 +123,8 @@ internal static class PermitBindingErrors
     /// <summary><c>409 ECR-PRM-4101 sheet</c>: таблицю аркуша вже зайняла інша прив'язка версії.</summary>
     /// <param name="sheetTableDefId">Таблиця аркуша.</param>
     /// <param name="takenBy">Код прив'язки, що її зайняла.</param>
-    internal static BusinessRuleException SheetTaken(int sheetTableDefId, string takenBy)
+    /// <param name="tableName">Name of the table with its code.</param>
+    internal static BusinessRuleException SheetTaken(int sheetTableDefId, string takenBy, LocalizedText tableName)
         => new(
             ErrorCodes.PermitBindingDuplicate,
             $"Таблиця {sheetTableDefId} у цій версії вже прив'язана («{takenBy}»): одна таблиця аркуша - один дозвіл.",
@@ -130,6 +132,7 @@ internal static class PermitBindingErrors
             {
                 ["messageKey"] = "err.ECR-PRM-4101.sheet",
                 ["tableDefId"] = sheetTableDefId.ToString(CultureInfo.InvariantCulture),
+                ["tableName"] = tableName,
                 ["bindingCode"] = takenBy,
             });
 
@@ -148,7 +151,8 @@ internal static class PermitBindingErrors
     /// <summary><c>409 ECR-PRM-4102 rowMode</c>: таблицю з прив'язкою «рядки» не можна зробити <c>Fixed</c>.</summary>
     /// <param name="tableCode">Код таблиці аркуша.</param>
     /// <param name="bindingCode">Код прив'язки, що її тримає.</param>
-    internal static BusinessRuleException SheetRowModeHeld(string tableCode, string bindingCode)
+    /// <param name="tableName">Name of the table with its code.</param>
+    internal static BusinessRuleException SheetRowModeHeld(string tableCode, string bindingCode, LocalizedText tableName)
         => new(
             ErrorCodes.PermitBindingBlocksSheetChange,
             $"Таблиця «{tableCode}» прив'язана до рядків дозволу («{bindingCode}»): фіксовані рядки їх не приймають. Спершу видаліть прив'язку.",
@@ -156,13 +160,15 @@ internal static class PermitBindingErrors
             {
                 ["messageKey"] = "err.ECR-PRM-4102.rowMode",
                 ["tableCode"] = tableCode,
+                ["tableName"] = tableName,
                 ["bindingCode"] = bindingCode,
             });
 
     /// <summary><c>409 ECR-PRM-4102 table</c>: таблицю з прив'язкою не можна видалити.</summary>
     /// <param name="tableCode">Код таблиці аркуша.</param>
     /// <param name="bindingCode">Код прив'язки, що її тримає.</param>
-    internal static BusinessRuleException SheetTableHeld(string tableCode, string bindingCode)
+    /// <param name="tableName">Name of the table with its code.</param>
+    internal static BusinessRuleException SheetTableHeld(string tableCode, string bindingCode, LocalizedText tableName)
         => new(
             ErrorCodes.PermitBindingBlocksSheetChange,
             $"Таблиця «{tableCode}» використовується прив'язкою до дозволу «{bindingCode}»: спершу видаліть прив'язку.",
@@ -170,13 +176,15 @@ internal static class PermitBindingErrors
             {
                 ["messageKey"] = "err.ECR-PRM-4102.table",
                 ["tableCode"] = tableCode,
+                ["tableName"] = tableName,
                 ["bindingCode"] = bindingCode,
             });
 
     /// <summary><c>409 ECR-PRM-4102 column</c>: колонку, зіставлену прив'язкою, не можна видалити.</summary>
     /// <param name="columnCode">Код колонки аркуша.</param>
     /// <param name="bindingCode">Код прив'язки, що її зіставляє.</param>
-    internal static BusinessRuleException SheetColumnHeld(string columnCode, string bindingCode)
+    /// <param name="columnName">Name of the column with its code.</param>
+    internal static BusinessRuleException SheetColumnHeld(string columnCode, string bindingCode, LocalizedText columnName)
         => new(
             ErrorCodes.PermitBindingBlocksSheetChange,
             $"Колонка «{columnCode}» зіставлена прив'язкою до дозволу «{bindingCode}»: спершу змініть або видаліть прив'язку.",
@@ -184,6 +192,7 @@ internal static class PermitBindingErrors
             {
                 ["messageKey"] = "err.ECR-PRM-4102.column",
                 ["columnCode"] = columnCode,
+                ["columnName"] = columnName,
                 ["bindingCode"] = bindingCode,
             });
 
@@ -192,12 +201,13 @@ internal static class PermitBindingErrors
     /// <param name="bindingCode">Код прив'язки, що її тримає.</param>
     /// <param name="previousMax">Стеля до правки; <c>null</c> - без стелі (інший ключ: слова «без стелі» кладе каталог мовою, а не код).</param>
     /// <param name="newMax">Стеля, яку просять.</param>
+    /// <param name="tableName">Name of the table with its code.</param>
     /// <remarks>
     /// ⚠ Ключів два, бо слово «без стелі» не можна вписати параметром: воно потрапило б у ru/kz-текст сирим англійським
     /// літералом. <c>maxRows</c> - були число й нова стеля; <c>maxRowsUnlimited</c> - стелі не було (параметра
     /// <c>previousMax</c> тоді немає зовсім).
     /// </remarks>
-    internal static BusinessRuleException SheetMaxRowsHeld(string tableCode, string bindingCode, int? previousMax, int newMax)
+    internal static BusinessRuleException SheetMaxRowsHeld(string tableCode, string bindingCode, int? previousMax, int newMax, LocalizedText tableName)
         => previousMax is { } previous
             ? new(
                 ErrorCodes.PermitBindingBlocksSheetChange,
@@ -207,6 +217,7 @@ internal static class PermitBindingErrors
                 {
                     ["messageKey"] = "err.ECR-PRM-4102.maxRows",
                     ["tableCode"] = tableCode,
+                    ["tableName"] = tableName,
                     ["bindingCode"] = bindingCode,
                     ["previousMax"] = previous.ToString(CultureInfo.InvariantCulture),
                     ["newMax"] = newMax.ToString(CultureInfo.InvariantCulture),
@@ -219,6 +230,7 @@ internal static class PermitBindingErrors
                 {
                     ["messageKey"] = "err.ECR-PRM-4102.maxRowsUnlimited",
                     ["tableCode"] = tableCode,
+                    ["tableName"] = tableName,
                     ["bindingCode"] = bindingCode,
                     ["newMax"] = newMax.ToString(CultureInfo.InvariantCulture),
                 });
@@ -227,7 +239,9 @@ internal static class PermitBindingErrors
     /// <param name="sheetCode">Код аркуша.</param>
     /// <param name="tableCode">Код прив'язаної таблиці аркуша.</param>
     /// <param name="bindingCode">Код прив'язки, що її тримає.</param>
-    internal static BusinessRuleException SheetHeld(string sheetCode, string tableCode, string bindingCode)
+    /// <param name="sheetName">Name of the sheet with its code.</param>
+    /// <param name="tableName">Name of the table with its code.</param>
+    internal static BusinessRuleException SheetHeld(string sheetCode, string tableCode, string bindingCode, LocalizedText sheetName, LocalizedText tableName)
         => new(
             ErrorCodes.PermitBindingBlocksSheetChange,
             $"Аркуш «{sheetCode}» містить таблицю «{tableCode}», прив'язану до дозволу («{bindingCode}»): спершу видаліть прив'язку.",
@@ -235,7 +249,9 @@ internal static class PermitBindingErrors
             {
                 ["messageKey"] = "err.ECR-PRM-4102.sheet",
                 ["sheetCode"] = sheetCode,
+                ["sheetName"] = sheetName,
                 ["tableCode"] = tableCode,
+                ["tableName"] = tableName,
                 ["bindingCode"] = bindingCode,
             });
 

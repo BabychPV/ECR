@@ -107,6 +107,42 @@ public sealed partial class DocumentStaleResultsStoreTests
         }
     }
 
+    /// <summary>
+    /// The version of the template has no approval any more, the document still holds an old approved state: nothing protects its numbers, the
+    /// next calculation changes them, so the month is marked.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Old_approval_of_a_document_without_workflow_does_not_keep_the_mark_away()
+    {
+        var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
+        await using var _ = db;
+        try
+        {
+            var version = await BoundVersionAsync(db, chain, OutputWithResults);
+            await MonthInstanceAsync(db, chain);
+            await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now);
+            await ApprovedAsync(db, chain, Now.AddHours(1));
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                UPDATE v SET WorkflowMode = {(byte)WorkflowMode.None}
+                  FROM cfg.TemplateVersion AS v JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id WHERE s.Id = {chain.SheetDefId}
+                """));
+
+            var month = Assert.Single(await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
+            Assert.False(month.Approved, "a document without workflow is listed as approved");
+            await MarkAsync(db, chain, Now.AddHours(2));
+
+            Assert.True((await CardAsync(db, chain, YearMonth)).ResultsStale);
+            await AssertEveryReaderAsync(db, chain, stale: true);
+        }
+        finally
+        {
+            await ReleaseMonthRunsAsync(db, chain);
+        }
+    }
+
     /// <summary>A month whose calculated values were saved with the archive shows the saved bindings: it is not reached and gets no mark.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -193,10 +229,10 @@ public sealed partial class DocumentStaleResultsStoreTests
                 Console.WriteLine($"SETTINGS MARKS {months.Count} months: listed in {listed} ms, all in {time.ElapsedMilliseconds} ms");
             }
 
-            // The months, the sheets and one insert per thousand marks. The second insert is for sheets without a table in their month: with
-            // it for every portion there were twelve commands more.
+            // Which way to the months is cheaper, the months, the sheets and one insert per thousand marks. The second insert is for sheets
+            // without a table in their month: with it for every portion there were twelve commands more.
             var seen = counter.Tally.Snapshot();
-            Assert.True(seen.Total <= 2 + (documents * 12 / OutOfDateMarks.PortionSize), seen.Format());
+            Assert.True(seen.Total <= 3 + (documents * 12 / OutOfDateMarks.PortionSize), seen.Format());
 
             Assert.Equal(documents * 12, await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS Value FROM aud.RowChange WHERE Origin = {CellChangeOrigins.CalculationSettings} AND TableDefId = {chain.TableDefId}

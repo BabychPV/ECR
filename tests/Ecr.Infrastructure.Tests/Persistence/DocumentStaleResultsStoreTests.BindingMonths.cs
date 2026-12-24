@@ -86,7 +86,7 @@ public sealed partial class DocumentStaleResultsStoreTests
 
     /// <summary>
     /// A run that started at the moment of the change or later counts, current or still running; an older one only when it is still running
-    /// and the caller asks for it.
+    /// and the caller asks for it. A run of a whole year counts only when it is of a project that has the table.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -103,6 +103,20 @@ public sealed partial class DocumentStaleResultsStoreTests
             Task<bool> AskAsync(DateTime since, bool alsoRunning)
                 => store.RunOverlapsAsync([chain.TableDefId], since, alsoRunning, CancellationToken.None);
 
+            // A run of a whole year that nobody finished, of a project without the table: it cannot have calculated its months.
+            var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+            var foreign = new CalculationRun(other.ProjectId, periodKey: null, triggeredByUserId: null, Now);
+            db.CalculationRuns.Add(foreign);
+            await db.SaveChangesAsync(CancellationToken.None);
+            Assert.False(await AskAsync(Now, alsoRunning: true));
+            foreign.Supersede();
+
+            var year = new CalculationRun(chain.ProjectId, periodKey: null, triggeredByUserId: null, Now);
+            db.CalculationRuns.Add(year);
+            await db.SaveChangesAsync(CancellationToken.None);
+            Assert.True(await AskAsync(Now, alsoRunning: false));
+            year.Supersede();
+            await db.SaveChangesAsync(CancellationToken.None);
             Assert.False(await AskAsync(Now, alsoRunning: true));
 
             await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now);

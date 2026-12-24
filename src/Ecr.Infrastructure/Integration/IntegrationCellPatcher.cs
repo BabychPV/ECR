@@ -52,7 +52,7 @@ namespace Ecr.Infrastructure.Integration;
 /// and the recalculation job — on every run in which nothing
 /// changed.
 /// </remarks>
-public sealed class IntegrationCellPatcher(
+public sealed partial class IntegrationCellPatcher(
     EcrDbContext db,
     IRowStore rowStore,
     ICellStore cellStore,
@@ -73,6 +73,8 @@ public sealed class IntegrationCellPatcher(
     // the saved project period state, as before.
     IPeriodStore? periods = null,
 
+    // Values held back by an approved month. `null` (a direct constructor in tests) — nothing is recorded.
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
     // The intent to recalculate the written documents, in the transaction of the write (RecalcIntentsAtCommit); `null` - a direct
     // constructor in tests.
     IRecalcOutbox? outbox = null) : ICellPatcher
@@ -151,7 +153,7 @@ public sealed class IntegrationCellPatcher(
             .Select(w => new Target(
                 w.TableInstanceId,
                 w.PeriodKey,
-                [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value) { Governed = c.Governed, Source = c.Source })],
+                [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value) { Governed = c.Governed, Waiting = c.Waiting, Source = c.Source })],
                 rowsOf: null))
             .ToList();
 
@@ -201,7 +203,7 @@ public sealed class IntegrationCellPatcher(
         }
 
         var cells = rows
-            .SelectMany(r => r.Cells.Select(c => new PlannedCell(r.RowKey, c.ColumnDefId, c.Value.Raw, c.Value.Kind) { Source = r.Source }))
+            .SelectMany(r => r.Cells.Select(c => new PlannedCell(r.RowKey, c.ColumnDefId, c.Value.Raw, c.Value.Kind) { Waiting = r.Waiting, Source = r.Source }))
             .ToList();
 
         if (cells.Count == 0)
@@ -229,6 +231,9 @@ public sealed class IntegrationCellPatcher(
     {
         /// <summary>✎ D-603: "manual" is decided only by the override mark, not the log (<see cref="IntegrationCellValue.Governed"/>).</summary>
         public bool Governed { get; init; }
+
+        /// <summary>What brings the value (<see cref="IntegrationCellValue.Waiting"/>).</summary>
+        public WaitingValueSource? Waiting { get; init; }
 
         /// <summary>Code of the source, for the journal of changes.</summary>
         public string? Source { get; init; }
@@ -267,6 +272,18 @@ public sealed class IntegrationCellPatcher(
 
         public Routing? Routing { get; set; }
 
+        /// <summary>Whether this table of the document had waiting values when the instance was read.</summary>
+        public bool HasWaiting { get; set; }
+
+        /// <summary>Sheet of the table; <c>0</c> — not read: only values held back need it.</summary>
+        public int SheetDefId { get; set; }
+
+        /// <summary>Column → the instance and period that own its cells, where a table keeps a value of the year once.</summary>
+        public Dictionary<int, (long InstanceId, int PeriodKey)> OwnerOf { get; } = [];
+
+        /// <summary>Sheets and months that hold a cell back, by <c>rowKey:columnCode</c>, for the CURRENT attempt.</summary>
+        public Dictionary<string, List<WaitingBlocker>> Blockers { get; } = new(StringComparer.Ordinal);
+
         /// <summary>Instance rows for the CURRENT attempt.</summary>
         public Dictionary<string, RowState> Existing { get; set; } = [];
 
@@ -275,6 +292,12 @@ public sealed class IntegrationCellPatcher(
         public IntegrationWriteResult? Written { get; set; }
 
         public Exception? Failure { get; set; }
+
+        /// <summary>A month that held its cells back was returned meanwhile: the next attempt plans the write from the present states.</summary>
+        public bool PlanAgain { get; set; }
+
+        /// <summary>The same at the LAST attempt: these cells are neither written nor waiting, so they are told as a conflict.</summary>
+        public HashSet<string> Unsettled { get; } = new(StringComparer.Ordinal);
 
         public bool Pending => Written is null && Failure is null;
     }
@@ -306,10 +329,16 @@ public sealed class IntegrationCellPatcher(
             using (access?.ReuseSliceContexts())
             {
                 await PlanAsync(pending, ct).ConfigureAwait(false);
+                await HoldAsync(pending, attempt, ct).ConfigureAwait(false);
 
                 foreach (var target in pending.Where(t => t.Pending))
                 {
                     var plan = target.Plan!;
+                    if (target.PlanAgain)
+                    {
+                        continue;
+                    }
+
                     if (plan.Rows.Count == 0)
                     {
                         target.Written = new IntegrationWriteResult(
@@ -323,23 +352,26 @@ public sealed class IntegrationCellPatcher(
 
                 if (writing.Count == 0)
                 {
-                    return;
+                    // Still not the end: a month returned meanwhile is planned again, and the values that do not wait any more are released.
+                    outcomes = [];
                 }
-
-                using var intents = RecalcIntentsAtCommit.Begin(
-                    db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))), _stored);
-                outcomes = await patch
-                    .HandleManyAsync(
-                        [.. writing.Select(t => new PatchCellsRequest(
-                            t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows)
-                        {
-                            Sources = SourcesOf(t.Cells),
-                        })],
-                        ct)
-                    .ConfigureAwait(false);
+                else
+                {
+                    using var intents = RecalcIntentsAtCommit.Begin(
+                        db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))), _stored);
+                    outcomes = await patch
+                        .HandleManyAsync(
+                            [.. writing.Select(t => new PatchCellsRequest(
+                                t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows)
+                            {
+                                Sources = SourcesOf(t.Cells),
+                            })],
+                            ct)
+                        .ConfigureAwait(false);
+                }
             }
 
-            var raced = new List<Target>();
+            var raced = pending.Where(t => t.PlanAgain).ToList();
             var anyRace = false;
             for (var i = 0; i < writing.Count; i++)
             {
@@ -354,7 +386,8 @@ public sealed class IntegrationCellPatcher(
                     continue;
                 }
 
-                if (refusal is EcrException ex && (IsRowRace(ex) || IsCreatedMeanwhile(ex)))
+                if (refusal is EcrException ex
+                    && (IsRowRace(ex) || IsCreatedMeanwhile(ex) || await OwnMonthReturnedAsync(target, ex, ct).ConfigureAwait(false)))
                 {
                     anyRace = true;
                     if (attempt >= MaxAttempts)
@@ -387,6 +420,8 @@ public sealed class IntegrationCellPatcher(
 
             pending = raced;
         }
+
+        await ReleaseAsync(targets, ct).ConfigureAwait(false);
     }
 
     private static List<string>? RejectedOf(WritePlan plan) => plan.Rejected.Count == 0 ? null : plan.Rejected;
@@ -407,17 +442,28 @@ public sealed class IntegrationCellPatcher(
     /// </remarks>
     private async Task ResolveTargetsAsync(List<Target> targets, CancellationToken ct)
     {
-        Dictionary<long, (int TableDefId, long DocumentId, long? SheetCopyId, int PeriodKey, int ProjectId)> found;
+        // Asked in the query that runs anyway: with nothing waiting there is not one command more.
+        var asksWaiting = waiting is not null && targets.Any(t => t.Cells.Any(c => c.Waiting is not null));
+        Dictionary<long, (int TableDefId, long DocumentId, long? SheetCopyId, int PeriodKey, int ProjectId, bool HasWaiting)> found;
         if (targets.Count == 1)
         {
             var only = targets[0];
             var one = await db.TableInstances
                 .AsNoTracking()
                 .Where(t => t.Id == only.TableInstanceId && t.PeriodKeyValue == only.PeriodKey.Value)
-                .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t.Id, t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, d.ProjectId })
+                .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new
+                {
+                    t.Id,
+                    t.TableDefId,
+                    t.DocumentId,
+                    t.SheetCopyId,
+                    t.PeriodKeyValue,
+                    d.ProjectId,
+                    HasWaiting = asksWaiting && db.WaitingCellValues.Any(w => w.DocumentId == t.DocumentId && w.TableDefId == t.TableDefId),
+                })
                 .FirstOrDefaultAsync(ct)
                 .ConfigureAwait(false);
-            found = one is null ? [] : new() { [one.Id] = (one.TableDefId, one.DocumentId, one.SheetCopyId, one.PeriodKeyValue, one.ProjectId) };
+            found = one is null ? [] : new() { [one.Id] = (one.TableDefId, one.DocumentId, one.SheetCopyId, one.PeriodKeyValue, one.ProjectId, one.HasWaiting) };
         }
         else
         {
@@ -426,8 +472,17 @@ public sealed class IntegrationCellPatcher(
             found = await db.TableInstances
                 .AsNoTracking()
                 .Where(t => periods.Contains(t.PeriodKeyValue) && ids.Contains(t.Id))
-                .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t.Id, t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, d.ProjectId })
-                .ToDictionaryAsync(t => t.Id, t => (t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, t.ProjectId), ct)
+                .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new
+                {
+                    t.Id,
+                    t.TableDefId,
+                    t.DocumentId,
+                    t.SheetCopyId,
+                    t.PeriodKeyValue,
+                    d.ProjectId,
+                    HasWaiting = asksWaiting && db.WaitingCellValues.Any(w => w.DocumentId == t.DocumentId && w.TableDefId == t.TableDefId),
+                })
+                .ToDictionaryAsync(t => t.Id, t => (t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, t.ProjectId, t.HasWaiting), ct)
                 .ConfigureAwait(false);
         }
 
@@ -451,6 +506,7 @@ public sealed class IntegrationCellPatcher(
 
             target.TableDefId = instance.TableDefId;
             target.DocumentId = instance.DocumentId;
+            target.HasWaiting = instance.HasWaiting;
             target.ProjectId = instance.ProjectId;
         }
 
@@ -546,6 +602,12 @@ public sealed class IntegrationCellPatcher(
     /// </remarks>
     private async Task PlanAsync(List<Target> targets, CancellationToken ct)
     {
+        foreach (var target in targets)
+        {
+            target.Blockers.Clear();
+            target.PlanAgain = false;
+        }
+
         // 1. Row versions.
         if (targets.Count == 1)
         {
@@ -631,6 +693,11 @@ public sealed class IntegrationCellPatcher(
                 if (skippedApproved.Count > 0)
                 {
                     ownerApprovedOf[target] = SkipsOf(changed, skippedApproved);
+                    foreach (var (cell, month) in skippedApproved)
+                    {
+                        target.Blockers[cell] = [OwnMonth(int.Parse(month, System.Globalization.CultureInfo.InvariantCulture))];
+                    }
+
                     changed = [.. changed.Where(c => !skippedApproved.ContainsKey($"{c.Cell.RowKey}:{c.Column.Code}"))];
                 }
 
@@ -1139,7 +1206,9 @@ public sealed class IntegrationCellPatcher(
                     }
                     else if (decision is { IsAllowed: false, Reason: EditDenyReason.DependentMonthsLocked })
                     {
-                        approved[$"{rowKey}:{code}"] = MonthsOf(decision, target);
+                        var held = $"{rowKey}:{code}";
+                        approved[held] = MonthsOf(decision, target);
+                        target.Blockers[held] = BlockersOf(decision);
                     }
                 }
             }

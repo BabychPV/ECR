@@ -11,6 +11,7 @@ namespace Ecr.Application.Ports;
 /// <param name="PermitTableCode">Код таблиці типу.</param>
 /// <param name="HeaderFieldCode">Код поля шапки; <c>null</c> - поля шапки немає.</param>
 /// <param name="SheetColumnCodes">Коди колонок аркуша за ідентифікатором.</param>
+/// <param name="FacilityFieldCode">Code of the header field of the same version with the document facility role; <c>null</c> - there is none.</param>
 public sealed record PermitBindingView(
     PermitSheetBinding Binding,
     IReadOnlyList<PermitSheetBindingColumn> Columns,
@@ -18,7 +19,8 @@ public sealed record PermitBindingView(
     string PermitTypeCode,
     string PermitTableCode,
     string? HeaderFieldCode,
-    IReadOnlyDictionary<int, string> SheetColumnCodes);
+    IReadOnlyDictionary<int, string> SheetColumnCodes,
+    string? FacilityFieldCode = null);
 
 /// <summary>Легка ознака прив'язки для екрана документа (PM-11b): лише наявність, режим і коди - без даних дозволу.</summary>
 /// <param name="SheetTableDefId">Таблиця аркуша.</param>

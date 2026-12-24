@@ -91,6 +91,24 @@ public sealed class GetCalculationIssuesFormulaErrorsTests
     }
 
     /// <summary>
+    /// fx-approved-month-mark: a mark of an approved month is an entry of its own - not counted into the error its source cell has, not merged
+    /// with other marks: each number has to be found.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Marks_of_an_approved_month_are_listed_cell_by_cell()
+    {
+        var result = await Arrange(deny: false, marks: 2).HandleAsync(Document, Period, null, CancellationToken.None);
+
+        var marks = result.FormulaErrors!.Where(e => e.ErrorCode == FormulaError.ApprovedCode).ToList();
+        Assert.Equal(["M1", "M2"], marks.Select(m => m.RowKey).ToList());
+        Assert.All(marks, m => Assert.Equal(("C", 0), (m.Source!.ColumnCode, m.DependentCount)));
+        Assert.Equal(0, Assert.Single(result.FormulaErrors!, e => e.ColumnCode == "C").DependentCount);
+        Assert.Equal(5, result.FormulaErrorTotal);
+    }
+
+    /// <summary>
     /// ✎ B78 (людина 13.11: «назви палива, а не 36/37/39»): значення довідникової колонки входу — назва запису мовою
     /// користувача; числове значення, якого сховище назвою не підтвердило (B=0), лишається як є.
     /// </summary>
@@ -118,7 +136,7 @@ public sealed class GetCalculationIssuesFormulaErrorsTests
     }
 
     private static GetCalculationIssuesHandler Arrange(
-        bool deny, int blockedRows = 0, Action<IFormulaErrorStore, int>? configure = null)
+        bool deny, int blockedRows = 0, int marks = 0, Action<IFormulaErrorStore, int>? configure = null)
     {
         var template = new TemplateBuilder();
         var visibleSheet = template.Sheet("S1");
@@ -160,6 +178,9 @@ public sealed class GetCalculationIssuesFormulaErrorsTests
         [
             .. Enumerable.Range(0, blockedRows).Select(_ =>
                 View(Row(t1.Id, d.Id, FormulaError.BlockedKind, null, t1.Id, c.Id) with { SourceRowKey = "R7" },
+                    "T1", "D", "[C] * 2", "T1", "C")),
+            .. Enumerable.Range(1, marks).Select(i =>
+                View(Row(t1.Id, d.Id, FormulaError.BlockedKind, null, t1.Id, c.Id) with { RowKey = $"M{i}", SourceRowKey = "R7", ErrorCode = FormulaError.ApprovedCode },
                     "T1", "D", "[C] * 2", "T1", "C")),
             View(Row(t1.Id, c.Id, FormulaError.ErrorKind, inputs, null, null), "T1", "C", "[A] / [B] + [T2].[R1].[X]", null, null),
             View(Row(t1.Id, d.Id, FormulaError.BlockedKind, null, t2.Id, x.Id), "T1", "D", "[C] * 2", "T2", "X"),

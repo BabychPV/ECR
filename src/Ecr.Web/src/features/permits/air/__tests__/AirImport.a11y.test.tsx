@@ -85,7 +85,7 @@ describe('Air limits - доступність', { timeout: 300_000 }, () => {
     it(`${colorScheme}: майстер - файл, відповідність, перегляд, результат`, async () => {
       const { container } = render(
         <Shell colorScheme={colorScheme}>
-          <AirImportWizard permitId={5} permitNumber="KZ09TST00000009" mayImport mayEditProfile />
+          <AirImportWizard permitId={5} typeCode="AIR" permitNumber="KZ09TST00000009" mayImport mayEditProfile />
         </Shell>,
       );
       await screen.findByRole('textbox', { name: new RegExp('^' + text('permits.air.import.region.label')) });

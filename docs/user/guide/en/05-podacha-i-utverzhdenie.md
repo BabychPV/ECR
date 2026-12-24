@@ -63,6 +63,7 @@ In “My tasks” (section 6), all sheets returned to you are collected in one l
 - “Compare versions” shows what changed between two submissions or between a submission and the current state (“From version”, “To version”, “Compare”). Only versions of the same period are compared.
 - “Check” and the “Issues” tab work the same way as for the executor.
 - Before approving, check that the banner “These results are out of date” is not shown. The server does not let through a submission with out-of-date numbers, but if the data changed after the submission, approval does not check this by itself. If the banner is there, return the sheet to the executor with the reason “recalculate the results”.
+- On a submitted sheet the table frames the cells whose value is not the submitted one any more: new data from a source or a calculation. The hint of the cell says what was submitted. If the submitted number is not known for certain, for example because a methodology binding or a value its rule uses was changed after the submission, the cell has no frame and is counted above the table as not compared. One case is not recognised: a rule that was changed without a record, by publishing a script or importing a template. After such a change return the sheet and have it submitted again.
 
 ## 5.8. Approve
 
@@ -79,6 +80,7 @@ If a multi-step approval route is set for the project, the sheet goes through th
 - “Reject” — for a submitted sheet. The reason is required: the author will see exactly this text.
 - “Return for edits” — for a submitted or an already approved sheet. A special right is needed. In a project where work goes “via the owner”, the document owner can also do it, and while the owner is away, the owner’s deputy. The reason is required and stays in the log forever.
 - A closed period must first be reopened by an administrator.
+- A calculated value that is the same for the whole year (a column without a month) does not change while any month of the year is approved. The Issues list names the column and the approved months. After you reopen these months, it is calculated again by itself. Totals for the year made by formulas are different: they follow the open months and may change.
 
 ## 5.10. Email notifications
 

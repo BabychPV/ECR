@@ -20,7 +20,10 @@ import { requestCompareVersions, useRequiredHeader } from './header/headSignals'
 import { headSlotRef, useHeadSlot } from './header/headSlots';
 import { requestIssuesTab } from './notices/useOpenStatus';
 import { useStaleResultsReminder, type StaleReminderState } from './useStaleResultsReminder';
+import { useWaitingMonths } from '@/features/grid/waitingMarks';
+import { publishIssueReopenAction } from './issues/issueReopenAction';
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
+import { SourceRefreshItem, SourceRefreshLine } from './sourceRefresh/SourceRefresh';
 import { t } from '@/shared/i18n';
 
 // ⚠ `import()` — the same chunk as before in `DocumentPage` (`D-132`): the import
@@ -169,7 +172,17 @@ export function DocumentActionBar({
         : { loading: recalculate.loading, running: recalculate.running, blockedReason: recalculate.blockedReason, run: recalculate.run },
     );
   });
-  useEffect(() => () => publishIssueRecalcAction(null), []);
+  useEffect(() => {
+    const reopen = actions.reopen;
+    publishIssueReopenAction(reopen === null ? null : { months: reopen.periodKey === null ? [periodKey] : reopen.options, ask: reopen.askFor });
+  });
+  useEffect(
+    () => () => {
+      publishIssueRecalcAction(null);
+      publishIssueReopenAction(null);
+    },
+    [],
+  );
   // ✎ D-441 CLS: until the server answers WHETHER and WHICH period to submit, the final shape of the actions row is unknown
   // (a «Submit: <period>» button, ▾, «Next to submit: …» or nothing) — a skeleton instead of the actions (`DocumentToolbar`,
   // `ActionsPlaceholder`). The decision lives in the model (`useSheetActions().submitPending`):
@@ -183,6 +196,7 @@ export function DocumentActionBar({
   // ✎ LIVE-STATUS: a foreign transition, the new state is on the way — process buttons are in place but unavailable (focus stays).
   const staleProps = actions.stale ? { 'data-disabled': true, 'aria-disabled': true } : {};
   const queryClient = useQueryClient();
+  const sourceValues = useWaitingMonths();
   const month = useActionMonth(documentId, sheetDefId, actions, decideMonth, monthInAddress);
   // ✎ P-1204-ACTION-BAR-A: a yearly document — actions only of the SELECTED month and without its name; the rest — as before.
   const eff = month.active
@@ -403,6 +417,8 @@ export function DocumentActionBar({
         </Text>
       </Menu.Item>
     ) : null,
+    // ⚠ Inside «More», mounted only while the menu is open: only then is the server asked whether and how old.
+    <SourceRefreshItem key="source-refresh" documentId={documentId} sheetDefId={sheetDefId} sheetCopyId={sheetCopyId} periodKey={shownMonth ?? periodKey} statusPeriodKey={periodKey} />,
     // ✎ PERF-01 (D-564a): the year's «Full recalculation» — only with the Calculation.Recalculate right (the boundary is on the server).
     actions.recalculate?.runFull != null ? (
       <Menu.Item
@@ -517,7 +533,7 @@ export function DocumentActionBar({
   // A locked month (`Submittable` in the DTO ignores period state) — a CHECK row without an action.
   const earlierSubmittable = earlierPeriod !== null && acceptsSubmit(earlierPeriod);
   const strip = month.active ? (
-    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} reasons={returnReasons} />
+    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} reasons={returnReasons} sourceValues={sourceValues} />
   ) : null;
 
   return (
@@ -628,6 +644,8 @@ export function DocumentActionBar({
           </Button>
         )}
       </DocumentToolbar>
+
+      <SourceRefreshLine documentId={documentId} sheetDefId={sheetDefId} sheetCopyId={sheetCopyId} periodKey={shownMonth ?? periodKey} statusPeriodKey={periodKey} />
 
       {/* ✎ doc-head-a2: rows under the state — ONLY when there is a reason: decision summary, a warning with an action, «Waiting for you»,
           a return with a reason and «Reply» (⛔ `F-18`: WHY nothing can be changed here — right under the actions row). */}

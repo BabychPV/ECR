@@ -235,6 +235,7 @@ public sealed class SaveRegistryHierarchyHandler(
                 }
 
                 definition.UseHierarchy(request.IsHierarchical);
+                _ = Nae.NaeTreeNodePolicy.GiveNumberItsRole(definition);
                 definition.BumpDataRevision();
                 definition.MarkDefinitionUpdated(userId, clock.UtcNow);
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
@@ -357,8 +358,7 @@ public sealed class GetRegistryTreeHandler(
         }
 
         var naeCodes = new Dictionary<long, string>();
-        if (definition.Fields.FirstOrDefault(f => string.Equals(f.Code, "NaeCode", StringComparison.OrdinalIgnoreCase)
-                                                  && f.DataType == CellDataType.String) is { } naeField)
+        if (RegistryFieldRoles.Find(definition, RegistryFieldRoles.NaeCode) is { } naeField)
         {
             var ids = visible.Where(e => included.Contains(e.Id)).Select(e => e.Id).ToList();
             foreach (var v in await registries.ListValuesForEntriesAsync(ids, ct).ConfigureAwait(false))

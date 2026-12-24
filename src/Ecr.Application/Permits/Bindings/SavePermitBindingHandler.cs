@@ -112,7 +112,7 @@ public sealed class SavePermitBindingHandler(
             }
 
             var existing = await bindings.FindForUpdateAsync(templateVersionId, bindingCode.Value, innerCt).ConfigureAwait(false);
-            await EnsureNoDuplicateAsync(templateVersionId, bindingCode.Value, input.SheetTableDefId, existing, innerCt).ConfigureAwait(false);
+            await EnsureNoDuplicateAsync(templateVersionId, bindingCode.Value, input.SheetTableDefId, existing, context.Sheet?.Label ?? new(), innerCt).ConfigureAwait(false);
 
             if (existing is not null
                 && (existing.SheetTableDefId != input.SheetTableDefId
@@ -215,11 +215,14 @@ public sealed class SavePermitBindingHandler(
             : new SheetTableInfo(
                 sheetTable.Id, sheetTable.Code, sheetTable.RowMode, sheetTable.MaxDynamicRows,
                 [.. sheetTable.Columns.Where(c => !c.IsDeleted).Select(c => new SheetColumnInfo(
-                    c.Id, c.Code, c.DataType, c.UnitId, c.Precision, c.Scale, c.IsReadOnly, c.LookupRegistryDefId))]);
+                    c.Id, c.Code, c.DataType, c.UnitId, c.Precision, c.Scale, c.IsReadOnly, c.LookupRegistryDefId))])
+            {
+                Label = sheetTable.NameL10n.Labelled(sheetTable.Code),
+            };
 
         var headers = structure.HeaderFields
             .Where(h => !h.IsDeleted)
-            .Select(h => new HeaderFieldInfo(h.Id, h.Code, h.DataType, h.LookupRegistryDefId))
+            .Select(h => new HeaderFieldInfo(h.Id, h.Code, h.DataType, h.LookupRegistryDefId, h.SystemRole))
             .ToList();
 
         var definition = await registries.FindDefinitionByIdAsync(table.RegistryDefId, ct).ConfigureAwait(false);
@@ -248,12 +251,13 @@ public sealed class SavePermitBindingHandler(
     }
 
     private async Task EnsureNoDuplicateAsync(
-        int templateVersionId, string code, int sheetTableDefId, PermitSheetBinding? existing, CancellationToken ct)
+        int templateVersionId, string code, int sheetTableDefId, PermitSheetBinding? existing, LocalizedText tableName,
+        CancellationToken ct)
     {
         var owner = await bindings.FindCodeBySheetTableAsync(templateVersionId, sheetTableDefId, ct).ConfigureAwait(false);
         if (owner is not null && (existing is null || !string.Equals(owner, existing.Code, StringComparison.Ordinal)))
         {
-            throw PermitBindingErrors.SheetTaken(sheetTableDefId, owner);
+            throw PermitBindingErrors.SheetTaken(sheetTableDefId, owner, tableName);
         }
 
         // ⚠ Код унікальний по ВСІЙ системі (UQ_PermitSheetBinding_Code): однаковий код в іншій версії теж зайнятий.

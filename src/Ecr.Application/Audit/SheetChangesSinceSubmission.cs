@@ -4,6 +4,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -27,6 +28,12 @@ public sealed record ChangesSinceSubmissionPage(
 /// <param name="RowsWaitToRemove">Rows the source has no more; they are removed when the sheet is returned to work.</param>
 public sealed record ChangesSinceSubmissionTotals(
     int Cells, bool MoreCells, int ResultChanges, int RowsWaitToAdd, int RowsWaitToRemove);
+
+/// <summary>Records of a sheet counted before its lock, and the state of the journal they belong to.</summary>
+/// <param name="SubmittedTicks">The submission.</param>
+/// <param name="DocumentRecords">Records of the document in the months of the sheet when they were counted.</param>
+/// <param name="SheetRecords">Records of the sheet.</param>
+public sealed record SheetRecordsAhead(long SubmittedTicks, long DocumentRecords, long SheetRecords);
 
 /// <summary>
 /// The numbers that changed after the submission, for the person who approves, and the check that the decision belongs to the
@@ -60,6 +67,9 @@ public sealed class SheetChangesSinceSubmission(
     public const int RecordsPerPage = 500;
 
     private const int CellTag = 0;
+
+    /// <summary>How often the records are counted before the lock, when the document is being written into.</summary>
+    private const int CountsAhead = 3;
 
     /// <summary>A page of the changes.</summary>
     /// <param name="documentId">Document.</param>
@@ -104,14 +114,36 @@ public sealed class SheetChangesSinceSubmission(
 
         // The token first: what is written between the reads makes it older than the list, so the approval asks to look again; the
         // other order would vouch for numbers the list doesn't have.
-        var mark = await store.ReadMarkAsync(scope, 0, ct).ConfigureAwait(false);
-        var records = await store.CountRecordsAsync(scope, ct).ConfigureAwait(false);
+        var (seen, mark) = await SeenAtAsync(scope, ct).ConfigureAwait(false);
         var page = await ReadPageAsync(scope, size, null, ct).ConfigureAwait(false);
         return new ChangesSinceSubmissionPage(
-            at, new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote).ToString(),
+            at, seen.ToString(),
             new ChangesSinceSubmissionTotals(
                 page.Count, page.MoreCells, mark.ResultChanges, mark.RowsWaitToAdd, mark.RowsWaitToRemove),
             page.Items, page.Next);
+    }
+
+    /// <summary>
+    /// The token of the sheet as it is now, for an approval that brings none: read when the request begins, before its locks, so that what
+    /// comes while it waits for them refuses it too. <c>null</c> — the sheet is not submitted.
+    /// </summary>
+    /// <param name="bounds">What the person may read.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<string?> SeenNowAsync(SubmittedSheetScope bounds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(bounds);
+        var state = (await workflow.GetSheetsAsync(bounds.DocumentId, PeriodKey.Parse(bounds.PeriodKey), ct).ConfigureAwait(false))
+            .FirstOrDefault(s => s.SheetDefId == bounds.SheetDefId && s.SheetCopyId == bounds.SheetCopyId);
+        return state is { Status: DocumentStatus.Submitted, SubmittedAt: { } submittedAt }
+            ? (await SeenAtAsync(bounds with { SubmittedAt = submittedAt }, ct).ConfigureAwait(false)).Seen.ToString()
+            : null;
+    }
+
+    private async Task<(Seen Seen, SubmittedSheetMark Mark)> SeenAtAsync(SubmittedSheetScope scope, CancellationToken ct)
+    {
+        var mark = await store.ReadMarkAsync(scope, 0, ct).ConfigureAwait(false);
+        var records = await store.CountRecordsAsync(scope, ct).ConfigureAwait(false);
+        return (new Seen(scope.SubmittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote, mark.RowRecords), mark);
     }
 
     /// <summary>What the current person may read of the sheet; the moment of the submission is set by the caller.</summary>
@@ -120,8 +152,9 @@ public sealed class SheetChangesSinceSubmission(
     /// <param name="key">Period.</param>
     /// <param name="sheetCopyId">Copy of the sheet.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="closed">Gets the columns that belong to another month, where the person may not see them.</param>
     public async Task<SubmittedSheetScope> ScopeAsync(
-        long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, CancellationToken ct)
+        long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, CancellationToken ct, ICollection<int>? closed = null)
     {
         var document = await getDocument.HandleAsync(documentId, key.Value, ct).ConfigureAwait(false)
                        ?? throw GetSheetActivityHandler.NotFound(documentId);
@@ -129,30 +162,123 @@ public sealed class SheetChangesSinceSubmission(
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         await DocumentVisibility
             .RequireInDocumentAsync(access, profile, documentId, document.ProjectId, Permission, ct).ConfigureAwait(false);
+        return await ScopeOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, closed, ct).ConfigureAwait(false)
+               ?? throw GetSheetActivityHandler.NotFound(documentId);
+    }
 
+    /// <summary>
+    /// The same for an approval that brings no token: the mark is only compared on the server, so the right to approve is enough and the
+    /// right to open documents (<see cref="Permission"/>), which the list on the screen needs, is not asked for.
+    /// </summary>
+    /// <param name="profile">The approver, whose right to approve this sheet is checked already.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="key">Period.</param>
+    /// <param name="sheetCopyId">Copy of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>null</c> — no column of the sheet is readable: there is nothing to compare.</returns>
+    public Task<SubmittedSheetScope?> ScopeOfApproverAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, CancellationToken ct)
+        => ScopeOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, closed: null, ct);
+
+    private async Task<SubmittedSheetScope?> ScopeOfAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, ICollection<int>? closed,
+        CancellationToken ct)
+    {
         var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var readable = anyPeriod.InPeriod(key);
         var columns = readable.VisibleColumnIdsOfSheet(sheetDefId);
         if (readable.SheetCodeOf(sheetDefId) is null || columns is null)
         {
-            throw GetSheetActivityHandler.NotFound(documentId);
+            return null;
         }
 
         var owners = await OwnerPeriodColumns
-            .CollectAsync(monthRouter, metadata, anyPeriod, documentId, key, columns, ct, sheetDefId: sheetDefId)
+            .CollectAsync(monthRouter, metadata, anyPeriod, documentId, key, columns, ct, sheetDefId: sheetDefId, closed: closed)
             .ConfigureAwait(false);
         (columns, owners) = await GetSheetActivityHandler
             .WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
-        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners);
+        var otherMonths = sheetCopyId is null
+            ? (await RowMonthsAsync(documentId, sheetDefId, key, ct).ConfigureAwait(false))
+                .Where(r => r.Month != key.Value % 100).Select(r => r.Row).ToList()
+            : null;
+        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners, otherMonths);
+    }
+
+    /// <summary>
+    /// A year table with its months in rows is kept whole in one month, and an approval protects the rows of its own month. A change of
+    /// another month's row is for the person who approves that month. A copy of the sheet keeps a table of its own in every month.
+    /// </summary>
+    /// <returns>The rows of the sheet that have a month, with it; the list and the frames of the grid go by the same answer.</returns>
+    internal async Task<IReadOnlyList<(RowOfTable Row, int Month)>> RowMonthsAsync(
+        long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true } || metadata is null
+            || await monthRouter.GetDocumentAsync(documentId, key, ct).ConfigureAwait(false) is not { } document)
+        {
+            return [];
+        }
+
+        var snapshot = await metadata.GetAsync(document.TemplateVersionId, ct).ConfigureAwait(false);
+        return
+        [
+            .. from table in snapshot.Sheets.Where(s => s.Id == sheetDefId).SelectMany(s => s.Tables)
+               where RowMonths.Has(table) && monthRouter.AppliesToTable(table)
+               from row in table.Rows
+               let month = row.IsDeleted ? null : RowMonths.Of(snapshot, table.Id, row.RowKeyValue)
+               where month is not null
+               select (new RowOfTable(table.Id, row.RowKeyValue), month.Value),
+        ];
+    }
+
+    /// <summary>
+    /// Counts the records of the sheet before its lock is taken, for <see cref="EnsureSeenAsync"/>: everybody who writes into the sheet
+    /// waits for that lock, and the count grows with the changes of the sheet (292,000 of them: 3.7 s of CPU on a copy).
+    /// </summary>
+    /// <param name="scope">What the person may read.</param>
+    /// <param name="seen">Token of the list on the screen.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The count and the state of the journal it belongs to; <c>null</c> — not a token.</returns>
+    /// <remarks>
+    /// The mark is read before the count: while the journal still has the marked number of records under the lock, nothing has been written
+    /// since, so the count holds. When something is written during the count, it is counted again, <see cref="CountsAhead"/> times at most;
+    /// what comes after that is counted under the lock.
+    /// </remarks>
+    public async Task<SheetRecordsAhead?> CountAheadAsync(SubmittedSheetScope scope, string seen, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(seen);
+        if (Seen.Parse(seen) is not { } known || known.SubmittedTicks > DateTime.MaxValue.Ticks)
+        {
+            return null;
+        }
+
+        var then = scope with { SubmittedAt = new DateTime(known.SubmittedTicks, DateTimeKind.Utc) };
+        var ahead = new SheetRecordsAhead(known.SubmittedTicks, known.DocumentRecords, known.SheetRecords);
+        for (var count = 0; count < CountsAhead; count++)
+        {
+            var mark = await store.ReadMarkAsync(then, known.ResultNote, ct).ConfigureAwait(false);
+            if (mark.DocumentRecords == ahead.DocumentRecords)
+            {
+                break;
+            }
+
+            ahead = new SheetRecordsAhead(
+                known.SubmittedTicks, mark.DocumentRecords, await store.CountRecordsAsync(then, ct).ConfigureAwait(false));
+        }
+
+        return ahead;
     }
 
     /// <summary>Refuses the approval when something was written after the person had read the list.</summary>
     /// <param name="scope">What the person may read.</param>
     /// <param name="state">State of the sheet, read under its exclusive lock.</param>
     /// <param name="seen">Token of the list on the screen.</param>
+    /// <param name="ahead">What was counted before the lock (<see cref="CountAheadAsync"/>).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="ConcurrencyConflictException">Numbers have changed since.</exception>
-    public async Task EnsureSeenAsync(SubmittedSheetScope scope, ApprovalState state, string seen, CancellationToken ct)
+    public async Task EnsureSeenAsync(
+        SubmittedSheetScope scope, ApprovalState state, string seen, SheetRecordsAhead? ahead, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(state);
@@ -166,15 +292,17 @@ public sealed class SheetChangesSinceSubmission(
         var known = Seen.Parse(seen) is { } parsed && parsed.SubmittedTicks == submittedAt.Ticks ? parsed : null;
         var now = scope with { SubmittedAt = submittedAt };
         var mark = await store.ReadMarkAsync(now, known?.ResultNote ?? 0, ct).ConfigureAwait(false);
-        var sameResults = known is not null && mark.LastResultNote == known.ResultNote;
-        if (sameResults && mark.DocumentRecords == known!.DocumentRecords)
+        var sameButCells = known is not null && mark.LastResultNote == known.ResultNote && mark.RowRecords == known.RowRecords;
+        if (sameButCells && mark.DocumentRecords == known!.DocumentRecords)
         {
             return;
         }
 
         // Something was written into the document in these months; whether into this sheet, only its own records tell.
-        var records = await store.CountRecordsAsync(now, ct).ConfigureAwait(false);
-        if (sameResults && records == known!.SheetRecords)
+        var records = ahead is not null && ahead.SubmittedTicks == submittedAt.Ticks && ahead.DocumentRecords == mark.DocumentRecords
+            ? ahead.SheetRecords
+            : await store.CountRecordsAsync(now, ct).ConfigureAwait(false);
+        if (sameButCells && records == known!.SheetRecords)
         {
             return;
         }
@@ -186,20 +314,20 @@ public sealed class SheetChangesSinceSubmission(
             {
                 ["messageKey"] = ChangedSinceSeenMessageKey,
                 ["count"] = Math.Max(1, records - (known?.SheetRecords ?? 0) + mark.ResultChanges).ToString(CultureInfo.InvariantCulture),
-                ["seenChanges"] = new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote).ToString(),
+                ["seenChanges"] = new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote, mark.RowRecords).ToString(),
             });
     }
 
     /// <summary>What a list was read at; travels to the screen and back as a text.</summary>
-    private sealed record Seen(long SubmittedTicks, long DocumentRecords, long SheetRecords, long ResultNote)
+    private sealed record Seen(long SubmittedTicks, long DocumentRecords, long SheetRecords, long ResultNote, long RowRecords)
     {
         public override string ToString()
-            => string.Create(CultureInfo.InvariantCulture, $"{SubmittedTicks}-{DocumentRecords}-{SheetRecords}-{ResultNote}");
+            => string.Create(CultureInfo.InvariantCulture, $"{SubmittedTicks}-{DocumentRecords}-{SheetRecords}-{ResultNote}-{RowRecords}");
 
         public static Seen? Parse(string text)
         {
             var parts = text.Trim().Split('-');
-            var numbers = new long[4];
+            var numbers = new long[5];
             if (parts.Length != numbers.Length)
             {
                 return null;
@@ -213,7 +341,7 @@ public sealed class SheetChangesSinceSubmission(
                 }
             }
 
-            return new Seen(numbers[0], numbers[1], numbers[2], numbers[3]);
+            return new Seen(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]);
         }
     }
 

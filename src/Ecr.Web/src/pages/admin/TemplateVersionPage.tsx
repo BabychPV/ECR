@@ -23,6 +23,7 @@ import type {
   DeprecateVersionRequest,
   PublishVersionRequest,
   TemplateColumnDto,
+  TemplateConnectionsDto,
   TemplateStructureDto,
   VersionIdResponse,
 } from '@/api/types';
@@ -283,6 +284,12 @@ const ConfirmModal = lazy(async () => ({ default: (await loadConfirmModal()).Con
 const TemplateVersionImpactNote = lazy(async () => ({
   default: (await import('@/features/reportDatasets/TemplateVersionImpactNote')).TemplateVersionImpactNote,
 }));
+const TemplateConnectionsNote = lazy(async () => ({
+  default: (await import('@/features/templates/TemplateConnections')).TemplateConnectionsNote,
+}));
+const TemplateConnectionsAnswer = lazy(async () => ({
+  default: (await import('@/features/templates/TemplateConnections')).TemplateConnectionsAnswer,
+}));
 const PublishProblemsAlert = lazy(async () => ({
   default: (await import('@/features/templates/PublishProblems')).PublishProblemsAlert,
 }));
@@ -465,6 +472,8 @@ function TemplateVersionEditor(): JSX.Element {
   const [cloning, setCloning] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishProblems, setPublishProblems] = useState<DiagnosticInfo[]>([]);
+  // What the publication connected by its own answer: the version may have changed since the dialog asked.
+  const [connections, setConnections] = useState<TemplateConnectionsDto | null>(null);
   const [deprecating, setDeprecating] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [editing, setEditing] = useState<TemplateColumnDto | null>(null);
@@ -582,11 +591,13 @@ function TemplateVersionEditor(): JSX.Element {
    */
   const publish = useMutation({
     mutationFn: (reason: string) =>
-      apiFetch(`/api/v1/template-versions/${id}/publish`, {
+      apiFetch<TemplateConnectionsDto | null>(`/api/v1/template-versions/${id}/publish`, {
         method: 'POST',
         body: JSON.stringify({ reason } satisfies PublishVersionRequest),
       }),
-    onSuccess: async () => {
+    onSuccess: async (answer) => {
+      setConnections(answer ?? null);
+
       // ⛔ X-33: the version state (and with it "Publish" / "Withdraw from use") the page
       // reads from the template's version LIST — without invalidating it after publish
       // the "Publish" button remained, and "Withdraw" appeared only after reload.
@@ -1165,6 +1176,12 @@ function TemplateVersionEditor(): JSX.Element {
         </Suspense>
       )}
 
+      {connections !== null && (
+        <Suspense fallback={null}>
+          <TemplateConnectionsAnswer connections={connections} onClose={() => setConnections(null)} />
+        </Suspense>
+      )}
+
       {can(session.data, 'Template.Publish') && versionsList.error !== null && (
         <ErrorAlert error={versionsList.error} onRetry={() => void versionsList.refetch()} />
       )}
@@ -1444,6 +1461,10 @@ function TemplateVersionEditor(): JSX.Element {
             onConfirm={(reason) => publish.mutate(reason)}
             onClose={() => setPublishing(false)}
           >
+            {/* fx-publish-connects-columns: which result columns get a methodology by themselves, and which stay empty. */}
+            <Suspense fallback={null}>
+              <TemplateConnectionsNote templateVersionId={id} enabled={publishing} />
+            </Suspense>
             {/* Consequences for report sets: display only, does not block publishing (PLAN.md of report sets, 6.2). */}
             <Suspense fallback={null}>
               <TemplateVersionImpactNote templateVersionId={id} enabled={publishing} />
@@ -1576,6 +1597,7 @@ function TemplateVersionEditor(): JSX.Element {
                     disabled={!canEditSheets}
                     saving={saveColumnMutation.isPending}
                     templateVersionId={id}
+                    tableId={columnEdit.tableId}
                     onChange={setDraft}
                     onSubmit={() => saveColumnMutation.mutate({ tableId: columnEdit.tableId, draft })}
                     onCancel={() => setColumnEdit(null)}
@@ -1650,6 +1672,11 @@ function TemplateVersionEditor(): JSX.Element {
                     structure.data?.sheets
                       .flatMap((sheet) => sheet.tables)
                       .find((table) => table.id === rowEdit.tableId)?.rows ?? []
+                  }
+                  hasRowMonths={
+                    structure.data?.sheets
+                      .flatMap((sheet) => sheet.tables)
+                      .some((table) => table.id === rowEdit.tableId && table.layoutKind === 'PerPeriodInstance') ?? false
                   }
                 />
               </Suspense>

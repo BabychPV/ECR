@@ -41,42 +41,42 @@ describe('StructureTree', () => {
   const draft = draftFixture();
 
   it('вузол «Permit details» з кількістю полів і таблиці з кількістю стовпців', () => {
-    show(<StructureTree draft={draft} headerFieldCount={8} selected="Discharge" editable onSelect={() => undefined} open />);
+    show(<StructureTree draft={draft} selected="Discharge" editable onSelect={() => undefined} open />);
     const tree = screen.getByRole('complementary', { name: 'Tables of this type' });
     const buttons = within(tree).getAllByRole('button').filter((b) => b.className.includes('pt-node'));
-    expect(buttons.map((b) => b.textContent)).toEqual(['Permit details8', 'Discharge3', 'Storage1']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Permit details3', 'Discharge3', 'Storage1']);
   });
 
   it('aria-current лише на вибраному вузлі', () => {
-    show(<StructureTree draft={draft} headerFieldCount={8} selected="Storage" editable onSelect={() => undefined} open />);
+    show(<StructureTree draft={draft} selected="Storage" editable onSelect={() => undefined} open />);
     const nodes = screen.getAllByRole('button').filter((b) => b.className.includes('pt-node'));
     expect(nodes.filter((b) => b.getAttribute('aria-current') === 'true').map((b) => b.textContent)).toEqual(['Storage1']);
   });
 
   it('клік по вузлу повідомляє код; для шапки — HeadNode', () => {
     const onSelect = vi.fn();
-    show(<StructureTree draft={draft} headerFieldCount={8} selected="Storage" editable onSelect={onSelect} open />);
+    show(<StructureTree draft={draft} selected="Storage" editable onSelect={onSelect} open />);
     fireEvent.click(screen.getByRole('button', { name: /^Discharge/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Permit details/ }));
     expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['Discharge', HeadNode]);
   });
 
   it('кнопки «Add table» (дві) є лише для правної чернетки', () => {
-    show(<StructureTree draft={draft} headerFieldCount={8} selected="Storage" editable onSelect={() => undefined} open />);
+    show(<StructureTree draft={draft} selected="Storage" editable onSelect={() => undefined} open />);
     expect(screen.getByRole('button', { name: 'Add table' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add another table' })).toBeTruthy();
     cleanup();
-    show(<StructureTree draft={draft} headerFieldCount={8} selected="Storage" editable={false} onSelect={() => undefined} open />);
+    show(<StructureTree draft={draft} selected="Storage" editable={false} onSelect={() => undefined} open />);
     expect(screen.queryByRole('button', { name: /Add/ })).toBeNull();
   });
 
   it('без таблиць — чесне пояснення', () => {
-    show(<StructureTree draft={{ ...draft, tables: [] }} headerFieldCount={8} selected={HeadNode} editable onSelect={() => undefined} open />);
+    show(<StructureTree draft={{ ...draft, tables: [] }} selected={HeadNode} editable onSelect={() => undefined} open />);
     expect(screen.getByText(/No tables yet/)).toBeTruthy();
   });
 
   it('data-open керує показом дерева на вузькому екрані', () => {
-    show(<StructureTree draft={draft} headerFieldCount={8} selected="Storage" editable onSelect={() => undefined} open={false} />);
+    show(<StructureTree draft={draft} selected="Storage" editable onSelect={() => undefined} open={false} />);
     expect(screen.getByRole('complementary', { name: 'Tables of this type', hidden: true }).getAttribute('data-open')).toBe('false');
   });
 });

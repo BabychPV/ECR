@@ -53,6 +53,7 @@ public sealed class PermitTypeUsageHandlerTests
         Assert.Equal("ECR-PRM-0404", missing.ErrorCode);
         Assert.Equal(missing.ErrorCode, hidden.ErrorCode);
         await _permits.DidNotReceiveWithAnyArgs().CountPermitsAsync(default!, default);
+        await _permits.DidNotReceiveWithAnyArgs().CountHeaderValuesAsync(default, default);
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import type { NeedsInputTable } from '@/features/grid/needsInputState';
 import { needsInputHint } from '@/features/grid/needsInput';
-import type { TableAttention } from '@/features/grid/rowAttentionStore';
+import { unlistedLostRows, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { atLineStart, rowKeyText } from '@/features/grid/rowKeyText';
 import { calcErrorCause } from '@/features/grid/calcError';
 import { formatPeriodKey } from '@/shared/format/periodKey';
@@ -17,6 +17,8 @@ import { gateOf, isStaleResults, SubmitBlockedRule, type GateKind } from './docu
 import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
+import { waitingShown } from './waitingIssues';
+import type { WaitingIssue } from './waitingValuesApi';
 
 /**
  * ✎ D-584 (human 28.11: "the system must HELP, not flood with information"): ONE concept of a "document issue" —
@@ -45,7 +47,7 @@ export type IssueSeverity = 'error' | 'warning';
  * List section (group heading): header, submission gate (`gate` — "hidden", unknown), source, required, rules,
  * calculation, references.
  */
-export type IssueKind = 'header' | 'gate' | 'source' | 'required' | 'rule' | 'calc' | 'link';
+export type IssueKind = 'header' | 'gate' | 'source' | 'waiting' | 'required' | 'rule' | 'calc' | 'link';
 
 /** Where "Go to" leads. */
 export type IssueTarget =
@@ -127,10 +129,16 @@ export interface IssueItem {
   /** "!" focus keys (rows of this item). */
   readonly focusKeys: readonly string[];
   readonly order: number;
+  /** Values of a source that wait for an approved month: drawn by `WaitingIssueRow`. */
+  readonly waiting?: WaitingIssue;
 }
 
 export interface DocumentIssues {
   readonly items: readonly IssueItem[];
+  /** Values of sources left as approved: not issues, only to be found again. */
+  readonly left?: readonly WaitingIssue[];
+  /** Names of rows and columns, for the lists that name cells themselves. */
+  readonly names?: IssueNames;
   /** Whether there is a validation result (otherwise sheets outside the mounted ones are not fully checked). */
   readonly checked: boolean;
   /**
@@ -206,6 +214,8 @@ export interface IssueSources {
    * in the document list (`DocumentIssueCounts`). Not set — nothing.
    */
   readonly submittedTables?: ReadonlySet<number>;
+  /** Values of sources that wait for an approved month (`calculation-issues.waitingValues`). */
+  readonly waiting?: readonly WaitingIssue[];
   /**
    * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
    * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
@@ -222,7 +232,7 @@ export const MissingInputRule = 'ECR-CALC-0437';
 export const FormulaErrorRule = 'FORMULA-ERROR';
 
 /** Section order: document, then (within a sheet) required, rules, calculation, references. */
-const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, gate: 1, source: 2, required: 3, rule: 4, calc: 5, link: 6 };
+const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, gate: 1, source: 2, waiting: 3, required: 4, rule: 5, calc: 6, link: 7 };
 
 /**
  * Calculation problems that are NOT a person's problem (reference) — ONE rule with the navigator table badge
@@ -646,7 +656,9 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   }
   for (const [id, acc] of calc) {
     const { cause, sheet } = acc;
-    const months = monthsLabel(acc.months);
+    // The entry belongs to the first month of the year only because the value is worked out there; every month shows it.
+    const ofYear = cause.kind === 'yearHeld';
+    const months = ofYear ? '' : monthsLabel(acc.months);
     const severity: IssueSeverity =
       cause.kind === 'formula' ||
       cause.kind === 'sourceDocument' ||
@@ -665,7 +677,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           atLineStart(names.rowName(cell.tableInstanceId, cell.rowKey, cell.rowNumber)),
           cell.columnCode === null || cause.unit === 'rows' ? null : names.columnName(cell.tableInstanceId, cell.columnCode),
           acc.tables.size > 1 && table !== undefined ? tableName(table) : null,
-          sources.yearLayout || new Set(acc.months).size > 1 ? monthLabel(month) : null,
+          !ofYear && (sources.yearLayout || new Set(acc.months).size > 1) ? monthLabel(month) : null,
         ]),
         text: null,
         target: { type: 'cell', tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode },
@@ -691,6 +703,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       allowed: allowedCodesOf(acc.allowed),
       cause: cause.kind === 'formula' ? calcErrorCause(cause.errorCode ?? '') : '',
       changedData: (source?.sourceChangedAt ?? null) !== null,
+      heldMonths: [...acc.subjects].join(', '),
     });
     const tableNames = [...acc.tables];
     items.push({
@@ -735,7 +748,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       technical: acc.technical,
       causeKind: cause.kind,
       tableDefId: acc.tables.size === 1 ? (acc.firstTable?.tableDefId ?? null) : null,
-      periods: sources.yearLayout ? [...new Set(acc.months)].sort((a, b) => a - b) : [],
+      periods: sources.yearLayout && !ofYear ? [...new Set(acc.months)].sort((a, b) => a - b) : [],
       focusKeys: [],
       order: order(sheet, sheet === null ? 'source' : 'calc', severity, acc.firstTable),
     });
@@ -747,8 +760,38 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     // ✎ F13-p210: a validation warning on a row is already a validation item above.
     const rows = table.rows.filter((row) => row.severity !== 'Warning');
     const dto = byInstance.get(table.tableInstanceId);
-    if (rows.length === 0 || dto === undefined) continue;
+    if (dto === undefined) continue;
     const sheet = sheetOfTable(dto);
+    // ⛔ Half a list must not look like a whole one, and an empty one not like "no problems".
+    if (table.lostUnread === true) {
+      items.push({
+        id: `link-unread:${String(table.tableInstanceId)}`,
+        sheetKey: sheet.key,
+        sheetName: sheet.name,
+        kind: 'link',
+        severity: 'warning',
+        problem: t('inspector.issues.link.unread'),
+        where: tableName(dto),
+        why: t('inspector.issues.link.unreadWhy'),
+        count: 1,
+        unit: 'issues',
+        atLeast: false,
+        entries: [],
+        target: null,
+        targetLabel: 'goTo',
+        secondary: null,
+        details: [],
+        calcMonths: [],
+        technical: [],
+        causeKind: null,
+        tableDefId: dto.tableDefId,
+        periods: [],
+        focusKeys: [],
+        order: order(sheet, 'link', 'warning', dto),
+      });
+    }
+    if (rows.length === 0) continue;
+    const unlisted = unlistedLostRows(table);
     const entries = rows.map((row): IssueEntry => ({
       key: row.key,
       where: atLineStart(row.rowLabel || rowKeyText(row.rowKey, row.rowOrdinal)),
@@ -765,15 +808,15 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       severity: 'error',
       problem: t('inspector.issues.link.problem'),
       where: tableName(dto),
-      why: rows.length === 1 ? rows[0]!.reason : t('inspector.issues.link.why'),
-      count: entries.length,
+      why: rows.length + unlisted === 1 ? rows[0]!.reason : t('inspector.issues.link.why'),
+      count: entries.length + unlisted,
       unit: 'rows',
       atLeast: false,
       entries,
       target: entries[0]?.target ?? null,
       targetLabel: 'goTo',
       secondary: null,
-      details: [],
+      details: unlisted === 0 ? [] : [t('inspector.issues.link.firstListed', { listed: entries.length, count: entries.length + unlisted })],
       calcMonths: [],
       technical: [],
       causeKind: null,
@@ -791,7 +834,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   let recalcPending = false;
   const liveCause = (cause: IssueCauseKind, period: number): boolean =>
     items.some((item) => item.causeKind === cause && (item.calcMonths.length === 0 || item.calcMonths.includes(period)));
-  const hasLinkItem = items.some((item) => item.kind === 'link');
+  const hasLinkItem = items.some((item) => item.kind === 'link' && item.entries.length > 0);
   const gateGroups = new Map<GateKind, ValidationFindingDto[]>();
   for (const { gate, finding } of gates) {
     const period = finding.periodKey ?? sources.periodKey;
@@ -850,6 +893,12 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     });
   }
 
+  // ── Values of sources that wait for an approved month ────────────────────────────────────────────
+  const waiting = waitingShown(sources.waiting ?? [], tables);
+  for (const item of waiting.items) {
+    items.push({ ...item, order: order(item.sheetKey === null ? null : (sheets.get(item.sheetKey) ?? null), 'waiting', 'warning') });
+  }
+
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 
   // One place — nothing to expand: the item itself names the row (and column).
@@ -863,7 +912,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   const calcState = recalcPending ? 'pending' : (sources.calcState ?? null);
 
-  return { items: located, checked: sources.messages !== null, calcState };
+  return { items: located, checked: sources.messages !== null, calcState, left: waiting.left, names };
 }
 
 /** "Why" of document gates — keys as literals (catalog guard). */
@@ -888,7 +937,7 @@ function gateWhy(gate: GateKind): string {
 }
 
 /** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
-const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive']);
+const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld']);
 
 /** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
 function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {
@@ -993,7 +1042,7 @@ function allowedCodesOf(allowed: ReadonlySet<string>): string {
 /** WHAT and WHY of a calculation cause — keys as literals (catalog guard). */
 function calcText(
   kind: IssueCauseKind,
-  params: { months: string; subjects: string; indicators: string; allowed: string; cause: string; changedData: boolean },
+  params: { months: string; subjects: string; indicators: string; allowed: string; cause: string; changedData: boolean; heldMonths: string },
 ): { problem: string; why: string } {
   switch (kind) {
     case 'sourceProjectMissing':
@@ -1027,6 +1076,8 @@ function calcText(
         problem: t('inspector.issues.calc.formula.problem', { cause: params.cause }),
         why: params.indicators.length > 0 ? t('inspector.issues.calc.formula.whyIndicators', { indicators: params.indicators }) : t('inspector.issues.calc.formula.why'),
       };
+    case 'approvedNumber':
+      return { problem: t('inspector.issues.calc.approvedNumber.problem'), why: t('inspector.issues.calc.approvedNumber.why') };
     case 'blocked':
       return { problem: t('inspector.issues.calc.blocked.problem'), why: t('inspector.issues.calc.blocked.why') };
     case 'missingInputs':
@@ -1043,6 +1094,14 @@ function calcText(
       };
     case 'stepError':
       return { problem: t('inspector.issues.calc.stepError.problem'), why: t('inspector.issues.calc.stepError.why') };
+    case 'yearHeld':
+      return {
+        problem: t('inspector.issues.calc.yearHeld.problem', { columns: params.indicators }),
+        why:
+          params.heldMonths.length > 0
+            ? t('inspector.issues.calc.yearHeld.why', { months: params.heldMonths })
+            : t('inspector.issues.calc.yearHeld.whyReleased'),
+      };
     case 'inactive':
       return { problem: '', why: '' };
   }

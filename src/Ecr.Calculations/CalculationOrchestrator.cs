@@ -56,6 +56,9 @@ public sealed class CalculationOrchestrator(
     /// </remarks>
     private readonly ConcurrentDictionary<long, RegistrySnapshotCache> _registries = new();
 
+    /// <summary>Results of the year that an approved month shows, per run (<see cref="HoldResults"/>); taken by the next call of the run.</summary>
+    private readonly ConcurrentDictionary<long, IReadOnlyList<HeldYearResults>> _held = new();
+
     /// <summary>Розклади, складені до фази формул (<see cref="EnsureSchedulableAsync"/>), за документом і періодом.</summary>
     private readonly ConcurrentDictionary<(long DocumentId, int PeriodKey), PreparedSchedule> _prepared = new();
 
@@ -109,6 +112,8 @@ public sealed class CalculationOrchestrator(
     {
         ArgumentNullException.ThrowIfNull(bindings);
         ArgumentNullException.ThrowIfNull(progress);
+
+        var held = _held.TryRemove(calculationRunId, out var ofRun) ? ofRun : [];
 
         var profile = new ModuleProfile();
         if (bindings.Count == 0)
@@ -226,6 +231,26 @@ public sealed class CalculationOrchestrator(
                 .ConfigureAwait(false);
         }
 
+        // A held methodology without a published version for this month computes nothing, but the approved month still shows its numbers.
+        var heldDiffering = new ConcurrentBag<HeldYearColumn>();
+        var notComputed = held
+            .Where(h => !resolved.Exists(r => r.TableInstanceId == h.TableInstanceId && r.Descriptor.MethodologyId == h.MethodologyId))
+            .ToList();
+        if (notComputed.Count > 0)
+        {
+            var applied = notComputed.ConvertAll(h => h.Apply(documentId, []));
+            foreach (var column in applied.SelectMany(a => a.Differing))
+            {
+                heldDiffering.Add(column);
+            }
+
+            using var heldScope = scopeFactory.CreateScope();
+            HoldRecalcScope(heldScope.ServiceProvider);
+            await heldScope.ServiceProvider.GetRequiredService<CalculationOutputWriter>()
+                .WriteAsync(calculationRunId, [.. applied.SelectMany(a => a.Outputs)], Domain.Enums.TraceLevel.Off, ct)
+                .ConfigureAwait(false);
+        }
+
         foreach (var batch in batches)
         {
             // 3. ⚠ Усередині пакета — ПАРАЛЕЛЬНО. Послідовний прогін у 10
@@ -296,7 +321,8 @@ public sealed class CalculationOrchestrator(
                         var stat = await ExecuteAsync(
                             scopedResolver, scopedSelector, scopedModules, scopedInputBuilder, scopedOutputWriter,
                             calculationRunId, documentId, periodKey, binding, registries,
-                            _limits.MaxInputCellsPerBinding, rowMatches, rejected, missingInputs, stepErrors, token).ConfigureAwait(false);
+                            _limits.MaxInputCellsPerBinding, rowMatches, rejected, missingInputs, stepErrors,
+                            held, heldDiffering, token).ConfigureAwait(false);
 
                         measured.Add(stat);
                     }
@@ -331,6 +357,7 @@ public sealed class CalculationOrchestrator(
         }
 
         profile.RecordForeignOwnerReads(foreignOwnerReads);
+        profile.RecordHeldYearColumns(heldDiffering);
         profile.RecordUnmatched(UnmatchedRowsOf(rowMatches, documentId));
 
         // B66: рядки, відсіяні фільтром активності (D-425), — не «непокриті», але й не мовчки: один підсумок на таблицю.
@@ -537,6 +564,10 @@ public sealed class CalculationOrchestrator(
         return result;
     }
 
+    /// <inheritdoc />
+    public void HoldResults(long calculationRunId, IReadOnlyList<HeldYearResults> held)
+        => _held[calculationRunId] = held;
+
     /// <summary>Виконує одну прив'язку і повертає її внесок у профіль.</summary>
     /// <remarks>
     /// Приймає <paramref name="scopedResolver"/>/<paramref name="scopedModules"/>/
@@ -562,6 +593,8 @@ public sealed class CalculationOrchestrator(
         ConcurrentBag<RejectedRow> rejected,
         ConcurrentBag<(RejectedRow Row, IReadOnlyList<string> Arguments)> missingInputs,
         ConcurrentBag<StepErrorRow> stepErrors,
+        IReadOnlyList<HeldYearResults> held,
+        ConcurrentBag<HeldYearColumn> heldDiffering,
         CancellationToken ct)
     {
         var module = scopedModules.FirstOrDefault(m => m.CanHandle(binding.Descriptor));
@@ -763,8 +796,19 @@ public sealed class CalculationOrchestrator(
 
         stopwatch.Stop();
 
+        // Replaced where the numbers are stored: every later reader of the run gets what the approved month shows.
+        IReadOnlyList<CalculationOutput> written = outputs;
+        foreach (var ofYear in held.Where(h => h.TableInstanceId == binding.TableInstanceId && h.MethodologyId == binding.Descriptor.MethodologyId))
+        {
+            (written, var differing) = ofYear.Apply(documentId, written);
+            foreach (var column in differing)
+            {
+                heldDiffering.Add(column);
+            }
+        }
+
         await scopedOutputWriter
-            .WriteAsync(calculationRunId, outputs, binding.Descriptor.TraceLevel, ct, recordSteps: binding.Descriptor.TraceSteps)
+            .WriteAsync(calculationRunId, written, binding.Descriptor.TraceLevel, ct, recordSteps: binding.Descriptor.TraceSteps)
             .ConfigureAwait(false);
 
         // Відхилені правилом категорії рядки в обсяг не входять (L2-6).

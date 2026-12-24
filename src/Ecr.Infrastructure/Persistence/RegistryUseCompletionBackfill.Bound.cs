@@ -9,7 +9,7 @@ public sealed partial class RegistryUseCompletionBackfill
 {
     /// <summary>
     /// Reads the published versions of the methodologies bound to a template version again and adds what they reach through its tables. The
-    /// place of the work of the start stays as it is; a version that fails is kept with the failed ones, and every start tries it again.
+    /// place of the work of the start stays as it is; a version that fails is kept with the failed ones for the next start.
     /// </summary>
     /// <param name="templateVersionId">Template version.</param>
     /// <param name="ct">Cancellation.</param>
@@ -42,13 +42,14 @@ public sealed partial class RegistryUseCompletionBackfill
 
         var state = await RegistryUseCompletionState.ReadAsync(db, StateKey, ct).ConfigureAwait(false)
                     ?? new RegistryUseCompletionState { Revision = Revision };
+        state.StartBuild(Build);
         var run = new Progress { Total = versions.Count };
         foreach (var id in versions)
         {
             await OneAsync(state, state.Methodologies, id, run, ct, keepPlace: true).ConfigureAwait(false);
         }
 
-        Log(l => LogRefreshed(l, templateVersionId, run.Uses, versions.Count, state.Methodologies.Failed.Count));
+        Log(l => LogRefreshed(l, templateVersionId, run.Uses, versions.Count, state.Methodologies.Failed.Count + state.Methodologies.GivenUp.Count));
         return run.Uses;
     }
 }
