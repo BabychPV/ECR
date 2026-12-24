@@ -82,8 +82,14 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     /// </remarks>
     private const int MaxCommands = 24;
 
-    /// <summary>The same with the queue in the database, the mode of installations: the job is queued in the transaction of the edit.</summary>
-    private const int MaxDatabaseQueueCommands = 24;
+    /// <summary>
+    /// With the queue in memory only: the recalculation is stored in the transaction of the edit, so that the month waits for it
+    /// (the project of the document, the row, its end after the job is queued). With the queue in the database the job itself is there.
+    /// </summary>
+    private const int MemoryQueueCommands = 3;
+
+    /// <summary>The mode of installations; the ceilings of this class hold for it.</summary>
+    private static readonly Dictionary<string, string> DatabaseQueue = new() { ["Jobs:Queue:Mode"] = "Database" };
 
     private const string Password = "Api-Patch-Ratchet-2026!";
 
@@ -179,7 +185,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
             LayoutRegistry = yearTemplateExists ? OtherYearTemplateRegistry.Instance : EmptyLayoutRegistry.Instance, // B121
-            Settings = databaseQueue ? new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" } : [],
+            Settings = databaseQueue ? DatabaseQueue : new Dictionary<string, string>(),
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
@@ -253,7 +259,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
             $"Теплі заміри розходяться: {string.Join(", ", rounds.Select(r => r.Total))}.\n"
             + string.Join("\n", rounds.Select(r => r.Detail)));
 
-        var expected = databaseQueue ? MaxDatabaseQueueCommands : MaxCommands;
+        var expected = databaseQueue ? MaxCommands : MaxCommands + MemoryQueueCommands;
         Assert.True(
             worst.Total == expected,
             $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {expected}. "
@@ -429,6 +435,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         {
             ExtraServices = services => services.AddSingleton<Ecr.Application.Permits.Groups.ILookupTargetResolver>(groups),
             LayoutRegistry = EmptyLayoutRegistry.Instance, // B121: річні версії інших тестів не вмикають роутер
+            Settings = DatabaseQueue,
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
@@ -570,6 +577,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
             LayoutRegistry = EmptyLayoutRegistry.Instance, // B121: річні версії інших тестів не вмикають роутер
+            Settings = DatabaseQueue,
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
