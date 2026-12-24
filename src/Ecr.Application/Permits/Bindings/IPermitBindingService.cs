@@ -19,6 +19,9 @@ public sealed record PermitMaterialization(
 {
     /// <summary>Нічого не створено, попереджень немає.</summary>
     public static PermitMaterialization None { get; } = new(0, []);
+
+    /// <summary>The recalculation is already asked for by an intent in the transaction of these rows: the caller queues nothing.</summary>
+    public bool RecalculationQueued { get; init; }
 }
 
 /// <summary>

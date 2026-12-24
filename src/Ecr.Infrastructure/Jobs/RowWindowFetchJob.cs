@@ -170,7 +170,7 @@ public sealed partial class RowWindowFetchJob(
         }
 
         // ⛔ Крок 5 §4.4: нові числа в комірках — перерахунок методологій; ОДИН виклик на прогін.
-        if (applied > 0 && recalculation is not null)
+        if (applied > 0 && recalculation is not null && !patcher.QueuesRecalculation)
         {
             await recalculation.RequestAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false);
         }

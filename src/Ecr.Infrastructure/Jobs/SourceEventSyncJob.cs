@@ -2258,7 +2258,7 @@ public sealed partial class SourceEventSyncJob(
             var applied = await WriteGroupAsync(
                     map.DocumentId, group.Key.Instance, group.Key.PeriodKey, rows, outcomes, cellsByRow, columnIds, ct)
                 .ConfigureAwait(false);
-            if (applied > 0)
+            if (applied > 0 && !patcher.QueuesRecalculation)
             {
                 appliedPeriods.Add(group.Key.PeriodKey);
             }
