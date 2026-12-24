@@ -507,6 +507,57 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         Assert.All(events, e => Assert.Contains("202602", e.Details, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// More rows without a value than fit into one portion: the job goes on by queueing itself, reads every row once and ends.
+    /// Such a row is due again at once, so without the start of the pass the first portion would be read again and again, and the
+    /// rows behind it never.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Rows_that_keep_failing_beyond_one_portion_are_read_once_and_the_job_ends()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        const int rows = 5;
+        for (var n = 0; n < rows; n++)
+        {
+            await AddRowAsync(stand, $"R{n + 1}", LocalStart.AddHours(n), LocalEnd.AddHours(n));
+        }
+
+        var source = new FakeWindowSource(Result(5m)) { Fail = _ => true };
+        var queued = new Queue<object?>([new RowWindowFetchRequest(stand.InstanceId, 202601)]);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<IRowWindowFetchJob>(
+                Arg.Any<string>(), Arg.Do<object?>(queued.Enqueue), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("next");
+
+        var runs = 0;
+        for (; runs < 10 && queued.TryDequeue(out var payload); runs++)
+        {
+            await using var scope = stand.Provider.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var clock = Substitute.For<IClock>();
+            clock.UtcNow.Returns(Now.AddSeconds(runs));
+            var job = new RowWindowFetchJob(
+                services.GetRequiredService<EcrDbContext>(), [source], services.GetRequiredService<ICellPatcher>(),
+                services.GetRequiredService<IntegrationActor>(), clock, jobs) { RowsPerRun = 2 };
+
+            // The queue keeps the request as JSON.
+            await job.ExecuteAsync(
+                System.Text.Json.JsonSerializer.Serialize(payload, System.Text.Json.JsonSerializerOptions.Web),
+                Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
+
+        var read = source.Requests.GroupBy(r => r.FromUtc).Select(g => g.Count()).ToList();
+        Assert.True(queued.Count == 0 && runs == 3, $"{runs} runs, still queued {queued.Count}, reads per row {string.Join(",", read)} of {rows} rows");
+        Assert.Equal(Enumerable.Repeat(1, rows), read);
+        Assert.Equal(rows, (await ValuesAsync(stand)).Count(v => v.IsCurrent && v.Status == RowWindowValueStatus.SourceError));
+
+        // The next pass, for whatever reason it begins, asks for them again.
+        await RunAsync(stand, source, now: Now.AddHours(1));
+        Assert.Equal(2 * rows, source.Requests.Count);
+    }
+
     /// <summary>Джерело з готовою відповіддю вікна; запам'ятовує запити.</summary>
     private sealed class FakeWindowSource(WindowResult result) : IExternalDataSource
     {

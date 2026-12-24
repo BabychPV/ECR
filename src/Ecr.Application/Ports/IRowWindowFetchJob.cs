@@ -30,6 +30,13 @@ public interface IRowWindowFetchJob : IBackgroundJob
 /// <param name="PeriodKey">Період екземпляра (він же ключ партиції).</param>
 public sealed record RowWindowFetchRequest(long TableInstanceId, int PeriodKey)
 {
+    /// <summary>
+    /// When the pass over the rows began, if this request goes on with it: a row read since then, with whatever result, is not
+    /// read again. Without it the rows that keep failing would fill every portion, and the job would queue itself for ever.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? TriedSince { get; init; }
+
     private static readonly System.Text.Json.JsonSerializerOptions Options =
         new(System.Text.Json.JsonSerializerDefaults.Web);
 

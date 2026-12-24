@@ -69,14 +69,18 @@ public sealed partial class RowWindowFetchJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         var request = RowWindowFetchRequest.Parse(payload);
-        var left = await FetchPortionAsync(request, triedSince: null, progress, ct).ConfigureAwait(false);
+
+        // The provenance keeps milliseconds: a start with a finer part would lie after the rows of the first portion.
+        var now = clock.UtcNow;
+        var began = request.TriedSince ?? now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
+        var left = await FetchPortionAsync(request, request.TriedSince, progress, ct).ConfigureAwait(false);
 
         // ⛔ Стеля рядків не губить решту: продовження в черзі (злиття з чергою — та сама ціль).
         if (left.Count > 0 && jobs is not null)
         {
             await jobs
                 .EnqueueCoalescedAsync<IRowWindowFetchJob>(
-                    RowWindowFetchTarget.Of(request.TableInstanceId), request, ct, createdByUserId: null)
+                    RowWindowFetchTarget.Of(request.TableInstanceId), request with { TriedSince = began }, ct, createdByUserId: null)
                 .ConfigureAwait(false);
         }
     }
