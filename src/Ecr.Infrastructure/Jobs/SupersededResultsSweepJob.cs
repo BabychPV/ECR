@@ -334,6 +334,7 @@ public sealed partial class SupersededResultsSweepJob(
         var betweenBatches = guard.BetweenBatches;
         var touched = new SortedSet<int>();
         var finishedAll = true;
+        var postponed = 0;
         var started = System.Diagnostics.Stopwatch.StartNew();
 
         // ⛔ H2: журнал і вікно перевіряються ще ДО першого пакета, а не лише після нього (fail closed).
@@ -367,6 +368,14 @@ public sealed partial class SupersededResultsSweepJob(
                 touched.Add(run.PeriodKey);
             }
 
+            if (purge.Postponed)
+            {
+                // Somebody submits a sheet of this run right now: the other runs don't wait for it.
+                finishedAll = false;
+                postponed++;
+                continue;
+            }
+
             if (!purge.Complete)
             {
                 finishedAll = false;
@@ -392,7 +401,7 @@ public sealed partial class SupersededResultsSweepJob(
             RunCandidates = runs.Count,
             Batches = budget.Done,
             Complete = finishedAll,
-            StopReason = budget.StopReason ?? (finishedAll ? null : "maxBatches"),
+            StopReason = budget.StopReason ?? (finishedAll ? null : postponed > 0 && budget.CanContinue ? "submissionGoingOn" : "maxBatches"),
             ElapsedSeconds = (long)started.Elapsed.TotalSeconds,
             CheckpointSkipped = guard.CheckpointSkipped,
         };

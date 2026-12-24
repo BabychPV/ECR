@@ -24,7 +24,8 @@ public sealed record ChangedCellDto(
 /// <param name="Cells">In the order of the sheet: table, row, column.</param>
 /// <param name="MoreCells">Only the newest changes have been looked at: older ones have no frame.</param>
 /// <param name="ResultsNotCompared">
-/// Results of methodologies calculated again after the submission whose submitted numbers aren't kept: whether they differ isn't known.
+/// Results of methodologies whose submitted number isn't known for certain, so whether they differ isn't known either: the run of the
+/// submission isn't kept, or the binding or a value its rule asks for was changed since. They have no frame and no submitted value.
 /// </param>
 public sealed record ChangedCellsDto(IReadOnlyList<ChangedCellDto> Cells, bool MoreCells, int ResultsNotCompared);
 
@@ -47,8 +48,8 @@ public sealed class CellsChangedSinceSubmission(
     /// How many records of the journal one read looks at. Measured on a month with 6,700 records after the submission: 2,000 records
     /// cost 0.17 s of processor time and 30,000 pages; a month with a few changes and 576 results cost 0.05 s. It is paid again after a
     /// change in the document and month, on any sheet, once for all who ask at the same moment; every other opening costs the mark, about
-    /// 40 pages for a month and 170 for eleven, and 86 more on a sheet with a rule in a binding. Not limited to the opened table: the screen counts the cells of the sheet and goes
-    /// through them. The index of the journal by month doesn't have the column, so another sheet's change can't be told apart cheaply.
+    /// 50 pages for a month and 230 for eleven, and 86 more on a sheet with a rule in a binding. Not limited to the opened table: the screen counts the cells of the sheet and goes
+    /// through them. Changes of other sheets and documents cost no record and aren't counted among these.
     /// </summary>
     public const int RecordsPerRead = 2000;
 
@@ -98,10 +99,11 @@ public sealed class CellsChangedSinceSubmission(
         }
 
         var read = await store.ReadChangedCellsAsync(documentId, sheetCopyId, months, RecordsPerRead, ct).ConfigureAwait(false);
+        var results = ChangedResults(read);
         var cells = read.Stored
             .Select(c => (c.Order, Cell: new ChangedCellDto(
                 c.PeriodKey, c.TableCode, c.RowKey, c.ColumnCode, c.SubmittedValue, c.ChangedAt, c.Source, IsResult: false)))
-            .Concat(ChangedResults(read))
+            .Concat(results.Cells)
             .OrderBy(c => c.Order.Table).ThenBy(c => c.Order.Row).ThenBy(c => c.Order.Column)
             .ThenBy(c => c.Cell.TableCode, StringComparer.Ordinal).ThenBy(c => c.Cell.RowKey, StringComparer.Ordinal)
             .Select(c => c.Cell)
@@ -109,7 +111,7 @@ public sealed class CellsChangedSinceSubmission(
         var notCompared = (read.ResultsToCheck ?? [])
             .GroupBy(r => (r.TableRowId, r.ColumnDefId))
             .Count(cell => cell.Any(r => Meets(read, r.TableRowId, r.MatchJson)));
-        return new ChangedCellsDto([.. cells], read.MoreStored, read.ResultsNotCompared + notCompared);
+        return new ChangedCellsDto([.. cells], read.MoreStored, read.ResultsNotCompared + notCompared + results.NotCompared);
     }
 
     /// <summary>Whether the row meets the rule of a binding.</summary>
@@ -123,24 +125,38 @@ public sealed class CellsChangedSinceSubmission(
     /// (<see cref="CalculatedCellOverlay"/>); the submitted and the present number are chosen by it alike. Numbers of that binding that
     /// disagree show nothing: no older binding steps in.
     /// </summary>
-    private static IEnumerable<((int Table, int Row, int Column) Order, ChangedCellDto Cell)> ChangedResults(ChangedCells read)
+    /// <remarks>
+    /// ⛔ A cell without a number of the submission, where a binding that is switched off now had one, isn't «submitted: empty»: that number
+    /// may have been on the screen. It is counted, not framed.
+    /// </remarks>
+    private static (List<((int Table, int Row, int Column) Order, ChangedCellDto Cell)> Cells, int NotCompared) ChangedResults(ChangedCells read)
     {
+        var cells = new List<((int Table, int Row, int Column) Order, ChangedCellDto Cell)>();
+        var notCompared = 0;
         foreach (var cell in read.Results.GroupBy(r => (r.TableRowId, r.ColumnCode)))
         {
             var first = cell.First();
-            var shown = cell
-                .Where(r => Meets(read, r.TableRowId, r.MatchJson))
-                .OrderByDescending(r => r.BindingId)
-                .ToList();
+            var met = cell.Where(r => Meets(read, r.TableRowId, r.MatchJson)).ToLookup(r => r.IsActive);
+            var shown = met[true].OrderByDescending(r => r.BindingId).ToList();
+            if (met[false].Any(HadANumber) && !shown.Exists(HadANumber))
+            {
+                notCompared++;
+                continue;
+            }
+
             var submitted = Shown([.. shown.Select(r => (r.BindingId, r.Submitted, r.SubmittedUnclear))]);
             var present = Shown([.. shown.Select(r => (r.BindingId, r.Present, r.PresentUnclear))]);
             if (submitted != present)
             {
-                yield return (first.Order, new ChangedCellDto(
+                cells.Add((first.Order, new ChangedCellDto(
                     first.PeriodKey, first.TableCode, first.RowKey, first.ColumnCode,
-                    submitted?.ToString(CultureInfo.InvariantCulture), first.ChangedAt, Source: null, IsResult: true));
+                    submitted?.ToString(CultureInfo.InvariantCulture), first.ChangedAt, Source: null, IsResult: true)));
             }
         }
+
+        return (cells, notCompared);
+
+        static bool HadANumber(ResultCandidate r) => r.Submitted is not null || r.SubmittedUnclear;
     }
 
     /// <summary>

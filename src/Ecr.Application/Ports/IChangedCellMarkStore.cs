@@ -34,10 +34,14 @@ public sealed record ChangedStoredCell(
 /// <param name="Order">Place of the cell on the sheet.</param>
 /// <param name="SubmittedUnclear">The numbers of the submission disagree: the cell showed none, an older binding didn't step in.</param>
 /// <param name="PresentUnclear">The same for the present numbers.</param>
+/// <param name="IsActive">
+/// <c>false</c>: the binding is switched off and shows nothing now; where it alone had a number at the submission, it isn't known what the
+/// cell showed then.
+/// </param>
 public sealed record ResultCandidate(
     int PeriodKey, string TableCode, long TableRowId, string RowKey, string ColumnCode, int BindingId, string MatchJson,
     decimal? Submitted, decimal? Present, DateTime ChangedAt, (int Table, int Row, int Column) Order,
-    bool SubmittedUnclear = false, bool PresentUnclear = false);
+    bool SubmittedUnclear = false, bool PresentUnclear = false, bool IsActive = true);
 
 /// <summary>A result that can't be compared, if its cell shows it: that depends on the rule of the binding.</summary>
 /// <param name="TableRowId">Row.</param>
@@ -50,8 +54,11 @@ public sealed record RuledResult(long TableRowId, int ColumnDefId, string MatchJ
 /// <param name="MoreStored">Only the newest records of the journal have been looked at.</param>
 /// <param name="Results">Candidates of the cells whose result may differ.</param>
 /// <param name="RowTexts">Row → column → text, for the rows whose bindings have a rule; the whole row of a year sheet, as the grid has it.</param>
-/// <param name="ResultsNotCompared">Cells with results that were calculated again while the run of the submission isn't kept.</param>
-/// <param name="ResultsToCheck">The same for the cells whose bindings all have a rule: whether the row meets one is still to be checked.</param>
+/// <param name="ResultsNotCompared">
+/// Cells with results whose submitted number isn't known: calculated again while the run of the submission isn't kept, or its results aren't;
+/// or the binding, or a value its rule asks for, isn't what it was at the submission.
+/// </param>
+/// <param name="ResultsToCheck">Those without a kept run whose bindings all have a rule: whether the row meets one is still to be checked.</param>
 public sealed record ChangedCells(
     IReadOnlyList<ChangedStoredCell> Stored, bool MoreStored, IReadOnlyList<ResultCandidate> Results,
     IReadOnlyDictionary<long, IReadOnlyDictionary<string, string?>> RowTexts, int ResultsNotCompared,

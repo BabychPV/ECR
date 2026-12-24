@@ -63,6 +63,9 @@ internal sealed partial class SupersededResultsPurger(
 
     private const int Attempts = 3;
 
+    /// <summary>How long a purge waits for a submission of the same sheet: at each sheet; a submission in the queue behind it waits as long.</summary>
+    private static readonly TimeSpan SubmissionWait = TimeSpan.FromSeconds(2);
+
     /// <summary>Статуси, чиї рядки не чіпає ніколи: актуальний і той, що ще рахується.</summary>
     internal const string KeepStatusesSql = "N'Current', N'Running'";
 
@@ -209,6 +212,9 @@ internal sealed partial class SupersededResultsPurger(
         /// <summary>Чи прогін доїдено (інакше бюджет/стоп обірвав посередині; наступний прохід продовжить).</summary>
         public bool Complete { get; set; }
 
+        /// <summary>A submission is going on that may need this run: nothing of it was touched, the next pass asks again.</summary>
+        public bool Postponed { get; set; }
+
         /// <summary>Скільки рядків видалено всього (без рядка прогону).</summary>
         public long Rows => Deleted.Values.Sum();
     }
@@ -277,6 +283,12 @@ internal sealed partial class SupersededResultsPurger(
         var purge = new RunPurge();
         await using var scope = await ConnectionScope.OpenAsync(db, ct).ConfigureAwait(false);
 
+        if (!await NoSubmissionPendingAsync(runId, ct).ConfigureAwait(false))
+        {
+            purge.Postponed = true;
+            return purge;
+        }
+
         foreach (var table in Tables.Append(RowStatusTable))
         {
             var sql = $"""
@@ -343,6 +355,67 @@ internal sealed partial class SupersededResultsPurger(
 
         purge.Complete = true;
         return purge;
+    }
+
+    /// <summary>
+    /// Before the first delete of a run: waits for the submissions of its sheets that are going on. <c>false</c>: one of them still holds its
+    /// sheet, the run is left whole for the next pass.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ A submission takes its moment and commits later. Until then nobody sees it (<see cref="OfSubmissionSql(string)"/>), and the run it was made
+    /// on could lose its first batches; the condition of the next batch would then keep the rest as if it were whole. The submission holds
+    /// the lock of its sheet from before that moment to its commit (<see cref="SheetEditGate.ResourceOf"/>); here the same locks are taken
+    /// shared, as an edit does, and released at once: every statement after that sees what was committed. A submission that begins later has
+    /// a later moment than the end of the run that took over, so it is made on that one and not on this.
+    /// <para>
+    /// Sheets of the month of the run that have a table there: only on them can a result of the run be shown. The deletes go on in batches
+    /// after it: one transaction for all rows of a run would hold thousands of locks on the table that everybody reads.
+    /// ⚠ The nightly pass without the indexes of the runs (<see cref="DeleteNonCurrentAsync"/>) goes by months, not by runs, and doesn't ask.
+    /// </para>
+    /// </remarks>
+    private async Task<bool> NoSubmissionPendingAsync(long runId, CancellationToken ct)
+    {
+        var refused = await ExecuteCountAsync(
+                $"""
+                SET NOCOUNT ON;
+                SET XACT_ABORT ON;
+                SET DEADLOCK_PRIORITY LOW;
+                SET LOCK_TIMEOUT 5000;
+                DECLARE @sheet TABLE (N int IDENTITY NOT NULL PRIMARY KEY, Resource nvarchar(255) NOT NULL);
+                INSERT INTO @sheet (Resource)
+                SELECT s.Resource
+                  FROM (SELECT DISTINCT {SheetEditGate.ResourceSql("ti.DocumentId", "td.SheetDefId", "ti.PeriodKey", "ti.SheetCopyId")} AS Resource
+                          FROM calc.CalculationRun AS ru
+                          JOIN doc.Document AS d ON d.ProjectId = ru.ProjectId AND (d.Id = ru.DocumentId OR ru.DocumentId IS NULL)
+                          JOIN doc.TableInstance AS ti ON ti.PeriodKey = ru.PeriodKey AND ti.DocumentId = d.Id
+                          JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId
+                         WHERE ru.Id = @run AND ru.Status = N'Superseded') AS s
+                 ORDER BY s.Resource;
+                DECLARE @n int = 1, @code int = 0, @resource nvarchar(255) = (SELECT Resource FROM @sheet WHERE N = 1);
+                BEGIN TRANSACTION;
+                WHILE @code >= 0 AND @resource IS NOT NULL
+                BEGIN
+                    EXEC @code = sp_getapplock @Resource = @resource, @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = @wait;
+                    SET @n += 1;
+                    SET @resource = (SELECT Resource FROM @sheet WHERE N = @n);
+                END;
+                COMMIT TRANSACTION;
+                SELECT CASE WHEN @code < 0 THEN 1 ELSE 0 END;
+                """,
+                () =>
+                [
+                    new SqlParameter("@run", SqlDbType.BigInt) { Value = runId },
+                    new SqlParameter("@wait", SqlDbType.Int) { Value = (int)SubmissionWait.TotalMilliseconds },
+                ],
+                ct)
+            .ConfigureAwait(false);
+        if (refused == 0)
+        {
+            return true;
+        }
+
+        LogRunPostponed(logger, runId);
+        return false;
     }
 
     /// <summary>
@@ -417,7 +490,19 @@ internal sealed partial class SupersededResultsPurger(
         var total = 0;
         foreach (var group in runs.GroupBy(r => (r.PeriodKey, r.DocumentId)))
         {
-            var runIds = group.Select(r => r.RunId).Distinct().Order().ToList();
+            var runIds = new List<long>();
+            foreach (var runId in group.Select(r => r.RunId).Distinct().Order())
+            {
+                if (await NoSubmissionPendingAsync(runId, ct).ConfigureAwait(false))
+                {
+                    runIds.Add(runId);
+                }
+            }
+
+            if (runIds.Count == 0)
+            {
+                continue;
+            }
 
             foreach (var table in Tables)
             {
@@ -624,7 +709,7 @@ internal sealed partial class SupersededResultsPurger(
         try
         {
             await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = "SET DEADLOCK_PRIORITY NORMAL; SET LOCK_TIMEOUT -1;";
+            command.CommandText = "SET DEADLOCK_PRIORITY NORMAL; SET LOCK_TIMEOUT -1; SET XACT_ABORT OFF;";
             command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
         }
@@ -696,6 +781,11 @@ internal sealed partial class SupersededResultsPurger(
         Level = LogLevel.Information,
         Message = "Прибирання неактуальних прогонів: прогін {RunId} прибрано - рядків {Rows}, рядок прогону видалено: {RunDeleted}.")]
     internal static partial void LogRunPurged(ILogger logger, long runId, long rows, bool runDeleted);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Прибирання неактуальних прогонів: прогін {RunId} відкладено - триває подання аркуша, якому він може бути потрібен; наступний прохід запитає знову.")]
+    private static partial void LogRunPostponed(ILogger logger, long runId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

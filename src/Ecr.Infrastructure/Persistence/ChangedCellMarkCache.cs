@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -13,16 +12,19 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// ⛔ The key holds the months with their submissions, the columns the reader sees (rights are applied BEFORE the read), how many records of
 /// the journal came since and the present runs (<c>AuditReader.ChangedCellMarks</c>). Whatever changes a number changes the key, so nobody
-/// invalidates an entry; the active bindings of the sheet are in the key too. An answer that depends on
-/// a rule is given only while the document has the same number of records in the whole year: a rule may ask for a column that a year sheet
-/// keeps in another month. The other answers don't care about entries in months that aren't submitted.
+/// invalidates an entry; the rows and the bindings of the sheet are in the key too. On a sheet with a rule in a binding an answer is given
+/// only while the document has the same number of records in the whole year: a rule may ask for a column that a year sheet keeps in another
+/// month. The other sheets don't care about entries in months that aren't submitted.
 /// Of those who ask at the same moment one reads, the others wait for that answer (<see cref="GetOrReadAsync"/>).
 /// ⚠ A store of its own, with a ceiling: the application's shared cache has none.
 /// </remarks>
 public sealed class ChangedCellMarkCache : IDisposable
 {
-    /// <summary>Ceiling in cells: about 50 MB at 250 B per cell.</summary>
+    /// <summary>Ceiling in cells: about 50 MB at 250 B per cell; texts weigh in addition (<see cref="CharactersPerCell"/>).</summary>
     public const long SizeLimit = 200_000;
+
+    /// <summary>So many characters of a text take the memory of one cell.</summary>
+    private const int CharactersPerCell = 125;
 
     /// <summary>How long an entry lives.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
@@ -108,23 +110,31 @@ public sealed class ChangedCellMarkCache : IDisposable
     }
 
     internal ChangedCells? Get(string key, long yearRecords)
-        => cache.TryGetValue(key, out Kept? kept) && kept is not null && (kept.YearRecords ?? yearRecords) == yearRecords ? kept.Answer : null;
+        => cache.TryGetValue(key, out Kept? kept) && kept is not null && kept.YearRecords == yearRecords ? kept.Answer : null;
 
     internal void Set(string key, ChangedCells entry, long yearRecords = 0)
-        => cache.Set(key, new Kept(entry, DependsOnARule(entry) ? yearRecords : null), new MemoryCacheEntryOptions
+        => cache.Set(key, new Kept(entry, yearRecords), new MemoryCacheEntryOptions
         {
             // An entry above the ceiling isn't kept by the cache itself.
-            Size = 1 + entry.Stored.Count + entry.Results.Count + (entry.ResultsToCheck?.Count ?? 0) + entry.RowTexts.Sum(r => r.Value.Count),
+            Size = SizeOf(entry),
             AbsoluteExpirationRelativeToNow = Lifetime,
         });
 
     /// <inheritdoc />
     public void Dispose() => cache.Dispose();
 
-    private static bool DependsOnARule(ChangedCells answer)
-        => answer.ResultsToCheck is { Count: > 0 } || answer.Results.Any(r => !CalculatedResultMatching.IsCatchAll(r.MatchJson));
+    private static long SizeOf(ChangedCells answer)
+    {
+        var toCheck = answer.ResultsToCheck ?? [];
+        var cells = answer.Stored.Count + answer.Results.Count + toCheck.Count + answer.RowTexts.Sum(r => (long)r.Value.Count);
+        var characters = answer.Stored.Sum(c => (long)(c.SubmittedValue?.Length ?? 0))
+                         + answer.Results.Sum(r => (long)r.MatchJson.Length)
+                         + toCheck.Sum(r => (long)r.MatchJson.Length)
+                         + answer.RowTexts.Sum(r => r.Value.Values.Sum(text => (long)(text?.Length ?? 0)));
+        return 1 + cells + (characters / CharactersPerCell);
+    }
 
     /// <param name="Answer">The answer.</param>
-    /// <param name="YearRecords">Journal records of the year when it was read; <c>null</c> - it doesn't depend on a rule.</param>
-    private sealed record Kept(ChangedCells Answer, long? YearRecords);
+    /// <param name="YearRecords">Journal records of the year when it was read; 0 for a sheet without rules.</param>
+    private sealed record Kept(ChangedCells Answer, long YearRecords);
 }
