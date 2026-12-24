@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
@@ -248,6 +249,28 @@ public sealed partial class RecalcOutbox(
             .. stored.Where(s => s.TakenOver is null || held.Contains(new RecalcIntentTicket(s.Id, s.TakenOver)))
                 .Select(s => new RecalcIntentTicket(s.Id, s.PayloadJson)),
         ];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RecalcIntentTicket>> HoldForCallerAsync(
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        if (targets.Count == 0)
+        {
+            return [];
+        }
+
+        long[] ids = [.. targets.Select(t => t.DocumentId).Distinct()];
+        var projects = await db.Documents.AsNoTracking()
+            .Where(d => ids.Contains(d.Id))
+            .Select(d => new { d.Id, d.ProjectId })
+            .ToDictionaryAsync(d => d.Id, d => d.ProjectId, ct)
+            .ConfigureAwait(false);
+        return await this
+            .AddDocumentsForCallerAsync(
+                targets.Where(t => projects.ContainsKey(t.DocumentId)).Select(t => (projects[t.DocumentId], t)), [], ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>A row the parts were written to; <c>TakenOver</c> is its payload before, when it was there already.</summary>
