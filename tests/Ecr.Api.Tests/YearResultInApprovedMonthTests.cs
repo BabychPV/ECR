@@ -12,6 +12,7 @@ using Ecr.Infrastructure.Security;
 using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -27,7 +28,7 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-year-result-approved-month")]
-public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
+public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
 {
     private const int Year = 2099;
     private const int Months = 5;
@@ -48,7 +49,11 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
     private sealed record World(
         TestDocumentBuilder Builder, TestDocument Doc,
         IReadOnlyDictionary<int, long> Inputs, IReadOnlyDictionary<int, long> Results,
-        string Writer, string Approver);
+        string Writer, string Approver)
+    {
+        /// <summary>Key of the row the tests edit; a test may add others.</summary>
+        public string RowKey { get; init; } = string.Empty;
+    }
 
     [Theory]
     [InlineData(SharedColumn.BesideMonthColumns)]
@@ -100,7 +105,7 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     private static async Task PatchMayAsync(EcrApiFactory app, HttpClient client, World w, decimal value)
     {
-        var row = await RowAsync(client, w, w.Inputs[5]);
+        var row = await RowAsync(client, w, w.Inputs[5], w.RowKey);
         var seen = Value(row, "IN_M05");
         using var response = await client.PatchAsJsonAsync(Uri(w, "cells"), new
         {
@@ -126,11 +131,20 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     private static async Task RecalculateAsync(EcrApiFactory app, HttpClient client, World w)
     {
+        var job = await QueueAsync(app, client, w);
+        await DrainAsync(app, w);
+        await AssertSucceededAsync(app, w, job);
+    }
+
+    private static async Task<string?> QueueAsync(EcrApiFactory app, HttpClient client, World w)
+    {
         using var response = await client.PostAsJsonAsync(Uri(w, "recalculate"), new { periodKey = Period(5) });
         await AssertOkAsync(app, "recalculate", response);
-        var job = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
-        await DrainAsync(app, w);
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("jobId").GetString();
+    }
 
+    private static async Task AssertSucceededAsync(EcrApiFactory app, World w, string? job)
+    {
         await using var db = w.Builder.CreateContext();
         var state = await db.JobProgresses.AsNoTracking().Where(j => j.JobId == job).Select(j => j.State).SingleAsync();
         Assert.True(state == "Succeeded", $"{job}: {state}\n{app.ErrorsText}");
@@ -178,12 +192,17 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
     private static async Task<decimal?> MonthResultAsync(HttpClient client, World w)
         => Value(await RowAsync(client, w, w.Inputs[5]), "X_M05");
 
-    private static async Task<JsonElement> RowAsync(HttpClient client, World w, long tableInstanceId)
+    private static async Task<decimal?> ResultAsync(HttpClient client, World w, int month, string column)
+        => Value(await RowAsync(client, w, w.Results[month]), column);
+
+    private static async Task<JsonElement> RowAsync(HttpClient client, World w, long tableInstanceId, string? rowKey = null)
     {
         using var response = await client.GetAsync(Uri(w, "tables/" + tableInstanceId.ToString(CultureInfo.InvariantCulture)));
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {text}");
-        return Assert.Single(JsonDocument.Parse(text).RootElement.GetProperty("rows").EnumerateArray()).Clone();
+        return Assert.Single(
+            JsonDocument.Parse(text).RootElement.GetProperty("rows").EnumerateArray(),
+            r => rowKey is null || r.GetProperty("rowKey").GetString() == rowKey).Clone();
     }
 
     private static decimal? Value(JsonElement row, string column)
@@ -204,12 +223,12 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
             response.IsSuccessStatusCode,
             $"{what}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
 
-    private EcrApiFactory Boot()
+    private EcrApiFactory Boot(Action<IServiceCollection>? services = null)
     {
         Environment.SetEnvironmentVariable(FlagVariable, "true");
         try
         {
-            var app = new EcrApiFactory(sql);
+            var app = new EcrApiFactory(sql) { ExtraServices = services };
             using var warm = app.CreateClient();
             return app;
         }
@@ -230,11 +249,13 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     // -- arrange ------------------------------------------------------------
 
-    private async Task<World> ArrangeAsync(SharedColumn place)
+    /// <param name="withReader">Another methodology reads the shared result: in the run of January and in the run of May.</param>
+    /// <param name="rowMode">Whether people add rows.</param>
+    private async Task<World> ArrangeAsync(SharedColumn place, bool withReader = false, TableRowMode rowMode = TableRowMode.Fixed)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            Period(1), columnCount: 1, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 0);
+            Period(1), columnCount: 1, rowCount: 1, rowMode: rowMode, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 0);
         var home = place == SharedColumn.InYearTable
             ? await builder.AddTableAsync(doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, columnCount: 1, rowCount: 1)
             : doc;
@@ -261,7 +282,18 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
         var ofMay = new ColumnDef(doc.TableDefId, EcrCode.Create("X_M05"), Name("X"), 35, CellDataType.Calculated);
         ofMay.SetMonth(true, 5);
         var shared = new ColumnDef(home.TableDefId, EcrCode.Create("ZRES"), Name("ZRES"), 99, CellDataType.Calculated);
+        var readers = new[] { 1, 5 }.Select(m =>
+        {
+            var column = new ColumnDef(home.TableDefId, EcrCode.Create($"Y_M0{m}"), Name("Y"), 50 + m, CellDataType.Calculated);
+            column.SetMonth(true, (byte)m);
+            return column;
+        }).ToArray();
         db.ColumnDefs.AddRange(input, ofMay, shared);
+        if (withReader)
+        {
+            db.ColumnDefs.AddRange(readers);
+        }
+
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync(
             $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {doc.TemplateVersionId}");
@@ -269,20 +301,30 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
         var source = await db.TableDefs.Where(t => t.Id == doc.TableDefId).Select(t => t.Code).SingleAsync();
         var target = await db.TableDefs.Where(t => t.Id == home.TableDefId).Select(t => t.Code).SingleAsync();
         await PublishAsync(db, $"rows from {source};\noutput X: kg = row.IN[5] * 3;", "X", ofMay);
-        await PublishAsync(
+        var yearMethodology = await PublishAsync(
             db,
             place == SharedColumn.InYearTable
                 ? $"rows from {target};\ntable Src = {source};\noutput Z: kg = Sum(Src.IN[5]) * 2;"
                 : $"rows from {source};\noutput Z: kg = row.IN[5] * 2;",
             "Z", shared);
+        if (withReader)
+        {
+            var reader = await PublishAsync(db, $"rows from {target};\noutput Y: kg = row.ZRES + 1;", "Y", readers);
+            db.MethodologyDependencies.Add(new MethodologyDependency(reader, yearMethodology));
+            await db.SaveChangesAsync();
+        }
 
         return new World(
             builder, doc, inputs, results,
             await AddUserAsync(db, doc.ProjectId, GrantLevel.Submit),
-            await AddUserAsync(db, doc.ProjectId, GrantLevel.Approve, "Document.Reopen"));
+            await AddUserAsync(db, doc.ProjectId, GrantLevel.Approve, "Document.Reopen"))
+        {
+            RowKey = await db.TableRows.Where(r => r.TableInstanceId == doc.TableInstanceId).Select(r => r.RowKeyValue).SingleAsync(),
+        };
     }
 
-    private static async Task PublishAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, string text, string output, ColumnDef column)
+    private static async Task<int> PublishAsync(
+        Ecr.Infrastructure.Persistence.EcrDbContext db, string text, string output, params ColumnDef[] columns)
     {
         var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false));
         Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
@@ -301,9 +343,10 @@ public sealed class YearResultInApprovedMonthTests(SqlServerFixture sql)
         var row = new MethodologyOutput(version.Id, EcrCode.Create(output), unit, 1);
         row.SetPerSubstance(false);
         db.MethodologyOutputs.Add(row);
-        db.CalculationBindings.Add(new CalculationBinding(column.TableDefId, column.Id, methodology.Id, output, "{}"));
+        db.CalculationBindings.AddRange(columns.Select(c => new CalculationBinding(c.TableDefId, c.Id, methodology.Id, output, "{}")));
         db.MethodologyReadTables.AddRange(compiled.Script!.ReadTables.Select(code => new MethodologyReadTable(version.Id, code)));
         await db.SaveChangesAsync();
+        return methodology.Id;
     }
 
     private static async Task<string> AddUserAsync(

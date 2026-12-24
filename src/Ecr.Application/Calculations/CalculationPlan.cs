@@ -128,6 +128,7 @@ public sealed class ModuleProfile
     private readonly List<InactiveRowsSummary> _inactive = [];
     private readonly List<RowStatusInput> _rowStatuses = [];
     private readonly SortedSet<int> _foreignOwnerReads = [];
+    private readonly List<(long DocumentId, HeldYearResult Cell)> _heldYearResults = [];
     private readonly SortedSet<int> _stepsRecorded = [];
     private readonly SortedSet<int> _stepsNotRecorded = [];
     private bool _traceFactKnown;
@@ -198,6 +199,7 @@ public sealed class ModuleProfile
         _missingInputs.AddRange(other._missingInputs);
         _stepErrors.AddRange(other._stepErrors);
         _inactive.AddRange(other._inactive);
+        _heldYearResults.AddRange(other._heldYearResults);
         _rowStatuses.AddRange(other._rowStatuses);
         foreach (var (row, arguments) in other._missingArguments)
         {
@@ -299,6 +301,19 @@ public sealed class ModuleProfile
         ArgumentNullException.ThrowIfNull(ownerPeriods);
 
         _foreignOwnerReads.UnionWith(ownerPeriods);
+    }
+
+    /// <summary>Cells of the whole year whose new number was not written, because an approved month shows them. Not in the JSON.</summary>
+    public IReadOnlyList<(long DocumentId, HeldYearResult Cell)> HeldYearResults => _heldYearResults;
+
+    /// <summary>Records the held cells of a document (<see cref="Calculations.HeldYearResults"/>).</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="cells">Cells whose number would be another one.</param>
+    public void RecordHeldYearResults(long documentId, IEnumerable<HeldYearResult> cells)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+
+        _heldYearResults.AddRange(cells.Select(c => (documentId, c)));
     }
 
     /// <summary>

@@ -785,6 +785,7 @@ public sealed partial class RecalculationJob(
         // D2-03: що перевірити перед перемиканням актуальності кожного періоду — аркуші, які прогін
         // ПЕРЕРАХУВАВ методологіями (за документами), і чи період ще дозволяє запис.
         var completionGuards = new Dictionary<int, List<SheetGuard>>();
+        var yearHolds = new Dictionary<int, List<YearResultHold>>();
 
         // L-4: рядки, яким не підійшло жодне правило; назовні — лише кількість і номери.
         var unmatchedRows = new List<UnmatchedRow>();
@@ -1345,6 +1346,22 @@ public sealed partial class RecalculationJob(
                         periodCarry.AddRange(heldCarries.Select(h => new ResultCarryOver(documentId, h.MethodologyIds, h.TableInstanceIds)));
                     }
 
+                    // fx-year-result-approved-month: before the methodologies, so that every one of them reads the numbers that stay.
+                    if (await HeldYearResultsAsync(documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], request, ct)
+                            .ConfigureAwait(false) is { } hold)
+                    {
+                        if (!yearHolds.TryGetValue(period, out var periodHolds))
+                        {
+                            yearHolds[period] = periodHolds = [];
+                        }
+
+                        periodHolds.Add(hold);
+                        if (hold.Results.Count > 0)
+                        {
+                            orchestrator.HoldResults(run.Id, hold.Results);
+                        }
+                    }
+
                     var profile = await orchestrator
                         .RunAsync(
                             run.Id,
@@ -1479,6 +1496,12 @@ public sealed partial class RecalculationJob(
                                         await sheetGate
                                             .EnterStructureForPeriodAsync(request.DocumentId, exclusive: false, period, token)
                                             .ConfigureAwait(false);
+                                    }
+
+                                    // All sheets that decide about the results of the year, the run's own among them, in one pass.
+                                    if (yearHolds.TryGetValue(period, out var holds))
+                                    {
+                                        await GuardYearResultsAsync(period, guards, holds, request, token).ConfigureAwait(false);
                                     }
 
                                     await GuardSheetsAsync(period, guards, request, token).ConfigureAwait(false);
