@@ -846,6 +846,18 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         return (await ApplyBatchAsync([changes], ct).ConfigureAwait(false))[changes.TableInstanceId];
     }
 
+    /// <summary>Rows named for the transaction and not held yet (<see cref="PlanRows"/>).</summary>
+    private PlannedRows? _planned;
+
+    private sealed record PlannedRows(object Transaction, IReadOnlyCollection<(int Period, long RowId)> Rows, bool ForEdit);
+
+    /// <inheritdoc />
+    public void PlanRows(IEnumerable<(int Period, long RowId)> rows, bool forEdit)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        _planned = db.Database.CurrentTransaction is { } transaction ? new PlannedRows(transaction, [.. rows.Distinct()], forEdit) : null;
+    }
+
     /// <summary>Транзакція, на якій уже виставлено <c>SET LOCK_TIMEOUT</c> (<see cref="LimitLockWaitAsync"/>).</summary>
     private SqlTransaction? _lockWaitLimitedFor;
 
@@ -917,7 +929,10 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         IReadOnlyList<CellAddress> deletes = LockOrder.Deletes(sets);
         IReadOnlyList<CellRecord> upserts = LockOrder.Upserts(sets);
 
+        // The rows before the first cell, in one order for every writer: in front of the first command, not a command of its own.
         var ambient = db.Database.CurrentTransaction;
+        var planned = _planned is { } plan && ReferenceEquals(plan.Transaction, ambient) ? plan : null;
+        var hold = RowHold.For(sets, planned?.Rows ?? [], planned is { ForEdit: true });
         if (ambient is not null)
         {
             var joined = (SqlTransaction)ambient.GetDbTransaction();
@@ -938,14 +953,19 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                     // ⛔ AN-139: ВСІ замки doc.TableRow (захоплення, потім «дотик» рядків власника) — ДО
                     // замків doc.CellValue. «Дотик» після MERGE брав X на TableRow, коли чужий батч уже
                     // тримав його (захоплення) і чекав на комірку, яку тримає цей, — цикл.
-                    await ClaimRowsAsync(connection, joined, sets, versions, ct).ConfigureAwait(false);
-                    await TouchRowsAsync(connection, joined, sets, versions, ct).ConfigureAwait(false);
-                    await DeleteAsync(connection, joined, deletes, ct).ConfigureAwait(false);
-                    upsertRows = await UpsertAsync(connection, joined, upserts, ct).ConfigureAwait(false);
+                    await ClaimRowsAsync(connection, joined, sets, versions, hold, ct).ConfigureAwait(false);
+                    await TouchRowsAsync(connection, joined, sets, versions, hold, ct).ConfigureAwait(false);
+                    await DeleteAsync(connection, joined, deletes, hold, ct).ConfigureAwait(false);
+                    upsertRows = await UpsertAsync(connection, joined, upserts, hold, ct).ConfigureAwait(false);
                     await TouchInstancesAsync(connection, joined, sets, ct).ConfigureAwait(false);
                 },
                 ct).ConfigureAwait(false);
             LastUpsertRowsAffected = upsertRows;
+            if (hold is { Attached: true })
+            {
+                _planned = null;
+            }
+
             return Result(versions);
         }
 
@@ -954,10 +974,10 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         // store так, що страждає вся база, а не лише цей запит (D-29).
         await using var tx = (SqlTransaction)await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-        await ClaimRowsAsync(connection, tx, sets, versions, ct).ConfigureAwait(false);
-        await TouchRowsAsync(connection, tx, sets, versions, ct).ConfigureAwait(false);
-        await DeleteAsync(connection, tx, deletes, ct).ConfigureAwait(false);
-        LastUpsertRowsAffected = await UpsertAsync(connection, tx, upserts, ct).ConfigureAwait(false);
+        await ClaimRowsAsync(connection, tx, sets, versions, hold, ct).ConfigureAwait(false);
+        await TouchRowsAsync(connection, tx, sets, versions, hold, ct).ConfigureAwait(false);
+        await DeleteAsync(connection, tx, deletes, hold, ct).ConfigureAwait(false);
+        LastUpsertRowsAffected = await UpsertAsync(connection, tx, upserts, hold, ct).ConfigureAwait(false);
         await TouchInstancesAsync(connection, tx, sets, ct).ConfigureAwait(false);
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -1019,6 +1039,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         SqlTransaction tx,
         List<CellChangeSet> sets,
         Dictionary<long, Dictionary<long, string>> newVersions,
+        RowHold? hold,
         CancellationToken ct)
     {
         // ⚠ P8: заявлені версії УСІХ наборів пакета, згруповані за періодом
@@ -1056,7 +1077,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         {
             if (claims.Count > 0)
             {
-                await ClaimGroupAsync(connection, tx, periodKey, claims, owner, newVersions, stale, ct)
+                await ClaimGroupAsync(connection, tx, periodKey, claims, owner, newVersions, stale, hold, ct)
                     .ConfigureAwait(false);
             }
         }
@@ -1100,6 +1121,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         Dictionary<long, long> owner,
         Dictionary<long, Dictionary<long, string>> newVersions,
         List<long> stale,
+        RowHold? hold,
         CancellationToken ct)
     {
         // ⚠ Порядок за Id — сталий порядок захоплення блокувань. Два батчі, що
@@ -1152,6 +1174,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 SELECT Id, RowVersion FROM @claimed;
                 """;
 
+            hold?.Attach(command);
             var claimed = new HashSet<long>();
             await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
             {
@@ -1201,7 +1224,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     }
 
     private static async Task DeleteAsync(
-        SqlConnection connection, SqlTransaction tx, IReadOnlyList<CellAddress> deletes, CancellationToken ct)
+        SqlConnection connection, SqlTransaction tx, IReadOnlyList<CellAddress> deletes, RowHold? hold, CancellationToken ct)
     {
         if (deletes.Count == 0)
         {
@@ -1233,6 +1256,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             }
 
             command.CommandText = sql.ToString();
+            hold?.Attach(command);
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
     }
@@ -1327,9 +1351,13 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// правка пише позначку ПЕРЕД коміркою (<c>PatchCellsHandler</c>, порядок «позначки → комірки»), тож незакомічена
     /// позначка вже видна, а очікування на її замок під утримуваним замком комірки дало б цикл із правкою, яка чекає
     /// на цю комірку. Відкочена правка лишає комірку необчисленою до наступного прогону — у безпечний бік.
+    ///
+    /// <c>LOOP JOIN, MAXDOP 1</c>: every cell and every row of a foreign key is looked up by its key, in the order of the table parameter.
+    /// Without the hint a large batch got a plan that scanned the rows and the cells of the whole month (Merge Join): under HOLDLOCK and for
+    /// the foreign key check that locks rows of other tables and documents, in no fixed order, and a single edit reuses the same plan.
     /// </remarks>
     private static async Task<int> UpsertAsync(
-        SqlConnection connection, SqlTransaction tx, IReadOnlyList<CellRecord> upserts, CancellationToken ct)
+        SqlConnection connection, SqlTransaction tx, IReadOnlyList<CellRecord> upserts, RowHold? hold, CancellationToken ct)
     {
         if (upserts.Count == 0)
         {
@@ -1386,10 +1414,12 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                          ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
                         VALUES (source.PeriodKey, source.TableRowId, source.ColumnDefId, source.TableDefId,
                                 source.ValueString, source.ValueNumeric, source.ValueDate, source.ValueBool,
-                                source.ValueRegistryEntryId, source.ValueUnitId, source.IsCalculated, source.IsEmpty);
+                                source.ValueRegistryEntryId, source.ValueUnitId, source.IsCalculated, source.IsEmpty)
+                    OPTION (LOOP JOIN, MAXDOP 1);
                     """;
 
-    affected += await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            hold?.Attach(command);
+            affected += await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         return affected;
@@ -1551,6 +1581,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         SqlTransaction tx,
         List<CellChangeSet> sets,
         Dictionary<long, Dictionary<long, string>> newVersions,
+        RowHold? hold,
         CancellationToken ct)
     {
         // ⚠ P8: як і захоплення — рядки всіх наборів, згруповані за періодом.
@@ -1597,7 +1628,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         {
             if (pending.Count > 0)
             {
-                await TouchGroupAsync(connection, tx, periodKey, pending, owner, newVersions, expectedByRow, stale, ct)
+                await TouchGroupAsync(connection, tx, periodKey, pending, owner, newVersions, expectedByRow, stale, hold, ct)
                     .ConfigureAwait(false);
             }
         }
@@ -1644,6 +1675,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         Dictionary<long, Dictionary<long, string>> newVersions,
         ILookup<(int PeriodKey, long TableRowId), KeyValuePair<CellAddress, ExpectedCell>> expected,
         Dictionary<CellAddress, CellValueData?> stale,
+        RowHold? hold,
         CancellationToken ct)
     {
         // ⛔ AN-139: рядки — за зростанням Id (як і в захопленні); порядок входу тут був довільним.
@@ -1710,6 +1742,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                     """;
             }
 
+            hold?.Attach(command);
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {

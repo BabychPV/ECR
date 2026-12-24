@@ -209,6 +209,9 @@ public sealed class MonthRoutedCellStore(
     /// <inheritdoc />
     public Task LimitLockWaitAsync(CancellationToken ct) => inner.LimitLockWaitAsync(ct);
 
+    /// <inheritdoc />
+    public void PlanRows(IEnumerable<(int Period, long RowId)> rows, bool forEdit) => inner.PlanRows(rows, forEdit);
+
     /// <summary>
     /// Введені комірки власників для колонок із чужим власником — ОДИН запит на документ.
     /// </summary>

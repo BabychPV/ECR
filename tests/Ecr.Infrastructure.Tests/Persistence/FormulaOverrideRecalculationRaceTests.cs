@@ -188,11 +188,101 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
         return formula.Id;
     }
 
+    /// <summary>
+    /// Two formula passes written in one transaction (the switch of a period), and a manual value set in a table of the SECOND pass while
+    /// the first is already written. Nobody loses a deadlock: the marks of every pass come before the rows and the cells of the first.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-461")]
+    public async Task A_manual_value_in_the_second_pass_of_a_switch_does_not_deadlock_with_it()
+    {
+        var first = await ArrangeAsync();
+
+        // A manual value that stands between the two in the key of the marks: the range lock of the first pass ends at it. Without it the
+        // lock covers the place of the new mark as well, and the edit waits with nothing in its hands.
+        var between = await ArrangeAsync();
+        await SetManualAsync(between, between.RowIds[0], useLockingOrder: true);
+        var second = await ArrangeAsync();
+        await using var db = CreateContext();
+        var locks = new GatedStore { Inner = new FormulaOverrideStore(db) };
+        locks.Proceed.SetResult();
+        var service = Service(db, first, locks);
+        using var deferral = service.BeginDeferredWrites();
+        await service.RecalculateAllAsync(first.DocumentId, first.PeriodKey, CancellationToken.None);
+        await Service(db, second, locks).RecalculateAllAsync(second.DocumentId, second.PeriodKey, CancellationToken.None);
+
+        var attempts = 0;
+        var passes = 0;
+        Task<Exception?>? edit = null;
+        var error = await Record.ExceptionAsync(() => new UnitOfWork(db).ExecuteInTransactionAsync(
+            async token =>
+            {
+                attempts++;
+                await service.ApplyDeferredAsync(
+                    deferral, first.PeriodKey.Value, new FormulaWriteOutputs(), token,
+                    async _ =>
+                    {
+                        if (++passes == 2)
+                        {
+                            edit = Task.Run(() => Record.ExceptionAsync(() => EditAsync(second)));
+                            await WaitUntilBlockedAsync(edit);
+                        }
+                    });
+            },
+            CancellationToken.None));
+
+        Assert.NotNull(edit);
+        var editError = await edit;
+        Assert.True(
+            error is null && editError is null && attempts == 1,
+            $"calculation: {error?.Message}; edit: {editError?.Message}; attempts {attempts}");
+        Assert.Equal(Manual, await OutputAsync(second, second.RowIds[0]));
+        Assert.Equal(40m, await OutputAsync(second, second.RowIds[1]));
+        Assert.Equal(20m, await OutputAsync(first, first.RowIds[0]));
+        Assert.Equal(1, locks.LockCommands); // for both passes together
+
+        // As PatchCellsHandler: the mark, then the row and the cell, one transaction.
+        async Task EditAsync(TestDocument doc)
+        {
+            await using var other = CreateContext();
+            await using var tx = await other.Database.BeginTransactionAsync();
+            var address = new CellAddress(doc.PeriodKey, doc.RowIds[0], doc.ColumnDefIds[2]);
+            await new FormulaOverrideStore(other).ApplyAsync(
+                [new CellFormulaOverride(address, doc.TableInstanceId, "race", 1, Now)], [], CancellationToken.None);
+            await new NormalizedCellStore(other).ApplyAsync(
+                new CellChangeSet(
+                    doc.TableInstanceId, [new CellRecord(address, doc.TableDefId, new CellValueData { ValueNumeric = Manual })],
+                    [], [doc.RowIds[0]], 1, false),
+                CancellationToken.None);
+            await tx.CommitAsync();
+        }
+
+        async Task WaitUntilBlockedAsync(Task writer)
+        {
+            await using var watch = new SqlConnection(sql.ConnectionString);
+            await watch.OpenAsync();
+            for (var i = 0; i < 200 && !writer.IsCompleted; i++)
+            {
+                await using var command = watch.CreateCommand();
+                command.CommandText = "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id <> 0 AND database_id = DB_ID()";
+                if ((int)(await command.ExecuteScalarAsync())! > 0)
+                {
+                    return;
+                }
+
+                await Task.Delay(50);
+            }
+        }
+    }
+
     /// <summary>Сховище, що зупиняє прогін одразу після читання позначок на старті.</summary>
     private sealed class GatedStore : IFormulaOverrideStore
     {
         public FormulaOverrideStore Inner { get; set; } = null!;
         public TaskCompletionSource ReadDone { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int LockCommands { get; private set; }
         public TaskCompletionSource Proceed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task<IReadOnlySet<CellAddress>> ReadKeysAsync(
@@ -208,7 +298,10 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
             => Inner.AnyForVersionAsync(templateVersionId, ct);
 
         public Task<IReadOnlySet<CellAddress>> LockKeysAsync(IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
-            => Inner.LockKeysAsync(addresses, ct);
+        {
+            LockCommands++;
+            return Inner.LockKeysAsync(addresses, ct);
+        }
 
         public Task<FormulaOverrideTarget?> FindFormulaAsync(int templateVersionId, int formulaId, CancellationToken ct)
             => Inner.FindFormulaAsync(templateVersionId, formulaId, ct);

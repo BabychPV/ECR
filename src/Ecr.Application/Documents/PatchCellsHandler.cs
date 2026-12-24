@@ -3725,6 +3725,18 @@ public sealed partial class PatchCellsHandler(
                 })
                 .ToList();
 
+            // Several writes in one transaction: the rows of all of them before the first cell (order "rows, then cells").
+            var routedWrites = writers.Where(i => i.Routed is not null).Select(i => i.Routed!).ToList();
+            if (routedWrites.Count + Math.Min(sets.Count, 1) > 1)
+            {
+                cellStore.PlanRows(
+                    [
+                        .. sets.Concat(routedWrites.SelectMany(r => r.OwnerSets.Prepend(r.ViewSet)))
+                            .SelectMany(s => s.ClaimedRows().Concat(s.TouchedRows())),
+                    ],
+                    forEdit: true);
+            }
+
             if (sets.Count == 1)
             {
                 writing.Item = plain[0];
