@@ -146,6 +146,73 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>
+    /// A project of 200 documents: the job of the project holds them all; once every document has a job of its own, each is held by that one
+    /// alone and is free when it ends, however many of the others still wait.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-5")]
+    public async Task Two_hundred_documents_of_a_project_are_released_one_by_one()
+    {
+        const int documents = 200;
+        var w = await ArrangeAsync();
+        var (project, month) = (w.Source.ProjectId, w.Source.PeriodKey);
+        await using var db = Context();
+        db.Documents.AddRange(Enumerable.Range(1, documents - 1).Select(i => new Document(project, $"GATE{project}_{i}", 1, DateTime.UtcNow)));
+        await db.SaveChangesAsync();
+        var ids = await db.Documents.Where(d => d.ProjectId == project).Select(d => d.Id).Order().ToListAsync();
+        Assert.Equal(documents, ids.Count);
+        Assert.Equal(documents, await FreeAsync(ids));
+
+        var shared = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(RunCalculationHandler.ProjectTargetOf(project, null));
+        var own = ids.ToDictionary(id => id, id => DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(CalculationTrigger.AutoTargetOf(id, month)));
+        try
+        {
+            await InsertAsync(shared, "Running", documentId: null, "{}");
+            Assert.Equal(0, await FreeAsync(ids));
+
+            foreach (var id in ids)
+            {
+                await InsertAsync(own[id], "Queued", id, $$"""{"projectId":{{project}},"documentId":{{id}},"periodKey":{{month.Value}}}""");
+            }
+
+            await SetStateAsync(shared, "Succeeded");
+            Assert.Equal(0, await FreeAsync(ids));
+
+            // The first document is free at once, and so is every next one: none waits for the last.
+            var done = 0;
+            foreach (var portion in new[] { 1, 99, 99, 1 })
+            {
+                foreach (var id in ids.Skip(done).Take(portion))
+                {
+                    await SetStateAsync(own[id], "Succeeded");
+                }
+
+                done += portion;
+                Assert.Equal(done, await FreeAsync(ids.Take(done)));
+                Assert.Equal(0, await FreeAsync(ids.Skip(done)));
+            }
+        }
+        finally
+        {
+            await db.JobProgresses.Where(j => j.TargetKey == shared).ExecuteDeleteAsync();
+            await db.JobProgresses.Where(j => j.DocumentId != null && ids.Contains(j.DocumentId.Value)).ExecuteDeleteAsync();
+        }
+
+        async Task<int> FreeAsync(IEnumerable<long> asked)
+        {
+            var free = 0;
+            foreach (var id in asked)
+            {
+                free += await ReasonAsync(w, w.Source with { DocumentId = id }) == CascadePendingReason.None ? 1 : 0;
+            }
+
+            return free;
+        }
+    }
+
+    /// <summary>
     /// The refusal says which job of many documents holds the month and how far it is; once the document has a job of its own, that one is
     /// shown on its page and not repeated here.
     /// </summary>
