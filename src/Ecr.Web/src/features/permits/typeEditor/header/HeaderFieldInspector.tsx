@@ -81,7 +81,7 @@ export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClos
               {t('permits.editor.header.inspector.noRoleHint')}
             </Text>
           ) : (
-            <Button size="xs" variant="default" mt={4} onClick={() => onChangeRole(role.code)}>
+            <Button size="xs" variant="default" mt="xs" onClick={() => onChangeRole(role.code)}>
               {t('permits.editor.header.inspector.changeRole')}
             </Button>
           )}

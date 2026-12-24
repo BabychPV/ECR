@@ -100,7 +100,7 @@ export function RolesStrip(props: RolesStripProps): JSX.Element {
               >
                 <summary>{t(group.titleKey, { used, total: members.length })}</summary>
                 {group.noteKey !== undefined && (
-                  <Text size="sm" c="dimmed" my={6}>
+                  <Text size="sm" c="dimmed" my="xs">
                     {t(group.noteKey)}
                   </Text>
                 )}

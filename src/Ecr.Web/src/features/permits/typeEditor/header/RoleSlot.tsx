@@ -72,7 +72,7 @@ export function RoleSlot({ role, roles, columns, published, pending, permitCount
       : [t('permits.editor.header.slot.onlyType', { type: typeName }), ...left].join(' ');
 
   return (
-    <Stack gap={4} className="ph-slot" data-role={role.code}>
+    <Stack gap="xs" className="ph-slot" data-role={role.code}>
       <NativeSelect
         ref={selectRef}
         label={
