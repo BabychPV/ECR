@@ -153,7 +153,9 @@ public sealed class RecalculationWriteScopeTests
 
         // Порядок теж значущий: старі значення читаються ДО запису — після
         // `ApplyAsync` їх уже немає ніде.
-        Assert.Equal(["read", "apply", "audit", "save"], _insideTransaction);
+        // The journal goes before the values: the rows and the cells are locked from the write to the commit, and an edit of them
+        // must not wait for the journal too. The transaction is one, so nothing is visible without the other.
+        Assert.Equal(["read", "audit", "apply", "save"], _insideTransaction);
     }
 
     [Fact]
@@ -161,7 +163,7 @@ public sealed class RecalculationWriteScopeTests
     [Trait("Requirement", "S-04")]
     public async Task Збій_аудиту_не_лишає_записаних_значень()
     {
-        // ⛔ Доказ (г) зі стандарту директиви: виняток МІЖ записом і аудитом.
+        // ⛔ Доказ (г) зі стандарту директиви: виняток аудиту.
         // Твердження тут — саме те, що на цьому рівні можна довести чесно:
         // виняток вийшов ІЗ ЗАМИКАННЯ транзакції (а не був проковтнутий), і
         // `SaveChanges` не відбувся. Відкат самої транзакції — контракт
@@ -177,10 +179,30 @@ public sealed class RecalculationWriteScopeTests
 
         Assert.Equal("аудит недоступний", boom.Message);
 
-        // Запис устиг відбутися — і саме тому він мусить бути в тій самій
-        // транзакції, що й аудит, який упав. Останній крок (`save`) не
-        // настав: виняток вийшов із замикання, не дійшовши до нього.
-        Assert.Equal(["read", "apply", "audit"], _insideTransaction);
+        // The journal goes first, so its failure stops the calculation before a value is written.
+        Assert.Equal(["read", "audit"], _insideTransaction);
+        await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// The write of the values fails after the journal was written: the exception leaves the transaction (it is rolled back, the
+    /// journal with it) and nothing is saved.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "S-04")]
+    public async Task A_failed_write_of_the_values_does_not_leave_the_journal()
+    {
+        Arrange();
+
+        _cells.WhenForAnyArgs(c => c.ApplyBatchAsync(null!, default))
+              .Do(_ => throw new InvalidOperationException("the store is unavailable"));
+
+        var boom = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Service().RecalculateAsync(TableInstance, Dirty(), CancellationToken.None));
+
+        Assert.Equal("the store is unavailable", boom.Message);
+        Assert.Equal(["read", "audit", "apply"], _insideTransaction);
         await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
