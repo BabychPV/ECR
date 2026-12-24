@@ -61,6 +61,7 @@ public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql,
 
         var off = await RunAsync(table, routing: false);
         var on = await RunAsync(table, routing: true);
+        await DiagnoseAsync(table, off, on);
 
         output.WriteLine($"OFF: запитів {off.Commands}, логічних читань {off.LogicalReads}, scan CellValue {off.CellScans}");
         output.WriteLine($"ON : запитів {on.Commands}, логічних читань {on.LogicalReads}, scan CellValue {on.CellScans}");
