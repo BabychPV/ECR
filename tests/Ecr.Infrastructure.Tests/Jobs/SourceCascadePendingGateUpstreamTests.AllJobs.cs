@@ -220,8 +220,9 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>Pages and commands of the question with the queue in the database.</summary>
-    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document)
+    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, int? sourceTemplate = null)
     {
+        var source = sourceTemplate ?? document.TemplateId + 7_000_000;
         var counter = new CommandCounter();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
@@ -229,13 +230,13 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         var graph = Substitute.For<IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new Ecr.Application.DocumentDependencies.DependencyGraphSnapshot(
             "price", [], [],
-            [new Ecr.Application.DocumentDependencies.TemplateDependency(document.TemplateId + 7_000_000, document.TemplateId, new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Year, 0), true, false)],
+            [new Ecr.Application.DocumentDependencies.TemplateDependency(source, document.TemplateId, new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Year, 0), true, false)],
             [], [], []));
         var scheduler = Substitute.For<IBackgroundJobScheduler>();
         scheduler.EnlistsInCallerTransaction.Returns(true);
         var gate = new SourceCascadePendingGate(db, gateCache: null, graph, scheduler: scheduler)
         {
-            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([-(document.TemplateId + 7_000_000)]),
+            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([-source]),
         };
         var (pages, commands) = (long.MaxValue, 0);
         for (var i = 0; i < 3; i++)
