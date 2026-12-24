@@ -242,6 +242,57 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
     }
 
     /// <summary>
+    /// Where the grid shows results only, a stored value that changed was never on the screen and gets no frame: a month column of a
+    /// calculated row and a calculated column with a binding. Without an active binding the grid shows what is stored, so there it does.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_stored_value_that_the_grid_does_not_show_has_no_frame(bool bound)
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            var (entered, calculated) = (s.Codes["M1"], s.Codes["CC1"]);
+            int column;
+            await using (var db = s.Builder.CreateContext())
+            {
+                var id = s.Doc.RowDefIds[0];
+                (await db.RowDefs.SingleAsync(r => r.Id == id)).SetCalculationRole(RowCalculationRole.Calculated);
+                await db.SaveChangesAsync();
+                column = await db.ColumnDefs.Where(c => c.TableDefId == s.Doc.TableDefId && c.Code == calculated).Select(c => c.Id).SingleAsync();
+                if (!bound)
+                {
+                    await db.Database.ExecuteSqlInterpolatedAsync(
+                        $"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {s.Doc.TableDefId}");
+                }
+            }
+
+            // The first row's month column was changed by the arrangement already (10).
+            await JournalAsync(
+                s.Builder, s.Doc.DocumentId,
+                Change(Jan, s.Doc.RowIds[1], s.Rows[1], s.Doc.MonthColumnDefIds[0], JanSubmitted.AddDays(1), "3", "4"),
+                Change(Jan, s.Doc.RowIds[1], s.Rows[1], column, JanSubmitted.AddDays(1), "1", "2"));
+
+            using var app = Boot();
+            var seen = Cells(await ReadAsync(app, s, await AddUserAsync(s, Jan, Jan))).Where(c => c.EndsWith(" SRC-A", StringComparison.Ordinal));
+
+            var shown = $"{Jan} {s.Rows[1]} {entered} 3 SRC-A";
+            string[] expected = bound
+                ? [shown]
+                : [$"{Jan} {s.Rows[0]} {entered} 10 SRC-A", $"{Jan} {s.Rows[1]} {calculated} 1 SRC-A", shown];
+            Assert.Equal(expected.Order(StringComparer.Ordinal), seen.Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            await CleanAsync(s);
+        }
+    }
+
+    /// <summary>
     /// November was calculated again and the run of its submission is gone. A number whose rule the row doesn't meet is shown nowhere, so
     /// there is nothing to compare; with a binding for every row the same number is shown, and it is said that it can't be compared.
     /// </summary>
@@ -299,7 +350,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
 
             using var app = Boot();
             var user = await AddUserAsync(s, Nov, Nov);
-            Assert.Equal([$"{Nov} {s.Rows[0]} {s.Codes["CC11"]} 44 result"], Results(await ReadAsync(app, s, user), Nov));
+            Assert.Equal([$"{Nov} {s.Rows[0]} {s.Codes["CC11"]} 44 result"], Results(await ReadAsync(app, s, user, opened: Nov), Nov));
 
             await using (var db = s.Builder.CreateContext())
             {
@@ -310,7 +361,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
                 s.Builder, s.Doc.DocumentId,
                 Change(Jan, s.Doc.RowIds[0], s.Rows[0], s.Doc.ColumnDefIds[0], NovSubmitted.AddDays(5), "A", "B"));
 
-            AssertNotCompared(1, await ReadAsync(app, s, user), Nov);
+            AssertNotCompared(1, await ReadAsync(app, s, user, opened: Nov), Nov);
 
             await using (var db = s.Builder.CreateContext())
             {
@@ -321,7 +372,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
                 s.Builder, s.Doc.DocumentId,
                 Change(Jan, s.Doc.RowIds[0], s.Rows[0], s.Doc.ColumnDefIds[0], NovSubmitted.AddDays(6), "B", "A"));
 
-            var back = await ReadAsync(app, s, user);
+            var back = await ReadAsync(app, s, user, opened: Nov);
             Assert.Equal([$"{Nov} {s.Rows[0]} {s.Codes["CC11"]} 44 result"], Results(back, Nov));
             Assert.Equal(0, back.GetProperty("resultsNotCompared").GetInt32());
         }
@@ -428,7 +479,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
                 Of(s, nov, 0, Output, 55m), Of(s, nov, 0, Newer, 88m));
 
             using var app = Boot();
-            AssertNotCompared(1, await ReadAsync(app, s, await AddUserAsync(s, Nov, Nov)), Nov);
+            AssertNotCompared(1, await ReadAsync(app, s, await AddUserAsync(s, Nov, Nov), opened: Nov), Nov);
         }
         finally
         {
@@ -460,7 +511,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
 
             using var app = Boot();
             var user = await AddUserAsync(s, May, May);
-            AssertNotCompared(0, await ReadAsync(app, s, user), May);
+            AssertNotCompared(0, await ReadAsync(app, s, user, opened: May), May);
 
             await using (var db = s.Builder.CreateContext())
             {
@@ -472,7 +523,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
                 await db.SaveChangesAsync();
             }
 
-            AssertNotCompared(2, await ReadAsync(app, s, user), May);
+            AssertNotCompared(2, await ReadAsync(app, s, user, opened: May), May);
         }
         finally
         {
@@ -493,7 +544,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
             await RunAsync(s.Builder, s.Doc, Nov, NovSubmitted.AddHours(-1), current: false, wholeProject: false);
 
             using var app = Boot();
-            AssertNotCompared(1, await ReadAsync(app, s, await AddUserAsync(s, Nov, Nov)), Nov);
+            AssertNotCompared(1, await ReadAsync(app, s, await AddUserAsync(s, Nov, Nov), opened: Nov), Nov);
         }
         finally
         {
