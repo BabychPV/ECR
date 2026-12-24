@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/MethodologyScriptEndToEndTests.ReturnedMonth.cs
 using System.Net;
 using System.Net.Http.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -83,11 +84,14 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// The calculation queued by the return fails for good. The number is the old one: the person sees that, and the sheet can't be
     /// submitted with it.
     /// </summary>
-    [Fact]
+    /// <param name="wholeYear">The other sheet is calculated for its year, as a year template asks for, not for the month.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-returned-month-old-inputs")]
-    public async Task A_returned_sheet_whose_calculation_failed_is_out_of_date_and_not_submitted()
+    public async Task A_returned_sheet_whose_calculation_failed_is_out_of_date_and_not_submitted(bool wholeYear)
     {
         var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         var b = await AddSecondSheetAsync(s, value: 4m).ConfigureAwait(true);
@@ -125,15 +129,34 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         // A calculation of the other sheet alone is newer than the mark, but it carries the old number of this sheet over.
         broken.IsOn = false;
-        var recalculated = await JsonAsync(
-            await u.Worker.PostAsJsonAsync(
-                new Uri($"/api/v1/documents/{s.Document.DocumentId}/recalculate", UriKind.Relative),
-                new { periodKey = s.PeriodKey, sheetDefId = s.Document.SheetDefId }).ConfigureAwait(true),
-            HttpStatusCode.Accepted).ConfigureAwait(true);
-        Assert.NotNull(recalculated.GetProperty("jobId").GetString());
+        var runs = await RunsAsync(s, s.PeriodKey).ConfigureAwait(true);
+        if (wholeYear)
+        {
+            // What the button of a sheet queues for a year template (RecalculateDocumentHandler).
+            await using var scope = app.Services.CreateAsyncScope();
+            _ = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IRecalculationJob>(
+                RecalculateDocumentHandler.YearScopedTargetOf(s.Document.DocumentId, s.PeriodKey / 100, s.Document.SheetDefId),
+                new
+                {
+                    s.Document.DocumentId, PeriodKey = (int?)null, Year = s.PeriodKey / 100, s.Document.SheetDefId, SkipUnchanged = true,
+                    ScreenPeriods = new[] { s.PeriodKey },
+                },
+                CancellationToken.None).ConfigureAwait(true);
+        }
+        else
+        {
+            var recalculated = await JsonAsync(
+                await u.Worker.PostAsJsonAsync(
+                    new Uri($"/api/v1/documents/{s.Document.DocumentId}/recalculate", UriKind.Relative),
+                    new { periodKey = s.PeriodKey, sheetDefId = s.Document.SheetDefId }).ConfigureAwait(true),
+                HttpStatusCode.Accepted).ConfigureAwait(true);
+            Assert.NotNull(recalculated.GetProperty("jobId").GetString());
+        }
+
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         result = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r.Output == "OUT_B");
         Assert.True(result.Value == 15m || result.Stale, $"after the other sheet: {result}");
+        Assert.True(await RunsAsync(s, s.PeriodKey).ConfigureAwait(true) > runs, "the other sheet was not calculated");
     }
 
     /// <summary>
