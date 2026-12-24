@@ -88,6 +88,33 @@ public sealed class SetRowActivityFilterMarksTests
         Assert.Equal([202609, 202610], Assert.Single(_jobs).Periods);
     }
 
+    /// <summary>
+    /// A filter that reaches 1,000 documents, each with four months in two tables: one job for a document with all its open months, one
+    /// question for the months, one mark for all, and the states of the months are asked once a month, not once a document.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    [Trait("AC", "AC-P")]
+    public async Task A_thousand_documents_get_one_job_each()
+    {
+        const int documents = 1000;
+        _months.ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<CalculatedTableMonth>)
+                [.. Enumerable.Range(1, documents).SelectMany(d => new[]
+                {
+                    Month(d, Closed), Month(d, 202608, approved: true), Month(d, 202609), Month(d, 202610),
+                })]);
+
+        await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
+
+        Assert.Equal(Enumerable.Range(1, documents).Select(d => (long)d), _jobs.Select(j => j.DocumentId).Order());
+        Assert.All(_jobs, job => Assert.Equal([202609, 202610], job.Periods));
+        Assert.Equal(1, _marks);
+        await _months.Received(1).ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+        Assert.Equal(3, _periods.ReceivedCalls().Count()); // 202603, 202609, 202610
+    }
+
     /// <summary>The same value, also with spaces around it or as an empty text: no save, no record, no job.</summary>
     [Theory]
     [InlineData("STATUS:Running", " STATUS:Running ")]
