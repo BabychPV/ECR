@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -12,46 +13,136 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// fx-month-rows-two-numbers: a year sheet may hold a table whose months are ROWS (layout Static): one table of the year, the same in every
-/// month. A value typed while October is open, and the number a formula makes of it, must be there when November is opened.
+/// fx-month-rows-two-numbers: a year sheet may hold a table whose months are ROWS (layout Static). It is one table of the year: a value is the
+/// same in every month (where it is kept), and the month of its row decides whether it may change (who locks it). A table whose rows have no
+/// month behaves as before: every month has a table of its own.
 /// </summary>
 public sealed partial class DependentMonthsApiTests
 {
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-month-rows-two-numbers")]
-    [InlineData(TableLayoutKind.MonthsInColumns)]
-    [InlineData(TableLayoutKind.PerPeriodInstance)]
-    [InlineData(TableLayoutKind.Static)]
-    public async Task A_shared_value_of_a_year_sheet_is_the_same_in_every_month(TableLayoutKind layout)
+    [InlineData(TableLayoutKind.MonthsInColumns, false, true)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, false, true)]
+    [InlineData(TableLayoutKind.Static, true, true)]
+    [InlineData(TableLayoutKind.Static, false, false)]
+    public async Task A_value_of_a_year_sheet_is_the_same_in_every_month(TableLayoutKind layout, bool rowMonths, bool same)
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
         var november = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November)).ConfigureAwait(true);
-        await using (var db = s.Builder.CreateContext())
-        {
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {s.Doc.TemplateVersionId}")
-                .ConfigureAwait(true);
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE cfg.TableDef SET LayoutKind = {(int)layout} WHERE Id = {s.Doc.TableDefId}").ConfigureAwait(true);
-        }
-
+        await MakeYearTableAsync(s, layout, rowMonths ? [10, 11] : []).ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Fuel, 3m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
 
         // M12 = FUEL * 2: typed and calculated, as the person sees them in October and in November.
-        var october = await FirstRowAsync(client, s, s.Doc.TableInstanceId).ConfigureAwait(true);
-        Assert.Equal(3m, NumberIn(october, s, Fuel));
-        var other = await FirstRowAsync(client, s, november.TableInstanceId).ConfigureAwait(true);
-        Assert.True(NumberIn(other, s, Fuel) == 3m, $"typed 3 in October, opened in November: {other}");
-        Assert.Equal(NumberIn(october, s, "M12"), NumberIn(other, s, "M12"));
+        var october = await RowTextAsync(client, s, s.Doc.TableInstanceId, 0).ConfigureAwait(true);
+        Assert.Equal((3m, 6m), (NumberIn(october, s, Fuel), NumberIn(october, s, "M12")));
+        var other = await RowTextAsync(client, s, november.TableInstanceId, 0).ConfigureAwait(true);
+        Assert.True(
+            (NumberIn(other, s, Fuel), NumberIn(other, s, "M12")) == (same ? (3m, 6m) : (null, null)),
+            $"typed 3 in October, opened in November: {other}");
     }
 
-    private static async Task<string> FirstRowAsync(HttpClient client, Scenario s, long tableInstanceId)
+    /// <summary>October is open on the screen; January is approved: its rows are locked, the rows of December are not.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task An_approved_month_locks_its_own_rows_only()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.Static, [1, 12]).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 4m))).ConfigureAwait(true);
+        await SetStatusAsync(s, 1, DocumentStatus.Approved).ConfigureAwait(true);
+
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 1, (Free, 8m))).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.Forbidden, PatchAsync(client, s, row: 0, (Free, 9m))).ConfigureAwait(true);
+
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(4m, NumberIn(await RowTextAsync(client, s, s.Doc.TableInstanceId, 0).ConfigureAwait(true), s, Free));
+        Assert.Equal(8m, NumberIn(await RowTextAsync(client, s, s.Doc.TableInstanceId, 1).ConfigureAwait(true), s, Free));
+    }
+
+    /// <summary>
+    /// Opening stocks: November takes over October, December takes over November. November is approved, then October changes: November keeps
+    /// its number, and December calculates with THAT number, not with the one November would have today.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task A_later_row_reads_the_approved_number_of_the_row_before()
+    {
+        var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.Static, [10, 11, 12]).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            foreach (var row in new[] { 1, 2 })
+            {
+                var formula = new FormulaDef(
+                    s.Doc.TableDefId, FormulaScope.Cell,
+                    $"[{s.Doc.SheetCode}].[{s.TableCode}].[{s.RowKeys[row - 1]}].[{s.ColumnCodes[Free]}]", ExpressionDialect.Template);
+                formula.AssignCell(s.Doc.RowDefIds[row], s.ColumnIds[Free]);
+                db.FormulaDefs.Add(formula);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                    formula.Id, dependsOnKind: 0, s.Doc.TableDefId, s.RowKeys[row - 1], s.ColumnIds[Free],
+                    filterJson: null, periodOffset: null, sortOrder: 0));
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Equal([5m, 5m, 5m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 7m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+
+        Assert.Equal([7m, 5m, 5m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+    }
+
+    private static async Task<decimal?[]> FreeOfRowsAsync(HttpClient client, Scenario s)
+    {
+        var numbers = new decimal?[s.RowKeys.Count];
+        for (var row = 0; row < numbers.Length; row++)
+        {
+            numbers[row] = NumberIn(await RowTextAsync(client, s, s.Doc.TableInstanceId, row).ConfigureAwait(false), s, Free);
+        }
+
+        return numbers;
+    }
+
+    /// <summary>
+    /// A year sheet with a table of this layout and the months of its rows. The field of the row does not exist before migration MR02: until then
+    /// the rows have no month, and the tests fail by what the person sees, not by a missing column.
+    /// </summary>
+    private static async Task MakeYearTableAsync(Scenario s, TableLayoutKind layout, int[] months)
+    {
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {s.Doc.TemplateVersionId}")
+            .ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET LayoutKind = {(int)layout} WHERE Id = {s.Doc.TableDefId}")
+            .ConfigureAwait(false);
+        for (var row = 0; row < months.Length; row++)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                IF COL_LENGTH(N'cfg.RowDef', N'MonthNumber') IS NOT NULL
+                    EXEC sp_executesql N'UPDATE cfg.RowDef SET MonthNumber = @month WHERE Id = @row', N'@month int, @row int', {months[row]}, {s.Doc.RowDefIds[row]}
+                """).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<string> RowTextAsync(HttpClient client, Scenario s, long tableInstanceId, int row)
         => (await client.GetFromJsonAsync<JsonElement>(new Uri(
                 $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/tables/{tableInstanceId.ToString(CultureInfo.InvariantCulture)}",
                 UriKind.Relative)).ConfigureAwait(false))
-            .GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("rowKey").GetString() == s.RowKeys[0]).GetRawText();
+            .GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("rowKey").GetString() == s.RowKeys[row]).GetRawText();
 }
