@@ -225,6 +225,45 @@ public sealed partial class DependentMonthsApiTests
         static string Records(JsonElement page) => page.GetProperty("token").GetString()!.Split('-')[2];
     }
 
+    /// <summary>
+    /// The frames in the grid follow the month of the row too, though the whole table is kept in January. November waits for its approval: an edit
+    /// of its row is framed, one of December's row is not, and a row shared by the year belongs to January, as a shared column does.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task Frames_of_changed_cells_follow_the_month_of_the_row()
+    {
+        var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [11, 12]).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        for (var row = 0; row < 3; row++)
+        {
+            await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row, (Free, 5m + row))).ConfigureAwait(true);
+        }
+
+        await SettledAsync(app, s).ConfigureAwait(true);
+
+        // The moment of the submission is before these edits: they count as made after it.
+        await SetStatusAsync(s, 11, DocumentStatus.Submitted).ConfigureAwait(true);
+        Assert.Equal([s.RowKeys[0]], await FramedRowsAsync(client, s).ConfigureAwait(true));
+
+        await SetStatusAsync(s, 1, DocumentStatus.Submitted).ConfigureAwait(true);
+        string[] expected = [s.RowKeys[0], s.RowKeys[2]];
+        Assert.Equal(expected.Order(StringComparer.Ordinal), await FramedRowsAsync(client, s).ConfigureAwait(true));
+    }
+
+    private static async Task<List<string?>> FramedRowsAsync(HttpClient client, Scenario s)
+        => [.. (await client.GetFromJsonAsync<JsonElement>(new Uri(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"/api/v1/documents/{s.Doc.DocumentId}/sheets/{s.Doc.SheetDefId}/cells-changed-since-submission?periodKey={November}"),
+                UriKind.Relative)).ConfigureAwait(false))
+            .GetProperty("cells").EnumerateArray()
+            .Where(c => c.GetProperty("columnCode").GetString() == s.ColumnCodes[Free])
+            .Select(c => c.GetProperty("rowKey").GetString()).Order(StringComparer.Ordinal)];
+
     private static async Task<JsonElement> SinceSubmissionAsync(HttpClient client, Scenario s)
         => await client.GetFromJsonAsync<JsonElement>(new Uri(
                 string.Create(
