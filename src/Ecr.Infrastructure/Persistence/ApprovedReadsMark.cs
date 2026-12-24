@@ -49,12 +49,15 @@ internal static class ApprovedReadsMark
         "SELECT c.CorrelationId AS CorrelationId, MAX(c.ChangedAt) AS At FROM aud.StructureChange AS c "
         + "WHERE c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId LIKE @head + N'%' GROUP BY c.CorrelationId";
 
-    /// <summary>The newest journal record of every month before the last approved one: one seek per month.</summary>
+    /// <summary>
+    /// The newest journal record of every month before the last approved one of the year: one seek per month. Only those records can
+    /// change the answer, so entering data in the open month does not throw the kept answer away.
+    /// </summary>
     private const string NewestSql = """
         SELECT CONCAT(m.v, N'=', CONVERT(nvarchar(33), n.ChangedAt, 126)) AS [Value]
           FROM (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS m (v)
          CROSS APPLY (SELECT TOP (1) c.ChangedAt FROM aud.CellChange AS c
-                       WHERE c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v ORDER BY c.ChangedAt DESC) AS n
+                       WHERE m.v < @last AND c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v ORDER BY c.ChangedAt DESC) AS n
         """;
 
     /// <summary>
@@ -249,10 +252,14 @@ internal static class ApprovedReadsMark
     private static async Task<string> StampAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
     {
         var newest = new List<string>();
-        foreach (var year in targets.Select(t => new PeriodKey(t.PeriodKey).Year).Distinct())
+        foreach (var year in targets.Select(t => new PeriodKey(t.PeriodKey)).GroupBy(k => k.Year))
         {
             newest.AddRange(await db.Database
-                .SqlQueryRaw<string>(NewestSql, new SqlParameter("@document", documentId), new SqlParameter("@year", year))
+                .SqlQueryRaw<string>(
+                    NewestSql,
+                    new SqlParameter("@document", documentId),
+                    new SqlParameter("@year", year.Key),
+                    new SqlParameter("@last", year.Max(k => k.Month)))
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
