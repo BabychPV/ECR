@@ -67,7 +67,7 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
             "documents of the entry" => (await registries.FindEntryDocumentsAsync(used.InCell, projects, 10, none)).Total,
             "documents of the permit" => (await permits.CountUsedInDocumentsAsync([used.InCell], projects, none)).GetValueOrDefault(used.InCell),
             "documents of the type" => (await permits.CountTypeUsedInDocumentsAsync([used.RegistryId], projects, none)).GetValueOrDefault(used.RegistryId),
-            "places of the permit" => (await permits.FindUsagesAsync(used.InCell, projects, null, 10, none)).Usage.Total,
+            "places of the permit" => (await permits.FindUsagesAsync(used.InCell, projects, null, 10, none)).Usage.DocumentCount,
             "documents by the history of a row" => (await registries.FindEntryDocumentsAsync(used.InHistory, projects, 10, none)).Total,
             "documents by a part of a month" => (await registries.FindEntryDocumentsAsync(used.InPart, projects, 10, none)).Total,
             "values of the column" => (await new WhereUsedStore(db).FindColumnUsageAsync(used.Document.ColumnDefIds[1], 10, none)).Items
