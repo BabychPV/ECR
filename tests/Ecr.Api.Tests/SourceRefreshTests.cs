@@ -467,7 +467,9 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
         },
     };
 
-    private async Task<World> WorldAsync(bool monthsInColumns)
+    /// <param name="monthsInColumns">Whether the column is one of the twelve months.</param>
+    /// <param name="bound">The cell is bound to the source (only with months in columns); otherwise a mapping writes it.</param>
+    private async Task<World> WorldAsync(bool monthsInColumns, bool bound = false)
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(
             PeriodKeyValue, columnCount: 2, rowCount: 1, layoutKind: monthsInColumns ? TableLayoutKind.MonthsInColumns : TableLayoutKind.PerPeriodInstance,
@@ -483,8 +485,21 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
         await db.SaveChangesAsync();
         var row = await db.TableRows.Where(r => r.PeriodKeyValue == PeriodKeyValue && r.Id == doc.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
         var map = EntityFieldMap.ToColumn(entity.Id, "Value", column);
-        map.SetMaterialization(row, AggregationKind.Sum);
+        if (!bound)
+        {
+            map.SetMaterialization(row, AggregationKind.Sum);
+        }
+
         db.EntityFieldMaps.Add(map);
+        if (bound)
+        {
+            await db.SaveChangesAsync();
+            var user = await db.Users.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            db.CellSourceBindings.Add(CellSourceBinding.Create(
+                map.Id, doc.TableDefId, column, row, AggregationKind.Sum, isStep: false, CellWindowSpec.CalendarMonth, allowManualOverride: true,
+                user, DateTime.UtcNow));
+        }
+
         foreach (var period in await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ToListAsync())
         {
             period.AdvanceTo(PeriodState.Open, DateTime.UtcNow);
