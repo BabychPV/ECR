@@ -3962,9 +3962,10 @@ GO
 -- R4: the rows hidden in approved months (wf.ApprovedHiddenRow), hot and archived. Their results and statuses are no part of the month.
 -- A table that is filled once per query, on purpose: written into the views, the same condition was worked out again for every result
 -- (240 000 reads for 120 000 results with NOTHING hidden). This way the cost follows the number of hidden rows.
+-- The index has a name of its own: a PRIMARY KEY here gets a new one from the server at every update, and the schema would differ each time.
 CREATE OR ALTER FUNCTION rpt.fn_HiddenRows ()
 RETURNS @hidden TABLE (PeriodKey int NOT NULL, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL,
-                       PRIMARY KEY (PeriodKey, TableInstanceId, RowKey))
+                       INDEX IX_HiddenRows UNIQUE CLUSTERED (PeriodKey, TableInstanceId, RowKey))
 AS
 BEGIN
     INSERT @hidden (PeriodKey, TableInstanceId, RowKey)
