@@ -1,0 +1,105 @@
+// src/Ecr.Application/Ports/ITemplateConnectionStore.cs
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// fx-publish-connects-columns: what the publication of a template version needs to connect its result columns to the published
+/// methodologies. Every read is one command (two for the tables), whatever the number of columns, methodologies and documents.
+/// </summary>
+public interface ITemplateConnectionStore
+{
+    /// <summary>
+    /// Calculated columns of the version that nothing fills: no active binding and no formula of the table. By sheet, table and column.
+    /// </summary>
+    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<UnconnectedColumn>> ListUnconnectedColumnsAsync(int templateVersionId, CancellationToken ct);
+
+    /// <summary>The tables of the version in the form the rule of automatic bindings reads, whatever the status of the version.</summary>
+    /// <param name="columns">Columns of the version (<see cref="ListUnconnectedColumnsAsync"/>): their tables are read.</param>
+    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<LiveTable>> ListTablesAsync(
+        IReadOnlyList<UnconnectedColumn> columns, int templateVersionId, CancellationToken ct);
+
+    /// <summary>Published and withdrawn versions of the active methodologies that are not libraries, without their texts.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<MethodologyVersionInfo>> ListMethodologyVersionsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Bindings that the unconnected columns of the version had in earlier versions of the template: the column with the same codes of
+    /// sheet, table and column.
+    /// </summary>
+    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<EarlierColumnBinding>> ListEarlierBindingsAsync(int templateVersionId, CancellationToken ct);
+
+    /// <summary>Documents of the projects that use the version. A draft usually has none.</summary>
+    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<long>> ListDocumentIdsAsync(int templateVersionId, CancellationToken ct);
+}
+
+/// <summary>A calculated column without a source.</summary>
+/// <param name="TemplateId">Template.</param>
+/// <param name="TemplateCode">Template code.</param>
+/// <param name="Layout">Layout of the version.</param>
+/// <param name="SheetNameL10n">Sheet name.</param>
+/// <param name="TableDefId">Table.</param>
+/// <param name="TableCode">Table code.</param>
+/// <param name="TableNameL10n">Table name.</param>
+/// <param name="LayoutKind">Layout of the table.</param>
+/// <param name="IsRepeatedTable">
+/// An earlier table of the version has the same code: a script that names the code calculates that one (<c>ScriptEnvironmentChecker</c>).
+/// </param>
+/// <param name="ColumnDefId">Column.</param>
+/// <param name="ColumnNameL10n">Column name.</param>
+/// <param name="IsMonthColumn">The column belongs to a month.</param>
+/// <param name="HasSwitchedOffBinding">Somebody has switched a binding of the column off.</param>
+public sealed record UnconnectedColumn(
+    int TemplateId,
+    string TemplateCode,
+    TemplateLayout Layout,
+    LocalizedText SheetNameL10n,
+    int TableDefId,
+    string TableCode,
+    LocalizedText TableNameL10n,
+    TableLayoutKind LayoutKind,
+    bool IsRepeatedTable,
+    int ColumnDefId,
+    LocalizedText ColumnNameL10n,
+    bool IsMonthColumn,
+    bool HasSwitchedOffBinding);
+
+/// <summary>A published or withdrawn methodology version without its text.</summary>
+/// <param name="MethodologyId">Methodology.</param>
+/// <param name="Code">Methodology code.</param>
+/// <param name="NameL10n">Methodology name.</param>
+/// <param name="VersionId">Version.</param>
+/// <param name="Version">Version number.</param>
+/// <param name="EffectiveFrom">First day it is in force.</param>
+/// <param name="Status">Status.</param>
+/// <param name="Engine">Engine.</param>
+/// <param name="Level">Level.</param>
+public sealed record MethodologyVersionInfo(
+    int MethodologyId,
+    string Code,
+    LocalizedText NameL10n,
+    int VersionId,
+    string Version,
+    DateOnly? EffectiveFrom,
+    TemplateVersionStatus Status,
+    MethodologyEngine Engine,
+    CalculationLevel Level);
+
+/// <summary>A binding of the same column in an earlier template version.</summary>
+/// <param name="ColumnDefId">The column of the version that is asked about.</param>
+/// <param name="TemplateVersionId">The earlier version.</param>
+/// <param name="MethodologyId">Methodology.</param>
+/// <param name="OutputCode">Output.</param>
+/// <param name="MatchJson">Row condition.</param>
+/// <param name="IsActive">Switched on.</param>
+public sealed record EarlierColumnBinding(
+    int ColumnDefId, int TemplateVersionId, int MethodologyId, string OutputCode, string MatchJson, bool IsActive);
