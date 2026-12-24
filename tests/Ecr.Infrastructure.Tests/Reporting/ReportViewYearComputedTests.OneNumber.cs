@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportViewYearComputedTests.OneNumber.cs
+using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -72,6 +73,14 @@ public sealed partial class ReportViewYearComputedTests
                 }
             }
 
+            // The long view names the month of a cell: a copy that no month shows is not in it.
+            foreach (var row in await QueryAsync(
+                         "SELECT PeriodKey, RowKey, ColumnCode, COALESCE(ValueNumeric, CAST(ValueBool AS decimal(34, 16))) "
+                         + $"FROM rpt.v_DocumentCells WHERE DocumentId = {doc} ORDER BY PeriodKey, RowKey, ColumnCode"))
+            {
+                Compare(shown, "v_DocumentCells", (int)row[0]!, (string)row[1]!, (string)row[2]!, (decimal?)row[3]);
+            }
+
             Assert.True(shown.Count == 0, string.Join("\n", shown));
         }
         finally
@@ -85,7 +94,9 @@ public sealed partial class ReportViewYearComputedTests
         var expected = OneNumber[(row, column)];
         if (shown != expected)
         {
-            wrong.Add($"{reader}, opened in {period}: {row} {column} is {shown?.ToString() ?? "empty"}, its month holds {expected?.ToString() ?? "nothing"}");
+            wrong.Add(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{reader}, opened in {period}: {row} {column} is '{shown}', its month holds '{expected}' (empty - nothing)"));
         }
     }
 

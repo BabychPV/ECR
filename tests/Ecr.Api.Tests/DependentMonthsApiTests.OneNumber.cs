@@ -41,6 +41,21 @@ public sealed partial class DependentMonthsApiTests
         Assert.True(NumberIn(row, s, "M11") == 5m, $"approved November is 5 in its own month, October shows: {row}");
     }
 
+    /// <summary>The answer of the edit itself holds no new number for approved November.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task An_edit_does_not_answer_with_another_number_for_the_approved_month()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+
+        var answer = await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
+
+        Assert.DoesNotContain(s.ColumnCodes["M11"], answer, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The file exported from October holds the same number.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -88,15 +103,16 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>October 5, November takes it over and is approved, October becomes 7.</summary>
-    private static async Task ApproveNovemberThenEditOctoberAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    private static async Task<string> ApproveNovemberThenEditOctoberAsync(EcrApiFactory app, HttpClient client, Scenario s)
     {
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 5m))).ConfigureAwait(false);
         await SettledAsync(app, s).ConfigureAwait(false);
         Assert.Equal(5m, await KeptAsync(s, "M11", November).ConfigureAwait(false));
         await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(false);
-        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 7m))).ConfigureAwait(false);
+        var answer = await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 7m))).ConfigureAwait(false);
         await SettledAsync(app, s).ConfigureAwait(false);
         Assert.Equal(7m, await KeptAsync(s, "M10", View).ConfigureAwait(false));
+        return answer;
     }
 
     /// <summary>A year sheet whose November takes over October; with a total also FREE = November.</summary>
