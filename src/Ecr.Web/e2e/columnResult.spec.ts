@@ -138,7 +138,7 @@ test.describe('Template column: shows result', () => {
     await expect(state).toHaveAttribute('data-result-state', 'connects');
     await dialog.getByRole('button', { name: 'Set the same result for them' }).click();
     await shots('4-chosen-for-the-group');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save column', exact: true }).click();
     await expect(dialog).toBeHidden({ timeout: 30_000 });
 
     const results = await ok<{ columns: { columnCode: string; result: string | null; isChosen: boolean }[] }>(
