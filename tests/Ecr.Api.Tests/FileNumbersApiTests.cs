@@ -187,13 +187,13 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// A cell nobody filled shows the default of its row or column (B175), and it is what a calculation takes; a file holds what is stored
-    /// (02b §6.3, D-491), so there it is blank. A cell left empty on purpose and a row whose default takes the column's away are empty everywhere.
+    /// A cell nobody filled shows the default of its row or column (B175): the files hold it, and it is what a calculation takes. A cell
+    /// left empty on purpose and a row whose default takes the column's away stay empty.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_calculation_takes_the_defaults_the_grid_shows_and_a_file_holds_what_is_stored(bool year)
+    public async Task Files_hold_the_defaults_the_grid_shows_and_a_calculation_takes(bool year)
     {
         var s = await WithDefaultsAsync(await ArrangeAsync(year).ConfigureAwait(true)).ConfigureAwait(true);
         var user = await UserAsync(s.Doc).ConfigureAwait(true);
@@ -229,16 +229,14 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
             }
         }
 
-        var stored = await GridAsync(app, client, s, defaults: false).ConfigureAwait(true);
-        Assert.All(shown.Keys, cell => Assert.DoesNotContain(cell, stored.Keys));
-        await AssertFilesAsync(app, client, s, stored).ConfigureAwait(true);
+        await AssertFilesAsync(app, client, s, grid).ConfigureAwait(true);
     }
 
-    /// <summary>A cell that shows a default is blank in the file: the unchanged file writes nothing there, a number typed in it is an edit.</summary>
+    /// <summary>A default in a file is not a person's edit: neither the unchanged file nor one from before (the cell is blank) writes it.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task An_unchanged_file_does_not_write_the_defaults(bool year)
+    public async Task A_default_in_a_file_is_not_an_edit(bool year)
     {
         var s = await WithDefaultsAsync(await ArrangeAsync(year).ConfigureAwait(true)).ConfigureAwait(true);
         var user = await UserAsync(s.Doc).ConfigureAwait(true);
@@ -247,16 +245,53 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         var stored = await StoredAsync(s).ConfigureAwait(true);
         var file = await ExportAsync(app, client, s, "xlsx").ConfigureAwait(true);
 
-        var preview = await PreviewAsync(app, client, s, file).ConfigureAwait(true);
-        foreach (var list in new[] { "changes", "rejected", "conflicts", "overwritable" })
+        // A file from before: the cells of the defaults were left blank, and its fingerprints say so.
+        byte[] earlier;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
-            Assert.True(preview.GetProperty(list).GetArrayLength() == 0, $"{list}: {preview.GetProperty(list).GetRawText()}");
+            var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Doc.TableDefId && c.DefaultValue != null)
+                .Select(c => new { c.Id, c.DefaultValue }).ToListAsync().ConfigureAwait(true);
+            var rows = await db.Database.SqlQuery<RowDefaultsText>(
+                $"SELECT Id, CellDefaultsJson AS Text FROM cfg.RowDef WHERE TableDefId = {s.Doc.TableDefId} AND CellDefaultsJson IS NOT NULL")
+                .ToListAsync().ConfigureAwait(true);
+            Assert.Equal((3, 2), (columns.Count, rows.Count));
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE cfg.ColumnDef SET DefaultValue = NULL WHERE TableDefId = {s.Doc.TableDefId};
+                UPDATE cfg.RowDef SET CellDefaultsJson = NULL WHERE TableDefId = {s.Doc.TableDefId};
+                """).ConfigureAwait(true);
+            using (var before = new EcrApiFactory(sql))
+            {
+                using var person = await SignInAsync(before, user).ConfigureAwait(true);
+                earlier = await ExportAsync(before, person, s, "xlsx").ConfigureAwait(true);
+            }
+
+            foreach (var column in columns)
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DefaultValue = {column.DefaultValue} WHERE Id = {column.Id}").ConfigureAwait(true);
+            }
+
+            foreach (var row in rows)
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET CellDefaultsJson = {row.Text} WHERE Id = {row.Id}").ConfigureAwait(true);
+            }
         }
 
-        await ApplyAsync(app, client, s, preview).ConfigureAwait(true);
-        Assert.Equal(stored, await StoredAsync(s).ConfigureAwait(true));
+        Assert.DoesNotContain((s.RowKeys[0], s.Codes["M3"]), ReadExcel(earlier, instanceId: null).Keys);
 
-        // A number typed in such a cell is an edit.
+        foreach (var (name, book) in new[] { ("unchanged", file), ("without defaults", earlier) })
+        {
+            var preview = await PreviewAsync(app, client, s, book).ConfigureAwait(true);
+            foreach (var list in new[] { "changes", "rejected", "conflicts", "overwritable" })
+            {
+                Assert.True(
+                    preview.GetProperty(list).GetArrayLength() == 0, $"{name}, {list}: {preview.GetProperty(list).GetRawText()}");
+            }
+
+            await ApplyAsync(app, client, s, preview).ConfigureAwait(true);
+            Assert.True(stored == await StoredAsync(s).ConfigureAwait(true), $"{name}: something was stored");
+        }
+
+        // Another number in such a cell is an edit.
         var edited = (Row: s.RowKeys[0], Column: s.Codes["M3"]);
         var typed = await PreviewAsync(app, client, s, Edit(file, (edited, 7m))).ConfigureAwait(true);
         var change = Assert.Single(typed.GetProperty("changes").EnumerateArray());
@@ -365,7 +400,7 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
     }
 
     private static async Task<Dictionary<(string Row, string Column), string>> GridAsync(
-        EcrApiFactory app, HttpClient client, Scenario s, long? instanceId = null, bool defaults = true)
+        EcrApiFactory app, HttpClient client, Scenario s, long? instanceId = null)
     {
         using var response = await client.GetAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId ?? s.Doc.TableInstanceId}", UriKind.Relative)).ConfigureAwait(false);
@@ -386,7 +421,7 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
 
             // A cell that is not in the slice shows the default of its row, else of its column; one with null was left empty on purpose.
             var rowDefaults = row.TryGetProperty("defaults", out var own) && own.ValueKind == JsonValueKind.Object ? own : default;
-            foreach (var (code, columnDefault) in columnDefaults.Where(c => defaults && !stored.TryGetProperty(c.Key, out _)))
+            foreach (var (code, columnDefault) in columnDefaults.Where(c => !stored.TryGetProperty(c.Key, out _)))
             {
                 Put(cells, key, code, rowDefaults.ValueKind == JsonValueKind.Object ? TextOf(rowDefaults, code) ?? columnDefault : columnDefault);
             }
@@ -570,6 +605,8 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         await db.SaveChangesAsync().ConfigureAwait(false);
         return name;
     }
+
+    private sealed record RowDefaultsText(int Id, string Text);
 
     private sealed record Scenario(TestDocument Doc, Dictionary<string, string> Codes, IReadOnlyList<string> RowKeys);
 

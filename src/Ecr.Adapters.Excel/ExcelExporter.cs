@@ -206,6 +206,11 @@ public sealed class ExcelExporter(
                 .ConfigureAwait(false);
         }
 
+        // A cell nobody filled holds the default the grid shows; the import knows it is not a person's value (`ImportDiffBuilder`).
+        slicesBatch = (await new Ecr.Application.Recalculation.ColumnDefaultValues(metadata, registries)
+                .ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false))
+            .Complete(slicesBatch, instances, rowIdsBatch, periodKey);
+
         // After the slices: they have already made the router read the document and the calendar of the year.
         var otherPeriod = await OtherPeriodColumns.ByTableAsync(
                 monthRouter, documentId, periodKey, snapshot.Sheets.SelectMany(s => s.Tables), ct)
