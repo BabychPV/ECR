@@ -10,7 +10,7 @@ code of the table, if one header group has each month once or the table has one 
 month, for columns that stand in the same place of the header groups of their months. The check of a data set names month columns that fit no
 rule, and second names.
 
-**Numbers that change.** "Rows by month" and the data sets over it now show the number the document shows for each month. The table views (one row
+**Numbers that change.** "Rows by month" and the data sets over it now give each month once, with the values of its own sheet. The table views (one row
 for each month of the document) keep their numbers. It is another number than before in these cases:
 - "Rows by month" for a document of a year version, when a newer version of the table has another layout (months in rows, a sheet for each
   month): a month came once for every opened month, so a sum was too large. Now it comes once.
@@ -20,9 +20,13 @@ for each month of the document) keep their numbers. It is another number than be
 - "Rows by month" for a document of a monthly version, when the table later became a year table: the columns without a month (rows with `_Month`
   0) are there for every month, as in templates that have only monthly versions.
 
-**Not changed yet.** A table view of a year table can show, in the row of one month, the number of another month's column that isn't the one the
-document shows: when a calculation has a condition, or when the template has versions of another layout. In the row of its own month the number is
-right, and "Rows by month" takes it from there. A later version corrects the table views.
+**Known, corrected in a later version.** In a year table a report can differ from the document, as before this update. The document itself shows the
+right number. Only calculated columns and tables with template versions of different layouts are concerned:
+- A number can be missing: when a calculation has a condition on a value that stands on the sheet of another month (September is calculated only if
+  March has a certain value), and the result is not also stored in the cell. It is missing in the table views, in "Rows by month" and in the data
+  sets over them, in the row of its own month too.
+- A table view can show another number, or none, in the column of one month when you look at it in the row of another month: when the
+  calculation has a condition, or when the template has versions of another layout. Take the number of a month from the row of that month.
 
 **Database.** Scripts `05-rpt-views.sql` and `17-rpt-datasets.sql`; no migration. Beside `rpt.v_*_m` there is a second view `rpt.v_*_mm` for the
 tables this concerns; data sets choose it by themselves. The views are built again in the background after the
