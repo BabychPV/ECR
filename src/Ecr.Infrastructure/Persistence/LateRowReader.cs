@@ -40,21 +40,27 @@ internal static class LateRowReader
         var yearStart = periodKey.Year * 100;
         var ids = System.Text.Json.JsonSerializer.Serialize(tableInstanceIds);
         var yearlyToo = view == LateRowsOf.Month;
+
+        // The order and the seeks are fixed. Left to itself the server chose by the statistics of whatever else the month holds: it looked
+        // up the rows of all tables of the month for one table (2,944 pages instead of 6). First the approved tables, then their rows.
         return await db.Database.SqlQuery<LateRow>($"""
             SELECT r.TableInstanceId, r.Id AS RowId
-            FROM   OPENJSON({ids}) x
-            JOIN   doc.TableInstance ti    ON ti.PeriodKey = {period} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
-            JOIN   doc.Document d          ON d.Id = ti.DocumentId
-            JOIN   cfg.TableDef td         ON td.Id = ti.TableDefId
-            JOIN   cfg.SheetDef sd         ON sd.Id = td.SheetDefId
-            JOIN   cfg.TemplateVersion v   ON v.Id = sd.TemplateVersionId AND v.WorkflowMode <> {(byte)WorkflowMode.None}
-                                          AND ({yearlyToo} = 1 OR v.Layout <> {(byte)TemplateLayout.YearWithMonthColumns})
-            JOIN   wf.ApprovalState a      ON a.DocumentId = ti.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = {period}
-                                          AND a.SheetCopyId IS NULL AND a.Status = {(byte)DocumentStatus.Approved}
-            JOIN   doc.TableRow r          ON r.PeriodKey = {period} AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
-                                          AND r.RowDefId IS NULL AND r.Id > a.ApprovedRowMark
-            WHERE  NOT EXISTS (SELECT 1 FROM doc.Period p
-                               WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {yearStart} AND p.PeriodKey < {period})
+            FROM  (SELECT ti.Id, a.ApprovedRowMark
+                   FROM   OPENJSON({ids}) x
+                   JOIN   doc.TableInstance ti    ON ti.PeriodKey = {period} AND ti.Id = CAST(x.[value] AS bigint) AND ti.SheetCopyId IS NULL
+                   JOIN   doc.Document d          ON d.Id = ti.DocumentId
+                   JOIN   cfg.TableDef td         ON td.Id = ti.TableDefId
+                   JOIN   cfg.SheetDef sd         ON sd.Id = td.SheetDefId
+                   JOIN   cfg.TemplateVersion v   ON v.Id = sd.TemplateVersionId AND v.WorkflowMode <> {(byte)WorkflowMode.None}
+                                                 AND ({yearlyToo} = 1 OR v.Layout <> {(byte)TemplateLayout.YearWithMonthColumns})
+                   JOIN   wf.ApprovalState a      ON a.DocumentId = ti.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = {period}
+                                                 AND a.SheetCopyId IS NULL AND a.Status = {(byte)DocumentStatus.Approved}
+                   WHERE  NOT EXISTS (SELECT 1 FROM doc.Period p
+                                      WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {yearStart} AND p.PeriodKey < {period})) t
+            JOIN   doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                                  ON r.PeriodKey = {period} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
+                                                 AND r.RowDefId IS NULL AND r.Id > t.ApprovedRowMark
+            OPTION (FORCE ORDER, LOOP JOIN)
             """).ToListAsync(ct).ConfigureAwait(false);
     }
 }
