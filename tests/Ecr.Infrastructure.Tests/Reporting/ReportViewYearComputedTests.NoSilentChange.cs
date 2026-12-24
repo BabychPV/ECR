@@ -30,15 +30,15 @@ public sealed partial class ReportViewYearComputedTests
             var (tpl, doc) = await OtherCodesSheetAsync(layout, usualCodesToo);
             var dataSet = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.MonthRows, "January", shared: "ANN");
 
-            const string Numbers = "COUNT([{0}]), SUM([{0}]), MIN([{0}]), AVG([{0}])";
+            static string Numbers(string column) => $"COUNT([{column}]), SUM([{column}]), MIN([{column}]), AVG([{column}])";
+
             foreach (var (view, month, shared) in new[] { (dataSet, "September", "Shared"), (Sanitize($"v_{tpl}_S_T_m"), "January", "ANN") })
             {
-                var row = Assert.Single(await QueryAsync(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"SELECT COUNT(*), {string.Format(CultureInfo.InvariantCulture, Numbers, month)}, {string.Format(CultureInfo.InvariantCulture, Numbers, shared)} FROM rpt.[{view}] WHERE _DocumentId = {doc}")));
-                var shown = row.Select(v => Convert.ToDecimal(v, CultureInfo.InvariantCulture).ToString("0.##", CultureInfo.InvariantCulture));
+                var row = Assert.Single(await QueryAsync(
+                    $"SELECT COUNT(*), {Numbers(month)}, {Numbers(shared)} FROM rpt.[{view}] WHERE _DocumentId = {doc}"));
+                var shown = row.Select(v => Convert.ToDecimal(v, CultureInfo.InvariantCulture).ToString("0.##", CultureInfo.InvariantCulture)).ToList();
 
-                Assert.Equal($"{rows} | 1 2 2 2 | 2 4 0 2", string.Join(' ', shown.Take(1)) + " | " + string.Join(' ', shown.Skip(1).Take(4)) + " | " + string.Join(' ', shown.Skip(5)));
+                Assert.Equal($"{view}: {rows} 1 2 2 2 2 4 0 2", $"{view}: {string.Join(' ', shown)}");
             }
         }
         finally
