@@ -85,8 +85,9 @@ public sealed class ForbiddenApiTests
         // Запит, який неможливо скасувати, тримає з'єднання і після того, як
         // клієнт пішов. У пік останнього дня періоду це прямий шлях до
         // вичерпання пулу.
+        // The parameters may hold brackets themselves (a tuple in a Func): the list ends at its own bracket, not at the first one.
         var signature = new Regex(
-            @"public\s+(?:async\s+)?(?:Task|ValueTask)(?:<[^>]+>)?\s+(\w+)\s*\(([^)]*)\)",
+            @"public\s+(?:async\s+)?(?:Task|ValueTask)(?:<[^>]+>)?\s+(\w+)\s*\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)",
             RegexOptions.Singleline);
 
         var offenders = new List<string>();
