@@ -1,0 +1,141 @@
+using System.Net;
+using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Quartz;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// fx-memory-queue-lost-on-restart: with the queue in memory a recalculation that is queued or running is gone with the process. The month
+/// of another sheet that reads the changed value may not be approved with the old number, and the new process calculates it.
+/// </summary>
+public sealed partial class DependentMonthsApiTests
+{
+    /// <summary>How the process ends.</summary>
+    public enum ProcessEnd
+    {
+        /// <summary>The service is stopped while the job waits.</summary>
+        StoppedWhileWaiting,
+
+        /// <summary>The service is stopped while the job runs: it is cancelled.</summary>
+        StoppedWhileRunning,
+
+        /// <summary>The process dies while the job runs: nothing is written any more.</summary>
+        Killed,
+    }
+
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
+    [InlineData(ProcessEnd.StoppedWhileWaiting)]
+    [InlineData(ProcessEnd.StoppedWhileRunning)]
+    [InlineData(ProcessEnd.Killed)]
+    public async Task Recalculation_lost_with_the_process_holds_the_month_and_is_done_by_the_next_one(ProcessEnd end)
+    {
+        var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
+        await ShowInReaderAsync(s).ConfigureAwait(true);
+        var sheet = s.ReaderSheet!.Value.Id;
+        var approverName = await AddApproverAsync(s).ConfigureAwait(true);
+
+        // The number of the reader before the change that will be lost.
+        using (var settled = Boot())
+        {
+            using var writer = await SignInAsync(settled, s.Writer).ConfigureAwait(true);
+            _ = await ExpectAsync(settled, HttpStatusCode.OK, PatchAsync(writer, s, (Fuel, 50m))).ConfigureAwait(true);
+            await DocumentRecalculationWait.UntilSettledAsync(settled, s.Doc.DocumentId, March).ConfigureAwait(true);
+        }
+
+        Assert.Equal([(March, 50m)], await ShownAsync(s, otherSheet: true).ConfigureAwait(true));
+        await SetStatusAsync(s, month: 3, DocumentStatus.Submitted, sheet).ConfigureAwait(true);
+
+        await LoseTheJobAsync(s, end).ConfigureAwait(true);
+        Assert.Equal([(March, 50m)], await ShownAsync(s, otherSheet: true).ConfigureAwait(true));
+
+        // The new process: nobody has asked for anything yet.
+        using var app = Boot();
+        using var approver = await SignInAsync(app, approverName).ConfigureAwait(true);
+        var token = await SeenAsync(approver, s, sheet).ConfigureAwait(true);
+        using var answer = await ApproveMarchAsync(approver, s, sheet, token).ConfigureAwait(true);
+        var text = $"{end}: approval {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync().ConfigureAwait(true)}";
+
+        await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, March).ConfigureAwait(true);
+        var shown = await ShownAsync(s, otherSheet: true).ConfigureAwait(true);
+        var status = await StatusAsync(s, sheet).ConfigureAwait(true);
+        text = $"{text}\nMarch {status}, {string.Join(",", shown)}\n{app.ErrorsText}";
+
+        // Approved only when the new number was there already.
+        Assert.True(shown is [(March, 77m)], $"The new process has not calculated the change. {text}");
+        Assert.True(
+            status == DocumentStatus.Submitted ? !answer.IsSuccessStatusCode : answer.IsSuccessStatusCode, $"The answer is not the state. {text}");
+    }
+
+    /// <summary>A process saves 77 and queues the recalculation; the process ends before the job does.</summary>
+    private async Task LoseTheJobAsync(Scenario s, ProcessEnd end)
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> jobs;
+        using (var app = Boot(services =>
+               {
+                   services.AddSingleton(started);
+                   services.AddScoped<IFormulaRecalculationJob, StandingFormulaJob>();
+               }))
+        {
+            if (end == ProcessEnd.StoppedWhileWaiting)
+            {
+                var quartz = await app.Services.GetRequiredService<ISchedulerFactory>().GetScheduler().ConfigureAwait(false);
+                await quartz.Standby().ConfigureAwait(false);
+            }
+
+            using var writer = await SignInAsync(app, s.Writer).ConfigureAwait(false);
+            _ = await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(writer, s, (Fuel, 77m))).ConfigureAwait(false);
+            if (end != ProcessEnd.StoppedWhileWaiting)
+            {
+                await started.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            }
+
+            await using var db = s.Builder.CreateContext();
+            jobs = await db.JobProgresses.AsNoTracking()
+                .Where(j => j.DocumentId == s.Doc.DocumentId && (j.State == "Queued" || j.State == "Running"))
+                .Select(j => j.JobId).ToListAsync().ConfigureAwait(false);
+            Assert.NotEmpty(jobs);
+            var named = $"\"documentId\":{s.Doc.DocumentId},";
+            Assert.False(
+                await db.RecalcOutbox.AnyAsync(o => o.DispatchedAt == null && o.PayloadJson.Contains(named)).ConfigureAwait(false),
+                "The job is queued, so nothing else may wait: the process ends too early.");
+        }
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            // All hosts of a test run are one process, so the rows get the identifier of another one: the process that is gone.
+            var gone = JobProgressStore.InstanceIdOf(JobProgressStore.CurrentHostName, JobProgressStore.CurrentRole, Guid.NewGuid());
+            await db.JobProgresses.Where(j => jobs.Contains(j.JobId))
+                .ExecuteUpdateAsync(j => j.SetProperty(x => x.InstanceId, gone)).ConfigureAwait(false);
+            if (end == ProcessEnd.Killed)
+            {
+                // What the orderly end of the test host wrote, a killed process does not write.
+                var named = $"\"documentId\":{s.Doc.DocumentId},";
+                await db.JobProgresses.Where(j => jobs.Contains(j.JobId))
+                    .ExecuteUpdateAsync(j => j.SetProperty(x => x.State, "Running")).ConfigureAwait(false);
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE itg.RecalcOutbox SET DispatchedAt = SYSUTCDATETIME(), ClaimedUntil = NULL WHERE DispatchedAt IS NULL AND CHARINDEX({named}, PayloadJson) > 0")
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>A formula job that calculates nothing until it is cancelled.</summary>
+    private sealed class StandingFormulaJob(TaskCompletionSource started) : IFormulaRecalculationJob
+    {
+        /// <inheritdoc />
+        public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+        }
+    }
+}
