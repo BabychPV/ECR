@@ -22,10 +22,13 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Collection("SqlServer")]
 public sealed class MonthRowsCheckTests(SqlServerFixture sql)
 {
-    [Fact]
+    /// <param name="named">The document names its template; otherwise it has the template of its project.</param>
+    [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-month-rows-two-numbers")]
-    public async Task Nightly_check_names_a_table_without_its_months_and_a_value_nobody_sees()
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Nightly_check_names_a_table_without_its_months_and_a_value_nobody_sees(bool named)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(periodKey: 202601, columnCount: 1, rowCount: 12);
@@ -35,7 +38,7 @@ public sealed class MonthRowsCheckTests(SqlServerFixture sql)
             $"UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns} WHERE Id = {doc.TemplateVersionId}");
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.Static} WHERE Id = {doc.TableDefId}");
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET MonthNumber = NULL WHERE TableDefId = {doc.TableDefId}");
-        await db.Database.ExecuteSqlAsync($"UPDATE doc.Document SET TemplateId = {doc.TemplateId} WHERE Id = {doc.DocumentId}");
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Document SET TemplateId = {(named ? doc.TemplateId : (int?)null)} WHERE Id = {doc.DocumentId}");
         for (var month = 1; month <= 12; month++)
         {
             var label = JsonSerializer.Serialize(new { en = CultureInfo.GetCultureInfo("en-US").DateTimeFormat.GetMonthName(month) });
