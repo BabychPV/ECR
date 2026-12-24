@@ -303,7 +303,7 @@ import { useRowHeight } from '@/shared/theme/preferences';
 import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
-import { chooseMarkedMonth, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
+import { chooseMarkedMonth, monthColumnShown, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
 // ⚠ Style order preserved: `cell-states.css` (previously in `App.tsx`) comes
 // BEFORE `cellEditors.css`, as it did in the single bundle. The reason the file is
 // here and not in the entry chunk is the route budget (`D-132`).
@@ -3310,7 +3310,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         installF2Edit(node),
         // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
         // keys after Enter/Tab are queued until the focus move finishes.
-        installKeyCommitGate(node, (why) => showWarning(t(why === 'click' ? 'grid.typedBeforeClickLost' : 'grid.typedLate'))),
+        installKeyCommitGate(node, (why) => {
+          const key = why === 'click' ? 'grid.typedBeforeClickLost' : 'grid.typedLate';
+          showWarning(t(key), key);
+        }),
         // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
         installPasteQueue(
           node,
@@ -3470,13 +3473,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   // fx-month-link-selects-month: a month chosen in the strip - its column comes into view; focus, selection and rows stay as they are.
   const monthToShow = useMonthColumnToShow(documentId);
-  const shownMonthSeq = useRef(monthToShow?.seq ?? 0);
+  // ⛔ The wish may be older than the table, its rows or the months of its columns: it counts as done only when a column has been shown.
+  const shownMonthSeq = useRef(monthToShow?.done === true ? monthToShow.seq : 0);
   useEffect(() => {
     if (monthToShow === null || monthToShow.seq === shownMonthSeq.current || data === undefined || gridContainer.current === null) return;
-    shownMonthSeq.current = monthToShow.seq;
     const column = data.columns.find((candidate) => columnMonths.get(candidate.code)?.periodKey === monthToShow.periodKey);
     const at = column === undefined ? null : cellCoordinateOf(data, hasRowLabels(data), FirstRowKey, column.code);
-    if (at !== null) void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
+    if (at === null) return;
+    shownMonthSeq.current = monthToShow.seq;
+    monthColumnShown(monthToShow.seq);
+    void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
   }, [monthToShow, data, columnMonths]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
