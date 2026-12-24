@@ -104,7 +104,7 @@ public sealed class SourceDocumentReader(
         if (archived.Count > 0)
         {
             var archivedRows = await ArchivedSourceDocuments.RowsAsync(db, archived, ct).ConfigureAwait(false);
-            var last = archived.Select(a => a.DocumentModifiedAt).Concat(archivedRows.Select(r => r.ModifiedAt)).Max();
+            var last = DateTime.SpecifyKind(archived.Select(a => a.DocumentModifiedAt).Concat(archivedRows.Select(r => r.ModifiedAt)).Max(), DateTimeKind.Utc);
             changed = changed is null || last > changed ? last : changed;
         }
 
