@@ -268,7 +268,8 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
         else
         {
             Assert.Null(state);
-            Assert.Equal(events ? new[] { 3m, 4m } : new[] { 8m }, numbers);
+            decimal[] expected = events ? [3m, 4m] : [8m];
+            Assert.Equal(expected, numbers);
         }
     }
 

@@ -83,19 +83,19 @@ public sealed class RefreshFromSourceHandler(
         {
             throw new AccessDeniedException(
                 ErrorCodes.AccessDenied, "Only those who edit the sheet or decide about it may ask for the newest values of the source.",
-                Details(NotParticipantKey, periodKey));
+                Details(messageKey: NotParticipantKey, periodKey));
         }
 
         if (await DenialAsync(documentId, periodKey, status, ct).ConfigureAwait(false) is { } denied)
         {
             throw new ConcurrencyConflictException(
-                ErrorCodes.DocumentSubmitted, "The values of the source cannot be written into this month.", Details(denied, periodKey));
+                ErrorCodes.DocumentSubmitted, "The values of the source cannot be written into this month.", Details(messageKey: denied, periodKey));
         }
 
         if (!(await store.FeedsAsync(documentId, periodKey, ct).ConfigureAwait(false)).HasSources)
         {
             throw new BusinessRuleException(
-                ErrorCodes.DocumentCompositionInvalid, "No source feeds the document in this month.", Details(NoSourcesKey, periodKey));
+                ErrorCodes.DocumentCompositionInvalid, "No source feeds the document in this month.", Details(messageKey: NoSourcesKey, periodKey));
         }
 
         var target = SourceRefreshTarget.Of(documentId, periodKey);
@@ -151,9 +151,9 @@ public sealed class RefreshFromSourceHandler(
                 ? null
                 : PeriodNotOpenKey;
 
-    private static Dictionary<string, object?> Details(string key, int periodKey) => new(StringComparer.Ordinal)
+    private static Dictionary<string, object?> Details(string messageKey, int periodKey) => new(StringComparer.Ordinal)
     {
-        ["messageKey"] = key,
+        ["messageKey"] = messageKey,
         ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
     };
 }

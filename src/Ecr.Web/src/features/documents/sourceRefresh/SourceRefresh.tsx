@@ -89,12 +89,6 @@ export function SourceRefreshItem(props: SourceRefreshProps): JSX.Element {
   );
 }
 
-const StepKeys: Readonly<Record<string, string>> = {
-  Waiting: 'workflow.sourceRefresh.waiting',
-  Reading: 'workflow.sourceRefresh.reading',
-  Writing: 'workflow.sourceRefresh.writing',
-};
-
 /**
  * One line between the head and the table for everybody who has the sheet open: the newest values are on their way and approval waits, or they
  * did not come and from whom. It takes no place of its own (`docHead.css`).
@@ -114,7 +108,13 @@ export function SourceRefreshLine(props: SourceRefreshProps): JSX.Element | null
   if (refresh == null) return null;
 
   const text = running
-    ? t(StepKeys[refresh.state] ?? 'workflow.sourceRefresh.waiting')
+    ? t(
+        refresh.state === 'Reading'
+          ? 'workflow.sourceRefresh.reading'
+          : refresh.state === 'Writing'
+            ? 'workflow.sourceRefresh.writing'
+            : 'workflow.sourceRefresh.waiting',
+      )
     : refresh.sources !== null
       ? t('workflow.sourceRefresh.failed', { sources: refresh.sources })
       : t('workflow.sourceRefresh.failedUnknown');
