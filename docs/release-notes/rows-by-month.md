@@ -21,7 +21,11 @@ one than before in these cases:
   sheet showed old copies of other months. Each row now follows the layout of its own version.
 - An entered month column that a formula writes into: it could show the number of another month.
 - "Rows by month" for a document of a monthly version, when the table later became a year table: values that stood in the sheet of another month
-  were left out, now they are there.
+  were left out, now they are there. So are the columns without a month from February on (rows with `_Month` 0): in a monthly version every
+  month has its own, as in templates that have only monthly versions.
+- "Rows by month" of monthly versions, also where a template has no others: an approved month no longer has values that stand in the sheet of
+  another month, as long as that sheet is not approved. They are there again when it is. Before, the total of an approved month moved with an
+  edit in a draft.
 
 **Database.** Scripts `05-rpt-views.sql` and `17-rpt-datasets.sql`; no migration. Beside `rpt.v_*_m` there is a second view `rpt.v_*_mm` for the
 tables this concerns; data sets choose it by themselves. The views are built again in the background after the
