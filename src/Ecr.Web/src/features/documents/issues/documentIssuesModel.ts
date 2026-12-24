@@ -13,7 +13,7 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
-import { gateOf, isStaleResults, SubmitBlockedRule, type GateKind } from './documentIssueGates';
+import { gateOf, isNeverCalculated, isStaleResults, isStaleSource, SubmitBlockedRule, type GateKind } from './documentIssueGates';
 import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
@@ -403,7 +403,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     if (table === undefined) continue;
     // ✎ P-1204-ISSUES-FINAL (AC-4): recalculation is running — "results are stale" with a manual "Recalculate" is not shown: it is cured by
     // the recalculation itself (the "Recalculating…" row above the list), and two contradicting hints at once confuse.
-    if (calcPending && isStaleResults(finding)) continue;
+    if (calcPending && (isStaleResults(finding) || isStaleSource(finding))) continue;
     // The live model of required cells of this table already shows the same — without a stale copy.
     if (RequiredRules.has(finding.ruleCode) && finding.rowKey !== null && liveRequired.has(finding.tableDefId)) continue;
     // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-3): yearly view — a finding of a month locked by the workflow
@@ -426,6 +426,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     // ✎ issue-recalc-action: submission refusal "methodology results are stale" (`ValidateDocumentHandler`) — SHEET level:
     // the table is only the first table of the sheet (address), no row or column; "Go to" leads nowhere, the cure is recalculation.
     const staleResults = table !== null && isStaleResults(first);
+    const staleSource = table !== null && isStaleSource(first);
     // ✎ D-584: the column header — from the finding itself (server, in the reader's language), not a code: the item does not change look when
     // the grid mounts and the live list of required cells replaces the finding.
     const column =
@@ -473,7 +474,9 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           : joinWhere([tableName(table), column, sources.yearLayout ? monthsLabel(periodsOf(group.findings)) : null]),
       why:
         first.ruleCode === SubmitBlockedRule
-          ? submitBlockedWhy(staleResults, t)
+          ? staleSource
+            ? t('inspector.issues.why.staleSource')
+            : submitBlockedWhy(staleResults, t, isNeverCalculated(first))
           : required
             ? requiredWhy(first)
             : severity === 'error'
@@ -483,7 +486,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       unit: table === null || first.rowKey === null ? 'issues' : required ? 'cells' : 'rows',
       atLeast: false,
       entries,
-      target: staleResults ? null : ((counted[0] ?? entries[0])?.target ?? null),
+      target: staleResults || staleSource ? null : ((counted[0] ?? entries[0])?.target ?? null),
       targetLabel: staleResults ? 'recalculate' : 'goTo',
       secondary: null,
       details: required ? [] : [t('inspector.issues.ruleCode', { code: first.displayCode ?? ruleLabel(first.ruleCode) })],
@@ -986,7 +989,8 @@ function requiredWhy(finding: ValidationFindingDto): string {
  * ✎ P-1204-ISSUES-FINAL: the kind — by the response `messageKey` (`isStaleResults`); for a result saved before the fix (no key),
  * the refusal shape remains (on a table, no row and column).
  */
-export function submitBlockedWhy(isStaleResults: boolean, translate: (key: string) => string = t): string {
+export function submitBlockedWhy(isStaleResults: boolean, translate: (key: string) => string = t, neverCalculated = false): string {
+  if (neverCalculated) return translate('inspector.issues.why.neverCalculated');
   return translate(isStaleResults ? 'inspector.issues.why.staleResults' : 'inspector.issues.why.hidden');
 }
 

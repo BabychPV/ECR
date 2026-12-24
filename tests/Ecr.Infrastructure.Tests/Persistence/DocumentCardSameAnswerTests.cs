@@ -29,7 +29,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "perf-doc-card")]
-public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
+public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private const int Month = 209305;
     private static readonly DateTime RunAt = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
@@ -158,7 +158,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
         Assert.True(pages.TrueForAll(p => p.Pages <= 40), string.Join("; ", pages.Select(p => $"{p.Edits} late edits: {p.Pages} pages")));
     }
 
-    private async Task<int> PagesAsync(string text, LateEditCommand recorded, long documentId, long recordedId)
+    private async Task<int> PagesAsync(string text, LateEditCommand recorded, long documentId, long recordedId, string tables = "CellChange")
     {
         var messages = new List<string>();
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -181,7 +181,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
 
         await command.ExecuteNonQueryAsync();
         var reads = messages
-            .SelectMany(m => Regex.Matches(m, @"'CellChange'\.\s+Scan count \d+, logical reads (\d+)"))
+            .SelectMany(m => Regex.Matches(m, $@"'{tables}'\.\s+Scan count \d+, logical reads (\d+)"))
             .Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
             .ToList();
         Assert.True(reads.Count > 0, "No STATISTICS IO line for CellChange: " + string.Join(" | ", messages));
@@ -246,6 +246,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
             var now = await store.GetCalculationFreshnessAsync(document.DocumentId, Month, tables, CancellationToken.None);
             Same(before, now);
             Assert.Equal(hasRun, now.CalculatedAt is not null);
+            Assert.Equal(!hasRun, now.NeverCalculated);
             if (tables is null)
             {
                 Assert.Equal(stale, now.IsStale);
@@ -257,6 +258,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
             Assert.Equal(manyBefore.Keys.Order(), manyNow.Keys.Order());
             Assert.All(months, m => Same(manyBefore[m], manyNow[m]));
             Same(now, manyNow[Month]);
+            Assert.All(months, m => Assert.Equal(m != Month || !hasRun, manyNow[m].NeverCalculated));
         }
     }
 
@@ -309,6 +311,63 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
 
         // A few pages for each partition of the index and one for about a hundred edits; not two for each edit, nor the whole journal.
         Assert.True(pages.TrueForAll(p => p.Pages <= 60 + (p.Edits / 50)), string.Join("; ", pages.Select(p => $"{p.Edits} edits: {p.Pages} pages")));
+    }
+
+    /// <summary>
+    /// The last run was partial, and what it knows of the sheets reaches back to a sheet approved long ago. Nobody asks about that one, so
+    /// the 20 000 edits between its moment and the run are not read; the same sheet not approved has to be compared with them.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task An_old_approved_sheet_does_not_make_the_journal_be_read_from_its_time(bool approved)
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Month);
+        await using var db = sql.CreateContext();
+        await CalculatedAsync(db, document, registriesAfter: 0);
+        for (var part = 1; part <= 20; part++)
+        {
+            await EditsAsync(document.DocumentId, Month, document.ColumnDefIds[0], 1_000, late: false, RunAt.AddDays(-part));
+        }
+
+        for (var neighbour = 1; neighbour <= 200; neighbour++)
+        {
+            await EditsAsync(document.DocumentId + (neighbour * 1_000_000L), Month, document.ColumnDefIds[0], 100, late: false, RunAt.AddDays(-1));
+        }
+
+        if (approved)
+        {
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(document.DocumentId, document.SheetDefId, Month);
+            state.Submit(1, RunAt.AddDays(-30));
+            state.Approve(1, RunAt.AddDays(-30));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        async Task<(int Journal, int All)> ReadAsync()
+        {
+            var recorder = new LateEditCommand();
+            await using (var recording = sql.CreateContext(recorder))
+            {
+                Assert.Null((await new MethodologyStore(recording).GetCalculationFreshnessAsync(document.DocumentId, Month, null, CancellationToken.None))
+                    .InputsChangedAt);
+            }
+
+            _ = await PagesAsync(recorder.Text, recorder, document.DocumentId, document.DocumentId);
+            return (await PagesAsync(recorder.Text, recorder, document.DocumentId, document.DocumentId),
+                await PagesAsync(recorder.Text, recorder, document.DocumentId, document.DocumentId, "[^']+"));
+        }
+
+        var full = await ReadAsync();
+        var profile = $$"""{"sheets":{"{{document.SheetDefId}}":"2026-04-01T08:00:00.000","{{document.SheetDefId + 1_000_000}}":"2026-05-01T08:00:00.000"} }""";
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE calc.CalculationRun SET ModulesProfileJson = {profile}, FullAsOfUtc = NULL WHERE DocumentId = {document.DocumentId} OR ProjectId = {document.ProjectId}"));
+        var partial = await ReadAsync();
+        var numbers = $"journal {full.Journal} -> {partial.Journal}, all {full.All} -> {partial.All} pages";
+        output.WriteLine($"approved {approved}: {numbers}");
+
+        Assert.True(approved ? partial.Journal <= full.Journal + 5 && partial.All <= full.All + 30 : partial.Journal > 100, numbers);
     }
 
     /// <summary>

@@ -50,6 +50,10 @@ internal static class FullCalculation
     public static string SinceOfSheet(string run, string sheetDefId)
         => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'sheet:', {sheetDefId})) THEN {run}.StartedAt END";
 
+    /// <summary>SQL condition: the run is known to have calculated everything. ⚠ Not met by a run from before the column.</summary>
+    /// <param name="run">As in <see cref="Since"/>.</param>
+    public static string IsKnownFull(string run) => $"{run}.FullAsOfUtc = {run}.StartedAt";
+
     private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
 
     private static string Scope(string run)
