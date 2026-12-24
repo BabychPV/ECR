@@ -182,14 +182,14 @@ public sealed partial class CellsChangedSinceSubmissionApiTests(SqlServerFixture
             c.GetProperty("submittedValue").GetString() is { } number ? decimal.Parse(number, CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture) : "-",
             c.GetProperty("isResult").GetBoolean() ? "result" : c.GetProperty("source").GetString()))];
 
-    private static async Task<JsonElement> ReadAsync(EcrApiFactory app, Scenario s, string userName, long? copy = null)
+    private static async Task<JsonElement> ReadAsync(EcrApiFactory app, Scenario s, string userName, long? copy = null, int? opened = null)
     {
         using var client = app.CreateClient();
         var login = await client.PostAsJsonAsync(new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password });
         Assert.True(login.IsSuccessStatusCode, $"login {userName}: {login.StatusCode}: {app.ErrorsText}");
 
         using var response = await client.GetAsync(new Uri(
-            $"/api/v1/documents/{s.Doc.DocumentId}/sheets/{s.Doc.SheetDefId}/cells-changed-since-submission?periodKey={s.Doc.PeriodKey.Value}"
+            $"/api/v1/documents/{s.Doc.DocumentId}/sheets/{s.Doc.SheetDefId}/cells-changed-since-submission?periodKey={opened ?? s.Doc.PeriodKey.Value}"
             + (copy is { } id ? $"&sheetCopyId={id}" : string.Empty),
             UriKind.Relative));
         var text = await response.Content.ReadAsStringAsync();
