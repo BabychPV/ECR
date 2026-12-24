@@ -101,6 +101,7 @@ $W | Add-Member Base "http://localhost:$($W.Port)"
 $W | Add-Member AppDir (Join-Path $W.AppsRoot "app-$h9")
 $W | Add-Member WorkerDir (Join-Path $W.AppsRoot "worker-$h9")
 if (-not $Worktree) { $Worktree = "C:\ecr-wt\deploy-$h9" }
+$script:workerFailed = ''
 $script:full = ''; $script:plan = $null; $script:cur = $null; $script:downAt = $null; $script:t0 = Get-Date
 
 # ---------- helpers ----------
@@ -549,9 +550,20 @@ function Step-WorkerSwitch {
     if ($W.Target -eq 'Copy') { Log "worker: copy has no service; $($W.WorkerDir) is $(Get-Version "$($W.WorkerDir)\Ecr.Worker.exe")"; return }
     if ($DryRun) { Log "worker: would point EcrWorker to $($W.WorkerDir) and start it"; return }
     if ((Get-Service EcrWorker).Status -ne 'Stopped') { throw 'EcrWorker is not Stopped' }
-    $v = Get-Version "$($W.WorkerDir)\Ecr.Worker.exe"; if ($v -notlike "*$h9*") { throw "worker $($W.WorkerDir) is $v" }
-    & icacls $W.WorkerDir /grant 'NT SERVICE\EcrWorker:(OI)(CI)RX' | Out-Null; if ($LASTEXITCODE) { throw "icacls rc $LASTEXITCODE" }
-    Set-Worker $W.WorkerDir
+    # A worker that does not switch or start must not keep people without the stand: the API runs without it (queue
+    # Database, executor Worker), recalculation jobs wait in the database and are not lost. The run still ends as failed.
+    try {
+        $v = Get-Version "$($W.WorkerDir)\Ecr.Worker.exe"; if ($v -notlike "*$h9*") { throw "worker $($W.WorkerDir) is $v" }
+        & icacls $W.WorkerDir /grant 'NT SERVICE\EcrWorker:(OI)(CI)RX' | Out-Null; if ($LASTEXITCODE) { throw "icacls rc $LASTEXITCODE" }
+        Set-Worker $W.WorkerDir
+    }
+    catch {
+        $why = $_.Exception.Message
+        try { Stop-Worker -NoDrain } catch { $why = "$why; and it could not be stopped: $($_.Exception.Message)" }    # half started: jobs wait rather than fail
+        $back = if (Test-MigrationsCommitted) { 'a migration is committed, so there is no way back by script' } else { "or go back: Deploy-Live.ps1 -Rollback -Sha $h9" }
+        $script:workerFailed = "EcrWorker did NOT switch: $why. The new API is started without it: BACKGROUND JOBS (recalculation) DO NOT RUN, they wait in the database. Repair and run -From WorkerSwitch -To WorkerSwitch; $back"
+        Log "!!! $($script:workerFailed)"
+    }
 }
 function Step-Start {
     if ($DryRun) { Log "start: would start $($W.AppDir) detached (Start-LiveDetached.ps1 + Start-LiveApp.ps1) on :$($W.Port)$(if ($W.WebPort) { " + web :$($W.WebPort)" }), queue $($W.QueueMode)"; return }
@@ -605,7 +617,7 @@ function Step-Verify {
 function Step-LiveSha {
     $pids = if (Test-Path $W.PidsFile) { Get-Content $W.PidsFile -Raw | ConvertFrom-Json } else { $null }
     $np = @($script:pendingAtStart).Count
-    $note = "$np migrations$(if ($np) { ' idempotent x2' }); seed upgrade; worker-$h9$(if ($W.Target -eq 'Live') { ' EcrWorker; queue Database' }); Deploy-Live.ps1; see $($W.Out)\deploy.log"
+    $note = "$np migrations$(if ($np) { ' idempotent x2' }); seed upgrade; $(if ($script:workerFailed) { 'WORKER NOT RUNNING; ' })worker-$h9$(if ($W.Target -eq 'Live') { ' EcrWorker; queue Database' }); Deploy-Live.ps1; see $($W.Out)\deploy.log"
     $line = New-DeployLiveShaLine $script:full (Get-Date) "app-$h9" $(if ($pids) { [int]$pids.api } else { 0 }) $note
     if ($DryRun) { Log "would prepend to $($W.LiveShaFile): $line"; return }
     $old = if (Test-Path $W.LiveShaFile) { Get-Content $W.LiveShaFile -Raw -Encoding UTF8 } else { '' }
@@ -721,6 +733,7 @@ try {
         if (-not $DryRun) { Add-Content "$($W.Out)\state.tsv" "$s`tPASS`t$sec`t$((Get-Date).ToString('s'))" -Encoding UTF8 }
     }
     if (-not $DryRun -and -not $script:finishDone -and $(try { Test-TempAccountActive } catch { $false })) { Log "WARN: temporary account f13-$h9-sa stays active until -From Finish (this run ended at $To)" }
+    if ($script:workerFailed) { throw $script:workerFailed }
     Log "deploy $From..$To OK in $([int]((Get-Date) - $script:t0).TotalSeconds) s"; exit 0
 } catch {
     $msg = $_.Exception.Message

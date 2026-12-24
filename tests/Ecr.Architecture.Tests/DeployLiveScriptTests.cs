@@ -643,6 +643,37 @@ public sealed class DeployLiveScriptTests
         Assert.Matches(@"BODY Invoke-Rollback \{[^\n]*\(Test-PortListen \$W\.Port\)\) \{ Assert-DeployQuietTime[^\n]*WORKER FAILED, the API is started anyway[^\n]*Start-App \$prevApp", output);
     }
 
+    [Fact]
+    public void DL_29_воркер_не_перемкнувся_а_стенд_усе_одно_запускається()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Step-WorkerSwitch' }, $true).Extent.Text))
+            function Log($m) { "LOG $m" | Add-Content (Join-Path $PSScriptRoot 'log.txt') }
+            function Get-Service($n) { [pscustomobject]@{ Status = 'Stopped' } }
+            function Get-Version($f) { '1.0+abc' }
+            function icacls { $global:LASTEXITCODE = 0 }
+            function Set-Worker($d) { throw 'no --child processes' }
+            function Stop-Worker([switch]$NoDrain) { $script:stopped = $true }
+            function Test-MigrationsCommitted { $script:committed }
+            $DryRun = $false; $h9 = 'abc'; $W = [pscustomobject]@{ Target = 'Live'; WorkerDir = 'w' }
+            foreach ($c in $false, $true) {
+              $script:committed = $c; $script:stopped = $false; $script:workerFailed = ''
+              try { Step-WorkerSwitch; "COMMITTED=$c goes on stopped=$($script:stopped) :: $($script:workerFailed)" } catch { "COMMITTED=$c THROWS" } }
+            "LOGGED $(@(Get-Content (Join-Path $PSScriptRoot 'log.txt') | Where-Object { $_ -like 'LOG !!!*' }).Count)"
+            $main = $ast.Extent.Text
+            "END $($main.IndexOf('if ($script:workerFailed) { throw $script:workerFailed }') -gt $main.IndexOf('foreach ($s in $steps)'))"
+            """);
+        Assert.Contains("COMMITTED=False goes on stopped=True :: EcrWorker did NOT switch: no --child processes", output, StringComparison.Ordinal);
+        Assert.Contains("BACKGROUND JOBS (recalculation) DO NOT RUN", output, StringComparison.Ordinal);
+        Assert.Contains("or go back: Deploy-Live.ps1 -Rollback -Sha abc", output, StringComparison.Ordinal);
+        Assert.Contains("COMMITTED=True goes on stopped=True", output, StringComparison.Ordinal);
+        Assert.Contains("there is no way back by script", output, StringComparison.Ordinal);
+        Assert.Contains("LOGGED 2", output, StringComparison.Ordinal);
+        Assert.Contains("END True", output, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Усі випадки DL_01 і DL_09 (зі своїх <c>InlineData</c>) — в ОДНОМУ процесі PowerShell; кожен випадок читає свій рядок.
     /// </summary>
