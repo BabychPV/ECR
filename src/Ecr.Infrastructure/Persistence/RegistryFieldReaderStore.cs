@@ -265,7 +265,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<RegistryPathUse>> ListPermitRuleReadersAsync(
+    public async Task<IReadOnlyList<UsageItemDto>> ListPermitRuleReadersAsync(
         int registryDefId, string fieldCode, CancellationToken ct)
     {
         // A permit rule of a calculation stream names a flag field of the permit header of its permit type.
@@ -280,11 +280,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return
-        [
-            .. streams.Select(s => new RegistryPathUse(
-                registryDefId, fieldCode, UsageKinds.CalcStreamRule, Text(s.Id), s.Code, null)),
-        ];
+        return [.. streams.Select(s => new UsageItemDto(UsageKinds.CalcStreamRule, Text(s.Id), s.Code, null))];
     }
 
     /// <inheritdoc />

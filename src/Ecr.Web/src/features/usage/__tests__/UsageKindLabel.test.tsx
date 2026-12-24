@@ -42,6 +42,8 @@ const Kinds = [
   'registryRule',
   // FR-8.14: a document where a lookup entry stands.
   'document',
+  // A permit rule of a calculation stream reads a field of its permit header.
+  'calcStreamRule',
 ] as const;
 
 function label(kind: string): HTMLElement {

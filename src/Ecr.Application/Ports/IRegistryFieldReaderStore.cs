@@ -1,4 +1,5 @@
 using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Common;
 
 namespace Ecr.Application.Ports;
 
@@ -58,7 +59,7 @@ public interface IRegistryFieldReaderStore
     /// <param name="registryDefId">Registry of the field.</param>
     /// <param name="fieldCode">Field.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyList<RegistryPathUse>> ListPermitRuleReadersAsync(int registryDefId, string fieldCode, CancellationToken ct);
+    public Task<IReadOnlyList<UsageItemDto>> ListPermitRuleReadersAsync(int registryDefId, string fieldCode, CancellationToken ct);
 
     /// <summary>Entries that hold a value of the field.</summary>
     /// <param name="registryFieldDefId">Field.</param>

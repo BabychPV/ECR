@@ -104,7 +104,7 @@ public sealed class RegistryFieldReaders(
             .Select(u => new RegistryFieldReader(new UsageItemDto(u.Kind, u.Id, u.Label, u.Route), CannotTell: false)));
 
         result.AddRange((await store.ListPermitRuleReadersAsync(registry.Id, field.Code, ct).ConfigureAwait(false))
-            .Select(u => new RegistryFieldReader(new UsageItemDto(u.Kind, u.Id, u.Label, u.Route), CannotTell: false)));
+            .Select(u => new RegistryFieldReader(u, CannotTell: false)));
 
         // A literal field name of a rule is in the recorded paths above; a computed one is not recorded anywhere.
         foreach (var (owner, rule) in await store.ListFieldRulesAsync(ct).ConfigureAwait(false))
