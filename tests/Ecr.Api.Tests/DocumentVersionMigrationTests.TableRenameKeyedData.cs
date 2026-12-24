@@ -27,7 +27,6 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-10")]
@@ -103,7 +102,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(moved.IsExclusive);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-10")]

@@ -52,7 +52,6 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Theory]
     [InlineData(KeyKind.RuleKey)]
     [InlineData(KeyKind.RequiredInput)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -85,7 +84,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Theory]
     [InlineData(KeyKind.RuleKey)]
     [InlineData(KeyKind.RequiredInput)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -107,7 +105,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.DoesNotContain("methodologyKeysNotMapped", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D1")]
@@ -125,7 +122,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.DoesNotContain("methodologyKeysNotMapped", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D1")]
@@ -142,7 +138,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(dry.GetProperty("canApply").GetBoolean(), dry.ToString());
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "C1")]

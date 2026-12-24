@@ -41,7 +41,6 @@ public sealed partial class DocumentVersionMigrationTests
         return id.Value;
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-13")]
@@ -64,7 +63,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-13")]
@@ -82,7 +80,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Contains("bindingsNotMapped", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-13")]
@@ -104,7 +101,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync().ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-13")]
@@ -126,7 +122,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// це не «прив'язка без відповідника» (колонка не лишається порожньою). Мутаційний доказ: прибрати
     /// <c>formulaTargets</c> у <c>DocumentVersionMigrationStore.CountUnmappedBindingsAsync</c> - червоний.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-13")]

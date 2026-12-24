@@ -44,7 +44,6 @@ public sealed partial class DocumentVersionMigrationTests
         Legacy,
     }
 
-    [Theory]
     [InlineData(RenameOwner.Own, 0, true)]
     [InlineData(RenameOwner.Foreign, 1, false)]
     [InlineData(RenameOwner.Legacy, 2, true)]

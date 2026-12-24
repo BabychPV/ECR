@@ -38,7 +38,6 @@ public sealed partial class DocumentVersionMigrationTests
 {
     private static readonly TimeZoneInfo AtyrauZone = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

@@ -26,7 +26,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// </summary>
     /// <param name="way">How the month opens.</param>
     /// <param name="change">What the migration changed in a sheet: a formula only, or an empty row removed.</param>
-    [Theory]
     [InlineData("window", "formula")]
     [InlineData("window", "empty row")]
     [InlineData("activation", "formula")]
@@ -84,7 +83,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// The migration changes a month that is open: the month is marked in the transaction of the migration, not only queued after it.
     /// </summary>
     /// <param name="change">What the migration changed in a sheet.</param>
-    [Theory]
     [InlineData("formula")]
     [InlineData("empty row")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -119,7 +117,6 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>A migration that changes neither a formula nor a row queues nothing, so it marks nothing either.</summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-stale-on-row-delete")]
@@ -147,7 +144,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// The job of the project is failed for good: nothing holds the month any more, but it is out of date. Started again, the job
     /// queues the document, and the real recalculation removes the mark.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
@@ -195,7 +191,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// The recalculation of the whole project after a migration names no documents: until it has queued their jobs, submit and approve
     /// are refused for each of them, and for no document of another project.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]

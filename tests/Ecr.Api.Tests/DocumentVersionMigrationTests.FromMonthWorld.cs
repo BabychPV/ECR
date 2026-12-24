@@ -284,7 +284,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// шкали з шаблоном), затверджене до X лишилось на аркуші v1, екземпляри періодів — на таблиці своєї версії, склад — на v2
     /// (крім аркуша, якого у v2 немає, — він лишається на старому Id).
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]

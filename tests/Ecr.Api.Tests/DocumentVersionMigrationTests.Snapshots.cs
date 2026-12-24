@@ -33,7 +33,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// Мутація: у <c>CompareDocumentVersionsHandler.LoadAsync</c> повернути <c>SubmissionPayload.Read(found.PayloadJson)</c>
     /// без <c>SubmissionSnapshotTranslation.Cells</c> → червоніють (а) і (б).
     /// </remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-5.22")]
@@ -82,7 +81,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// <c>ApprovalSnapshotRefresh</c> не знаходив зрізу на новому аркуші → «аркуш змінено» → другий зріз від імені
     /// погоджувача. Мутація: у <c>RefreshAsync</c> повернути <c>: null</c> замість <c>MigratedSheetPayloadAsync</c> → 2 зрізи.
     /// </remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-442")]

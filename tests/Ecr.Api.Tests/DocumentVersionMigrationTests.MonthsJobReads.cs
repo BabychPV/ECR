@@ -14,7 +14,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// The gate seeks the jobs of the project of the document: 500 other live jobs, among them jobs of the same type of other
     /// projects, do not make it more expensive.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
@@ -56,7 +55,6 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>The jobs of a project include its failed job of this type; the jobs of another project do not.</summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]

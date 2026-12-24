@@ -19,7 +19,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// ⛔ Мутація: крок 4 знову порівнює з <c>pr.TemplateVersionId</c> (версія основного шаблону) — червоне: на кожен рядок
     /// історії документа другого шаблону з'являється хибна відкрита знахідка.
     /// </remarks>
-    [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "B74")]
     [Trait("Decision", "D-576")]

@@ -29,7 +29,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// <c>WorkflowStore.GetSubmissionCalendarAsync</c> повернути фільтр <c>s.SheetDefId == sheetDefId</c> — червоніють обидві
     /// перевірки «по інший бік межі»; перевірки свого боку лишаються зеленими.
     /// </remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]

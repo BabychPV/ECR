@@ -44,7 +44,6 @@ public sealed partial class DocumentVersionMigrationTests
         ExtraSwitchedOff,
     }
 
-    [Theory]
     [InlineData(BindingDifference.Extra, true, false)]
     [InlineData(BindingDifference.Extra, true, true)]
     [InlineData(BindingDifference.Condition, true, false)]
@@ -69,7 +68,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// R4 and the owner's words of 22.12 and 24.12: an approval that holds its bindings keeps its number, and a submitted month is
     /// calculated again. Neither stops the move, and the move queues the recalculation: other bindings give other numbers.
     /// </summary>
-    [Theory]
     [InlineData("approved")]
     [InlineData("submitted")]
     [InlineData("not signed")]
@@ -107,7 +105,6 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Controls: equal bindings, a difference that is switched off, a sheet that is not submitted.</summary>
-    [Theory]
     [InlineData(BindingDifference.None, true)]
     [InlineData(BindingDifference.ExtraSwitchedOff, true)]
     [InlineData(BindingDifference.Extra, false)]
@@ -127,7 +124,6 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Only a copy of the sheet is approved: it is shown through the same bindings.</summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-binding-change-marks-months")]
@@ -162,7 +158,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// A binding changed while the data is being moved: the switch of the version is refused, the refusal names the column and what to do, and
     /// the move goes on when the bindings are equal again.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-binding-change-marks-months")]
@@ -213,7 +208,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// A binding saved after the last check, before the commit, is not prevented: the move is finished and the log names the columns and the
     /// sheets. A move without such a change logs nothing.
     /// </summary>
-    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

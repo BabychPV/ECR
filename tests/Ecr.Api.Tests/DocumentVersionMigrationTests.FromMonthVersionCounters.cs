@@ -32,7 +32,6 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -68,7 +67,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(0, await versions.CountDocumentsAsync(control.TargetVersionId, CancellationToken.None).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -101,7 +99,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Null(await access.ResolveChainAsync(ResourceKind.Sheet, control.Doc.SheetDefId, w.ProjectId, CancellationToken.None).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]

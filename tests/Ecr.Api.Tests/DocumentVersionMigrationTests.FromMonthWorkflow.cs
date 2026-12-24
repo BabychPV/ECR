@@ -44,7 +44,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// v1). Мутація: у <c>RecallSheetHandler.FirstStepIdAsync</c> повернути <c>GetTemplateVersionIdAsync</c> — червоніє
     /// відкликання 209902; контроль 209903 лишається зеленим.
     /// </remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]

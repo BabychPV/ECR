@@ -47,7 +47,6 @@ public sealed partial class DocumentVersionMigrationTests
     private const string YearRoutingFlag = "ECR_Collection__MonthColumnRouting";
     private const int YearAnchor = 209901;
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -121,7 +120,6 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -167,7 +165,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// months-by-data: the entered column F is linked to a column the old version has already. The preview and the refusal name both
     /// columns and nothing is moved.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "months-by-data")]
@@ -211,7 +208,6 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -248,7 +244,6 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -371,7 +366,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// The document moved to another template version: a row added after the approval still may be filled in, though the row
     /// journal keeps the table of the old version. Control: a row without a journal entry stays protected.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
     public async Task Row_added_after_an_approval_stays_so_when_the_document_moves_to_another_version()

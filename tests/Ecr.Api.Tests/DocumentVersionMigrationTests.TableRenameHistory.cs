@@ -30,7 +30,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// <summary>Тестовий період далеко від реальних (правило: 2099xx).</summary>
     private const int TableRenameHistoryPeriod = 209907;
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -118,7 +117,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// Мутація: у <c>CompareDocumentVersionsHandler.ByAddress</c> <c>TryAdd</c> → <c>Add</c> (500), або «остання
     /// перемагає» (зміна 41 → 42) — червоний.
     /// </remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-5.22")]

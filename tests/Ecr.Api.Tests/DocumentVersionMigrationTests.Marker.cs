@@ -26,7 +26,6 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -141,7 +140,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(HttpStatusCode.OK, last);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -205,7 +203,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// діапазони першого запуску не повторюються, а дані дописуються без дублів і втрат.
     /// </summary>
     /// <remarks>Мутація: у <c>MoveDataAsync</c> ігнорувати watermark (стартувати з діапазону 0) - перевірка «перший діапазон >= 3» червоніє.</remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

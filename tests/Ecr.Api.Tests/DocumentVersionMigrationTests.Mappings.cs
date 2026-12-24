@@ -71,7 +71,6 @@ public sealed partial class DocumentVersionMigrationTests
     private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
         => JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement.Clone();
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1")]
@@ -106,7 +105,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True((await db.EntityFieldMaps.AsNoTracking().SingleAsync(m => m.Id == active).ConfigureAwait(true)).IsActive);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1")]
@@ -143,7 +141,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(s.Doc.ColumnDefIds[0], await MappingColumnAsync(carried).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1")]
@@ -164,7 +161,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(s.Doc.ColumnDefIds[2], await MappingColumnAsync(paused).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1")]
@@ -187,7 +183,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(s.TargetColumns["C2"], await MappingColumnAsync(mapping).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1")]

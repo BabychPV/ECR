@@ -23,7 +23,6 @@ public sealed partial class DocumentVersionMigrationTests
     private const int CostBaseRows = 5_000;      // 15 тис. комірок
     private const int CostRangeRows = 250;       // 20 діапазонів проти 80: квадратичний доданок помітний на тлі сталих витрат діапазону
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

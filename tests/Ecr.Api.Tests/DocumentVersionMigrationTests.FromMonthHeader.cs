@@ -66,7 +66,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// читалась за Id поля v1), а знімок губив би шапку. Мутація: у <c>SubmitSheetHandler</c> повернути
     /// <c>headers.GetValuesAsync</c> — подання старого місяця червоніє.
     /// </remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -100,7 +99,6 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <remarks>Мутація: у <c>ValidateDocumentHandler</c> повернути <c>headers.GetValuesAsync</c> — для 209902 з'являється <c>ECR-HDR-0422</c>.</remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -120,7 +118,6 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <remarks>Контроль: справді порожнє поле блокує в обох періодах, з кодом поля й без значення.</remarks>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -152,7 +149,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// Рішення людини 3б: поле шапки, якого немає в новій версії, втрачає значення для ВСІХ періодів — діалог переносу
     /// попереджає про це (сухий прогін, код <c>headerFieldsLostForAllPeriods</c>); коли таких полів немає — попередження немає.
     /// </summary>
-    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

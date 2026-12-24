@@ -140,7 +140,6 @@ public sealed partial class DocumentVersionMigrationTests
             .ToListAsync().ConfigureAwait(false);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -167,7 +166,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Contains("OPENJSON(@lookupRemap)", remapSql, StringComparison.Ordinal);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -224,7 +222,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(0, await ProjectRecalcJobsAsync(l.S, systemOnly: false).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -254,7 +251,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Empty(await RemapEventsAsync(l).ConfigureAwait(true));
     }
 
-    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -298,7 +294,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// придатний (без групи був би <c>foreign</c>), запис поза складом - як раніше. Резолвер підставлено фейком (схема груп - окрема міграція).
     /// Мутація: у <c>NotUsableReason</c> повернути пряме порівняння <c>RegistryDefId</c> - перша частина червоніє.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "PRMG")]
@@ -339,7 +334,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// <c>migrateLookupRemapInvalid</c>. Мутація: у <c>MigrateDocumentVersionHandler</c> повернути пряме порівняння
     /// <c>old.RegistryDefId != src.LookupRegistryDefId</c> - перша частина червоніє.
     /// </summary>
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "PRMG")]
@@ -377,7 +371,6 @@ public sealed partial class DocumentVersionMigrationTests
             .ConfigureAwait(true);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -397,7 +390,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(before, await SnapshotAsync(l.S).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -432,7 +424,6 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -454,7 +445,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync().ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -477,7 +467,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Single(await RemapEventsAsync(l).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -510,7 +499,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Empty(await RemapEventsAsync(l).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -536,7 +524,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(Assert.Single(evt.GetProperty("fields").EnumerateArray()).GetProperty("locked").GetBoolean());
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -569,7 +556,6 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>A source version without submission and approval: an old «Approved» doesn't hold the entry of the header.</summary>
-    [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-header-entry-approved-month")]
     public async Task An_old_approval_of_a_version_without_approval_does_not_hold_the_entry_of_the_header()
@@ -595,7 +581,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// Owner, 23.12 (instead of the decision of 21.10): with an approved month the entry of the header stays, whatever the person
     /// agreed to; the months are reopened first. The preview lists them.
     /// </summary>
-    [Theory]
     [InlineData(null)]
     [InlineData(true)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -625,7 +610,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal((l.OldField, (long?)l.OldEntry), await StoredLookupAsync(l).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

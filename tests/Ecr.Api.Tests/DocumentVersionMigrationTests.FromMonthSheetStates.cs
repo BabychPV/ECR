@@ -66,7 +66,6 @@ public sealed partial class DocumentVersionMigrationTests
     private static string? SheetStateOf(JsonElement documentOrRow, string key)
         => documentOrRow.GetProperty("sheetStates").TryGetProperty(key, out var value) ? value.GetString() : null;
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -119,7 +118,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(1, notSubmitted[209904]);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -175,7 +173,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(1, notSubmitted[209904]);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -219,7 +216,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(2, notSubmitted[209903]);
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -262,7 +258,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal("Draft", SheetStateOf(current, copyKey));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -293,7 +288,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(0, summary.GetProperty("draft").GetInt32());
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]

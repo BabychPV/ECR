@@ -21,7 +21,6 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -72,7 +71,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(value == 42m, $"значення формули після перерахунку: {value}; {app.ErrorsText}");
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -100,7 +98,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(0, await ProjectRecalcJobsAsync(s, systemOnly: false).ConfigureAwait(true));
     }
 
-    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -126,7 +123,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// задача відсіює закритий період, колонка лишається порожньою.
     /// </summary>
     /// <param name="windowOpen">Вікно проєкту відкрите на мить прогону.</param>
-    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

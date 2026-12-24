@@ -21,13 +21,34 @@ namespace Ecr.Api.Tests;
 public sealed partial class DocumentVersionMigrationTests
 {
     /// <summary>The queue fails right after the commit: the recalculation of the changed rows is queued again by itself.</summary>
-    [Fact]
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(18)]
+    [InlineData(19)]
+    [InlineData(20)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
     [Trait("AC", "AC-1")]
-    public async Task Recalculation_of_changed_rows_failing_after_commit_is_enqueued_again_within_the_bound()
+    public async Task Recalculation_of_changed_rows_failing_after_commit_is_enqueued_again_within_the_bound(int round)
     {
+        Console.WriteLine($"PROBE round {round}");
         var s = await ArrangeRemovedRowAsync().ConfigureAwait(true);
         var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
