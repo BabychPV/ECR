@@ -316,6 +316,44 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal("Z|80", await ReaderValueAsync(world, 1));
     }
 
+    /// <summary>
+    /// While March is approved, January keeps the result of the whole year, because March shows it too, and calculates the result of its own
+    /// column again, because no other month shows that one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-year-result-approved-month")]
+    public async Task An_approved_month_holds_the_result_of_the_year_but_not_the_one_of_january_alone()
+    {
+        var world = await ArrangeAsync();
+        await using (var db = world.Builder.CreateContext())
+        {
+            var ofJanuary = await db.ColumnDefs.Where(c => c.TableDefId == world.Doc.TableDefId && c.IsMonthColumn && c.MonthNumber == 1
+                                                           && c.DataType == CellDataType.Calculated)
+                .Select(c => c.Id).SingleAsync();
+            var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            await PublishAsync(
+                world.Builder, world.Doc, unitId, "J" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(),
+                "rows from " + world.TableCode + ";\noutput J: kg = row.IN[2] * 3;", "J", ofJanuary);
+        }
+
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+        Assert.Equal(("Z|20", "J|30"), (await ReaderValueAsync(world, 1), await ReaderValueAsync(world, 1, "J")));
+        await ApproveAsync(world, 3);
+
+        await SetInputAsync(world, month: 2, 40m);
+        await harness.RunAsync(world, periodKey: Period(2));
+        await harness.RunPassesAsync(world);
+        await harness.RunAsync(world, periodKey: Period(1));
+
+        Assert.Equal(("Z|20", "J|120"), (await ReaderValueAsync(world, 1), await ReaderValueAsync(world, 1, "J")));
+    }
+
     // ── fx-approved-month-mark: two states are compared, nothing is written ──────────
     // The mark of March: a value of an earlier month that its methodology may read is not the one it was at the approval.
 
@@ -734,18 +772,18 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     // ── читання ──────────────────────────────────────────────────────────
 
     /// <summary>Результат читача (вихід Z) у періоді: <c>Z|число</c>.</summary>
-    private static async Task<string> ReaderValueAsync(World world, int month)
+    private static async Task<string> ReaderValueAsync(World world, int month, string output = "Z")
     {
         await using var db = world.Builder.CreateContext();
         var rows = await new CalculationResultStore(db, new TestClock(Now))
             .ReadCurrentAsync(world.Doc.DocumentId, Period(month), default);
-        var z = rows.Where(r => r.OutputCode == "Z" && r.TableInstanceId == world.Instances[month]).ToList();
+        var z = rows.Where(r => r.OutputCode == output && r.TableInstanceId == world.Instances[month]).ToList();
         if (z.Count != 1)
         {
-            return $"Z×{z.Count}";
+            return $"{output}×{z.Count}";
         }
 
-        return $"Z|{z[0].Value:0.####}";
+        return $"{output}|{z[0].Value:0.####}";
     }
 
     private static async Task<int> SkippedMarksAsync(World world, int month)
