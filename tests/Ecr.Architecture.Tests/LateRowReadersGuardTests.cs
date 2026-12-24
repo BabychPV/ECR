@@ -119,6 +119,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/PageCellReader.cs"] = (Use.Store, 1, "Cells of the rows of a page, by id; the caller asks the rule."),
         ["src/Ecr.Infrastructure/Persistence/PermitBindingService.cs"] = (Use.Writer, 6, "Adds and refreshes rows from the permit."),
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] = (Use.Open, 1, "Months with data for a permit: shared numbers of a late row lie in the first month."),
+        ["src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs"] = (Use.Whole, 6, "Is an entry used by any archived row."),
         ["src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs"] = (Use.Whole, 3, "Is a permit used by any row."),
         ["src/Ecr.Infrastructure/Persistence/PermitStore.cs"] = (Use.Whole, 4, "Documents that use a permit."),
         ["src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs"] = (Use.Whole, 1, "Deletes a project."),
