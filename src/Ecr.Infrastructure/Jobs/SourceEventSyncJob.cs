@@ -67,11 +67,17 @@ public sealed partial class SourceEventSyncJob(
     SourceEventSyncOptions? options = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : ISourceEventSyncJob
+    IMonthColumnRouter? monthRouter = null,
+
+    // What a removal of rows makes old, stored in its transaction when the queue is in memory. `null` - direct constructors in tests.
+    IRecalcOutbox? outbox = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
     private readonly SourceEventSyncOptions _options = options ?? SourceEventSyncOptions.Default;
+
+    /// <summary>Stored by the removals of this run; closed when their recalculation is queued.</summary>
+    private readonly List<RecalcIntentTicket> _removalIntents = [];
 
     // Стан ОДНОГО прогону (екземпляр задачі — scoped, на прогін новий).
     private string _runId = string.Empty;
@@ -1101,6 +1107,11 @@ public sealed partial class SourceEventSyncJob(
                 {
                     // After a failure some written month may be missing in appliedPeriods: its intent stays for the dispatcher.
                     await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
+                    if (outbox is not null && _removalIntents.Count > 0)
+                    {
+                        await outbox.DoneByCallerAsync(_removalIntents, ct).ConfigureAwait(false);
+                        _removalIntents.Clear();
+                    }
                 }
             }
             catch (Exception ex) when (initial is not null)
@@ -1359,6 +1370,7 @@ public sealed partial class SourceEventSyncJob(
         var skipped = 0;
         var refused = new List<CoverageEvent>();
         var requested = new HashSet<int>();
+        IReadOnlyList<RecalcIntentTicket> held = [];
 
         await new UnitOfWork(db, clock).ExecuteInTransactionAsync(
             async innerCt =>
@@ -1367,6 +1379,7 @@ public sealed partial class SourceEventSyncJob(
                 skipped = 0;
                 refused.Clear();
                 requested.Clear();
+                held = [];
 
                 var connection = (Microsoft.Data.SqlClient.SqlConnection)db.Database.GetDbConnection();
                 var tx = (Microsoft.Data.SqlClient.SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
@@ -1446,6 +1459,18 @@ public sealed partial class SourceEventSyncJob(
                         requested.Add(periodKey);
                     }
                 }
+                else if (deleted.Count > 0 && recalculation is not null && outbox is not null)
+                {
+                    // Until then the intent holds submit and approval; when the run ends before, the dispatcher takes it.
+                    held = await outbox
+                        .HoldForCallerAsync(
+                            [
+                                .. deleted.Select(d => d.State.PeriodKey!.Value).Distinct().Order()
+                                    .Select(p => new CalculationTarget(map.DocumentId, new PeriodKey(p))),
+                            ],
+                            innerCt)
+                        .ConfigureAwait(false);
+                }
             },
             ct).ConfigureAwait(false);
 
@@ -1453,6 +1478,7 @@ public sealed partial class SourceEventSyncJob(
         totals.RemovalSkipped += skipped;
         events.AddRange(refused);
         requestedInTransaction.UnionWith(requested);
+        _removalIntents.AddRange(held);
 
         foreach (var item in deleted)
         {
