@@ -1,0 +1,246 @@
+using System.Globalization;
+using Ecr.Application.Calculations;
+using Ecr.Application.Documents.VersionMigration;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// Every queued job that will recalculate documents holds them, and only them: a job after a change of a registry and a recalculation of a
+/// whole project too, whatever their keys look like.
+/// </summary>
+public sealed partial class SourceCascadePendingGateUpstreamTests
+{
+    /// <summary>"Recalculate affected": the documents named in the payload and their consumers.</summary>
+    [Theory]
+    [InlineData("Queued")]
+    [InlineData("Running")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Registry_job_holds_the_documents_it_names_and_their_consumers(string state)
+    {
+        var w = await ArrangeAsync();
+        Assert.Equal((CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade, CascadePendingReason.None), await HeldAsync(w.Source.DocumentId));
+        Assert.Equal(NobodyHeld, await HeldAsync(w.Source.DocumentId + 5_000_000));
+
+        async Task<(CascadePendingReason, CascadePendingReason, CascadePendingReason)> HeldAsync(long named)
+            => await WhileAsync(
+                w, RegistryImpactRecalculationTarget.Of(900_001, [named]), state,
+                new RegistryImpactRecalculationRequest(900_001, [named, named + 9_000_000], "changed"));
+    }
+
+    /// <summary>
+    /// A change for a year names no documents (gas composition): held are the documents the job itself will find, in that year only.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Registry_job_of_a_year_holds_the_documents_that_read_the_registry()
+    {
+        var w = await ArrangeAsync();
+        var registry = await ReadRegistryAsync(w.Source);
+        var (read, unread) = ((await RegistryAsync()).Id, 900_002);
+        var held = (CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade, CascadePendingReason.None);
+
+        Assert.Equal(held, await HeldAsync([registry], w.Year));
+        Assert.Equal(held, await HeldAsync([unread, registry], w.Year));
+        Assert.Equal(NobodyHeld, await HeldAsync([registry], w.Year + 1));
+        Assert.Equal(NobodyHeld, await HeldAsync([read], w.Year));
+
+        // A damaged payload: the target still names the registry.
+        Assert.Equal(held, await WhileAsync(w, RegistryImpactRecalculationTarget.ForYear([registry], w.Year), "Queued", payload: null, raw: "not json"));
+
+        async Task<(CascadePendingReason, CascadePendingReason, CascadePendingReason)> HeldAsync(int[] registries, int year)
+            => await WhileAsync(
+                w, RegistryImpactRecalculationTarget.ForYear(registries, year), "Queued",
+                new RegistryImpactRecalculationRequest(registries[0], [], "changed", year, AlsoRegistryDefIds: registries.Length > 1 ? registries[1..] : null));
+    }
+
+    /// <summary>Every recalculation of a whole project, of a month or of the year, and not the one of a project with a common number prefix.</summary>
+    [Theory]
+    [InlineData("month")]
+    [InlineData("year")]
+    [InlineData("migration")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Recalculation_of_a_project_holds_its_documents_and_their_consumers(string what)
+    {
+        var w = await ArrangeAsync();
+        var month = w.Source.PeriodKey.Value;
+        var held = (CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade, CascadePendingReason.None);
+
+        Assert.Equal(held, await HeldAsync(w.Source.ProjectId, month));
+        Assert.Equal(NobodyHeld, await HeldAsync((w.Source.ProjectId * 10) + 2, month));
+        if (what == "month")
+        {
+            Assert.Equal(NobodyHeld, await HeldAsync(w.Source.ProjectId, month + 100));
+        }
+
+        // Nobody can read it, and it never runs: it holds its project for five minutes.
+        Assert.Equal(held, await WhileAsync(w, TargetOf(w.Source.ProjectId, month), "Queued", payload: null, raw: "not json"));
+        Assert.Equal(NobodyHeld, await WhileAsync(w, TargetOf(w.Source.ProjectId, month), "Queued", payload: null, raw: "not json", minutesAgo: 6));
+
+        string TargetOf(int project, int period) => what switch
+        {
+            "month" => RunCalculationHandler.ProjectTargetOf(project, period),
+            "year" => RunCalculationHandler.ProjectTargetOf(project, null),
+            _ => MigrationRecalculation.TargetOf(project),
+        };
+
+        async Task<(CascadePendingReason, CascadePendingReason, CascadePendingReason)> HeldAsync(int project, int period)
+            => await WhileAsync(
+                w, TargetOf(project, period), "Queued", new { projectId = project, periodKey = what == "month" ? period : (int?)null },
+                job: typeof(IRecalculationJob));
+    }
+
+    /// <summary>
+    /// The price of the question does not depend on the live jobs of other documents: same number of commands, and pages that grow only with
+    /// the depth of the indexes.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-P")]
+    public async Task Price_does_not_grow_with_the_live_jobs_of_others()
+    {
+        var w = await ArrangeAsync();
+        var mark = $"allj-{Guid.NewGuid():N}"[..20];
+        try
+        {
+            await PriceAsync(w.Consumer);
+            var few = await PriceAsync(w.Consumer);
+            await using (var db = Context())
+            {
+                await db.Database.ExecuteSqlAsync($$"""
+                    INSERT INTO itg.JobProgress
+                        (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt, DocumentId, Lane, AvailableAt, TargetKey, Payload)
+                    SELECT CONCAT({{mark}}, n.N), {{JobListKinds.RecalculationJobCode}}, 'Queued', 0, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(),
+                           SYSUTCDATETIME(), 8000000000 + n.N, 'default', '2099-01-01',
+                           CONCAT(N'IRecalculationJob~doc', 8000000000 + n.N, N'-p202603-auto'), N'{"periodKey":202603}'
+                      FROM (SELECT TOP (3000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
+                    UPDATE STATISTICS itg.JobProgress;
+                    """);
+            }
+
+            var many = await PriceAsync(w.Consumer);
+
+            Assert.True(few.Commands == many.Commands && many.Pages <= few.Pages + 60, $"alone {few}, with 3,000 live jobs of others {many}");
+        }
+        finally
+        {
+            await using var db = Context();
+            await db.JobProgresses.Where(j => j.JobId.StartsWith(mark)).ExecuteDeleteAsync();
+        }
+    }
+
+    private static (CascadePendingReason, CascadePendingReason, CascadePendingReason) NobodyHeld
+        => (CascadePendingReason.None, CascadePendingReason.None, CascadePendingReason.None);
+
+    /// <summary>What holds the source, its consumer and a document that reads no source while the job lives.</summary>
+    private async Task<(CascadePendingReason Source, CascadePendingReason Consumer, CascadePendingReason Other)> WhileAsync(
+        World w, string target, string state, object? payload, string? raw = null, int minutesAgo = 0, Type? job = null)
+    {
+        var project = target.StartsWith("project", StringComparison.Ordinal) || job == typeof(IRecalculationJob);
+        var key = project
+            ? DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(target)
+            : DbBackgroundJobScheduler.TargetKeyOf<IRegistryImpactRecalculationJob>(target);
+        await InsertAsync(key, state, documentId: null, raw ?? System.Text.Json.JsonSerializer.Serialize(payload, System.Text.Json.JsonSerializerOptions.Web));
+        await using var db = Context();
+        try
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE itg.JobProgress SET CreatedAt = DATEADD(minute, -{minutesAgo}, SYSUTCDATETIME()) WHERE TargetKey = {key} AND [State] = {state}");
+            return (await ReasonAsync(w, w.Source), await ReasonAsync(w, w.Consumer), await ReasonAsync(w, w.Other));
+        }
+        finally
+        {
+            await SetStateAsync(key, "Succeeded");
+        }
+    }
+
+    /// <summary>Pages and commands of the question with the queue in the database.</summary>
+    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document)
+    {
+        await using var db = Context();
+        await db.Database.OpenConnectionAsync();
+        var graph = Substitute.For<IDependencyGraphProvider>();
+        graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new Ecr.Application.DocumentDependencies.DependencyGraphSnapshot(
+            "price", [], [],
+            [new Ecr.Application.DocumentDependencies.TemplateDependency(document.TemplateId + 7_000_000, document.TemplateId, new Ecr.Expressions.Binding.PeriodScope(Ecr.Expressions.Binding.PeriodScopeKind.Year, 0), true, false)],
+            [], [], []));
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        scheduler.EnlistsInCallerTransaction.Returns(true);
+        var gate = new SourceCascadePendingGate(db, gateCache: null, graph, scheduler: scheduler)
+        {
+            AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([-(document.TemplateId + 7_000_000)]),
+        };
+        var (pages, commands) = (long.MaxValue, 0);
+        for (var i = 0; i < 3; i++)
+        {
+            // The least of three: a compilation that falls into one of them reads pages of its own.
+            var before = await SessionAsync();
+            Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None));
+            pages = Math.Min(pages, await SessionAsync() - before);
+            commands++;
+        }
+
+        return (commands / 3, pages);
+
+        Task<long> SessionAsync() => db.Database
+            .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+    }
+
+    private EcrDbContext Context() => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+
+    private async Task<RegistryDef> RegistryAsync()
+    {
+        await using var db = Context();
+        var registry = new RegistryDef(
+            EcrCode.Create($"GAJ_{Guid.NewGuid():N}"[..14].ToUpperInvariant()), new LocalizedText(new Dictionary<string, string> { ["en"] = "registry" }), isTemporal: false);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync();
+        return registry;
+    }
+
+    /// <summary>A registry that a methodology with a current result of the document reads; the month of the document is open.</summary>
+    private async Task<int> ReadRegistryAsync(TestDocument document)
+    {
+        var registry = await RegistryAsync();
+        await using var db = Context();
+        var now = DateTime.UtcNow;
+        var methodology = new Methodology(
+            EcrCode.Create($"GAM_{Guid.NewGuid():N}"[..14].ToUpperInvariant()), new LocalizedText(new Dictionary<string, string> { ["en"] = "reader" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, now);
+        db.MethodologyVersions.Add(version);
+        var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, now, document.DocumentId);
+        run.Complete("Succeeded", now.AddSeconds(1), null, null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version.Id, "F1", registry.Id, "X"));
+        await db.SaveChangesAsync();
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        await new CalculationResultStore(db, new TestClock(now)).WriteResultsAsync(
+            run.Id,
+            [new CalculationOutput(document.DocumentId, "ROW", [new CalculationOutputValue(version.Id, null, "t", 5m, unit)], [])],
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.Period SET State = {(byte)PeriodState.Open} WHERE ProjectId = {document.ProjectId} AND PeriodKey = {document.PeriodKey.Value}");
+        return registry.Id;
+    }
+}

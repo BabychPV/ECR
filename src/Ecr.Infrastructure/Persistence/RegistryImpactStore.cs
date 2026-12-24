@@ -95,6 +95,15 @@ public sealed class RegistryImpactStore(
         => QueryAsync(registryDefId, db.Documents.AsNoTracking(), ct, (year * 100, (year * 100) + 99));
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(
+        int registryDefId, int year, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        return QueryAsync(registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, (year * 100, (year * 100) + 99));
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⛔ Шаблон документа за період — <c>d.TemplateId</c>, інакше шаблон версії проєкту за період (B74:
     /// <c>VersionOf</c>/<c>TemplateVersionOf</c>, не <c>Project.TemplateVersionId</c>). «Документ × період є» — екземпляр

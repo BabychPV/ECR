@@ -79,6 +79,19 @@ public interface IRegistryImpactStore
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(int registryDefId, int year, CancellationToken ct);
 
     /// <summary>
+    /// The rows of <see cref="ListImpactedForYearAsync(int, int, CancellationToken)"/> of these documents only: whether the job that is going to
+    /// read the whole list will find them. One rule for both, or submit would let a document through that the job recalculates later.
+    /// </summary>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="year">Year of the periods.</param>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The rows.</returns>
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(
+        int registryDefId, int year, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => [.. (await ListImpactedForYearAsync(registryDefId, year, ct).ConfigureAwait(false)).Where(r => documentIds.Contains(r.DocumentId))];
+
+    /// <summary>
     /// B179 L2 (замінює N3 <c>ListBoundConsumersForYearAsync</c>): документи шаблонів <paramref name="templateIds"/> у
     /// періодах БУДЬ-ЯКОГО стану в діапазоні (екземпляри таблиць оригіналу аркуша; чи можна перерахувати, вирішує тригер) — НЕЗАЛЕЖНО від
     /// того, чи є в них результат. Шаблон документа за період — <c>d.TemplateId</c>, інакше шаблон версії проєкту за
