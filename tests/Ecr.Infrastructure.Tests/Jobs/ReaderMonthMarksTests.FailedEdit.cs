@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -10,8 +11,8 @@ using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
-using NSubstitute.ExceptionExtensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Quartz;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -36,20 +37,11 @@ public sealed partial class ReaderMonthMarksTests
             await AddFormulaAsync(s, s.MonthColumn, s.Common, kind: 0, offset: null);
         }
 
-        var request = new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.MonthColumn)]);
-        for (var attempt = 0; attempt <= JobRetryPolicy.MaxRetryAttempts; attempt++)
-        {
-            await using var db = s.Builder.CreateContext();
-            var broken = Substitute.For<IRecalculationCompletionHook>();
-            broken.OnCellsEditedAsync(default!, default).ThrowsAsyncForAnyArgs(new TimeoutException("The job fails."));
-            var job = new FormulaRecalculationJob(
-                FormulaRecalculationDocumentLockTests.Formulas(db, s.Doc, beforeWrite: null), db, completionHook: broken,
-                readerMonths: Marks(db, s, metadata: await MetadataAsync(s)));
-            await Assert.ThrowsAsync<TimeoutException>(
-                () => job.ExecuteAsync(request, Substitute.For<IJobProgress>(), CancellationToken.None));
-        }
+        await using var host = await HostAsync(s, Ending.Failed, new TaskCompletionSource());
+        await Assert.ThrowsAsync<JobExecutionException>(
+            () => new QuartzJobAdapter(host, NullLogger<QuartzJobAdapter>.Instance).Execute(LastAttempt(s, CancellationToken.None)));
 
-        Assert.Equal(marked ? LaterMonths : None, await MarkedAsync(s)); // One mark, not one per attempt.
+        Assert.Equal(marked ? LaterMonths : None, await MarkedAsync(s));
         Assert.Equal(marked, await StaleAsync(s, Mar));
     }
 
@@ -66,9 +58,31 @@ public sealed partial class ReaderMonthMarksTests
 
         await using var db = s.Builder.CreateContext();
         await Marks(db, s, metadata: await MetadataAsync(s))
-            .OnEditFailedAsync(s.Doc.DocumentId, [(Feb, s.Doc.ColumnDefIds[0])], CancellationToken.None);
+            .OnEditFailedAsync(s.Doc.DocumentId, [(Feb, s.Doc.ColumnDefIds[0])], [], CancellationToken.None);
 
         Assert.Equal(expected, await MarkedAsync(s));
+    }
+
+    /// <summary>
+    /// A year, and a formula of a month column reads the column of the month before: the edited month is January, and the methodology of
+    /// February reads its own month column, which was not worked out.
+    /// </summary>
+    [Fact]
+    public async Task A_month_column_of_a_year_that_was_not_worked_out_marks_its_month()
+    {
+        var s = await ArrangeAsync(reads: Reads.NotRecorded);
+        await using var db = s.Builder.CreateContext();
+        var february = new ColumnDef(
+            s.Doc.TableDefId, EcrCode.Create("QTY_M02"), new LocalizedText(new Dictionary<string, string> { ["en"] = "q" }), 41, CellDataType.Decimal);
+        february.SetMonth(true, 2);
+        db.ColumnDefs.Add(february);
+        await db.SaveChangesAsync();
+        await AddFormulaAsync(s, s.MonthColumn, february.Id, kind: 0, offset: null);
+
+        await Marks(db, s, metadata: await MetadataAsync(s))
+            .OnEditFailedAsync(s.Doc.DocumentId, [(Jan, s.MonthColumn)], [], CancellationToken.None);
+
+        Assert.Equal([Feb], await MarkedAsync(s));
     }
 
     /// <summary>
