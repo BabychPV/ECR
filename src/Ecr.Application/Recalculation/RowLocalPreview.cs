@@ -291,9 +291,6 @@ public sealed class RowLocalPreview(
         {
             var column = table.Columns.FirstOrDefault(c => c.Id == formula.ColumnDefId && !c.IsDeleted);
             if (column is null
-                // fx-one-cell-two-numbers: the column of another month is computed by that month, and it may be approved. A shared column
-                // stays: it is computed until the whole year is approved.
-                || (owners.TryGetValue(column.Id, out var owner) && owner.OwnerComputes && column.IsMonthColumn)
                 || formula.IsSnapshot
                 || (formula.AllowManualOverride && formulaOverrides is null))
             {
@@ -321,6 +318,24 @@ public sealed class RowLocalPreview(
             }
 
             candidates[formula.Id] = (formula, parsed, column, reads);
+        }
+
+        // fx-one-cell-two-numbers: a column of ANOTHER month that takes over a value of the opened month. That month may be approved, and
+        // then its number does not change; the page waits for the recalculation. Every other column of another month stays: it depends on
+        // shared values only, and those cannot be edited while a month is approved (B79) - so no query is needed to tell.
+        var ofOpenedMonth = table.Columns.Where(c => c.IsMonthColumn).Select(c => c.Id).ToHashSet();
+        while (candidates.Values.Where(c => !ofOpenedMonth.Contains(c.Column.Id) && c.Reads.Overlaps(ofOpenedMonth))
+                   .Select(c => c.Column.Id).ToList() is { Count: > 0 } more)
+        {
+            ofOpenedMonth.UnionWith(more);
+        }
+
+        foreach (var (id, candidate) in candidates.ToList())
+        {
+            if (candidate.Column.IsMonthColumn && owners.ContainsKey(candidate.Column.Id) && candidate.Reads.Overlaps(ofOpenedMonth))
+            {
+                candidates.Remove(id);
+            }
         }
 
         // Замикання: формула лишається, лише якщо кожна обчислювана колонка, яку вона читає, теж у переліку.
