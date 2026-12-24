@@ -77,7 +77,8 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
         {
             await using (var db = s.Builder.CreateContext())
             {
-                await BindAsync(db, s, 11, Newer, RuleOf(s.Doc, "A"));
+                (await BindAsync(db, s, 11, Newer, "{}")).Update("{}", isActive: true);
+                await db.SaveChangesAsync();
             }
 
             var nov = s.Instances[Nov];
@@ -211,21 +212,22 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
             var (jan, nov, m1, m11) = (s.Instances[Jan], s.Instances[Nov], s.Codes["M1"], s.Codes["M11"]);
 
             // November: the calculated row, one number written twice (shown once) and one of a methodology the table isn't bound to
-            // (doesn't count), and the entered row.
+            // (doesn't count).
             await RunAsync(
                 s.Builder, s.Doc, Nov, NovSubmitted.AddHours(-1), current: false, wholeProject: false,
-                Of(s, nov, 0, m11, 30m), Of(s, nov, 0, m11, 30m), Of(s, nov, 0, m11, 50m) with { VersionId = foreign }, Of(s, nov, 1, m11, 40m));
+                Of(s, nov, 0, m11, 30m), Of(s, nov, 0, m11, 30m), Of(s, nov, 0, m11, 50m) with { VersionId = foreign });
             await RunAsync(
                 s.Builder, s.Doc, Nov, NovSubmitted.AddDays(4), current: true, wholeProject: false,
-                Of(s, nov, 0, m11, 31m), Of(s, nov, 0, m11, 51m) with { VersionId = foreign }, Of(s, nov, 1, m11, 41m));
+                Of(s, nov, 0, m11, 31m), Of(s, nov, 0, m11, 51m) with { VersionId = foreign });
 
             // January: two methodologies of the table disagreed at the submission, the cell was empty; now they agree.
+            // The second row is an entered one.
             await RunAsync(
                 s.Builder, s.Doc, Jan, JanSubmitted.AddMinutes(-1), current: false, wholeProject: false,
-                Of(s, jan, 0, m1, 60m), Of(s, jan, 0, m1, 61m) with { VersionId = second });
+                Of(s, jan, 0, m1, 60m), Of(s, jan, 0, m1, 61m) with { VersionId = second }, Of(s, jan, 1, m1, 40m));
             await RunAsync(
                 s.Builder, s.Doc, Jan, JanSubmitted.AddDays(4), current: true, wholeProject: false,
-                Of(s, jan, 0, m1, 60m), Of(s, jan, 0, m1, 60m) with { VersionId = second });
+                Of(s, jan, 0, m1, 60m), Of(s, jan, 0, m1, 60m) with { VersionId = second }, Of(s, jan, 1, m1, 41m));
 
             using var app = Boot();
             var seen = await ReadAsync(app, s, await AddUserAsync(s, Jan, Nov));
