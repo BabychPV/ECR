@@ -154,10 +154,10 @@ internal static partial class ApprovedBindingNumbers
     /// <summary>The refusal: which output and column, how many approved months, the first of them and what to do.</summary>
     /// <param name="approved">Approved sheets, at least one.</param>
     /// <param name="outputCode">Output.</param>
-    /// <param name="columnCode">Column.</param>
+    /// <param name="column">Column: the sentence shows its name, the answer keeps the code too.</param>
     /// <param name="sheetName">Name of the sheet: one table lies on one sheet, the copies share its name.</param>
     public static BusinessRuleException Refusal(
-        IReadOnlyList<SignedSheetMonth> approved, string outputCode, string columnCode, string sheetName)
+        IReadOnlyList<SignedSheetMonth> approved, string outputCode, BoundColumnRef column, string sheetName)
     {
         var examples = string.Join("; ", approved.Take(Examples).Select(s => string.Create(
             CultureInfo.InvariantCulture,
@@ -166,13 +166,14 @@ internal static partial class ApprovedBindingNumbers
 
         return new BusinessRuleException(
             ErrorCodes.MethodologyInvalid,
-            $"The binding of output {outputCode} to column {columnCode} was not saved: it would change numbers in {months} approved months "
+            $"The binding of output {outputCode} to column {column.Code} was not saved: it would change numbers in {months} approved months "
             + $"({examples}).",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = MessageKey,
                 ["outputCode"] = outputCode,
-                ["columnCode"] = columnCode,
+                ["columnCode"] = column.Code,
+                ["columnName"] = column.Header,
                 ["count"] = months.ToString(CultureInfo.InvariantCulture),
                 ["examples"] = examples,
             });

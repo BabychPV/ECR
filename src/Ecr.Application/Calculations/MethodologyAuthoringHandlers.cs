@@ -1324,7 +1324,7 @@ public sealed class SaveCalculationBindingHandler(
 
         var sheet = await sheets.FindAsync(approved[0].SheetDefId, ct).ConfigureAwait(false);
         throw ApprovedBindingNumbers.Refusal(
-            approved, change.OutputCode, column.Code, sheet?.NameL10n.Get(currentUser.Language) ?? sheet?.Code ?? string.Empty);
+            approved, change.OutputCode, column, sheet?.NameL10n.Get(currentUser.Language) ?? sheet?.Code ?? string.Empty);
     }
 
     /// <summary>

@@ -30,7 +30,7 @@ public sealed class UnreadableRecalculationCheckTests(SqlServerFixture sql)
         long[] all = [.. broken, readable];
         try
         {
-            await RunJobAsync();
+            await RunJobAsync(day: 18);
             var found = await FindingsAsync(all);
             Assert.Equal(broken, found.Select(f => f.Id));
             Assert.True(JobProgressMessageCodec.TryDecode(found[0].Message, out var envelope), found[0].Message);
@@ -39,7 +39,8 @@ public sealed class UnreadableRecalculationCheckTests(SqlServerFixture sql)
                 (broken[0].ToString(CultureInfo.InvariantCulture), "a" + key), (envelope.Params!["intentId"], envelope.Params["key"]));
 
             await SettleAsync(key);
-            await RunJobAsync();
+            // The next night: only a finding older than the run can go away.
+            await RunJobAsync(day: 19);
             Assert.Empty(await FindingsAsync(all));
         }
         finally
@@ -66,11 +67,11 @@ public sealed class UnreadableRecalculationCheckTests(SqlServerFixture sql)
             $"UPDATE itg.RecalcOutbox SET DispatchedAt = SYSUTCDATETIME() WHERE DedupKey LIKE {"_" + key} AND DispatchedAt IS NULL");
     }
 
-    private async Task RunJobAsync()
+    private async Task RunJobAsync(int day)
     {
         await using var db = sql.CreateContext();
         var job = new ConsistencyCheckJob(
-            db, Substitute.For<IOrphanScanner>(), new TestClock(new DateTime(2026, 11, 18, 3, 0, 0, DateTimeKind.Utc)),
+            db, Substitute.For<IOrphanScanner>(), new TestClock(new DateTime(2026, 11, day, 3, 0, 0, DateTimeKind.Utc)),
             Substitute.For<IConsistencyMetrics>(), dependencyGraph: DependencyGraphTestKit.Provider(db));
         await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
     }

@@ -59,7 +59,7 @@ public sealed class SaveCalculationBindingMarksTests
             .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
 
         _bindings.FindColumnAsync(ColumnDefId, Arg.Any<CancellationToken>())
-            .Returns(new BoundColumnRef(TableDefId, "MASS", CellDataType.Calculated));
+            .Returns(new BoundColumnRef(TableDefId, "MASS", CellDataType.Calculated, new LocalizedText(new Dictionary<string, string> { ["en"] = "Mass, t" })));
         _tables.FindAsync(TableDefId, Arg.Any<CancellationToken>())
             .Returns(new TableDef(
                 SheetDefId, EcrCode.Create("T1"), Name("T1"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed));
@@ -211,6 +211,7 @@ public sealed class SaveCalculationBindingMarksTests
         Assert.Equal("err.ECR-CALC-0422.bindingChangesApproved", error.Details!["messageKey"]);
         Assert.Equal("OUT1", error.Details["outputCode"]);
         Assert.Equal("MASS", error.Details["columnCode"]);
+        Assert.Equal("Mass, t", Assert.IsType<LocalizedText>(error.Details["columnName"]).Get("en"));
         Assert.Equal("3", error.Details["count"]);
         Assert.Equal("Sheet one, 100, 2026-01; Sheet one, 100, 2026-02; Sheet one (+), 100, 2026-02", error.Details["examples"]);
         await _uow.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);

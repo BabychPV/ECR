@@ -264,10 +264,6 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
                 await ExecuteAsync(target.ConnectionString, batch);
             }
 
-            // The intents of a whole project are found by the project of the document.
-            await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA doc;");
-            await ExecuteAsync(target.ConnectionString, "CREATE TABLE doc.Document (Id bigint NOT NULL PRIMARY KEY, ProjectId int NOT NULL);");
-
             var doc = NextDocument();
             var gate = new SourceCascadePendingGate(db);
             Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(doc, March, CancellationToken.None));
