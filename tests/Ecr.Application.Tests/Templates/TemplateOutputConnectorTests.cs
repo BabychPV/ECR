@@ -127,6 +127,30 @@ public sealed class TemplateOutputConnectorTests
         Assert.Equal([UnconnectedReason.Cycle], await ReasonsAsync());
     }
 
+    /// <summary>The page says "and N more" by the lines it got: a line the server kept back would be missing from that number.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void The_answer_has_a_line_for_every_table_and_counts_the_columns_it_does_not_name()
+    {
+        var plan = new TemplateConnectionPlan(
+            VersionId,
+            [
+                .. from table in Enumerable.Range(1, 60)
+                   from column in Enumerable.Range(1, 7)
+                   select new ColumnConnection(
+                       new UnconnectedColumn(
+                           7, "TPL", TemplateLayout.PerMonthCopies, Name("Sheet"), table, $"T{table}", Name($"Table {table}"),
+                           TableLayoutKind.PerPeriodInstance, false, (table * 10) + column, Name($"Column {column}"), false, false),
+                       [], UnconnectedReason.NoResult),
+            ],
+            []);
+
+        var answer = plan.ToDto();
+
+        Assert.Equal((60, 420), (answer.Left.Count, answer.LeftColumns));
+        Assert.All(answer.Left, line => Assert.Equal((5, 7), (line.ColumnNamesL10n.Count, line.Columns)));
+    }
+
     private async Task<UnconnectedReason?[]> ReasonsAsync()
     {
         _store.ListUnconnectedColumnsAsync(VersionId, Arg.Any<CancellationToken>()).Returns(_columns);
