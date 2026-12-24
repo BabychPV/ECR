@@ -46,7 +46,7 @@ public sealed partial class YearResultInApprovedMonthTests
     public async Task Reopening_calculates_the_result_of_the_year(SharedColumn place)
     {
         var w = await ArrangeAsync(place);
-        using var app = Boot();
+        using var app = Boot(keepRuns: true);
         using var writer = await SignInAsync(app, w.Writer);
         using var approver = await SignInAsync(app, w.Approver);
         await PatchMayAsync(app, writer, w, 10m);
@@ -71,7 +71,7 @@ public sealed partial class YearResultInApprovedMonthTests
     public async Task Two_months_reopened_at_once_give_the_number_of_today()
     {
         var w = await ArrangeAsync(SharedColumn.InYearTable);
-        using var app = Boot();
+        using var app = Boot(keepRuns: true);
         using var writer = await SignInAsync(app, w.Writer);
         using var approver = await SignInAsync(app, w.Approver);
         using var second = await SignInAsync(app, w.Approver);

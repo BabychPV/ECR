@@ -8,6 +8,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.Scripting;
 using Ecr.TestKit;
@@ -224,12 +225,20 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
             response.IsSuccessStatusCode,
             $"{what}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
 
-    private EcrApiFactory Boot(Action<IServiceCollection>? services = null)
+    /// <param name="services">Replaced services.</param>
+    /// <param name="keepRuns">Replaced runs stay in the table, so that runs can be counted; otherwise they are removed at once.</param>
+    private EcrApiFactory Boot(Action<IServiceCollection>? services = null, bool keepRuns = false)
     {
         Environment.SetEnvironmentVariable(FlagVariable, "true");
         try
         {
-            var app = new EcrApiFactory(sql) { ExtraServices = services };
+            var app = new EcrApiFactory(sql)
+            {
+                ExtraServices = services,
+                Settings = keepRuns
+                    ? new Dictionary<string, string> { [SupersededPurgeOptions.EnabledKey] = "false" }
+                    : new Dictionary<string, string>(),
+            };
             using var warm = app.CreateClient();
             return app;
         }
