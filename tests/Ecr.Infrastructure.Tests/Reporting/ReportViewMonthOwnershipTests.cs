@@ -662,12 +662,31 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var eight = $"SELECT _RowKey, {columns} FROM rpt.[{f.View}] WHERE _DocumentId = {f.Doc.DocumentId} AND _PeriodKey = 202610";
         var star = $"SELECT * FROM rpt.[{f.View}] WHERE _DocumentId = {f.Doc.DocumentId} AND _PeriodKey = 202610";
 
+        var diag = new System.Text.StringBuilder("DIAG-BEGIN\n");
+        await DiagDatabaseAsync(diag, f, "before");
         await GenerateAsync(f, routing: false);
         var offEight = await MeasureAsync(eight);
         var offStar = await MeasureAsync(star);
+        diag.Append("off8 ").Append(offEight).Append(" off* ").Append(offStar).Append('\n');
+        await DiagPlanAsync(diag, "OFF star", star);
         await GenerateAsync(f, routing: true);
         var onEight = await MeasureAsync(eight);
         var onStar = await MeasureAsync(star);
+        diag.Append("on8 ").Append(onEight).Append(" on* ").Append(onStar).Append('\n');
+        await DiagPlanAsync(diag, "ON star", star);
+        await DiagPlanAsync(diag, "ON eight", eight);
+
+        // The same database, exact statistics: is the plan another one only because the statistics are?
+        await DiagExecAsync("UPDATE STATISTICS doc.CellValue WITH FULLSCAN; UPDATE STATISTICS doc.TableRow WITH FULLSCAN; UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;");
+        await DiagDatabaseAsync(diag, f, "after fullscan");
+        var onStar2 = await MeasureAsync(star);
+        diag.Append("on* fullscan ").Append(onStar2).Append('\n');
+        await DiagPlanAsync(diag, "ON star fullscan", star);
+        await GenerateAsync(f, routing: false);
+        var offStar2 = await MeasureAsync(star);
+        diag.Append("off* fullscan ").Append(offStar2).Append('\n');
+        await DiagPlanAsync(diag, "OFF star fullscan", star);
+        Assert.Fail(diag.Append("DIAG-END").ToString());
 
         var report = $"8 колонок: ON {onEight} OFF {offEight}; SELECT *: ON {onStar} OFF {offStar}";
         // F-9 (RPT-VIEWS-2026-12): гаряча гілка OFF перейшла на один apply замість з'єднання на кожну колонку — OFF
@@ -943,6 +962,78 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         }
         while (await reader.NextResultAsync());
         return last;
+    }
+
+    private async Task DiagExecAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 600;
+        command.CommandText = text;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task DiagDatabaseAsync(System.Text.StringBuilder diag, Fixture f, string title)
+    {
+        diag.Append("== database ").Append(title).Append('\n');
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 600;
+        command.CommandText = """
+            SELECT CONCAT('part ', OBJECT_NAME(p.object_id), ' ix', p.index_id, ' #', p.partition_number, ' rows=', p.row_count, ' used=', p.used_page_count,
+                          ' depth=', INDEXPROPERTY(p.object_id, i.name, 'IndexDepth'), ' ', q.data_compression_desc)
+              FROM sys.dm_db_partition_stats AS p JOIN sys.indexes AS i ON i.object_id = p.object_id AND i.index_id = p.index_id
+              JOIN sys.partitions AS q ON q.partition_id = p.partition_id
+             WHERE p.object_id IN (OBJECT_ID('doc.CellValue'), OBJECT_ID('doc.TableRow'), OBJECT_ID('doc.TableInstance')) AND p.row_count > 0 AND p.index_id = 1
+            UNION ALL
+            SELECT CONCAT('stat ', OBJECT_NAME(s.object_id), '.', s.name, ' rows=', x.rows, ' sampled=', x.rows_sampled, ' mod=', x.modification_counter)
+              FROM sys.stats AS s CROSS APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) AS x
+             WHERE s.object_id IN (OBJECT_ID('doc.CellValue'), OBJECT_ID('doc.TableRow')) AND s.stats_id = 1
+            UNION ALL
+            SELECT CONCAT('doc cells ', c.PeriodKey, ' = ', COUNT(*), ' in pages ', COUNT(DISTINCT CONCAT(l.file_id, ':', l.page_id)))
+              FROM doc.CellValue AS c CROSS APPLY sys.fn_PhysLocCracker(%%physloc%%) AS l
+             WHERE c.TableDefId = @td GROUP BY c.PeriodKey
+            UNION ALL
+            SELECT CONCAT('version ', @@VERSION)
+            """;
+        command.Parameters.AddWithValue("@td", f.Doc.TableDefId);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            diag.Append(reader.GetString(0).Split('\n')[0]).Append('\n');
+        }
+    }
+
+    private async Task DiagPlanAsync(System.Text.StringBuilder diag, string title, string query)
+    {
+        diag.Append("== plan ").Append(title).Append('\n');
+        System.Xml.Linq.XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var plan = System.Xml.Linq.XDocument.Parse(await PlanXmlAsync(query));
+        void Walk(System.Xml.Linq.XElement op, int depth)
+        {
+            var inner = op.Descendants(sp + "RelOp").Where(x => x.Ancestors(sp + "RelOp").First() == op).ToList();
+            var own = op.Descendants().Where(x => x.Name != sp + "RelOp" && x.Ancestors(sp + "RelOp").First() == op).ToList();
+            var counters = own.Where(x => x.Name == sp + "RunTimeCountersPerThread").ToList();
+            long Sum(string name) => counters.Sum(c => (long?)c.Attribute(name) ?? 0);
+            var target = own.FirstOrDefault(x => x.Name == sp + "Object" && x.Attribute("Table") is not null);
+            var seek = string.Join(",", own.Where(x => x.Name == sp + "SeekKeys" || x.Name == sp + "SeekPredicateNew")
+                .SelectMany(x => x.Descendants(sp + "RangeColumns")).SelectMany(x => x.Descendants(sp + "ColumnReference"))
+                .Select(x => (string?)x.Attribute("Column")).Distinct());
+            diag.Append(' ', depth).Append((string?)op.Attribute("PhysicalOp")).Append('/').Append((string?)op.Attribute("LogicalOp"))
+                .Append(target is null ? "" : $" {(string?)target.Attribute("Table")}{(string?)target.Attribute("Index")} {(string?)target.Attribute("Alias")} seek({seek})")
+                .Append($" est={(string?)op.Attribute("EstimateRows")} act={Sum("ActualRows")} read={Sum("ActualRowsRead")} exec={Sum("ActualExecutions")} io={Sum("ActualLogicalReads")}\n");
+            foreach (var child in inner)
+            {
+                Walk(child, depth + 1);
+            }
+        }
+
+        foreach (var root in plan.Descendants(sp + "QueryPlan").Select(q => q.Element(sp + "RelOp")).Where(x => x is not null))
+        {
+            Walk(root!, 0);
+        }
     }
 
     /// <summary>F-9: колонки вʼюхи в порядку column_id.</summary>
