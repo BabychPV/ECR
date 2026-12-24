@@ -279,10 +279,9 @@ public sealed partial class MaterializeCollectedDataJob
         using var turn = marks is not null && task.SettledSince is not null ? await marks.EnterAsync(key, ct).ConfigureAwait(false) : null;
         if (task.SettledSince is { } readAt)
         {
-            var mark = marks?.Find(key);
-            if (await SettledAsync(task, cells, mark, readAt, ct).ConfigureAwait(false))
+            if (await SettledAsync(task, cells, marks?.Find(key), readAt, ct).ConfigureAwait(false) is { } failures)
             {
-                return new CellBindingRun(0, mark is not null && mark.StartedAt >= readAt ? mark.Failures : [], false);
+                return new CellBindingRun(0, failures, false);
             }
         }
 

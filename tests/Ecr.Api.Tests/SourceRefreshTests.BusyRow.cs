@@ -146,6 +146,19 @@ public sealed partial class SourceRefreshTests
         Assert.Equal(0, await JobsAsync(db, target));
         output.WriteLine($"{answer}: {Rounds * documents.Length} presses, {folds.Count} fold(s)");
         Assert.Equal(1, folds.Count);
+
+        // A sheet is returned to work: now the value may be taken, so what was refused is tried again, once.
+        var returned = documents[1].Doc.DocumentId;
+        await db.ApprovalStates.Where(a => a.DocumentId == returned)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, DocumentStatus.Draft).SetProperty(a => a.ReopenedAt, DateTime.UtcNow)
+                .SetProperty(a => a.ReopenedByUserId, 1).SetProperty(a => a.ReopenReason, "test"));
+        for (var again = 0; again < 2; again++)
+        {
+            await PostAsync(approver, w, HttpStatusCode.Accepted);
+            await UntilAsync(async () => await JobsAsync(db, RefreshOf(w)) == 0);
+        }
+
+        Assert.Equal(answer == "nothing" ? 1 : 2, folds.Count);
     }
 
     /// <summary>

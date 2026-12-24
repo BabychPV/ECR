@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Settled.cs
 using System.Globalization;
+using Ecr.Application.Sources;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
@@ -23,7 +24,8 @@ public sealed partial class MaterializeCollectedDataJob
     /// person holds it, or the reading had nothing for it, or the sheet refused the value. That they are folded is not enough: the fold is stored
     /// before the cells are written, and that write may still go on, or have met a row that was being changed.
     /// </summary>
-    private async Task<bool> SettledAsync(
+    /// <returns><c>null</c> - not done; otherwise the bindings whose value cannot be converted, for the same failure as at the fold.</returns>
+    private async Task<IReadOnlyList<string>?> SettledAsync(
         MaterializeTask task, IReadOnlyList<BoundCell> bound, SourceFoldMarks.Mark? mark, DateTime readAt, CancellationToken ct)
     {
         var folded = mark is not null && mark.StartedAt >= readAt && mark.Bindings == TextOf(bound) && mark.Instances.Contains(task.TableInstanceId);
@@ -55,17 +57,35 @@ public sealed partial class MaterializeCollectedDataJob
             .ConfigureAwait(false);
         if (!folded && (cells.Count == 0 || cells.Exists(c => c.FoldedAt < readAt)))
         {
-            return false;
+            return null;
         }
 
         var refused = folded ? mark!.Refused.GetValueOrDefault(task.TableInstanceId) : null;
-        return cells.TrueForAll(c =>
-            c.Held
-            || (c.Value is { } value
-                ? c.Cell == IntegrationValueScale.Round(value, c.DataType, c.Scale) || refused?.Contains((c.RowKey, c.ColumnDefId)) == true
+        var open = cells.FindAll(c =>
+            !c.Held
+            && !(c.Value is { } value
+                ? c.Cell == IntegrationValueScale.Round(value, c.DataType, c.Scale)
 
                 // Nothing was read. Without the mark an emptied cell may still have its old number: the points were removed in the source.
                 : folded || c.Cell is null));
+        if (open.Count > 0)
+        {
+            if (refused is null || !open.TrueForAll(c => refused.Contains((c.RowKey, c.ColumnDefId))))
+            {
+                return null;
+            }
+
+            // The sheet may take the value now: a month was returned to work since then, perhaps in another document that takes part in the cell.
+            var since = mark!.StartedAt;
+            if (await db.ApprovalStates.AsNoTracking()
+                    .AnyAsync(a => a.ReopenedAt >= since && db.Documents.Any(d => d.Id == a.DocumentId && d.ProjectId == task.ProjectId), ct)
+                    .ConfigureAwait(false))
+            {
+                return null;
+            }
+        }
+
+        return folded ? mark!.Failures : [];
     }
 
     /// <summary>Keeps what the fold came to, for the refreshes that use the same reading.</summary>
