@@ -1028,6 +1028,10 @@ ALTER INDEX ALL ON calc.CalculationStep REBUILD PARTITION = <n> WITH (DATA_COMPR
 **Індекс `IX_CellValue_Fill` на `doc.CellValue` не видаляти, не вимикати (`DISABLE`) і не перейменовувати.** Читання великих таблиць
 (від 1 000 рядків) називає його прямо: без нього воно не сповільниться, а впаде з помилкою (Msg 308 або 315). `REBUILD` дозволено.
 
+Те саме стосується **всіх** індексів і первинних ключів баз ECR (наприклад `IX_CellChange_DocPeriodChanged`, `PK_CellChange`,
+`IX_RowChange_Document`, `UQ_TableInstance`, `IX_TableRow_Live`): близько тридцяти з них запити називають прямо. Поради оптимізатора
+«видалити невживаний індекс» для цих баз не виконувати; `REBUILD`, `REORGANIZE` і оновлення статистики - як завжди.
+
 **Вимкнути:** `ECR_Calculations__SupersededPurge__Enabled=false` (і швидкий шлях, і нічна задача) у `EcrApi` і
 `EcrWorker`, перезапуск служб. Лише лічити: `DeleteEnabled=false`.
 
