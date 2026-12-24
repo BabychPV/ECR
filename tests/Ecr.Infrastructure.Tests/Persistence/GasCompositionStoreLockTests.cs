@@ -73,14 +73,15 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
     }
 
     /// <summary>
-    /// Only a copy of the sheet is approved, the original is open. The numbers of the copy were calculated from this composition and are not
-    /// calculated again, so the month is locked like one with an approved original.
+    /// Only a copy of the sheet is approved, the original is open. A methodology calculates the tables of the original only
+    /// (<c>RecalculationJobSheetScopeResultsTests.An_approved_copy_has_no_results_of_a_methodology</c>), so the approved copy holds no number
+    /// of this composition and does not lock it.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-476")]
-    public async Task An_approved_copy_of_a_sheet_locks_an_open_month()
+    public async Task An_approved_copy_of_a_sheet_does_not_lock_an_open_month()
     {
         var f = await ArrangeAsync(PeriodState.Open);
         await using (var db = Context())
@@ -100,8 +101,7 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
             await db.SaveChangesAsync();
         }
 
-        var period = Assert.Single(await LockedAsync(f.Ids));
-        Assert.Equal((f.PeriodKey, GasLockedPeriod.Approved), (period.PeriodKey, period.Reason));
+        Assert.Empty(await LockedAsync(f.Ids));
     }
 
     [Fact]

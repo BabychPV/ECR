@@ -66,7 +66,10 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
     }
 
     /// <summary>R1 на місяці із затвердженим аркушем — та сама вага 2, але текст про затверджене (повернути в роботу).</summary>
-    /// <remarks>The same when only a copy of the sheet is approved: a calculation leaves it as it is, so a person has to return it to work.</remarks>
+    /// <remarks>
+    /// When only a copy of the sheet is approved, the text is that of an open month: the results of a methodology belong to the original,
+    /// and the next calculation puts them right without returning anything to work.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -81,7 +84,8 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
 
         var finding = Assert.Single(findings, f => f.EntityId == resultId && f.EntityType == CalculationConsistencyChecks.ResultEntity);
         Assert.Equal(2, finding.Severity);
-        Assert.Contains("consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE_APPROVED", finding.Message, StringComparison.Ordinal);
+        const string ofApproved = "consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE_APPROVED";
+        Assert.Equal(!onlyACopy, finding.Message.Contains(ofApproved, StringComparison.Ordinal));
     }
 
     /// <summary>R3: єдина опублікована версія — Formulas — знахідка; з пізнішою Script — ні.</summary>
