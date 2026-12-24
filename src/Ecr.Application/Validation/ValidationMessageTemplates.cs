@@ -330,7 +330,7 @@ public static class ValidationMessageTemplates
     private static IReadOnlyDictionary<string, string> Readable(
         string key, IReadOnlyDictionary<string, string> parameters, string? language, Ports.UiStringCatalog? catalog)
     {
-        var readable = Localization.RowKeyText.Humanize(parameters, language, catalog);
+        var readable = Localization.RowKeyText.Humanize(Localization.MessageNames.ForSentence(parameters), language, catalog);
         if (key != FormulaErrorBlocked || !readable.TryGetValue(SourceParam, out var source) || !Localization.RowKeyText.ContainsOpaqueKey(source))
         {
             return readable;
