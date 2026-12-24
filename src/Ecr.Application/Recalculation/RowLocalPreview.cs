@@ -291,8 +291,9 @@ public sealed class RowLocalPreview(
         {
             var column = table.Columns.FirstOrDefault(c => c.Id == formula.ColumnDefId && !c.IsDeleted);
             if (column is null
-                // fx-one-cell-two-numbers: a column of another month is computed by that month - it may be approved, or closed.
-                || (owners.TryGetValue(column.Id, out var owner) && owner.OwnerComputes)
+                // fx-one-cell-two-numbers: the column of another month is computed by that month, and it may be approved. A shared column
+                // stays: it is computed until the whole year is approved.
+                || (owners.TryGetValue(column.Id, out var owner) && owner.OwnerComputes && column.IsMonthColumn)
                 || formula.IsSnapshot
                 || (formula.AllowManualOverride && formulaOverrides is null))
             {
