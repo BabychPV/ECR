@@ -298,7 +298,8 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
             await harness.RunPassesAsync(world);
         }
 
-        Assert.Equal(("Z|20", "Z|80"), (await ReaderValueAsync(world, 3), await ReaderValueAsync(world, 1)));
+        // The result is one number of the whole year: the approved March shows it, so January keeps it too until March is returned.
+        Assert.Equal(("Z|20", "Z|20"), (await ReaderValueAsync(world, 3), await ReaderValueAsync(world, 1)));
         Assert.Equal((Period(3), false, "approved"), Assert.Single(await harness.OutOfDateAsync(world, 3)));
         Assert.DoesNotContain(await harness.OutOfDateAsync(world, 1), m => m.Reason == "approved");
         await using (var db = world.Builder.CreateContext())
@@ -311,6 +312,8 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         await harness.RunAsync(world, periodKey: Period(3));
         Assert.Equal("Z|80", await ReaderValueAsync(world, 3));
         Assert.DoesNotContain(await harness.OutOfDateAsync(world, 3), m => m.Reason == "approved");
+        await harness.RunAsync(world, periodKey: Period(1));
+        Assert.Equal("Z|80", await ReaderValueAsync(world, 1));
     }
 
     // ── fx-approved-month-mark: two states are compared, nothing is written ──────────
