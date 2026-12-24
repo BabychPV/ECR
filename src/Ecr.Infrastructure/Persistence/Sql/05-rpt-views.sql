@@ -989,7 +989,7 @@ RETURNS TABLE
 AS
 RETURN
     WITH j AS (
-        SELECT c.n, c.u, c.f, c.c, c.s, c.t, c.r, c.o, c.i, (c.n - 1) / 50 AS B,
+        SELECT c.n, c.u, c.f, c.c, c.s, c.t, c.r, c.o, c.i,
                COALESCE((SELECT CASE WHEN TYPE_NAME(x.system_type_id) LIKE N'%char' THEN 2 ELSE x.max_length END
                            FROM sys.columns AS x WHERE x.object_id = OBJECT_ID(N'doc.CellValue') AND x.name = c.w), 2) AS W
           FROM OPENJSON(@Cols) WITH (n int N'$.n', w sysname N'$.w', u bit N'$.u', f bit N'$.f', c bit N'$.c', s bit N'$.s',
@@ -999,35 +999,41 @@ RETURN
                COALESCE(SUM(CASE WHEN u = 0 THEN W * (1 + f + c) ELSE 0 END + 2 * s * (1 + f)), 0) AS Others,
                COALESCE(SUM(W * (1 + i) + 2 * s), 0) AS OutBytes
           FROM j),
-    -- A block that went off-row leaves a pointer of 24 bytes.
-    b AS (SELECT COALESCE(SUM(24 * (1 + f + c + t + r + o)), 0) AS Bytes
-            FROM (SELECT B, MAX(CAST(f AS int)) AS f, MAX(CAST(c AS int)) AS c, MAX(CAST(t AS int)) AS t, MAX(CAST(r AS int)) AS r, MAX(CAST(o AS int)) AS o
-                    FROM j WHERE u = 1 GROUP BY B) AS g)
+    -- A block that went off-row leaves a pointer of 24 bytes. Numbers a block: ten, more only where ten do not fit - a query for one number
+    -- puts its whole block together, for every row (three columns of 696: CPU +18 % with blocks of ten, +53 % with fifty).
+    b AS (SELECT z.Size, COALESCE(SUM(24 * (1 + g.f + g.c + g.t + g.r + g.o)), 0) AS Bytes
+            FROM (VALUES (10), (20), (50)) AS z (Size)
+            LEFT JOIN (SELECT x.Size, (j.n - 1) / x.Size AS B, MAX(CAST(f AS int)) AS f, MAX(CAST(c AS int)) AS c, MAX(CAST(t AS int)) AS t,
+                              MAX(CAST(r AS int)) AS r, MAX(CAST(o AS int)) AS o
+                         FROM j CROSS JOIN (VALUES (10), (20), (50)) AS x (Size) WHERE j.u = 1 GROUP BY x.Size, (j.n - 1) / x.Size) AS g ON g.Size = z.Size
+           GROUP BY z.Size)
     -- 600: keys, codes and service columns of the row and the bitmaps of empty values (a row is refused at run time too, error 511).
-    SELECT 600 + k.Bytes AS Bytes, 600 + k.Others + b.Bytes AS BlockBytes, 600 + k.OutBytes AS OutBytes, 8060 AS Limit, 6600 AS OutLimit
-      FROM k CROSS JOIN b;
+    SELECT TOP (1) 600 + k.Bytes AS Bytes, 600 + k.Others + b.Bytes AS BlockBytes, b.Size AS BlockSize, 600 + k.OutBytes AS OutBytes, 8060 AS Limit, 6600 AS OutLimit
+      FROM k CROSS JOIN b
+     ORDER BY CASE WHEN 600 + k.Others + b.Bytes <= 8060 THEN b.Size ELSE 1000 - b.Size END;
 GO
 
--- Fifty values of one block as text: the place of a value is its slot. decimal -> binary(20) never gives twenty zeros, so 0x00 is "no value".
-CREATE OR ALTER FUNCTION rpt.fn_ViewBlockPack (@Slot nvarchar(20), @When nvarchar(60), @Value nvarchar(60))
+-- The values of one block (@Size of them) as text: the place of a value is its slot. decimal -> binary(20) never gives twenty zeros, so 0x00 is "no value".
+CREATE OR ALTER FUNCTION rpt.fn_ViewBlockPack (@Slot nvarchar(20), @When nvarchar(60), @Value nvarchar(60), @Size int)
 RETURNS nvarchar(max)
 AS
 BEGIN
     RETURN N'CAST(' + STUFF((
-        SELECT N' + ISNULL(' + CASE WHEN @Value = N'q.Pack' THEN N'' ELSE N'CAST(' END + N'MAX(CASE WHEN (' + @Slot + N' - 1) % 50 = '
+        SELECT N' + ISNULL(' + CASE WHEN @Value = N'q.Pack' THEN N'' ELSE N'CAST(' END + N'MAX(CASE WHEN (' + @Slot + N' - 1) % ' + CAST(@Size AS nvarchar(3)) + N' = '
              + CAST(d.N * 10 + e.N AS nvarchar(3)) + @When + N' THEN ' + @Value + N' END)'
              + CASE WHEN @Value = N'q.Pack' THEN N'' ELSE N' AS binary(20))' END + N', 0x00)'
           FROM (VALUES (0), (1), (2), (3), (4)) AS d (N) CROSS JOIN (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)) AS e (N)
+         WHERE d.N * 10 + e.N < @Size
          ORDER BY d.N * 10 + e.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 3, N'') + N' AS varbinary(1250))';
 END;
 GO
 
 -- The select fragments of the NUMBER column @N: each layer's column (fam.v12, pc.v12, sc.cv12, pc.t12, r.rv12, rv.rv12, orv.rv12) -> its place in the block.
-CREATE OR ALTER FUNCTION rpt.fn_ViewBlockRefs (@Text nvarchar(max), @N int)
+CREATE OR ALTER FUNCTION rpt.fn_ViewBlockRefs (@Text nvarchar(max), @N int, @Size int)
 RETURNS nvarchar(max)
 AS
 BEGIN
-    DECLARE @c nvarchar(10) = CAST(@N AS nvarchar(10)), @b nvarchar(10) = CAST((@N - 1) / 50 AS nvarchar(10)), @at int = (@N - 1) % 50;
+    DECLARE @c nvarchar(10) = CAST(@N AS nvarchar(10)), @b nvarchar(10) = CAST((@N - 1) / @Size AS nvarchar(10)), @at int = (@N - 1) % @Size;
     DECLARE @h nvarchar(60) = N'CAST(NULLIF(SUBSTRING(', @t nvarchar(80) = N', ' + CAST(@at * 20 + 1 AS nvarchar(5)) + N', 20), 0x00) AS decimal(34, 16))';
     DECLARE @p nvarchar(300) = N'CASE WHEN SUBSTRING(#, ' + CAST(@at * 25 + 5 AS nvarchar(5)) + N', 1) = 0x01 THEN CAST(SUBSTRING(#, '
                              + CAST(@at * 25 + 6 AS nvarchar(5)) + N', 20) AS decimal(34, 16)) END';
@@ -1042,12 +1048,13 @@ END;
 GO
 
 -- Column lists of the layers with blocks: Out - of the outer grouping (one row again), In - of the inner one (a row a block, column B).
-CREATE OR ALTER FUNCTION rpt.fn_ViewBlockLists (@Cols nvarchar(max))
+CREATE OR ALTER FUNCTION rpt.fn_ViewBlockLists (@Cols nvarchar(max), @Size int)
 RETURNS @r TABLE (FamOut nvarchar(max) NULL, FamIn nvarchar(max) NULL, PcOut nvarchar(max) NULL, PcIn nvarchar(max) NULL, ScOut nvarchar(max) NULL,
                   ScIn nvarchar(max) NULL, RvOut nvarchar(max) NULL, RvRow nvarchar(max) NULL, RvIn nvarchar(max) NULL, RvOne nvarchar(max) NULL,
                   OrvOut nvarchar(max) NULL, OrvIn nvarchar(max) NULL, OrvNone nvarchar(max) NULL)
 AS
 BEGIN
+    DECLARE @by nvarchar(10) = CAST(@Size AS nvarchar(10));
     DECLARE @c TABLE (N int NOT NULL PRIMARY KEY, U bit NOT NULL, F bit NOT NULL, C bit NOT NULL, S bit NOT NULL, T bit NOT NULL, R bit NOT NULL,
                       O bit NOT NULL, Fa nvarchar(max) NULL, Pa nvarchar(max) NULL, Ca nvarchar(max) NULL, Ra nvarchar(max) NULL);
     INSERT INTO @c (N, U, F, C, S, T, R, O, Fa, Pa, Ca, Ra)
@@ -1057,7 +1064,7 @@ BEGIN
     -- L: 1 fam, 2 pc, 3 sc, 4 results of the own period, 5 of the owner months, 6 typed values (pc).
     DECLARE @b TABLE (L tinyint NOT NULL, B int NOT NULL, Txt nvarchar(10) NOT NULL, PRIMARY KEY (L, B));
     INSERT INTO @b (L, B, Txt)
-    SELECT DISTINCT l.L, (c.N - 1) / 50, CAST((c.N - 1) / 50 AS nvarchar(10))
+    SELECT DISTINCT l.L, (c.N - 1) / @Size, CAST((c.N - 1) / @Size AS nvarchar(10))
       FROM @c AS c CROSS APPLY (VALUES (1, c.F), (2, CAST(1 AS bit)), (3, c.C), (4, c.R), (5, c.O), (6, c.T)) AS l (L, Has)
      WHERE c.U = 1 AND l.Has = 1;
     DECLARE @o TABLE (L tinyint NOT NULL PRIMARY KEY, Out nvarchar(max) NOT NULL);
@@ -1074,41 +1081,42 @@ BEGIN
     SELECT (SELECT Out FROM @o WHERE L = 1)
            + COALESCE((SELECT N', MAX(k.v' + CAST(c.N AS nvarchar(10)) + N') AS v' + CAST(c.N AS nvarchar(10)) FROM @c AS c WHERE c.U = 0 AND c.F = 1
                         ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'') + @sf,
-           N', (fm.Slot - 1) / 50 AS B'
+           N', (fm.Slot - 1) / ' + @by + N' AS B'
            + COALESCE((SELECT c.Fa AS [text()] FROM @c AS c WHERE c.U = 0 AND c.F = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
            + COALESCE((SELECT N', MAX(CASE WHEN fm.Slot = ' + CAST(c.N AS nvarchar(10)) + N' THEN c.ValueString END) AS s' + CAST(c.N AS nvarchar(10))
                          FROM @c AS c WHERE c.U = 1 AND c.S = 1 AND c.F = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
-           + CASE WHEN EXISTS (SELECT 1 FROM @b WHERE L = 1) THEN N', ' + rpt.fn_ViewBlockPack(N'fm.Slot', N'', N'c.ValueNumeric') + N' AS P' ELSE N'' END,
+           + CASE WHEN EXISTS (SELECT 1 FROM @b WHERE L = 1) THEN N', ' + rpt.fn_ViewBlockPack(N'fm.Slot', N'', N'c.ValueNumeric', @Size) + N' AS P' ELSE N'' END,
            (SELECT Out FROM @o WHERE L = 2) + (SELECT Out FROM @o WHERE L = 6)
            + COALESCE((SELECT N', MAX(k.v' + CAST(c.N AS nvarchar(10)) + N') AS v' + CAST(c.N AS nvarchar(10)) FROM @c AS c WHERE c.U = 0
                         ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'') + @s,
-           N', (m.Slot - 1) / 50 AS B'
+           N', (m.Slot - 1) / ' + @by + N' AS B'
            + COALESCE((SELECT c.Pa AS [text()] FROM @c AS c WHERE c.U = 0 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
            + COALESCE((SELECT N', MAX(CASE WHEN m.Slot = ' + CAST(c.N AS nvarchar(10)) + N' THEN x.ValueString END) AS s' + CAST(c.N AS nvarchar(10))
                          FROM @c AS c WHERE c.U = 1 AND c.S = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
-           + N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N'', N'x.ValueNumeric') + N' AS P'
+           + N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N'', N'x.ValueNumeric', @Size) + N' AS P'
            + CASE WHEN EXISTS (SELECT 1 FROM @b WHERE L = 6)
-                  THEN N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N' AND x.IsCalculated = 0', N'x.ValueNumeric') + N' AS T' ELSE N'' END,
+                  THEN N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N' AND x.IsCalculated = 0', N'x.ValueNumeric', @Size) + N' AS T' ELSE N'' END,
            (SELECT Out FROM @o WHERE L = 3)
            + COALESCE((SELECT N', MAX(k.cv' + CAST(c.N AS nvarchar(10)) + N') AS cv' + CAST(c.N AS nvarchar(10)) FROM @c AS c WHERE c.U = 0 AND c.C = 1
                         ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
-           N', (m.Slot - 1) / 50 AS B'
+           N', (m.Slot - 1) / ' + @by + N' AS B'
            + COALESCE((SELECT c.Ca AS [text()] FROM @c AS c WHERE c.U = 0 AND c.C = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
-           + CASE WHEN EXISTS (SELECT 1 FROM @b WHERE L = 3) THEN N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N'', N'x.ValueNumeric') + N' AS P' ELSE N'' END,
+           + CASE WHEN EXISTS (SELECT 1 FROM @b WHERE L = 3) THEN N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N'', N'x.ValueNumeric', @Size) + N' AS P' ELSE N'' END,
            (SELECT Out FROM @o WHERE L = 4),
            COALESCE((SELECT N', rvx.b' + b.Txt FROM @b AS b WHERE b.L = 4 ORDER BY b.B FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
-           N', (vm.Slot - 1) / 50 AS B, ' + rpt.fn_ViewBlockPack(N'vm.Slot', N'', N'q.Pack') + N' AS P',
+           N', (vm.Slot - 1) / ' + @by + N' AS B, ' + rpt.fn_ViewBlockPack(N'vm.Slot', N'', N'q.Pack', @Size) + N' AS P',
            -- One row (bindings with a condition): the finished numbers of a block side by side.
            (SELECT N', CAST(' + STUFF((SELECT N' + ' + COALESCE(N'ISNULL(CAST('
                                                 + (SELECT SUBSTRING(c.Ra, 3, LEN(c.Ra) - 2 - LEN(N' AS rv' + CAST(c.N AS nvarchar(10))))
-                                                     FROM @c AS c WHERE c.N = b.B * 50 + d.N * 10 + e.N + 1 AND c.R = 1 AND c.U = 1)
+                                                     FROM @c AS c WHERE c.N = b.B * @Size + d.N * 10 + e.N + 1 AND c.R = 1 AND c.U = 1)
                                                 + N' AS binary(20)), 0x00)', N'CAST(0x00 AS binary(20))')
                                          FROM (VALUES (0), (1), (2), (3), (4)) AS d (N)
                                         CROSS JOIN (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)) AS e (N)
+                                        WHERE d.N * 10 + e.N < @Size
                                         ORDER BY d.N * 10 + e.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 3, N'') + N' AS varbinary(1250)) AS b' + b.Txt
               FROM @b AS b WHERE b.L = 4 ORDER BY b.B FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'),
            (SELECT Out FROM @o WHERE L = 5),
-           N', (q.Slot - 1) / 50 AS B, ' + rpt.fn_ViewBlockPack(N'q.Slot', N'', N'q.Pack') + N' AS P',
+           N', (q.Slot - 1) / ' + @by + N' AS B, ' + rpt.fn_ViewBlockPack(N'q.Slot', N'', N'q.Pack', @Size) + N' AS P',
            (SELECT N', CAST(NULL AS varbinary(1250)) AS b' + b.Txt FROM @b AS b WHERE b.L = 5 ORDER BY b.B FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)');
     RETURN;
 END;
@@ -1402,7 +1410,7 @@ BEGIN
                        HasText bit NOT NULL, N nvarchar(10) NOT NULL, I nvarchar(10) NOT NULL);
 
     -- rpt-wide-view-row-size: the row of the view is too wide - its numbers go in blocks; the texts around the lists of the layers (N'' = as before).
-    DECLARE @vc nvarchar(max), @blk bit, @famHead nvarchar(max), @famTail nvarchar(300), @pcHead nvarchar(max), @pcTail nvarchar(100), @scHead nvarchar(max),
+    DECLARE @vc nvarchar(max), @blk bit, @size int, @famHead nvarchar(max), @famTail nvarchar(300), @pcHead nvarchar(max), @pcTail nvarchar(100), @scHead nvarchar(max),
             @rvHead nvarchar(max), @rvTail nvarchar(100), @rvSlot nvarchar(500), @orvTail nvarchar(100), @orvEnd nvarchar(100);
 
     DECLARE @tvId int;
@@ -1604,9 +1612,9 @@ N' AND a.PeriodKey = ti.PeriodKey
                      FROM @cf AS f JOIN @acc AS a ON a.Seq = f.Seq ORDER BY f.Seq FOR JSON PATH);
         IF EXISTS (SELECT 1 FROM rpt.fn_ViewRowBytes(@vc) AS w WHERE w.Bytes > w.Limit) AND EXISTS (SELECT 1 FROM @cf WHERE Raw1 = N'ValueNumeric')
         BEGIN
-            SET @blk = 1;
-            UPDATE a SET Sel = rpt.fn_ViewBlockRefs(a.Sel, a.Seq), SelText = rpt.fn_ViewBlockRefs(a.SelText, a.Seq),
-                         SelRv = rpt.fn_ViewBlockRefs(a.SelRv, a.Seq), SelTextRv = rpt.fn_ViewBlockRefs(a.SelTextRv, a.Seq)
+            SELECT @blk = 1, @size = w.BlockSize FROM rpt.fn_ViewRowBytes(@vc) AS w;
+            UPDATE a SET Sel = rpt.fn_ViewBlockRefs(a.Sel, a.Seq, @size), SelText = rpt.fn_ViewBlockRefs(a.SelText, a.Seq, @size),
+                         SelRv = rpt.fn_ViewBlockRefs(a.SelRv, a.Seq, @size), SelTextRv = rpt.fn_ViewBlockRefs(a.SelTextRv, a.Seq, @size)
               FROM @acc AS a JOIN @cf AS f ON f.Seq = a.Seq WHERE f.Raw1 = N'ValueNumeric';
         END
         -- ✎ PERF: склеювання фрагментів колонок - один прохід на кожен текст (за Seq). Порожня таблиця - N'' (як ініціалізація вище).
@@ -1638,12 +1646,12 @@ N' AND a.PeriodKey = ti.PeriodKey
                    @orvPack = CASE WHEN @orvPack = N'' THEN N'' ELSE b.OrvIn END, @orvExprs = b.OrvOut,
                    @orvStub = COALESCE(b.OrvNone, N''),
                    @famHead = N'SELECT k.DocumentId, k.Yr, k.RowKey' + b.FamOut + N' FROM (',
-                   @famTail = N', (fm.Slot - 1) / 50) AS k GROUP BY k.DocumentId, k.Yr, k.RowKey',
-                   @pcHead = N'SELECT ' + STUFF(b.PcOut, 1, 2, N'') + N' FROM (', @pcTail = N' GROUP BY (m.Slot - 1) / 50) AS k',
+                   @famTail = N', (fm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.DocumentId, k.Yr, k.RowKey',
+                   @pcHead = N'SELECT ' + STUFF(b.PcOut, 1, 2, N'') + N' FROM (', @pcTail = N' GROUP BY (m.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k',
                    @scHead = N'SELECT ' + STUFF(b.ScOut, 1, 2, N'') + N' FROM (',
-                   @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / 50) AS k GROUP BY k.SourceRowKey',
-                   @orvTail = N', (q.Slot - 1) / 50', @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
-              FROM rpt.fn_ViewBlockLists(@vc) AS b;
+                   @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.SourceRowKey',
+                   @orvTail = N', (q.Slot - 1) / ' + CAST(@size AS nvarchar(3)), @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
+              FROM rpt.fn_ViewBlockLists(@vc, @size) AS b;
             SET @rvSlot = N'
                   JOIN rpt.ViewSlot AS vm ON vm.ViewName = ' + @vnLit + N' AND vm.ColumnDefId = q.ColumnDefId';
         END
@@ -2748,7 +2756,7 @@ BEGIN
     -- The views of a template change together at the END: an ALTER VIEW holds Sch-M until the commit, so with the changes inside the loop
     -- below the first changed view stayed locked for its readers until the text of the last one was built (minutes for a large template).
     -- rpt-wide-view-row-size: the row of the view is too wide - its numbers go in blocks; the texts around the lists of the layers (N'' = as before).
-    DECLARE @vc nvarchar(max), @blk bit, @famHead nvarchar(max), @famTail nvarchar(300), @pcHead nvarchar(max), @pcTail nvarchar(100), @scHead nvarchar(max),
+    DECLARE @vc nvarchar(max), @blk bit, @size int, @famHead nvarchar(max), @famTail nvarchar(300), @pcHead nvarchar(max), @pcTail nvarchar(100), @scHead nvarchar(max),
             @rvHead nvarchar(max), @rvTail nvarchar(100), @rvSlot nvarchar(500), @orvTail nvarchar(100), @orvEnd nvarchar(100);
     -- The view beside (rpt.fn_BlockViewName), for a view whose own row would not fit: @blkCol - number columns: block, place in it, expression.
     DECLARE @beside nvarchar(130), @besideSql nvarchar(max), @besideOld nvarchar(max), @besideMark nvarchar(100), @besideSel nvarchar(max), @besideDiff bit, @tight nvarchar(600);
@@ -3154,9 +3162,9 @@ N' AND a.PeriodKey = ti.PeriodKey
         SELECT @rowBytes = w.Bytes, @outBytes = w.OutBytes, @fit = w.Limit, @outFit = w.OutLimit FROM rpt.fn_ViewRowBytes(@vc) AS w;
         IF @rowBytes > @fit AND EXISTS (SELECT 1 FROM @no)
         BEGIN
-            SELECT @blk = 1, @rowBytes = w.BlockBytes FROM rpt.fn_ViewRowBytes(@vc) AS w;
-            UPDATE a SET Sel = rpt.fn_ViewBlockRefs(a.Sel, k.N), SelText = rpt.fn_ViewBlockRefs(a.SelText, k.N),
-                         SelRv = rpt.fn_ViewBlockRefs(a.SelRv, k.N), SelTextRv = rpt.fn_ViewBlockRefs(a.SelTextRv, k.N)
+            SELECT @blk = 1, @rowBytes = w.BlockBytes, @size = w.BlockSize FROM rpt.fn_ViewRowBytes(@vc) AS w;
+            UPDATE a SET Sel = rpt.fn_ViewBlockRefs(a.Sel, k.N, @size), SelText = rpt.fn_ViewBlockRefs(a.SelText, k.N, @size),
+                         SelRv = rpt.fn_ViewBlockRefs(a.SelRv, k.N, @size), SelTextRv = rpt.fn_ViewBlockRefs(a.SelTextRv, k.N, @size)
               FROM @acc AS a JOIN @no AS k ON k.Seq = a.Seq;
         END
         IF @rowBytes > @fit
@@ -3188,12 +3196,12 @@ N' AND a.PeriodKey = ti.PeriodKey
                    @rvPack = CASE WHEN @rvPack = N'' THEN N'' ELSE b.RvIn END, @rvExprs = b.RvRow, @rvAgg = COALESCE(b.RvOne, N''),
                    @orvPack = CASE WHEN @orvPack = N'' THEN N'' ELSE b.OrvIn END, @orvExprs = b.OrvOut,
                    @famHead = N'SELECT k.DocumentId, k.Yr, k.RowKey' + b.FamOut + N' FROM (',
-                   @famTail = N', (fm.Slot - 1) / 50) AS k GROUP BY k.DocumentId, k.Yr, k.RowKey',
-                   @pcHead = N'SELECT ' + STUFF(b.PcOut, 1, 2, N'') + N' FROM (', @pcTail = N' GROUP BY (m.Slot - 1) / 50) AS k',
+                   @famTail = N', (fm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.DocumentId, k.Yr, k.RowKey',
+                   @pcHead = N'SELECT ' + STUFF(b.PcOut, 1, 2, N'') + N' FROM (', @pcTail = N' GROUP BY (m.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k',
                    @scHead = N'SELECT ' + STUFF(b.ScOut, 1, 2, N'') + N' FROM (',
-                   @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / 50) AS k GROUP BY k.SourceRowKey',
-                   @orvTail = N', (q.Slot - 1) / 50', @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
-              FROM rpt.fn_ViewBlockLists(@vc) AS b;
+                   @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.SourceRowKey',
+                   @orvTail = N', (q.Slot - 1) / ' + CAST(@size AS nvarchar(3)), @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
+              FROM rpt.fn_ViewBlockLists(@vc, @size) AS b;
         END
 
         -- B6 L8: the _Text companions count too (they were not counted, and 4505 stopped the run instead of 50422).
@@ -3513,7 +3521,7 @@ UNION ALL
             DECLARE @nl nvarchar(20) = N',
        ';
             INSERT INTO @blkCol (Seq, Blk, At, Expr)
-            SELECT g.Seq, DENSE_RANK() OVER (ORDER BY g.Mo, g.Comp, (g.Rn - 1) / 50) - 1, (g.Rn - 1) % 50,
+            SELECT g.Seq, DENSE_RANK() OVER (ORDER BY g.Mo, g.Comp, (g.Rn - 1) / @size) - 1, (g.Rn - 1) % @size,   -- the map keeps block * 50 + place whatever the size is
                    SUBSTRING(g.Txt, LEN(@nl + N'.'), LEN(g.Txt) - LEN(@nl + N'.') + 1 - LEN(N' AS ' + QUOTENAME(g.Code)))
               FROM (SELECT k.Seq, c.Code, x.Mo, x.Comp, CASE WHEN @rvIds <> N'' THEN a.SelRv ELSE a.Sel END AS Txt,
                            ROW_NUMBER() OVER (PARTITION BY x.Mo, x.Comp ORDER BY k.Seq) AS Rn

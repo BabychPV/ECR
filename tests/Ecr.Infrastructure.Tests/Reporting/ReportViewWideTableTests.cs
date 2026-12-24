@@ -137,7 +137,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var stable = Sanitize($"v_{tpl}_S_T");
         foreach (var view in new[] { stable, stable + "_v1" })
         {
-            Assert.Contains("(m.Slot - 1) / 50", await DefinitionAsync(view), StringComparison.Ordinal);
+            Assert.Contains("(m.Slot - 1) / 10", await DefinitionAsync(view), StringComparison.Ordinal);   // ten numbers a block while the row has room
             Same(expected, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' AND _PeriodKey = {period}")));
         }
     }
