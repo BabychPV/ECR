@@ -141,6 +141,9 @@ public sealed class ArchiveTransferManualRunHandler(
     /// </summary>
     private const string JobCodeSuffix = "ArchiveTransferJob";
 
+    /// <summary>One target for every request: two people who ask at the same moment get the same job, not two of them.</summary>
+    private const string Target = "archive-transfer:manual";
+
     private static readonly string[] InFlightStates = ["Queued", "Running"];
 
     /// <summary>Чи ручний запуск увімкнено конфігурацією; ні — контролер відповідає 404.</summary>
@@ -184,7 +187,7 @@ public sealed class ArchiveTransferManualRunHandler(
         }
 
         var jobId = await jobs
-            .EnqueueAsync<IArchiveTransferJob>(new ArchiveTransferRunRequest(Manual: true, RequestedBy: userId), ct, userId)
+            .EnqueueCoalescedAsync<IArchiveTransferJob>(Target, new ArchiveTransferRunRequest(Manual: true, RequestedBy: userId), ct, userId)
             .ConfigureAwait(false);
 
         // ⛔ Журнал — ПІСЛЯ постановки (аудит комітить власним підключенням): той самий вибір, що в RunConsistencyCheckHandler.
@@ -219,7 +222,7 @@ public sealed class ArchiveTransferManualRunHandler(
         foreach (var state in InFlightStates)
         {
             var page = await jobs
-                .ListRecentAsync(new JobListFilter(State: state), ListJobsHandler.MaxLimit, ct)
+                .ListRecentAsync(new JobListFilter(State: state, JobCodeSuffix: JobCodeSuffix), ListJobsHandler.MaxLimit, ct)
                 .ConfigureAwait(false);
             if (page.FirstOrDefault(job => IsArchiveTransferCode(job.JobCode)) is { } found)
             {

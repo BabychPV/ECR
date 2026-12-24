@@ -13,8 +13,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class StyleCatalog(EcrDbContext db) : IStyleCatalog
 {
-    /// <summary>Стеля вибірки; сотня стилів на версію — уже нетипово.</summary>
-    private const int MaxStyles = 1_000;
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, StyleDef>> GetAsync(
@@ -24,7 +22,6 @@ public sealed class StyleCatalog(EcrDbContext db) : IStyleCatalog
             .AsNoTracking()
             .Where(s => s.TemplateVersionId == templateVersionId)
             .OrderBy(s => s.Id)
-            .Take(MaxStyles)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

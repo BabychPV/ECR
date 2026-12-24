@@ -61,6 +61,12 @@ public sealed partial class RecalcOutbox(
     /// <summary>A new intent waits this long for the caller's fast path before the cycle may take it.</summary>
     public static readonly TimeSpan FastPathGrace = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// An intent whose caller queues the recalculation itself (<see cref="AddForCallerAsync"/>) waits this long for it: a job that
+    /// writes much asks for the recalculation at its end.
+    /// </summary>
+    public static readonly TimeSpan CallerGrace = TimeSpan.FromMinutes(1);
+
     /// <summary>How long a claim holds an intent (Quartz mode: a dispatcher that died releases it after this).</summary>
     public static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
@@ -70,6 +76,8 @@ public sealed partial class RecalcOutbox(
     private static readonly TimeSpan[] Backoff =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)];
 
+    // The waiting row takes over the new payload: its own may be unreadable, and then the new change would never be done.
+    // `changedAt`: another change relies on the row now, so it differs from what whoever stored it first has seen.
     private const string AddSql = """
         DECLARE @id bigint = (SELECT TOP (1) Id FROM itg.RecalcOutbox WITH (UPDLOCK, HOLDLOCK)
                               WHERE Kind = @kind AND DedupKey = @key AND DispatchedAt IS NULL AND ClaimedUntil IS NULL);
@@ -79,20 +87,57 @@ public sealed partial class RecalcOutbox(
             VALUES (@kind, @key, @payload, @now, @available, 0);
             SET @id = CAST(SCOPE_IDENTITY() AS bigint);
         END
+        ELSE
+            UPDATE itg.RecalcOutbox
+               SET PayloadJson = CASE WHEN ISJSON(@payload) = 1 THEN JSON_MODIFY(@payload, '$.changedAt', CONVERT(varchar(33), SYSUTCDATETIME(), 126)) ELSE @payload END
+             WHERE Id = @id;
         SELECT @id AS Value;
         """;
 
     // The dispatcher and other changes write the same table meanwhile: the seek per key locks only the places of these parts.
     // The same part of an earlier publish still waits: it takes over the new payload. `changedAt` makes it different from the one a running
     // recalculation has seen (RecalculationJob.WaitingParts), and the periods settled for the earlier publish are to be done again.
-    private const string AddDueSql = """
+    private const string AddDueSql = $"""
+        {TakeOverSetSql}
+        {TakeOverFromSql}
+        INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+        SELECT @kind, n.k, n.p, @now, @now, 0
+        {NewPartsSql}
+        """;
+
+    private const string AddForCallerSql = $"""
+        DECLARE @stored TABLE (Id bigint NOT NULL, PayloadJson nvarchar(max) NOT NULL, TakenOver nvarchar(max) NULL);
+        {TakeOverSetSql}
+        OUTPUT inserted.Id, inserted.PayloadJson, deleted.PayloadJson INTO @stored
+        {TakeOverFromSql}
+        INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+        OUTPUT inserted.Id, inserted.PayloadJson, NULL INTO @stored
+        SELECT @kind, n.k, n.p, @now, @available, 0
+        {NewPartsSql}
+        SELECT Id, PayloadJson, TakenOver FROM @stored;
+        """;
+
+    // Nobody has claimed it and it still holds the work of the caller only.
+    private const string DoneByCallerSql = """
+        UPDATE t SET DispatchedAt = @now
+        FROM OPENJSON(@tickets) WITH (i bigint, p nvarchar(max)) AS n
+        JOIN itg.RecalcOutbox AS t ON t.Id = n.i
+        WHERE t.DispatchedAt IS NULL AND t.ClaimedUntil IS NULL AND t.PayloadJson = n.p
+        OPTION (LOOP JOIN);
+        """;
+
+    private const string TakeOverSetSql = """
         UPDATE t SET PayloadJson = CASE WHEN ISJSON(n.p) = 1 THEN JSON_MODIFY(n.p, '$.changedAt', CONVERT(varchar(33), SYSUTCDATETIME(), 126)) ELSE n.p END
+        """;
+
+    private const string TakeOverFromSql = """
         FROM OPENJSON(@parts) WITH (k nvarchar(200), p nvarchar(max)) AS n
         JOIN itg.RecalcOutbox AS t WITH (UPDLOCK, HOLDLOCK, FORCESEEK) ON t.Kind = @kind AND t.DedupKey = n.k
         WHERE t.DispatchedAt IS NULL AND t.ClaimedUntil IS NULL
         OPTION (LOOP JOIN);
-        INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
-        SELECT @kind, n.k, n.p, @now, @now, 0
+        """;
+
+    private const string NewPartsSql = """
         FROM OPENJSON(@parts) WITH (k nvarchar(200), p nvarchar(max)) AS n
         WHERE NOT EXISTS (SELECT 1 FROM itg.RecalcOutbox AS t WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
                           WHERE t.Kind = @kind AND t.DedupKey = n.k AND t.DispatchedAt IS NULL AND t.ClaimedUntil IS NULL)
@@ -174,23 +219,83 @@ public sealed partial class RecalcOutbox(
     /// <inheritdoc />
     public Task AddDueAsync(string kind, IReadOnlyList<RecalcIntent> parts, CancellationToken ct)
     {
+        Check(kind, parts);
+        return parts.Count == 0
+            ? Task.CompletedTask
+            : db.Database.ExecuteSqlRawAsync(AddDueSql, [KindParameter(kind), new SqlParameter("@now", clock.UtcNow), PartsParameter(parts)], ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RecalcIntentTicket>> AddForCallerAsync(
+        string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        Check(kind, parts);
+        if (parts.Count == 0)
+        {
+            return [];
+        }
+
+        var now = clock.UtcNow;
+        var stored = await db.Database
+            .SqlQueryRaw<StoredPart>(
+                AddForCallerSql,
+                KindParameter(kind), new SqlParameter("@now", now), new SqlParameter("@available", now + CallerGrace), PartsParameter(parts))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return
+        [
+            .. stored.Where(s => s.TakenOver is null || held.Contains(new RecalcIntentTicket(s.Id, s.TakenOver)))
+                .Select(s => new RecalcIntentTicket(s.Id, s.PayloadJson)),
+        ];
+    }
+
+    /// <summary>A row the parts were written to; <c>TakenOver</c> is its payload before, when it was there already.</summary>
+    private sealed record StoredPart(long Id, string PayloadJson, string? TakenOver);
+
+    /// <inheritdoc />
+    public async Task DoneByCallerAsync(IReadOnlyCollection<RecalcIntentTicket> tickets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tickets);
+        if (tickets.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await db.Database
+                .ExecuteSqlRawAsync(
+                    DoneByCallerSql,
+                    [
+                        new SqlParameter("@now", clock.UtcNow),
+                        new SqlParameter("@tickets", System.Data.SqlDbType.NVarChar, -1)
+                            { Value = JsonSerializer.Serialize(tickets.Select(t => new { i = t.Id, p = t.PayloadJson })) },
+                    ],
+                    ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            LogNotClosed(_logger, tickets.Count, ex);
+        }
+    }
+
+    private static void Check(string kind, IReadOnlyList<RecalcIntent> parts)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(kind);
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(kind.Length, RecalcOutboxItem.KindMaxLength, nameof(kind));
-        if (parts.Count == 0)
-        {
-            return Task.CompletedTask;
-        }
-
-        return db.Database.ExecuteSqlRawAsync(
-            AddDueSql,
-            [
-                KindParameter(kind), new SqlParameter("@now", clock.UtcNow),
-                new SqlParameter("@parts", System.Data.SqlDbType.NVarChar, -1)
-                    { Value = JsonSerializer.Serialize(parts.Select(p => new { k = p.DedupKey, p = p.PayloadJson })) },
-            ],
-            ct);
     }
+
+    private static SqlParameter PartsParameter(IReadOnlyList<RecalcIntent> parts)
+        => new("@parts", System.Data.SqlDbType.NVarChar, -1)
+            { Value = JsonSerializer.Serialize(parts.Select(p => new { k = p.DedupKey, p = p.PayloadJson })) };
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "{Count} recalculation intents could not be closed after their recalculation was queued; they are dispatched once more.")]
+    private static partial void LogNotClosed(ILogger logger, int count, Exception exception);
 
     /// <inheritdoc />
     public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct)

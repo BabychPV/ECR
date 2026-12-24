@@ -226,6 +226,13 @@ public sealed class RecalculationJobRegistryAsOfTests(SqlServerFixture sql)
             await setup.SaveChangesAsync();
         }
 
+        await using (var check = builder.CreateContext())
+        {
+            // One reader in both cases: a methodology, or a formula of a template and no methodology.
+            var reader = Assert.Single(await check.RegistryUses.AsNoTracking().Where(u => u.RegistryDefId == registryId).ToListAsync());
+            Assert.Equal(methodology, reader.SourceKind == 1);
+        }
+
         await using var writer = new SqlConnection(sql.ConnectionString);
         await writer.OpenAsync();
         var transaction = await BeginRegistryWriteAsync(writer, registryId);

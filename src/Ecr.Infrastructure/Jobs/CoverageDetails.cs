@@ -30,6 +30,7 @@ public static class CoverageDetails
     public const string KeptManualKey = "coverageEvents.keptManual";
     public const string WriteConflictKey = "coverageEvents.writeConflict";
     public const string NeedsConfirmationKey = "coverageEvents.needsConfirmation";
+    public const string DocumentsNotWrittenKey = "coverageEvents.documentsNotWritten";
     public const string CellRejectedKey = "coverageEvents.cellRejected";
     public const string ApprovedMonthKey = "coverageEvents.approvedMonth";
     public const string DoubleMappingKey = "coverageEvents.doubleMapping";
@@ -242,6 +243,15 @@ public static class CoverageDetails
     /// <summary>Рядок події не створено, значення відхилено.</summary>
     public static string EventRowNotCreated(object eventId, object rowKey)
         => Encode(EventRowNotCreatedKey, ("eventId", Text(eventId)), ("rowKey", Text(rowKey)));
+
+    /// <summary>Documents the collected values could not be written into: the first of them, how many, and the code.</summary>
+    public static string DocumentsNotWritten(DocumentsNotWrittenException failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        return Encode(
+            DocumentsNotWrittenKey,
+            [.. failure.Details!.Where(d => d.Key != "messageKey").Select(d => (d.Key, Text(d.Value)))]);
+    }
 
     private static string Encode(string key, params (string Name, string Value)[] parameters)
     {

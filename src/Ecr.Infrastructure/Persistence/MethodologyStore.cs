@@ -1446,10 +1446,24 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         // StaleResultsByIdsQuery.CurrentRuns), not every current run of the month: with a run per document that was a seek per document.
         // ⛔ The seek by project and month and cr.DocumentId = d.Id hold the order "document, its candidates, their results". Without them
         // the plan started from all runs of the month and looked up the results, or the document, for each.
+        // ✎ perf-doc-card: the same command counts the registries changed after the run, for the one run it has chosen. Results that are up
+        // to date are the usual case, and they need no second command. A count, not EXISTS: EXISTS invites a plan that starts from the
+        // registries and reads the rows of the run for each of them.
         var rows = await db.Database
             .SqlQuery<FreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT m.RunId AS RunId, m.StartedAt AS StartedAt, m.InputsAsOf AS InputsAsOf, m.CalculatedAt AS CalculatedAt,
                        m.InputsChangedAt AS InputsChangedAt,
+                       CASE WHEN {2} = CAST(1 AS bit) OR m.RunId IS NULL THEN 0 ELSE
+                       (SELECT COUNT(*)
+                          FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
+                                  FROM (SELECT DISTINCT TOP (2147483647) cr.MethodologyVersionId AS MethodologyVersionId
+                                          FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
+                                         WHERE cr.PeriodKey = {1}
+                                           AND cr.DocumentId = {0}
+                                           AND cr.CalculationRunId = m.RunId) AS mv
+                                  JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
+                          JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
+                         WHERE rd.DataChangedAt > m.InputsAsOf) END AS ChangedRegistries,
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson
                   FROM (SELECT 1 AS One) AS o
                  OUTER APPLY (
@@ -1509,8 +1523,9 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         // поведінки, якої ніхто не просив. Автоматичного перерахунку це НЕ запускає (R-14):
         // перерахунок ставить людина через `recalculate-impacted`.
         // ⚠ Ребра — `cfg.RegistryUse` версій методології (SourceKind = 1) для версій, що дали
-        // результати ЦЬОГО документа в цьому прогоні. Kind 0 (template formulas) came with the first statement.
-        var changed = filterTables
+        // результати ЦЬОГО документа в цьому прогоні. Kind 0 (template formulas) came with the first statement, and so did the
+        // number of changed registries of the methodologies: none - nothing to read.
+        var changed = filterTables || rows[0].ChangedRegistries == 0
             ? []
             : await db.Database
                 .SqlQuery<RegistryChangeRow>($"""
@@ -1560,6 +1575,17 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 SELECT p.PeriodKey AS PeriodKey,
                        x.RunId AS RunId, x.InputsAsOf AS InputsAsOf, x.CalculatedAt AS CalculatedAt,
                        x.InputsChangedAt AS InputsChangedAt,
+                       CASE WHEN {2} = CAST(1 AS bit) OR x.RunId IS NULL THEN 0 ELSE
+                       (SELECT COUNT(*)
+                          FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
+                                  FROM (SELECT DISTINCT TOP (2147483647) cr.MethodologyVersionId AS MethodologyVersionId
+                                          FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
+                                         WHERE cr.PeriodKey = p.PeriodKey
+                                           AND cr.DocumentId = {0}
+                                           AND cr.CalculationRunId = x.RunId) AS mv
+                                  JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
+                          JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
+                         WHERE rd.DataChangedAt > x.InputsAsOf) END AS ChangedRegistries,
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson
                   FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
@@ -1610,7 +1636,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
         // RT-25: довідники — лише для вікна «увесь документ», як у одноперіодному читанні; одним запитом на всі прогони,
         // ✎ огляд LOW-5: стеля 50 — на КОЖЕН період (ROW_NUMBER), а не на весь набір (інакше місяць міг би випасти).
-        var runs = rows.Where(r => r.RunId is not null).ToList();
+        // ✎ perf-doc-card: only for the runs after which a registry changed; the first command has counted them.
+        var runs = rows.Where(r => r.RunId is not null && r.ChangedRegistries > 0).ToList();
         var registryByPeriod = new Dictionary<int, List<RegistryChangeRow>>();
         if (!filterTables && runs.Count > 0)
         {
@@ -1678,7 +1705,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>
     public sealed record PeriodFreshnessRow(
         int PeriodKey, long? RunId, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
-        string? FormulaRegistriesJson);
+        int ChangedRegistries, string? FormulaRegistriesJson);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
     public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
@@ -1747,7 +1774,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// </remarks>
     public sealed record FreshnessRow(
         long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
-        string? FormulaRegistriesJson);
+        int ChangedRegistries, string? FormulaRegistriesJson);
 
     /// <summary>Довідник, змінений після прогону (RT-25).</summary>
     public sealed record RegistryChangeRow(string Code, DateTime ChangedAt);
@@ -1852,7 +1879,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .AsNoTracking()
             .Where(t => t.MethodologyVersionId == methodologyVersionId)
             .OrderBy(t => t.Code)
-            .Take(MaxTestCases)
             .Select(t => new { t.Code, t.InputJson, t.ExpectedJson, t.Tolerance })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -1876,9 +1902,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
         return result;
     }
-
-    /// <summary>Стеля вибірки тестів; сотня на версію — уже нетипово.</summary>
-    private const int MaxTestCases = 1_000;
 
     /// <summary>Налаштування розбору тестів; спільні на всі виклики.</summary>
     private static readonly System.Text.Json.JsonSerializerOptions TestCaseOptions =

@@ -23425,6 +23425,8 @@ export interface paths {
                      *     `null`. Читачу, що має інструменти приховування аркушів, віддається `null` і з прапорцем.
                      */
                     withSheetCounts?: boolean;
+                    /** @description Add `recalculationFailure`: documents of the project whose recalculation could not be queued. */
+                    withRecalculationFailure?: boolean;
                 };
                 header?: never;
                 path: {
@@ -42311,7 +42313,7 @@ export interface components {
             lastRunId: null | number;
             /**
              * @description ✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in
-             *     no linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.
+             *     no linked project), `LastRunFailed` or `ChangeNotCalculated`; `null` — they are not. While it is set, approval is refused.
              */
             outdatedReason?: null | string;
             /**
@@ -47317,8 +47319,8 @@ export interface components {
              */
             id: number;
             /**
-             * @description The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is
-             *     empty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.
+             * @description The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the
+             *     source changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.
              */
             issuesAtLeast?: null | boolean;
             /**
@@ -51060,6 +51062,8 @@ export interface components {
              */
             previousVersionId: null | number;
             recalculation?: null | components["schemas"]["PublishRecalculationOutcome"];
+            /** @description Bindings added switched off because they would alter approved months; `null` - none. */
+            switchedOffBindings?: null | components["schemas"]["SwitchedOffBinding"][];
             /**
              * @description Попередження публікації — те, що не валить її, але має бути
              *     показане (№05 §7): оголошений і невжитий аргумент.
@@ -52811,6 +52815,7 @@ export interface components {
              *     це значення. Адитивне.
              */
             projectYearGraceOffsetDays: number;
+            recalculationFailure?: null | components["schemas"]["ProjectRecalculationFailureDto"];
             /**
              * @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані
              *     межі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на
@@ -54526,6 +54531,21 @@ export interface components {
             skipped: components["schemas"]["SkippedSheet"][];
             /** @description Пропущених більше, ніж у Skipped (стеля 200). */
             skippedTruncated: boolean;
+        };
+        /** @description Documents of a project that a failed job left without a recalculation. */
+        ProjectRecalculationFailureDto: {
+            /**
+             * Format: int32
+             * @description How many documents still have no later recalculation.
+             */
+            documents: number;
+            /** @description Code of the error; the client shows its text from the catalog. */
+            errorCode: null | string;
+            /**
+             * Format: date-time
+             * @description When it failed last (UTC).
+             */
+            failedAt: string;
         };
         /** @description Запит на перерахунок усього проєкту (Q-151). */
         ProjectRecalculationRequest: {
@@ -61278,6 +61298,37 @@ export interface components {
             registryCodes: string[];
             /** @description Нове джерело для всіх перелічених. */
             sourceKind: components["schemas"]["RegistrySourceKind"];
+        };
+        /** @description A binding that a publication added switched off. */
+        SwitchedOffBinding: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description The first three as text; "(+)" marks a copy of a sheet. */
+            examples: string;
+            /**
+             * Format: int32
+             * @description How many months of documents are the reason.
+             */
+            monthCount: number;
+            /** @description The first of them. */
+            months: components["schemas"]["SwitchedOffBindingMonth"][];
+            /** @description Output. */
+            outputCode: string;
+            /** @description Table. */
+            tableCode: string;
+        };
+        /** @description A month of a document. */
+        SwitchedOffBindingMonth: {
+            /**
+             * Format: int64
+             * @description Document.
+             */
+            documentId: number;
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
         };
         /** @description Версія, перемкнена групою. */
         SwitchedVersionDto: {

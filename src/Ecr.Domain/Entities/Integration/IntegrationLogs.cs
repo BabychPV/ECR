@@ -836,6 +836,9 @@ public sealed class JobProgress
     /// <summary>Межа стовпця <see cref="TargetKey"/>.</summary>
     public const int MaxTargetKeyLength = 200;
 
+    /// <summary>Length of <see cref="JobId"/>. In Quartz mode the id carries the target too.</summary>
+    public const int MaxJobIdLength = 100;
+
     // ── Черга в базі (MI-02, D-208). Пише й читає лише IJobQueue сирим SQL,
     // тому доменних методів немає; усі колонки nullable, без backfill.
 

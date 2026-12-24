@@ -115,10 +115,16 @@ public interface ISourceIssueReader
     /// </summary>
     public const string SourceStreamAmbiguous = "SourceStreamAmbiguous";
 
-    /// <summary>Templates whose documents read a source document (from the cached dependency graph).</summary>
+    /// <summary>
+    /// What a check saves for the document list about the source document: how many months of <see cref="ListEmptyMonthsAsync"/>, and
+    /// on which state of the source and of the results they were counted.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlySet<int>> ConsumerTemplateIdsAsync(CancellationToken ct)
-        => Task.FromResult<IReadOnlySet<int>>(new HashSet<int>());
+    /// <returns><c>null</c> — the document reads no source document.</returns>
+    public Task<Documents.Issues.CheckSourceNote?> CheckNoteAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<Documents.Issues.CheckSourceNote?>(null);
 
     /// <summary>✎ land-gas-silent-zero: місяці джерела без складу з рядками споживача (<see cref="SourceMonthEmpty"/>).</summary>
     /// <param name="documentId">Документ-споживач.</param>

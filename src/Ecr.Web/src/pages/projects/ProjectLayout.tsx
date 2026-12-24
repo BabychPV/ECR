@@ -5,6 +5,7 @@ import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom'
 import { apiFetch } from '@/api/client';
 import type { PeriodCalendarDto } from '@/api/types';
 import { projectsQuery } from '@/features/projects/allProjects';
+import { ProjectRecalculationFailure } from '@/features/projects/ProjectRecalculationFailure';
 import { ProjectTabs, projectTabPath, type ProjectTabId } from '@/features/projects/projectPaths';
 import { calendarYears } from '@/features/projects/projectYear';
 import { formatPeriodKey } from '@/shared/format';
@@ -85,6 +86,7 @@ export function ProjectLayout(): JSX.Element {
             badge={project === undefined ? undefined : <StatusBadge kind="project" state={project.status} />}
             meta={meta.length === 0 ? undefined : <Text component="span" size="sm" c="dimmed" data-project-meta="">{meta.join(' · ')}</Text>}
           />
+          {project !== undefined && <ProjectRecalculationFailure projectId={projectId} />}
           <nav className="ecr-project-tabs" aria-label={t('projects.sections')}>
             {ProjectTabs.map((tab) => (
               <NavLink key={tab} to={projectTabPath(projectId, tab)} className="ecr-project-tab" data-project-tab={tab}>

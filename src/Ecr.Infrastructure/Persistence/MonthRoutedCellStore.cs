@@ -70,6 +70,13 @@ public sealed class MonthRoutedCellStore(
     /// </summary>
     public int OwnerPrefetchMaxCells { get; init; } = DefaultOwnerPrefetchMaxCells;
 
+    /// <summary>
+    /// fx-owner-read-large-month: from so many rows in a viewed table the read first asks how many entered cells there are and
+    /// chooses the index by that (<see cref="OwnerCellsOfLargeTableSql"/>). Below it the wrong index costs a few tenths of a second at
+    /// most and the question is not asked. It decides only the way of reading, never the result.
+    /// </summary>
+    internal int LargeTableRows { get; init; } = 1_000;
+
     /// <summary>Year prefetches made (tests: a plain session never prefetches the year).</summary>
     internal int OwnerYearPrefetches { get; private set; }
 
@@ -326,7 +333,7 @@ public sealed class MonthRoutedCellStore(
     /// <c>INNER LOOP JOIN</c> fixes the order instance → rows → cells, each step by an equality on the leading key columns.
     /// </para>
     /// <para>
-    /// The hints name no index on purpose. If an index is renamed or dropped, the statement still runs and still visits one
+    /// The hints of this statement name no index on purpose (that of a large table does, see <see cref="OwnerCellsOfLargeTableSql"/>). If an index is renamed or dropped, the statement still runs and still visits one
     /// instance and one row at a time; it only gets slower (<c>MonthOwnerPrefetchReadsTests</c> fails then). <c>FORCESEEK, INDEX(…)</c> would
     /// fail with an error instead. No <c>ORDER BY</c>: the caller sorts, so <c>TOP</c> has no key order to prefer.
     /// </para>
@@ -343,7 +350,10 @@ public sealed class MonthRoutedCellStore(
     /// <see cref="RecalcQueryHintInterceptor"/> leaves batches alone; a read by keys gains nothing from a parallel plan.
     /// </para>
     /// </remarks>
-    internal const string OwnerCellsSql = """
+    internal const string OwnerCellsSql = OwnerInstancesSql + OwnerCellsSelect;
+
+    /// <summary>The first part of the owner statements: the instances of the document into <c>@i</c>; ends with a line break.</summary>
+    private const string OwnerInstancesSql = """
         DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL, IsAnchor bit NOT NULL,
                           PRIMARY KEY (PeriodKey, Id));
         INSERT @i (PeriodKey, Id, TableDefId, IsAnchor)
@@ -352,6 +362,10 @@ public sealed class MonthRoutedCellStore(
          INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
          WHERE i.TableDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@tables));
 
+        """;
+
+    /// <summary>The second part: the entered cells of the instances in <c>@i</c>.</summary>
+    private const string OwnerCellsSelect = """
         SELECT TOP (@top)
                c.PeriodKey AS [OwnerPeriodKey], r.Id AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric,
                c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsEmpty,
@@ -368,6 +382,71 @@ public sealed class MonthRoutedCellStore(
         """;
 
     /// <summary>
+    /// The statement of <see cref="OwnerCellsOfDocumentAsync"/> for a table of many rows: the same rows, read in the way that is
+    /// cheaper for the number of entered cells.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// fx-owner-read-large-month: <c>IX_CellValue_Fill</c> holds only the entered cells but not their values, so every entered cell
+    /// needs a second lookup. The primary key has the values but also all calculated cells. The number of rows does not decide (317 to
+    /// 6 430 rows of a copy: the same form won at every size), the entered and the calculated cells per row do.
+    /// CPU in ms for 500 rows, least of 20 calls, index / primary key (23.12.2026, a table of its own):
+    /// </para>
+    /// <code>
+    /// entered per row   calculated: 0    30        100       300
+    ///  1                5 / 4       5 / 9     5 / 20    5 / 44
+    ///  2                8 / 5       8 / 10    8 / 19    8 / 43
+    ///  5               17 / 6      19 / 11   18 / 21   18 / 56
+    /// 10               32 / 8      31 / 12   33 / 19   35 / 47
+    /// 22               56 / 9      61 / 17   62 / 28   61 / 54
+    /// </code>
+    /// <para>
+    /// One entered cell costs about as much as 16 calculated ones, so the primary key is taken from one entered cell per row and per 16
+    /// columns of the table. The columns stand for the cells of a row, because counting the cells would cost as much as reading them;
+    /// a table with few stored cells may keep the index for nothing. The entered cells are counted in about 250 rows spread over the
+    /// table, and the count stops at that number: asked of every row it doubled the read where the answer is «few». Deleted rows count too: leaving them out costs a lookup a row. Rows that differ
+    /// from the counted ones can cost the slower way, never another result.
+    /// </para>
+    /// <para>
+    /// Both answers name their index: the server's own choice follows the average of the whole cell table, not this one, and was the
+    /// wrong one in both directions. <c>IsCalculated ^ 1 = 1</c> is <c>IsCalculated = 0</c> written so that the filtered index can't
+    /// answer it; the column is never null. ⚠ Without <c>IX_CellValue_Fill</c> (dropped, disabled or renamed) this statement fails; the
+    /// notes for the DBA in <c>docs/admin/operations-runbook.md</c> (4.2) say so.
+    /// </para>
+    /// </remarks>
+    internal static readonly string OwnerCellsOfLargeTableSql = OwnerInstancesSql + """
+        DECLARE @step bigint, @need bigint, @entered bigint;
+        SELECT @step = COUNT_BIG(*) / 250 + 1
+          FROM @i AS i
+         INNER LOOP JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+        OPTION (MAXDOP 1);
+        DECLARE @s TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL);
+        INSERT @s (PeriodKey, Id, TableDefId)
+        SELECT r.PeriodKey, r.Id, i.TableDefId
+          FROM @i AS i
+         INNER LOOP JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+         WHERE r.Id % @step = 0
+        OPTION (MAXDOP 1);
+        SELECT @need = COALESCE(SUM(t.RowsOfTable * CASE WHEN k.ColumnsOfTable > 16 THEN k.ColumnsOfTable ELSE 16 END) / 16, 0)
+          FROM (SELECT TableDefId, COUNT_BIG(*) AS RowsOfTable FROM @s GROUP BY TableDefId) AS t
+         CROSS APPLY (SELECT COUNT_BIG(*) AS ColumnsOfTable FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = t.TableDefId) AS k
+        OPTION (MAXDOP 1);
+        SELECT @entered = COUNT_BIG(*)
+          FROM (SELECT TOP (@need) c.ColumnDefId
+                  FROM @s AS s
+                 INNER LOOP JOIN doc.CellValue AS c
+                    ON c.PeriodKey = s.PeriodKey AND c.TableRowId = s.Id AND c.IsCalculated = 0) AS e
+        OPTION (MAXDOP 1);
+        IF @entered = @need AND @need > 0
+
+        """ + OwnerCellsSelect.Replace("c.IsCalculated = 0", "c.IsCalculated ^ 1 = 1", StringComparison.Ordinal) + """
+
+        ELSE
+
+        """ + OwnerCellsSelect.Replace(
+            "doc.CellValue AS c", "doc.CellValue AS c WITH (FORCESEEK (IX_CellValue_Fill (PeriodKey, TableRowId)))", StringComparison.Ordinal);
+
+    /// <summary>
     /// The rows of <see cref="OwnerCellsQuery"/> (without row keys), sorted by period, row and column. The read starts from the
     /// table instances of the document, so its cost does not depend on other documents or on the plan the server compiled.
     /// </summary>
@@ -380,6 +459,7 @@ public sealed class MonthRoutedCellStore(
     /// <param name="maxCells">
     /// Stop after so many cells; which ones is not defined, so a caller that gets this many must not use them. Default: all.
     /// </param>
+    /// <param name="largeTable">Choose the index by the number of entered cells (<see cref="OwnerCellsOfLargeTableSql"/>); the result is the same.</param>
     internal static async Task<List<MonthOwnerCellRow>> OwnerCellsOfDocumentAsync(
         EcrDbContext db,
         long documentId,
@@ -387,11 +467,12 @@ public sealed class MonthRoutedCellStore(
         IReadOnlyCollection<int> tableDefIds,
         IReadOnlyCollection<int> anchorPeriods,
         CancellationToken ct,
-        int maxCells = int.MaxValue)
+        int maxCells = int.MaxValue,
+        bool largeTable = false)
     {
         var cells = await db.Database
             .SqlQueryRaw<MonthOwnerCellRow>(
-                OwnerCellsSql,
+                largeTable ? OwnerCellsOfLargeTableSql : OwnerCellsSql,
                 [.. OwnerParameters(documentId, ownerPeriods, tableDefIds, anchorPeriods), new SqlParameter("@top", maxCells)])
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -636,9 +717,12 @@ public sealed class MonthRoutedCellStore(
         IReadOnlyCollection<string>? rowKeys = rowFilter is null
             ? null
             : [.. viewRows.Values.SelectMany(m => m.Keys).Distinct(StringComparer.Ordinal)];
+        // The rows of the viewed months are known here; a table has about as many in its other months.
+        var largeTable = inputEntries.Exists(e =>
+            viewRows.TryGetValue(e.Instance.TableInstanceId, out var rows) && rows.Count >= LargeTableRows);
         var ownerCells = inputEntries.Count == 0
             ? []
-            : await LoadOwnerCellsAsync(documentId, inputEntries, ct, rowKeys).ConfigureAwait(false);
+            : await LoadOwnerCellsAsync(documentId, inputEntries, largeTable, ct, rowKeys).ConfigureAwait(false);
 
         await OverlayComputedAsync(documentId, entries, viewRows, result, ct, rowKeys).ConfigureAwait(false);
 
@@ -944,7 +1028,7 @@ public sealed class MonthRoutedCellStore(
     /// перерахунку — лише те, чого ще немає в кеші (документ × період-власник × таблиця).
     /// </summary>
     private async Task<IReadOnlyList<MonthOwnerCellRow>> LoadOwnerCellsAsync(
-        long documentId, List<Entry> entries, CancellationToken ct, IReadOnlyCollection<string>? rowKeys = null)
+        long documentId, List<Entry> entries, bool largeTable, CancellationToken ct, IReadOnlyCollection<string>? rowKeys = null)
     {
         // ✎ perf-doc93: фільтр рядків — лише без сесії перерахунку (кеш сесії тримає таблиці цілими).
         if (_ownerCache is null)
@@ -956,7 +1040,8 @@ public sealed class MonthRoutedCellStore(
                 .SelectMany(e => e.ForeignInputs.Values.Where(f => !f.Column.IsMonthColumn).Select(f => f.OwnerPeriod.Value))
                 .Distinct().ToList();
             return rowKeys is null
-                ? await OwnerCellsOfDocumentAsync(db, documentId, ownerPeriods, tableDefIds, anchors, ct).ConfigureAwait(false)
+                ? await OwnerCellsOfDocumentAsync(db, documentId, ownerPeriods, tableDefIds, anchors, ct, largeTable: largeTable)
+                    .ConfigureAwait(false)
                 : await OwnerCellsQuery(db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys)
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
@@ -993,7 +1078,7 @@ public sealed class MonthRoutedCellStore(
 
             OwnerQueryCount++;
             var fetched = await OwnerCellsOfDocumentAsync(
-                    db, documentId, periods, tables, [.. _sessionAnchors], ct, OwnerPrefetchMaxCells + 1)
+                    db, documentId, periods, tables, [.. _sessionAnchors], ct, OwnerPrefetchMaxCells + 1, largeTable)
                 .ConfigureAwait(false);
 
             // Over the ceiling nothing of this read is used: the needed pairs are read below, without a limit.
@@ -1016,7 +1101,8 @@ public sealed class MonthRoutedCellStore(
             List<int> tables = [.. missing.Select(k => k.TableDefId).Distinct()];
 
             OwnerQueryCount++;
-            var fetched = await OwnerCellsOfDocumentAsync(db, documentId, periods, tables, [.. _sessionAnchors], ct)
+            var fetched = await OwnerCellsOfDocumentAsync(
+                    db, documentId, periods, tables, [.. _sessionAnchors], ct, largeTable: largeTable)
                 .ConfigureAwait(false);
             FillSlots(documentId, periods, tables, fetched);
         }

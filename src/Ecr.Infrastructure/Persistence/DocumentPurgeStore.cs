@@ -96,7 +96,7 @@ public sealed class DocumentPurgeStore(
             SELECT DISTINCT a.PeriodKey AS Value
               FROM arc.TableInstance AS a
              WHERE a.DocumentId = {documentId}
-            """).OrderBy(k => k).Take(1_000).ToListAsync(ct).ConfigureAwait(false);
+            """).OrderBy(k => k).ToListAsync(ct).ConfigureAwait(false);
 
         var eventMaps = await ProjectPurgeStore.EventMapDependantsAsync(db, row.ProjectCode, docIds, ct).ConfigureAwait(false);
 
@@ -109,7 +109,6 @@ public sealed class DocumentPurgeStore(
             .Select(s => s.PeriodKey)
             .Distinct()
             .OrderBy(k => k)
-            .Take(1_000)
             .ToListAsync(ct).ConfigureAwait(false);
 
         return new DocumentPurgeFacts(
