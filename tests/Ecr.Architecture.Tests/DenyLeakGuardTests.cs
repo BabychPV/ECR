@@ -182,6 +182,8 @@ public sealed partial class DenyLeakGuardTests
             (1, "D-12: поле шапки, яке пише сам автор запиту (неіснуючий запис довідника); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | missingCode"] =
             (1, "те саме, що текст"),
+        ["src/Ecr.Application/Documents/CalcStatus/GetDocumentCalcStatusHandler.cs | текст | key.Value"] =
+            (1, "key of the server's own cache: the period the request itself names; it is not in the answer"),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь headerFieldCodes | Validation.RequiredHeaderCheck.Codes(emptyFields)"] =
             (1, "D-PS: codes of the empty required fields of the HEADER (not a column or a table: the header has no visibility rules); no values"),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь headerFieldNames | Validation.RequiredHeaderCheck.Names(emptyFields)"] =
