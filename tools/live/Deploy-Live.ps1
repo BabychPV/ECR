@@ -379,8 +379,23 @@ function Step-Counters([string]$Tag) {
     }
 }
 function Step-Backup { if ($DryRun) { Log "backup: would BACKUP [$($W.Db)] COPY_ONLY, CHECKSUM, COMPRESSION to $($W.BackupDir) + VERIFYONLY"; return }; $null = New-Backup }
+function Test-StopConditions {
+    $ram = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
+    $builders = @(Get-CimInstance Win32_Process -Filter "Name='dotnet.exe' OR Name='MSBuild.exe' OR Name='testhost.exe'" |
+        Where-Object { $_.Name -ne 'dotnet.exe' -or $_.CommandLine -match 'dotnet(\.exe)?"?\s+(build|test|publish|ef|msbuild)\b' } | ForEach-Object { "$($_.Name) pid $($_.ProcessId)" })
+    $busy = 0   # the lock files of gates\slot.ps1: a held one cannot be opened
+    foreach ($f in @(Get-ChildItem 'H:\ECR\.sync-local\gates\slots\*.lock' -ErrorAction SilentlyContinue)) {
+        try { [IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'None').Dispose() } catch { $busy++ } }
+    $disk = [ordered]@{}
+    foreach ($p in $W.Out, $W.AppsRoot) { $root = [IO.Path]::GetPathRoot($p); $disk[$root] = [math]::Round((New-Object IO.DriveInfo $root).AvailableFreeSpace / 1GB, 1) }
+    foreach ($r in @(Sql "SELECT CONCAT(v.volume_mount_point, N'|', v.available_bytes / 1048576) FROM sys.master_files f CROSS APPLY sys.dm_os_volume_stats(f.database_id, f.file_id) v WHERE f.database_id = DB_ID()")) {
+        $mount, $mb = "$r" -split '\|'; if ($mb) { $disk["database volume $mount"] = [math]::Round([double]$mb / 1024, 1) } }
+    Assert-DeployStopConditions $ram $builders $busy $disk
+}
 # After the stop only finished files are used: the published build and, with pending migrations, their checked script.
 function Assert-ReadyToStop {
+    # Only while the stand runs: a second pass (-From Pre after -To WorkerStop) must not be refused with it already down.
+    if ($W.Target -eq 'Live' -and (Test-PortListen $W.Port)) { Test-StopConditions }
     # Start-App refuses a path with a space; here it is refused while the stand is still up.
     if (@($W.AppDir, $W.PidsFile, $W.Out, $W.ApiLogDir, $W.KeyDir | Where-Object { "$_" -match '\s' }).Count) { throw 'REFUSED: a path with a space cannot go through the detached start; the stand is not stopped' }
     Assert-Worktree

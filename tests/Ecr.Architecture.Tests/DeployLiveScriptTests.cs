@@ -481,6 +481,37 @@ public sealed class DeployLiveScriptTests
     }
 
     /// <summary>
+    /// The update doesn't wait for anything after the stop, so memory, builds, slots and disk are asked before it.
+    /// Mutation: drop a condition or the call in <c>Assert-ReadyToStop</c>.
+    /// </summary>
+    [Fact]
+    public void DL_25_без_памʼяті_слота_чи_диска_стенд_не_зупиняють()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            function T($name, $ram, $builders, $busy, $disk) { try { Assert-DeployStopConditions $ram $builders $busy $disk; "$name OK" } catch { "$name NO $($_.Exception.Message)" } }
+            T 'GOOD' 6 @() 0 @{ 'E:\' = 40 }
+            T 'RAM' 1.2 @() 0 @{ 'E:\' = 40 }
+            T 'BUILD' 6 @('dotnet.exe pid 7') 0 @{ 'E:\' = 40 }
+            T 'SLOT' 6 @() 2 @{ 'E:\' = 40 }
+            T 'DISK' 6 @() 0 @{ 'E:\' = 40; 'database volume F:\' = 1.5 }
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Assert-ReadyToStop', 'Test-StopConditions' }, $true)) {
+              foreach ($c in $f.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) { "CALL $($f.Name):$($c.GetCommandName())" } }
+            "GATE $(Select-String -Path '{{deploy}}' -SimpleMatch '(Test-PortListen $W.Port)) { Test-StopConditions }' -Quiet)"
+            """);
+        Assert.Contains("GOOD OK", output, StringComparison.Ordinal);
+        Assert.Contains("RAM NO REFUSED: the stand is not stopped: free memory 1.2 GB", output, StringComparison.Ordinal);
+        Assert.Contains("BUILD NO REFUSED", output, StringComparison.Ordinal);
+        Assert.Contains("SLOT NO REFUSED", output, StringComparison.Ordinal);
+        Assert.Contains("DISK NO REFUSED", output, StringComparison.Ordinal);
+        Assert.Contains("has 1.5 GB free", output, StringComparison.Ordinal);
+        Assert.Contains("CALL Assert-ReadyToStop:Test-StopConditions", output, StringComparison.Ordinal);
+        Assert.Contains("CALL Test-StopConditions:Assert-DeployStopConditions", output, StringComparison.Ordinal);
+        Assert.Contains("GATE True", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Усі випадки DL_01 і DL_09 (зі своїх <c>InlineData</c>) — в ОДНОМУ процесі PowerShell; кожен випадок читає свій рядок.
     /// </summary>
     /// <remarks>

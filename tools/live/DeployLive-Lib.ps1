@@ -308,3 +308,14 @@ function Assert-DeployPackage([string]$HashLine, [string]$ActualHash, [string]$F
     }
     if ($problems.Count) { throw "REFUSED: package: $($problems -join '; ')" }
 }
+
+# The machine must be able to carry the update BEFORE the stand is stopped: after the stop nothing waits. $FreeDiskGb maps
+# a place to the free space of its drive.
+function Assert-DeployStopConditions([double]$FreeRamGb, [string[]]$Builders, [int]$BusySlots, [System.Collections.IDictionary]$FreeDiskGb) {
+    $missing = New-Object Collections.Generic.List[string]
+    if ($FreeRamGb -lt 2.5) { $missing.Add("free memory $FreeRamGb GB, 2.5 GB needed: close what uses it") }
+    if ($Builders.Count) { $missing.Add("a build or test run is going on ($($Builders -join ', ')): wait for it") }
+    if ($BusySlots -gt 0) { $missing.Add("$BusySlots heavy slot(s) taken by agents: wait or ask them to stop") }
+    foreach ($place in $FreeDiskGb.Keys) { if ($FreeDiskGb[$place] -lt 5) { $missing.Add("$place has $($FreeDiskGb[$place]) GB free, 5 GB needed for logs and database growth") } }
+    if ($missing.Count) { throw "REFUSED: the stand is not stopped: $($missing -join '; ')" }
+}
