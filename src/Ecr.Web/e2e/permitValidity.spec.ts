@@ -290,7 +290,16 @@ async function gridColumn(page: Page, header: string): Promise<string> {
     }
     await expect(cell).toBeVisible({ timeout: 1_000 });
   }, `заголовка «${header}» немає в сітці навіть після прокрутки`).toPass({ timeout: 60_000 });
-  await cell.scrollIntoViewIfNeeded();
+  // Right after a scroll RevoGrid still gives its cell elements to other columns. Playwright keeps the element it found: on its second try it
+  // scrolled to that element, which was September by then, and clicked it (runs 51499066592, 51478938303; card fx-late-month-jump). So the header
+  // has to be in view and stand still for a quarter of a second first.
+  await expect(async () => {
+    await cell.scrollIntoViewIfNeeded();
+    const before = await cell.boundingBox();
+    await page.waitForTimeout(250);
+    expect(await cell.boundingBox(), 'the table is still moving').toEqual(before);
+    await expect(cell).toBeInViewport({ ratio: 0.9, timeout: 500 });
+  }).toPass({ timeout: 30_000 });
   const index = await cell.getAttribute('aria-colindex');
   if (index === null) throw new Error(`заголовок «${header}» без aria-colindex`);
 

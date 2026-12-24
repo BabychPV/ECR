@@ -326,6 +326,9 @@ test.describe('doc-server-paging: 6 500-row document', () => {
     await page.locator('[data-tq-value]').fill('6400');
     await page.locator('[data-tq-apply]').click();
     await expect(bar.locator('[data-tq-count]')).toContainText('100', { timeout: 10_000 });
+    // The table stays where it was scrolled to (the end, step 3), as a short one does: the first match is looked for at the top.
+    await expect(cellAt(page, 0, 99)).toHaveText(nameOf(Rows), { timeout: 10_000 });
+    await scrollToRow(page, 0);
     await expect(cellAt(page, 0, 0)).toHaveText(nameOf(6401), { timeout: 10_000 });
     await bar.locator('[data-tq-clear]').click();
     await expect(cellAt(page, 0, 0)).toHaveText(nameOf(1), { timeout: 10_000 });
