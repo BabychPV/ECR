@@ -90,6 +90,20 @@ public sealed class SetEntityFieldMapPausedHandler(
         }
         else
         {
+            // Retiring a field looks at active mappings only, so a paused one must not come back to a retired field.
+            if (map.TargetRegistryFieldDefId is { } fieldId
+                && await sources.IsRegistryFieldRetiredAsync(fieldId, ct).ConfigureAwait(false))
+            {
+                throw new BusinessRuleException(
+                    "ECR-REG-0422",
+                    $"Registry field {fieldId} is retired: a source cannot write it.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-REG-0422.retiredFieldMapping",
+                        ["registryFieldDefId"] = fieldId.ToString(CultureInfo.InvariantCulture),
+                    });
+            }
+
             map.Resume();
         }
 

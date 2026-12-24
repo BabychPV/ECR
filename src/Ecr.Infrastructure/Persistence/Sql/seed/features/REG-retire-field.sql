@@ -18,6 +18,12 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0422.publishReadsRetired', N'kz', N'{reader} {registryCode} анықтамалығының қолданыстан шығарылған {fieldCode} өрісін оқиды. Өрісті қайтарыңыз немесе басқасын оқыңыз, содан кейін жариялаңыз.'),
     (N'err.ECR-REG-0422.publishMayReadRetired', N'ru', N'{reader} вычисляет имя поля и может прочитать {fieldCode} справочника {registryCode}, выведенное из употребления. Напишите имя поля прямо в тексте или верните поле, затем опубликуйте.'),
     (N'err.ECR-REG-0422.publishMayReadRetired', N'kz', N'{reader} өріс атауын есептейді және {registryCode} анықтамалығының қолданыстан шығарылған {fieldCode} өрісін оқуы мүмкін. Өріс атауын мәтінге тікелей жазыңыз немесе өрісті қайтарыңыз, содан кейін жариялаңыз.'),
+    (N'err.ECR-REG-0422.retiredFieldValue', N'ru', N'Поле {fieldCode} справочника {registryCode} выведено из употребления: его значения только для чтения. Верните поле, чтобы изменить значение.'),
+    (N'err.ECR-REG-0422.retiredFieldValue', N'kz', N'{registryCode} анықтамалығының {fieldCode} өрісі қолданыстан шығарылған: мәндері тек оқу үшін. Мәнді өзгерту үшін өрісті қайтарыңыз.'),
+    (N'err.ECR-REG-0422.retiredFieldUse', N'ru', N'Поле {fieldCode} справочника {registryCode} выведено из употребления: ему нельзя дать ключ или роль. Сначала верните поле.'),
+    (N'err.ECR-REG-0422.retiredFieldUse', N'kz', N'{registryCode} анықтамалығының {fieldCode} өрісі қолданыстан шығарылған: оған кілт не рөл беруге болмайды. Алдымен өрісті қайтарыңыз.'),
+    (N'err.ECR-REG-0422.retiredFieldMapping', N'ru', N'Поле выведено из употребления: источник не может его заполнять. Верните поле или выберите другое.'),
+    (N'err.ECR-REG-0422.retiredFieldMapping', N'kz', N'Өріс қолданыстан шығарылған: дереккөз оны толтыра алмайды. Өрісті қайтарыңыз немесе басқасын таңдаңыз.'),
     (N'err.ECR-REG-0404.fieldCode', N'ru', N'В справочнике {registryCode} нет поля {fieldCode}.'),
     (N'err.ECR-REG-0404.fieldCode', N'kz', N'{registryCode} анықтамалығында {fieldCode} өрісі жоқ.')
        ) AS v ([Key], Lang, Val)
@@ -34,6 +40,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REG-0422.retireCannotTell', N'en', N'We can''t tell whether {reader} still reads field {fieldCode}: it computes the field name, or its text can''t be read now (such readers: {count}). Write the field name as plain text there or fix it, publish, then retire the field again.', 1),
     (N'err.ECR-REG-0422.publishReadsRetired', N'en', N'{reader} reads field {fieldCode} of registry {registryCode}, which is retired. Bring the field back or read another one, then publish.', 1),
     (N'err.ECR-REG-0422.publishMayReadRetired', N'en', N'{reader} computes a field name and may read {fieldCode} of registry {registryCode}, which is retired. Write the field name as plain text or bring the field back, then publish.', 1),
+    (N'err.ECR-REG-0422.retiredFieldValue', N'en', N'Field {fieldCode} of registry {registryCode} is retired: its values are read only. Bring the field back to change the value.', 1),
+    (N'err.ECR-REG-0422.retiredFieldUse', N'en', N'Field {fieldCode} of registry {registryCode} is retired: it can''t be given a key or a role. Bring it back first.', 1),
+    (N'err.ECR-REG-0422.retiredFieldMapping', N'en', N'The field is retired: a source can''t fill it. Bring it back or choose another field.', 1),
     (N'err.ECR-REG-0404.fieldCode', N'en', N'Registry {registryCode} has no field {fieldCode}.', 1)
        ) AS v ([Key], Lang, Val, Scope)
  OPTION (RECOMPILE);

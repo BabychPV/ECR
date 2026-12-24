@@ -1152,6 +1152,10 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .FirstOrDefaultAsync(ct);
 
 
+    /// <inheritdoc />
+    public Task<bool> IsRegistryFieldRetiredAsync(int registryFieldDefId, CancellationToken ct)
+        => db.RegistryFieldDefs.AsNoTracking().AnyAsync(f => f.Id == registryFieldDefId && f.RetiredAt != null, ct);
+
     /// <summary>How deep the screen looks for gaps.</summary>
     /// <remarks>
     /// Forty-five days: the reporting month plus the grace period, the same horizon

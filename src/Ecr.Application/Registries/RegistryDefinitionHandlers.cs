@@ -685,6 +685,7 @@ public sealed class SaveRegistryDefinitionHandler(
         }
 
         var keyPlan = ApplyKeys(definition, existingKeys, dto.Keys);
+        RefuseNewUseOfRetiredFields(definition, keyPlan);
 
         // ⛔ Обов'язковість перевіряється ПІСЛЯ застосування, на цілому описі:
         // довідник без жодного ключового поля не має бізнес-ключа, і його
@@ -766,6 +767,27 @@ public sealed class SaveRegistryDefinitionHandler(
         }, ct).ConfigureAwait(false);
 
         return definition.DefinitionVersion;
+    }
+
+    /// <summary>A save must not give a retired field a key, a role or the key flag back.</summary>
+    private static void RefuseNewUseOfRetiredFields(RegistryDef definition, KeyPlan plan)
+    {
+        var inKeys = plan.Created.SelectMany(k => k.Fields).Select(f => f.Id)
+            .Concat(plan.Reactivated.SelectMany(k => k.Fields).Select(f => f.RegistryFieldDefId))
+            .ToHashSet();
+        if (definition.Fields.FirstOrDefault(
+                f => f.IsRetired && (f.IsKey || f.SystemRole is not null || inKeys.Contains(f.Id))) is { } used)
+        {
+            throw new BusinessRuleException(
+                "ECR-REG-0422",
+                $"Field {used.Code} of registry {definition.Code} is retired and cannot be given a key or a role.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REG-0422.retiredFieldUse",
+                    ["registryCode"] = definition.Code,
+                    ["fieldCode"] = used.Code,
+                });
+        }
     }
 
     /// <summary>A saved rule must not read a retired field (<see cref="Retirement.RetiredFieldGuard"/>).</summary>

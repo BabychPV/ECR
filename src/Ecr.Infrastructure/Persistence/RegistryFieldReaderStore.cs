@@ -144,8 +144,44 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 select new { use.RegistryDefId, use.FieldPath, rule.Id, Owner = owner.Code, Rule = rule.Code })
             .ToListAsync(ct).ConfigureAwait(false);
 
+        // DOCVALUE picks rows of another document by a field of a registry entry: a read of that field too.
+        var fromMethodologies = await (
+                from edge in db.FormulaDependencies.AsNoTracking()
+                where edge.SourceRegistryField != null && edge.SourceRegistryDefId != null && edge.MethodologyVersionId != null
+                      && methodologyVersionIds.Contains(edge.MethodologyVersionId.Value)
+                join version in db.MethodologyVersions.AsNoTracking() on edge.MethodologyVersionId equals version.Id
+                join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                select new
+                {
+                    RegistryDefId = edge.SourceRegistryDefId!.Value, edge.SourceRegistryField, version.Id, version.MethodologyId,
+                    version.Version, owner.Code,
+                })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var fromTemplates = await (
+                from edge in db.FormulaDependencies.AsNoTracking()
+                where edge.SourceRegistryField != null && edge.SourceRegistryDefId != null
+                join formula in db.FormulaDefs.AsNoTracking() on edge.FormulaDefId equals formula.Id
+                join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
+                join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
+                where !formula.IsDeleted && !table.IsDeleted && !sheet.IsDeleted && version.Status == TemplateVersionStatus.Published
+                join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+                select new
+                {
+                    RegistryDefId = edge.SourceRegistryDefId!.Value, edge.SourceRegistryField, formula.Id, Template = template.Code,
+                    version.Version, Sheet = sheet.Code, Table = table.Code,
+                })
+            .ToListAsync(ct).ConfigureAwait(false);
+
         return
         [
+            .. fromMethodologies.Select(m => new RegistryPathUse(
+                m.RegistryDefId, m.SourceRegistryField!, UsageKinds.MethodologyFormula, Text(m.Id) + ":source",
+                $"{m.Code} v{m.Version}", "/admin/methodologies/" + Text(m.MethodologyId) + "/versions")),
+            .. fromTemplates.Select(f => new RegistryPathUse(
+                f.RegistryDefId, f.SourceRegistryField!, UsageKinds.TemplateFormula, Text(f.Id),
+                $"{f.Template} v{f.Version}: {f.Sheet}.{f.Table}", null)),
             .. methodology.Select(m => new RegistryPathUse(
                 m.RegistryDefId, m.FieldPath!, UsageKinds.MethodologyFormula, Text(m.Id) + ":" + m.FormulaCode,
                 $"{m.Code} v{m.Version}" + (m.FormulaCode is null ? string.Empty : "." + m.FormulaCode),

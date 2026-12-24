@@ -969,6 +969,12 @@ public sealed class RegistryEntryWriter(
             var field = fields[code];
             var isNew = !existing.TryGetValue(field.Id, out var value);
 
+            // A retired field takes no new value: an entry without one does not get it, and a stored one is read only.
+            if (field.IsRetired && isNew && IsBlank(CellValueReader.Normalize(raw)))
+            {
+                continue;
+            }
+
             if (isNew)
             {
                 value = new RegistryValue(entry, field.Id);
@@ -991,6 +997,19 @@ public sealed class RegistryEntryWriter(
 
             if (!Equals(oldValue, newValue))
             {
+                if (field.IsRetired)
+                {
+                    throw new BusinessRuleException(
+                        "ECR-REG-0422",
+                        $"Field {field.Code} of registry {definition.Code} is retired: its values are read only.",
+                        new Dictionary<string, object?>
+                        {
+                            ["messageKey"] = "err.ECR-REG-0422.retiredFieldValue",
+                            ["registryCode"] = definition.Code,
+                            ["fieldCode"] = field.Code,
+                        });
+                }
+
                 changes.Add(new RegistryValueFieldChange(code, oldValue, newValue));
             }
         }
