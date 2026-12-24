@@ -43,7 +43,12 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing, int compareS
                       && (version.Status == TemplateVersionStatus.Published || db.Documents.Any(
                           d => d.TemplateId == version.TemplateId && db.Periods.Any(
                               p => p.ProjectId == d.ProjectId && db.TableInstances.Any(
-                                  i => i.PeriodKeyValue == p.PeriodKeyValue && i.DocumentId == d.Id && i.TableDefId == table.Id))))
+                                  i => i.PeriodKeyValue == p.PeriodKeyValue && i.DocumentId == d.Id && i.TableDefId == table.Id)))
+                          || db.TemplateVersions.Any(main => main.TemplateId == version.TemplateId && db.Projects.Any(
+                              project => project.TemplateVersionId == main.Id && db.Documents.Any(
+                                  d => d.ProjectId == project.Id && d.TemplateId == null && db.Periods.Any(
+                                      p => p.ProjectId == d.ProjectId && db.TableInstances.Any(
+                                          i => i.PeriodKeyValue == p.PeriodKeyValue && i.DocumentId == d.Id && i.TableDefId == table.Id))))))
                       && !table.IsDeleted && !sheet.IsDeleted && !row.IsDeleted
                       && (table.LayoutKind == TableLayoutKind.Static || table.LayoutKind == TableLayoutKind.MonthsInRows)
                       && !db.RowDefs.Any(r => r.TableDefId == table.Id && !r.IsDeleted && r.MonthNumber != null)
@@ -97,7 +102,13 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing, int compareS
                    FROM cfg.TableDef AS t
                    JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                    JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}
-                   JOIN doc.Document AS d ON d.TemplateId = v.TemplateId
+                  CROSS APPLY (SELECT x.Id, x.ProjectId FROM doc.Document AS x WHERE x.TemplateId = v.TemplateId
+                               UNION ALL
+                               SELECT x.Id, x.ProjectId
+                                 FROM cfg.TemplateVersion AS main
+                                 JOIN doc.Project AS project ON project.TemplateVersionId = main.Id
+                                 JOIN doc.Document AS x ON x.ProjectId = project.Id AND x.TemplateId IS NULL
+                                WHERE main.TemplateId = v.TemplateId) AS d
                    JOIN doc.Period AS month ON month.ProjectId = d.ProjectId
                    JOIN doc.TableInstance AS i ON i.PeriodKey = month.PeriodKey AND i.DocumentId = d.Id AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
                   WHERE t.LayoutKind = {(byte)TableLayoutKind.PerPeriodInstance}
