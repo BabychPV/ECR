@@ -15,9 +15,6 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <summary>What the question about one table reads (<see cref="RowMonthFillDoubts"/>), taken from the steps of the plans.</summary>
 public sealed partial class MonthRowsCheckTests
 {
-    /// <summary>A step may read a few rows more when the server joins in another order; the documents of others are thousands.</summary>
-    private const int OtherOrder = 100;
-
     /// <summary>An index over 30,000 rows more may get two more levels: that many pages a seek, and no row.</summary>
     private const int MoreLevels = 2;
 
@@ -48,9 +45,9 @@ public sealed partial class MonthRowsCheckTests
         await AddOthersAsync(db, foreign, 0, 3_000);
         var many = await ReadAsync(db, transaction, question, "3000");
 
-        // The control: the same question, reading whole tables, is recognised.
+        // The control: the same question, reading whole tables, is recognised. INDEX(1): the table itself, not an index that the server picks.
         var scanning = question
-            .Select(c => c with { Text = c.Text.Replace("WITH (FORCESEEK)", "WITH (FORCESCAN)", StringComparison.Ordinal) }).ToList();
+            .Select(c => c with { Text = c.Text.Replace("WITH (FORCESEEK)", "WITH (FORCESCAN, INDEX(1))", StringComparison.Ordinal) }).ToList();
         var control = await ReadAsync(db, transaction, scanning, "3000, control");
         await AddOthersAsync(db, foreign, 3_000, 27_000);
         var most = await ReadAsync(db, transaction, question, "30000");
@@ -69,8 +66,8 @@ public sealed partial class MonthRowsCheckTests
     private static IEnumerable<string> Grown(Reading one, Reading many)
         => from now in many.Tables
            let before = one.Tables.GetValueOrDefault(now.Key) ?? new Cost(0, 0, 0)
-           where now.Value.Rows > before.Rows + OtherOrder
-                 || now.Value.Seeks > before.Seeks + OtherOrder
+           where now.Value.Rows > before.Rows
+                 || now.Value.Seeks > before.Seeks
                  || now.Value.Pages > before.Pages + (MoreLevels * now.Value.Seeks)
            select $"{now.Key}: {before} -> {now.Value}";
 
@@ -105,7 +102,7 @@ public sealed partial class MonthRowsCheckTests
         Assert.True(tables.GetValueOrDefault("Document")?.Rows > 0, "Nothing measured.");
         var shown = steps
             .Where(s => TableOf(s) is { } table && !table.StartsWith('@') && CostOf(s) is { Seeks: > 0 })
-            .Select(s => $"  {TableOf(s)} {(string?)s.Attribute("PhysicalOp")}: {CostOf(s)}");
+            .Select(s => $"  {TableOf(s)} {ObjectOf(s, "Index")} {(string?)s.Attribute("PhysicalOp")}: {CostOf(s)}");
         return new Reading(
             tables, $"[{state}] steps {tables.Values.Sum(t => t.Pages)} pages, session {counted}\n{string.Join('\n', shown)}");
 
@@ -137,8 +134,10 @@ public sealed partial class MonthRowsCheckTests
         }
     }
 
-    private static string? TableOf(XElement step)
-        => step.Elements().SelectMany(e => e.Elements(Plan + "Object")).Select(o => ((string?)o.Attribute("Table"))?.Trim('[', ']')).FirstOrDefault();
+    private static string? TableOf(XElement step) => ObjectOf(step, "Table");
+
+    private static string? ObjectOf(XElement step, string attribute)
+        => step.Elements().SelectMany(e => e.Elements(Plan + "Object")).Select(o => ((string?)o.Attribute(attribute))?.Trim('[', ']')).FirstOrDefault();
 
     private static Cost CostOf(XElement step)
     {
