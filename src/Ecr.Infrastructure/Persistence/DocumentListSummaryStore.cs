@@ -12,7 +12,7 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class DocumentListSummaryStore(
     EcrDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null, Ecr.Domain.Abstractions.IClock? clock = null,
     StaleCountsEpoch? epoch = null, Microsoft.Extensions.Logging.ILogger<DocumentListSummaryStore>? log = null,
-    IServiceScopeFactory? scopeFactory = null)
+    IServiceScopeFactory? scopeFactory = null, IDependencyGraphProvider? graph = null, DocumentDependencies.FormulaMentionCache? mentions = null)
     : IDocumentListSummaryStore
 {
     /// <summary>Стеля карти періоду; у тестах зменшується, щоб довести деградацію без 200 тис. документів.</summary>
@@ -102,7 +102,7 @@ public sealed class DocumentListSummaryStore(
         // limits are applied to them in the query below.
         var issuesJson = await DocumentIssueCounts
             .WithIssuesJsonAsync(
-                db, issueProjects, participants?.DocumentIds ?? [], IssueMonths.Month(periodKey), ct).ConfigureAwait(false);
+                db, graph is null ? null : new DocumentSourceNotes(db, graph, mentions), issueProjects, participants?.DocumentIds ?? [], IssueMonths.Month(periodKey), ct).ConfigureAwait(false);
 
         // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
         var row = (await db.Database
@@ -423,7 +423,7 @@ public sealed class DocumentListSummaryStore(
         var noneJson = (await WorkflowNoneScope.ForYearAsync(db, year, ct).ConfigureAwait(false)).Json;
         var issuesJson = await DocumentIssueCounts
             .WithIssuesJsonAsync(
-                db, issueProjects, participants?.DocumentIds ?? [], IssueMonths.Year(year), ct).ConfigureAwait(false);
+                db, graph is null ? null : new DocumentSourceNotes(db, graph, mentions), issueProjects, participants?.DocumentIds ?? [], IssueMonths.Year(year), ct).ConfigureAwait(false);
 
         // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
         var row = (await db.Database

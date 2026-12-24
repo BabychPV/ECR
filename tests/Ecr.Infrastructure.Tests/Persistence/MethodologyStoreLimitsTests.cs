@@ -58,6 +58,23 @@ public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLi
         Assert.Equal((Fields, 1), (found.Select(f => f.FieldCode).Distinct().Count(), commands));
     }
 
+    /// <summary>The publication counts a version as tested by these cases; the draft is edited and copied from the same rows.</summary>
+    [Fact]
+    public async Task Every_test_case_of_a_version_is_read()
+    {
+        var (_, version) = await AddMethodologiesAsync(1);
+        await ExecuteAsync($"""
+            INSERT INTO calc.TestCase (MethodologyVersionId, Code, InputJson, ExpectedJson)
+            SELECT {version}, CONCAT(N'T', n.N), CONCAT(NCHAR(123), NCHAR(125)), CONCAT(NCHAR(123), NCHAR(125)) FROM {Numbers(OverTheLimit)}
+            """);
+
+        var (found, commands) = await ReadAsync(store => store.GetTestCasesAsync(version, CancellationToken.None));
+        await using var db = _database.CreateContext();
+        var edited = await new MethodologyDraftStore(db).GetTestCaseEntitiesAsync(version, CancellationToken.None);
+
+        Assert.Equal((OverTheLimit, 1, OverTheLimit), (found.Count, commands, edited.Count));
+    }
+
     [Fact]
     public async Task Every_methodology_bound_to_a_table_or_reading_it_is_found()
     {

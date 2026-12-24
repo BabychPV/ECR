@@ -4,9 +4,11 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useMatches } from 'react-router-dom';
 import { t } from '@/shared/i18n';
+import { formatPeriodKey } from '@/shared/format/periodKey';
 import {
   resolveCrumbValue,
   resolveDocumentName,
+  resolveDocumentPeriodKind,
   resolveDocumentSheet,
   SearchParamPrefix,
   type CrumbParams,
@@ -286,6 +288,30 @@ function crumbTextAndHref(
   return { text, href: crumb?.linkTo ?? ownPathname };
 }
 
+function isDocumentRouteMatch(match: CrumbMatch): boolean {
+  if (!isRouteHandle(match.handle)) return false;
+  const crumb = match.handle.crumb;
+  return crumb?.trailWith === 'documentSheet' || (crumb?.ancestorIds ?? []).includes('document-detail');
+}
+
+/**
+ * ✎ fx-tab-title: «Name · Sheet · Month» — the sheet and the month only when the address chose them (`?sheet=`,
+ * `?periodKey=`); the sheet name comes from the tables list of the page (nothing invented while it is not loaded).
+ */
+function documentTabTitle(queryClient: QueryClient, params: CrumbParams, name: string): string {
+  const parts = [name];
+  if (params[`${SearchParamPrefix}sheet`] !== undefined) {
+    const sheet = resolveDocumentSheet(queryClient, params);
+    if (sheet.status === 'resolved' && sheet.text.length > 0) parts.push(sheet.text);
+  }
+  const periodKey = Number(params[`${SearchParamPrefix}periodKey`]);
+  if (params[`${SearchParamPrefix}periodKey`] !== undefined && Number.isFinite(periodKey)) {
+    const month = formatPeriodKey(periodKey, resolveDocumentPeriodKind(queryClient, params));
+    if (month.length > 0) parts.push(month);
+  }
+  return parts.join(' · ');
+}
+
 /**
  * Будує вирішений ланцюжок крихт із матчів поточного маршруту — чиста
  * функція, окрема від рендера саме заради мутаційного тесту (підмінити
@@ -301,6 +327,10 @@ export function buildCrumbChain(
     matches.length > 0 ? matches[matches.length - 1]!.params : ({} as CrumbParams),
     search,
   );
+
+  const documentName = resolveDocumentName(queryClient, leafParams);
+  // `undefined` — not a document page, or the name is not in the cache yet: the tab keeps the crumbs (never a bare code).
+  const documentTitle = matches.some(isDocumentRouteMatch) ? documentName : undefined;
 
   for (const match of matches) {
     if (!isRouteHandle(match.handle)) continue;
@@ -323,7 +353,15 @@ export function buildCrumbChain(
         leafParams,
         queryClient,
       );
-      entries.push({ key: `ancestor:${ancestorRoute.id}`, text, href, current: false });
+      entries.push({
+        key: `ancestor:${ancestorRoute.id}`,
+        text,
+        href,
+        current: false,
+        // ✎ fx-tab-title: the tab of a document page starts with the document name and ends with the product; the
+        // list crumbs («Documents», the key of the document) stay in the breadcrumbs, not in the tab.
+        ...(documentTitle !== undefined && (ancestorId === 'home' || ancestorId === 'document-detail') ? { titleText: '' } : {}),
+      });
     }
 
     const { text, href } = crumbTextAndHref(handle, match.pathname, leafParams, queryClient);
@@ -332,13 +370,12 @@ export function buildCrumbChain(
       // UI-32: крихта документа веде на той самий період, на якому людина стоїть.
       const periodKey = leafParams[`${SearchParamPrefix}periodKey`];
       const documentHref = periodKey === undefined ? href : `${href}?periodKey=${encodeURIComponent(periodKey)}`;
-      const documentName = resolveDocumentName(queryClient, leafParams);
       entries.push({
         key: `match:${match.pathname}`,
         text,
         href: documentHref,
         current: false,
-        ...(documentName !== undefined && text !== null ? { titleText: `${documentName} · ${text}` } : {}),
+        ...(documentTitle !== undefined ? { titleText: documentTabTitle(queryClient, leafParams, documentTitle) } : {}),
       });
 
       const sheet = resolveDocumentSheet(queryClient, leafParams);
@@ -355,7 +392,15 @@ export function buildCrumbChain(
       continue;
     }
 
-    entries.push({ key: `match:${match.pathname}`, text, href, current: false });
+    // ✎ fx-tab-title: a sub-page of a document («results») — the tab says «Name · Page · ECR».
+    const subPage = documentTitle !== undefined && (handle.crumb?.ancestorIds ?? []).includes('document-detail');
+    entries.push({
+      key: `match:${match.pathname}`,
+      text,
+      href,
+      current: false,
+      ...(subPage && text !== null ? { titleText: `${documentTitle} · ${text}` } : {}),
+    });
   }
 
   const lastIndex = entries.length - 1;

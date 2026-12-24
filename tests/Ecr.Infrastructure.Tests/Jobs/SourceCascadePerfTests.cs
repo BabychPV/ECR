@@ -107,8 +107,9 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
             Assert.Empty(await LiveRowsAsync());
         }
 
-        // Храповик (виміряне 23.11 + запас ~25 %, див. D-572): пакетна постановка каскаду — 8 звернень на споживача за будь-якого ребра.
-        Assert.All(parentCommands, c => Assert.True(c <= 2_000, $"parent round trips {c} > 2000"));
+        // perf-cascade-enqueue-list: the consumers are asked for as a list, so the round trips are fewer than the consumers; one by one
+        // it was 8 for each of them.
+        Assert.All(parentCommands, c => Assert.True(c <= DbParentCeiling, $"parent round trips {c} > {DbParentCeiling}"));
         Assert.True(drainCommands <= steps * 60, $"drain round trips {drainCommands} > {steps * 60}");
     }
 
@@ -171,6 +172,12 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
     /// незалежно від ребра (до пакетування за «рік» було 9612).
     /// </summary>
     private const int QuartzParentCeiling = 1_000;
+
+    /// <summary>
+    /// Ceiling of the round trips of the parent job per edit with the queue in the database, for 200 consumers. It must stay below their
+    /// number: the count may depend on the months of a year, not on the documents.
+    /// </summary>
+    private const int DbParentCeiling = 150;
 
     private Func<Host, IBackgroundJobScheduler> DbScheduler => host => Scheduler(host);
 

@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/UnlockedMonthQueryTests.Methodologies.cs
 using System.Diagnostics;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
@@ -73,13 +74,17 @@ public sealed partial class UnlockedMonthQueryTests
             .Returns(call => call.Arg<IReadOnlyCollection<CalculationTarget>>().ToList());
         var clock = Substitute.For<IClock>();
         _ = clock.UtcNow.Returns(DateTime.UtcNow);
-        var service = new UnlockedMonthRecalculation(opening, trigger, Substitute.For<IBackgroundJobScheduler>(), clock);
+        var outbox = Substitute.For<IRecalcOutbox>();
+        RecalcIntent? stored = null;
+        _ = outbox.AddAsync(Arg.Do<RecalcIntent>(intent => stored = intent), Arg.Any<CancellationToken>()).Returns(new RecalcIntentRef(1));
+        var service = new UnlockedMonthRecalculation(opening, trigger, Substitute.For<IBackgroundJobScheduler>(), outbox, clock);
         var time = Stopwatch.StartNew();
         await using (var transaction = await opening.Database.BeginTransactionAsync())
         {
-            var targets = await service.MarkAsync(new UnlockedMonths(chain.ProjectId), CancellationToken.None);
+            Assert.NotNull(await service.MarkAsync(new UnlockedMonths(chain.ProjectId), CancellationToken.None));
             await transaction.CommitAsync();
-            Assert.Equal(documents * Months.Length, targets.Count);
+            var payload = RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(stored!.PayloadJson);
+            Assert.Equal(documents * Months.Length, payload.Documents.Sum(d => d.PeriodKeys.Count));
         }
 
         Console.WriteLine($"METHODOLOGIES {documents} documents: {capture.Commands.Count} commands, {time.ElapsedMilliseconds} ms");

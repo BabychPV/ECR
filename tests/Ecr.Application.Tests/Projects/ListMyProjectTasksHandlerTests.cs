@@ -215,7 +215,7 @@ public sealed class ListMyProjectTasksHandlerTests
         SourceAdmin(StreamProjectId);
         _store.ListMissingYearSourcesAsync(
                 Arg.Is<IReadOnlyDictionary<int, short>>(d => d.Count == 1 && d[StreamProjectId] == 2027),
-                ListMyProjectTasksHandler.MaxSourceRows, Arg.Any<CancellationToken>())
+                int.MaxValue, Arg.Any<CancellationToken>())
             .Returns([new MyTaskMissingSource(StreamProjectId, 501, "FLR-1")]);
 
         var item = Assert.Single((await Handler().HandleAsync(null, null, default)).Items);
@@ -342,7 +342,7 @@ public sealed class ListMyProjectTasksHandlerTests
         Assert.Equal("FLR-1", item.CalcSubjectCode);
 
         // ⚠ Останній рік — минулий чи поточний; одна межа рядків.
-        await _store.Received(1).ListLastYearSourcesAsync(2026, 2027, ListMyProjectTasksHandler.MaxSourceRows, Arg.Any<CancellationToken>());
+        await _store.Received(1).ListLastYearSourcesAsync(2026, 2027, int.MaxValue, Arg.Any<CancellationToken>());
 
         // Курсор після цього виду розбирається (вид 4).
         Assert.Empty((await Handler().HandleAsync(null, $"4.{LastSourceId}", default)).Items);
@@ -593,7 +593,7 @@ public sealed class ListMyProjectTasksHandlerTests
         => new(501, "FLR-1", 2026, LastSourceId, "S-2026", new DateOnly(2026, 12, 31), "Asia/Almaty", false, null);
 
     private void Projects(params MyTaskProject[] projects)
-        => _store.ListProjectsAsync(ListMyProjectTasksHandler.MaxProjects, Arg.Any<CancellationToken>()).Returns(projects);
+        => _store.ListProjectsAsync(int.MaxValue, Arg.Any<CancellationToken>()).Returns(projects);
 
     private static MyTaskProject Draft()
         => new(DraftId, "P-2027", ProjectStatus.Draft, new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), 0, "Asia/Almaty", PredecessorId);

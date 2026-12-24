@@ -21,12 +21,6 @@ namespace Ecr.Infrastructure.Notifications;
 public sealed class NotificationDispatchStore(EcrDbContext db, IMemoryCache memory) : INotificationDispatchStore
 {
     /// <summary>
-    /// Ceiling of rules in the snapshot: the "event × channel" matrix, i.e. five events for
-    /// each of <see cref="NotificationStore.MaxChannels"/> channels (events — as many as in the enum).
-    /// </summary>
-    public static readonly int MaxRules = NotificationStore.MaxChannels * Enum.GetValues<NotificationEventKind>().Length;
-
-    /// <summary>
     /// Snapshot lifetime ceiling.
     /// </summary>
     /// <remarks>
@@ -134,14 +128,12 @@ public sealed class NotificationDispatchStore(EcrDbContext db, IMemoryCache memo
         var channels = await db.NotificationChannels
             .AsNoTracking()
             .OrderBy(c => c.Id)
-            .Take(NotificationStore.MaxChannels)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         var rules = await db.NotificationRules
             .AsNoTracking()
             .OrderBy(r => r.Id)
-            .Take(MaxRules)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

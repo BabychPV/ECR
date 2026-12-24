@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/GasCompositionStoreLockTests.cs
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -145,6 +146,32 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
         Assert.Equal(f.PeriodKey, Assert.Single(locked).PeriodKey);
         Assert.Throws<Ecr.Application.Errors.BusinessRuleException>(() => GasCompositionRules.RequireUnlocked(edit, locked));
         Assert.Equal(state == PeriodState.Open, (await DependentsAsync(ids)).ContainsKey(ids.Component));
+    }
+
+    /// <summary>
+    /// fx-registry-use-complete: a use recorded without being named (lookup column, path, library, default) does not lock either. Whether
+    /// such a script should lock its closed months is a separate decision; until then edits that work today keep working.
+    /// </summary>
+    [Theory]
+    [InlineData(RegistryReadReasons.LookupColumn)]
+    [InlineData(RegistryReadReasons.ThroughRegistry)]
+    [InlineData(RegistryReadReasons.Library)]
+    [InlineData(RegistryReadReasons.ColumnDefault)]
+    [InlineData(RegistryReadReasons.PossibleLookupColumn)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-use-complete")]
+    public async Task Use_that_nobody_named_does_not_lock(string reason)
+    {
+        var f = await ArrangeAsync(PeriodState.Open, approve: true, names: false);
+        await using (var db = Context())
+        {
+            db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(f.VersionId, reason, f.Ids.Composition, fieldPath: null));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await LockedAsync(f.Ids));
+        Assert.Empty(await DependentsAsync(f.Ids));
     }
 
     /// <summary>

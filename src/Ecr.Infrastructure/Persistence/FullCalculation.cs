@@ -1,5 +1,7 @@
-// src/Ecr.Infrastructure/Persistence/FullCalculation.cs
+using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
+using Ecr.Domain.Entities.Calculations;
+using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -8,28 +10,83 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// <para>
+/// There are two readings, because a run may not say whether it was full, and the two users pay differently for a mistake.
+/// <see cref="Since"/> is strict: unknown is <c>NULL</c>. It is for the opened months, where the wrong answer it prefers is one more
+/// calculation. <see cref="SinceOrAssumed"/> is lenient: it always has a moment and never reads the scope. It is for the staleness marks:
+/// the strict one would mark every month whose run recorded no scope.
+/// </para>
+/// <para>
+/// <c>FullAsOfUtc</c> answers for every run from after the column (<see cref="PartialRunInheritance"/> fills it): a full run has its own
+/// start, a partial one the moment it took over. The rest is for runs from before the column.
+/// </para>
+/// <para>
 /// Full is a run that recorded the scope <see cref="ModuleProfile.DocumentInputsScope"/>. A run of one sheet is not full: the other
 /// sheets keep their old numbers. A run without a recorded scope (before the scope was recorded, a reader pass, a run of a whole
-/// project) counts as partial: the mistake can only be one more calculation, after which the scope is recorded.
+/// project) is unknown.
 /// </para>
 /// <para>
-/// ⚠ A document run skips approved sheets and does not record that, so this expression does not know it. The caller covers it: a
-/// sheet returned to work brings the time of its approval (<see cref="Ecr.Application.Ports.ReturnedSheet"/>).
-/// </para>
-/// <para>
-/// A column of the run (<c>FullAsOfUtc</c>) will replace the body of <see cref="Since"/>; the callers stay as they are.
+/// ⚠ A document run skips approved sheets and does not record that, so the scope does not know it. The caller of the strict reading
+/// covers it: a sheet returned to work brings the time of its approval (<see cref="Ecr.Application.Ports.ReturnedSheet"/>). The lenient
+/// reading needs nothing: such a run carried the approved results over and has <c>InputsAsOfUtc</c>.
 /// </para>
 /// </remarks>
 internal static class FullCalculation
 {
-    /// <summary>SQL expression: the start of the run if it was full, otherwise <c>NULL</c>.</summary>
+    /// <summary>Strict, SQL: since when the month is calculated in full, <c>NULL</c> - not known.</summary>
     /// <param name="run">
     /// Alias of <c>calc.CalculationRun</c> in the statement. It goes into the text of the statement: a constant of the code only,
     /// never a value.
     /// </param>
     public static string Since(string run) => $"""
-        CASE WHEN CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
-                       THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END = N'{ModuleProfile.DocumentInputsScope}'
-             THEN {run}.StartedAt END
+        COALESCE({run}.FullAsOfUtc, CASE WHEN {Scope(run)} = {WholeDocument} THEN {run}.StartedAt END)
         """;
+
+    /// <summary>
+    /// SQL expression: the start of the run if it calculated this sheet - it was full or a run of this very sheet - otherwise <c>NULL</c>.
+    /// ⚠ The sheets a document run left out as approved are not recorded in it: the caller looks at the approval.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string SinceOfSheet(string run, string sheetDefId)
+        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'sheet:', {sheetDefId})) THEN {run}.StartedAt END";
+
+    private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
+
+    private static string Scope(string run)
+        => $"CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END";
+
+    /// <summary>
+    /// Lenient, SQL: <c>FullAsOfUtc</c>, then <c>InputsAsOfUtc</c> (the run carried older results over), then the start of the run.
+    /// </summary>
+    /// <param name="run">As in <see cref="Since"/>.</param>
+    public static string SinceOrAssumed(string run) => $"COALESCE({run}.FullAsOfUtc, {run}.InputsAsOfUtc, {run}.StartedAt)";
+
+    /// <summary>
+    /// Current runs with the moment of <see cref="SinceOrAssumed"/>, to be joined into a LINQ query. The same SQL text, so the two
+    /// cannot differ.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    public static IQueryable<RunMoment> Moments(EcrDbContext db)
+        => db.Database.SqlQuery<RunMoment>(FormattableStringFactory.Create(
+            $$"""
+            SELECT r.Id AS Id, r.ProjectId AS ProjectId, r.DocumentId AS DocumentId, r.PeriodKey AS PeriodKey,
+                   {{SinceOrAssumed("r")}} AS Since
+              FROM calc.CalculationRun AS r
+             WHERE r.Status = {0}
+            """,
+            CalculationRun.CurrentStatus));
+
+    /// <summary>A current run and since when its month counts as calculated.</summary>
+    internal sealed class RunMoment
+    {
+        public long Id { get; init; }
+
+        public int? ProjectId { get; init; }
+
+        public long? DocumentId { get; init; }
+
+        public int? PeriodKey { get; init; }
+
+        public DateTime Since { get; init; }
+    }
 }

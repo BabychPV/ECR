@@ -19,6 +19,9 @@ public sealed record PermitMaterialization(
 {
     /// <summary>Нічого не створено, попереджень немає.</summary>
     public static PermitMaterialization None { get; } = new(0, []);
+
+    /// <summary>Intents of the recalculation, stored in the transaction of these rows (<see cref="IPermitBindingService.RecalculationQueuedAsync"/>).</summary>
+    public IReadOnlyList<RecalcIntentTicket> Recalculation { get; init; } = [];
 }
 
 /// <summary>
@@ -54,6 +57,14 @@ public interface IPermitBindingService
     /// </remarks>
     public Task<PermitMaterialization> MaterializeAsync(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int> createdTableDefIds, CancellationToken ct);
+
+    /// <summary>
+    /// The caller has queued the recalculation of the formulas that read these rows. Without this call the intents of the rows hold submit
+    /// and approval, and the dispatcher recalculates the month.
+    /// </summary>
+    /// <param name="materialized">What <see cref="MaterializeAsync"/> returned, after its transaction is committed.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task RecalculationQueuedAsync(PermitMaterialization materialized, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>План прив'язки для документа: який дозвіл обрано й які рядки він породжує (читання, нічого не пише).</summary>
     /// <param name="view">Прив'язка.</param>
