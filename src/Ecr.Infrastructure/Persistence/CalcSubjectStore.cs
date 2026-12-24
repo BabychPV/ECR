@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Ports;
@@ -921,9 +922,12 @@ public sealed class CalcSubjectStore(
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var versionIds = versions.Select(v => v.Id).ToList();
 
-        // The row activity filter is about document rows: a subject has none.
+        // The row activity filter is about document rows: a subject has none. The reasons of fx-registry-use-complete are left out until the
+        // stamp can tell a newly recorded registry from a changed one: with them every open month would be queued at once.
         var uses = db.RegistryUses.Where(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
-                                              && u.FormulaCode != MethodologyImplicitRegistryUses.RowFilter
+                                              && (u.FormulaCode == MethodologyImplicitRegistryUses.Substances
+                                                  || u.FormulaCode == null
+                                                  || !EF.Functions.Like(u.FormulaCode, RegistryReadReasons.Mark + "%"))
                                               && versionIds.Contains(u.SourceId));
         var registries = await db.RegistryDefs.AsNoTracking()
             .Where(rd => registryCodes.Contains(rd.Code) || uses.Any(u => u.RegistryDefId == rd.Id))

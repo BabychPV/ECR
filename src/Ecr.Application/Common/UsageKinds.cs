@@ -82,6 +82,15 @@ public static class UsageKinds
     /// <summary>Row activity filter of a methodology: only rows whose status is a given entry of the registry are calculated.</summary>
     public const string MethodologyRowFilter = "methodologyRowFilter";
 
+    /// <summary>
+    /// A methodology version reads the registry although its text does not name it: through a lookup column, a path from another registry, a
+    /// library or a column default.
+    /// </summary>
+    public const string MethodologyIndirectRead = "methodologyIndirectRead";
+
+    /// <summary>A methodology version may read the registry through a lookup column: the source of the entry could not be proven.</summary>
+    public const string MethodologyPossibleRead = "methodologyPossibleRead";
+
     /// <summary>Документ, у комірках чи шапці якого стоїть запис довідника (ФВ-8.14).</summary>
     public const string Document = "document";
 

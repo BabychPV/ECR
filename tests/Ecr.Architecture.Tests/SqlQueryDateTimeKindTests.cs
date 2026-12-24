@@ -52,6 +52,8 @@ public sealed class SqlQueryDateTimeKindTests
                 "те саме для карти авторів: Kind ставить StaleResultsMapCache (HealAuthorsAsync, LoadAuthorsAsync, Utc)",
             [("src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs", "DateTime")] =
                 "SYSUTCDATETIME() лише повертається в SQL параметром того самого переносу, у відповідь не йде",
+            [("src/Ecr.Infrastructure/Persistence/FullCalculation.cs", "RunMoment")] =
+                "IQueryable composed into the impact list of a registry: the moment is only compared in SQL, never read",
         };
 
     private static readonly Regex CallRegex = new(

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -326,6 +327,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
     public Task<RegistryEntry?> FindEntryByCodeAsync(
         int registryDefId, string code, CancellationToken ct)
         => db.RegistryEntries
+             .TagWith(RegistryReadTags.EntryCodes)
              .FirstOrDefaultAsync(e => e.RegistryDefId == registryDefId && e.Code == code, ct);
 
     /// <inheritdoc />
@@ -931,13 +933,15 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 {
                     MethodologyImplicitRegistryUses.RowFilter => UsageKinds.MethodologyRowFilter,
                     MethodologyImplicitRegistryUses.Substances => UsageKinds.MethodologyConstant,
+                    RegistryReadReasons.PossibleLookupColumn => UsageKinds.MethodologyPossibleRead,
+                    { } mark when mark.StartsWith(RegistryReadReasons.Mark, StringComparison.Ordinal) => UsageKinds.MethodologyIndirectRead,
                     _ => UsageKinds.MethodologyFormula,
                 },
                 f.VersionId.ToString(CultureInfo.InvariantCulture) + ":" + f.FormulaCode,
 
                 // An implicit use has no formula code: the kind says how the version uses the registry.
                 f.MethodologyCode + " v" + f.Version
-                    + (f.FormulaCode is null or MethodologyImplicitRegistryUses.RowFilter or MethodologyImplicitRegistryUses.Substances
+                    + (f.FormulaCode?.StartsWith(RegistryReadReasons.Mark, StringComparison.Ordinal) ?? true
                         ? string.Empty
                         : "." + f.FormulaCode),
                 "/admin/methodologies/" + f.MethodologyId.ToString(CultureInfo.InvariantCulture) + "/versions",
@@ -1263,6 +1267,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
             var wanted = chunk.ToList();
             found.AddRange(await db.RegistryEntries
                 .Where(e => e.RegistryDefId == registryDefId && wanted.Contains(e.Code))
+                .TagWith(RegistryReadTags.EntryCodes)
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
