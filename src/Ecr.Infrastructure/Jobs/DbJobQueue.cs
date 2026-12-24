@@ -812,17 +812,23 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// ⛔ A deadlock on it is no error for the server, only a return code. Nobody goes on without the lock: the number
     /// <see cref="SqlStallClassifier.JobTargetNotLockedNumber"/> is treated like a deadlock everywhere (repeated, else "database busy").
     /// </para>
+    /// <para>
+    /// The lock is asked for without a time of its own, so the limit of the session counts (<c>@@LOCK_TIMEOUT</c>): a cell change that waits
+    /// too long is refused like on any other lock (<see cref="LockWaitGuard.JobTargetLockTimeoutNumber"/>, "the data are busy"); a session
+    /// without a limit waits until its command ends.
+    /// </para>
     /// </remarks>
     internal const string LockWaitingOfTargetSql = """
             DECLARE @first nvarchar(100) = NULL, @targetLock nvarchar(255) = N'ecr.job-target.' + UPPER(@target), @locked int = 0;
             IF @target IS NOT NULL
-                EXEC @locked = sys.sp_getapplock @Resource = @targetLock, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = -1;
+                EXEC @locked = sys.sp_getapplock @Resource = @targetLock, @LockMode = 'Exclusive', @LockOwner = 'Transaction';
             IF @locked < 0
             BEGIN
                 -- Ends what this statement began; the transaction of a caller is the caller's to end.
                 IF @@TRANCOUNT > 1 COMMIT TRANSACTION;
                 ELSE ROLLBACK TRANSACTION;
-                THROW 51205, N'The lock of a job target was not granted.', 1;
+                SET @locked = IIF(@locked = -1, 51222, 51205);
+                THROW @locked, N'The lock of a job target was not granted.', 1;
             END;
             IF @target IS NOT NULL
                 SELECT @first = p.JobId
@@ -975,8 +981,12 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 SET @next = NULL;
                 SELECT TOP (1) @place = Place, @next = Name FROM @locks WHERE Place > @place ORDER BY Place;
                 IF @next IS NULL BREAK;
-                EXEC @granted = sys.sp_getapplock @Resource = @next, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = -1;
-                IF @granted < 0 THROW 51205, N'The lock of a job target was not granted.', 1;
+                EXEC @granted = sys.sp_getapplock @Resource = @next, @LockMode = 'Exclusive', @LockOwner = 'Transaction';
+                IF @granted < 0
+                BEGIN
+                    SET @granted = IIF(@granted = -1, 51222, 51205);
+                    THROW @granted, N'The lock of a job target was not granted.', 1;
+                END;
             END;
             DECLARE @out TABLE (Ord int NOT NULL PRIMARY KEY, JobId nvarchar(100) NULL, Outcome int NOT NULL);
             DECLARE @ord int = -1, @tranAtStart int = @@TRANCOUNT, @newId nvarchar(100), @code nvarchar(64),
@@ -994,6 +1004,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             {{body}}
                 END TRY
                 BEGIN CATCH
+                    -- A deadlock without a transaction of the caller has undone this row only. The batch stops at it; the caller queues it
+                    -- on its own, with repeats, and sends the rest, as for a duplicate key.
+                    IF @tranAtStart = 0 AND ERROR_NUMBER() IN (1205, 51205)
+                    BEGIN
+                        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+                        INSERT INTO @out (Ord, JobId, Outcome) VALUES (@ord, NULL, -1);
+                        BREAK;
+                    END;
                     -- ⛔ Огляд #1352: приречена транзакція — лише кинути (відкат зробить викликач). Відкат тут і продовження
                     -- поставили б решту пакета в autocommit, тобто задачі для PATCH, який уже відкочено.
                     IF XACT_STATE() = -1 THROW;
@@ -2112,12 +2130,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             : null;
 
         // Один UPDATE лише по Queued: гонки «стала Running між двома запитами» немає, виконувана не чіпається.
+        // The target and the row come first, in the order of the enqueue; the update alone would take the entry in the index before the row.
         return RunAsync(
-            """
+            "BEGIN TRANSACTION;\n" + LockWaitingOfTargetSql + "\n" + """
             UPDATE q SET [State] = 'Cancelled', LeaseUntil = NULL, UpdatedAt = @shown, [Message] = ISNULL(@covered, q.[Message])
             OUTPUT 1
             FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_Queued))
             WHERE q.TargetKey = @target AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued' AND q.Lane IS NOT NULL;
+            COMMIT TRANSACTION;
             """,
             p =>
             {
