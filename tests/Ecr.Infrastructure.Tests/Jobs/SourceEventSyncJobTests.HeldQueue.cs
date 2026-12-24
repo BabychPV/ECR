@@ -40,7 +40,7 @@ public sealed partial class SourceEventSyncJobTests
         var trigger = Substitute.For<ICalculationTrigger>();
         trigger.EnlistsInCallerTransaction.Returns(false);
         trigger.RequestAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
+            .Returns(async Task<string?> (_) =>
             {
                 between = await WaitingAsync();
                 if (queueFails)
