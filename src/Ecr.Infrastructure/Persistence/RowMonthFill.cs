@@ -23,8 +23,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// month he took away must not come back by itself.
 /// </para>
 /// <para>
-/// ⛔ After the change every month shows what the first month of the year keeps. So a table is left alone where a value could be lost or an
-/// approved month could show other numbers (<see cref="RowMonthFillDoubts"/>). Such a table is named in the log and is asked about again at
+/// ⛔ After the change every month shows what the first month of the year keeps. So a table is left alone where a value could be lost or any
+/// month, open or approved, would show other numbers (<see cref="RowMonthFillDoubts"/>). Such a table is named in the log and is asked about again at
 /// the next update.
 /// </para>
 /// <para>
@@ -143,7 +143,6 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
 
         var filled = 0;
         var left = new List<int>();
-        var templates = new HashSet<int>();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (Budget > TimeSpan.Zero)
         {
@@ -162,13 +161,6 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
             var rows = await db.RowDefs.Where(r => r.TableDefId == table.Id && !r.IsDeleted).OrderBy(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
             var (months, reason) = RowMonthProof.Prove(rows);
 
-            // Kept once, the table is calculated in the first month: a formula that asks for the opened month would answer for that one.
-            if (months is not null
-                && await db.FormulaDefs.AnyAsync(f => f.TableDefId == table.Id && !f.IsDeleted && f.Expression.Contains("[Period"), ct).ConfigureAwait(false))
-            {
-                (months, reason) = (null, "a formula depends on the opened month");
-            }
-
             if (months is null)
             {
                 LogUnproven(logger, name, table.VersionId, reason!);
@@ -180,9 +172,13 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
             }
             else
             {
-                templates.Add(table.TemplateId);
                 filled++;
                 LogFilled(logger, name, table.VersionId);
+
+                // The report views of the table read the kept number in every month only after they are generated again.
+                db.ChangeTracker.Clear();
+                await jobs.EnqueueCoalescedAsync<IReportViewsJob>(
+                    ReportViewsTarget.Of(table.TemplateId), new ReportViewsTask(table.TemplateId), ct).ConfigureAwait(false);
             }
 
             db.ChangeTracker.Clear();
@@ -195,12 +191,6 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
         }
 
         await SaveStateAsync(new State(upTo, Build, left), ct).ConfigureAwait(false);
-        foreach (var template in templates.Order())
-        {
-            // The report views of the table read the kept number in every month only after they are generated again.
-            await jobs.EnqueueCoalescedAsync<IReportViewsJob>(ReportViewsTarget.Of(template), new ReportViewsTask(template), ct).ConfigureAwait(false);
-        }
-
         return filled;
     }
 
@@ -237,7 +227,7 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
                 doubt = await HoldDocumentsAsync(tableDefId, token).ConfigureAwait(false)
-                    ? await RowMonthFillDoubts.FindAsync(db, tableDefId, token).ConfigureAwait(false)
+                    ? (await RowMonthFillDoubts.FindAsync(db, tableDefId, token).ConfigureAwait(false))?.Reason
                     : "its documents are being changed right now";
                 if (doubt is not null)
                 {
