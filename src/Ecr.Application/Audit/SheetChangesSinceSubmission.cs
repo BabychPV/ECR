@@ -143,7 +143,32 @@ public sealed class SheetChangesSinceSubmission(
             .ConfigureAwait(false);
         (columns, owners) = await GetSheetActivityHandler
             .WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
-        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners);
+        var otherMonths = sheetCopyId is null ? await OtherMonthsAsync(documentId, sheetDefId, key, ct).ConfigureAwait(false) : null;
+        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners, otherMonths);
+    }
+
+    /// <summary>
+    /// A year table with its months in rows is kept whole in one month, and an approval protects the rows of its own month. A change of
+    /// another month's row is for the person who approves that month. A copy of the sheet keeps a table of its own in every month.
+    /// </summary>
+    private async Task<List<RowOfTable>?> OtherMonthsAsync(long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true } || metadata is null
+            || await monthRouter.GetDocumentAsync(documentId, key, ct).ConfigureAwait(false) is not { } document)
+        {
+            return null;
+        }
+
+        var snapshot = await metadata.GetAsync(document.TemplateVersionId, ct).ConfigureAwait(false);
+        var month = key.Value % 100;
+        return
+        [
+            .. from table in snapshot.Sheets.Where(s => s.Id == sheetDefId).SelectMany(s => s.Tables)
+               where RowMonths.Has(table) && monthRouter.AppliesToTable(table)
+               from row in table.Rows
+               where !row.IsDeleted && RowMonths.Of(snapshot, table.Id, row.RowKeyValue) is { } own && own != month
+               select new RowOfTable(table.Id, row.RowKeyValue),
+        ];
     }
 
     /// <summary>Refuses the approval when something was written after the person had read the list.</summary>
