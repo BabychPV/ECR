@@ -7,6 +7,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -155,6 +156,59 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         CalculationIssue Held(string row, string column)
             => new(f.Document.DocumentId, f.Period, f.Document.TableDefId, null, row, 0, f.MethodologyId, run, T0,
                 CalculationIssue.YearResultHeldKind, column, "001000000000", 1);
+    }
+
+    /// <summary>
+    /// A row added after the approval of the first month has no result of the year: one warning per column, the same in the list of issues,
+    /// the row of the document and the summary. A row older than the approval, another month and a returned month give none.
+    /// </summary>
+    [Fact]
+    public async Task Row_added_after_the_approval_of_the_first_month_is_one_warning_per_column()
+    {
+        var f = await ArrangeAsync(202901, yearLayout: true);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, []);
+        string[] codes = ["Z1", "Z2"];
+        var columns = codes
+            .Select(code => new ColumnDef(f.Document.TableDefId, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }), 90, CellDataType.Calculated))
+            .ToArray();
+        db.ColumnDefs.AddRange(columns);
+        await db.SaveChangesAsync();
+        db.CalculationBindings.AddRange(columns.Select(c => new CalculationBinding(f.Document.TableDefId, c.Id, f.MethodologyId, c.Code, "{}")));
+        var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
+        state.Submit(1, T0);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        var (first, last) = (f.Document.RowIds.Min(), f.Document.RowIds.Max());
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.TableRow SET RowDefId = NULL WHERE PeriodKey = {f.Period} AND Id >= {first} AND Id <= {last}");
+
+        await SetAsync(DocumentStatus.Approved, last);
+        Assert.Empty(await ListedAsync());
+        Assert.Equal((0, 0), await RowAsync(f, year: 2029));
+
+        await SetAsync(DocumentStatus.Approved, last - 1);
+        Assert.Equal([("Z1", "100000000000", 1), ("Z2", "100000000000", 1)], await ListedAsync());
+        Assert.Equal((0, 2), await RowAsync(f, year: 2029));
+        Assert.Equal((0, 2), await RowAsync(f, new PeriodKeyFilter(f.Period)));
+        Assert.Equal(1, await YearSummaryAsync(f, 2029));
+
+        await SetAsync(DocumentStatus.Submitted, null);
+        Assert.Empty(await ListedAsync());
+        Assert.Equal((0, 0), await RowAsync(f, year: 2029));
+
+        async Task SetAsync(DocumentStatus status, long? mark)
+            => Assert.Equal(1, await db.ApprovalStates.Where(a => a.Id == state.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, status).SetProperty(a => a.ApprovedRowMark, mark)));
+
+        async Task<List<(string?, string?, int?)>> ListedAsync()
+        {
+            var store = new CalculationIssueStore(db, new TestClock(T0));
+            var rows = await store.ListAsync(f.Document.DocumentId, f.Period, null, CancellationToken.None);
+            var ofYear = await store.ListForPeriodsAsync(f.Document.DocumentId, [f.Period, f.Period + 1], null, CancellationToken.None);
+            Assert.Equal(rows.Select(r => (r.Kind, r.RowKey, r.StepCode)), ofYear[f.Period].Select(r => (r.Kind, r.RowKey, r.StepCode)));
+            Assert.Empty(ofYear[f.Period + 1]);
+            return [.. rows.Select(r => (r.StepCode, r.ErrorCode, r.AffectedCount))];
+        }
     }
 
     /// <summary>A rule of a table relation is saved as <c>REL-</c> and the code of the relation, which may be long.</summary>

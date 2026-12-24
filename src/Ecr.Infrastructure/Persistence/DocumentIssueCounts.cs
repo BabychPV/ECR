@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs
 using System.Text.Json;
 using Ecr.Application.Documents.Issues;
+using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
@@ -210,6 +211,14 @@ internal static class DocumentIssueCounts
         WHERE q.Kind <> N'{CalculationIssue.RowInactiveKind}'
           AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = q.DocumentId AND h.code = s.Code AND h.copy = ISNULL(q.SheetCopyId, 0));
 
+        -- Rows without a result of the year, because the first month was approved before them: one per column, as in the list.
+        DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = @issueCalculated;
+        INSERT INTO @problems (d, p, t, copy, r, kind, s)
+        SELECT DISTINCT a.DocumentId, a.PeriodKey, t.Id, 0, c.Code, N'{ICalculationIssueStore.YearResultMissing}', s.Id
+        FROM @docs x
+        {LateRowYearResults.ColumnsSql}
+          AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = a.DocumentId AND h.code = s.Code AND h.copy = 0);
+
         -- Submitted or approved, once per sheet and month that has something to count.
         DECLARE @locked TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, copy bigint NOT NULL, yearly bit NOT NULL, PRIMARY KEY (d, p, s, copy));
         INSERT INTO @locked (d, p, s, copy, yearly)
@@ -239,20 +248,20 @@ internal static class DocumentIssueCounts
             JOIN wf.ValidationResult v ON v.Id = q.id
             WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
               AND EXISTS (SELECT 1 FROM @problems y
-                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}'));
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}'));
             DELETE o FROM @problems o
             JOIN @rows q ON q.d = o.d AND q.p = o.p
             CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
                                 COLLATE Latin1_General_BIN2 AS txt) k
             CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
-            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}') AND f.at > 0
+            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}') AND f.at > 0
               AND NOT EXISTS (SELECT 1 FROM @locked l
                               WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
                                 AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
             IF EXISTS (SELECT 1 FROM @findings)
                 DELETE o FROM @problems o
                 JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
-                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}')
+                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}')
                   AND NOT EXISTS (SELECT 1 FROM @locked l
                                   WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
         END;
@@ -445,6 +454,7 @@ internal static class DocumentIssueCounts
                 Text("@issueCountsMarker", CheckIssueCounts.CountsMarker),
                 Text("@issueSavedStart", CheckIssueCounts.SavedStart),
                 new SqlParameter("@issueApproved", (int)DocumentStatus.Approved),
+                new SqlParameter("@issueCalculated", (byte)CellDataType.Calculated),
                 Text("@issueNoteEnd", "}"),
                 Text("@issueRowsMarker", CheckIssueCounts.RowsMarker),
                 new SqlParameter("@issueExact", exact),
