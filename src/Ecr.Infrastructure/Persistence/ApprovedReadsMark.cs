@@ -95,7 +95,10 @@ internal static class ApprovedReadsMark
 
         """;
 
-    private const string ColumnsSql = WindowSql + "SELECT DISTINCT ColumnDefId AS [Value] FROM @w WHERE Origin NOT IN " + CalcOrigins + ";";
+    /// <summary>The written columns of the window, and 0 where a month has more records than the window: it is named whatever they hold.</summary>
+    private const string ColumnsSql =
+        WindowSql + "SELECT ColumnDefId AS [Value] FROM @w WHERE Origin NOT IN " + CalcOrigins
+        + " UNION SELECT 0 FROM @w GROUP BY PeriodKey HAVING COUNT(*) > @rows;";
 
     /// <summary>
     /// For every approved sheet the first cell of an earlier month, among the newest records, whose value is not the one of the first record
