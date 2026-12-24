@@ -47,7 +47,7 @@ public sealed partial class ReportViewYearComputedTests
             {
                 var row = Assert.Single(await QueryAsync(
                     $"SELECT _Month, _PeriodKey FROM rpt.[{Sanitize($"v_{tpl}_S_T")}_mm] WHERE _DocumentId = {doc} AND _RowKey = N'R2'"));
-                Assert.Equal((month, month == 0 ? 209901 : 209900 + month), (Convert.ToInt32(row[0]), (int)row[1]!));
+                Assert.Equal((month, month == 0 ? 209901 : 209900 + month), (Convert.ToInt32(row[0], System.Globalization.CultureInfo.InvariantCulture), (int)row[1]!));
             }
         }
         finally
