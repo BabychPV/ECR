@@ -709,6 +709,9 @@ public sealed record CalculationFreshness(
     /// <summary>Approved sheets of the month: no run calculates them any more, so nothing asked of them could be cleared.</summary>
     public IReadOnlyCollection<int> ApprovedSheets { get; init; } = [];
 
+    /// <summary>The sheets the document has; <c>null</c> - it keeps no list of them.</summary>
+    public IReadOnlyCollection<int>? IncludedSheets { get; init; }
+
     /// <summary>
     /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of
     /// the whole document, so it can say yes to a change the sheet doesn't read; "no" is certain.

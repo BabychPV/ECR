@@ -231,7 +231,9 @@ public static class SubmitBlockChecks
         }
 
         foreach (var source in snapshot.Sheets.Where(
-                     s => s.Id != sheetDefId && !ofMonth.ApprovedSheets.Contains(s.Id) && (sheetIsBehind || ofMonth.IsBehind(s.Id))))
+                     s => s.Id != sheetDefId && !ofMonth.ApprovedSheets.Contains(s.Id)
+                          && ofMonth.IncludedSheets?.Contains(s.Id) != false // Nobody can calculate a sheet the document doesn't have.
+                          && (sheetIsBehind || ofMonth.IsBehind(s.Id))))
         {
             var tables = source.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToList();
             if (!tables.Exists(sources.Tables.Contains))
