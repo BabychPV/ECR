@@ -2149,15 +2149,23 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [frozenColumns, drawn?.headerGroups, drawn?.columns],
   );
 
-  // Changing the freezing rebuilds the viewports: the old selection/focus (global indexes) would point to the wrong place.
+  // Changing the freezing rebuilds the viewports, and the grid forgets its cursor. The chosen cells stay the same: they are counted over all columns.
+  // ⛔ Dropped here before: the person's choice of frozen columns comes from the server after the table, and what was pasted into the cell clicked
+  // meanwhile went into the first cell of the table, or nowhere without a word.
   const lastFrozenCount = useRef(frozenCount);
   useEffect(() => {
     if (lastFrozenCount.current === frozenCount) return;
     lastFrozenCount.current = frozenCount;
-    selection.current = null;
-    totalsSelection.current = null;
-    publishFocus(tableInstanceId, periodKey, null);
-    publishSelection(tableInstanceId, periodKey, null);
+    const node = gridContainer.current;
+    const chosen = selection.current;
+    const active = document.activeElement;
+    if (node === null || chosen === null || (active !== null && active !== document.body && !node.contains(active))) return;
+    // The cursor goes back. Several chosen cells stay chosen without it: the grid would make one cell of them.
+    const { anchor, range } = chosen;
+    if (range.fromRow !== range.toRow || range.fromColumn !== range.toColumn) return;
+    void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false).then((revealed) => {
+      if (revealed && selection.current === chosen) publishFocus(tableInstanceId, periodKey, anchor);
+    });
   }, [frozenCount, tableInstanceId, periodKey]);
 
   // ⚠ `overrides` overrides the slice value only for cells confirmed
