@@ -128,13 +128,13 @@ for (const width of [1366, 1100]) {
     expect((lineBox?.y ?? 0) + (lineBox?.height ?? 0), 'the line is above the table').toBeLessThanOrEqual(grid);
     const approve = page.getByTestId('document-approve');
     await expect(approve).toHaveAttribute('aria-disabled', 'true');
-    const reason = page.getByText('Wait until they are in the sheet and calculated', { exact: false });
+    const reason = page.getByRole('tooltip').filter({ hasText: 'Wait until they are in the sheet and calculated' });
     await approve.focus();
-    await expect(reason.first()).toBeVisible();
+    await expect(reason).toBeVisible();
     await page.keyboard.press('Escape');
     await approve.blur();
     await approve.hover();
-    await expect(reason.first()).toBeVisible();
+    await expect(reason).toBeVisible();
     await page.screenshot({ path: `${Shots}/reading-${String(width)}.png` });
 
     refresh = { state: 'Failed', percent: 0, sources: 'Meters', failedAt: new Date().toISOString() };
