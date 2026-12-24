@@ -154,10 +154,10 @@ async function arrange(page: Page, tracked: CreatedPermitTypes): Promise<Scenari
   // Стовпці з рядками з дозволу — лише для читання (сервер: `bindingNotReadOnly`); коди збігаються з полями типу.
   await ok(await page.request.put(`${base}/tables/${table.id}/columns/Name`, { data: sheetColumn(0, 'Name') }), 'стовпець Name');
   await ok(await page.request.put(`${base}/tables/${table.id}/columns/Note`, { data: sheetColumn(1, 'Note') }), 'стовпець Note');
-  // Правило «за об'єктом і кінцем періоду» вимагає в шапці поле `Facility` (сервер: `bindingFacilityFieldMissing`).
+  // Правило «за об'єктом і кінцем періоду» вимагає в шапці поле з роллю `document.facility` (сервер: `bindingFacilityFieldMissing`).
   await ok(
     await page.request.put(`${base}/header-fields/Facility`, {
-      data: { dataType: 'String', isRequired: false, labelL10n: { en: 'Facility' }, lookupRegistryDefId: null, ordinal: 0 },
+      data: { dataType: 'String', isRequired: false, labelL10n: { en: 'Facility' }, lookupRegistryDefId: null, ordinal: 0, systemRole: 'document.facility' },
     }),
     'поле шапки Facility',
   );

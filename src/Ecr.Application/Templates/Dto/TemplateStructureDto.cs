@@ -298,6 +298,9 @@ public sealed record TemplateRowDto(
     /// <summary>Short formula target of a calculated row; <c>null</c> - only the full row key addresses it.</summary>
     public string? CalculationTarget { get; init; }
 
+    /// <summary>Month of the row in a year table with months in rows; <c>null</c> - that of the row above it, or every month.</summary>
+    public byte? MonthNumber { get; init; }
+
     /// <summary>
     /// ✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без
     /// прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.

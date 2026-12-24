@@ -233,7 +233,7 @@ public sealed class DocumentTablesPermitBindingTests(SqlServerFixture sql)
         limit.SetReadOnly(true);
         limit.SetNumericFormat(12, 3);
         db.HeaderFieldDefs.Add(new HeaderFieldDef(
-            doc.TemplateVersionId, EcrCode.Create("Facility"), Name("Facility"), 1, CellDataType.String));
+            doc.TemplateVersionId, EcrCode.Create("Facility"), Name("Facility"), 1, CellDataType.String).InRole("document.facility"));
 
         // Без складу аркушів документа `EnsureTableInstancesAsync` нічого не створює.
         db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(doc.DocumentId, doc.SheetDefId));

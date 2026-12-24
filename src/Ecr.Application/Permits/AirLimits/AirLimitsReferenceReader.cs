@@ -15,17 +15,27 @@ public sealed class AirLimitsReferenceReader(AirLimitsSettingsAccessor accessor)
     public async Task<IReadOnlyList<RegistryEntryReferenceDto>> ListAsync(int registryDefId, long entryId, CancellationToken ct)
     {
         var data = accessor.Data;
-        AirTables tables;
-        try
+        var result = new List<RegistryEntryReferenceDto>();
+        foreach (var type in await data.TypesAsync(ct).ConfigureAwait(false))
         {
-            tables = await data.TablesAsync(ct).ConfigureAwait(false);
-        }
-        catch (BusinessRuleException)
-        {
-            // The type is not provisioned: nothing can point at the entry.
-            return [];
+            _ = await data.SelectAsync(type.Code, ct).ConfigureAwait(false);
+            try
+            {
+                result.AddRange(await ListAsync(data, await data.TablesAsync(ct).ConfigureAwait(false), registryDefId, entryId, ct).ConfigureAwait(false));
+            }
+            catch (BusinessRuleException ex) when (ex.Details?.GetValueOrDefault("messageKey") as string == AirLimitsKeys.NotProvisioned)
+            {
+                // No NAE tree: nothing can point at the entry. A missing role is not hidden: "no references" would then be a guess.
+            }
         }
 
+        _ = await data.SelectAsync(null, ct).ConfigureAwait(false);
+        return [.. result.OrderBy(r => r.PermitNumber, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.PermitId)];
+    }
+
+    private static async Task<IReadOnlyList<RegistryEntryReferenceDto>> ListAsync(
+        AirLimitsData data, AirTables tables, int registryDefId, long entryId, CancellationToken ct)
+    {
         Dictionary<long, AirRow> sources;
         Dictionary<long, AirRow>? substanceRows = null;
 
@@ -78,8 +88,8 @@ public sealed class AirLimitsReferenceReader(AirLimitsSettingsAccessor accessor)
                     return new RegistryEntryReferenceDto(
                         "permit",
                         g.Key,
-                        permit.Text("Permit_Number") ?? permit.Entry.Code,
-                        AirLimitsSchema.TypeCode,
+                        tables.PermitNumber(permit) ?? permit.Entry.Code,
+                        tables.TypeCode,
                         permit.Entry.ValidFrom,
                         permit.Entry.ValidTo,
                         g.Sum(s => counts.GetValueOrDefault(s.Entry.Id)));

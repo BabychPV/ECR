@@ -798,29 +798,6 @@
         ],
         "type": "object"
       },
-      "AirLimitsSchemaDto": {
-        "description": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them\n(«Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).",
-        "properties": {
-          "sourcesTable": {
-            "description": "Table of sources (one row per NAE in the permit).",
-            "type": "string"
-          },
-          "substancesTable": {
-            "description": "Table of substances (one row per NAE and substance).",
-            "type": "string"
-          },
-          "typeCode": {
-            "description": "Permit type code.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "typeCode",
-          "sourcesTable",
-          "substancesTable"
-        ],
-        "type": "object"
-      },
       "AirRegionCodeDto": {
         "description": "One region.",
         "properties": {
@@ -17539,6 +17516,12 @@
           "ordinal": {
             "format": "int32",
             "type": "integer"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -25583,6 +25566,61 @@
         ],
         "type": "object"
       },
+      "PermitHeaderFieldUsageDto": {
+        "description": "A published header field and how many permits have a value in it.",
+        "properties": {
+          "code": {
+            "description": "Code of the field.",
+            "type": "string"
+          },
+          "valueCount": {
+            "description": "Permits with a value.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "valueCount"
+        ],
+        "type": "object"
+      },
+      "PermitHeaderRoleDto": {
+        "description": "A role the application or the reports look for in the header of a permit type.",
+        "properties": {
+          "code": {
+            "description": "Role as it stands in `systemRole` of a header field.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Data type of a field that can hold the role.",
+            "type": "string"
+          },
+          "publishedField": {
+            "description": "Code of the field that holds the role in the published version; `null` - none, or never published.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportColumn": {
+            "description": "The role is a fixed flag column of the permit report.",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "A type without this role is not published.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "dataType",
+          "required",
+          "reportColumn",
+          "publishedField"
+        ],
+        "type": "object"
+      },
       "PermitHistoryItemDto": {
         "description": "One permit of a history and the days it is in force.",
         "properties": {
@@ -26670,6 +26708,13 @@
               "string"
             ]
           },
+          "systemRole": {
+            "description": "Role of the column for the application (`air.quantity`); `null` - an ordinary column.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitId": {
             "description": "Одиниця виміру; `null` — безрозмірне.",
             "format": "int32",
@@ -26721,9 +26766,16 @@
             "type": "boolean"
           },
           "headerFields": {
-            "description": "Поля шапки дозволу (фіксовані системою).",
+            "description": "Fields of the permit header with their roles.",
             "items": {
               "$ref": "#/components/schemas/PermitTypeColumnDto"
+            },
+            "type": "array"
+          },
+          "headerRoles": {
+            "description": "What the application and the reports look for in the header, and the field that holds each role in the published version.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderRoleDto"
             },
             "type": "array"
           },
@@ -26791,7 +26843,8 @@
           "tables",
           "rules",
           "publishedAt",
-          "updatedAt"
+          "updatedAt",
+          "headerRoles"
         ],
         "type": "object"
       },
@@ -26944,6 +26997,13 @@
               "$ref": "#/components/schemas/PermitTypeRuleDto"
             },
             "type": "array"
+          },
+          "systemRole": {
+            "description": "Role of the table for the application (`air.sources`); `null` - an ordinary table.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -27004,6 +27064,13 @@
       "PermitTypeUsageDto": {
         "description": "Використання типу дозволу даними: скільки дозволів (екземплярів) і скільки рядків у кожній опублікованій таблиці.\nЛише кількості - жодних значень чи ідентифікаторів записів.",
         "properties": {
+          "headerFields": {
+            "description": "Published header fields and how many permits have a value in each; a field only in the draft is not here.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderFieldUsageDto"
+            },
+            "type": "array"
+          },
           "instanceCount": {
             "description": "Скільки живих дозволів цього типу (чернетки теж: їхні дані втратилися б так само).",
             "format": "int32",
@@ -27017,7 +27084,6 @@
             "type": "array"
           },
           "usedInDocumentCount": {
-            "default": 0,
             "description": "У скількох документах (проєктів, документи яких читач бачить) обрано значенням шапки чи комірки або стоїть в історії\nдозволів бодай один дозвіл типу (B56: документи, не сегменти); 0 — ніде (або читач не бачить жодного проєкту).",
             "format": "int32",
             "type": "integer"
@@ -27025,7 +27091,9 @@
         },
         "required": [
           "instanceCount",
-          "tables"
+          "tables",
+          "usedInDocumentCount",
+          "headerFields"
         ],
         "type": "object"
       },
@@ -32242,6 +32310,13 @@
             "$ref": "#/components/schemas/LocalizedText",
             "description": "Підпис мовами каталогу."
           },
+          "systemRole": {
+            "description": "Role of the field for the application; `null` - an ordinary field (or an answer that gives no roles).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitId": {
             "description": "Одиниця для числових полів; `null` — безрозмірне.",
             "format": "int32",
@@ -32334,6 +32409,13 @@
                 "$ref": "#/components/schemas/RegistryRelationKind",
                 "description": "Посилання чи композиція (`D-155`) — лише для нового поля `Lookup`; `null` —\nпосилання (для наявного поля — без змін). У наявного не змінюється."
               }
+            ]
+          },
+          "systemRole": {
+            "description": "Role of the field for the application (`substance.code`, `nae.code`): the field is found by it, whatever its code. Empty string -\nremove the role; `null` - unchanged. One role - one field of a registry.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "unitId": {
@@ -33820,6 +33902,16 @@
           "category": {
             "description": "Категорія.",
             "type": "string"
+          },
+          "headerFields": {
+            "description": "All header fields with their roles; `null` - the header is left as it is.",
+            "items": {
+              "$ref": "#/components/schemas/PermitTypeColumnDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "nameL10n": {
             "additionalProperties": {
@@ -35469,6 +35561,13 @@
           "labelL10n": {
             "$ref": "#/components/schemas/LocalizedText"
           },
+          "monthNumber": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "ordinal": {
             "format": "int32",
             "type": "integer"
@@ -36532,6 +36631,13 @@
               "null",
               "integer"
             ]
+          },
+          "systemRole": {
+            "description": "Role of the field for the application (`document.facility`); empty string - remove, `null` - unchanged.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -37203,6 +37309,14 @@
             },
             "description": "Підпис рядка мовами каталогу.",
             "type": "object"
+          },
+          "monthNumber": {
+            "description": "Month of the row in a year table with months in rows (1-12); 0 - remove; `null` - keep.",
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "ordinal": {
             "description": "`null` — новий рядок стає останнім за порядком.",
@@ -45818,6 +45932,12 @@
           "ordinal": {
             "format": "int32",
             "type": "integer"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -46046,6 +46166,12 @@
           },
           "registry": {
             "type": "string"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -46288,6 +46414,12 @@
           },
           "relationKind": {
             "$ref": "#/components/schemas/RegistryRelationKind"
+          },
+          "systemRole": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "unit": {
             "type": [
@@ -46572,6 +46704,13 @@
           },
           "labelL10n": {
             "$ref": "#/components/schemas/LocalizedText"
+          },
+          "monthNumber": {
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "ordinal": {
             "format": "int32",
@@ -47181,6 +47320,14 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "monthNumber": {
+            "description": "Month of the row in a year table with months in rows; `null` - that of the row above it, or every month.",
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "ordinal": {
@@ -50369,36 +50516,6 @@
         ]
       }
     },
-    "/api/v1/air-limits/schema": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/AirLimitsSchemaDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes\nreveal no permit data.",
-        "tags": [
-          "AirLimits"
-        ]
-      }
-    },
     "/api/v1/air-limits/scope-codes": {
       "get": {
         "responses": {
@@ -50452,6 +50569,16 @@
     "/api/v1/air-limits/scope-fields": {
       "get": {
         "description": "A missing registry is not created: `registryFound = false`, no options (empty state).",
+        "parameters": [
+          {
+            "description": "Permit type; without it - the first type with emission tables.",
+            "in": "query",
+            "name": "typeCode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

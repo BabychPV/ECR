@@ -100,6 +100,44 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Ecr.Application.Permits.Dto.PermitHeaderFieldUsageDto>> CountHeaderValuesAsync(
+        int headerRegistryDefId, CancellationToken ct)
+        => await db.RegistryFieldDefs.AsNoTracking()
+            .Where(f => f.RegistryDefId == headerRegistryDefId)
+            .OrderBy(f => f.Ordinal)
+            .Select(f => new Ecr.Application.Permits.Dto.PermitHeaderFieldUsageDto(
+                f.Code,
+                db.RegistryValues.Count(v => v.RegistryFieldDefId == f.Id
+                                             && db.RegistryEntries.Any(e => e.Id == v.RegistryEntryId && !e.IsDeleted)
+                                             && (v.ValueString != null || v.ValueNumeric != null || v.ValueDate != null
+                                                 || v.ValueBool != null || v.ValueRefEntryId != null))))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PermitReportMonth>> LockApprovedReportMonthsAsync(string typeCode, CancellationToken ct)
+        => await db.Database.SqlQuery<PermitReportMonth>($"""
+            SELECT DISTINCT s.Code AS StreamCode, p.PeriodKey, r.PermitFlagField AS FlagField
+              FROM calc.CalcSubject AS s
+              JOIN calc.CalcSubjectPermitRule AS r ON r.CalcSubjectId = s.Id
+              JOIN calc.CalcSubjectPeriod AS p WITH (HOLDLOCK) ON p.CalcSubjectId = s.Id
+             WHERE s.PermitTypeCode = {typeCode} AND s.SourceEntityId IS NOT NULL
+               AND p.Status = {(byte)Ecr.Domain.Entities.Calculations.CalcSubjectPeriodStatus.Approved}
+            """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PermitReportWindow>> ReadReportWindowsAsync(string typeCode, CancellationToken ct)
+        => await db.Database.SqlQuery<PermitReportWindow>($"""
+            SELECT w.PermitFlagField AS FlagField, w.PermitId, w.PermitNumber, w.ValidFrom, w.ValidTo
+              FROM rpt.v_CalcSubjectPermitWindow AS w
+             WHERE w.PermitTypeCode = {typeCode}
+            """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task RemoveDraftTypeAsync(PermitTypeDef type, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(type);

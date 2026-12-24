@@ -89,7 +89,7 @@ public sealed class RenewPermitHandler(
         // Швидка відмова без транзакції й замка; вирішує перевірка ПІД замком нижче.
         EnsureNoTwin(all);
 
-        var values = PermitInput.HeaderValues(source.Number, source.Location, null, null, source.Flags, clearEmpty: false);
+        var values = PermitInput.HeaderValues(view.Header, source.Number, source.Location, null, null, source.Flags, clearEmpty: false);
         long createdId = 0;
         var copied = 0;
 

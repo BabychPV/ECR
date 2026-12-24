@@ -309,47 +309,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/air-limits/schema": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * ✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes
-         *     reveal no permit data.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AirLimitsSchemaDto"];
-                        "text/json": components["schemas"]["AirLimitsSchemaDto"];
-                        "text/plain": components["schemas"]["AirLimitsSchemaDto"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/air-limits/scope-codes": {
         parameters: {
             query?: never;
@@ -416,7 +375,10 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Permit type; without it - the first type with emission tables. */
+                    typeCode?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -41309,18 +41271,6 @@ export interface components {
              */
             version: number;
         };
-        /**
-         * @description ✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them
-         *     («Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).
-         */
-        AirLimitsSchemaDto: {
-            /** @description Table of sources (one row per NAE in the permit). */
-            sourcesTable: string;
-            /** @description Table of substances (one row per NAE and substance). */
-            substancesTable: string;
-            /** @description Permit type code. */
-            typeCode: string;
-        };
         /** @description One region. */
         AirRegionCodeDto: {
             /** @description Areas used in the region, by code (`-` style "no area" code included when NAE exist without one). */
@@ -49308,6 +49258,7 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** Format: int32 */
             ordinal: number;
+            systemRole?: null | string;
         };
         /** @description Група у запиті заміни дерева. */
         HeaderGroupInputDto: {
@@ -53230,6 +53181,29 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description A published header field and how many permits have a value in it. */
+        PermitHeaderFieldUsageDto: {
+            /** @description Code of the field. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Permits with a value.
+             */
+            valueCount: number;
+        };
+        /** @description A role the application or the reports look for in the header of a permit type. */
+        PermitHeaderRoleDto: {
+            /** @description Role as it stands in `systemRole` of a header field. */
+            code: string;
+            /** @description Data type of a field that can hold the role. */
+            dataType: string;
+            /** @description Code of the field that holds the role in the published version; `null` - none, or never published. */
+            publishedField: null | string;
+            /** @description The role is a fixed flag column of the permit report. */
+            reportColumn: boolean;
+            /** @description A type without this role is not published. */
+            required: boolean;
+        };
         /** @description One permit of a history and the days it is in force. */
         PermitHistoryItemDto: {
             /**
@@ -53705,6 +53679,8 @@ export interface components {
             scale: null | number;
             /** @description Код сестринської таблиці того самого типу (`SamePermitTable`). */
             siblingTableCode: null | string;
+            /** @description Role of the column for the application (`air.quantity`); `null` - an ordinary column. */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця виміру; `null` — безрозмірне.
@@ -53724,8 +53700,10 @@ export interface components {
             draftVersion: null | number;
             /** @description Чи показане визначення — чернетка. */
             hasUnpublishedChanges: boolean;
-            /** @description Поля шапки дозволу (фіксовані системою). */
+            /** @description Fields of the permit header with their roles. */
             headerFields: components["schemas"]["PermitTypeColumnDto"][];
+            /** @description What the application and the reports look for in the header, and the field that holds each role in the published version. */
+            headerRoles: components["schemas"]["PermitHeaderRoleDto"][];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -53830,6 +53808,8 @@ export interface components {
             order: number;
             /** @description Перевірки таблиці. */
             rules: components["schemas"]["PermitTypeRuleDto"][];
+            /** @description Role of the table for the application (`air.sources`); `null` - an ordinary table. */
+            systemRole?: null | string;
         };
         /** @description Короткий опис таблиці в переліку типів. */
         PermitTypeTableSummaryDto: {
@@ -53860,6 +53840,8 @@ export interface components {
          *     Лише кількості - жодних значень чи ідентифікаторів записів.
          */
         PermitTypeUsageDto: {
+            /** @description Published header fields and how many permits have a value in each; a field only in the draft is not here. */
+            headerFields: components["schemas"]["PermitHeaderFieldUsageDto"][];
             /**
              * Format: int32
              * @description Скільки живих дозволів цього типу (чернетки теж: їхні дані втратилися б так само).
@@ -53871,7 +53853,6 @@ export interface components {
              * Format: int32
              * @description У скількох документах (проєктів, документи яких читач бачить) обрано значенням шапки чи комірки або стоїть в історії
              *     дозволів бодай один дозвіл типу (B56: документи, не сегменти); 0 — ніде (або читач не бачить жодного проєкту).
-             * @default 0
              */
             usedInDocumentCount: number;
         };
@@ -56474,6 +56455,8 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** @description Підпис мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
+            /** @description Role of the field for the application; `null` - an ordinary field (or an answer that gives no roles). */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця для числових полів; `null` — безрозмірне.
@@ -56515,6 +56498,11 @@ export interface components {
              */
             ordinal: number;
             relationKind?: null | components["schemas"]["RegistryRelationKind"];
+            /**
+             * @description Role of the field for the application (`substance.code`, `nae.code`): the field is found by it, whatever its code. Empty string -
+             *     remove the role; `null` - unchanged. One role - one field of a registry.
+             */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця значення.
@@ -57152,6 +57140,8 @@ export interface components {
         ReplacePermitTypeRequest: {
             /** @description Категорія. */
             category: string;
+            /** @description All header fields with their roles; `null` - the header is left as it is. */
+            headerFields?: null | components["schemas"]["PermitTypeColumnDto"][];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -57842,6 +57832,8 @@ export interface components {
             id: number;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            monthNumber?: null | number;
             /** Format: int32 */
             ordinal: number;
             parentRowKey: null | string;
@@ -58363,6 +58355,8 @@ export interface components {
              * @description `null` — нове поле стає останнім за порядком.
              */
             ordinal: null | number;
+            /** @description Role of the field for the application (`document.facility`); empty string - remove, `null` - unchanged. */
+            systemRole?: null | string;
         };
         /** @description Body of `PUT /api/v1/air-limits/import-profiles/{code}` (create or replace). */
         SaveImportProfileRequest: {
@@ -58640,6 +58634,11 @@ export interface components {
             labelL10n: {
                 [key: string]: string;
             };
+            /**
+             * Format: uint8
+             * @description Month of the row in a year table with months in rows (1-12); 0 - remove; `null` - keep.
+             */
+            monthNumber?: null | number;
             /**
              * Format: int32
              * @description `null` — новий рядок стає останнім за порядком.
@@ -62518,6 +62517,7 @@ export interface components {
             lookupRegistry: null | string;
             /** Format: int32 */
             ordinal: number;
+            systemRole?: null | string;
         };
         /** @description Група заголовків колонок. */
         TemplatePackageHeaderGroupDto: {
@@ -62578,6 +62578,7 @@ export interface components {
             /** Format: int32 */
             ordinal: number;
             registry: string;
+            systemRole?: null | string;
         };
         /** @description Тип дозволу. */
         TemplatePackagePermitTypeDto: {
@@ -62635,6 +62636,7 @@ export interface components {
             ordinal: number;
             refRegistry: null | string;
             relationKind: components["schemas"]["RegistryRelationKind"];
+            systemRole?: null | string;
             unit: null | string;
         };
         /** @description Ключ довідника. */
@@ -62701,6 +62703,8 @@ export interface components {
             exportName?: null | string;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            monthNumber?: null | number;
             /** Format: int32 */
             ordinal: number;
             parentRowKey: null | string;
@@ -62873,6 +62877,11 @@ export interface components {
             isReadOnly: boolean;
             /** @description Локалізований підпис. */
             label: null | string;
+            /**
+             * Format: uint8
+             * @description Month of the row in a year table with months in rows; `null` - that of the row above it, or every month.
+             */
+            monthNumber?: null | number;
             /**
              * Format: int32
              * @description Порядок відображення; презентаційне поле.

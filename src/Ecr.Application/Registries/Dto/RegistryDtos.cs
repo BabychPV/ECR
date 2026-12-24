@@ -125,6 +125,7 @@ public enum RegistryDefKind
 /// Значення веде сервер, а не користувач (НАЕ: <c>RegionCode</c>/<c>AreaCode</c> виводяться з предків, <c>AfPath</c> пише
 /// завантаження з AF); введене в запиті ігнорується. <c>null</c> — відповідь, що ознаки не рахує (не опис довідника); опис дає її завжди.
 /// </param>
+/// <param name="SystemRole">Role of the field for the application; <c>null</c> - an ordinary field (or an answer that gives no roles).</param>
 public sealed record RegistryFieldDto(
     int Id,
     string Code,
@@ -136,7 +137,8 @@ public sealed record RegistryFieldDto(
     int? UnitId,
     int? LevelId = null,
     string? LevelCode = null,
-    bool? IsReadOnly = null);
+    bool? IsReadOnly = null,
+    string? SystemRole = null);
 
 /// <summary>
 /// Заведення довідника з нуля — **без жодного поля**.

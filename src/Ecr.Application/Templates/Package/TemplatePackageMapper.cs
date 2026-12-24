@@ -65,7 +65,7 @@ public static class TemplatePackageMapper
                 .OrderBy(f => f.Ordinal).ThenBy(f => f.Code, StringComparer.Ordinal)
                 .Select(f => new TemplatePackageHeaderFieldDto(
                     f.Code, f.LabelL10n, f.Ordinal, f.DataType, f.IsRequired,
-                    context.Registry(f.LookupRegistryDefId, $"поле шапки {f.Code}")))],
+                    context.Registry(f.LookupRegistryDefId, $"поле шапки {f.Code}"), f.SystemRole))],
             [.. source.SheetGroupRules
                 .OrderBy(r => r.SheetGroup, StringComparer.Ordinal)
                 .ThenBy(r => r.RuleKind)
@@ -430,7 +430,8 @@ public static class TemplatePackageMapper
                     ? null
                     : new SortedDictionary<string, int>(r.ExportAliases.ToDictionary(), StringComparer.Ordinal),
                 r.CalculationRole == Domain.Enums.RowCalculationRole.None ? null : r.CalculationRole,
-                r.CalculationTarget);
+                r.CalculationTarget,
+                r.MonthNumber);
         }
 
         private List<TemplatePackageFormulaDto> Formulas(
@@ -637,7 +638,8 @@ public static class TemplatePackageMapper
                     Registry(f.RefRegistryDefId, $"{owner}, поле {f.Code}"),
                     f.RelationKind,
                     f.OnParentDelete,
-                    Level(f.LevelId, $"{owner}, поле {f.Code}")))
+                    Level(f.LevelId, $"{owner}, поле {f.Code}"),
+                    f.SystemRole))
                 .ToList();
 
             var levels = registry.Levels
@@ -764,7 +766,7 @@ public static class TemplatePackageMapper
                 [.. permit.Tables
                     .OrderBy(t => t.Ordinal).ThenBy(t => t.Code, StringComparer.Ordinal)
                     .Select(t => new TemplatePackagePermitTableDto(
-                        t.Code, t.NameL10n, t.Ordinal, Registry(t.RegistryDefId, $"{owner}, таблиця {t.Code}") ?? string.Empty))],
+                        t.Code, t.NameL10n, t.Ordinal, Registry(t.RegistryDefId, $"{owner}, таблиця {t.Code}") ?? string.Empty, t.SystemRole))],
                 [.. fields
                     .OrderBy(f => f.Registry, StringComparer.Ordinal)
                     .ThenBy(f => f.Field, StringComparer.Ordinal)]);
