@@ -118,11 +118,11 @@ public sealed partial class ArchivedYearOwnerMonthApiTests(SqlServerFixture sql)
         }
     }
 
-    private Task ArchiveAsync(TestDocument doc, int last = Last)
+    private Task ArchiveAsync(TestDocument doc)
         => ExecuteAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT ProjectId FROM doc.Period WHERE PeriodKey BETWEEN {January} AND {Last});
-            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {January}, @ToPeriodKey = {last};
+            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {January}, @ToPeriodKey = {Last};
             """);
 
     private Task RestoreAsync(TestDocument doc)

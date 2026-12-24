@@ -41,10 +41,10 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
                     INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
                     VALUES ({January}, @late, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 3333.25, 0, 0);
                     """),
-                async last =>
+                async () =>
                 {
+                    await ArchiveAsync(doc).ConfigureAwait(false);
                     archived = true;
-                    await ArchiveAsync(doc, last).ConfigureAwait(false);
                 })).ConfigureAwait(false);
         }
         finally
@@ -59,8 +59,5 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
     }
 
     private sealed record ApprovedJanuary(
-        TestDocument Doc, string UserName, Func<Task> AddLateRowAsync, Func<int, Task> ArchiveUpToAsync)
-    {
-        public Task ArchiveAsync() => ArchiveUpToAsync(Last);
-    }
+        TestDocument Doc, string UserName, Func<Task> AddLateRowAsync, Func<Task> ArchiveAsync);
 }

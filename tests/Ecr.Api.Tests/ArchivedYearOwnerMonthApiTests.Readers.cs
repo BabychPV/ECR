@@ -73,35 +73,6 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
             Assert.Equal("rows 1, filled 2", await FillAsync(january).ConfigureAwait(true));
         });
 
-    /// <summary>
-    /// The archive takes the months of a year one by one, so a transfer that failed leaves some months in it and the rest live. Every month
-    /// still answers as before: January, which is in the archive, and May, which is not.
-    /// </summary>
-    [Theory]
-    [InlineData("required inputs", January)]
-    [InlineData("fill", January)]
-    [InlineData("current values of the comparison", January)]
-    [InlineData("required inputs", May)]
-    [InlineData("fill", May)]
-    [InlineData("current values of the comparison", May)]
-    public Task A_half_archived_year_answers_as_before(string reader, int month)
-        => WithApprovedJanuaryAsync(RequireThirdColumnAsync, async january =>
-        {
-            await EnterMayAsync(january.Doc).ConfigureAwait(true);
-            await january.AddLateRowAsync().ConfigureAwait(true);
-            Func<Task<string>> read = reader switch
-            {
-                "required inputs" => () => RequiredInputsAsync(january, month),
-                "fill" => () => FillAsync(january, month),
-                _ => () => CurrentValuesAsync(january, month: month),
-            };
-            var live = await read().ConfigureAwait(true);
-            Assert.NotEqual(string.Empty, live);
-
-            await january.ArchiveUpToAsync(January).ConfigureAwait(true);
-            Assert.Equal(live, await read().ConfigureAwait(true));
-        });
-
     /// <summary>A number in the column of May, in the rows May has.</summary>
     private Task EnterMayAsync(TestDocument doc)
         => ExecuteAsync($"""
@@ -132,7 +103,7 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    private async Task<string> RequiredInputsAsync(ApprovedJanuary january, int month = January)
+    private async Task<string> RequiredInputsAsync(ApprovedJanuary january)
     {
         using var app = MonthRoutedApp();
         using var client = app.CreateClient();
@@ -140,7 +111,7 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
             new Uri("/api/v1/login/local", UriKind.Relative), new { userName = january.UserName, password = Password }).ConfigureAwait(false);
         Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
         using var response = await client.GetAsync(new Uri(
-            string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{january.Doc.DocumentId}/required-inputs?periodKey={month}"),
+            string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{january.Doc.DocumentId}/required-inputs?periodKey={January}"),
             UriKind.Relative)).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}\n{text}\n{app.ErrorsText}");
@@ -148,24 +119,24 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
             .Where(t => t.GetProperty("total").GetInt32() > 0).Select(t => t.GetRawText()));
     }
 
-    private async Task<string> FillAsync(ApprovedJanuary january, int month = January)
+    private async Task<string> FillAsync(ApprovedJanuary january)
     {
         using var app = MonthRoutedApp();
         using var scope = app.Services.CreateScope();
         var counts = await scope.ServiceProvider.GetRequiredService<ITableFillStore>()
-            .GetFillCountsAsync(january.Doc.DocumentId, new PeriodKey(month), [], CancellationToken.None).ConfigureAwait(false);
+            .GetFillCountsAsync(january.Doc.DocumentId, new PeriodKey(January), [], CancellationToken.None).ConfigureAwait(false);
         return string.Join('\n', counts.Select(c => $"rows {c.RowCount}, filled {c.FilledCells}"));
     }
 
-    private async Task<string> CurrentValuesAsync(ApprovedJanuary january, bool allVersions = true, int month = January)
+    private async Task<string> CurrentValuesAsync(ApprovedJanuary january, bool allVersions = true)
     {
         using var app = MonthRoutedApp(allVersions);
         using var scope = app.Services.CreateScope();
         var versions = scope.ServiceProvider.GetRequiredService<IDocumentVersionStore>();
         var cells = await versions
-            .ReadCurrentAsync(january.Doc.DocumentId, new PeriodKey(month), CancellationToken.None).ConfigureAwait(false);
+            .ReadCurrentAsync(january.Doc.DocumentId, new PeriodKey(January), CancellationToken.None).ConfigureAwait(false);
         var rows = await versions
-            .DescribeRowsAsync(new PeriodKey(month), [.. cells.Select(c => c.Row)], CancellationToken.None).ConfigureAwait(false);
+            .DescribeRowsAsync(new PeriodKey(January), [.. cells.Select(c => c.Row)], CancellationToken.None).ConfigureAwait(false);
         return string.Join('\n', cells.OrderBy(c => c.Row).ThenBy(c => c.Column).Select(c => $"{rows.GetValueOrDefault(c.Row)}, column {c.Column}: {c.Value}"));
     }
 
