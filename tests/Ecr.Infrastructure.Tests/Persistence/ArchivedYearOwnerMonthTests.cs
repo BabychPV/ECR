@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ArchivedYearOwnerMonthTests.cs
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -14,6 +16,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -27,8 +30,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "archived-year-owner-month")]
-public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql) : IDisposable
+public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutputHelper output) : IDisposable
 {
+    private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
     private const int First = 205501;
     private const int May = 205505;
     private const int September = 205509;
@@ -176,7 +180,81 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql) : IDisposa
         }
     }
 
+    /// <summary>The price of a month of an archived year: the same commands for one row and for forty; the reads are printed.</summary>
+    [Fact]
+    public async Task An_archived_month_is_read_with_the_same_commands_for_any_number_of_rows()
+    {
+        var one = await CommandsAsync(rows: 1);
+        var forty = await CommandsAsync(rows: 40);
+
+        Assert.True(one > 0, "the commands were not seen");
+        Assert.Equal(one, forty);
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>Commands of one opened month of an archived year; every row shows the numbers of January.</summary>
+    private async Task<int> CommandsAsync(int rows)
+    {
+        var s = await ArrangeAsync(rows);
+        try
+        {
+            await ArchiveAsync(s);
+            var sent = new List<(string Text, List<SqlParameter> Parameters)>();
+            IReadOnlyList<CellRecord> cells;
+            await using (var db = sql.CreateContext())
+            {
+                var store = await StoreAsync(db);
+                using var counter = new SqlClientCommandCounter(new CommandTally(), c =>
+                {
+                    if (Measuring.Value is { Value: true })
+                    {
+                        sent.Add((c.CommandText, [.. c.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+                    }
+
+                    return true;
+                });
+                Measuring.Value = new StrongBox<bool>(true);
+                try
+                {
+                    cells = await store.ReadSliceAsync(s.Months[May].Instance, new PeriodKey(May), CancellationToken.None);
+                }
+                finally
+                {
+                    Measuring.Value = null;
+                }
+            }
+
+            Assert.Equal(rows, cells.Count(c => c.Address.ColumnDefId == s.Shared && c.Value.ValueNumeric == 11m));
+            foreach (var (text, parameters) in sent.Where(x => x.Text.Contains("arc.", StringComparison.Ordinal)))
+            {
+                output.WriteLine($"{rows} row(s): {await ReadsAsync(text, parameters)}");
+            }
+
+            return sent.Count;
+        }
+        finally
+        {
+            await CleanupAsync(s);
+        }
+    }
+
+    /// <summary>Reads per table of a recorded statement. ExecuteNonQuery: these messages do not reach an asynchronous reader.</summary>
+    private async Task<string> ReadsAsync(string text, List<SqlParameter> parameters)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var messages = new List<string>();
+        connection.InfoMessage += (_, args) => messages.Add(args.Message);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SET LANGUAGE us_english; SET STATISTICS IO ON;\n{text};\nSET STATISTICS IO OFF;";
+        command.Parameters.AddRange([.. parameters]);
+        await command.ExecuteNonQueryAsync();
+        return string.Join(", ", messages
+            .SelectMany(m => Regex.Matches(
+                m, @"Table '(\w+)'\. Scan count \d+, logical reads (\d+).*?lob logical reads (\d+)", RegexOptions.None, TimeSpan.FromSeconds(5)))
+            .Select(m => $"{m.Groups[1].Value} {m.Groups[2].Value}+{m.Groups[3].Value}"));
+    }
 
     private sealed record Scene(
         TestDocument Document, string RowKey, int Shared, IReadOnlyDictionary<int, (long Instance, long Row)> Months, string Expected);
@@ -185,19 +263,24 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql) : IDisposa
     /// One row in January, May and September. May holds old copies of everything it does not own: an entered and a calculated column
     /// shared by the year, the entered number of January and the calculated one of September.
     /// </summary>
-    private async Task<Scene> ArrangeAsync()
+    private async Task<Scene> ArrangeAsync(int rows = 1)
     {
         await PartitionBounds.EnsureAsync(sql.ConnectionString, First, Last);
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(
-            May, columnCount: 3, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+            May, columnCount: 3, rowCount: rows, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
         var months = new Dictionary<int, (long Instance, long Row)> { [May] = (document.TableInstanceId, document.RowIds[0]) };
         var rowKey = "";
+        IReadOnlyList<long> januaryRows = [];
         foreach (var period in new[] { First, September })
         {
             var added = await builder.AddPeriodInstanceAsync(document, new PeriodKey(period));
             months[period] = (added.TableInstanceId, added.RowIds[0]);
             rowKey = added.RowKeys[0];
+            if (period == First)
+            {
+                januaryRows = added.RowIds;
+            }
         }
 
         var shared = document.ColumnDefIds[1];
@@ -222,6 +305,15 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql) : IDisposa
         Add(May, sharedCalculated, 22m, true);
         Add(May, january, 32m, false);
         Add(May, september, 52m, true);
+        for (var i = 1; i < rows; i++)
+        {
+            foreach (var (period, row, value) in new[] { (First, januaryRows[i], 11m), (May, document.RowIds[i], 12m) })
+            {
+                db.CellValues.Add(new CellValue(
+                    new CellAddress(new PeriodKey(period), row, shared), document.TableDefId, new CellValueData { ValueNumeric = value }));
+            }
+        }
+
         await db.SaveChangesAsync();
 
         var expected = Text([(shared, 11m, false), (sharedCalculated, 21m, true), (january, 31m, false), (may, 41m, false), (september, 51m, true)]);
