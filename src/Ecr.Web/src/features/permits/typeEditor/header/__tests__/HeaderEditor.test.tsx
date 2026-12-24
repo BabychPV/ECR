@@ -177,6 +177,16 @@ describe('HeaderEditor: the table and the inspector', () => {
     expect(screen.queryByTestId('header-field-inspector')).toBeNull();
   });
 
+  it('with the inspector open a row shows one tag and "+1" with the rest in the tooltip, so "Used as" keeps its room', async () => {
+    const user = userEvent.setup();
+    renderWithMantine(<Harness initial={nineFields()} />);
+    const row = screen.getByRole('row', { name: 'Goes to report A' });
+    expect(within(row).getByText('Flag')).toBeTruthy();
+    await user.click(row);
+    expect(within(screen.getByRole('row', { name: 'Goes to report A' })).getByText('+1').getAttribute('title')).toBe('Flag');
+    expect(within(screen.getByRole('row', { name: 'Goes to report A' })).queryByText('Flag')).toBeNull();
+  });
+
   it('a long name is cut with a tooltip carrying the whole name', () => {
     const long = 'A very long header field name that does not fit in one line of the table at any width';
     const columns = nineFields();

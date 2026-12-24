@@ -280,3 +280,7 @@
 .ph-box-title {
   font-weight: 600;
 }
+
+.ph-more {
+  flex: none;
+}

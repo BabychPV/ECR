@@ -105,7 +105,7 @@ export function HeaderFieldsTable({ columns, roles, selectedCode, compact = fals
                     )}
                     {column.dataType === 'Bool' &&
                       (compact && role !== undefined ? (
-                        <span className="ph-tag" title={t('permits.editor.header.table.flag')} aria-label={t('permits.editor.header.table.flag')}>
+                        <span className="ph-tag ph-more" title={t('permits.editor.header.table.flag')} aria-label={t('permits.editor.header.table.flag')}>
                           +1
                         </span>
                       ) : (
