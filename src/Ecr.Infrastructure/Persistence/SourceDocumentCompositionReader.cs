@@ -643,7 +643,7 @@ public sealed class SourceDocumentCompositionReader(
     private sealed record SourceTable(int TemplateId, int Id, string Code, byte Layout, bool ZeroInputMonthGivesZeroResults);
 
     /// <summary>An original instance of a source table; <c>Monthly</c> - its project has month periods.</summary>
-    /// <param name="Archived">Where the table lies in the archive; <c>null</c> - the live tables.</param>
+    /// <summary>A table of a source; <c>Archived</c> - where it lies in the archive, <c>null</c> - the live tables.</summary>
     private sealed record SourceInstance(
         long Id, long DocumentId, int TableDefId, int PeriodKeyValue, bool Monthly, ArchivedSourceDocuments.Instance? Archived);
 

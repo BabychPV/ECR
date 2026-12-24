@@ -48,6 +48,19 @@ public sealed partial class SourceDocumentReaderTests
         {
             Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == s.DocumentA), "the month is still live");
             Assert.Equal(before, await AnswersAsync(s));
+
+            // The year is being given back and was cut off: its tables and rows are live again, their numbers are not yet.
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+                SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId
+                  FROM arc.TableInstance WHERE PeriodKey = {MovedPeriod} AND DocumentId = {s.DocumentA};
+                INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, ModifiedAt)
+                SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey, r.RowDefId, r.Ordinal, r.IsDeleted, r.ModifiedAt
+                  FROM arc.TableRow AS r
+                  JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                 WHERE i.PeriodKey = {MovedPeriod} AND i.DocumentId = {s.DocumentA};
+                """);
+            Assert.Equal(before, await AnswersAsync(s));
         }
         finally
         {
