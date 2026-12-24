@@ -673,9 +673,15 @@ if ($Documents -gt 0 -or $Upgrade) {
         RedirectStandardError  = "$log.err"
     }
     if ($PrebuiltApp) {
+        # A self-contained publish (the MSI payload) has an exe and no shared framework to run the dll with.
+        $exe = Join-Path $PrebuiltApp 'Ecr.Api.exe'
+        $runtimeConfig = Join-Path $PrebuiltApp 'Ecr.Api.runtimeconfig.json'
         $startArgs.WorkingDirectory = $PrebuiltApp
-        $startArgs.FilePath = 'dotnet'
-        $startArgs.ArgumentList = '"' + (Join-Path $PrebuiltApp 'Ecr.Api.dll') + '"'
+        if ((Test-Path $runtimeConfig) -and (Get-Content $runtimeConfig -Raw) -match '"includedFrameworks"') { $startArgs.FilePath = $exe }
+        else {
+            $startArgs.FilePath = 'dotnet'
+            $startArgs.ArgumentList = '"' + (Join-Path $PrebuiltApp 'Ecr.Api.dll') + '"'
+        }
     }
     else {
         $project = '"' + (Join-Path $root 'src/Ecr.Api') + '"'

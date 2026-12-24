@@ -332,6 +332,32 @@ public sealed class DeployLiveScriptTests
     /// пускає не більше двох pwsh одночасно на всі класи, тож межа рахує й чергу, і холодний старт (що саме з'їло хвилину,
     /// лог не показує). Один запуск на таблицю замість запуску на випадок.
     /// </remarks>
+    [Fact]
+    public void DL_20_пакет_CI_лише_з_повним_SHA_цілим_хешем_і_без_секретів()
+    {
+        const string sha = "1fb9a1589d82b1753d0f98b14f22994548703f16";
+        var output = RunLib($$"""
+            $h = 'a' * 64
+            $files = 'Ecr.Api.exe', 'Ecr.Api.dll', 'Ecr.Worker.exe', 'Ecr.Worker.dll', 'worker.settings.json', 'appsettings.json', 'appsettings.Production.json', 'wwwroot\index.html'
+            $good = @{ 'Ecr.Api.dll' = '0.0.7+{{sha}}'; 'Ecr.Worker.dll' = '0.0.7+{{sha}}' }
+            function T($name, $line, $actual, $full, $list, $ver) { try { Assert-DeployPackage $line $actual $full $list $ver; "$name OK" } catch { "$name NO $($_.Exception.Message)" } }
+            T 'GOOD' "$h  Ecr.msi" $h.ToUpperInvariant() '{{sha}}' $files $good
+            T 'HASH' "$h  Ecr.msi" ('b' * 64) '{{sha}}' $files $good
+            T 'MERGE' $h $h '{{sha}}' $files @{ 'Ecr.Api.dll' = '0.0.7+ffffffffffffffffffffffffffffffffffffffff'; 'Ecr.Worker.dll' = '0.0.7+{{sha}}' }
+            T 'SHORT' $h $h '{{sha}}' $files @{ 'Ecr.Api.dll' = '0.0.7+1fb9a1589' }
+            T 'PART' $h $h '1fb9a1589' $files $good
+            T 'MISSING' $h $h '{{sha}}' @($files | Where-Object { $_ -ne 'Ecr.Worker.exe' }) $good
+            T 'SECRET' $h $h '{{sha}}' @($files + 'keys\stand.pfx') $good
+            T 'ENV' $h $h '{{sha}}' @($files + 'appsettings.Live.json') $good
+            T 'NOVER' $h $h '{{sha}}' $files @{}
+            """);
+        Assert.Contains("GOOD OK", output, StringComparison.Ordinal);
+        foreach (var bad in new[] { "HASH", "MERGE", "SHORT", "PART", "MISSING", "SECRET", "ENV", "NOVER" })
+        {
+            Assert.Contains($"{bad} NO REFUSED", output, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>
     /// Nothing is compiled while the stand is down: the functions reached from the steps after the stop (and from the
     /// rollback) call no <c>dotnet</c> and no <c>npm</c>, and the setup script they start compiles only without

@@ -77,7 +77,11 @@ try {
     }
     if ($DryRun) { W "WOULD START: $dn $AppDir\api\Ecr.Api.dll on :$ApiPort$(if ($WebPort -gt 0) { "; node $ServeWeb $AppDir\web $WebPort" }); env: $((Get-ChildItem Env: | Where-Object { $_.Name -like 'ECR_*' -and $_.Name -notmatch 'Password' } | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ; ')"; W 'DRY RUN OK - nothing started'; exit 0 }
     $app = Split-Path $AppDir -Leaf; $stamp = Get-Date -Format 'HHmmss'
-    $api = Start-Process -PassThru -WindowStyle Hidden -FilePath $dn -ArgumentList "`"$AppDir\api\Ecr.Api.dll`"" -WorkingDirectory "$AppDir\api" -RedirectStandardOutput "$LogDir\api-$app-$stamp.log" -RedirectStandardError "$LogDir\api-$app-$stamp.err.log"
+    $run = @{ FilePath = $dn; ArgumentList = "`"$AppDir\api\Ecr.Api.dll`"" }
+    # A self-contained publish (the CI package) cannot be run through dotnet; same folder, environment, port and logs.
+    $rc = "$AppDir\api\Ecr.Api.runtimeconfig.json"
+    if ((Test-Path $rc) -and (Get-Content $rc -Raw) -match '"includedFrameworks"') { $run = @{ FilePath = "$AppDir\api\Ecr.Api.exe" } }
+    $api = Start-Process @run -PassThru -WindowStyle Hidden -WorkingDirectory "$AppDir\api" -RedirectStandardOutput "$LogDir\api-$app-$stamp.log" -RedirectStandardError "$LogDir\api-$app-$stamp.err.log"
     $t = Get-Date; $ok = $false
     foreach ($i in 1..1200) { Start-Sleep -Milliseconds 500; if ($api.HasExited) { break }; try { if ((Invoke-WebRequest "http://localhost:$ApiPort/health/live" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200) { $ok = $true; break } } catch {} }
     if (-not $ok) { throw "API did not come up in 10 min or exited (exited=$($api.HasExited)); see $LogDir\api-$app-$stamp.err.log" }

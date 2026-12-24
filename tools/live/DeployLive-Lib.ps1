@@ -282,3 +282,26 @@ function Get-DeploySweepVerdict([int]$CalcSubjectRuns, [int]$SystemRecalcs, [int
     if ($red) { $msg = "RED FLAG mass recalc - $msg - report to the coordinator (no rollback by itself)" }
     [pscustomobject]@{ Red = $red; Message = $msg }
 }
+
+# What a CI package must be before it is laid out. $HashLine is the line of <msi>.sha256; $Files are paths relative to the
+# folder of Ecr.Api.exe; $Versions maps each Ecr binary to its ProductVersion (<version>+<commit>). Fails closed: the FULL
+# commit, so a package of a pull-request merge commit is refused.
+function Assert-DeployPackage([string]$HashLine, [string]$ActualHash, [string]$FullSha, [string[]]$Files, [hashtable]$Versions) {
+    $problems = New-Object Collections.Generic.List[string]
+    if ($FullSha -cnotmatch '^[0-9a-f]{40}$') { $problems.Add("not a full commit SHA: '$FullSha'") }
+    $expected = ("$HashLine".Trim() -split '\s+')[0]
+    if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $expected -ine $ActualHash) { $problems.Add('the MSI does not match its .sha256') }
+    foreach ($f in 'Ecr.Api.exe', 'Ecr.Api.dll', 'Ecr.Worker.exe', 'Ecr.Worker.dll', 'worker.settings.json', 'appsettings.json', 'wwwroot\index.html') {
+        if ($Files -notcontains $f) { $problems.Add("missing $f") }
+    }
+    if (-not $Versions.Count) { $problems.Add('no Ecr binary') }
+    foreach ($name in $Versions.Keys) {
+        if ("$($Versions[$name])" -notlike "*+$FullSha") { $problems.Add("$name is '$($Versions[$name])', not built from $FullSha") }
+    }
+    foreach ($f in $Files) {
+        $leaf = ($f -split '[\\/]')[-1]
+        if ($leaf -match '\.(pfx|p12|pem|key|snk)$' -or $leaf -ieq 'live-env.json' -or
+            ($leaf -match '^appsettings\..*\.json$' -and $leaf -notin 'appsettings.Production.json', 'appsettings.Development.json')) { $problems.Add("a file that must not be in a package: $f") }
+    }
+    if ($problems.Count) { throw "REFUSED: package: $($problems -join '; ')" }
+}

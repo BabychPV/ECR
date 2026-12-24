@@ -46,6 +46,9 @@ param(
     [string]$To = 'Finish',
     [switch]$DryRun,
     [switch]$Rollback,
+    # The ecr-msi artifact of CI (the .msi with its .msi.sha256 beside it), already on this disk: Publish lays it out
+    # instead of building. Nothing is downloaded here.
+    [string]$Package = '',
     [string]$Repo = 'H:\ECR',
     [string]$Server = 'localhost',
     [string]$CopyRoot = 'C:\ecr-wt\deploy-copy',
@@ -289,6 +292,7 @@ function Step-Publish {
     $apiOk = (Get-Version "$($W.AppDir)\api\Ecr.Api.dll") -like "*+$($script:full)" -and (Test-Path "$($W.AppDir)\web\index.html")
     $wrkOk = (Get-Version "$($W.WorkerDir)\Ecr.Worker.exe") -like "*+$($script:full)"
     if ($apiOk -and $wrkOk) { Log "publish: $($W.AppDir) and $($W.WorkerDir) already published for $h9 - skip"; return }
+    if ($Package) { if ($DryRun) { Log "publish: would lay out $Package -> $($W.AppDir) and $($W.WorkerDir)"; return }; Install-Package; return }
     if ($DryRun) { Log "publish: would build $Worktree -> $($W.AppDir) (api+web) and $($W.WorkerDir) (worker)"; return }
     Assert-Worktree
     Invoke-Heavy {
@@ -317,6 +321,36 @@ function Step-Publish {
     if (-not (Test-Path "$($W.AppDir)\web\index.html")) { throw 'web copy missing' }
     "$((Get-FileHash "$($W.AppDir)\api\Ecr.Api.dll").Hash)  Ecr.Api.dll  $va`r`n$((Get-FileHash "$($W.WorkerDir)\Ecr.Worker.dll").Hash)  Ecr.Worker.dll  $vw" | Set-Content "$($W.Out)\app-hash.txt"
     Log "published api+web $($W.AppDir) and worker $($W.WorkerDir): $va"
+}
+# -Package: the payload of the CI MSI (self-contained; api and worker in one folder, web in wwwroot) laid out as app-<h9>
+# and worker-<h9>. Refused unless the MSI hash matches, every Ecr binary carries the FULL commit SHA and no key file is in it.
+function Install-Package {
+    if (-not (Test-Path $Package)) { throw "REFUSED: package $Package not found" }
+    if (-not (Test-Path "$Package.sha256")) { throw "REFUSED: $Package.sha256 not found" }
+    if (Test-Path $W.AppDir) { throw "REFUSED: $($W.AppDir) exists (never overwrite; rerun without -Package to use it)" }
+    if (Test-Path $W.WorkerDir) { throw "REFUSED: $($W.WorkerDir) exists (never overwrite)" }
+    $expected = Get-Content "$Package.sha256" -TotalCount 1
+    $actual = (Get-FileHash $Package -Algorithm SHA256).Hash
+    $unpack = Join-Path $W.Out "package-$((Get-Date).ToString('HHmmss'))"
+    New-Item -ItemType Directory -Force $unpack | Out-Null
+    # administrative install: files only, no services and no registration
+    $msi = Start-Process msiexec.exe -ArgumentList "/a `"$((Resolve-Path $Package).Path)`" /qn TARGETDIR=`"$unpack`"" -Wait -PassThru
+    if ($msi.ExitCode) { throw "msiexec /a rc $($msi.ExitCode)" }
+    $found = @(Get-ChildItem $unpack -Recurse -File -Filter 'Ecr.Api.exe')
+    if ($found.Count -ne 1) { throw "REFUSED: $($found.Count) Ecr.Api.exe in the package" }
+    $root = $found[0].DirectoryName
+    $files = @(Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length).TrimStart('\') })
+    $versions = @{}
+    foreach ($f in Get-ChildItem $root -File | Where-Object { $_.Name -match '^Ecr\..*\.(dll|exe)$' }) { $versions[$f.Name] = Get-Version $f.FullName }
+    Assert-DeployPackage $expected $actual $script:full $files $versions
+    $tmpApp = "$($W.AppDir).tmp-$((Get-Date).ToString('HHmmss'))"; $tmpWorker = "$($W.WorkerDir).tmp-$((Get-Date).ToString('HHmmss'))"
+    Copy-Item $root (Join-Path $tmpApp 'api') -Recurse
+    Move-Item (Join-Path $tmpApp 'api\wwwroot') (Join-Path $tmpApp 'web')
+    Copy-Item $root $tmpWorker -Recurse
+    Rename-Item $tmpApp (Split-Path $W.AppDir -Leaf)
+    Rename-Item $tmpWorker (Split-Path $W.WorkerDir -Leaf)
+    "$actual  $(Split-Path $Package -Leaf)  $($script:full)" | Set-Content "$($W.Out)\app-hash.txt"
+    Log "published from package $Package (sha256 $actual, built from $($script:full)) -> $($W.AppDir), $($W.WorkerDir)"
 }
 function MigScript { "$($W.Out)\migrate-idempotent.sql" }
 function Test-MigScript([string]$sp) {
