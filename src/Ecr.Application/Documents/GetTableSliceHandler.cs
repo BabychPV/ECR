@@ -435,7 +435,7 @@ public sealed class GetTableSliceHandler(
                          .ConfigureAwait(false) is { Count: > 0 } late)
             {
                 // R4: the first month holds the rows of the whole year; approved, its page shows those it was approved with.
-                pageRows = pageRows?.Where(r => !late.Contains(r.Id)).ToList();
+                // The page is taken from these rows below, so its rows, its number of rows and its token have no late one either.
                 rowIds = Security.LateRows.Without(rowIds, late);
             }
         }

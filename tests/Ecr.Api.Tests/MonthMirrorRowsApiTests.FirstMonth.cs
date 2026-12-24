@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents.TableQuery;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -50,6 +51,56 @@ public sealed partial class MonthMirrorRowsApiTests
 
         Assert.Contains("LATER", await KeysOnScreenAsync(client, s, Jan).ConfigureAwait(true));
         Assert.Contains(await RowIdAsync(s, "LATER").ConfigureAwait(true), await PayloadRowsAsync(app, s).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// A long table is read in pages; its sums and its filter come from requests of their own. They count the rows the page shows:
+    /// with one row more the token never matches and the page is read again and again.
+    /// </summary>
+    /// <remarks>MUTATION: read the live rows in <c>LateRows.OfPageAsync</c> without the rule - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    public async Task Sums_and_filter_of_an_approved_first_month_leave_out_a_row_added_later()
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, s.RowKey, ("PLAIN", 3m), ("M10", 5m))).ConfigureAwait(true);
+        await ApproveAsync(s, 1, markIsKnown: true).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchNewRowAsync(client, s, Oct, "LATER", ("PLAIN", 4m), ("M10", 7m))).ConfigureAwait(true);
+
+        // PLAIN is kept in January and M10 in October, so each month sums one of them in SQL and reads the other from its month.
+        var (plain, october) = (s.ColumnCodes["PLAIN"], s.ColumnCodes["M10"]);
+        Assert.Equal(((3m, 1), (5m, 1)), await SumsAsync(s.Others[Jan].TableInstanceId, s.RowKey).ConfigureAwait(true));
+        Assert.Equal(((7m, 2), (12m, 2)), await SumsAsync(s.Doc.TableInstanceId, s.RowKey, "LATER").ConfigureAwait(true));
+
+        async Task<((decimal, int) Plain, (decimal, int) October)> SumsAsync(long instance, params string[] rows)
+        {
+            var table = $"/api/v1/documents/{s.Doc.DocumentId}/tables/{instance}";
+            using var frame = await TableRowsPagingApiTests.GetAsync(client, $"{table}/compact?rows=0").ConfigureAwait(true);
+            using var totals = await TableRowsPagingApiTests.GetAsync(client, $"{table}/totals").ConfigureAwait(true);
+            foreach (var answer in new[] { frame.RootElement, totals.RootElement })
+            {
+                Assert.Equal(rows.Length, answer.GetProperty("totalRows").GetInt32());
+            }
+
+            Assert.Equal(frame.RootElement.GetProperty("rowsetToken").GetString(), totals.RootElement.GetProperty("rowsetToken").GetString());
+            // Settled at once: the late row is still a live row of the table, nothing has changed.
+            Assert.Equal(JsonValueKind.String, totals.RootElement.GetProperty("watermark").ValueKind);
+
+            var filtered = await TableQueryApiTests.QueryAsync(
+                client, table, new TableViewQuery([new QueryFilter(plain, "ge", "1")], [])).ConfigureAwait(true);
+            Assert.Equal(rows, filtered.RowKeys);
+            Assert.Equal((rows.Length, rows.Length), (filtered.Matched, filtered.Total));
+
+            var sums = TableRowsPagingApiTests.TotalsOf(totals.RootElement);
+            Assert.Equal(sums[plain].Sum, filtered.Totals[plain].Sum);
+            Assert.Equal(sums[october].Sum, filtered.Totals[october].Sum);
+            return (sums[plain], sums[october]);
+        }
     }
 
     /// <summary>

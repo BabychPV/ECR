@@ -64,9 +64,10 @@ public sealed class GetTableTotalsHandler(
             tableInstanceId, period,
             async token =>
             {
-                var ids = await rows.GetRowIdsAsync(tableInstanceId, period, token).ConfigureAwait(false);
-                var columns = await SumAsync(documentId, open, ids, only: null, token).ConfigureAwait(false);
-                return (new TableTotalsDto(columns, null, ids.Count, TableRowOrder.Token(TableRowOrder.Of(ids, open.Table))), ids.Count);
+                var page = await LateRows.OfPageAsync(rows, monthRouter, open.Table, open.Instance, token).ConfigureAwait(false);
+                var columns = await SumAsync(documentId, open, page, only: null, token).ConfigureAwait(false);
+                var rowsetToken = TableRowOrder.Token(TableRowOrder.Of(page.Shown, open.Table));
+                return (new TableTotalsDto(columns, null, page.Shown.Count, rowsetToken), page.Live);
             },
             ct).ConfigureAwait(false);
         return read with { Watermark = watermark };
@@ -118,14 +119,15 @@ public sealed class GetTableTotalsHandler(
     /// <summary>Sums the visible summed columns once over the ordinary rows of the table, or over some of them.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="open">The table with the reader's rights.</param>
-    /// <param name="ids">Live rows of the table: row key to row id.</param>
-    /// <param name="only">PR 4: the ordinary rows of a filtered view, a part of <paramref name="ids"/>; <c>null</c> - all of them.</param>
+    /// <param name="page">Rows the page shows (<see cref="LateRows.OfPageAsync"/>).</param>
+    /// <param name="only">PR 4: the ordinary rows of a filtered view, a part of <paramref name="page"/>; <c>null</c> - all of them.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>Sum and addend count by column code; a column without addends is absent.</returns>
     internal async Task<IReadOnlyDictionary<string, ColumnTotalDto>> SumAsync(
-        long documentId, GetTableSliceHandler.OpenedTable open, IReadOnlyDictionary<string, long> ids,
+        long documentId, GetTableSliceHandler.OpenedTable open, PageRows page,
         IReadOnlyDictionary<string, long>? only, CancellationToken ct)
     {
+        var ids = page.Shown;
         var (table, instance, tableInstanceId) = (open.Table, open.Instance, open.Instance.TableInstanceId);
         var period = new PeriodKey(instance.PeriodKey);
         var pass = new Pass();
@@ -141,7 +143,8 @@ public sealed class GetTableTotalsHandler(
         ids = part ?? (structure.Count == 0
             ? ids
             : ids.Where(r => !structure.Contains(r.Value)).ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal));
-        var chosen = part is null && structure.Count == 0 ? null : ids.Values.ToHashSet();
+        var chosen = part is null && structure.Count == 0 && page.Late.Count == 0 ? null : ids.Values.ToHashSet();
+        IReadOnlyCollection<long> except = page.Late.Count == 0 ? structure : [.. structure, .. page.Late];
         var visible = table.Columns
             .Where(c => !c.IsDeleted && !c.IsHidden && IsSummed(c.DataType) && open.Readable.CanReadColumn(c.Id))
             .ToList();
@@ -163,7 +166,7 @@ public sealed class GetTableTotalsHandler(
         var groups = stored.Count == 0
             ? []
             : await reader
-                .GroupsAsync(tableInstanceId, period, [.. stored.Select(c => c.Id)], part is null ? null : chosen, structure, ct)
+                .GroupsAsync(tableInstanceId, period, [.. stored.Select(c => c.Id)], part is null ? null : chosen, except, ct)
                 .ConfigureAwait(false);
         if (groups is null || (groups.Count == 0 && ids.Count > 0))
         {
