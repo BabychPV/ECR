@@ -632,6 +632,17 @@ public sealed partial class DocumentVersionMigrationTests
         var formula = db.FormulaDefs.Where(f => f.TableDefId == tableDefId).Select(f => f.Id).Single();
         db.FormulaDependencies.Add(FormulaDependency.ForFormula(
             formula, dependsOnKind: 0, readTableDefId, rowKey: null, readColumnDefId, filterJson: null, periodOffset: null, sortOrder: 1));
+        SaveAsDraft(db, tableDefId);
+    }
+
+    /// <summary>Saves while the version of the table is a draft: what the formulas of a published version read is closed.</summary>
+    private static void SaveAsDraft(EcrDbContext db, int tableDefId)
+    {
+        var version = db.TableDefs.Where(t => t.Id == tableDefId)
+            .Join(db.SheetDefs, t => t.SheetDefId, s => s.Id, (_, s) => s.TemplateVersionId).Single();
+        var status = (byte)db.TemplateVersions.Where(v => v.Id == version).Select(v => v.Status).Single();
+        db.Database.ExecuteSql($"UPDATE cfg.TemplateVersion SET Status = 0 WHERE Id = {version}");
         db.SaveChanges();
+        db.Database.ExecuteSql($"UPDATE cfg.TemplateVersion SET Status = {status} WHERE Id = {version}");
     }
 }
