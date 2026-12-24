@@ -107,6 +107,84 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// A stable view that gives a month's value only in the row of that month (so it is when an older version of the table had another kind of
+    /// layout), beside one that repeats it: the year row has it once in both cases. The mark of a recalculation and the last month with a value
+    /// (for a permit "in force at the end of the period") come from the months too.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task The_months_of_a_year_row_come_from_their_own_rows(bool repeated)
+    {
+        try
+        {
+            var (tpl, _, doc) = await YearSheetAsync(layout: 1, firstMonth: 1);
+            await ChangeStableViewAsync(tpl, new()
+            {
+                ["_RecalculatedAfterSubmission"] = "CAST(CASE WHEN w.[_PeriodKey] = 209909 THEN 1 ELSE 0 END AS tinyint)",
+                ["N_M09"] = repeated ? "w.[N_M09]" : "CASE WHEN w.[_PeriodKey] = 209909 THEN w.[N_M09] END",
+            });
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT _PeriodKey, [Shared], [September], _RecalculatedAfterSubmission FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+            Assert.Equal((209901, 11m, 5m, (byte)1), ((int)row[0]!, (decimal)row[1]!, (decimal)row[2]!, (byte)row[3]!));
+
+            // What the permit date is taken from: September is the last month with a value; without values - the first month.
+            var source = (string)(await QueryAsync($"""
+                DECLARE @text nvarchar(max), @view int = OBJECT_ID(N'rpt.{Sanitize($"v_{tpl}_S_T")}');
+                EXEC rpt.usp_DatasetYearSource N'{tpl}', N'S', N'T', @view, N's', N's.[SHARED] s.[N_M09]', NULL, NULL, @text OUTPUT;
+                SELECT @text;
+                """))[0][0]!;
+            var last = await QueryAsync($"SELECT s._RowKey, s._ValuePeriodKey FROM {source} AS s WHERE s._DocumentId = {doc} ORDER BY s._RowKey");
+            Assert.Equal([("R1", 209909), ("R2", 209901)], last.Select(r => ((string)r[0]!, (int)r[1]!)));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>A table too wide for a row of a grouping (8,060 bytes): the values are carried as text and come back exactly.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task A_very_wide_table_gives_exact_values()
+    {
+        try
+        {
+            var (tpl, _, doc) = await YearSheetAsync(layout: 1, firstMonth: 1);
+            await ChangeStableViewAsync(tpl, [], string.Concat(Enumerable.Range(1, 500).Select(
+                i => $", CAST(0.1234567890123456 + {i} AS decimal(34, 16)) AS [W{i:000}]")));
+            var source = (string)(await QueryAsync($"""
+                DECLARE @text nvarchar(max), @view int = OBJECT_ID(N'rpt.{Sanitize($"v_{tpl}_S_T")}'), @used nvarchar(max);
+                SET @used = (SELECT N's.' + QUOTENAME(name) + N' ' FROM sys.columns WHERE object_id = @view FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+                EXEC rpt.usp_DatasetYearSource N'{tpl}', N'S', N'T', @view, N's', @used, NULL, NULL, @text OUTPUT;
+                SELECT @text;
+                """))[0][0]!;
+
+            var row = Assert.Single(await QueryAsync(
+                $"SELECT s.[W500], s.[N_M09], s.[SHARED], s.[B_M09] FROM {source} AS s WHERE s._DocumentId = {doc} AND s._RowKey = N'R1'"));
+
+            Assert.Equal((500.1234567890123456m, 5m, 11m, null), ((decimal)row[0]!, (decimal)row[1]!, (decimal)row[2]!, (bool?)row[3]));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>The stable view over the view of the version, with some columns given by an expression and some added.</summary>
+    private async Task ChangeStableViewAsync(string template, Dictionary<string, string> expressions, string added = "")
+    {
+        var stable = Sanitize($"v_{template}_S_T");
+        var columns = await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{stable}]') ORDER BY column_id");
+        var list = string.Join(", ", columns.Select(c => (string)c[0]!).Select(
+            name => expressions.TryGetValue(name, out var expression) ? $"{expression} AS [{name}]" : $"w.[{name}]"));
+        await ExecuteAsync($"ALTER VIEW rpt.[{stable}] AS SELECT {list}{added} FROM rpt.[{stable}_v1] AS w");
+    }
+
     /// <summary>A copy of the sheet has numbers of its own in every month: none of its rows is left out, and the original stays one row.</summary>
     [Fact]
     [Trait("Requirement", "rpt-shared-value-once")]
@@ -159,7 +237,7 @@ public sealed partial class ReportViewYearComputedTests
             var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
 
             Assert.Equal(12, (await QueryAsync($"SELECT 1 FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'")).Count);
-            Assert.DoesNotContain("fn_DatasetYear", await DefinitionAsync(view), StringComparison.Ordinal);
+            Assert.DoesNotContain("DatasetYear", await DefinitionAsync(view), StringComparison.Ordinal);
             await using var db = _sql.CreateContext();
             Assert.False((await new ReportDatasetViewGenerator(db)
                 .DescribeSourceAsync(tpl, "S", "T", ReportDatasetSourceShape.Wide, default)).OneRowAYear);

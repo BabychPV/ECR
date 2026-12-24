@@ -34,6 +34,19 @@ public sealed class ReportDatasetYearRowTests
         Assert.Equal(refused, found.Any(d => d.MessageKey == "rds.check.yearRowBounds" && d.Level == DatasetDiagnosticLevel.Error));
     }
 
+    /// <summary>A table whose months "Rows by month" does not split: the advice is not given.</summary>
+    [Fact]
+    public void Rows_by_month_are_not_advised_where_they_do_not_help()
+    {
+        var schemas = new Dictionary<int, DatasetSourceSchema> { [1] = Schema(oneRowAYear: true) with { MonthRowsSplit = false } };
+
+        var found = ReportDatasetValidator.Validate(Spec(202607, null), null, schemas, new ReportDatasetLimits());
+
+        var refusal = Assert.Single(found, d => d.MessageKey.StartsWith("rds.check.yearRow", StringComparison.Ordinal));
+        Assert.Equal("rds.check.yearRowBoundsWhole", refusal.MessageKey);
+        Assert.DoesNotContain("Rows by month", refusal.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(202609, 202609, true, true)]
     [InlineData(202601, 202612, true, false)]
@@ -71,6 +84,7 @@ public sealed class ReportDatasetYearRowTests
         "v_LAND_S_T", Exists: true, [new DatasetSourceColumn("Vol", "decimal", ReportDatasetColumnKind.Number, false, false)])
     {
         OneRowAYear = oneRowAYear,
+        MonthRowsSplit = true,
     };
 
     private static ReportDatasetSpec Spec(int? from, int? to) => new(

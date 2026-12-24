@@ -232,6 +232,10 @@ public sealed record DatasetSourceSchema(
     [System.Text.Json.Serialization.JsonIgnore]
     public bool OneRowAYear { get; init; }
 
+    /// <summary>"Rows by month" splits the months of this table, so it can be advised instead.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool MonthRowsSplit { get; init; }
+
     /// <summary>Whether the bounds cut a year in two: a row of a whole year would be on one side of them with all its months.</summary>
     /// <param name="from">First month, <c>yyyymm</c>; <c>null</c> - no bound.</param>
     /// <param name="to">Last month; <c>null</c> - no bound.</param>

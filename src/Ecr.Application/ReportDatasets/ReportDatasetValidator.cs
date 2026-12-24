@@ -269,9 +269,9 @@ public static class ReportDatasetValidator
             if (schema is { OneRowAYear: true } && DatasetSourceSchema.CutsYear(source.FromYearMonth, source.ToYearMonth))
             {
                 result.Add(Error(
-                    "rds.check.yearRowBounds",
+                    schema.MonthRowsSplit ? "rds.check.yearRowBounds" : "rds.check.yearRowBoundsWhole",
                     $"Source {ordinal}: this table keeps a whole year in one row, so its months cannot be bounds. "
-                    + "Choose \"Rows by month\", or bounds from January to December.",
+                    + (schema.MonthRowsSplit ? "Choose \"Rows by month\", or bounds from January to December." : "Choose bounds from January to December."),
                     ordinal));
             }
 

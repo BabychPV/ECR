@@ -144,7 +144,9 @@ GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
   row a year, in the first month of the year that has the table; a copy of a sheet has numbers of its own in every month and keeps them all.
   "Rows by month" was right before and does not change; monthly templates and the
   views `rpt.v_*` do not change either. The views `rpt.ds_*` are rebuilt by themselves.
+- Each month column of the year row comes from its own month and the shared columns from the month that keeps them. `_RecalculatedAfterSubmission`
+  is 1 when any month with a value was recalculated; a permit "in force at the end of the period" is that of the last month with a value.
 - `_Status` of the year row is the lowest status of the months that have a value among the columns of the data set: approved (2) only when all
   of them are.
-- ⚠ A report that filters such a data set by one month finds nothing for the other months. Take "Rows by month" for it. The check of a data
+- ⚠ A report that filters such a data set by one month finds nothing for the other months. Take "Rows by month" for it, if that form splits the months of the table. The check of a data
   set refuses bounds inside a year for such a table, and the preview says the same.

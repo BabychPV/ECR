@@ -950,7 +950,10 @@ public sealed class PreviewReportDatasetHandler(
                 throw new BusinessRuleException(
                     ErrorCodes.ReportDatasetInvalid,
                     "The source keeps a whole year in one row, so there is nothing to show for some of its months.",
-                    new Dictionary<string, object?> { ["messageKey"] = "err.ECR-RDS-0422.yearRowMonths" });
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = schema.MonthRowsSplit ? "err.ECR-RDS-0422.yearRowMonths" : "err.ECR-RDS-0422.yearRowWhole",
+                    });
             }
         }
     }
