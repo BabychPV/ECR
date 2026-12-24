@@ -402,7 +402,7 @@ public sealed partial class SupersededResultsSweepJob(
             RunCandidates = runs.Count,
             Batches = budget.Done,
             Complete = finishedAll,
-            StopReason = budget.StopReason ?? (finishedAll ? null : postponed > 0 && budget.CanContinue ? "submissionGoingOn" : "maxBatches"),
+            StopReason = budget.StopReason ?? (finishedAll ? null : postponed > 0 && budget.CanContinue ? SupersededSweepOutcome.SubmissionGoingOn : "maxBatches"),
             ElapsedSeconds = (long)started.Elapsed.TotalSeconds,
             CheckpointSkipped = guard.CheckpointSkipped,
         };
@@ -621,7 +621,7 @@ public sealed partial class SupersededResultsSweepJob(
             Periods = periods.Count,
             Batches = budget.Done,
             Complete = finishedAll,
-            StopReason = budget.StopReason ?? (waited ? "submissionGoingOn" : null),
+            StopReason = budget.StopReason ?? (waited ? SupersededSweepOutcome.SubmissionGoingOn : null),
             CheckpointSkipped = guard.CheckpointSkipped,
         };
 
@@ -913,6 +913,9 @@ public sealed record SupersededSweepOutcome(string Mode)
 
     /// <summary>Причина зупинки: скінчилося нічне вікно.</summary>
     public const string WindowEnd = "windowEnd";
+
+    /// <summary>Stop reason: only runs that a submission going on may need were left; the next pass takes them.</summary>
+    public const string SubmissionGoingOn = "submissionGoingOn";
 
     /// <summary>Причина зупинки: заповненість журналу не прочитано (fail closed).</summary>
     public const string LogUnknown = "logUnknown";

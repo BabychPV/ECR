@@ -305,7 +305,7 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
     public async Task Without_the_run_indexes_a_submission_going_on_keeps_its_run_whole_too()
     {
-        var data = await ArrangeAsync(202711);
+        var data = await ArrangeAsync(202705);
         var document = data.Stand.Document;
         await using var db = data.Stand.Builder.CreateContext();
         await ExecuteAsync("DROP INDEX IX_CalculationStep_Run ON calc.CalculationStep;");
