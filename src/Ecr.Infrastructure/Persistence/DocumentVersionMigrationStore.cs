@@ -2953,17 +2953,23 @@ public sealed partial class DocumentVersionMigrationStore(
             SELECT TableDefId, Scope, ColumnDefId, RowDefId, MIN(Id) FROM @formulas WHERE IsDeleted = 0
             GROUP BY TableDefId, Scope, ColumnDefId, RowDefId;
 
-            INSERT @formulaMap (o, m, n)
-            SELECT fo.Id, ISNULL(mm.m, 0), MIN(fn.Id)
+            -- ⛔ The key of the target first, as plain columns, and only then the join: with the key as an expression over the maps in one
+            -- statement the server compared all with all again (3 minutes for 8,124 formulas).
+            DECLARE @wanted TABLE (o int NOT NULL, m int NOT NULL, TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL,
+                                   PRIMARY KEY (o, m));
+            INSERT @wanted (o, m, TableDefId, Scope, ColumnDefId, RowDefId)
+            SELECT fo.Id, ISNULL(mm.m, 0), COALESCE(mm.t, cm.t, tm.n), fo.Scope, COALESCE(mm.n, cm.n, 0), ISNULL(rm.n, 0)
             FROM   @formulas fo
             JOIN   @tableMap tm       ON tm.o = fo.TableDefId
             LEFT JOIN @monthColumnMap mm ON mm.o = fo.ColumnDefId
             LEFT JOIN @columnMap cm   ON cm.o = fo.ColumnDefId
             LEFT JOIN @rowMap rm      ON rm.o = fo.RowDefId
-            JOIN   @targetFormulas fn ON fn.TableDefId = COALESCE(mm.t, cm.t, tm.n) AND fn.Scope = fo.Scope
-                                     AND fn.ColumnDefId = CASE WHEN fo.ColumnDefId = 0 THEN 0 ELSE COALESCE(mm.n, cm.n) END
-                                     AND fn.RowDefId = CASE WHEN fo.RowDefId = 0 THEN 0 ELSE rm.n END
-            GROUP BY fo.Id, ISNULL(mm.m, 0);
+            WHERE  (fo.ColumnDefId = 0 OR COALESCE(mm.n, cm.n) IS NOT NULL) AND (fo.RowDefId = 0 OR rm.n IS NOT NULL);
+
+            INSERT @formulaMap (o, m, n)
+            SELECT w.o, w.m, fn.Id
+            FROM   @wanted w
+            JOIN   @targetFormulas fn ON fn.TableDefId = w.TableDefId AND fn.Scope = w.Scope AND fn.ColumnDefId = w.ColumnDefId AND fn.RowDefId = w.RowDefId;
         END
         """;
 

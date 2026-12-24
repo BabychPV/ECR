@@ -21,7 +21,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait("Requirement", "perf-move-formula-map")]
 public sealed partial class MoveFormulaMapTests(SqlServerFixture sql)
 {
-    private const int Size = 10;
+    /// <summary>Columns and rows of a table: 1,680 formulas a version, so that comparing all with all is seen in the pages.</summary>
+    private const int Size = 40;
 
     private const string OldSql = """
         DECLARE @formulaMap TABLE (o int NOT NULL, m int NOT NULL, n int NOT NULL, PRIMARY KEY (o, m, n));
@@ -81,6 +82,7 @@ public sealed partial class MoveFormulaMapTests(SqlServerFixture sql)
         Assert.Equal(small.Pairs, large.Pairs);
         Assert.Equal(1, large.ScansOfFormulas);
         Assert.True(large.Pages - small.Pages <= 4 * others, $"{small.Pages} -> {large.Pages} pages");
+        Assert.True(small.Pages <= 80 * s.Formulas, $"{small.Pages} pages for {s.Formulas} formulas of each version");
         Assert.True((await PairsAsync(s, OldSql)).ScansOfFormulas > 1, "the old statement joins the table with itself");
     }
 
@@ -98,7 +100,7 @@ public sealed partial class MoveFormulaMapTests(SqlServerFixture sql)
 
     private sealed record Scene(
         TestDocument Old, TestDocument New, TestDocument Second, TestDocument Foreign, IReadOnlySet<int> Deleted, IReadOnlySet<int> OtherTable,
-        IReadOnlySet<int> OfRows, int ErrorFormula);
+        IReadOnlySet<int> OfRows, int ErrorFormula, int Formulas);
 
     private async Task<Scene> ArrangeAsync()
     {
@@ -129,7 +131,7 @@ public sealed partial class MoveFormulaMapTests(SqlServerFixture sql)
         return new Scene(
             old, target, second, foreign,
             ofNew.Concat(ofSecond).Where(f => f.IsDeleted).Select(f => f.Id).ToHashSet(), ofSecond.Select(f => f.Id).ToHashSet(),
-            ofOld.Where(f => f.Scope == FormulaScope.Row).Select(f => f.Id).ToHashSet(), ofOld[1].Id);
+            ofOld.Where(f => f.Scope == FormulaScope.Row).Select(f => f.Id).ToHashSet(), ofOld[1].Id, ofOld.Count);
     }
 
     private static FormulaDef Formula(TestDocument d, FormulaScope scope, int? column, int? row)
