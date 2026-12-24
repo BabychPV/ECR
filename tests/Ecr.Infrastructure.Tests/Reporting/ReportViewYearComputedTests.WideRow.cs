@@ -55,11 +55,16 @@ public sealed partial class ReportViewYearComputedTests
             var yearCells = await CellsAsync(wide, project, months);
             var year = await DefinitionAsync(wide);
             report.AppendLine(CultureInfo.InvariantCulture, $"cells of today's text: view {viewCells.Count} ({viewCells.Values.Count(x => x is not null)} with a value), data set {yearCells.Count} ({yearCells.Values.Count(x => x is not null)})");
+            var beside = Sanitize($"v_{tpl}_S_T") + "_b";
+            var yearBlocks = WideViewBlocks.Year(year, beside, out var chunks);
+            var companion = WideViewBlocks.Companion(WideViewBlocks.View(original), stable, beside, chunks);
+            await ExecuteAsync(companion);
+            report.AppendLine(CultureInfo.InvariantCulture, $"the view beside: {companion.Length} characters, {chunks.Count} blocks, columns {string.Join(",", chunks.Select(c => c.Length))}");
             foreach (var (name, text, yearText) in new[]
             {
                 ("base", original, year),
                 ("blocks in the view", WideViewBlocks.View(original), year),
-                ("blocks in the view and the year source", WideViewBlocks.View(original), WideViewBlocks.Year(year)),
+                ("blocks in the view and the view beside", WideViewBlocks.View(original), yearBlocks),
             })
             {
                 await AlterAsync(text);
@@ -73,7 +78,7 @@ public sealed partial class ReportViewYearComputedTests
             }
 
             // The views as if the table had only the columns a data set takes: what a source of its own columns would cost.
-            foreach (var taken in new[] { 1, 10, groups / 2 }.Distinct())
+            foreach (var taken in new[] { groups / 2 })
             {
                 await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = CASE WHEN CAST(SUBSTRING(Code, 2, 2) AS int) <= {taken} THEN 0 ELSE 1 END WHERE TableDefId = {v.TableId} AND Code LIKE N'G__[_]M__';");
                 await GenerateAsync(v.VersionId, routing: false);
@@ -81,9 +86,10 @@ public sealed partial class ReportViewYearComputedTests
                 var (_, narrow, _) = await PublishWideAsync(tpl, ReportDatasetSourceShape.Wide, own);
                 await ProbeAsync(report, $"--- only {own.Count} columns: base, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE {project}", own, yearCells);
                 await AlterAsync(WideViewBlocks.View(await DefinitionAsync(stable)));
-                await AlterAsync(WideViewBlocks.Year(await DefinitionAsync(narrow)));
-                await ProbeAsync(report, $"only {own.Count} columns: blocks, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE {project}", own, yearCells);
+                await ProbeAsync(report, $"only {own.Count} columns: blocks in the view, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE {project}", own, yearCells);
             }
+
+            await ExecuteAsync($"DROP VIEW IF EXISTS rpt.[{beside}];");
         }
         catch (Exception ex) when (ex is SqlException or InvalidOperationException or DbUpdateException or RegexMatchTimeoutException)
         {

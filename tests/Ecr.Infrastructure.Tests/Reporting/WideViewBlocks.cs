@@ -81,21 +81,23 @@ public static class WideViewBlocks
     }
 
     /// <summary>The source of one row a year: columns with the same condition go through the grouping in blocks.</summary>
-    public static string Year(string text)
+    /// <param name="text">Today's text of the data set.</param>
+    /// <param name="companion">Name of the view that gives the blocks instead of the numbers.</param>
+    /// <param name="chunks">Columns of every block, as <see cref="Companion"/> needs them.</param>
+    public static string Year(string text, string companion, out List<string[]> chunks)
     {
         var items = Regex.Matches(
             text,
             @",\s+(?:CAST\()?MAX\(CASE WHEN (?<cond>(?:(?!CASE WHEN|\n).)*?) THEN (?:CAST\()?w\.\[(?<n>[^\]]+)\](?: AS varchar\(60\)\))? END\)(?: AS decimal\(34, ?16\)\))? AS \[\k<n>\]",
             RegexOptions.None, Limit).Where(m => !m.Groups["n"].Value.StartsWith('_')).ToList();
         var blocks = new List<string>();
-        var packs = new List<string>();
+        chunks = [];
         var taken = new List<string>();
         foreach (var chunk in items.GroupBy(m => m.Groups["cond"].Value, StringComparer.Ordinal).SelectMany(g => g.Chunk(Size)))
         {
-            var pack = string.Join(" + ", chunk.Select(m => $"ISNULL(CAST(w.[{m.Groups["n"].Value}] AS binary(20)), 0x00)"));
             taken.AddRange(chunk.Select((m, i) => $"{Cell($"z.[b{blocks.Count}]", i)} AS [{m.Groups["n"].Value}]"));
-            blocks.Add($"MAX(CASE WHEN {chunk[0].Groups["cond"].Value} THEN w.[pk{packs.Count}] END) AS [b{blocks.Count}]");
-            packs.Add($"CAST({pack} AS varbinary(1250)) AS [pk{packs.Count}]");
+            blocks.Add($"MAX(CASE WHEN {chunk[0].Groups["cond"].Value} THEN w.[pk{chunks.Count}] END) AS [b{blocks.Count}]");
+            chunks.Add([.. chunk.Select(m => m.Groups["n"].Value)]);
         }
 
         foreach (var item in items.OrderByDescending(m => m.Index))
@@ -108,18 +110,38 @@ public static class WideViewBlocks
         var end = text.IndexOf(") AS a", body, StringComparison.Ordinal);
         var from = text.IndexOf("FROM rpt.[", body, StringComparison.Ordinal);
 
-        // The blocks and "has a value" are made from the row of the view itself, before any join of the source.
-        var rest = text[from..end];
-        var view = Regex.Match(rest, @"^FROM (rpt\.\[[^\]]+\]) AS w", RegexOptions.None, Limit);
-        var has = Regex.Match(rest, @"CROSS APPLY \(SELECT (?:(?!CROSS APPLY).)*? AS HasMonth,.*? AS HasShared\) AS h", RegexOptions.Singleline, Limit);
-        if (!view.Success || !has.Success)
+        var place = chunks.SelectMany((c, i) => c.Select((n, at) => (n, i, at))).ToDictionary(x => x.n, x => (x.i, x.at), StringComparer.Ordinal);
+        var rest = Regex.Replace(text[from..end], @"^FROM rpt\.\[[^\]]+\] AS w", $"FROM rpt.[{companion}] AS w", RegexOptions.None, Limit);
+        rest = Regex.Replace(
+            rest, @"w\.\[(?<n>[^\]]+)\] IS NOT NULL",
+            m => place.TryGetValue(m.Groups["n"].Value, out var x) ? $"SUBSTRING(w.[pk{x.i}], {(x.at * 20) + 1}, 20) <> 0x00" : m.Value,
+            RegexOptions.None, Limit);
+        return text[..body] + "SELECT z.*, " + string.Join(", ", taken) + " FROM (" + text[body..from].TrimEnd() + ", " + string.Join(", ", blocks) + "\n"
+               + rest + ") AS z" + text[end..];
+    }
+
+    /// <summary>The view beside the wide one: the same rows, blocks instead of the numbers, made in each branch from the blocks below.</summary>
+    public static string Companion(string blocksText, string view, string companion, List<string[]> chunks)
+    {
+        const string Union = "\nUNION ALL\n";
+        var parts = blocksText.Replace("\r\n", "\n", StringComparison.Ordinal).Replace($"rpt.[{view}]", $"rpt.[{companion}]", StringComparison.Ordinal).Split(Union);
+        for (var i = 0; i < parts.Length; i++)
         {
-            throw new InvalidOperationException("the text of the year source is not as expected");
+            var expressions = new Dictionary<string, string>(StringComparer.Ordinal);
+            parts[i] = Regex.Replace(
+                parts[i], @",\n       (?<e>[^\n]+) AS \[(?<n>G\d\d_M\d\d)\](?=,?\n)",
+                m =>
+                {
+                    expressions.Add(m.Groups["n"].Value, m.Groups["e"].Value);
+                    return string.Empty;
+                },
+                RegexOptions.None, Limit);
+            var packs = string.Concat(chunks.Select((c, at) => $",\n       CAST({string.Join(" + ", c.Select(n => $"ISNULL(CAST({expressions[n]} AS binary(20)), 0x00)"))} AS varbinary(1250)) AS [pk{at}]"));
+            var before = parts[i].IndexOf("AS _WorkflowMode,", StringComparison.Ordinal) + "AS _WorkflowMode".Length;
+            parts[i] = parts[i].Insert(before, packs);
         }
 
-        rest = rest.Replace(has.Value, "CROSS APPLY (SELECT w.HasMonth, w.HasShared) AS h", StringComparison.Ordinal)[view.Length..];
-        return text[..body] + "SELECT z.*, " + string.Join(", ", taken) + " FROM (" + text[body..from].TrimEnd() + ", " + string.Join(", ", blocks)
-               + $"\nFROM (SELECT w.*, h.HasMonth, h.HasShared, {string.Join(", ", packs)}\nFROM {view.Groups[1].Value} AS w {has.Value}) AS w" + rest + ") AS z" + text[end..];
+        return string.Join(Union, parts);
     }
 
     private static int Number(Match m) => int.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture);
