@@ -1,3 +1,5 @@
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
@@ -16,6 +18,8 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
 {
     private const int TableStructure = 50006;
     private const int SheetStructure = 50007;
+    private const int ColumnStructure = 50001;
+    private const int Dependency = 50008;
 
     /// <summary>{0} - table, {1} - sheet, {2} - sheet of a draft, {3} - draft version. Published and deprecated versions alike.</summary>
     [Theory]
@@ -36,6 +40,52 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
 
         Assert.Equal(number, error.Number);
         Assert.Contains("structurallyFrozen", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The month of a column says which month its number belongs to: it is part of the structure like its type.</summary>
+    [Theory]
+    [InlineData(1, "IsMonthColumn = 1, MonthNumber = 3")]
+    [InlineData(2, "IsMonthColumn = 1, MonthNumber = 3")]
+    [InlineData(1, "MonthNumber = 4")]
+    public async Task Month_of_a_column_of_a_frozen_version_is_refused(int status, string change)
+    {
+        var frozen = await VersionAsync(status);
+
+        var error = await Assert.ThrowsAsync<SqlException>(
+            () => ExecuteAsync($"UPDATE cfg.ColumnDef SET {change} WHERE Id = {frozen.ColumnDefIds[1]}"));
+
+        Assert.Equal(ColumnStructure, error.Number);
+        Assert.Contains("structurallyFrozen", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>What a formula of a frozen version reads is written by the publication only. {0} - formula, {1} - its table.</summary>
+    [Theory]
+    [InlineData(1, "UPDATE cfg.FormulaDependency SET RowKey = N'OTHER' WHERE FormulaDefId = {0}")]
+    [InlineData(2, "UPDATE cfg.FormulaDependency SET RowKey = N'OTHER' WHERE FormulaDefId = {0}")]
+    [InlineData(1, "UPDATE cfg.FormulaDependency SET PeriodOffset = -1 WHERE FormulaDefId = {0}")]
+    [InlineData(1, "DELETE FROM cfg.FormulaDependency WHERE FormulaDefId = {0}")]
+    [InlineData(2, "DELETE FROM cfg.FormulaDependency WHERE FormulaDefId = {0}")]
+    [InlineData(1, "INSERT INTO cfg.FormulaDependency (SourceKind, FormulaDefId, DependsOnKind, TableDefId, RowKey, SortOrder) VALUES (0, {0}, 0, {1}, N'R2', 9)")]
+    public async Task Dependencies_of_a_frozen_version_are_refused(int status, string statement)
+    {
+        var (frozen, formula) = await VersionWithFormulaAsync(status);
+
+        var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, statement, formula, frozen.TableDefId)));
+
+        Assert.Equal(Dependency, error.Number);
+        Assert.Contains("structurallyFrozen", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A draft is free: month, dependencies.</summary>
+    [Fact]
+    public async Task Month_and_dependencies_of_a_draft_are_free()
+    {
+        var (draft, formula) = await VersionWithFormulaAsync(status: 0);
+
+        Assert.Equal(1, await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsMonthColumn = 1, MonthNumber = 3 WHERE Id = {draft.ColumnDefIds[1]}"));
+        Assert.Equal(1, await ExecuteAsync($"UPDATE cfg.FormulaDependency SET RowKey = N'OTHER' WHERE FormulaDefId = {formula}"));
+        Assert.Equal(1, await ExecuteAsync($"DELETE FROM cfg.FormulaDependency WHERE FormulaDefId = {formula}"));
     }
 
     /// <summary>Into a frozen version: the new parent counts as well as the old one.</summary>
@@ -71,9 +121,32 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
         => string.Format(
             System.Globalization.CultureInfo.InvariantCulture, statement, of.TableDefId, of.SheetDefId, to.SheetDefId, to.TemplateVersionId);
 
-    private async Task<TestDocument> VersionAsync(int status)
+    private async Task<(TestDocument Document, int FormulaId)> VersionWithFormulaAsync(int status)
+    {
+        var formula = 0;
+        var document = await VersionAsync(status, async draft =>
+        {
+            await using var db = sql.CreateContext();
+            var definition = new FormulaDef(draft.TableDefId, FormulaScope.Column, "[C1]", ExpressionDialect.Template);
+            definition.AssignColumn(draft.ColumnDefIds[2]);
+            db.FormulaDefs.Add(definition);
+            await db.SaveChangesAsync();
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                definition.Id, 0, draft.TableDefId, "R1", draft.ColumnDefIds[0], null, null, 0));
+            await db.SaveChangesAsync();
+            formula = definition.Id;
+        });
+        return (document, formula);
+    }
+
+    private async Task<TestDocument> VersionAsync(int status, Func<TestDocument, Task>? whileDraft = null)
     {
         var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+        if (whileDraft is not null)
+        {
+            await whileDraft(document);
+        }
+
         if (status > 0)
         {
             await ExecuteAsync(
