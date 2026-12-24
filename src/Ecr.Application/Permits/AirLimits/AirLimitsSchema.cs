@@ -292,6 +292,8 @@ public static class AirLimitsSchema
         var taken = spec.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         var bound = new Dictionary<string, Domain.Entities.Configuration.RegistryFieldDef>(StringComparer.Ordinal);
         var unsaved = new List<string>();
+        // A saved profile may name a column that was retired since: such a field is reported and not read at all.
+        var dropped = new HashSet<string>(StringComparer.Ordinal);
         var relevelled = new Dictionary<string, RegistryImport.ImportLevel>(StringComparer.Ordinal);
         foreach (var field in spec.Fields)
         {
@@ -310,7 +312,16 @@ public static class AirLimitsSchema
             if ((isParent ? parent : child).ContainsKey(field.Name))
             {
                 // Already the added column's code («Add as new column» writes it so).
-                bound[field.Name] = added.First(c => string.Equals(c.Code, field.Name, StringComparison.OrdinalIgnoreCase));
+                if (added.FirstOrDefault(c => string.Equals(c.Code, field.Name, StringComparison.OrdinalIgnoreCase)) is { } own)
+                {
+                    bound[field.Name] = own;
+                }
+                else
+                {
+                    unsaved.Add(field.Name);
+                    dropped.Add(field.Name);
+                }
+
                 continue;
             }
 
@@ -348,6 +359,11 @@ public static class AirLimitsSchema
             var byHeader = new List<RegistryImport.HeaderNamedField>();
             foreach (var field in spec.Fields)
             {
+                if (dropped.Contains(field.Name))
+                {
+                    continue;
+                }
+
                 if (!bound.TryGetValue(field.Name, out var column))
                 {
                     fields.Add(field);
