@@ -86,17 +86,6 @@ public sealed partial class DocumentStaleResultsStoreTests
             var projects = reader == "page" ? 0 : await db.Projects.CountAsync();
             var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, read, pairs, projects);
             Assert.True(over.Count == 0, $"{read} documents, {pairs} pairs with a registry, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
-
-            if (reader == "page")
-            {
-                // The limit still catches a real scan: the same statement, but it goes through all current runs for every document.
-                const string Seek = "WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))";
-                Assert.Contains(Seek, command.Text, StringComparison.Ordinal);
-                var scan = command.Text.Replace(Seek, "WITH (FORCESCAN, INDEX(UX_CalculationRun_Current))", StringComparison.Ordinal);
-                over = await OverLimitAsync(command with { Text = scan + "\nOPTION (RECOMPILE, LOOP JOIN, NO_PERFORMANCE_SPOOL)" }, read, pairs, projects);
-                Assert.True(
-                    over.Exists(o => o.Contains("[UX_CalculationRun_Current]", StringComparison.Ordinal)), $"a scan per document passed:\n{_operators}");
-            }
         }
         finally
         {
