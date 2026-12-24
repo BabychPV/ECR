@@ -1,10 +1,13 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ReaderMonthMarksTests.FailedEdit.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Xunit;
@@ -64,6 +67,39 @@ public sealed partial class ReaderMonthMarksTests
             .OnEditFailedAsync(s.Doc.DocumentId, [(Feb, s.Doc.ColumnDefIds[0])], CancellationToken.None);
 
         Assert.Equal(expected, await MarkedAsync(s));
+    }
+
+    /// <summary>
+    /// The process remembers the tables with methodologies for a minute. The first methodology is bound and calculated within that minute, then
+    /// a formula of an edit writes the common column it reads: the later months are marked all the same.
+    /// </summary>
+    [Fact]
+    public async Task A_methodology_bound_a_moment_ago_counts()
+    {
+        var s = await ArrangeAsync();
+        await using var db = s.Builder.CreateContext();
+        var bound = new BoundTablesCache();
+        var binding = db.CalculationBindings.Where(b => b.TableDefId == s.Doc.TableDefId);
+        await binding.ExecuteUpdateAsync(x => x.SetProperty(b => b.IsActive, false));
+        Assert.DoesNotContain(s.Doc.TableDefId, await bound.GetAsync(db, CancellationToken.None));
+        await binding.ExecuteUpdateAsync(x => x.SetProperty(b => b.IsActive, true));
+
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        await using var services = new ServiceCollection()
+            .AddSingleton(db)
+            .AddSingleton<IClock>(new TestClock(EditAt))
+            .AddSingleton(Layouts(s))
+            .AddSingleton<IScriptRuntimeStore>(new ScriptRuntimeStore(db))
+            .AddSingleton<IMetadataCache>(new MetadataCache(memory, db))
+            .AddSingleton(bound)
+            .BuildServiceProvider();
+        var marks = ActivatorUtilities.CreateInstance<ReaderMonthMarks>(services);
+        using (marks.FollowFormulas([Jan], () => new HashSet<int> { s.Doc.TemplateVersionId }))
+        {
+            await marks.OnFormulasWrittenAsync([(s.Doc.DocumentId, Jan, s.Common)], CancellationToken.None);
+        }
+
+        Assert.Equal(LaterMonths, await MarkedAsync(s));
     }
 
     /// <summary>The document says that the job of the edit failed, as it does for a recalculation.</summary>
