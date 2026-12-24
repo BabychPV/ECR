@@ -198,7 +198,8 @@ public sealed class ExcelExportJob(
             ? task.Options
             : throw new Ecr.Application.Errors.BusinessRuleException(
                 Ecr.Domain.Errors.ErrorCodes.ExportOrderedBefore,
-                "This export was ordered by an older version of the application and does not say what you may see. Export the document again.");
+                "This export was ordered by an older version of the application and does not say what you may see. Export the document again.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-EXP-0422" });
 }
 
 /// <summary>Розбір завдання експорту.</summary>
