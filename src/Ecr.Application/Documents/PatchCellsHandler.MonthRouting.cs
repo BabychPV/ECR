@@ -261,6 +261,11 @@ public sealed partial class PatchCellsHandler
     /// </summary>
     private async Task PrepareRowMirrorAsync(RequestContext context, CancellationToken ct)
     {
+        if (context.MirrorIsPrepared)
+        {
+            return;
+        }
+
         context.MirrorInstances = null;
         context.MirrorAnchor = null;
 
