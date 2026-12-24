@@ -560,6 +560,8 @@ export type CloneVersionRequest = Schemas['CloneVersionRequest'];
 
 /** Публікація версії шаблону; причина обов'язкова (той самий патерн, що й методологія). */
 export type PublishVersionRequest = Schemas['PublishVersionRequest'];
+export type TemplateConnectionsDto = Schemas['TemplateConnectionsDto'];
+export type LeftColumnsDto = Schemas['LeftColumnsDto'];
 
 /** Виведення версії шаблону з обігу (`ФВ-7.8`). */
 export type DeprecateVersionRequest = Schemas['DeprecateVersionRequest'];
