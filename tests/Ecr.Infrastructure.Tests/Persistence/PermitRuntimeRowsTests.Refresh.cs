@@ -411,7 +411,7 @@ public sealed partial class PermitRuntimeRowsTests
     }
 
     /// <summary>Користувач із записом у проєкт; період відкрито, а рядки з дозволу вже заведені відкриттям документа.</summary>
-    private async Task<AccessProfile> OpenPeriodProfileAsync(Scene scene)
+    private async Task<AccessProfile> OpenPeriodProfileAsync(Scene scene, params int[] hiddenSheets)
     {
         await using (var db = scene.NewContext())
         {
@@ -426,7 +426,13 @@ public sealed partial class PermitRuntimeRowsTests
         setup.Users.Add(user);
         await setup.SaveChangesAsync();
 
-        return new AccessBuilder { UserId = user.Id }
+        var access = new AccessBuilder { UserId = user.Id };
+        foreach (var sheetDefId in hiddenSheets)
+        {
+            access.Deny(ResourceKind.Sheet, sheetDefId);
+        }
+
+        return access
             .Grant(ResourceKind.Project, scene.ProjectId, GrantLevel.Write)
             .Permission("Registry.View")
             .Permission("Document.View") // PT-8: оновлення з дозволу — запис у документ
