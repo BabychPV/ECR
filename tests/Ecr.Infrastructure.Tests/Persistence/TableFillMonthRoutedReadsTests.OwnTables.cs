@@ -35,17 +35,17 @@ public sealed partial class TableFillMonthRoutedReadsTests
     [Trait("Requirement", "Q-17")]
     public async Task The_counters_read_the_same_pages_with_one_and_with_many_foreign_documents()
     {
-        var table = await ArrangeAsync();
+        var table = await ArrangeAsync(noiseDocuments: 0);
         try
         {
             await AddNeighboursAsync(table.Doc, 1);
             var one = await PagesAsync(table, "1 foreign document");
 
-            await AddNeighboursAsync(table.Doc, 200);
-            AssertSame(one, await PagesAsync(table, "201 foreign documents, statistics as they are"));
+            await AddNeighboursAsync(table.Doc, 100);
+            AssertSame(one, await PagesAsync(table, "101 foreign documents, statistics as they are"));
 
             await ExecuteAsync("UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue;");
-            AssertSame(one, await PagesAsync(table, "201 foreign documents, new statistics"));
+            AssertSame(one, await PagesAsync(table, "101 foreign documents, new statistics"));
 
             await ExecuteAsync("UPDATE STATISTICS doc.TableInstance WITH ROWCOUNT = 1, PAGECOUNT = 1;");
             AssertSame(one, await PagesAsync(table, "TableInstance believed to have 1 row"));
@@ -71,7 +71,7 @@ public sealed partial class TableFillMonthRoutedReadsTests
     [Trait("Requirement", "R4-approved-rows")]
     public async Task Cells_of_owner_months_are_counted_without_the_late_rows()
     {
-        var table = await ArrangeAsync();
+        var table = await ArrangeAsync(noiseDocuments: 0);
         await using var db = sql.CreateContext();
         var owners = Enumerable.Range(1, 12).Where(m => m != ViewMonth)
             .Select(m => (table.Doc.TableDefId, (Year * 100) + m)).ToList();

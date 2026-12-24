@@ -96,7 +96,7 @@ public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql,
 
     private sealed record Table(TestDocument Doc, int[] ColumnIds, int[] MonthOfColumn, int ExpectedOn, int ExpectedOff);
 
-    private async Task<Table> ArrangeAsync()
+    private async Task<Table> ArrangeAsync(int noiseDocuments = NoiseDocuments)
     {
         var doc = await _builder.BuildAsync(
             periodKey: (Year * 100) + ViewMonth,
@@ -204,7 +204,7 @@ public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql,
         await new BulkCellLoader(sql.ConnectionString, 5000).LoadAsync(records, CancellationToken.None);
 
         // Сторонні документи — лише для обсягу doc.CellValue.
-        for (var n = 0; n < NoiseDocuments; n++)
+        for (var n = 0; n < noiseDocuments; n++)
         {
             await AddNoiseAsync();
         }
