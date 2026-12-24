@@ -791,7 +791,7 @@ internal sealed partial class SupersededResultsPurger(
 
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "Прибирання неактуальних прогонів: прогін {RunId} відкладено - триває подання аркуша, якому він може бути потрібен; наступний прохід запитає знову.")]
+        Message = "Clean-up of superseded runs: run {RunId} is left for now, a sheet that may need it is being submitted; the next pass asks again.")]
     private static partial void LogRunPostponed(ILogger logger, long runId);
 
     [LoggerMessage(

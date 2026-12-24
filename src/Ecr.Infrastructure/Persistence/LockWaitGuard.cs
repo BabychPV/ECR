@@ -53,11 +53,16 @@ public static class LockWaitGuard
     public const string MessageKey = "err.ECR-DOC-4091.lockTimeout";
 
     /// <summary>
+    /// The same end of a wait on the lock of a job target: <c>sp_getapplock</c> only returns a code, the job queue raises this number.
+    /// </summary>
+    public const int JobTargetLockTimeoutNumber = 51222;
+
+    /// <summary>
     /// Лише 1222 — «Lock request time out period exceeded» (спрацював <c>SET LOCK_TIMEOUT</c>).
     /// ⛔ НЕ -2: це клієнтський Execution Timeout будь-якого повільного запиту, не обов'язково через
     /// блокування; ховати його під 409 означало б маскувати справжні повільні запити.
     /// </summary>
-    public static bool IsLockWaitTimeout(SqlException ex) => ex.Number == 1222;
+    public static bool IsLockWaitTimeout(SqlException ex) => ex.Number is 1222 or JobTargetLockTimeoutNumber;
 
     /// <summary>Виконує <paramref name="body"/> з обмеженим очікуванням блокувань.</summary>
     /// <param name="connection">Відкрите з'єднання.</param>

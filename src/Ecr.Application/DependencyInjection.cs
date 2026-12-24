@@ -233,6 +233,7 @@ public static class DependencyInjection
         services.AddScoped<GetDocumentHandler>();
         services.AddScoped<Documents.CalcStatus.DocumentStaleMonths>();               // D-577 (L3)
         services.AddScoped<Documents.Issues.SheetMonthState>();                      // P-1204-ISSUES-ONE-SOURCE: одна функція свіжості
+        services.AddScoped<Documents.SourceRefresh.RefreshFromSourceHandler>();
         services.AddScoped<Documents.CalcStatus.GetDocumentCalcStatusHandler>();      // D-577 (L3)
         services.AddScoped<Documents.Sources.GetDocumentSourceTemplatesHandler>();    // no-hardcode PR9d
         services.AddScoped<Ports.IRowExclusion, Calculations.RowExclusion.RowExclusionProvider>(); // R3 F1
