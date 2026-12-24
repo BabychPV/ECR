@@ -60,6 +60,7 @@ import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
 import { createUnitCellEditor, unitCellDisplay, unitIdOfCode } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
+import { attachLater } from './attachLater';
 import { pastePiece, revealGridCell, revealPiece, showGridColumn, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
@@ -160,6 +161,7 @@ const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('.
 // Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
 const loadNeedsInputCounter = () => import('./NeedsInputCounter');
 const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
+const loadStickyGroupLabels = () => import('./stickyGroupLabels');
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
 
@@ -210,7 +212,7 @@ import { saveInParts, type PartResult } from './patchParts';
 import { createGridRowsCache, RowLabelProp, rowLabelOf, type GridRow } from './gridRowModels';
 import { GridAriaPlugin } from './gridAria';
 import { useEarlyFilterShortcut } from './filterShortcut';
-import { attachStickyGroupLabels, withHeaderGroups } from './headerGroups';
+import { withHeaderGroups } from './headerGroups';
 import { mergePatchNotices, type PatchNotice } from './patchNotices';
 import { dedupeRequiredInputs } from './requiredInputsDedupe';
 import {
@@ -2151,7 +2153,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [frozenColumns, drawn?.headerGroups, drawn?.columns],
   );
 
-  // Changing the freezing rebuilds the viewports, and the grid forgets its cursor. The chosen cells stay the same: they are counted over all columns.
+  // Changing the freezing rebuilds the viewports, and the grid forgets its cursor. The chosen cell stays the same: it is counted over all columns.
   // ⛔ Dropped here before: the person's choice of frozen columns comes from the server after the table, and what was pasted into the cell clicked
   // meanwhile went into the first cell of the table, or nowhere without a word.
   const lastFrozenCount = useRef(frozenCount);
@@ -2161,12 +2163,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const node = gridContainer.current;
     const chosen = selection.current;
     const active = document.activeElement;
-    if (node === null || chosen === null || (active !== null && active !== document.body && !node.contains(active))) return;
-    // The cursor goes back. Several chosen cells stay chosen without it: the grid would make one cell of them.
-    const { anchor, range } = chosen;
-    if (range.fromRow !== range.toRow || range.fromColumn !== range.toColumn) return;
+    // Only what is drawn stays chosen: nothing while the person is elsewhere (in the menu of the frozen columns), and of several cells the first.
+    if (node === null || chosen === null || (active !== null && active !== document.body && !node.contains(active))) {
+      selection.current = null;
+      totalsSelection.current = null;
+      publishFocus(tableInstanceId, periodKey, null);
+      publishSelection(tableInstanceId, periodKey, null);
+      return;
+    }
+    const { anchor } = chosen;
+    const range = { fromRow: anchor.rowIndex, toRow: anchor.rowIndex, fromColumn: anchor.columnIndex, toColumn: anchor.columnIndex };
+    const one = { anchor, range };
+    selection.current = one;
+    publishSelection(tableInstanceId, periodKey, range);
     void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false).then((revealed) => {
-      if (revealed && selection.current === chosen) publishFocus(tableInstanceId, periodKey, anchor);
+      if (revealed && selection.current === one) publishFocus(tableInstanceId, periodKey, anchor);
     });
   }, [frozenCount, tableInstanceId, periodKey]);
 
@@ -3334,21 +3345,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // ⛔ T5-02: Ctrl+C in the commit window, when `copy` flies to `<body>`.
         installCopyDefer(node, () => writeDeferredCopyRef.current()),
         // Group headers: the group label is centred over the visible part of the cell when scrolling.
-        attachStickyGroupLabels(node),
+        attachLater(loadStickyGroupLabels(), (module) => module.attachStickyGroupLabels(node)),
         // Full text of a truncated header, group or cell: delegated listeners on the root, one tooltip.
         // ✎ doc-header-1366-4 (PSS-20 budget): the tooltip is needed only on hover - the module loads separately right after mounting.
-        (() => {
-          let uninstall: (() => void) | undefined;
-          let disposed = false;
-          void import('./truncationTooltip').then((module) => {
-            if (!disposed) uninstall = module.installTruncationTooltip(node);
-          });
-
-          return () => {
-            disposed = true;
-            uninstall?.();
-          };
-        })(),
+        attachLater(import('./truncationTooltip'), (module) => module.installTruncationTooltip(node)),
         (() => {
           const tracker = trackEditorTouched(node);
           editorTouched.current = tracker;
