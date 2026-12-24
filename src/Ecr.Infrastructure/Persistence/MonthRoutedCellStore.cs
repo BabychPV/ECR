@@ -735,7 +735,9 @@ public sealed class MonthRoutedCellStore(
         var rows = rowKeys is null
             ? await OwnerComputedCellsOfDocumentAsync(db, documentId, computedEntries.SelectMany(e => e.ForeignComputed.Values), ct)
                 .ConfigureAwait(false)
-            : await OwnerComputedCellsQuery(db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys)
+            : await OwnerComputedCellsQuery(
+                    db, documentId, ownerPeriods, tableDefIds, anchors, rowKeys,
+                    [.. computedEntries.SelectMany(e => e.ForeignComputed.Values).Where(f => f.WrittenByFormula).Select(f => f.Column.Id).Distinct()])
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
@@ -861,6 +863,10 @@ public sealed class MonthRoutedCellStore(
     /// <param name="tableDefIds">Таблиці, що читаються.</param>
     /// <param name="anchorPeriods">Підмножина <paramref name="ownerPeriods"/> — якорі року (власники не-місячних).</param>
     /// <param name="rowKeys">✎ perf-doc93: лише рядки з цими ключами (перший екран); <c>null</c> — усі.</param>
+    /// <param name="writtenByFormula">
+    /// Entered columns that a formula writes into (<see cref="ForeignColumn.WrittenByFormula"/>): all their cells, typed ones too, as for a
+    /// computed column. Compared with <c>cfg.ColumnDef</c>, not with the cell: a list on the cells costs a seek per column and row.
+    /// </param>
     /// <returns>Незавершений запит без відстеження.</returns>
     /// <remarks>
     /// ⛔ Ключ партиції — у предикаті кожної з трьох таблиць документа (як <see cref="OwnerCellsQuery"/>). Власника
@@ -873,13 +879,19 @@ public sealed class MonthRoutedCellStore(
         IReadOnlyCollection<int> ownerPeriods,
         IReadOnlyCollection<int> tableDefIds,
         IReadOnlyCollection<int> anchorPeriods,
-        IReadOnlyCollection<string>? rowKeys = null)
+        IReadOnlyCollection<string>? rowKeys = null,
+        IReadOnlyCollection<int>? writtenByFormula = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(ownerPeriods);
         ArgumentNullException.ThrowIfNull(tableDefIds);
         ArgumentNullException.ThrowIfNull(anchorPeriods);
 
+        // No such column - the statement stays as it was.
+        var columns = db.ColumnDefs.AsNoTracking();
+        columns = writtenByFormula is { Count: > 0 }
+            ? columns.Where(c => c.DataType == CellDataType.Formula || c.DataType == CellDataType.Calculated || writtenByFormula.Contains(c.Id))
+            : columns.Where(c => c.DataType == CellDataType.Formula || c.DataType == CellDataType.Calculated);
         var liveRows = db.TableRows.AsNoTracking().Where(r => ownerPeriods.Contains(r.PeriodKeyValue) && !r.IsDeleted);
         if (rowKeys is not null)
         {
@@ -896,10 +908,9 @@ public sealed class MonthRoutedCellStore(
                join cell in db.CellValues.AsNoTracking().Where(c => ownerPeriods.Contains(c.PeriodKeyValue))
                    on new { P = row.PeriodKeyValue, R = row.Id }
                    equals new { P = cell.PeriodKeyValue, R = cell.TableRowId }
-               join column in db.ColumnDefs.AsNoTracking()
+               join column in columns
                    on cell.ColumnDefId equals column.Id
-               where (column.DataType == CellDataType.Formula || column.DataType == CellDataType.Calculated)
-                     && ((column.IsMonthColumn && column.MonthNumber == cell.PeriodKeyValue % 100)
+               where ((column.IsMonthColumn && column.MonthNumber == cell.PeriodKeyValue % 100)
                          || (!column.IsMonthColumn && anchorPeriods.Contains(cell.PeriodKeyValue)))
                select new MonthOwnerCellRow
                {
