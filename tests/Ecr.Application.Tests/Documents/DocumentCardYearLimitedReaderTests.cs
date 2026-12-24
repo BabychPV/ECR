@@ -44,7 +44,7 @@ public sealed class DocumentCardYearLimitedReaderTests
 
         var layout = yearLayout ? nameof(TemplateLayout.YearWithMonthColumns) : nameof(TemplateLayout.PerMonthCopies);
         var documents = Substitute.For<IDocumentStore>();
-        documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
+        documents.FindWithoutStalenessAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
             .Returns(new DocumentSummary(
                 DocumentId, AccessBuilder.ProjectId, "DOC-YEAR", DateTime.UnixEpoch, 1, new Dictionary<string, string>(),
                 ResultsStale: stored, PeriodKind: nameof(PeriodKind.Monthly), TemplateLayout: layout));

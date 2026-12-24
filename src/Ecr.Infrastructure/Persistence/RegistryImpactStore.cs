@@ -385,14 +385,16 @@ public sealed class RegistryImpactStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // A recalculation makes its run current even in a document without methodologies, so a recalculated month leaves the list.
+        // A recalculation makes its run current even in a document without methodologies, so a recalculated month leaves the list. The moment
+        // is that of the mark (FullCalculation): a run of one sheet did not calculate the others, and older results a full run took over
+        // for an approved sheet are results of methodologies, not of formulas.
+        var full = FullCalculation.Moments(db);
         var byFormula = await (
                 from read in FormulaReaders(db, [registryDefId])
                 join month in months on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
-                where anyRun || !db.CalculationRuns.Any(run => run.Status == CalculationRun.CurrentStatus
-                                                              && run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
-                                                              && (run.DocumentId == month.Id || run.DocumentId == null)
-                                                              && (run.InputsAsOfUtc ?? run.StartedAt) >= changedAt)
+                where anyRun || !full.Any(run => run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
+                                                 && (run.DocumentId == month.Id || run.DocumentId == null)
+                                                 && run.Since >= changedAt)
                 join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 select new { month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, Sheet = sheet.Code, Table = table.Code })
@@ -423,6 +425,7 @@ public sealed class RegistryImpactStore(
                 from use in db.RegistryUses.AsNoTracking()
                 where use.SourceKind == RegistryUse.TemplateFormulaSource && ids.Contains(use.RegistryDefId)
                 join formula in db.FormulaDefs.AsNoTracking() on use.SourceId equals formula.Id
+                where !formula.IsDeleted
                 select new { use.RegistryDefId, formula.TableDefId })
             .Distinct();
         return from table in tables

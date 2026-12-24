@@ -47,6 +47,10 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         Assert.Contains(actual, c => c.ValueRegistryEntryId == s.EntryId);
         Assert.Contains(actual, c => c.ValueUnitId is not null);
         Assert.Equal(expected.Select(c => JsonSerializer.Serialize(c)), actual.Select(c => JsonSerializer.Serialize(c)));
+
+        var large = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
+            db, s.Document.DocumentId, periods, tables, periods, CancellationToken.None, largeTable: true);
+        Assert.Equal(expected.Select(c => JsonSerializer.Serialize(c)), large.Select(c => JsonSerializer.Serialize(c)));
     }
 
     /// <summary>perf-doc-open-slow-panel-reads F2: the same for the columns the server fills; a value typed by hand keeps its mark.</summary>

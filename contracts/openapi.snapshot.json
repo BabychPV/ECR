@@ -13693,7 +13693,7 @@
             "type": "integer"
           },
           "issuesAtLeast": {
-            "description": "The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is\nempty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.",
+            "description": "The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the\nsource changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.",
             "type": [
               "null",
               "boolean"
@@ -21314,6 +21314,16 @@
                 "$ref": "#/components/schemas/PublishRecalculationOutcome",
                 "description": "What the publish queued for recalculation (fx-publish-failed-run-counts); `null` — no recalculation trigger\n(manual assembly, tests)."
               }
+            ]
+          },
+          "switchedOffBindings": {
+            "description": "Bindings added switched off because they would alter approved months; `null` - none.",
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffBinding"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "warnings": {
@@ -43162,6 +43172,68 @@
         ],
         "type": "object"
       },
+      "SwitchedOffBinding": {
+        "description": "A binding that a publication added switched off.",
+        "properties": {
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "examples": {
+            "description": "The first three as text; \"(+)\" marks a copy of a sheet.",
+            "type": "string"
+          },
+          "monthCount": {
+            "description": "How many months of documents are the reason.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "months": {
+            "description": "The first of them.",
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffBindingMonth"
+            },
+            "type": "array"
+          },
+          "outputCode": {
+            "description": "Output.",
+            "type": "string"
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outputCode",
+          "tableCode",
+          "columnCode",
+          "monthCount",
+          "months",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "SwitchedOffBindingMonth": {
+        "description": "A month of a document.",
+        "properties": {
+          "documentId": {
+            "description": "Document.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periodKey": {
+            "description": "Month.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documentId",
+          "periodKey"
+        ],
+        "type": "object"
+      },
       "SwitchedVersionDto": {
         "description": "Версія, перемкнена групою.",
         "properties": {
@@ -64942,6 +65014,66 @@
           }
         },
         "summary": "Числа, які дав розрахунок методологій. Право `Calculation.View`.",
+        "tags": [
+          "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/calculation-results/changed-registries": {
+      "get": {
+        "description": "Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in `calculation-results`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Registries changed after the calculation of the month, for a month without methodology numbers. Right `Calculation.View`.",
         "tags": [
           "Documents"
         ]

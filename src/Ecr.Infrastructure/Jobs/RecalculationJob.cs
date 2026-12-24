@@ -464,9 +464,11 @@ public sealed partial class RecalculationJob(
     /// <summary>
     /// Whether, in a month of the request, a sheet other than <paramref name="sheetDefId"/> was marked as out of date (an entry without a
     /// row, see <see cref="UnlockedMonthRecalculation"/>) after the last run that calculated the whole document. A run that a newer one
-    /// replaced served the mark too, therefore not only the current one.
+    /// replaced served the mark too, therefore not only the current one. ⛔ The moment of the full calculation is compared, not only asked for:
+    /// a run of one sheet or a reader pass knows it too, from the run before it (<see cref="Persistence.PartialRunInheritance"/>).
     /// </summary>
-    private async Task<bool> OtherSheetIsMarkedAsync(int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
+    internal static async Task<bool> OtherSheetIsMarkedAsync(
+        EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
     {
         var (first, last) = request switch
         {
@@ -489,7 +491,7 @@ public sealed partial class RecalculationJob(
                  WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                     WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
                                       AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
-                                      AND {{Persistence.FullCalculation.Since("r")}} IS NOT NULL)
+                                      AND {{Persistence.FullCalculation.Since("r")}} > m.MarkedAt)
                 """,
                 arguments))
             .SingleAsync(ct)
@@ -621,7 +623,7 @@ public sealed partial class RecalculationJob(
         // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
         // calculated, whatever sheet was asked for.
         if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
-            && await OtherSheetIsMarkedAsync(projectId, request, onlySheet, ct).ConfigureAwait(false))
+            && await OtherSheetIsMarkedAsync(db, projectId, request, onlySheet, ct).ConfigureAwait(false))
         {
             request = request with { SheetDefId = null };
         }
@@ -812,6 +814,9 @@ public sealed partial class RecalculationJob(
         var fullPeriods = new HashSet<int>();
         var previousInputsWatermarks = new Dictionary<int, long?>();
 
+        // fx-registry-use-complete: the run a partial run inherits from (PartialRunInheritance).
+        var previousRunIds = new Dictionary<int, long?>();
+
         // ✎ P-1123-20: стан джерел, які бачить прогін (знято на старті разом із межею), і стан попереднього актуального.
         string? sourceStates = null;
         var previousSourceStates = new Dictionary<int, string?>();
@@ -833,10 +838,11 @@ public sealed partial class RecalculationJob(
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.InputsCellChangeWatermark, r.SourceStateJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
+                    previousRunIds[periodKey] = previous?.Id;
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                 }
@@ -1379,33 +1385,22 @@ public sealed partial class RecalculationJob(
             {
                 foreach (var (period, (run, _)) in periodRuns)
                 {
+                    var partial = partialAll || !fullPeriods.Contains(period);
                     var watermark = EffectiveInputsWatermark(
-                        inputsWatermark,
-                        partialAll || !fullPeriods.Contains(period),
-                        previousInputsWatermarks.GetValueOrDefault(period));
+                        inputsWatermark, partial, previousInputsWatermarks.GetValueOrDefault(period));
+
                     // ✎ P-1123-20: стан джерел — той самий принцип: неповний період лишає стан попереднього актуального.
-                    // What it did calculate, it records per sheet: otherwise the month would count as outdated for ever.
-                    var state = partialAll || !fullPeriods.Contains(period)
+                    var state = partial
                         ? await PartialSourceStateAsync(
                                 request, period, previousSourceStates.GetValueOrDefault(period),
                                 formulaPeriods.Contains(period) ? sourceStates : null, leftOut, ct)
                             .ConfigureAwait(false)
                         : sourceStates;
 
-                    // Review MED-1(b): both in one statement per run (a known value only; an unknown one leaves the column).
-                    if (watermark is not null || state is not null)
-                    {
-                        await db.Database
-                            .ExecuteSqlAsync(
-                                $"""
-                                 UPDATE calc.CalculationRun
-                                    SET InputsCellChangeWatermark = COALESCE({watermark}, InputsCellChangeWatermark),
-                                        SourceStateJson = COALESCE({state}, SourceStateJson)
-                                  WHERE Id = {run.Id}
-                                 """,
-                                ct)
-                            .ConfigureAwait(false);
-                    }
+                    // Review MED-1(b): all in one statement per run (a known value only; an unknown one leaves the column).
+                    await PartialRunInheritance
+                        .ApplyAsync(db, run.Id, previousRunIds.GetValueOrDefault(period), partial, watermark, state, ct)
+                        .ConfigureAwait(false);
                 }
             }
 
@@ -5235,6 +5230,9 @@ public sealed partial class RecalculationJob(
     /// позначкою, як і раніше, не буває.
     /// </para>
     /// <para>
+    /// fx-registry-use-complete: registries of template formulas (<c>SourceKind = 0</c>) too - a change of them marks the month as well.
+    /// </para>
+    /// <para>
     /// ⚠ <c>SET LOCK_TIMEOUT</c> — налаштування сеансу: <c>SET</c> і читання йдуть одним відкритим
     /// з'єднанням контексту, після читання ліміт знімається (з'єднання, відкрите тут, закривається — пул
     /// скидає сеанс; уже відкрите — <c>SET LOCK_TIMEOUT -1</c>), щоб решта операторів задачі не отримала
@@ -5265,7 +5263,8 @@ public sealed partial class RecalculationJob(
                     SELECT ISNULL(MAX(rd.DataRevision), 0) AS Value
                     FROM cfg.RegistryUse AS u
                     JOIN cfg.RegistryDef AS rd WITH (READCOMMITTEDLOCK, FORCESEEK) ON rd.Id = u.RegistryDefId
-                    WHERE u.SourceKind = {Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource}
+                    WHERE u.SourceKind IN ({Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource},
+                                           {Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource})
                     """)
 
                 // `MAX` повертає рівно один рядок; `OrderBy` + `Take` — межа архітектурного правила 6 і EF 10102,

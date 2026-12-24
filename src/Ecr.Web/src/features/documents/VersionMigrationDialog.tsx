@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
-import { Alert, Button, Group, Modal, Progress, Radio, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Button, Group, Modal, Progress, Radio, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
@@ -22,6 +22,9 @@ import {
 
 /** How many differences to show in the dialog; the rest — as a counter. */
 const ShownItems = 50;
+
+/** Kind of a report line: the calculation bindings of the column differ between the versions. */
+const BindingsDiffer = 'BindingsDiffer';
 
 /**
  * Label of the refusal reason. Keys are LITERALS, not string assembly: the catalog
@@ -87,6 +90,9 @@ export function itemKindText(kind: string): string {
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
+    // fx-binding-change-marks-months: the numbers of a submitted or approved sheet would come from other bindings.
+    case BindingsDiffer:
+      return t('documents.migrateKindBindingsDiffer');
     // An empty cell shows the default value of its column or row, in an approved month too.
     case 'DefaultValue':
       return t('documents.migrateKindDefaultValue');
@@ -596,17 +602,29 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
             {(report.lockedSheetsAffected ?? 0) > 0 && (
               <Stack gap="xs" data-migrate-locked-affected="">
                 <Text size="sm">{t('documents.migrateLockedAffected', { count: report.lockedSheetsAffected ?? 0 })}</Text>
+                {report.items.some((item) => item.kind === BindingsDiffer) && (
+                  <Text size="sm" data-migrate-bindings-differ="">
+                    {t('documents.migrateBindingsDifferHint')}
+                  </Text>
+                )}
                 {(report.lockedSheetItems ?? [])
                   .filter((item) => item.affected)
                   .slice(0, ShownItems)
                   .map((item) => (
-                    <Text size="xs" key={`${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}>
+                    // A new tab: the report of the check stays open.
+                    <Anchor
+                      size="xs"
+                      key={`${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}
+                      href={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
                       {t('documents.migrateLockedItem', {
                         sheet: item.sheetCode,
                         period: item.periodKey,
                         status: item.status,
                       })}
-                    </Text>
+                    </Anchor>
                   ))}
               </Stack>
             )}

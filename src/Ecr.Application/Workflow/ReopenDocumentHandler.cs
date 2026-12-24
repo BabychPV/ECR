@@ -43,7 +43,12 @@ public sealed class ReopenDocumentHandler(
 
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the reopen transaction; `null` — the old
     // after-commit trigger call.
-    IRecalcOutbox? recalcOutbox = null)
+    IRecalcOutbox? recalcOutbox = null,
+
+    // R4: a returned month gets the rows added to the year while it was approved; `null` - test factories without month columns.
+    IRowStore? rows = null,
+    ISheetEditGate? sheetGate = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право, без якого повернення в роботу неможливе (ФВ-6.12).</summary>
     public const string Permission = "Document.Reopen";
@@ -228,6 +233,15 @@ public sealed class ReopenDocumentHandler(
             reopenedFromApproved = false;
             approvedOverride = null;
 
+            // R4: a row that is being added to the year holds the locks of all its months. The lock of this month makes one of the two
+            // see the other: the row is there when the missing rows are read, or its handler finds this month open. First, as in a submit.
+            var takesRowsOfYear = sheetCopyId is null && rows is not null && sheetGate is not null && monthRouter is { Enabled: true };
+            if (takesRowsOfYear)
+            {
+                await sheetGate!.EnterStructureAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false);
+                await sheetGate.EnterEditAsync(documentId, sheetDefId, key, innerCt).ConfigureAwait(false);
+            }
+
             // ⚠ Період береться з UPDLOCK ДО будь-яких змін (ФВ-1.10a) — тепер
             // блокування справді тримається до кінця транзакції.
             // ⛔ R5-W1 / W1-04: ЕФЕКТИВНИЙ стан періоду, а не збережений (F-08).
@@ -290,6 +304,18 @@ public sealed class ReopenDocumentHandler(
                 innerCt).ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+
+            // R4: the rows added to the year after the approval belong to the month again.
+            if (fromStatus == DocumentStatus.Approved)
+            {
+                await workflow.ShowHiddenRowsAsync(state, innerCt).ConfigureAwait(false);
+                if (takesRowsOfYear)
+                {
+                    await rows!
+                        .AddMissingRowsOfYearAsync(documentId, sheetDefId, key, userId, now, currentUser.CorrelationId, innerCt)
+                        .ConfigureAwait(false);
+                }
+            }
 
             // Stores the month itself too, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
             unlockedIntent = unlocked is null || approvedAt is null

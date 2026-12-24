@@ -338,7 +338,7 @@ public static class FlertProvisionCommand
 
             // ✎ fx-calc-subject-recalc-triggers (AC-1): ребра довідників — як при публікації (без них прохід штампів складу не бачив
             // GAS_COMPOSITION/STREAM_CASE версій 195–199 на live).
-            await materializer.WriteRegistryUsesAsync(version.Id, compiled, ct).ConfigureAwait(false);
+            await materializer.WriteRegistryUsesAsync(version.Id, methodology.Id, compiled, ct).ConfigureAwait(false);
 
             // ✎ fx-flert-fg-new-version: попередня версія від тієї ж дати виводиться з обігу ДО публікації (дві опубліковані від однієї
             // дати домен не дає, ФВ-13.3). Текст, виходи й результати погоджених періодів на ній — незмінні; нові прогони беруть

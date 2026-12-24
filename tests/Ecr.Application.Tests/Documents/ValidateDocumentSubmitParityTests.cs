@@ -1,4 +1,5 @@
 // tests/Ecr.Application.Tests/Documents/ValidateDocumentSubmitParityTests.cs
+using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -301,8 +302,9 @@ public sealed class ValidateDocumentSubmitParityTests
 
         await RunAsync();
 
-        var sheet = Assert.Single(_saved!.IssueCounts!.Sheets);
-        Assert.Equal((0, 1, 0), (sheet.SheetDefId, sheet.Errors, sheet.Warnings));
+        // Both gates pass or change without a new check, so neither is in the saved counts: the list reads the source as it is now.
+        Assert.Equal(2, JsonSerializer.Deserialize<List<ValidationMessage>>(_saved!.MessagesJson)!.Count);
+        Assert.Empty(_saved.IssueCounts!.Sheets);
         Assert.Empty(_saved.IssueCounts.EmptyRequired);
         Assert.DoesNotContain("IssueCounts", _saved.MessagesJson, StringComparison.Ordinal);
     }

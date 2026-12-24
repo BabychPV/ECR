@@ -10302,6 +10302,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/calculation-results/changed-registries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Registries changed after the calculation of the month, for a month without methodology numbers. Right `Calculation.View`.
+         * @description Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in `calculation-results`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    periodKey?: number;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": string[];
+                        "text/json": string[];
+                        "text/plain": string[];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/calculation-results/year/export": {
         parameters: {
             query?: never;
@@ -47324,8 +47369,8 @@ export interface components {
              */
             id: number;
             /**
-             * @description The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is
-             *     empty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.
+             * @description The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the
+             *     source changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.
              */
             issuesAtLeast?: null | boolean;
             /**
@@ -51066,6 +51111,8 @@ export interface components {
              */
             previousVersionId: null | number;
             recalculation?: null | components["schemas"]["PublishRecalculationOutcome"];
+            /** @description Bindings added switched off because they would alter approved months; `null` - none. */
+            switchedOffBindings?: null | components["schemas"]["SwitchedOffBinding"][];
             /**
              * @description Попередження публікації — те, що не валить її, але має бути
              *     показане (№05 §7): оголошений і невжитий аргумент.
@@ -61259,6 +61306,37 @@ export interface components {
             registryCodes: string[];
             /** @description Нове джерело для всіх перелічених. */
             sourceKind: components["schemas"]["RegistrySourceKind"];
+        };
+        /** @description A binding that a publication added switched off. */
+        SwitchedOffBinding: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description The first three as text; "(+)" marks a copy of a sheet. */
+            examples: string;
+            /**
+             * Format: int32
+             * @description How many months of documents are the reason.
+             */
+            monthCount: number;
+            /** @description The first of them. */
+            months: components["schemas"]["SwitchedOffBindingMonth"][];
+            /** @description Output. */
+            outputCode: string;
+            /** @description Table. */
+            tableCode: string;
+        };
+        /** @description A month of a document. */
+        SwitchedOffBindingMonth: {
+            /**
+             * Format: int64
+             * @description Document.
+             */
+            documentId: number;
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
         };
         /** @description Версія, перемкнена групою. */
         SwitchedVersionDto: {

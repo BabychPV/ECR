@@ -611,6 +611,12 @@ CREATE TABLE cfg.FormulaDef
 );
 GO
 
+-- До якої таблиці належить формула, без її тексту: позначки застарілості
+-- питають це для кожної формули, що читає довідник.
+CREATE INDEX IX_FormulaDef_Table
+    ON cfg.FormulaDef (TableDefId) INCLUDE (IsDeleted);
+GO
+
 -- Розкритий граф залежностей. Діапазонів у рантаймі не існує: вони
 -- матеріалізуються у список RowKey на момент Publish (B03 §4).
 CREATE TABLE cfg.FormulaDependency
@@ -1985,6 +1991,9 @@ CREATE TABLE calc.CalculationRun
     -- прогону, усі довідники прогону читаються FOR SYSTEM_TIME AS OF нього.
     -- NULL — прогін до RK04: відтворюється на поточних даних із попередженням.
     RegistryAsOfUtc   datetime2(3)  NULL,
+    -- Since when the month stands calculated in full: a full run - its StartedAt, a partial run - the value of the previous
+    -- current run, NULL - unknown (runs from before the column).
+    FullAsOfUtc       datetime2(3)  NULL,
     CONSTRAINT PK_CalculationRun PRIMARY KEY (Id),
     CONSTRAINT FK_CR_Project FOREIGN KEY (ProjectId) REFERENCES doc.Project (Id)
 );
