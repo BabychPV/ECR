@@ -8,8 +8,11 @@ using System.Text;
 using System.Text.Json;
 using ClosedXML.Excel;
 using Ecr.Adapters.Excel;
+using Ecr.Application.Ports;
+using Ecr.Calculations;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
@@ -19,6 +22,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -182,6 +186,134 @@ public sealed class FileNumbersApiTests(SqlServerFixture sql)
         AssertSame("grid after the import", grid, after);
     }
 
+    /// <summary>
+    /// A cell nobody filled shows the default of its row or column (B175): the files hold it, and it is what a calculation takes. A cell
+    /// left empty on purpose and a row whose default takes the column's away stay empty.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Files_hold_the_defaults_the_grid_shows_and_a_calculation_takes(bool year)
+    {
+        var s = await WithDefaultsAsync(await ArrangeAsync(year).ConfigureAwait(true)).ConfigureAwait(true);
+        var user = await UserAsync(s.Doc).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, user).ConfigureAwait(true);
+        var grid = await GridAsync(app, client, s).ConfigureAwait(true);
+
+        var shown = new Dictionary<(string Row, string Column), string?>
+        {
+            [(s.RowKeys[0], s.Codes["M3"])] = "1.5",
+            [(s.RowKeys[1], s.Codes["M3"])] = null,
+            [(s.RowKeys[4], s.Codes["M3"])] = "0.25",
+            [(s.RowKeys[5], s.Codes["M3"])] = null,
+            [(s.RowKeys[0], s.Codes["M11"])] = "2.5",
+            [(s.RowKeys[0], s.Codes["L"])] = "RUN",
+        };
+        Assert.All(shown, cell => Assert.Equal(cell.Value, grid.GetValueOrDefault(cell.Key)));
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var inputs = await scope.ServiceProvider.GetRequiredService<CalculationInputBuilder>().BuildAsync(
+                s.Doc.TableInstanceId, [.. s.RowKeys], new PeriodKey(Mar),
+                new MethodologyDescriptor(
+                    1, 1, "ANY", "1.0", CalculationLevel.Configuration, NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off),
+                CancellationToken.None).ConfigureAwait(true);
+            foreach (var (cell, expected) in shown)
+            {
+                var argument = inputs.Single(i => i.SourceRowKey == cell.Row).Arguments.SingleOrDefault(a => a.ArgumentCode == cell.Column);
+                var taken = cell.Column == s.Codes["L"]
+                    ? argument?.EntryId is null ? null : "RUN"
+                    : Text(argument?.Value?.ToString(CultureInfo.InvariantCulture));
+                Assert.True(expected == taken, $"{cell}: grid {expected ?? "-"}, calculation {taken ?? "-"}");
+            }
+        }
+
+        await AssertFilesAsync(app, client, s, grid).ConfigureAwait(true);
+    }
+
+    /// <summary>A default in a file is not a person's edit: neither the unchanged file nor one from before (the cell is blank) writes it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_default_in_a_file_is_not_an_edit(bool year)
+    {
+        var s = await WithDefaultsAsync(await ArrangeAsync(year).ConfigureAwait(true)).ConfigureAwait(true);
+        var user = await UserAsync(s.Doc).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, user).ConfigureAwait(true);
+        var before = await StoredAsync(s).ConfigureAwait(true);
+        var file = await ExportAsync(app, client, s, "xlsx").ConfigureAwait(true);
+        var blank = Edit(
+            file, ((s.RowKeys[0], s.Codes["M3"]), null), ((s.RowKeys[4], s.Codes["M3"]), null),
+            ((s.RowKeys[0], s.Codes["M11"]), null), ((s.RowKeys[0], s.Codes["L"]), null));
+
+        foreach (var (name, book) in new[] { ("unchanged", file), ("without defaults", blank) })
+        {
+            var preview = await PreviewAsync(app, client, s, book).ConfigureAwait(true);
+            foreach (var list in new[] { "changes", "rejected", "conflicts", "overwritable" })
+            {
+                Assert.True(
+                    preview.GetProperty(list).GetArrayLength() == 0, $"{name}, {list}: {preview.GetProperty(list).GetRawText()}");
+            }
+
+            await ApplyAsync(app, client, s, preview).ConfigureAwait(true);
+            Assert.True(before == await StoredAsync(s).ConfigureAwait(true), $"{name}: something was stored");
+        }
+
+        // Another number in such a cell is an edit.
+        var edited = (Row: s.RowKeys[0], Column: s.Codes["M3"]);
+        var typed = await PreviewAsync(app, client, s, Edit(file, (edited, 7m))).ConfigureAwait(true);
+        var change = Assert.Single(typed.GetProperty("changes").EnumerateArray());
+        Assert.Equal(edited, (change.GetProperty("rowKey").GetString()!, change.GetProperty("columnCode").GetString()!));
+        await ApplyAsync(app, client, s, typed).ConfigureAwait(true);
+        Assert.Equal("7", (await GridAsync(app, client, s).ConfigureAwait(true))[edited]);
+    }
+
+    /// <summary>
+    /// Defaults: column M3 (own month) 1.5, M11 (another month) 2.5, a list column L; row 4 has its own 0.25 for M3, row 5 takes the
+    /// default of M3 away. No cell of M3 is stored in rows 0, 4, 5, row 1 is empty on purpose, M11 is not stored in row 0.
+    /// </summary>
+    private async Task<Scenario> WithDefaultsAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var registry = new RegistryDef(
+            EcrCode.Create($"FN{Guid.NewGuid():N}"[..12].ToUpperInvariant()),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "State" }), isTemporal: false);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.RegistryEntries.Add(new RegistryEntry(
+            registry.Id, EcrCode.Create("RUN"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Running" }), 1, Now));
+        var list = new ColumnDef(
+            s.Doc.TableDefId, EcrCode.Create($"L_{s.Doc.TableDefId}"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "L" }), 300, CellDataType.Lookup);
+        list.SetLookup(registry.Id);
+        db.ColumnDefs.Add(list);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        var (m3, m11) = (s.Doc.MonthColumnDefIds[2], s.Doc.MonthColumnDefIds[10]);
+        var own = JsonSerializer.Serialize(new Dictionary<string, string> { [s.Codes["M3"]] = "0.25" });
+        var none = JsonSerializer.Serialize(new Dictionary<string, string> { [s.Codes["M3"]] = "" });
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE cfg.ColumnDef SET DefaultValue = CASE Id WHEN {m3} THEN N'1.5' WHEN {m11} THEN N'2.5' ELSE N'RUN' END
+             WHERE Id IN ({m3}, {m11}, {list.Id});
+            UPDATE cfg.RowDef SET CellDefaultsJson = CASE Id WHEN {s.Doc.RowDefIds[4]} THEN {own} ELSE {none} END
+             WHERE Id IN ({s.Doc.RowDefIds[4]}, {s.Doc.RowDefIds[5]});
+            DELETE v FROM doc.CellValue AS v
+              JOIN doc.TableRow AS r ON r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.DocumentId = {s.Doc.DocumentId}
+               AND ((v.ColumnDefId = {m3} AND r.RowKey IN ({s.RowKeys[0]}, {s.RowKeys[1]}, {s.RowKeys[4]}, {s.RowKeys[5]}))
+                 OR (v.ColumnDefId = {m11} AND r.RowKey = {s.RowKeys[0]}));
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, IsCalculated, IsEmpty)
+            SELECT r.PeriodKey, r.Id, {m3}, {s.Doc.TableDefId}, 0, 1
+              FROM doc.TableRow AS r
+             WHERE r.PeriodKey = {Mar} AND r.TableInstanceId = {s.Doc.TableInstanceId} AND r.RowKey = {s.RowKeys[1]};
+            """).ConfigureAwait(false);
+        s.Codes["L"] = list.Code;
+        return s;
+    }
+
     /// <summary>The special numbers really stand in the grid, else equality with it proves little.</summary>
     private static void AssertShown(Scenario s, bool year, Dictionary<(string Row, string Column), string> grid)
     {
@@ -220,6 +352,9 @@ public sealed class FileNumbersApiTests(SqlServerFixture sql)
         Assert.True(differences.Count == 0, $"{name}: {differences.Count} differences\n{string.Join('\n', differences.Take(15))}");
     }
 
+    private static string? TextOf(JsonElement owner, string property)
+        => owner.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
     private static string? Text(string? value)
         => string.IsNullOrEmpty(value) ? null
             : decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
@@ -242,11 +377,22 @@ public sealed class FileNumbersApiTests(SqlServerFixture sql)
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"grid: {response.StatusCode} {body}\n{app.ErrorsText}");
         using var slice = JsonDocument.Parse(body);
         var cells = new Dictionary<(string Row, string Column), string>();
+        var columnDefaults = slice.RootElement.GetProperty("columns").EnumerateArray()
+            .ToDictionary(c => c.GetProperty("code").GetString()!, c => TextOf(c, "defaultValue"));
         foreach (var row in slice.RootElement.GetProperty("rows").EnumerateArray())
         {
-            foreach (var cell in row.GetProperty("cells").EnumerateObject())
+            var key = row.GetProperty("rowKey").GetString()!;
+            var stored = row.GetProperty("cells");
+            foreach (var cell in stored.EnumerateObject())
             {
-                Put(cells, row.GetProperty("rowKey").GetString()!, cell.Name, cell.Value.ToString());
+                Put(cells, key, cell.Name, cell.Value.ToString());
+            }
+
+            // A cell that is not in the slice shows the default of its row, else of its column; one with null was left empty on purpose.
+            var rowDefaults = row.TryGetProperty("defaults", out var own) && own.ValueKind == JsonValueKind.Object ? own : default;
+            foreach (var (code, columnDefault) in columnDefaults.Where(c => !stored.TryGetProperty(c.Key, out _)))
+            {
+                Put(cells, key, code, rowDefaults.ValueKind == JsonValueKind.Object ? TextOf(rowDefaults, code) ?? columnDefault : columnDefault);
             }
         }
 
@@ -306,7 +452,7 @@ public sealed class FileNumbersApiTests(SqlServerFixture sql)
         return cells;
     }
 
-    private static byte[] Edit(byte[] file, params ((string Row, string Column) Cell, decimal Value)[] edits)
+    private static byte[] Edit(byte[] file, params ((string Row, string Column) Cell, decimal? Value)[] edits)
     {
         using var workbook = new XLWorkbook(new MemoryStream(file));
         var block = Assert.Single(MapOf(workbook).Tables);
@@ -314,7 +460,7 @@ public sealed class FileNumbersApiTests(SqlServerFixture sql)
         {
             var target = workbook.Worksheet(block.SheetName).Cell(
                 block.Rows.Single(r => r.RowKey == cell.Row).Number, block.Columns.Single(c => c.Code == cell.Column).Number);
-            target.Value = value;
+            target.Value = value is { } number ? number : Blank.Value;
         }
 
         using var saved = new MemoryStream();
