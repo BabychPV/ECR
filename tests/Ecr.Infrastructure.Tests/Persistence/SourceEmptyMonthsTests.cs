@@ -33,7 +33,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "land-gas-silent-zero")]
-public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
+public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
 {
     private const int Year = 2099;
     private const int March = SourceIssueWorld.March;

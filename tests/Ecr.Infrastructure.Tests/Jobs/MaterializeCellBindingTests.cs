@@ -236,6 +236,41 @@ public sealed class MaterializeCellBindingTests(SqlServerFixture sql)
         Assert.Equal(stand.Chain.ColumnDefIds[1], Assert.Single(only).ColumnDefId);
     }
 
+    /// <summary>A document the cell bindings could not be written into does not stop the field mappings of the same job.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-silent-read-limits")]
+    public async Task A_failed_binding_write_does_not_stop_the_field_mappings()
+    {
+        var stand = await MonthlyStandAsync(PeriodState.Open);
+        await using var _ = stand;
+        await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        var legacyField = await stand.LegacyMapAsync(stand.Chain.ColumnDefIds[1]);
+        await stand.PointsAsync(Local2026, 31 * 24, _ => 1m);
+        await stand.PointsAsync(Local2026, 10, _ => 3m, legacyField);
+
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher
+            .ApplyIntegrationBatchAsync(Arg.Any<IReadOnlyList<IntegrationInstanceWrite>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlyList<IntegrationBatchOutcome>>>(_ => throw new InvalidOperationException("bindings"));
+        patcher
+            .ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(call => new IntegrationWriteResult(((IReadOnlyList<IntegrationCellValue>)call[3]).Count, []));
+
+        var error = await Assert.ThrowsAnyAsync<EcrException>(() => RunAsync(
+            stand, patcher, Substitute.For<ICoverageJournal>(), new DbCommandCounter(), stand.Chain.PeriodKey.Value,
+            Local2026, Local2026.AddDays(31)));
+
+        Assert.Equal("1", error.Details!["count"]);
+        await patcher.Received(1).ApplyIntegrationAsync(
+            stand.Chain.DocumentId, stand.Chain.TableInstanceId, Arg.Any<PeriodKey>(),
+            Arg.Is<IReadOnlyList<IntegrationCellValue>>(c => c.Any(x => x.ColumnDefId == stand.Chain.ColumnDefIds[1])),
+            Arg.Any<CancellationToken>());
+    }
+
     /// <remarks>
     /// 12 прив'язок (M1..M12, половина за часом зі зсунутим вікном) на одному тезі, 2 і 6 документів: звернень до бази
     /// РІВНО стільки ж (патчер — підробка, тож лічиться читання, згортка й MERGE). Задача прив'язок — одна на таблицю.
@@ -299,13 +334,13 @@ public sealed class MaterializeCellBindingTests(SqlServerFixture sql)
             db, patcher, Substitute.For<ICoverageJournal>(), new IntegrationActor(db, new JobActorScope()),
             recalculation: trigger, clock: new TestClock(AfterAll));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => job.ExecuteAsync(
+        var error = await Assert.ThrowsAnyAsync<EcrException>(() => job.ExecuteAsync(
             new MaterializeTask(
                 stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Chain.TableInstanceId,
                 stand.Chain.PeriodKey.Value, Local2026, Local2026.AddYears(1), true),
             Substitute.For<IJobProgress>(),
             CancellationToken.None));
-        Assert.Equal("розбір упав", error.Message);
+        Assert.Equal("1", error.Details!["count"]);
 
         // Записаний перший екземпляр однаково поставлено на перерахунок — одним викликом, без скасування.
         await trigger.Received(1).RequestManyAsync(
@@ -338,12 +373,12 @@ public sealed class MaterializeCellBindingTests(SqlServerFixture sql)
         }
 
         var targets = await MaterializationTargets.FindAsync(
-            stand.Db, stand.EntityId, stand.Chain.ProjectId, null, null, null, 200, CancellationToken.None);
+            stand.Db, stand.EntityId, stand.Chain.ProjectId, null, null, null, CancellationToken.None);
 
         // Заведення екземплярів із гілкою прив'язок перекладається в SQL (нічого не бракує — нічого й не заводить).
         await MaterializationTargets.EnsureInstancesAsync(
             stand.Db, new RowStore(stand.Db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(AfterAll)),
-            stand.EntityId, stand.Chain.ProjectId, null, null, null, 10, CancellationToken.None);
+            stand.EntityId, stand.Chain.ProjectId, null, null, null, CancellationToken.None);
 
         var bound = targets.Where(t => t.HasBindings).ToList();
         if (bound.Count == 1)

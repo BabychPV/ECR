@@ -414,9 +414,15 @@ public sealed class ConsistencyIssueReader(EcrDbContext db) : IConsistencyIssueR
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-    /// <summary>Умова пошуку: текст, код правила або номер сутності.</summary>
+    /// <summary>
+    /// Умова пошуку: текст, код правила або номер сутності. ⛔ У тексті-конверті шукається лише за підстановками, КРІМ номерів
+    /// документів (<c>documentId</c>, <c>sourceDocumentId</c>): читач, якому номер показано рискою, не підтверджує його добіркою.
+    /// </summary>
     private const string QueryPredicate = """
-        AND (Message LIKE @q ESCAPE N'\'
+        AND ((ISJSON(Message) = 0 AND Message LIKE @q ESCAPE N'\')
+             OR (ISJSON(Message) = 1 AND EXISTS (
+                    SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(Message) = 1 THEN Message ELSE N'{}' END, N'$.p')
+                     WHERE [key] NOT IN (N'documentId', N'sourceDocumentId') AND [value] LIKE @q ESCAPE N'\'))
              OR RuleCode LIKE @q ESCAPE N'\'
              OR CAST(EntityId AS nvarchar(20)) LIKE @q ESCAPE N'\')
         """;

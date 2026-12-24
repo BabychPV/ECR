@@ -808,7 +808,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   for (const [gate, findings] of gateGroups) {
     const first = findings[0]!;
     const severity: IssueSeverity = first.severity === 'Error' ? 'error' : 'warning';
-    const kind: IssueKind = gate === 'orphans' ? 'link' : gate === 'other' ? 'gate' : 'source';
+    const kind: IssueKind = gate === 'orphans' ? 'link' : gate === 'other' || gate === 'recalcOverdue' ? 'gate' : 'source';
     const sourceGate = gate === 'sourceMonth' || gate === 'sourceProject';
     const periods = uniqueSorted(findings.map((finding) => finding.periodKey ?? sources.periodKey));
     const entries = findings.map((finding, index): IssueEntry => {
@@ -877,6 +877,8 @@ function gateWhy(gate: GateKind): string {
       return t('inspector.issues.calc.sourceOutdated.why');
     case 'orphans':
       return t('inspector.issues.why.gateOrphans');
+    case 'recalcOverdue':
+      return t('inspector.issues.why.gateOverdue');
     case 'recalcPending':
     case 'sourceMonthHidden':
     case 'hidden':

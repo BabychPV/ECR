@@ -316,7 +316,7 @@ public sealed class ChangeProjectWindowHandler(
         ProjectWindowChangeResult? result = null;
         IReadOnlyList<int> toMaterialize = [];
         IReadOnlyList<int> toRecalculate = [];
-        IReadOnlyList<CalculationTarget> migrated = [];
+        RecalcIntentRef? migrated = null;
         RecalcIntentRef? openedIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -385,7 +385,7 @@ public sealed class ChangeProjectWindowHandler(
             var (after, _) = await RecalculationWritePolicy
                 .WindowOfAsync(project, windowResolver, windowDefaults, now, innerCt).ConfigureAwait(false);
             migrated = unlocked is null || locked.Count == 0 || after != RecalculationWindowState.Open
-                ? []
+                ? null
                 : await unlocked.MarkAsync(new UnlockedMonths(projectId, PeriodKeys: locked), innerCt).ConfigureAwait(false);
 
             // After the jobs of the opened months: every change takes the locks of the job queue first and those of the outbox last.

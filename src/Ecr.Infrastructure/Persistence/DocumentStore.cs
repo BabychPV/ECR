@@ -17,7 +17,9 @@ public sealed class DocumentStore(
     Ecr.Domain.Abstractions.IClock? staleClock = null,
     StaleCountsEpoch? staleEpoch = null,
     Microsoft.Extensions.Logging.ILogger<DocumentStore>? staleLog = null,
-    Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? staleScopeFactory = null) : IDocumentStore
+    Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? staleScopeFactory = null,
+    IDependencyGraphProvider? graph = null,
+    DocumentDependencies.FormulaMentionCache? mentions = null) : IDocumentStore
 {
     /// <summary>Стеля карти періоду; у тестах зменшується, щоб довести деградацію без 200 тис. документів.</summary>
     internal int StaleMapMaxDocuments { get; init; } = StaleResultsMapCache.DefaultMaxDocuments;
@@ -133,8 +135,14 @@ public sealed class DocumentStore(
     }
 
     /// <inheritdoc />
-    public async Task<DocumentSummary?> FindAsync(
-        long documentId, PeriodKeyFilter period, CancellationToken ct)
+    public Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, CancellationToken ct)
+        => FindAsync(documentId, period, withStaleness: true, ct);
+
+    /// <inheritdoc />
+    public Task<DocumentSummary?> FindWithoutStalenessAsync(long documentId, PeriodKeyFilter period, CancellationToken ct)
+        => FindAsync(documentId, period, withStaleness: false, ct);
+
+    private async Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, bool withStaleness, CancellationToken ct)
     {
         // ✎ B147: період картки для режиму погодження; без періоду (0) значення не використовується.
         var modePeriod = period.Value ?? 0;
@@ -259,9 +267,11 @@ public sealed class DocumentStore(
         // місячних входів лежать у місяцях-власниках: застарілість — АБО за 12 місяцями, «відколи» — найраніший момент.
         // ✎ B2 L1 (знахідка 3): розкладка версії ПЕРІОДУ картки; версії періоду немає (чи період не вказано) — типової версії.
         var templateLayout = document.PeriodLayout ?? document.VersionFacts?.Layout;
-        var stale = templateLayout == TemplateLayout.YearWithMonthColumns
-                    && document.ProjectPeriodKind == PeriodKind.Monthly
-                    && period.Value is { } viewKey
+        var stale = !withStaleness
+            ? null
+            : templateLayout == TemplateLayout.YearWithMonthColumns
+              && document.ProjectPeriodKind == PeriodKind.Monthly
+              && period.Value is { } viewKey
             ? await StaleResultsYearCardAsync(documentId, document.ProjectId, viewKey / 100, ct).ConfigureAwait(false)
             : await StaleResultsDirectAsync([documentId], period, ct).ConfigureAwait(false);
 
@@ -311,7 +321,6 @@ public sealed class DocumentStore(
     /// </summary>
     private static IReadOnlyList<DocumentSheetState> WithoutApprovalStates(IReadOnlyList<DocumentSheetState> sheets)
         => [.. sheets.Select(s => s with { State = nameof(DocumentStatus.Draft) })];
-
 
     /// <summary>
     /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): позначка «перераховано після закриття вводу» —
@@ -743,7 +752,7 @@ public sealed class DocumentStore(
             ? IssueMonths.Month(issueMonth)
             : filter.Year is { } issueYear ? IssueMonths.Year(issueYear) : null;
         var issuesByDocument = issueMonths is { } months
-            ? await DocumentIssueCounts.OfDocumentsAsync(db, [.. page1.Select(d => d.Id)], months, ct).ConfigureAwait(false)
+            ? await DocumentIssueCounts.OfDocumentsAsync(db, graph is null ? null : new DocumentSourceNotes(db, graph, mentions), [.. page1.Select(d => d.Id)], months, ct).ConfigureAwait(false)
             : new Dictionary<long, DocumentIssueCount>();
 
         // BE-09b: і позначка пізніх правок — теж ОДИН запит на сторінку.
@@ -809,6 +818,7 @@ public sealed class DocumentStore(
                     : (d.WorkflowNone ? WorkflowMode.None : WorkflowMode.SubmitApprove).ToString())
             {
                 TemplateId = d.TemplateId,
+                IssuesAtLeast = issues?.AtLeast,
             });
         }
 
@@ -976,7 +986,6 @@ public sealed class DocumentStore(
             .GroupBy(d => new { d.ProjectId, d.TemplateId })
             .Select(g => new { g.Key.ProjectId, g.Key.TemplateId, Count = g.Count() })
             .OrderBy(g => g.ProjectId)
-            .Take(MaxVersionProjects)
             .ToListAsync(ct).ConfigureAwait(false);
         if (perProject.Count == 0)
         {
@@ -1002,17 +1011,10 @@ public sealed class DocumentStore(
         var items = byVersion
             .OrderBy(e => e.Key, Comparer<string>.Create(VersionOrder.Compare))
             .ThenBy(e => e.Key, StringComparer.Ordinal)
-            .Take(MaxVersionOptions)
             .Select(e => new DocumentTemplateVersionOption(e.Key, e.Value))
             .ToList();
         return new DocumentTemplateVersionOptions(items, without);
     }
-
-    /// <summary>Стеля проєктів, з яких збираються варіанти версій (проти необмеженого читання).</summary>
-    private const int MaxVersionProjects = 5000;
-
-    /// <summary>Стеля варіантів версій у відповіді.</summary>
-    private const int MaxVersionOptions = 200;
 
     /// <summary>Найпізніший можливий ключ періоду (YYYYMM): версія за нього = чинна версія проєкту.</summary>
     private const int MaxPeriodKey = 999912;
@@ -1279,7 +1281,6 @@ public sealed class DocumentStore(
             .AsNoTracking()
             .Where(r => r.TemplateVersionId == templateVersionId)
             .OrderBy(r => r.Id)
-            .Take(MaxRules)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1293,7 +1294,6 @@ public sealed class DocumentStore(
             .Where(s => s.TemplateVersionId == templateVersionId && s.SheetGroup != null)
             .OrderBy(s => s.Id)
             .Select(s => new { s.Id, s.SheetGroup })
-            .Take(MaxSheets)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1338,7 +1338,6 @@ public sealed class DocumentStore(
             .AsNoTracking()
             .Where(r => r.TemplateVersionId == templateVersionId)
             .OrderBy(r => r.Id)
-            .Take(MaxRules)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -2062,7 +2061,6 @@ public sealed class DocumentStore(
         // (@pssMap). The rule itself lives in PeriodSheetScope, its set form; the scope is ApprovalSheetScope.InScope:
         // included, not deleted in the template, present in the version of the period.
         var idsJson = JsonSerializer.Serialize(documentIds);
-        var limit = documentIds.Count * MaxSheets;
 
         // A batch with table variables cannot be composed: ToListAsync only.
         var rows = await db.Database
@@ -2073,8 +2071,7 @@ public sealed class DocumentStore(
                 INSERT INTO @pssDocs (id) SELECT DISTINCT CAST(j.value AS bigint) FROM OPENJSON({idsJson}) j;
                 @@PSS_VER@@
                 @@PSS_MAP@@
-                SELECT TOP ({limit})
-                       s.DocumentId, sd.Code, sd.NameL10n AS Name, st.Status, s.Id AS RowId, s.SheetDefId, s.CopyOfId,
+                SELECT s.DocumentId, sd.Code, sd.NameL10n AS Name, st.Status, s.Id AS RowId, s.SheetDefId, s.CopyOfId,
                        s.CopyOrdinal, s.NameOverrideL10n AS NameOverride
                 FROM @@PSS_ROWS@@ s
                 JOIN cfg.SheetDef sd ON sd.Id = s.SheetDefId AND sd.IsDeleted = 0
@@ -2721,7 +2718,7 @@ public sealed class DocumentStore(
     /// різними парами. Доти схованість (три пошуки й шість розборів <c>OPENJSON</c>) рахувалась на КОЖЕН рядок журналу:
     /// ~1 с навіть без меж, 60 с і 503 — для виконавця передачі, де схована майже вся структура.
     /// </remarks>
-    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period)
+    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period, bool distinct)
     {
         // ⚠ P1-05 (AN-109): два тексти запиту замість «catch-all» `(@any = 1 OR c.PeriodKey = @p)`. Один кешований
         // план мусив годитися для обох значень `@any`, тож `PeriodKey` у ньому був лише залишковим фільтром, а
@@ -2741,7 +2738,7 @@ public sealed class DocumentStore(
 
         var sql = System.Runtime.CompilerServices.FormattableStringFactory.Create(
             $$"""
-            SELECT DISTINCT c.DocumentId, c.ColumnDefId
+            SELECT {{(distinct ? "DISTINCT " : string.Empty)}}c.DocumentId, c.ColumnDefId
               FROM aud.CellChange AS c
              WHERE c.IsLateEdit = 1
                {{periodPredicate}}
@@ -2769,10 +2766,12 @@ public sealed class DocumentStore(
     private async Task<HashSet<long>> LateEditDocumentsAsync(
         IQueryable<Document> documents, PeriodKeyFilter period, DocumentListFilter hidden, CancellationToken ct)
     {
-        var late = LateEditColumns(period);
         var bounds = ReaderBounds.Of(hidden);
+        var late = LateEditColumns(period, distinct: bounds is not null);
         if (bounds is null)
         {
+            // ⛔ perf-doc-card: no DISTINCT here. One late edit is enough for a yes, and DISTINCT reads all of them first (68 631 of one
+            // document on every opening of its card).
             return [.. await documents
                 .Where(d => late.Any(l => l.DocumentId == d.Id))
                 .Select(d => d.Id)
@@ -3084,12 +3083,6 @@ public sealed class DocumentStore(
 
     /// <summary>Who made the latest approval event that nothing took back, and the display name, if the user exists.</summary>
     private sealed record ApproverRow(int? UserId, string? DisplayName);
-
-    /// <summary>Стеля кількості правил складу в одній версії.</summary>
-    private const int MaxRules = 500;
-
-    /// <summary>Стеля кількості аркушів у версії; у чинному шаблоні їх 24.</summary>
-    private const int MaxSheets = 500;
 
     /// <summary>Скільки номерів перебирати, шукаючи вільний ключ.</summary>
     private const int MaxKeyAttempts = 1000;

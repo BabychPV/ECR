@@ -164,10 +164,6 @@ public sealed class ListTemplateVersionsHandler(
         return versions;
     }
 
-    /// <summary>Ліміт версій на ОДИН шаблон у пакетній відповіді (`HandleBatchAsync`).</summary>
-    /// <remarks>Той самий одноразовий ліміт, що клієнт раніше передавав окремо кожному запиту.</remarks>
-    private const int PerTemplateVersionLimit = 100;
-
     /// <summary>
     /// Версії ДЕКІЛЬКОХ шаблонів ОДНИМ HTTP-зверненням (`BR-07`). Право <c>Template.View</c>.
     /// </summary>
@@ -211,7 +207,7 @@ public sealed class ListTemplateVersionsHandler(
         }
 
         var byTemplate = await templates
-            .ListVersionsForTemplatesAsync(unique, PerTemplateVersionLimit, ct)
+            .ListVersionsForTemplatesAsync(unique, int.MaxValue, ct)
             .ConfigureAwait(false);
 
         return

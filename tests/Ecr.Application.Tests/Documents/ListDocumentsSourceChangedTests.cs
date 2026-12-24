@@ -87,18 +87,19 @@ public sealed class ListDocumentsSourceChangedTests
     }
 
     /// <summary>
-    /// fx-doc-list-year-issue-counts: the number of a document that reads a source document is «at least» — the list does not know the
-    /// notes about the source. No number, no mark; a document without its own template is not called exact.
+    /// doc-list-source-issue-kinds: the source changed after an approval — the number does not include it, so it is «at least». Otherwise
+    /// what the store counted stays. No number, no mark.
     /// </summary>
     [Fact]
-    public async Task Number_of_a_document_that_reads_a_source_is_marked_at_least()
+    public async Task Number_is_at_least_when_the_source_changed_after_an_approval()
     {
         Page(
-            Doc(1, "Draft") with { ErrorCount = 2, WarningCount = 1, TemplateId = 7 },
-            Doc(2, "Draft") with { ErrorCount = 0, WarningCount = 0, TemplateId = 8 },
-            Doc(3, "Draft") with { TemplateId = 7 },
-            Doc(4, "Draft") with { ErrorCount = 0, WarningCount = 0 });
-        _reader.ConsumerTemplateIdsAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<int> { 7 });
+            Doc(1, "Approved") with { ErrorCount = 2, WarningCount = 1, IssuesAtLeast = false },
+            Doc(2, "Approved") with { ErrorCount = 0, WarningCount = 0, IssuesAtLeast = false },
+            Doc(3, "Approved"),
+            Doc(4, "Draft") with { ErrorCount = 0, WarningCount = 0, IssuesAtLeast = true });
+        _reader.ListSourceChangedPeriodsAsync(Arg.Any<IReadOnlyDictionary<long, IReadOnlyList<int>>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<long, IReadOnlyList<int>> { [1] = [Period], [3] = [Period] });
 
         var result = await Handler(_reader).HandleAsync(null, Period, null, mine: false, hasLateEdits: null, new CursorRequest(50), default);
 

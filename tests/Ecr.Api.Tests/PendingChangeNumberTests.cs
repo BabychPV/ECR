@@ -209,6 +209,12 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
         return [.. rows.Select(j => (j.JobId, j.TargetKey, j.State))];
     }
 
+    /// <summary>Targets of the live jobs that name the document, and of those that name documents of its project.</summary>
+    private static async Task<IReadOnlyList<string>> JobsOfAsync(EcrDbContext db, TestDocument doc)
+        => [.. (await JobsAsync(db).ConfigureAwait(false)).Select(j => j.TargetKey ?? "?")
+            .Where(k => k.Contains(FormattableString.Invariant($"~doc{doc.DocumentId}"), StringComparison.Ordinal)
+                        || k.Contains(FormattableString.Invariant($"~project{doc.ProjectId}-"), StringComparison.Ordinal))];
+
     private static async Task DispatchAsync(EcrApiFactory app, EcrDbContext db)
     {
         foreach (var id in await db.RecalcOutbox.AsNoTracking().Where(i => i.DispatchedAt == null).Select(i => i.Id).ToListAsync().ConfigureAwait(false))
