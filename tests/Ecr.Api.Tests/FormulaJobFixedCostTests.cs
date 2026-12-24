@@ -97,7 +97,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
                 $"({periodKey}, {first.RowIds[0]}, {first.ColumnDefIds[i]}, {first.TableDefId}, {i + 1}, 0, 0);");
         }
 
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5));
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5)) { LayoutRegistry = new OtherYearTemplate() };
         app.Server.PreserveExecutionContext = true;
 
 
@@ -202,6 +202,17 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     /// row of the document, so the two cannot wait for each other over it.
     /// </remarks>
     private const int MaxWarmCommands = 10;
+
+    private sealed class OtherYearTemplate : ITemplateLayoutRegistry
+    {
+        public bool HasAny => true;
+
+        public bool IsYearVersion(int templateVersionId) => false;
+
+        public bool IsYearSheet(int sheetDefId) => false;
+
+        public Task RefreshAsync(CancellationToken ct) => Task.CompletedTask;
+    }
 
     private async Task ExecuteAsync(string statement)
     {
