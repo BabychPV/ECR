@@ -328,6 +328,7 @@ public static class DependencyInjection
         services.AddScoped<ICalculationBindingStore, CalculationBindingStore>();
         services.AddScoped<IBindingMonthStore, BindingMonthStore>();
         services.AddScoped<ITemplateConnectionStore, TemplateConnectionStore>();
+        services.AddScoped<IPublicationOrder, PublicationOrder>();
         services.AddScoped<IOrphanScanner, OrphanScanner>();
         services.AddScoped(typeof(IRepository<,>), typeof(Repository<,>));
 

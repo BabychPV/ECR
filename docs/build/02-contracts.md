@@ -5480,6 +5480,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0409.calcSubjectSourceYearWindowClosed` | 409 | project-window (рішення власника 14.12): у році запису хоч один місяць має проєкта-власника під суворими правилами поза вікном — запис «рік → проєкт-джерело» не додається, не заміняється й не видаляється; деталі `code`, `year`, `projectCode` (коди через кому), `count`, `periods` (закриті місяці). Після продовження вікна проєкту — дозволено |
 | `err.ECR-CALC-0409.calcSubjectSourceYearOwnerArchived` | 409 | project-window (рішення власника 14.12): те саме блокування, що `calcSubjectSourceYearWindowClosed`, коли всі проєкти-власники закритих місяців року в архіві; без обіцянки продовжити вікно; ті самі деталі `code`, `year`, `projectCode`, `count`, `periods`. Не плутати з `calcSubjectSourceYearProjectArchived` (обраний проєкт-джерело в архіві) |
 | `err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired` | 422 | причина зміни запису року порожня або довша за 400 символів (`PUT` і `DELETE …/source-projects/{year}`); деталі `field` = `reason`, `max` |
+| `err.ECR-DOC-4091.publicationBusy` | 409 | publish-both-at-once: публікація версії шаблону чи методології 15 с чекала на іншу публікацію, що саме зберігається; нічого не збережено, дію можна повторити |
 
 ---
 

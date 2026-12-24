@@ -42,7 +42,9 @@ public sealed partial class PublishTemplateVersionHandler(
     // fx-publish-connects-columns: `null` (assembly without it: tools, tests) - nothing is connected.
     TemplateOutputConnector? connector = null,
     // fx-registry-use-complete: which registries the formulas read; null - an assembly without the store (tests, tools).
-    IRegistryUseStore? registryUses = null)
+    IRegistryUseStore? registryUses = null,
+    // publish-both-at-once: null (tests, tools) - no other publication runs beside this one.
+    IPublicationOrder? order = null)
 {
     /// <summary>Право на публікацію версії шаблону (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Publish";
@@ -417,6 +419,12 @@ public sealed partial class PublishTemplateVersionHandler(
         var connections = TemplateConnectionPlan.Empty;
         if (connector is not null)
         {
+            // publish-both-at-once: from here to the commit no methodology is published. As late as possible: the checks above take seconds.
+            if (order is not null)
+            {
+                await order.EnterTemplateAsync(ct).ConfigureAwait(false);
+            }
+
             connections = await connector.PlanAsync(templateVersionId, ct).ConfigureAwait(false);
             connector.Add(connections);
         }
