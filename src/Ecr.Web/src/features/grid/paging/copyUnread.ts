@@ -5,7 +5,11 @@ export { namesForCopy } from './copyNames';
 export { readRange } from './loadRange';
 
 /** The copy cannot be made for a reason of its own, in words for the person (what, why, what next). */
-export class CopyRefused extends Error {}
+export class CopyRefused extends Error {
+  constructor(readonly inWords: string) {
+    super(inWords);
+  }
+}
 
 /** A copy whose rows (or totals) are not here yet. */
 export interface UnreadCopy {
@@ -84,7 +88,7 @@ export async function copyUnread({ owner, block, read, busy }: UnreadCopy): Prom
       showWarning(t('grid.copyRefused'));
     }
   } catch (error) {
-    if (!signal.aborted) showWarning(error instanceof CopyRefused ? error.message : t('grid.copyNotRead'));
+    if (!signal.aborted) showWarning(error instanceof CopyRefused ? error.inWords : t('grid.copyNotRead'));
   } finally {
     // A copy that replaced this one has its own line and its own Escape.
     if (current === own) {
