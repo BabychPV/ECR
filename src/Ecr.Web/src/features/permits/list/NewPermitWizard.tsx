@@ -16,6 +16,7 @@ import type { PermitType, PermitTypeListItem } from '../api/types';
 import { FurtherFields } from '../permit/FurtherFields';
 import { furtherErrors, type FurtherField, type FurtherValues } from '../permit/furtherModel';
 import { localName, PermitLocationMax, PermitNumberMax } from '../permit/names';
+import { isFieldSetChanged } from '../lib/lifecycleText';
 import { permitKeys } from '../permit/permitQueries';
 import { typeName, tablesText } from '../types/typesListModel';
 import { useAllPermitTypes } from '../types/useTypes';
@@ -302,6 +303,8 @@ function WizardBody({
           },
           onError: (error) => {
             // Server refusal (`4095` number taken, `0422`) — shown as catalog text in the step banner; the wizard stays.
+            // The type has other fields now: read them again, so the step asks for them.
+            if (isFieldSetChanged(error)) void queryClient.invalidateQueries({ queryKey: permitKeys.type(data.type), refetchType: 'all' });
             const shown = problemText(error);
             api.fail(shown.detail === null ? shown.title : `${shown.title}: ${shown.detail}`);
           },

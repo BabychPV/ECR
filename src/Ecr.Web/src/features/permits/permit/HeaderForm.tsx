@@ -11,9 +11,10 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { updatePermit } from '../api/permitsApi';
 import type { Permit, PermitReportingFlags, UpdatePermitRequest } from '../api/types';
+import { isFieldSetChanged } from '../lib/lifecycleText';
 import { DateField } from './DateField';
 import { FurtherFields } from './FurtherFields';
-import { furtherBody, furtherErrors, valuesOf, type FurtherField, type FurtherValues } from './furtherModel';
+import { furtherBody, furtherErrors, missingFields, valuesOf, type FurtherField, type FurtherValues } from './furtherModel';
 import { localName, PermitLocationMax, PermitNumberMax } from './names';
 import { permitKeys } from './permitQueries';
 import './permit.css';
@@ -148,7 +149,8 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
     onError: (error) => {
       showApiError(error);
       // Token stale: someone else's edit or the permit expired. The screen takes the fresh permit, the form is rebuilt from it.
-      if (error instanceof EcrApiError && error.problem.errorCode === PermitStateConflictCode) {
+      // The type has other fields now: the permit is the same, so what was entered stays and the new field appears, marked.
+      if ((error instanceof EcrApiError && error.problem.errorCode === PermitStateConflictCode) || isFieldSetChanged(error)) {
         void queryClient.invalidateQueries({ queryKey: permitKeys.item(permit.id) });
       }
     },
@@ -159,6 +161,8 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
   const further = shownErrors ? furtherErrors(permit.fields, draft.further) : {};
   const wrong = Object.keys(errors).length + Object.keys(further).length;
   const dirty = !sameDraft(draft, original);
+  // The flag looks filled in ("No") but was never saved: Save must be possible without touching it.
+  const unsavedFlag = missingFields(permit.fields).some((field) => field.dataType === 'Bool');
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
@@ -292,7 +296,7 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
           >
             {t('permits.page.header.discard')}
           </Button>
-          <Button type="submit" loading={saving} disabled={!dirty}>
+          <Button type="submit" loading={saving} disabled={!dirty && !unsavedFlag}>
             {t('permits.page.header.save')}
           </Button>
         </Group>

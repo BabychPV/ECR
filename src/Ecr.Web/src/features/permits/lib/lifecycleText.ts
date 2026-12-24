@@ -19,6 +19,14 @@ export function isFieldsRequired(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === 'err.ECR-PRM-0422.fieldsRequired';
 }
 
+/** The permit type changed since the screen read it: it requires another field now, or a field is gone. The screen reads the fields again. */
+export function isFieldSetChanged(error: unknown): boolean {
+  return (
+    isFieldsRequired(error) ||
+    (error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === 'err.ECR-PRM-0422.fieldUnknown')
+  );
+}
+
 const IsoDate = /^\d{4}-\d{2}-\d{2}$/;
 
 function humanDate(value: unknown): string {

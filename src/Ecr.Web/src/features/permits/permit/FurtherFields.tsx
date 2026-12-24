@@ -3,7 +3,7 @@ import { Button, Checkbox, Group, Stack, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { DecimalInput } from '@/shared/ui/DecimalInput';
 import { DateField } from './DateField';
-import { foldedFields, type FurtherField, type FurtherValues } from './furtherModel';
+import { foldedFields, FurtherTextMax, type FurtherField, type FurtherValues } from './furtherModel';
 import { localName } from './names';
 import './permit.css';
 
@@ -29,7 +29,16 @@ function Field({ field, value, error, onChange }: {
     return <DecimalInput label={label} required={field.required} value={value} error={error} onValueChange={onChange} />;
   }
 
-  return <TextInput label={label} required={field.required} value={value} error={error} onChange={(event) => onChange(event.currentTarget.value)} />;
+  return (
+    <TextInput
+      label={label}
+      required={field.required}
+      maxLength={FurtherTextMax}
+      value={value}
+      error={error}
+      onChange={(event) => onChange(event.currentTarget.value)}
+    />
+  );
 }
 
 /**

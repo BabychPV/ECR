@@ -13,6 +13,9 @@ export type FurtherField = Permit['fields'][number];
 /** Text of each field by its code; empty - no value. */
 export type FurtherValues = Readonly<Record<string, string>>;
 
+/** Longest text the server stores. */
+export const FurtherTextMax = 1000;
+
 /** More fields than this: the empty optional ones are folded. */
 export const FoldFrom = 8;
 
@@ -32,6 +35,17 @@ function wireNumber(text: string): string | null {
   return parsed.kind === 'number' ? expandExponentInput(parsed.text) : null;
 }
 
+/** Digits a number may have: before the point, after it and in all (`RegistryValue` on the server). More is refused, never rounded. */
+const NumberDigits = { before: 18, after: 16, total: 28 } as const;
+
+function isTooLong(number: string): boolean {
+  const [whole = '', fraction = ''] = number.replace(/^[+-]/, '').split('.');
+  const before = whole.replace(/^0+/, '').length;
+  const after = fraction.replace(/0+$/, '').length;
+
+  return before > NumberDigits.before || after > NumberDigits.after || before + after > NumberDigits.total;
+}
+
 /** Text of the error under each wrong field, by code: a mirror of the server checks. */
 export function furtherErrors(fields: readonly FurtherField[], values: FurtherValues): Readonly<Record<string, string>> {
   const errors: Record<string, string> = {};
@@ -42,6 +56,7 @@ export function furtherErrors(fields: readonly FurtherField[], values: FurtherVa
       const number = wireNumber(value);
       if (number === null) errors[field.code] = t('permits.further.number');
       else if (field.dataType === 'Int' && !/^-?\d+$/.test(number)) errors[field.code] = t('permits.further.integer');
+      else if (isTooLong(number)) errors[field.code] = t('permits.further.numberTooLong', NumberDigits);
     }
   }
 
