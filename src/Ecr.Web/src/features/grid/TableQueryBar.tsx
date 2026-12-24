@@ -19,6 +19,7 @@ import {
 import { FilterButtonFace } from './FilterButtonFace';
 import { SyncRows } from './useTableQueryView';
 import { runSliced } from './slicedWork';
+import { isFilterShortcut, takeEarlyShortcut, type EarlyFilterShortcut } from './filterShortcut';
 import './tableQueryBar.css';
 
 export interface TableQueryBarProps {
@@ -51,6 +52,8 @@ export interface TableQueryBarProps {
    * Not set — right after the button (tests of the bar alone).
    */
   readonly rowsRef?: RefObject<HTMLElement | null>;
+  /** Ctrl+Shift+L pressed before this bar was there (`useEarlyFilterShortcut`). */
+  readonly early?: EarlyFilterShortcut;
 }
 
 interface Draft {
@@ -157,7 +160,7 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, noMatch = false, rowsRef, busy = false, onCancel } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, noMatch = false, rowsRef, busy = false, onCancel, early } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
@@ -182,16 +185,17 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
   // Ctrl+Shift+L — to the filter bar (as in Excel); Esc — back to the grid.
   useEffect(() => {
+    if (takeEarlyShortcut(early)) addRef.current?.focus();
     const onKey = (event: KeyboardEvent): void => {
-      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'l') {
-        event.preventDefault();
-        addRef.current?.focus();
-      }
+      if (!isFilterShortcut(event)) return;
+      event.preventDefault();
+      if (early !== undefined) early.current = null;
+      addRef.current?.focus();
     };
     document.addEventListener('keydown', onKey);
 
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  }, [early]);
 
   // Esc cancels the work from wherever the focus is; with the editor open Esc closes the editor first.
   const editing = draft !== null;

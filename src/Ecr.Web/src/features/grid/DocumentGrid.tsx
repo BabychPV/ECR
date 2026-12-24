@@ -209,6 +209,7 @@ import { beginInFlight, deferUntilInFlightSettles, inFlightEdit, splitByInFlight
 import { saveInParts, type PartResult } from './patchParts';
 import { createGridRowsCache, RowLabelProp, rowLabelOf, type GridRow } from './gridRowModels';
 import { GridAriaPlugin } from './gridAria';
+import { useEarlyFilterShortcut } from './filterShortcut';
 import { attachStickyGroupLabels, withHeaderGroups } from './headerGroups';
 import { mergePatchNotices, type PatchNotice } from './patchNotices';
 import { dedupeRequiredInputs } from './requiredInputsDedupe';
@@ -661,6 +662,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [tableQuery, setTableQuery] = useTableQueryState(tableDefId);
   const queryContextRef = useRef<QueryContext>({});
   const filterRowsRef = useRef<HTMLDivElement>(null);
+  const earlyFilter = useEarlyFilterShortcut();
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
   useEffect(() => {
     void loadTableQueryBar();
@@ -3826,6 +3828,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               onDismissHiddenRow={dismissHiddenRow}
               noMatch={noFilterMatch}
               rowsRef={filterRowsRef}
+              early={earlyFilter}
             />
           </Suspense>
         )}
