@@ -234,9 +234,9 @@ public sealed partial class SourceCascadePendingGate(
     // ✎ Огляд b11-2 (B): живі задачі перерахунку й формул ІНШИХ документів (будь-якої ланки ланцюжка джерел X→A→B) — з шаблоном
     // документа й роком (період з payload чи цілі, рік з payload чи цілі `-y{рік}`); формули — payload (роки комірок).
     // Що з них — СПРАВЖНІ джерела споживача, вирішують граф і вибір документа року (`ActualSourcesAsync`, огляд b11 №3).
-    // From the possible sources to their jobs, not the other way round: only documents of the project of the consumer whose template is a
-    // source in the graph (@sourceTemplates) are looked up. Read from the jobs, every live job of the installation was opened (6 pages each).
-    // @also - sources a test names itself; they may be in another project.
+    // Only the chosen source documents of the consumer (@sourceDocuments) are asked for, in the second reading: with every document whose
+    // template may be a source, the price grew with the documents of the project that wait. TOP inside of APPLY keeps the order: `<> @doc`
+    // alone lets the server start from all the live jobs and open the job and the document of each.
     private static readonly string DocumentLinksSql = """
         SELECT N'U', e.Tk, q.[State],
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN q.Payload END,
@@ -244,19 +244,11 @@ public sealed partial class SourceCascadePendingGate(
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN 1 ELSE 0 END,
                q.DocumentId,
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN NULL ELSE y.Yr END, NULL, NULL, NULL
-          FROM (SELECT d.Id, d.ProjectId, d.TemplateId
-                  FROM OPENJSON(@sourceTemplates) AS s
-                  JOIN doc.Document AS d ON d.TemplateId = CAST(s.[value] AS int) AND d.ProjectId = @project
-                UNION
-                SELECT d.Id, d.ProjectId, d.TemplateId
-                  FROM doc.Document AS d
-                 WHERE d.ProjectId = @project AND d.TemplateId IS NULL
-                   AND @main IN (SELECT CAST(s.[value] AS int) FROM OPENJSON(@sourceTemplates) AS s)
-                UNION
-                SELECT d.Id, d.ProjectId, d.TemplateId
-                  FROM OPENJSON(@also) AS a
-                  JOIN doc.Document AS d ON d.Id = CAST(a.[value] AS bigint)) AS sd
-          JOIN itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK) ON q.DocumentId = sd.Id
+          FROM OPENJSON(@sourceDocuments) WITH (Id bigint '$') AS chosen
+          JOIN doc.Document AS sd WITH (FORCESEEK) ON sd.Id = chosen.Id
+          CROSS APPLY (SELECT TOP (2147483647) j.JobId, j.JobCode, j.TargetKey, j.Lane, j.[State], j.Payload, j.DocumentId
+                         FROM itg.JobProgress AS j WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK)
+                        WHERE j.DocumentId = sd.Id AND j.DocumentId IS NOT NULL AND j.[State] IN ('Queued', 'Running')) AS q
         {effective}
           CROSS APPLY (SELECT CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.periodKey') AS int) END AS JsonPk,
                               CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.year') AS int) END AS JsonYear,
@@ -264,13 +256,40 @@ public sealed partial class SourceCascadePendingGate(
                               CASE WHEN CHARINDEX(N'-y', e.Tk) > 0 THEN TRY_CAST(SUBSTRING(e.Tk, CHARINDEX(N'-y', e.Tk) + 2, 4) AS int) END AS TkYear) AS k
           CROSS APPLY (SELECT COALESCE(NULLIF(k.JsonPk, 0) / 100, k.JsonYear, k.TkPk / 100, k.TkYear) AS Yr,
                               COALESCE(NULLIF(k.JsonPk, 0), k.TkPk) AS Pk) AS y
-          LEFT JOIN cfg.TemplateVersion AS sv ON sv.Id = CASE WHEN sd.TemplateId IS NULL THEN doc.fn_VersionOf(sd.ProjectId, COALESCE(y.Pk, @period)) ELSE doc.fn_TemplateVersionOf(sd.ProjectId, sd.TemplateId, COALESCE(y.Pk, @period)) END
-         WHERE q.DocumentId IS NOT NULL AND q.[State] IN ('Queued', 'Running') AND q.DocumentId <> @doc AND @t IS NOT NULL
+          LEFT JOIN cfg.TemplateVersion AS sv ON sv.Id = CASE WHEN sd.TemplateId IS NULL THEN doc.fn_VersionOf(sd.ProjectId, COALESCE(y.Pk, @period)) END
+         WHERE sd.Id <> @doc AND @t IS NOT NULL
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE N'{recalc}' OR e.Tk LIKE N'{formula}')
         """
         .Replace("{effective}", EffectiveTarget, StringComparison.Ordinal)
         .Replace("{recalc}", AnyRecalcLike, StringComparison.Ordinal)
         .Replace("{formula}", AnyFormulaLike, StringComparison.Ordinal);
+
+    // `V` - some other document between the first and the last possible source has a live job: then the chosen sources are found and asked for
+    // (DocumentLinksSql). The range may hold documents that are no source; that costs a second reading, never an answer.
+    private const string AnyDocumentJobSql = """
+        SELECT N'V', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+         WHERE @t IS NOT NULL
+           AND EXISTS (SELECT 1 FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK)
+                        WHERE q.DocumentId BETWEEN @firstSource AND @lastSource AND q.DocumentId IS NOT NULL AND q.DocumentId <> @doc
+                          AND q.[State] IN ('Queued', 'Running'))
+        """;
+
+    // The possible sources: documents of the project with a template of their own that is a source in the graph, and those without one when
+    // the template of the project is. Both indexes hold the key of the document, so none is opened; joined by hash, each is read once.
+    // @also - sources a test names itself; they may be in another project.
+    private const string SourceRangeSql = """
+        DECLARE @firstSource bigint = NULL, @lastSource bigint = NULL;
+        SELECT @firstSource = MIN(own.Id), @lastSource = MAX(own.Id)
+          FROM doc.Document AS own WITH (INDEX(UQ_Document))
+          JOIN doc.Document AS templated WITH (INDEX(IX_Document_Template)) ON templated.Id = own.Id
+         WHERE own.ProjectId = @project
+           AND ISNULL(templated.TemplateId, @main) IN (SELECT CAST(s.[value] AS int) FROM OPENJSON(@sourceTemplates) AS s)
+        OPTION (HASH JOIN);
+        IF @also <> N'[]'
+            SELECT @firstSource = MIN(x.Id), @lastSource = MAX(x.Id)
+              FROM (SELECT @firstSource AS Id UNION ALL SELECT @lastSource UNION ALL SELECT CAST(a.[value] AS bigint) FROM OPENJSON(@also) AS a) AS x
+             WHERE x.Id IS NOT NULL;
+        """;
 
     private static readonly string ExtendedSql = Extended(inMemory: false);
 
@@ -292,7 +311,7 @@ public sealed partial class SourceCascadePendingGate(
              WHERE x.ProjectId IS NOT NULL
                FOR XML PATH(N'')), 1, 1, N''), N']');
         """
-        + "\n" + JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + UnreadableIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: true) + "\nUNION ALL\n"
+        + "\n" + SourceRangeSql + "\n" + JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + UnreadableIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: true) + "\nUNION ALL\n"
         + "SELECT N'S', approvals.TargetKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, approvals.Id, approvals.Attempts, approvals.AvailableAt\n  FROM (\n"
         + SourceApprovalIntents.WaitingSql + "\n) AS approvals\nUNION ALL\n"
         + SourceChangePart("UX_JobProgress_Target_Queued", "q.[State] = 'Queued' AND q.TargetKey IS NOT NULL")
@@ -305,7 +324,7 @@ public sealed partial class SourceCascadePendingGate(
                 "IX_JobProgress_State_UpdatedAt",
                 "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL", inMemory: true) + "\nUNION ALL\n"
             : "")
-        + DocumentLinksSql
+        + AnyDocumentJobSql
 
         // Kind K: keys of live project jobs (JobId in the payload column); their payload is read only when the consumer has sources.
         + "\nUNION ALL\nSELECT N'K', keys.TargetKey, keys.[State], keys.JobId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM (\n"
@@ -318,9 +337,9 @@ public sealed partial class SourceCascadePendingGate(
         + "\nUNION ALL\n" + AnyPartSql
         + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL, NULL, NULL, NULL";
 
-    private static readonly string ExtendedWithSourcePartsSql = ExtendedSql + "\nUNION ALL\n" + SourcePartsSql;
+    private static readonly string ExtendedWithSourcesSql = ExtendedSql + "\nUNION ALL\n" + SourcePartsSql + "\nUNION ALL\n" + DocumentLinksSql;
 
-    private static readonly string InMemoryExtendedWithSourcePartsSql = InMemoryExtendedSql + "\nUNION ALL\n" + SourcePartsSql;
+    private static readonly string InMemoryExtendedWithSourcesSql = InMemoryExtendedSql + "\nUNION ALL\n" + SourcePartsSql + "\nUNION ALL\n" + DocumentLinksSql;
 
     /// <inheritdoc />
     public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
@@ -352,7 +371,7 @@ public sealed partial class SourceCascadePendingGate(
             (false, false) => ExtendedSql,
             _ => InMemoryExtendedSql,
         };
-        var rows = await ReadRowsAsync(statement, documentId, periodKey, sourceParts: null, links, ct).ConfigureAwait(false);
+        var rows = await ReadRowsAsync(statement, documentId, periodKey, sources: null, links, ct).ConfigureAwait(false);
         RememberUnreadable(documentId, periodKey, rows.FindAll(r => r.Kind == "X"));
         if (await OwnReasonAsync(rows, documentId, documentPrefix, periodKey, ct).ConfigureAwait(false) is var own and not CascadePendingReason.None)
         {
@@ -370,17 +389,17 @@ public sealed partial class SourceCascadePendingGate(
         HashSet<int> templates = upstream is not null && self is not null ? AncestorsOf(upstream, self.ConsumerTemplateId!.Value) : [];
         HashSet<SourceNode>? sources = null;
 
-        // integ-recalc-self-heal: a publish waits, so the source documents of the consumer may be about to change.
-        if (templates.Count > 0 && rows.Exists(r => r.Kind is "D" or "P" or "W"))
+        // integ-recalc-self-heal: a publish waits, or a document that may be a source has a job, so the sources of the consumer may be about to change.
+        if (templates.Count > 0 && rows.Exists(r => r.Kind is "D" or "P" or "W" or "V"))
         {
             sources = await ActualSourcesAsync(upstream!, templates, self!.ConsumerTemplateId!.Value, year, ConsumerProjectAsync, ct)
                 .ConfigureAwait(false);
-            if (sources.Count > 0 && rows.Exists(r => r.Kind == "W"))
+            if (sources.Count > 0 && rows.Exists(r => r.Kind is "W" or "V"))
             {
                 // The whole statement again, not only the parts: meanwhile a part may have become a job, and the job a cascade.
                 rows = await ReadRowsAsync(
-                        InMemory ? InMemoryExtendedWithSourcePartsSql : ExtendedWithSourcePartsSql, documentId, periodKey,
-                        [.. sources.Select(s => PartsOf(s.DocumentId, s.Year) + "%")], links, ct)
+                        InMemory ? InMemoryExtendedWithSourcesSql : ExtendedWithSourcesSql, documentId, periodKey,
+                        sources, links, ct)
                     .ConfigureAwait(false);
                 if (await OwnReasonAsync(rows, documentId, documentPrefix, periodKey, ct).ConfigureAwait(false) is var later and not CascadePendingReason.None)
                 {
@@ -481,11 +500,11 @@ public sealed partial class SourceCascadePendingGate(
     /// <param name="statement">One of the three forms of the statement.</param>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Period.</param>
-    /// <param name="sourceParts">Patterns of the parts of its source documents; <c>null</c> - the statement does not ask for them.</param>
+    /// <param name="sources">Its chosen source documents, whose jobs and parts are asked for; <c>null</c> - the statement does not ask for them.</param>
     /// <param name="links">Templates that are sources in the graph, and documents a test names as sources (<see cref="SourceFilterAsync"/>).</param>
     /// <param name="ct">Cancellation token.</param>
     private Task<List<GateRow>> ReadRowsAsync(
-        string statement, long documentId, int periodKey, IReadOnlyList<string>? sourceParts, (string Templates, string Also) links,
+        string statement, long documentId, int periodKey, IReadOnlyCollection<SourceNode>? sources, (string Templates, string Also) links,
         CancellationToken ct)
     {
         var documentPrefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-");
@@ -511,9 +530,10 @@ public sealed partial class SourceCascadePendingGate(
             new("@nightSkipping", System.Data.SqlDbType.VarChar, 200) { Value = NightlyRecalculationStart.Parts.Skipping },
             new("@nightEvery", System.Data.SqlDbType.VarChar, 200) { Value = NightlyRecalculationStart.Parts.Every },
         ];
-        if (sourceParts is not null)
+        if (sources is not null)
         {
-            parameters.Add(new("@sourceParts", System.Data.SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(sourceParts) });
+            parameters.Add(new("@sourceParts", System.Data.SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(sources.Select(s => PartsOf(s.DocumentId, s.Year) + "%")) });
+            parameters.Add(new("@sourceDocuments", System.Data.SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(sources.Select(s => s.DocumentId).Distinct()) });
         }
 
         return db.Database.SqlQueryRaw<GateRow>(statement, [.. parameters]).ToListAsync(ct);

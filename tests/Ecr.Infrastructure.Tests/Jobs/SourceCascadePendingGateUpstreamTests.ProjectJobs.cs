@@ -1,0 +1,71 @@
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+public sealed partial class SourceCascadePendingGateUpstreamTests
+{
+    /// <summary>
+    /// The price of the question for one document does not depend on how many other documents of its project wait, whatever the server
+    /// knows about the queue: with statistics from before the jobs were queued and with fresh ones. When the waiting documents have the
+    /// template of a source, but the chosen source is another document and has no job, the first of them costs a second reading, the rest nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-1")]
+    public async Task Price_does_not_grow_with_the_waiting_documents_of_the_project(bool waitingAreSources)
+    {
+        var w = await ArrangeAsync();
+        var (project, period) = (w.Source.ProjectId, w.Source.PeriodKey.Value);
+        var chosen = waitingAreSources ? (w.Source.TemplateId, w.Consumer.DocumentId) : ((int, long)?)null;
+        await using var db = Context();
+        db.Documents.AddRange(Enumerable.Range(1, 1000).Select(i => new Document(project, $"WAIT{project}_{i}", 1, DateTime.UtcNow)));
+        await db.SaveChangesAsync();
+        var mark = $"wait-{Guid.NewGuid():N}"[..20];
+        var measured = new List<(int Waiting, bool Fresh, int Commands, long Pages)>();
+        try
+        {
+            foreach (var waiting in new[] { 0, 1, 50, 200, 1000 })
+            {
+                await StatisticsAsync();
+                await db.Database.ExecuteSqlAsync($$"""
+                    INSERT INTO itg.JobProgress
+                        (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt, DocumentId, Lane, AvailableAt, TargetKey, Payload)
+                    SELECT TOP ({{waiting}}) CONCAT({{mark}}, d.Id), {{JobListKinds.RecalculationJobCode}}, 'Queued', 0, SYSUTCDATETIME(), SYSUTCDATETIME(),
+                           SYSUTCDATETIME(), SYSUTCDATETIME(), d.Id, 'default', '2099-01-01',
+                           CONCAT(N'IRecalculationJob~doc', d.Id, N'-p', {{period}}, N'-auto'), CONCAT(N'{"periodKey":', {{period}}, N'}')
+                      FROM doc.Document AS d
+                     WHERE d.ProjectId = {{project}} AND d.Id <> {{w.Source.DocumentId}}
+                     ORDER BY d.Id;
+                    """);
+                await MeasureAsync(waiting, fresh: false);
+                await StatisticsAsync();
+                await MeasureAsync(waiting, fresh: true);
+                await db.JobProgresses.Where(j => j.JobId.StartsWith(mark)).ExecuteDeleteAsync();
+            }
+
+            var numbers = string.Join("; ", measured.Select(m => $"{m.Waiting} wait, {(m.Fresh ? "fresh" : "old")}: {m.Commands} commands, {m.Pages} pages"));
+            var one = measured.First(m => m.Waiting == 1);
+            Assert.All(measured.Where(m => m.Waiting > 0), m => Assert.True(m.Commands == one.Commands && m.Pages <= one.Pages + 60, numbers));
+            Assert.True(waitingAreSources || measured.All(m => m.Commands == 1 && m.Pages <= measured[0].Pages + 60), numbers);
+        }
+        finally
+        {
+            await db.JobProgresses.Where(j => j.JobId.StartsWith(mark)).ExecuteDeleteAsync();
+        }
+
+        async Task MeasureAsync(int waiting, bool fresh)
+        {
+            var (commands, pages) = await PriceAsync(w.Source, chosen);
+            measured.Add((waiting, fresh, commands, pages));
+        }
+
+        Task StatisticsAsync() => db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress WITH FULLSCAN; UPDATE STATISTICS doc.Document;");
+    }
+}
