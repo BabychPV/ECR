@@ -39,6 +39,8 @@ internal static class StaleFormulaRegistries
     /// Lines "document, moment of the change" of the months WITHOUT a run that the job of <c>RegistryMonthMarks</c> marked (an entry of
     /// <c>aud.RowChange</c>, origin <c>RegistryChanged</c>) and that no run has calculated since. A seek on the document and the month: the
     /// answer is stored when the registry changes, nothing is worked out here. It ends with a join: a <c>WHERE</c> may follow.
+    /// An entry of this origin is always the row-less one, so only columns of <c>IX_RowChange_Document</c> are filtered: a filter on
+    /// <c>TableRowId</c> or <c>Action</c> made the card read the whole journal.
     /// </summary>
     /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
     /// <param name="period">Period as it is written in the statement.</param>
@@ -47,7 +49,6 @@ internal static class StaleFormulaRegistries
           FROM {documents}
           JOIN aud.RowChange AS m
             ON m.DocumentId = dd.Id AND m.PeriodKey = {period} AND m.Origin = N'{Application.Documents.CellChangeOrigins.RegistryChanged}'
-           AND m.TableRowId = 0 AND m.[Action] = 3
            AND {NoRunSince("m", "dd.ProjectId", "dd.Id", period)}
         """;
 

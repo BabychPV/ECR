@@ -1730,7 +1730,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                   FROM doc.Document AS d
                   JOIN aud.RowChange AS m
                     ON m.DocumentId = d.Id AND m.PeriodKey IN (SELECT CAST(j.value AS int) FROM OPENJSON({1}) AS j)
-                   AND m.Origin = N'{{Application.Documents.CellChangeOrigins.RegistryChanged}}' AND m.TableRowId = 0 AND m.[Action] = 3
+                   AND m.Origin = N'{{Application.Documents.CellChangeOrigins.RegistryChanged}}'
                    AND {{StaleFormulaRegistries.NoRunSince("m", "d.ProjectId", "d.Id", "m.PeriodKey")}}
                  WHERE d.Id = {0}
                 """, documentId, periodsJson))
