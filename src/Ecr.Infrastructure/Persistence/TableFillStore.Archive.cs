@@ -14,17 +14,22 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed partial class TableFillStore
 {
-    /// <summary>Rows by table.</summary>
+    /// <summary>Rows by table; nothing when the month is live and just empty.</summary>
     private Task<List<TableRowCountRow>> ArchivedRowCountsAsync(long documentId, int key, CancellationToken ct)
         => db.Database
-            .SqlQuery<TableRowCountRow>($"""
+            .SqlQueryRaw<TableRowCountRow>(
+                "IF NOT EXISTS (" + ArchivedDocumentMonth.Question + ")\n" + """
+                SELECT TOP (0) 0 AS TableDefId, 0 AS [RowCount], CAST(0 AS bigint) AS TableInstanceId;
+                ELSE
                 SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
                 FROM arc.TableInstance t
-                JOIN arc.TableRow r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
-                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
+                JOIN arc.TableRow r ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
+                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {0} AND t.PeriodKey = {1}
                 GROUP BY t.TableDefId
-                OPTION (RECOMPILE)
-                """)
+                OPTION (RECOMPILE);
+                """,
+                documentId,
+                key)
             .ToListAsync(ct);
 
     /// <summary>Entered cells by table and column, without the rows that are later than the approval.</summary>
