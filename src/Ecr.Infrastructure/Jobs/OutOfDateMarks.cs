@@ -75,7 +75,7 @@ public static class OutOfDateMarks
                     SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
                       FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
                      CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
-                                    FROM doc.TableInstance AS i
+                                    FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                                    WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND t.SheetDefId = m.s
                                      AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
