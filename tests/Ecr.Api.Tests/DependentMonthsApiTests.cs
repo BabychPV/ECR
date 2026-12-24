@@ -1168,6 +1168,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     /// <param name="readerOnOtherSheet">
     /// ✎ Квіз 16.11: FUEL читає НЕ формула аркуша A, а формула аркуша B тієї ж версії (окрема таблиця B).
     /// </param>
+    /// <param name="rows">Rows of the table.</param>
     private async Task<Scenario> ArrangeAsync(bool readerOnOtherSheet = false, int rows = 2)
     {
         (int Id, string Code, long CopyId)? readerSheet = null;
