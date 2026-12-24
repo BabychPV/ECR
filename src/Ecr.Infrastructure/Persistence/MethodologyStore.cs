@@ -1449,8 +1449,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         // ✎ perf-doc-card: the same command counts the registries changed after the run, for the one run it has chosen. Results that are up
         // to date are the usual case, and they need no second command. A count, not EXISTS: EXISTS invites a plan that starts from the
         // registries and reads the rows of the run for each of them.
-        // ⛔ The seek by the source holds the order "versions of the run, their registries". With few registries in the database the plan started
-        // from them, and read the rows of the run once for every changed registry of ANY methodology.
+        // ⛔ APPLY with TOP holds the order "versions of the run, their registries". As joins, with few registries in the database, it began
+        // with the registries, and read the rows of the run once for every changed registry of ANY methodology.
         var rows = await db.Database
             .SqlQuery<FreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT m.RunId AS RunId, m.StartedAt AS StartedAt, m.InputsAsOf AS InputsAsOf, m.CalculatedAt AS CalculatedAt,
@@ -1463,8 +1463,12 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                          WHERE cr.PeriodKey = {1}
                                            AND cr.DocumentId = {0}
                                            AND cr.CalculationRunId = m.RunId) AS mv
-                                  JOIN cfg.RegistryUse AS u WITH (FORCESEEK(IX_RegistryUse_Source (SourceKind, SourceId))) ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
-                          JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
+                                  CROSS APPLY (SELECT TOP (2147483647) e.RegistryDefId AS RegistryDefId
+                                                 FROM cfg.RegistryUse AS e
+                                                WHERE e.SourceKind = 1 AND e.SourceId = mv.MethodologyVersionId) AS u) AS used
+                          CROSS APPLY (SELECT TOP (1) one.Code AS Code, one.DataChangedAt AS DataChangedAt
+                                         FROM cfg.RegistryDef AS one
+                                        WHERE one.Id = used.RegistryDefId) AS rd
                          WHERE rd.DataChangedAt > m.InputsAsOf) END AS ChangedRegistries,
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson
                   FROM (SELECT 1 AS One) AS o
@@ -1519,8 +1523,12 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                      WHERE cr.PeriodKey = {periodKey}
                                        AND cr.DocumentId = {documentId}
                                        AND cr.CalculationRunId = {runId}) AS mv
-                              JOIN cfg.RegistryUse AS u WITH (FORCESEEK(IX_RegistryUse_Source (SourceKind, SourceId))) ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
-                      JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
+                              CROSS APPLY (SELECT TOP (2147483647) e.RegistryDefId AS RegistryDefId
+                                             FROM cfg.RegistryUse AS e
+                                            WHERE e.SourceKind = 1 AND e.SourceId = mv.MethodologyVersionId) AS u) AS used
+                      CROSS APPLY (SELECT TOP (1) one.Code AS Code, one.DataChangedAt AS DataChangedAt
+                                     FROM cfg.RegistryDef AS one
+                                    WHERE one.Id = used.RegistryDefId) AS rd
                      WHERE rd.DataChangedAt > {rows[0].InputsAsOf!.Value}
                      ORDER BY rd.Code
                     """)
@@ -1566,8 +1574,12 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                          WHERE cr.PeriodKey = p.PeriodKey
                                            AND cr.DocumentId = {0}
                                            AND cr.CalculationRunId = x.RunId) AS mv
-                                  JOIN cfg.RegistryUse AS u WITH (FORCESEEK(IX_RegistryUse_Source (SourceKind, SourceId))) ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
-                          JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
+                                  CROSS APPLY (SELECT TOP (2147483647) e.RegistryDefId AS RegistryDefId
+                                                 FROM cfg.RegistryUse AS e
+                                                WHERE e.SourceKind = 1 AND e.SourceId = mv.MethodologyVersionId) AS u) AS used
+                          CROSS APPLY (SELECT TOP (1) one.Code AS Code, one.DataChangedAt AS DataChangedAt
+                                         FROM cfg.RegistryDef AS one
+                                        WHERE one.Id = used.RegistryDefId) AS rd
                          WHERE rd.DataChangedAt > x.InputsAsOf) END AS ChangedRegistries,
                        CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson
                   FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
@@ -1623,8 +1635,13 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                                    WHERE cr.PeriodKey = rr.PeriodKey
                                                      AND cr.DocumentId = {documentId}
                                                      AND cr.CalculationRunId = rr.RunId) AS mv
-                                            JOIN cfg.RegistryUse AS u WITH (FORCESEEK(IX_RegistryUse_Source (SourceKind, SourceId))) ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
-                              JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId AND rd.DataChangedAt > rr.AsOf) AS z
+                                            CROSS APPLY (SELECT TOP (2147483647) e.RegistryDefId AS RegistryDefId
+                                                           FROM cfg.RegistryUse AS e
+                                                          WHERE e.SourceKind = 1 AND e.SourceId = mv.MethodologyVersionId) AS u) AS used
+                              CROSS APPLY (SELECT TOP (1) one.Code AS Code, one.DataChangedAt AS DataChangedAt
+                                             FROM cfg.RegistryDef AS one
+                                            WHERE one.Id = used.RegistryDefId) AS rd
+                              WHERE rd.DataChangedAt > rr.AsOf) AS z
                      WHERE z.Rn <= 50
                     """)
                 .OrderBy(c => c.PeriodKey).ThenBy(c => c.Code)
