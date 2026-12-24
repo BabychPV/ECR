@@ -133,9 +133,9 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
   function respondLikeServer(): string[] {
     const at = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
     const queue = [
-      ...Array.from({ length: 60 }, (_, i) => ({ ...jobs[3], jobId: `ok-${String(i)}`, updatedAt: at(i) })),
-      { ...jobs[2], jobId: 'fail-1', updatedAt: at(100) },
-      { ...jobs[2], jobId: 'fail-2', updatedAt: at(200) },
+      ...Array.from({ length: 60 }, (_, i) => ({ ...jobs[3]!, jobId: `ok-${String(i)}`, updatedAt: at(i) })),
+      { ...jobs[2]!, jobId: 'fail-1', updatedAt: at(100) },
+      { ...jobs[2]!, jobId: 'fail-2', updatedAt: at(200) },
     ];
     const lists: string[] = [];
     vi.stubGlobal(
