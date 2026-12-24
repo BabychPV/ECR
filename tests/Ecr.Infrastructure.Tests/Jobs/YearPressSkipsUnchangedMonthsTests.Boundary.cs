@@ -41,7 +41,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
     /// <summary>
     /// An import of another document is open: the claim asks for the journal once and gives up, it does not ask again for every month
-    /// (behind each request every person's edit waits up to two seconds). The boundary is unknown, which keeps every mark.
+    /// (behind each request every person's edit waits up to half a second). The boundary is unknown, which keeps every mark.
     /// </summary>
     [Fact]
     public async Task An_open_import_is_waited_for_once_a_claim()

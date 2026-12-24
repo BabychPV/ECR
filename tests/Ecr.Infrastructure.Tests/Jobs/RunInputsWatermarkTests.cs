@@ -116,7 +116,7 @@ public sealed class RunInputsWatermarkTests(SqlServerFixture sql)
         })));
 
         Assert.Null(await capture);
-        Assert.True(waits.Max() < 500, $"the slowest edits waited, ms: {string.Join(", ", waits.OrderDescending().Take(8))}");
+        Assert.True(waits.Max() < 1_000, $"the slowest edits waited, ms: {string.Join(", ", waits.OrderDescending().Take(8))}");
     }
 
     /// <summary>Short edits that never leave the journal alone don't take the boundary away: it is had, and holds what was committed.</summary>

@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// ⚠ The price - journal writers wait for milliseconds of the snapshot. Behind a long writer (an import) the request itself stands in
 /// the queue, and new edits of any document stand behind it; so it stands there for <see cref="AttemptMs"/> only, leaves for
-/// <see cref="PauseMs"/>, and tries again. Not <c>LOCK_TIMEOUT 0</c>: without a queue short edits that follow each other never let the
+/// <see cref="PauseMs"/>, and tries again; the last attempt is longer (<see cref="LastAttemptMs"/>). Not <c>LOCK_TIMEOUT 0</c>: without a queue short edits that follow each other never let the
 /// request in. The whole wait is still <see cref="DefaultLockTimeoutMs"/>, and its end gives <c>null</c> ("unknown" - do not clear the marker), not a run error. In an open transaction
 /// of the context the snapshot is not taken (<c>null</c>): the transaction's own locks would make S incompatible with itself not
 /// always, and rolling back the snapshot would roll it back.
@@ -34,8 +34,14 @@ internal static class CellChangeWatermarks
     /// <summary>How long the snapshot tries to get the table lock in all, ms.</summary>
     internal const int DefaultLockTimeoutMs = 2_000;
 
-    /// <summary>The longest an edit can stand behind the snapshot, ms: one attempt.</summary>
+    /// <summary>One attempt, ms: so long an edit can stand behind it.</summary>
     internal const int AttemptMs = 100;
+
+    /// <summary>
+    /// The last attempt, ms, and the longest an edit can stand behind the snapshot at all. Every writer that is running has to end within
+    /// one attempt; behind writers of 300 ms the short ones alone missed 12 boundaries of 20.
+    /// </summary>
+    internal const int LastAttemptMs = 500;
 
     /// <summary>Pause between attempts, ms: the edits that stood behind the last one go through.</summary>
     internal const int PauseMs = 150;
@@ -53,28 +59,51 @@ internal static class CellChangeWatermarks
             return null;
         }
 
-        // LOCK_TIMEOUT does not accept a variable - an integer is written into the text (not user input).
-        var sql = "SET LOCK_TIMEOUT " + Math.Clamp(lockTimeoutMs, 0, AttemptMs).ToString(System.Globalization.CultureInfo.InvariantCulture) + ";\n" + Body;
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (true)
+        // One connection for all attempts: after a cancel it is this one that has to be put in order.
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var ended = false;
+        try
         {
-            var found = await db.Database
-                .SqlQueryRaw<long?>(sql)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-            if (found.FirstOrDefault() is { } boundary)
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
             {
-                return boundary;
-            }
+                var last = waited.ElapsedMilliseconds + AttemptMs + PauseMs + LastAttemptMs > lockTimeoutMs;
+                ended = false;
+                var found = await db.Database
+                    .SqlQueryRaw<long?>(Attempt(Math.Clamp(lockTimeoutMs, 0, last ? LastAttemptMs : AttemptMs)))
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                ended = true;
+                if (last || found.FirstOrDefault() is not null)
+                {
+                    return found.FirstOrDefault();
+                }
 
-            if (waited.ElapsedMilliseconds + PauseMs >= lockTimeoutMs)
+                await Task.Delay(PauseMs, ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            try
             {
-                return null;
+                if (!ended && db.Database.GetDbConnection().State == System.Data.ConnectionState.Open)
+                {
+                    // A cancel stops the batch where it stands, before its own rollback. ⛔ Not the caller's token: it is cancelled.
+                    await db.Database.ExecuteSqlRawAsync(Reset, CancellationToken.None).ConfigureAwait(false);
+                }
             }
-
-            await Task.Delay(PauseMs, ct).ConfigureAwait(false);
+            finally
+            {
+                await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+            }
         }
     }
+
+    private const string Reset = "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; SET LOCK_TIMEOUT -1;";
+
+    // LOCK_TIMEOUT does not accept a variable - an integer is written into the text (not user input).
+    private static string Attempt(int timeoutMs)
+        => "SET LOCK_TIMEOUT " + timeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture) + ";\n" + Body;
 
     private const string Body = """
                 DECLARE @w bigint = NULL;
@@ -88,7 +117,9 @@ internal static class CellChangeWatermarks
                     END TRY
                     BEGIN CATCH
                         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+                        SET LOCK_TIMEOUT -1;
                         SET @w = NULL;
+                        IF ERROR_NUMBER() <> 1222 THROW; -- only a lock not had in time is worth another attempt
                     END CATCH
                 END
                 SET LOCK_TIMEOUT -1;
