@@ -2,7 +2,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -360,6 +362,65 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(false);
         Assert.Contains(await ResultsAsync(u.Worker, s).ConfigureAwait(false), r => r is { Output: "OUT_A", Value: 50m });
         return (s, b, u);
+    }
+
+    /// <summary>
+    /// A formula of the template doesn't get the result of a methodology: the result isn't stored in the cell. So no number of another
+    /// sheet can be made of an old result this way, and the submission has nothing to ask. The formula next to it, which reads what was
+    /// entered in the same row, has its number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_template_formula_does_not_get_the_result_of_another_sheet()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var b = await AddSecondSheetAsync(s, value: 4m).ConfigureAwait(true);
+        int ofEntered, ofResult;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == s.Document.DocumentId).ConfigureAwait(true);
+            document.IncludeSheet(s.Document.SheetDefId);
+            document.IncludeSheet(b.Document.SheetDefId);
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(true);
+            var sheet = await db.SheetDefs.Where(x => x.Id == b.Document.SheetDefId).Select(x => x.Code).SingleAsync().ConfigureAwait(true);
+            var entered = new ColumnDef(s.Document.TableDefId, EcrCode.Create("F_ENTERED"), Name("entered"), 30, CellDataType.Formula);
+            var result = new ColumnDef(s.Document.TableDefId, EcrCode.Create("F_RESULT"), Name("result"), 31, CellDataType.Formula);
+            db.ColumnDefs.AddRange(entered, result);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            foreach (var (column, read) in new[] { (entered.Id, b.ValueColumn), (result.Id, b.Calculated[0].Code) })
+            {
+                var formula = new FormulaDef(
+                    s.Document.TableDefId, FormulaScope.Column, $"[{sheet}].[{b.TableCode}].[{b.RowKeys[0]}].[{read}] * 2", ExpressionDialect.Template);
+                formula.AssignColumn(column);
+                db.FormulaDefs.Add(formula);
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Published} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(true);
+            (ofEntered, ofResult) = (entered.Id, result.Id);
+        }
+
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var source = await CreateScriptVersionAsync(u.Author, "CF").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, source, $"rows from {b.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * 10;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, source, b, rowIndex: 0, value: 4m, extra: [], expected: """{"OUT_B":40}""").ConfigureAwait(true);
+        await PublishAsync(u.Publisher, source).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+
+        Assert.Contains(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r is { Output: "OUT_B", Value: 40m });
+        await using var stored = s.Builder.CreateContext();
+        var numbers = await stored.CellValues.AsNoTracking()
+            .Where(c => c.TableRowId == s.Document.RowIds[0] && (c.ColumnDefId == ofEntered || c.ColumnDefId == ofResult))
+            .ToDictionaryAsync(c => c.ColumnDefId, c => c.ValueNumeric).ConfigureAwait(true);
+        Assert.Equal(8m, numbers.GetValueOrDefault(ofEntered));
+        Assert.Null(numbers.GetValueOrDefault(ofResult));
     }
 
     private async Task<Stand> AddSheetToDocumentAsync(Stand s, decimal value)
