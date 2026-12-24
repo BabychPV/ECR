@@ -267,6 +267,77 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// What <see cref="MemoryQueueCommands"/> are: the project of the document and the stored recalculation, in the transaction of the
+    /// edit, and the end of that record after the job is queued. As many for one row as for fifty; with the queue in the database none.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(50)]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-memory-queue-pending")]
+    public async Task Queue_in_memory_adds_the_same_three_commands_for_any_number_of_rows(int rows)
+    {
+        var database = await SaveCommandsAsync(rows, DatabaseQueue).ConfigureAwait(true);
+        var memory = await SaveCommandsAsync(rows, new Dictionary<string, string>()).ConfigureAwait(true);
+
+        static int Projects(List<string> commands) => commands.Count(c =>
+            c.Contains("[ProjectId]", StringComparison.Ordinal) && c.Contains("FROM [doc].[Document] AS [d]", StringComparison.Ordinal));
+        var detail = $"In memory:\n{string.Join("\n---\n", memory)}\n\nIn the database:\n{string.Join("\n---\n", database)}";
+        Assert.True(memory.Count == database.Count + MemoryQueueCommands, $"{memory.Count} and {database.Count}\n{detail}");
+        Assert.True(Projects(memory) == Projects(database) + 1, detail);
+        Assert.Single(memory, c => c.Contains("INSERT INTO itg.RecalcOutbox", StringComparison.Ordinal));
+        Assert.Single(memory, c => c.Contains("SET DispatchedAt = @now", StringComparison.Ordinal));
+        Assert.DoesNotContain(database, c => c.Contains("RecalcOutbox", StringComparison.Ordinal));
+    }
+
+    /// <summary>The commands of a warm save of all cells of a document with so many rows.</summary>
+    private async Task<List<string>> SaveCommandsAsync(int rows, IReadOnlyDictionary<string, string> settings)
+    {
+        var scenario = await ArrangeAsync(rows).ConfigureAwait(false);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
+        {
+            LayoutRegistry = EmptyLayoutRegistry.Instance,
+            Settings = settings,
+        };
+        app.Server.PreserveExecutionContext = true;
+        using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(false);
+        var patchUri = new Uri($"/api/v1/documents/{scenario.DocumentId}/cells", UriKind.Relative);
+        var (columnCodes, versions) = await OpenSliceAsync(
+            client, new Uri($"/api/v1/documents/{scenario.DocumentId}/tables/{scenario.TableInstanceId}", UriKind.Relative), app)
+            .ConfigureAwait(false);
+        Assert.Equal(rows, versions.Count);
+        versions = await PatchAsync(client, patchUri, scenario, columnCodes, versions, round: 0, app).ConfigureAwait(false);
+        await SettleRecalculationAsync().ConfigureAwait(false);
+
+        var texts = new ConcurrentQueue<string>();
+        using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (Measuring.Value is not { Value: true })
+            {
+                return false;
+            }
+
+            texts.Enqueue(command.CommandText ?? string.Empty);
+            return true;
+        });
+        var flag = new StrongBox<bool>(true);
+        Measuring.Value = flag;
+        try
+        {
+            _ = await PatchAsync(client, patchUri, scenario, columnCodes, versions, round: 1, app).ConfigureAwait(false);
+        }
+        finally
+        {
+            flag.Value = false;
+            Measuring.Value = null;
+        }
+
+        await SettleRecalculationAsync().ConfigureAwait(false);
+        return [.. texts];
+    }
+
+    /// <summary>
     /// PA2-S-02: гард «ключ рядка з прив'язки не править людина» (<c>EnsurePermitRowKeysUntouchedAsync</c>) не додає
     /// нічого до гарячого шляху Land: батч без ключів <c>P&lt;цифри&gt;</c> не питає прив'язок узагалі (0 звернень до
     /// <c>PermitSheetBinding</c>), батч із таким ключем платить рівно ОДИН запит (<c>AnyActiveRowsAsync</c>; прив'язок у
@@ -776,7 +847,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
 
         // ⛔ Запис справді стався — інакше «мало звернень» доводило б лише, що
         // батч нічого не записав.
-        Assert.Equal(Rows * Columns, root.GetProperty("appliedCells").GetInt32());
+        Assert.Equal(versions.Count * columnCodes.Count, root.GetProperty("appliedCells").GetInt32());
 
         var next = root.GetProperty("rowVersions").EnumerateObject()
             .ToDictionary(p => p.Name, p => p.Value.GetString()!, StringComparer.Ordinal);
@@ -812,7 +883,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     /// відкритий поточний період — та сама підготовка, що в
     /// <c>CellWriteRoundTripTests</c>.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync()
+    private async Task<Scenario> ArrangeAsync(int rowCount = Rows)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
 
@@ -821,7 +892,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         var periodKey = (siteToday.Year * 100) + siteToday.Month;
 
         var document = await builder
-            .BuildAsync(periodKey, columnCount: Columns, rowCount: Rows, rowMode: TableRowMode.Mixed)
+            .BuildAsync(periodKey, columnCount: Columns, rowCount: rowCount, rowMode: TableRowMode.Mixed)
             .ConfigureAwait(false);
 
         var userName = $"ratchet_{Guid.NewGuid():N}"[..20];

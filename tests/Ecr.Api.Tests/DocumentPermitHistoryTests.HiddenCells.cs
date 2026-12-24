@@ -106,13 +106,16 @@ public sealed partial class DocumentPermitHistoryTests
         }
     }
 
-    private static EcrApiFactory YearApp(SqlServerFixture sql, TimeSpan? templateWindow = null)
+    private static EcrApiFactory YearApp(SqlServerFixture sql, TimeSpan? templateWindow = null, bool databaseQueue = false)
     {
         // The year layout routes its months by itself, whatever the flag says.
         Environment.SetEnvironmentVariable(RoutingFlag, "false");
         try
         {
-            var app = new EcrApiFactory(sql, revisionWindow: templateWindow);
+            var app = new EcrApiFactory(sql, revisionWindow: templateWindow)
+            {
+                Settings = databaseQueue ? new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" } : [],
+            };
             _ = app.Services;
             return app;
         }
