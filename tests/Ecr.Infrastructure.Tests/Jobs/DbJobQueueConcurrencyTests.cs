@@ -191,6 +191,65 @@ public sealed class DbJobQueueConcurrencyTests(SqlServerFixture sql) : DbJobQueu
         Assert.Equal("Queued", (await RowAsync(behind))!.State);
     }
 
+    /// <summary>
+    /// The claim takes the row and then its entry in the index of targets. A new request for the same target that comes between the two waits
+    /// for the row and holds nothing the claim still needs; otherwise one of them is the victim of a deadlock.
+    /// </summary>
+    [Fact]
+    public async Task Request_that_meets_a_claim_half_way_waits_without_holding_the_target()
+    {
+        var target = Target();
+        var claimed = await EnqueueAsync(target);
+        await using var a = NewHost();
+        await using var b = NewHost();
+        Task<JobEnqueueResult> request;
+        await using (var tx = await a.Db.Database.BeginTransactionAsync())
+        {
+            await a.Db.Database.ExecuteSqlAsync($"UPDATE itg.JobProgress SET [Percent] = 1 WHERE JobId = {claimed}");
+            request = Task.Run(() => b.Queue.EnqueueAsync(Request(target), CancellationToken.None));
+            await using (var look = Sql.CreateContext())
+            {
+                var waits = 0;
+                for (var i = 0; i < 100 && waits == 0; i++)
+                {
+                    await Task.Delay(50);
+                    waits = (await look.Database.SqlQuery<int>($"""
+                        SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS w CROSS APPLY sys.dm_exec_sql_text(w.sql_handle) AS t
+                         WHERE w.database_id = DB_ID() AND w.blocking_session_id <> 0 AND t.text LIKE N'%ecr:jobqueue-enqueue%'
+                        """).ToListAsync())[0];
+                }
+
+                Assert.True(waits > 0, "the request does not wait: the test would show nothing");
+            }
+
+            await a.Db.Database.ExecuteSqlAsync(
+                $"SET LOCK_TIMEOUT 1000; UPDATE itg.JobProgress SET [State] = 'Running' WHERE JobId = {claimed}; SET LOCK_TIMEOUT -1;");
+            await tx.CommitAsync();
+        }
+
+        var answer = await request.WaitAsync(NotBlocked);
+        Assert.Equal(JobEnqueueOutcome.Created, answer.Outcome);
+        Assert.NotEqual(claimed, answer.JobId);
+    }
+
+    /// <summary>A request in a long transaction holds the waiting job, but not one that runs already: its heartbeat must go on.</summary>
+    [Theory]
+    [InlineData("Queued", true)]
+    [InlineData("Running", false)]
+    public async Task Only_a_waiting_job_is_held_by_a_request_for_it(string state, bool held)
+    {
+        var job = await EnqueueAsync(Target());
+        await ExecAsync($"UPDATE itg.JobProgress SET [State] = N'{state}' WHERE JobId = @id;", job);
+        await using var a = NewHost();
+        await using var tx = await a.Db.Database.BeginTransactionAsync();
+        await a.Db.Database.ExecuteSqlRawAsync("DECLARE @first nvarchar(100) = {0};\n" + DbJobQueue.LockFirstSql, job);
+
+        var beat = await Record.ExceptionAsync(
+            () => ExecAsync("SET LOCK_TIMEOUT 500; UPDATE itg.JobProgress SET HeartbeatAt = SYSUTCDATETIME() WHERE JobId = @id;", job));
+
+        Assert.Equal(held ? 1222 : 0, (beat as Microsoft.Data.SqlClient.SqlException)?.Number ?? (beat is null ? 0 : -1));
+    }
+
     [Theory]
     [InlineData("/* ecr:jobqueue-claim */", "Index Seek [IX_JobProgress_Claim]")]
     [InlineData("/* ecr:jobqueue-reclaim */", "Index Seek [IX_JobProgress_Claim]")]

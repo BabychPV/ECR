@@ -789,6 +789,16 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         """;
 
     /// <summary>
+    /// Locks the waiting row <c>@first</c> by its key. One that is being claimed is waited for; it runs by then, does not match and stays
+    /// unlocked: a caller with a long transaction must not hold up the heartbeat of a running job.
+    /// </summary>
+    internal const string LockFirstSql = """
+            SELECT @first = f.JobId
+            FROM itg.JobProgress AS f WITH (UPDLOCK, ROWLOCK, INDEX(PK_JobProgress), FORCESEEK)
+            WHERE f.JobId = @first AND f.[State] = 'Queued';
+        """;
+
+    /// <summary>
     /// Постановка з коалесценцією: UPDLOCK+HOLDLOCK тримає слот цілі в
     /// <c>UX_JobProgress_Target_Queued</c> до кінця транзакції.
     /// </summary>
@@ -799,6 +809,11 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// таблицю — постановки на різні цілі стають у чергу одна за одною. З
     /// підказкою діапазон — лише ключ цілі; якщо фільтр індексу колись перестане
     /// збігатися із запитом, SQL Server відмовить (8622), а не просканує мовчки.
+    /// <para>
+    /// ⛔ The row is locked by its own key first and by the target after it (<see cref="LockFirstSql"/>), in the order of the claim, which
+    /// takes the row and then its entry in the index of targets. The other way round they wait for each other (error 1205): the person who
+    /// pressed waits for the detection, up to five seconds, and gets "database busy".
+    /// </para>
     /// </remarks>
     internal static readonly string EnqueueSql = """
         /* ecr:jobqueue-enqueue */
@@ -806,6 +821,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         DECLARE @jobId nvarchar(100) = NULL, @outcome int = 0;
         DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0;
         """ + "\n    DECLARE @available datetime2(3) = " + DelayedFromNow + ";\n" + MergeDeclarations + "\n" + """
+        DECLARE @first nvarchar(100) = NULL;
+        IF @target IS NOT NULL
+            SELECT @first = p.JobId
+            FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
+            WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Queued';
+        IF @first IS NOT NULL
+        """ + "\n" + LockFirstSql + "\n" + """
         IF @target IS NOT NULL
             SELECT @jobId = q.JobId, @basePayload = q.Payload
             FROM itg.JobProgress AS q WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
@@ -993,11 +1015,15 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         r.GetInt32(1) == 1 ? JobEnqueueOutcome.CoalescedIntoQueued : JobEnqueueOutcome.Created);
                 }, ct).ConfigureAwait(false);
             }
-            catch (SqlException ex) when (IsDuplicateKey(ex) && attempt < 3)
+            catch (SqlException ex) when (attempt < 3
+                && (IsDuplicateKey(ex) || (ex.Number == DeadlockVictim && db.Database.CurrentTransaction is null)))
             {
+                // A deadlock has rolled back this statement and nothing else: there is no transaction of a caller to be told about it.
             }
         }
     }
+
+    private const int DeadlockVictim = 1205;
 
     /// <inheritdoc />
     /// <remarks>
