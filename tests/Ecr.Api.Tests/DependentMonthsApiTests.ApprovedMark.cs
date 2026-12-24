@@ -37,11 +37,16 @@ public sealed partial class DependentMonthsApiTests
             Assert.True(answer.StatusCode == HttpStatusCode.OK, body);
             using var json = JsonDocument.Parse(body);
             var shown = Assert.Single(json.RootElement.GetProperty("formulaErrors").EnumerateArray());
-            Assert.Equal((FormulaError.ApprovedCode, "M11", "M10", View), (
+            Assert.Equal((FormulaError.ApprovedCode, s.ColumnCodes["M11"], s.ColumnCodes["M10"], View), (
                 shown.GetProperty("errorCode").GetString(), shown.GetProperty("columnCode").GetString(),
                 shown.GetProperty("source").GetProperty("columnCode").GetString(),
                 shown.GetProperty("source").GetProperty("periodKey").GetInt32()));
         }
+
+        // A page of the year shows November next to October: the mark of a number stands where the number stands.
+        var shownHere = (await SliceAsync(client, s).ConfigureAwait(true)).GetProperty("calcErrors")
+            .GetProperty($"{s.RowKeys[0]}:{s.ColumnCodes["M11"]}");
+        Assert.Equal(FormulaError.ApprovedCode, shownHere.GetProperty("errorCode").GetString());
 
         // The total of the year calculates with the approved number: the mark is no error.
         Assert.Equal(5m, await KeptAsync(s, Free, Anchor).ConfigureAwait(true));
