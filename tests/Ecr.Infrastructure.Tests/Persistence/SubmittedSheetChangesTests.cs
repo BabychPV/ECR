@@ -334,7 +334,7 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         }
         finally
         {
-            await ExecuteAsync("DBCC UPDATEUSAGE (0, 'aud.CellChange') WITH NO_INFOMSGS; UPDATE STATISTICS aud.CellChange;");
+            await ExecuteAsync("DBCC UPDATEUSAGE (0, 'aud.CellChange') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS aud.CellChange;");
         }
     }
 
