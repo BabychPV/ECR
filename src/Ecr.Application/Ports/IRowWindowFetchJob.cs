@@ -15,7 +15,10 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IRowWindowFetchJob : IBackgroundJob
 {
-    /// <summary>Reads one portion of the rows and queues nothing itself: the caller goes on until no source is left.</summary>
+    /// <summary>
+    /// Reads one portion of the rows; the caller goes on until no source is left. The only job it queues is the later repeat for rows that were
+    /// changed at every attempt.
+    /// </summary>
     /// <param name="request">Table and month.</param>
     /// <param name="triedSince">When the pass of the caller began: a row read since then is not read again.</param>
     /// <param name="progress">Progress.</param>
