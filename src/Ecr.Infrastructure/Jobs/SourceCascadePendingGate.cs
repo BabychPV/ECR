@@ -94,10 +94,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="scheduler">
 /// The queue: only for the in-memory one the live rows without a target are read, and that means all of them. <c>null</c> (tests) - they are read.
 /// </param>
+/// <param name="refresh">How long a refresh from the sources may hold; <c>null</c> (tests) - the default.</param>
 public sealed partial class SourceCascadePendingGate(
     EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null,
     IPeriodStore? periods = null, IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null,
-    IBackgroundJobScheduler? scheduler = null)
+    IBackgroundJobScheduler? scheduler = null, SourceRefreshSettings? refresh = null)
     : ISourceCascadePendingGate
 {
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
@@ -128,7 +129,8 @@ public sealed partial class SourceCascadePendingGate(
           FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active))
         """ + "\n" + EffectiveTarget + "\n" + """
          WHERE q.DocumentId = @doc AND q.DocumentId IS NOT NULL AND q.[State] IN ('Queued', 'Running')
-           AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike OR e.Tk LIKE @refreshLike)
+           AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike
+                OR (e.Tk LIKE @refreshLike AND q.CreatedAt > DATEADD(MINUTE, -@refreshMinutes, SYSUTCDATETIME())))
         UNION ALL
         SELECT N'M', months.TargetKey, months.[State], NULL, NULL, NULL, NULL, NULL, @doc, months.PeriodKey / 100, NULL, NULL, NULL
           FROM (
@@ -496,6 +498,7 @@ public sealed partial class SourceCascadePendingGate(
             new("@formulaCode", typeof(IFormulaRecalculationJob).FullName!),
             new("@recalcLike", QueueKey(documentPrefix) + "%"),
             new("@refreshLike", DbBackgroundJobScheduler.TargetKeyOf<ISourceRefreshJob>(documentPrefix) + "%"),
+            new("@refreshMinutes", (int)(refresh ?? SourceRefreshSettings.Default).MaxHold.TotalMinutes),
             new("@formulaLike", DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%"),
             // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
             new("@partKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyDocument },

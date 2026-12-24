@@ -3,6 +3,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -76,6 +77,13 @@ public sealed class SourceRefreshJob(
         var bounds = Period.UtcBounds(period.PeriodStart, period.PeriodEnd, SiteTimeZone.Create(period.TimeZoneId).ToTimeZoneInfo());
 
         var reading = await ReadAsync(feeds, request, bounds, ct).ConfigureAwait(false);
+        if (clock.UtcNow - request.RequestedAt > settings.MaxHold)
+        {
+            // Nobody waits for this refresh any more: it writes what came and names what did not.
+            reading.Failed.AddRange(reading.Waiting);
+            reading.Waiting.Clear();
+        }
+
         if (reading.Waiting.Count > 0)
         {
             var all = feeds.PointSources.Count + feeds.EventSources.Count;
@@ -88,7 +96,18 @@ public sealed class SourceRefreshJob(
         }
 
         await progress.ReportKeyAsync(ReadPercent, WritingKey, ct).ConfigureAwait(false);
+        var writingSince = clock.UtcNow;
         await WriteAsync(feeds, reading, request.PeriodKey, bounds, ct).ConfigureAwait(false);
+
+        // A row window that the source refused ends its own job well: the refusal is only in the record of the window.
+        var tables = feeds.WindowTables.ToList();
+        var refused = tables.Count == 0
+            ? []
+            : await db.RowWindowValues.AsNoTracking()
+                .Where(v => v.PeriodKey == request.PeriodKey && tables.Contains(v.TableInstanceId) && v.IsCurrent
+                            && v.Status == RowWindowValueStatus.SourceError && v.RetrievedAt >= writingSince)
+                .Select(v => v.SourceEntityId).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        reading.Failed.AddRange(refused.Except(reading.Failed));
 
         if (reading.Failed.Count > 0)
         {

@@ -392,7 +392,7 @@ internal static class MaterializationTargets
             .ToList();
 
         await AddBindingTargetsAsync(
-                db, targets, sourceEntityId, projectId, periodKeys, periodEndNotBefore, periodStartNotAfter, ct, documentId)
+                db, targets, sourceEntityId, projectId, periodKeys, periodEndNotBefore, periodStartNotAfter, documentId, ct)
             .ConfigureAwait(false);
 
         return targets;
@@ -416,8 +416,8 @@ internal static class MaterializationTargets
         IReadOnlyCollection<int>? periodKeys,
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
-        CancellationToken ct,
-        long? documentId)
+        long? documentId,
+        CancellationToken ct)
     {
         var bound =
             from b in db.CellSourceBindings.AsNoTracking()
@@ -511,10 +511,10 @@ internal static class MaterializationTargets
                 continue;
             }
 
-            if (documents.TryGetValue(g.TableInstanceId, out var documentId))
+            if (documents.TryGetValue(g.TableInstanceId, out var ofTable))
             {
                 targets.Add(new MaterializationTarget(
-                    g.SourceEntityId, g.ProjectId, documentId, g.TableInstanceId, g.PeriodKeyValue,
+                    g.SourceEntityId, g.ProjectId, ofTable, g.TableInstanceId, g.PeriodKeyValue,
                     g.PeriodStart, g.PeriodEnd, g.TimeZoneId, g.State, g.TableDefId, HasBindings: true));
             }
         }

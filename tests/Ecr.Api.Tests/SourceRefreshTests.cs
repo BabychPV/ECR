@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -9,6 +10,7 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure;
 using Ecr.Infrastructure.Persistence;
@@ -35,7 +37,7 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
     private const string Password = "Source-Refresh-1!";
     private const int PeriodKeyValue = 202601;
     private static readonly DateTime MonthStart = new(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc);
-    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(150);
     private readonly SqlServerFixture sql = database.Sql;
 
     /// <summary>A database of its own: jobs of other classes would be waited for here.</summary>
@@ -114,6 +116,160 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
         Assert.Equal(5m, await NumberAsync(db, w));
         using var approved = await ApproveAsync(approver, w);
         Assert.True(approved.StatusCode == HttpStatusCode.NoContent, await approved.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// The process dies while the source is read: another one takes the jobs over when their lease has run out and brings the value; when they have
+    /// killed it too often, they end as failed. Either way the sheet can be approved.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("AC", "AC-2")]
+    public async Task Process_that_dies_while_reading_leaves_a_sheet_that_can_be_approved(bool tooOften)
+    {
+        var w = await WorldAsync(monthsInColumns: false);
+        await using var db = Context();
+        var source = new Source { Value = 7m };
+        source.Hold();
+        using (var dying = Host(source))
+        using (var client = await SignInAsync(dying, w.Approver))
+        {
+            await PostAsync(client, w, HttpStatusCode.Accepted);
+            await UntilAsync(() => Task.FromResult(!source.Reads.IsEmpty));
+        }
+
+        // What a killed process leaves: running jobs that nobody runs, with a lease that is over.
+        var reclaims = tooOften ? JobQueueLimits.MaxReclaims : 0;
+        var refresh = FormattableString.Invariant($"ISourceRefreshJob~doc{w.Doc.DocumentId}-%");
+        var collection = FormattableString.Invariant($"ICollectionJob~refresh-e{w.SourceId}-%");
+        Assert.Equal(2, await db.Database.ExecuteSqlAsync($"""
+            UPDATE itg.JobProgress
+            SET [State] = 'Running', ClaimToken = NEWID(), LeaseUntil = DATEADD(SECOND, -5, SYSUTCDATETIME()), ReclaimCount = {reclaims}
+            WHERE TargetKey LIKE {refresh} OR TargetKey LIKE {collection}
+            """));
+
+        source.Release();
+        using var app = Host(source);
+        using var approver = await SignInAsync(app, w.Approver);
+        await UntilAsync(async () =>
+        {
+            using var approved = await ApproveAsync(approver, w);
+            var text = await approved.Content.ReadAsStringAsync();
+            Assert.True(approved.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.UnprocessableEntity, text);
+            return approved.StatusCode == HttpStatusCode.NoContent;
+        });
+        Assert.Equal(tooOften ? 5m : 7m, await NumberAsync(db, w));
+    }
+
+    /// <summary>The source is read longer than allowed: the person learns it and the sheet can be approved, though the reading goes on.</summary>
+    [Fact]
+    [Trait("AC", "AC-2")]
+    public async Task Reading_longer_than_the_limit_opens_the_approval()
+    {
+        var w = await WorldAsync(monthsInColumns: false);
+        var source = new Source { Value = 7m };
+        source.Hold();
+        using var app = Host(source);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PostAsync(approver, w, HttpStatusCode.Accepted);
+        await UntilAsync(() => Task.FromResult(!source.Reads.IsEmpty));
+        await using var db = Context();
+        var collection = FormattableString.Invariant($"ICollectionJob~refresh-e{w.SourceId}-%");
+        async Task StartedAsync(int minutesAgo) => Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE itg.JobProgress SET StartedAt = DATEADD(MINUTE, -{minutesAgo}, SYSUTCDATETIME()) WHERE [State] = 'Running' AND TargetKey LIKE {collection}"));
+
+        await StartedAsync(28);
+        await Task.Delay(TimeSpan.FromSeconds(8));
+        using (var early = await ApproveAsync(approver, w))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, early.StatusCode);
+        }
+
+        await StartedAsync(31);
+        await EndedAsync(db, w);
+        Assert.Equal(w.SourceName, (await StateAsync(approver, w))!.Value.GetProperty("sources").GetString());
+        using var approved = await ApproveAsync(approver, w);
+        Assert.True(approved.StatusCode == HttpStatusCode.NoContent, await approved.Content.ReadAsStringAsync());
+
+        // What comes later does not get into the approved sheet.
+        source.Release();
+        await UntilAsync(async () => !await db.JobProgresses.AsNoTracking().AnyAsync(j => j.State == "Queued" || j.State == "Running"));
+        Assert.Equal(5m, await NumberAsync(db, w));
+    }
+
+    /// <summary>No worker runs at all: after the limit nobody waits for the refresh, neither the gate nor the line on the screen.</summary>
+    [Fact]
+    [Trait("AC", "AC-2")]
+    public async Task Refresh_that_nobody_runs_holds_only_until_the_limit()
+    {
+        var w = await WorldAsync(monthsInColumns: false);
+        using var app = FailFirstEnqueue.StoppedQueueHost(sql, plan: null);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PostAsync(approver, w, HttpStatusCode.Accepted);
+        using (var early = await ApproveAsync(approver, w))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, early.StatusCode);
+        }
+
+        await using var db = Context();
+        var refresh = FormattableString.Invariant($"ISourceRefreshJob~doc{w.Doc.DocumentId}-%");
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE itg.JobProgress SET CreatedAt = DATEADD(MINUTE, -121, SYSUTCDATETIME()) WHERE TargetKey LIKE {refresh}"));
+
+        Assert.Null(await StateAsync(approver, w));
+        using var approved = await ApproveAsync(approver, w);
+        Assert.True(approved.StatusCode == HttpStatusCode.NoContent, await approved.Content.ReadAsStringAsync());
+        await db.JobProgresses.Where(j => j.DocumentId == w.Doc.DocumentId).ExecuteDeleteAsync();
+    }
+
+    /// <summary>
+    /// The rows of the sheet are events of a source, or ask the source for a value of their own time window: the person presses the same button and
+    /// sees the new numbers, or the name of the source that did not answer.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [Trait("AC", "AC-U")]
+    public async Task Events_and_row_windows_come_by_the_same_button(bool events, bool refuses)
+    {
+        var w = await RowsWorldAsync(events);
+        using var app = new EcrApiFactory(sql)
+        {
+            Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
+            ExtraServices = services =>
+            {
+                services.RemoveAll<IExternalDataSource>();
+                services.AddSingleton<IExternalDataSource>(new RowsSource(w.SourceName, refuses));
+            },
+        };
+        using var editor = await SignInAsync(app, w.Approver);
+        await PostAsync(editor, w, HttpStatusCode.Accepted);
+        await using var db = Context();
+        await EndedAsync(db, w);
+
+        var numbers = await (
+                from r in db.TableRows.AsNoTracking()
+                where r.PeriodKeyValue == PeriodKeyValue && r.TableInstanceId == w.Doc.TableInstanceId && !r.IsDeleted
+                join c in db.CellValues.AsNoTracking() on new { r.PeriodKeyValue, r.Id } equals new { c.PeriodKeyValue, Id = c.TableRowId }
+                where c.ColumnDefId == w.ColumnId && c.ValueNumeric != null
+                orderby c.ValueNumeric
+                select c.ValueNumeric!.Value)
+            .ToListAsync();
+        var state = await StateAsync(editor, w);
+        output.WriteLine($"{string.Join("; ", numbers)}; {state}");
+        if (refuses)
+        {
+            Assert.Empty(numbers);
+            Assert.Equal(("Failed", w.SourceName), (state!.Value.GetProperty("state").GetString(), state.Value.GetProperty("sources").GetString()));
+        }
+        else
+        {
+            Assert.Null(state);
+            Assert.Equal(events ? new[] { 3m, 4m } : new[] { 8m }, numbers);
+        }
     }
 
     /// <summary>Many people, several documents: the source is asked once for the month, and every document gets the value.</summary>
@@ -340,6 +496,61 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
         return world;
     }
 
+    /// <summary>An open sheet with dynamic rows: of the events of a source, or with a value of the time window of the row.</summary>
+    private async Task<World> RowsWorldAsync(bool events)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString)
+            .BuildAsync(PeriodKeyValue, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic);
+        await using var db = Context();
+        var start = new ColumnDef(doc.TableDefId, EcrCode.Create("D_START"), Name("Start"), 10, CellDataType.Date);
+        var end = new ColumnDef(doc.TableDefId, EcrCode.Create("D_END"), Name("End"), 11, CellDataType.Date);
+        db.ColumnDefs.AddRange(start, end);
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var data = new DataSource(EcrCode.Create($"SrRow{tag}"), Name("Source"), ExternalTransport.PiWebApi, "https://example.test", "secret");
+        db.DataSources.Add(data);
+        await db.SaveChangesAsync();
+        var entity = new SourceEntity(data.Id, $"Flares {tag}", RegistrySourceKind.External);
+        db.SourceEntities.Add(entity);
+        await db.SaveChangesAsync();
+        var columns = await db.ColumnDefs.Where(c => c.TableDefId == doc.TableDefId).ToDictionaryAsync(c => c.Id);
+        var volume = columns[doc.ColumnDefIds[1]];
+        if (events)
+        {
+            db.SourceEventMaps.Add(SourceEventMap.Create(
+                entity.Id, doc.DocumentId, await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == doc.TableDefId),
+                [
+                    new(start, SourceEventMap.StartAttribute),
+                    new(end, SourceEventMap.EndAttribute),
+                    new(columns[doc.ColumnDefIds[0]], SourceEventMap.NameAttribute),
+                    new(volume, "Volume"),
+                ],
+                SourceEventVolumeMode.EventAttribute));
+        }
+        else
+        {
+            var unit = await db.Units.AsNoTracking().Where(u => u.Code == "Sm3").Select(u => u.Id).SingleAsync();
+            var map = RowWindowMap.Create(volume, start, end, null, RowWindowSummaryKind.Total, isStep: false, unit);
+            db.RowWindowMaps.Add(map);
+            await db.SaveChangesAsync();
+            map.AddSource(null, entity.Id, "tag.total", await db.Units.AsNoTracking().Where(u => u.Code == "Sm3_per_h").Select(u => u.Id).SingleAsync());
+            var row = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+            db.TableRows.Add(new TableRow(doc.PeriodKey, row, doc.TableInstanceId, RowKey.Create("W1"), 1, DateTime.UtcNow));
+            db.CellValues.Add(new CellValue(
+                new CellAddress(doc.PeriodKey, row, start.Id), doc.TableDefId, new CellValueData { ValueDate = new DateTime(2026, 1, 20, 14, 0, 0) }));
+            db.CellValues.Add(new CellValue(
+                new CellAddress(doc.PeriodKey, row, end.Id), doc.TableDefId, new CellValueData { ValueDate = new DateTime(2026, 1, 20, 14, 30, 0) }));
+        }
+
+        db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
+        foreach (var period in await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ToListAsync())
+        {
+            period.AdvanceTo(PeriodState.Open, DateTime.UtcNow);
+        }
+
+        await db.SaveChangesAsync();
+        return new World(doc, volume.Id, entity.Id, $"Flares {tag}", await UserAsync(db, doc.ProjectId, GrantLevel.Approve));
+    }
+
     private static async Task SheetAsync(EcrDbContext db, World w)
     {
         db.DocumentSheets.Add(new DocumentSheet(w.Doc.DocumentId, w.Doc.SheetDefId));
@@ -400,6 +611,32 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
             var done = new TaskCompletionSource();
             done.SetResult();
             return done;
+        }
+    }
+
+    /// <summary>A source of events and of values of a time window.</summary>
+    private sealed class RowsSource(string code, bool refuses) : IExternalDataSource
+    {
+        public ExternalTransport Transport => ExternalTransport.PiWebApi;
+
+        public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
+            => refuses ? throw Refusal() : Task.FromResult(new SourceEventResult([Event("E1", 9, 3m), Event("E2", 11, 4m)], false, null));
+
+        public Task<WindowResult> ReadWindowAsync(WindowRequest request, CancellationToken ct)
+            => refuses ? throw Refusal() : Task.FromResult(new WindowResult(28_800m, null, 4, 100m, WindowComputedBy.Local, [], null));
+
+        private static BusinessRuleException Refusal() => new(ErrorCodes.SourceUnavailable, "The source does not answer.");
+
+        private SourceEvent Event(string id, int hour, decimal value)
+        {
+            var at = new DateTime(2026, 1, 28, hour, 0, 0, DateTimeKind.Utc);
+            return new SourceEvent(
+                id, code, "Event " + id, at, at.AddMinutes(30), at.AddMinutes(30), null, null,
+                [new SourceEventAttribute("Volume", SourceEventAttributeScope.Event, value, null, null)]);
         }
     }
 

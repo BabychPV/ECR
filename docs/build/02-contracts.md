@@ -8728,7 +8728,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   shown for a day or until a later refresh succeeds).
 - `ISourceRefreshJob`: one job per document and month (`doc{id}-p{period}-source-refresh`). A source is read once per month for everybody
   (`refresh-e{source}-{start}`), and a reading that ended well within `Integration:SourceRefresh:ReuseMinutes` (2) before the press is used
-  again. A source read longer than `Integration:SourceRefresh:MaxReadingMinutes` (30, from the start of the reading) counts as not answering. Until
-  the job ends, submit and approval of the document are refused with `err.ECR-SUB-4221.sourceRefreshPending`
+  again. A source read longer than `Integration:SourceRefresh:MaxReadingMinutes` (30, from the start of the reading) counts as not answering. Nobody waits for
+  a refresh longer than `Integration:SourceRefresh:MaxHoldMinutes` (120) after the press, whatever became of the job. Until the job ends, submit and approval of the document are refused with `err.ECR-SUB-4221.sourceRefreshPending`
   (`CascadePendingReason.SourceRefresh`); its recalculation holds them after that, as any other. The scheduled collection does not hold.
 - No new database objects, no migration.

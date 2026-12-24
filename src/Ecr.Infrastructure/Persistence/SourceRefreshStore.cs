@@ -1,11 +1,12 @@
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary><see cref="ISourceRefreshStore"/> over the feeds of the collection and the journal of jobs.</summary>
-public sealed class SourceRefreshStore(EcrDbContext db) : ISourceRefreshStore
+public sealed class SourceRefreshStore(EcrDbContext db, SourceRefreshSettings settings, IClock clock) : ISourceRefreshStore
 {
     /// <inheritdoc />
     public async Task<SourceFeedFacts> FeedsAsync(long documentId, int periodKey, CancellationToken ct)
@@ -31,8 +32,11 @@ public sealed class SourceRefreshStore(EcrDbContext db) : ISourceRefreshStore
     public async Task<SourceRefreshLive?> FindLiveAsync(long documentId, int periodKey, bool wholeYear, CancellationToken ct)
     {
         var key = Key(documentId, periodKey, wholeYear);
+
+        // The same limit as at the gate: whatever became of an older job, nobody waits for it.
+        var oldest = clock.UtcNow - settings.MaxHold;
         var row = await db.JobProgresses.AsNoTracking()
-            .Where(j => j.DocumentId == documentId && (j.State == "Queued" || j.State == "Running")
+            .Where(j => j.DocumentId == documentId && j.CreatedAt > oldest && (j.State == "Queued" || j.State == "Running")
                         && (j.TargetKey!.StartsWith(key) || j.JobId.StartsWith(key)))
             .OrderBy(j => j.CreatedAt)
             .Select(j => new { j.JobId, j.Percent, j.Message })

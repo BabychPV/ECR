@@ -10,8 +10,9 @@ item says when the last values came.
 - When a source does not answer, the line names it, the sheet keeps the earlier values, and approving is possible again.
 - An approved or closed month does not change. A document without a source says so.
 
-For the administrator: a source is read once per month of data, whoever asks. Two settings, both in minutes:
+For the administrator: a source is read once per month of data, whoever asks. Three settings, all in minutes:
 `Integration:SourceRefresh:ReuseMinutes` (2: a reading this fresh is used again) and `Integration:SourceRefresh:MaxReadingMinutes` (30: a
-source read longer counts as not answering). No migration, no new rights.
+source read longer counts as not answering) and `Integration:SourceRefresh:MaxHoldMinutes` (120: after that nobody waits for a refresh, even
+when no worker runs). No migration, no new rights.
 
 Known limit: a value that a row asks for its own time window is read again only when the window changed or was not complete yet.
