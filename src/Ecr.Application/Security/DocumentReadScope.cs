@@ -614,6 +614,9 @@ public sealed class DocumentReadScope
     public IReadOnlyList<string> HiddenSheetCodes()
         => [.. _sheetCodes.Where(s => !CanReadSheet(s.Key)).Select(s => s.Value).Order(StringComparer.Ordinal)];
 
+    /// <summary>Whether the profile sees at least one sheet of the structure; a structure without sheets has nothing to hide.</summary>
+    public bool SeesAnySheet() => _sheetCodes.Count == 0 || _sheetCodes.Keys.Any(CanReadSheet);
+
     /// <summary>Ідентифікатори аркушів структури, яких профіль НЕ бачить, — за зростанням (фільтр переліку за станом).</summary>
     public IReadOnlyList<int> HiddenSheetIds()
         => _hiddenSheets ??= [.. _sheetCodes.Keys.Where(id => !CanReadSheet(id)).Order()];

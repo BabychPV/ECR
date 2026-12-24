@@ -221,9 +221,8 @@ public sealed class ReopenDocumentHandler(
         var reopenedFromApproved = false;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         ApprovedRecalculationOverride? approvedOverride = null;
-        IReadOnlyList<CalculationTarget> toRecalculate = [];
+        RecalcIntentRef? unlockedIntent = null;
         RecalcIntentRef? sourceIntent = null;
-        RecalcIntentRef? monthIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             reopenedFromApproved = false;
@@ -292,8 +291,9 @@ public sealed class ReopenDocumentHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
-            toRecalculate = unlocked is null || approvedAt is null
-                ? []
+            // Stores the month itself too, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
+            unlockedIntent = unlocked is null || approvedAt is null
+                ? null
                 : await unlocked
                     .MarkAsync(new UnlockedMonths(projectId, documentId, [periodKey], new ReturnedSheet(sheetDefId, approvedAt.Value)), innerCt).ConfigureAwait(false);
 
@@ -304,11 +304,6 @@ public sealed class ReopenDocumentHandler(
                     .InsideTransactionAsync(materialization, documentId, sheetDefId, periodKey, innerCt)
                     .ConfigureAwait(false);
             }
-
-            // The month itself, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
-            monthIntent = await recalcOutbox
-                .TryAddAsync(Calculations.RecalcIntents.ForDocumentPeriods(projectId, toRecalculate), innerCt)
-                .ConfigureAwait(false);
 
             // integ-recalc-self-heal (A4): the dependents' recalculation commits with the reopen. ⛔ The intent is the last write of
             // every change: all of them take the locks of the job queue first and those of the outbox after.
@@ -325,9 +320,7 @@ public sealed class ReopenDocumentHandler(
         // First after the commit: a failure of a later step must not lose the recalculation.
         if (unlocked is not null)
         {
-            await recalcOutbox
-                .AfterCommitAsync(monthIntent, () => unlocked.EnqueueAsync(toRecalculate, CancellationToken.None), CancellationToken.None)
-                .ConfigureAwait(false);
+            await unlocked.EnqueueAsync(unlockedIntent, CancellationToken.None).ConfigureAwait(false);
         }
 
         if (sheetCopyId is null)

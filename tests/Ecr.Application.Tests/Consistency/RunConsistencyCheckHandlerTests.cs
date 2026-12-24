@@ -79,7 +79,8 @@ public sealed class RunConsistencyCheckHandlerTests
     public async Task Run_by_hand_is_queued_at_any_hour(int hour)
     {
         Assert.Equal("IConsistencyCheckJob-new", await Handler(hour).HandleAsync(Reason, CancellationToken.None));
-        await _jobs.Received(1).EnqueueAsync<IConsistencyCheckJob>(Arg.Any<object?>(), Arg.Any<CancellationToken>(), Operator);
+        await _jobs.Received(1).EnqueueCoalescedAsync<IConsistencyCheckJob>(
+            Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Operator);
     }
 
     private void Grant(params string[] permissions)

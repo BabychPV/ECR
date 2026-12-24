@@ -584,12 +584,16 @@ public sealed class ProjectsController(
     /// Додати до кожного періоду кількість не поданих аркушів (<c>notSubmittedSheets</c>, UI-33); без прапорця поле
     /// <c>null</c>. Читачу, що має інструменти приховування аркушів, віддається <c>null</c> і з прапорцем.
     /// </param>
+    /// <param name="withRecalculationFailure">
+    /// Add <c>recalculationFailure</c>: documents of the project whose recalculation could not be queued.
+    /// </param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/periods")]
     [ProducesResponseType<Ecr.Application.Periods.Dto.PeriodCalendarDto>(StatusCodes.Status200OK)]
     // ⚠ S17: an invisible project is 404, like a nonexistent one.
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Periods(int id, [FromQuery] bool withSheetCounts, CancellationToken ct)
+    public async Task<IActionResult> Periods(
+        int id, [FromQuery] bool withSheetCounts, CancellationToken ct, [FromQuery] bool withRecalculationFailure = false)
     {
         // The calendar is completed before reading: the project may have been created before
         // the states job ran, and an empty list of periods
@@ -600,7 +604,7 @@ public sealed class ProjectsController(
         await buildCalendar.HandleAsync(id, ct).ConfigureAwait(false);
 
         // ⚠ Boundaries are returned in the site time zone, not UTC (D-68).
-        return Ok(await getCalendar.HandleAsync(id, ct, withSheetCounts).ConfigureAwait(false));
+        return Ok(await getCalendar.HandleAsync(id, ct, withSheetCounts, withRecalculationFailure).ConfigureAwait(false));
     }
 }
 

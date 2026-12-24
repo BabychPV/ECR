@@ -1061,13 +1061,18 @@ public sealed partial class MaterializeCollectedDataJob
     /// <summary>Lost connections or timeouts one after another that mean the database is gone.</summary>
     private const int DatabaseErrorsInARow = 3;
 
-    /// <summary>Cells in one write transaction: a table with many mapped cells takes fewer instances per batch.</summary>
-    private const int MaxCellsPerBatch = 20_000;
-
     /// <summary>
-    /// ✎ D-603: екземплярів на один пакетний запис — одна транзакція запису на пакет (D-29: не довга).
+    /// Cells in one write transaction: a table with many mapped cells takes fewer instances per batch. The locks of all its sheets are held
+    /// until the commit, and a cell takes about half a millisecond (runner of GitHub, 24.12): 1,000 cells of 50 documents 0.4 s, 20,000
+    /// cells 9.8 s. A person who saves in a row that is being written, or submits such a sheet, waits that long.
     /// </summary>
-    internal int WriteBatchSize { get; set; } = 1000;
+    internal const int MaxCellsPerBatch = 1_000;
+
+    /// <summary>Table instances in one write transaction (D-29: short ones); 200 documents with two cells each hold their locks for 0.3 s.</summary>
+    internal const int DefaultWriteBatchSize = 200;
+
+    /// <summary>The same for this job; a test takes a smaller one.</summary>
+    internal int WriteBatchSize { get; set; } = DefaultWriteBatchSize;
 
     /// <summary>Мітка часу для <c>OPENJSON … datetime2</c>: ISO без суфікса зони (межі й так UTC).</summary>
     private static string Iso(DateTime utc) => utc.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture);

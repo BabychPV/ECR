@@ -30,7 +30,7 @@ public static class RecalcIntents
 
     /// <summary>
     /// A1 (rows) and months unlocked after a migration: given documents × periods of a project
-    /// (<see cref="ICalculationTrigger.RequestManyAsync"/>).
+    /// (<see cref="IProjectMonthsRecalculationJob"/>).
     /// </summary>
     public const string DocumentPeriods = "DocumentPeriods";
 
