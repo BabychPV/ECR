@@ -691,8 +691,9 @@ public sealed record CalculationFreshness(
     public IReadOnlyList<string> ChangedRegistryCodes => ChangedRegistries ?? [];
 
     /// <summary>
-    /// No current run covers the month, so nothing can be out of date and yet no number holds what was entered. A run that ended without
-    /// a number for the document counts as a calculation: <see cref="CalculatedAt"/> is empty then, and this is <c>false</c>.
+    /// No current run covers the month (or the sheet, after <see cref="OfSheet"/>), so nothing can be out of date and yet no number holds
+    /// what was entered. A run that ended without a number for the document counts as a calculation: <see cref="CalculatedAt"/> is empty
+    /// then, and this is <c>false</c>.
     /// </summary>
     public bool NeverCalculated { get; init; }
 
