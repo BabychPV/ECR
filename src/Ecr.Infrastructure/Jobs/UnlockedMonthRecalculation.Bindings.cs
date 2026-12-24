@@ -3,6 +3,7 @@ using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using SheetMonth = Ecr.Infrastructure.Jobs.OutOfDateMarks.SheetMonth;
 
 namespace Ecr.Infrastructure.Jobs;
 
