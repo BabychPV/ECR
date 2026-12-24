@@ -306,7 +306,7 @@ public sealed class GetValidationResultHandlerTests
 
     // ── ✎ validation-after-recalc (AC-0/1/2) ─────────────────────────────────────────────────────────────
 
-    private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
+    private IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
     private readonly IRowStore _rows = Substitute.For<IRowStore>();
 
     private GetValidationResultHandler HandlerWithFreshness(CalculationFreshness freshness)
@@ -362,6 +362,34 @@ public sealed class GetValidationResultHandlerTests
 
         Assert.Equal(2, result!.Messages.Count);                 // AC-1
         Assert.Contains(result.Messages, m => m.MessageKey == Ecr.Application.Workflow.SubmitBlockChecks.StaleMethodologyMessageKey);
+    }
+
+    /// <summary>
+    /// R4: the findings of an approved month do not change with a new binding: whether its results are stale is asked for the
+    /// methodologies it was approved with, as the grid shows their numbers.
+    /// </summary>
+    /// <remarks>Mutation: <c>GetMethodologyIdsBoundToTablesAsync</c> for every store in <c>LiveStaleMessagesAsync</c>.</remarks>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task An_approved_month_is_stale_by_the_methodologies_of_its_approval(bool boundAtApproval, bool stale)
+    {
+        _methodologies = Substitute.For<IMethodologyStore, IApprovedResultBindings>();
+        List<ColumnResultBinding> binding = [new(TableDefId, 1, 5, "OUT", "{}", [])];
+        ((IApprovedResultBindings)_methodologies)
+            .GetResultBindingsWithoutVersionsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new ResultBindings(
+                boundAtApproval ? [] : binding,
+                [new ApprovedTableBindings(Period, null, TableDefId, boundAtApproval ? binding : [])]));
+        var handler = HandlerWithFreshness(new CalculationFreshness(
+            new DateTime(2026, 1, 5, 10, 0, 0, DateTimeKind.Utc), new DateTime(2026, 1, 5, 11, 0, 0, DateTimeKind.Utc)));
+
+        var result = await handler.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+
+        Assert.Equal(
+            stale,
+            result!.Messages.Any(m => m.MessageKey == Ecr.Application.Workflow.SubmitBlockChecks.StaleMethodologyMessageKey));
     }
 
     /// <summary>

@@ -107,7 +107,13 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
 
         // The set is one ExecuteDelete with NOT EXISTS over the active bindings; there is no history or audit here (only current rows).
         var query = db.CalculationIssues
-            .Where(i => !db.CalculationBindings.Any(b => b.TableDefId == i.TableDefId && b.IsActive));
+            .Where(i => !db.CalculationBindings.Any(b => b.TableDefId == i.TableDefId && b.IsActive))
+
+            // R4: a month approved with bindings of this table keeps its issues, as it keeps its results.
+            .Where(i => !db.ApprovalStates.Any(a =>
+                a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKey && a.SheetCopyId == i.SheetCopyId
+                && a.Status == Domain.Enums.DocumentStatus.Approved
+                && db.ApprovedBindingSetItems.Any(f => f.SetId == a.ApprovedBindingSetId && f.TableDefId == i.TableDefId)));
         if (documentId is { } doc)
         {
             query = query.Where(i => i.DocumentId == doc);

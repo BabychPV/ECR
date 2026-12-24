@@ -45,7 +45,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class DependentMonthsApiTests(SqlServerFixture sql)
+public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
 {
     private const string Password = "Dependent-Months-B79!";
     private const string FlagVariable = "ECR_Collection__MonthColumnRouting";

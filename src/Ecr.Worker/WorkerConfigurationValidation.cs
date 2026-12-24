@@ -2,6 +2,7 @@
 
 using System.Globalization;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Worker;
@@ -29,6 +30,7 @@ internal static class WorkerConfigurationValidation
         ("Database:SheetLockTimeoutSeconds", 0),
         ("Database:MaxPoolSize", 1),
         ("Calculations:MaxParallelism", 1),
+        (ApprovedBindingSetCache.LimitKey, 0),
         ("Calculations:MaxInputCellsPerBinding", 1),
         ("Calculations:MaxRowEvaluationSteps", 20000), // PSS-21: бюджет рядка скрипта — не менше стелі одного оператора
 

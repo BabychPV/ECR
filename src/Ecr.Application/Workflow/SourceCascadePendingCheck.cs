@@ -49,6 +49,12 @@ public static class SourceCascadePendingCheck
     /// <summary>The same for a recalculation after a change of a source document.</summary>
     public const string QueueSourceFailingMessageKey = "err.ECR-SUB-4221.queueSourceFailing";
 
+    /// <summary>The recalculation of the whole project waits or runs, and the document has no job of its own yet.</summary>
+    public const string ProjectPendingMessageKey = "err.ECR-SUB-4221.projectRecalculationPending";
+
+    /// <summary>The same for the recalculation after a change of a registry.</summary>
+    public const string RegistryPendingMessageKey = "err.ECR-SUB-4221.registryRecalculationPending";
+
     /// <summary>All texts about a published methodology.</summary>
     public static IReadOnlyList<string> PublishMessageKeys { get; } =
     [
@@ -174,6 +180,23 @@ public static class SourceCascadePendingCheck
                     ["minutes"] = failing.RetryInMinutes.ToString(CultureInfo.InvariantCulture),
                     ["nextAttemptAt"] = failing.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                     ["intentId"] = failing.IntentId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        if (own && await gate.GetSharedJobAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } shared)
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{action}: period {periodKey} of document {documentId} waits for a job of many documents (registry: {shared.OfRegistry}, {shared.Percent}%, {shared.Ahead} ahead, {shared.Minutes} min)."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = shared.OfRegistry ? RegistryPendingMessageKey : ProjectPendingMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    ["percent"] = shared.Percent.ToString(CultureInfo.InvariantCulture),
+                    ["ahead"] = shared.Ahead.ToString(CultureInfo.InvariantCulture),
+                    ["minutes"] = shared.Minutes.ToString(CultureInfo.InvariantCulture),
                 });
         }
 
