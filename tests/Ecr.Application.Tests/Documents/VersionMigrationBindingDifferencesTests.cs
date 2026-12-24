@@ -13,7 +13,7 @@ namespace Ecr.Application.Tests.Documents;
 /// <summary>
 /// fx-binding-change-marks-months: which columns take their numbers from other bindings after a move to another template version.
 /// </summary>
-public sealed class VersionMigrationBindingsTests
+public sealed class VersionMigrationBindingDifferencesTests
 {
     private const int Source = 100;
     private const int Target = 200;
@@ -72,7 +72,7 @@ public sealed class VersionMigrationBindingsTests
             ],
         };
 
-        Assert.Equal(paths, Join(VersionMigrationBindings.Find(from, to, plan, Bindings(from, "A:M1:X"), Bindings(to, after))));
+        Assert.Equal(paths, Join(VersionMigrationBindingDifferences.Find(from, to, plan, Bindings(from, "A:M1:X"), Bindings(to, after))));
     }
 
     /// <summary>The line says what was bound and what will be, with the codes of the columns.</summary>
@@ -83,11 +83,11 @@ public sealed class VersionMigrationBindingsTests
     {
         var (from, to) = (Version(1, Source), Version(2, Target));
 
-        var item = Assert.Single(VersionMigrationBindings.Find(
+        var item = Assert.Single(VersionMigrationBindingDifferences.Find(
             from, to, Plan(from, to), Bindings(from, "A:M1:X"), Bindings(to, "A:M1:X A:M2:Y:K=5"))).Item;
 
         Assert.Equal(("M1: X", "M1: X; M2: Y (K = 5)"), (item.OldValue, item.NewValue));
-        Assert.Equal(VersionMigrationBindings.ItemKind, item.Kind);
+        Assert.Equal(VersionMigrationBindingDifferences.ItemKind, item.Kind);
     }
 
     /// <summary>The look after the commit names the columns and the sheets; equal bindings are not worth a line.</summary>
@@ -99,10 +99,10 @@ public sealed class VersionMigrationBindingsTests
     public async Task Look_after_the_move_names_the_columns_and_the_sheets(string after, int warnings)
     {
         var (from, to) = (Version(1, Source), Version(2, Target));
-        var log = new RecordingLogger<VersionMigrationBindingsTests>();
+        var log = new RecordingLogger<VersionMigrationBindingDifferencesTests>();
 
-        await VersionMigrationBindings.LogLateChangesAsync(
-            log, 7, () => Task.FromResult(VersionMigrationBindings.Find(from, to, Plan(from, to), Bindings(from, "A:M1:X"), Bindings(to, after))));
+        await VersionMigrationBindingDifferences.LogLateChangesAsync(
+            log, 7, () => Task.FromResult(VersionMigrationBindingDifferences.Find(from, to, Plan(from, to), Bindings(from, "A:M1:X"), Bindings(to, after))));
 
         Assert.Equal(warnings, log.Records.Count);
         foreach (var record in log.Records)
@@ -120,9 +120,9 @@ public sealed class VersionMigrationBindingsTests
     [Trait("Requirement", "fx-binding-change-marks-months")]
     public async Task Failed_look_after_the_move_does_not_fail_it()
     {
-        var log = new RecordingLogger<VersionMigrationBindingsTests>();
+        var log = new RecordingLogger<VersionMigrationBindingDifferencesTests>();
 
-        await VersionMigrationBindings.LogLateChangesAsync(log, 7, () => throw new TimeoutException("database"));
+        await VersionMigrationBindingDifferences.LogLateChangesAsync(log, 7, () => throw new TimeoutException("database"));
 
         var record = Assert.Single(log.Records);
         Assert.Equal(LogLevel.Error, record.Level);
@@ -130,7 +130,7 @@ public sealed class VersionMigrationBindingsTests
     }
 
     private static string Paths(TemplateVersionSnapshot from, TemplateVersionSnapshot to, string before, string after)
-        => Join(VersionMigrationBindings.Find(from, to, Plan(from, to), Bindings(from, before), Bindings(to, after)));
+        => Join(VersionMigrationBindingDifferences.Find(from, to, Plan(from, to), Bindings(from, before), Bindings(to, after)));
 
     private static string Join(IReadOnlyList<VersionMigrationBindingDifference> found) => string.Join(' ', found.Select(d => d.Item.Path));
 

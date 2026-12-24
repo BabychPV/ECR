@@ -9,7 +9,7 @@ import { testTheme } from '@/test/render';
 /** fx-binding-change-marks-months: other bindings on an approved sheet - what differs, on which sheet and month, and what to do. */
 const Report = {
   documentId: 42, projectId: 7, documentCount: 1, fromVersionId: 1, fromVersion: '1.0', toVersionId: 2, toVersion: '2.0',
-  mode: 'Safe', dryRun: true, applied: false, canApply: false, refusals: ['sheetsLocked'], transferredValues: 1, lostValues: 0,
+  mode: 'Safe', dryRun: true, applied: false, canApply: false, refusals: ['lockedMonthsChange'], transferredValues: 1, lostValues: 0,
   guardedValues: 0, lockedSheets: 1, lockedSheetsAffected: 1, lockedSheetItemsTruncated: false,
   lockedSheetItems: [{ documentId: 42, sheetCode: 'S1', periodKey: 202601, status: 'Approved', affected: true }],
   items: [

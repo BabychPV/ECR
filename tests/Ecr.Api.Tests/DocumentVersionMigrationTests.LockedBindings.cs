@@ -17,7 +17,7 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// fx-binding-change-marks-months: the grid shows calculated numbers through the bindings of the template version, so a move to a version
-/// whose bindings differ would alter approved numbers. Such a sheet counts as touched: the refusal of a locked sheet.
+/// whose bindings differ would alter approved numbers: the refusal of a changed month, with the bindings before and after.
 /// </summary>
 public sealed partial class DocumentVersionMigrationTests
 {
@@ -249,13 +249,13 @@ public sealed partial class DocumentVersionMigrationTests
         var body = await dry.Content.ReadAsStringAsync().ConfigureAwait(false);
         var report = JsonDocument.Parse(body).RootElement;
         Assert.False(report.GetProperty("canApply").GetBoolean(), body);
-        Assert.Equal(["sheetsLocked"], report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal([LockedMonthsChange], report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
         Assert.Equal(1, report.GetProperty("lockedSheetsAffected").GetInt32());
         var reason = Assert.Single(report.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "BindingsDiffer");
         Assert.StartsWith(s.Doc.SheetCode + ".", reason.GetProperty("path").GetString(), StringComparison.Ordinal);
 
         using var applied = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(false);
-        await AssertProblemAsync(applied, HttpStatusCode.Conflict, "ECR-DOC-0409", "err.ECR-DOC-0409.migrateSheetsLocked").ConfigureAwait(false);
+        await AssertProblemAsync(applied, HttpStatusCode.Conflict, "ECR-DOC-0409", "err.ECR-DOC-0409.migrateLockedMonths").ConfigureAwait(false);
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(false));
         Assert.False(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(false));
     }

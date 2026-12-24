@@ -1,3 +1,4 @@
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -335,7 +336,7 @@ public sealed class ValidationEngine(IFormulaEngine formulaEngine)
         }
 
         string key;
-        var parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["column"] = column.Code.ToString() };
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["column"] = MessageNames.Text(column.HeaderL10n, language, column.Code) };
 
         if (column.IsRequired && value.IsEmpty && value.IsWellFormed())
         {

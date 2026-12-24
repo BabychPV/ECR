@@ -184,7 +184,7 @@ public sealed class GetCalculationIssuesSourceIssuesTests
                   .Select(p => Changed with { PeriodKey = p, MonthNumber = p % 100, SourcePeriodKey = p })]);
         var router = Substitute.For<IMonthColumnRouter>();
         router.Enabled.Returns(true);
-        router.GetDocumentAsync(Document, Arg.Any<CancellationToken>())
+        router.GetDocumentAsync(Document, Arg.Any<Ecr.Domain.ValueObjects.PeriodKey>(), Arg.Any<CancellationToken>())
               .Returns(new MonthRoutingDocument(Document, AccessBuilder.ProjectId, 9));
         router.RoutesComputedVersion(9).Returns(true);
         router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2099, Arg.Any<CancellationToken>())
@@ -197,6 +197,9 @@ public sealed class GetCalculationIssuesSourceIssuesTests
 
         var issue = Assert.Single(year.SourceIssues!);
         Assert.Equal((1, january), (issue.MonthNumber, issue.SourcePeriodKey));
+
+        // The year was really asked for: without the calendar the answer is the one month of the address, and the limit is not looked at.
+        await router.Received(1).YearPeriodKeysAsync(AccessBuilder.ProjectId, 2099, Arg.Any<CancellationToken>());
         await reader.DidNotReceive().ListSourceIssuesAsync(
             Document, Arg.Is<IReadOnlyCollection<int>>(p => p.Contains(february)), Arg.Any<CancellationToken>());
         await Assert.ThrowsAsync<Ecr.Application.Errors.NotFoundException>(

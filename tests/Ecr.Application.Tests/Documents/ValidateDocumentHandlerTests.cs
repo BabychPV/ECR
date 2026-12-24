@@ -387,9 +387,10 @@ public sealed class ValidateDocumentHandlerTests
         Assert.Equal(errors, saved!.ErrorCount);
     }
 
-    private static HeaderFieldDef RequiredHeader(int id, string code)
+    private static HeaderFieldDef RequiredHeader(int id, string code, Dictionary<string, string>? label = null)
     {
-        var field = new HeaderFieldDef(TemplateVersionId, EcrCode.Create(code), Text(code), 1, CellDataType.String);
+        var field = new HeaderFieldDef(
+            TemplateVersionId, EcrCode.Create(code), label is null ? Text(code) : new LocalizedText(label), 1, CellDataType.String);
         SetId(field, id);
         field.SetRequired(true);
         return field;
@@ -417,7 +418,8 @@ public sealed class ValidateDocumentHandlerTests
     [Trait("Requirement", "ФВ-5.4")]
     public async Task Перевірити_показує_порожнє_обовязкове_поле_шапки_кодом_без_значень()
     {
-        await WithHeaderFieldsAsync(RequiredHeader(55, "PERMIT"), RequiredHeader(56, "FILLED"));
+        await WithHeaderFieldsAsync(
+            RequiredHeader(55, "PERMIT", new() { ["en"] = "Permit no.", ["ru"] = "Разрешение №" }), RequiredHeader(56, "FILLED"));
         _headers.GetValuesAsync(DocumentId, Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, DocumentHeaderValueData> { [56] = new() { ValueString = "СекретнеЗначення" } });
 
@@ -432,6 +434,17 @@ public sealed class ValidateDocumentHandlerTests
         Assert.Contains("err.ECR-HDR-0422.requiredAtSubmit", saved.MessagesJson, StringComparison.Ordinal);
         Assert.Contains("PERMIT", saved.MessagesJson, StringComparison.Ordinal);
         Assert.DoesNotContain("FILLED", saved.MessagesJson, StringComparison.Ordinal);
+
+        // fx-names-in-validation: whoever reads the stored result sees the label in their language; the code stays a parameter.
+        var stored = Assert.Single(System.Text.Json.JsonSerializer.Deserialize<List<ValidationMessage>>(saved.MessagesJson)!);
+        Assert.Equal("PERMIT", stored.Params!["headerFieldCodes"]);
+        foreach (var (language, label) in new[] { ("en", "Permit no."), ("ru", "Разрешение №"), ("kz", "Permit no.") })
+        {
+            var catalog = new UiStringCatalog(
+                language, 1, new Dictionary<string, string> { [stored.MessageKey!] = "Empty: {headerFieldCodes}." });
+            Assert.Equal($"Empty: {label}.", ValidationMessageTemplates.Localize(stored, language, catalog).Message);
+        }
+
         Assert.DoesNotContain("СекретнеЗначення", saved.MessagesJson, StringComparison.Ordinal);
     }
 

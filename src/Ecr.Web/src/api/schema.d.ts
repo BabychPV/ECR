@@ -50465,7 +50465,7 @@ export interface components {
              * @description Період.
              */
             periodKey: number;
-            /** @description Код аркуша вихідної версії. */
+            /** @description Sheet code of the source version; a copy of the sheet has its number: `GAS (2)`. */
             sheetCode: string;
             /** @description `Submitted` або `Approved`. */
             status: string;

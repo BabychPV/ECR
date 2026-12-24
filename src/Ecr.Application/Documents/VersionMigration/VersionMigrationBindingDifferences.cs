@@ -15,8 +15,8 @@ public sealed record VersionMigrationBindingDifference(int SourceSheetDefId, Ver
 
 /// <summary>
 /// fx-binding-change-marks-months: the grid shows a calculated number through the bindings of the template version, read live. A move to a
-/// version whose bindings differ would alter the numbers of a submitted or approved sheet without a calculation, so such a sheet counts as
-/// touched.
+/// version whose bindings differ would alter the numbers of a submitted or approved sheet without a calculation. Which months that are is
+/// decided by <see cref="LockedMonthChanges"/>; here are the bindings before and after, and what changed while the data was moved.
 /// </summary>
 /// <remarks>
 /// Compared per mapped column, in the order of the identifiers (the last binding with a number wins): methodology, output and row condition,
@@ -24,7 +24,7 @@ public sealed record VersionMigrationBindingDifference(int SourceSheetDefId, Ver
 /// so for such a table the set of methodologies is compared too. A column that is new in the target version does not count: nobody approved
 /// a number in it.
 /// </remarks>
-public static partial class VersionMigrationBindings
+public static partial class VersionMigrationBindingDifferences
 {
     private const int LoggedColumns = 20;
 
