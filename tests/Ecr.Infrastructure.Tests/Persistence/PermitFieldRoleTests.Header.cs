@@ -137,7 +137,8 @@ public sealed partial class PermitFieldRoleTests
         await using var publish = await h.NextRequestAsync();
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
             () => publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("without the end date role", draft.RowVersion), default));
-        Assert.Equal(("err.ECR-PRM-0422.headerRoleRequired", "permit.actualEnd"), (refused.Details!["messageKey"], refused.Details["role"]));
+        Assert.Equal("err.ECR-PRM-0422.headerRoleRequired", refused.Details!["messageKey"]);
+        Assert.Equal("permit.actualEnd", refused.Details["role"]);
         Assert.Contains(await StoredHeaderAsync(), f => f.EndsWith("=permit.actualEnd", StringComparison.Ordinal));
     }
 
