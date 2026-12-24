@@ -7,7 +7,8 @@ import { ConfirmModal } from "@/shared/ui/ConfirmModal";
 import { showApiError, showDone } from "@/shared/ui/notify";
 import type { PermitListItem } from "../api/types";
 import { EndEarlyModal } from "../lib/EndEarlyModal";
-import { endDateOutOfRangeText, sentenceDate } from "../lib/lifecycleText";
+import { endDateOutOfRangeText, isFieldsRequired, sentenceDate } from "../lib/lifecycleText";
+import { DialogParam } from "../permit/lifecycleDialogIds";
 import {
   permitHref,
   permitTypeName,
@@ -178,7 +179,15 @@ export function PermitLifecycleDialogs({
                 onClose();
                 void navigate(permitHref(created.id));
               },
-              onError: showApiError,
+              // The type requires a field this permit lacks: the same dialog on the page of the permit asks for it.
+              onError: (error) => {
+                if (!isFieldsRequired(error)) {
+                  showApiError(error);
+                  return;
+                }
+                onClose();
+                void navigate(`${permitHref(item.id)}?${DialogParam}=renew`);
+              },
               onSettled: settled,
             }),
           );

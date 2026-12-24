@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { Button, Checkbox, Group, Stack, TextInput, Title } from '@mantine/core';
+import { Button, Checkbox, Group, Input, Stack, TextInput, Title } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatDate } from '@/shared/format/datetime';
+import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { KeyValue } from '@/shared/ui/KeyValue';
 import { showApiError, showDone } from '@/shared/ui/notify';
@@ -11,6 +12,8 @@ import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { updatePermit } from '../api/permitsApi';
 import type { Permit, PermitReportingFlags, UpdatePermitRequest } from '../api/types';
 import { DateField } from './DateField';
+import { FurtherFields } from './FurtherFields';
+import { furtherBody, furtherErrors, valuesOf, type FurtherField, type FurtherValues } from './furtherModel';
 import { localName, PermitLocationMax, PermitNumberMax } from './names';
 import { permitKeys } from './permitQueries';
 import './permit.css';
@@ -26,6 +29,7 @@ interface HeaderDraft {
   readonly validTo: string;
   readonly actualEnd: string;
   readonly flags: PermitReportingFlags;
+  readonly further: FurtherValues;
 }
 
 function draftOf(permit: Permit): HeaderDraft {
@@ -37,6 +41,7 @@ function draftOf(permit: Permit): HeaderDraft {
     validTo: permit.validTo ?? '',
     actualEnd: permit.actualEnd ?? '',
     flags: permit.reportingFlags,
+    further: valuesOf(permit.fields),
   };
 }
 
@@ -63,7 +68,8 @@ function sameDraft(a: HeaderDraft, b: HeaderDraft): boolean {
     a.flags.form300 === b.flags.form300 &&
     a.flags.form301 === b.flags.form301 &&
     a.flags.form302 === b.flags.form302 &&
-    a.flags.tox === b.flags.tox
+    a.flags.tox === b.flags.tox &&
+    Object.keys(a.further).every((code) => a.further[code] === b.further[code])
   );
 }
 
@@ -81,21 +87,47 @@ function day(value: string | null): string {
   return value === null || value === '' ? '' : formatDate(value);
 }
 
+function furtherText(field: FurtherField): string {
+  const value = field.value ?? '';
+  switch (field.dataType) {
+    case 'Bool':
+      if (value === '') return '';
+      return value === 'true' ? t('permits.table.yes') : t('permits.table.no');
+    case 'Date':
+      return day(value);
+    case 'Int':
+    case 'Decimal':
+      return formatDecimal(value) ?? value;
+    default:
+      return value;
+  }
+}
+
 /** Read-only header (finished permit or no right): a list of pairs, as in the mockup. */
 function ReadOnlyHeader({ permit }: { readonly permit: Permit }): JSX.Element {
   return (
-    <KeyValue
-      items={[
-        { label: t('permits.page.header.number'), value: permit.number, mono: true },
-        // U-4 (audit 2026-11): the type name in the interface language, the code as a fallback (like the page subtitle).
-        { label: t('permits.page.header.type'), value: localName(permit.typeNameL10n) || permit.typeCode },
-        { label: t('permits.page.header.location'), value: permit.location ?? '' },
-        { label: t('permits.page.header.issueDate'), value: day(permit.issueDate) },
-        { label: t('permits.page.header.valid'), value: `${day(permit.validFrom)} – ${day(permit.validTo)}` },
-        { label: t('permits.page.header.actualEnd'), value: day(permit.actualEnd) },
-        { label: t('permits.page.header.reportedIn'), value: formsLabel(permit.reportingFlags) },
-      ]}
-    />
+    <Stack gap="md">
+      <KeyValue
+        items={[
+          { label: t('permits.page.header.number'), value: permit.number, mono: true },
+          // U-4 (audit 2026-11): the type name in the interface language, the code as a fallback (like the page subtitle).
+          { label: t('permits.page.header.type'), value: localName(permit.typeNameL10n) || permit.typeCode },
+          { label: t('permits.page.header.location'), value: permit.location ?? '' },
+          { label: t('permits.page.header.issueDate'), value: day(permit.issueDate) },
+          { label: t('permits.page.header.valid'), value: `${day(permit.validFrom)} – ${day(permit.validTo)}` },
+          { label: t('permits.page.header.actualEnd'), value: day(permit.actualEnd) },
+          { label: t('permits.page.header.reportedIn'), value: formsLabel(permit.reportingFlags) },
+        ]}
+      />
+      {permit.fields.length > 0 && (
+        <div data-testid="permit-further">
+          <Title order={3} size="h5" mb="xs">
+            {t('permits.further.title')}
+          </Title>
+          <KeyValue items={permit.fields.map((field) => ({ label: localName(field.nameL10n) || field.code, value: furtherText(field) }))} />
+        </div>
+      )}
+    </Stack>
   );
 }
 
@@ -124,6 +156,8 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
   const saving = usePendingLoading(save.isPending);
 
   const errors = shownErrors ? headerErrors(draft) : {};
+  const further = shownErrors ? furtherErrors(permit.fields, draft.further) : {};
+  const wrong = Object.keys(errors).length + Object.keys(further).length;
   const dirty = !sameDraft(draft, original);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -141,7 +175,7 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
   function submit(): void {
     if (save.isPending) return;
     setShownErrors(true);
-    if (Object.keys(headerErrors(draft)).length > 0) return;
+    if (Object.keys(headerErrors(draft)).length + Object.keys(furtherErrors(permit.fields, draft.further)).length > 0) return;
     save.mutate({
       number: draft.number.trim(),
       location: draft.location.trim() === '' ? null : draft.location.trim(),
@@ -151,6 +185,7 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
       actualEnd: draft.actualEnd === '' ? null : draft.actualEnd,
       reportingFlags: draft.flags,
       rowVersion: permit.rowVersion,
+      ...(permit.fields.length > 0 ? { fields: furtherBody(permit.fields, draft.further) } : {}),
     });
   }
 
@@ -230,6 +265,22 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
             {flag('tox', t('permits.page.header.tox'))}
           </Group>
         </fieldset>
+        {permit.fields.length > 0 && (
+          <fieldset className="pp-group">
+            <legend>{t('permits.further.title')}</legend>
+            <FurtherFields
+              fields={permit.fields}
+              values={draft.further}
+              errors={further}
+              onChange={(code, value) => setDraft((current) => ({ ...current, further: { ...current.further, [code]: value } }))}
+            />
+          </fieldset>
+        )}
+        {wrong > 0 && (
+          <Input.Error role="alert" size="sm">
+            {t('permits.further.nothingSaved', { count: wrong })}
+          </Input.Error>
+        )}
         <Group justify="flex-end" gap="xs">
           <Button
             variant="default"
@@ -251,7 +302,7 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
 }
 
 /**
- * Permit header: a form by groups (Identity · Validity · Reporting forms) for a draft and a valid permit with write
+ * Permit header: a form by groups (Identity · Validity · Reporting forms, and Further details if the type has such fields) for a draft and a valid permit with write
  * right, otherwise a list of pairs. `key` on the token: a saved or re-read permit rebuilds the form from fresh values.
  */
 export function HeaderForm({ permit, editable }: { readonly permit: Permit; readonly editable: boolean }): JSX.Element {
