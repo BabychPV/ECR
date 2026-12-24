@@ -47,7 +47,10 @@ public sealed partial class MaterializationScheduler
 
                     // Read again under the lock: the tables may have been filled or moved to another version meanwhile.
                     var tables = await WithoutPermitRowsAsync(documentId, sheetDefId, periodKey, token).ConfigureAwait(false);
-                    created = await permits.MaterializeAsync(documentId, key, tables, token).ConfigureAwait(false);
+                    if (await permits.EnterMonthsAsync(documentId, key, tables, token).ConfigureAwait(false))
+                    {
+                        created = await permits.MaterializeAsync(documentId, key, tables, token).ConfigureAwait(false);
+                    }
                 },
                 ct).ConfigureAwait(false);
         }
