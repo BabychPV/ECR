@@ -59,6 +59,9 @@ export function lockHint(lock: RowLockDto): string {
   return t('rowLock.badgeHint', { owner: lockOwner(lock), until: lockDate(lock.lockUntil) });
 }
 
+/** Most rows of one lock request (server: `RowLockRules.MaxRowsPerRequest`). */
+export const MaxLockRows = 500;
+
 /**
  * Rows the «Lock rows…» action applies to: the selected grid range, otherwise the row of the focused cell.
  * ⚠ The totals row (index outside `rows`) is not included: it is not in the data.

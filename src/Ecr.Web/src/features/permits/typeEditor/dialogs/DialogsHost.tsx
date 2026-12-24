@@ -9,6 +9,8 @@ import { PermitsPaths } from '../../shell/permitPaths';
 import { removeTable, type TypeDraft } from '../draftModel';
 import { EditorParams, readDialog, withoutDialog } from '../editorActions';
 import { useTypeEditorApi } from '../editorContext';
+import { useHeaderUsage } from '../header/useHeaderUsage';
+import { hasPublishedVersion } from '../../lib/typeStatus';
 import { selectedTableCode, typeWithDraft } from '../selection';
 import { typeEditorKeys } from '../typeEditorKeys';
 import { DeleteTableDialog } from './DeleteTableDialog';
@@ -35,6 +37,7 @@ export function DialogsHost(): JSX.Element | null {
 
   const type = useMemo(() => typeWithDraft(api.type, api.draft), [api.type, api.draft]);
   const open = readDialog(params);
+  const usage = useHeaderUsage(api.type, open?.id === 'publish-type');
   const mayEdit = useMayEditPermitTypes();
   const mayPublish = useMayPublishPermitTypes();
   // "Delete table" lives here, not in TypeEditorDialogs: without the right we also do not open it and clean the address.
@@ -96,6 +99,7 @@ export function DialogsHost(): JSX.Element | null {
     <>
       <TypeEditorDialogs
         type={type}
+        permitCount={hasPublishedVersion(api.type) ? usage.permitCount : undefined}
         selectedTableCode={selectedTableCode(params, api.draft)}
         onChange={onChange}
         settle={settle}

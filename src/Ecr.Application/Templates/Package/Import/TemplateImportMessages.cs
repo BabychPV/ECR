@@ -79,7 +79,7 @@ public static class TemplateImportMessages
         "dependencyNotAccepted", "dependencyRequiredAdditions", "additionsSkipped", "existingDiffers", "expressionTooLong",
         "expressionInvalid", "structureInvalid", "publishCheck", "bindingsNotInPackage", "bindingDuplicate",
         "bindingColumnMissing", "bindingOnManualColumn", "bindingMatchInvalid", "bindingMatchKeyUnresolved",
-        "bindingUnknownOutput", "formerReaderRules",
+        "bindingUnknownOutput", "formerReaderRules", "formerRolesUndecided",
     ];
 
     private static Dictionary<string, string> ToMap((string Key, string Value)[] values)

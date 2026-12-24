@@ -29,6 +29,24 @@ public interface IFormulaOverrideStore
     public Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
+    /// <summary>Row and column of every mark of a table instance, deleted rows included: only the index of the marks is read.</summary>
+    /// <remarks>A row and a column only: a table may have tens of thousands of marks, and their reasons are long.</remarks>
+    public Task<IReadOnlyList<(long RowId, int ColumnId)>> ReadInstanceCellsAsync(
+        long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
+
+    /// <summary>
+    /// Row key and column of the marks <see cref="ReadRoutedInstanceAsync"/> gives, without their contents. One command.
+    /// </summary>
+    /// <param name="tableInstanceId">Instance of the opened month.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefId">Table.</param>
+    /// <param name="periodKey">The opened month.</param>
+    /// <param name="ownerPeriods">Column → the month its cells are kept in; columns of the opened month are not named.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<(string RowKey, int ColumnId)>> ReadRoutedInstanceCellsAsync(
+        long tableInstanceId, long documentId, int tableDefId, PeriodKey periodKey,
+        IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct);
+
     /// <summary>
     /// Marks of a table of the year layout as the opened month shows it, in one command: its own ones, and for the columns
     /// kept in other months the ones that lie at the owner.

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -390,14 +391,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .ConfigureAwait(false);
 
         // ⛔ Код запису довідника (`EcrCode`) мусить починатися з літери, тож числовий код речовини
-        // (301, 1325) не може бути `RegistryEntry.Code`: у довіднику він лежить у полі SUBSTANCE_CODE,
+        // (301, 1325) не може бути `RegistryEntry.Code`: у довіднику він лежить у полі з роллю substance.code,
         // а код запису — `E301` (так само, як LAND_WASTE_SUBSTANCE). Суфікс форми B `{ключ}_301`
         // береться з поля; немає поля чи значення — код запису (як було).
         var entryIds = pairs.Select(p => p.SubstanceEntryId).Distinct().ToList();
         var registryIds = pairs.Select(p => p.RegistryDefId).Distinct().ToList();
         var fieldIds = await db.RegistryFieldDefs
             .AsNoTracking()
-            .Where(f => registryIds.Contains(f.RegistryDefId) && f.Code == "SUBSTANCE_CODE")
+            .Where(f => registryIds.Contains(f.RegistryDefId) && f.SystemRole == RegistryFieldRoles.SubstanceCode)
             .Select(f => f.Id)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -770,10 +771,10 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        // Довідники речовин — ті, що мають поле SUBSTANCE_CODE (так само, як у GetSubstanceCodesAsync).
+        // Довідники речовин — ті, що мають поле з роллю substance.code (так само, як у GetSubstanceCodesAsync).
         var fields = await db.RegistryFieldDefs
             .AsNoTracking()
-            .Where(f => f.Code == "SUBSTANCE_CODE")
+            .Where(f => f.SystemRole == RegistryFieldRoles.SubstanceCode)
             .Select(f => new { f.Id, f.RegistryDefId })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -1471,26 +1472,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                              COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
                              r.FinishedAt AS CalculatedAt,
                              (SELECT MAX(v.At) FROM (VALUES
-                             ((SELECT MAX(c.ChangedAt)
-                                FROM aud.CellChange AS c
-                               WHERE c.DocumentId = {0}
-                                 AND c.PeriodKey = {1}
-                                 AND c.ChangedAt > r.StartedAt
-                                 AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                                 AND ({2} = CAST(0 AS bit)
-                                      OR EXISTS (SELECT 1
-                                                   FROM cfg.ColumnDef AS cd
-                                                  WHERE cd.Id = c.ColumnDefId
-                                                    AND cd.TableDefId IN (SELECT CAST(j.value AS int)
-                                                                            FROM OPENJSON({3}) AS j))))),
-                             ((SELECT MAX(rc.ChangedAt)
-                                FROM aud.RowChange AS rc
-                               WHERE rc.DocumentId = {0}
-                                 AND rc.PeriodKey = {1}
-                                 AND rc.ChangedAt > r.StartedAt
-                                 AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                                 AND ({2} = CAST(0 AS bit)
-                                      OR rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))))
+                             {{LastInputChange("{1}", filterTables)}}
                              ) AS v (At)) AS InputsChangedAt
                         FROM doc.Document AS d
                         JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
@@ -1593,26 +1575,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                               COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
                               r.FinishedAt AS CalculatedAt,
                               (SELECT MAX(v.At) FROM (VALUES
-                              ((SELECT MAX(c.ChangedAt)
-                                 FROM aud.CellChange AS c
-                                WHERE c.DocumentId = {0}
-                                  AND c.PeriodKey = p.PeriodKey
-                                  AND c.ChangedAt > r.StartedAt
-                                  AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                                  AND ({2} = CAST(0 AS bit)
-                                       OR EXISTS (SELECT 1
-                                                    FROM cfg.ColumnDef AS cd
-                                                   WHERE cd.Id = c.ColumnDefId
-                                                     AND cd.TableDefId IN (SELECT CAST(t.value AS int)
-                                                                             FROM OPENJSON({3}) AS t))))),
-                              ((SELECT MAX(rc.ChangedAt)
-                                 FROM aud.RowChange AS rc
-                                WHERE rc.DocumentId = {0}
-                                  AND rc.PeriodKey = p.PeriodKey
-                                  AND rc.ChangedAt > r.StartedAt
-                                  AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                                  AND ({2} = CAST(0 AS bit)
-                                       OR rc.TableDefId IN (SELECT CAST(t.value AS int) FROM OPENJSON({3}) AS t))))
+                              {{LastInputChange("p.PeriodKey", filterTables)}}
                               ) AS v (At)) AS InputsChangedAt
                          FROM doc.Document AS d
                          JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
@@ -1690,6 +1653,50 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// <summary>Registries read by template formulas and changed after the run (<see cref="StaleFormulaRegistries.Json"/>).</summary>
     private static List<RegistryChangeRow> FormulaRegistries(string? json)
         => json is null ? [] : JsonSerializer.Deserialize<List<RegistryChangeRow>>(json) ?? [];
+
+    /// <summary>
+    /// The dates of the last cell and the last row changed after the run <c>r</c> began: two lines of a <c>VALUES</c>. Lines the
+    /// recalculation itself wrote don't count.
+    /// </summary>
+    /// <remarks>
+    /// perf-freshness-last-edit: the index of the journal holds all the whole document needs, so a page covers about a hundred edits. With
+    /// one text for both readers every edit after the run was looked up in the table for its column (two pages each: 47 000 for 20 000
+    /// edits), and the condition behind a flag never let the plan drop that.
+    /// ⛔ The index is named: a plan made for a document edited a moment ago walks the journal back from its end and stops at once, but for
+    /// any other document it walks all documents' edits since the run.
+    /// </remarks>
+    /// <param name="period">The month in the statement.</param>
+    /// <param name="filterTables">Only the tables of parameter 3.</param>
+    private static string LastInputChange(string period, bool filterTables)
+    {
+        var cellTables = filterTables
+            ? """
+              AND EXISTS (SELECT 1
+                            FROM cfg.ColumnDef AS cd
+                           WHERE cd.Id = c.ColumnDefId
+                             AND cd.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))
+              """
+            : string.Empty;
+        var cellIndex = filterTables ? string.Empty : " WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))";
+        var rowIndex = filterTables ? string.Empty : " WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))";
+        var rowTables = filterTables ? "AND rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j)" : string.Empty;
+        return $$"""
+            ((SELECT MAX(c.ChangedAt)
+                FROM aud.CellChange AS c{{cellIndex}}
+               WHERE c.DocumentId = {0}
+                 AND c.PeriodKey = {{period}}
+                 AND c.ChangedAt > r.StartedAt
+                 AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                 {{cellTables}})),
+            ((SELECT MAX(rc.ChangedAt)
+                FROM aud.RowChange AS rc{{rowIndex}}
+               WHERE rc.DocumentId = {0}
+                 AND rc.PeriodKey = {{period}}
+                 AND rc.ChangedAt > r.StartedAt
+                 AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                 {{rowTables}}))
+            """;
+    }
 
     /// <summary>
     /// The answer for one month: a registry read by a methodology and by a formula is named once. ⛔ L3-01: the moments come from SQL

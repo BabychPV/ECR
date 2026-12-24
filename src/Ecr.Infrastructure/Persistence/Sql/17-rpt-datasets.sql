@@ -1999,9 +1999,9 @@ BEGIN
 
             SET @body = CONCAT(
 N'SELECT e.Id AS [_EntryId], e.Code AS [_EntryCode], e.ValidFrom AS [_ValidFrom], e.ValidTo AS [_ValidTo], e.IsActive AS [_IsActive],
-       ', CASE WHEN @kind = 2 AND EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS f
-                                           WHERE f.RegistryDefId = @reg AND f.Code = N'PERMIT' AND f.DataType = 5)
-               THEN N'a.[PERMIT]' ELSE N'CAST(NULL AS int)' END, N' AS [_PermitId]', @outer, N',
+       ', COALESCE((SELECT TOP (1) N'a.' + QUOTENAME(f.Code) FROM cfg.RegistryFieldDef AS f
+                           WHERE @kind = 2 AND f.RegistryDefId = @reg AND f.RelationKind = 1 AND f.DataType = 5   -- the parent permit
+                           ORDER BY f.Id), N'CAST(NULL AS int)'), N' AS [_PermitId]', @outer, N',
        CAST(NULL AS int) AS [_ProjectId], CAST(NULL AS nvarchar(64)) AS [_ProjectCode]
   FROM dic.RegistryEntry AS e', CASE WHEN @inner IS NULL THEN N'' ELSE N'
  OUTER APPLY (SELECT ' + @inner + N'

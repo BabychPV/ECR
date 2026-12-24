@@ -67,6 +67,25 @@ public sealed class HeaderFieldDef : Entity<int>
     /// <summary>Позиція поля в шапці.</summary>
     public void Reorder(int ordinal) => Ordinal = ordinal;
 
+    /// <summary>
+    /// integ-registry-field-roles (no hard-coded codes): system role of the field (<c>document.facility</c>); the application
+    /// finds by it a field whose code the template sets. <c>null</c> - an ordinary field. The role is unique within a version.
+    /// </summary>
+    public string? SystemRole { get; private set; }
+
+    /// <summary>Sets the system role (<c>null</c> - remove).</summary>
+    /// <param name="role">Role.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Empty or longer than 64 characters.</exception>
+    public void AssignSystemRole(string? role)
+    {
+        if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "The system role of a field has 1..64 characters.");
+        }
+
+        SystemRole = role;
+    }
+
     /// <summary>Обов'язковість заповнення.</summary>
     public void SetRequired(bool required) => IsRequired = required;
 

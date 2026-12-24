@@ -27,6 +27,19 @@ public static class SqlStallClassifier
     /// <summary>Вибрано жертвою дедлока.</summary>
     public const int DeadlockVictimNumber = 1205;
 
+    /// <summary>
+    /// The job queue was the victim of a deadlock on the lock of a job target: <c>sp_getapplock</c> only returns a code, the queue raises this.
+    /// </summary>
+    public const int JobTargetNotLockedNumber = 51205;
+
+    /// <summary>A deadlock, reported by the server or by the job queue.</summary>
+    /// <param name="ex">Error of SqlClient.</param>
+    public static bool IsDeadlock(SqlException ex)
+    {
+        ArgumentNullException.ThrowIfNull(ex);
+        return ex.Number is DeadlockVictimNumber or JobTargetNotLockedNumber;
+    }
+
     /// <summary>Глибина обходу дерева винятків.</summary>
     private const int MaxDepth = 32;
 
@@ -35,7 +48,7 @@ public static class SqlStallClassifier
     public static bool IsStall(SqlException ex)
     {
         ArgumentNullException.ThrowIfNull(ex);
-        return ex.Number is ClientTimeoutNumber or DeadlockVictimNumber;
+        return ex.Number == ClientTimeoutNumber || IsDeadlock(ex);
     }
 
     /// <summary>Знаходить таймаут команди/дедлок будь-де в дереві винятку; <c>null</c> — немає.</summary>

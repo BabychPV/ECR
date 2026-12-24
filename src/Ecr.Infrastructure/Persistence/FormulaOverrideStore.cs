@@ -134,6 +134,51 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<(long RowId, int ColumnId)>> ReadInstanceCellsAsync(
+        long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var key = periodKey.Value;
+
+        // ⛔ Only columns of IX_CellFormulaOverride_Instance: a table may have 40,000 marks, and the reason (up to 1,000 characters each)
+        // would be read from the clustered rows.
+        var rows = await db.CellFormulaOverrides.AsNoTracking()
+            .Where(o => o.PeriodKeyValue == key && o.TableInstanceId == tableInstanceId)
+            .Select(o => new { o.TableRowId, o.ColumnDefId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. rows.Select(r => (r.TableRowId, r.ColumnDefId))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(string RowKey, int ColumnId)>> ReadRoutedInstanceCellsAsync(
+        long tableInstanceId, long documentId, int tableDefId, PeriodKey periodKey,
+        IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ownerPeriods);
+
+        // The same marks as in ReadRoutedInstanceAsync; no reason, author or time: they would be read from the clustered rows.
+        var opened = periodKey.Value;
+        var periods = ownerPeriods.Values.Append(opened).Distinct().ToList();
+        var rows = await (
+                from i in db.TableInstances.AsNoTracking()
+                where periods.Contains(i.PeriodKeyValue) && i.DocumentId == documentId && i.TableDefId == tableDefId
+                      && (i.Id == tableInstanceId || (i.PeriodKeyValue != opened && i.SheetCopyId == null))
+                join o in db.CellFormulaOverrides.AsNoTracking()
+                    on new { i.PeriodKeyValue, TableInstanceId = i.Id } equals new { o.PeriodKeyValue, o.TableInstanceId }
+                join r in db.TableRows.AsNoTracking()
+                    on new { o.PeriodKeyValue, o.TableRowId } equals new { r.PeriodKeyValue, TableRowId = r.Id }
+                where !r.IsDeleted
+                select new { o.PeriodKeyValue, r.RowKeyValue, o.ColumnDefId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. rows
+            .Where(r => r.PeriodKeyValue == ownerPeriods.GetValueOrDefault(r.ColumnDefId, opened))
+            .Select(r => (r.RowKeyValue, r.ColumnDefId))];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<RoutedOverrideMark>> ReadRoutedInstanceAsync(
         long tableInstanceId, long documentId, int tableDefId, PeriodKey periodKey,
         IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct)

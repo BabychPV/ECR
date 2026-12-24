@@ -73,6 +73,29 @@ SELECT ISNULL((SELECT MIN(o.PeriodKey)
               @PeriodKey) AS PeriodKey;
 GO
 
+-- R4, late rows (LateRowRule in C#): is the row later than the approval of its month? Only the first month of the year holds rows added
+-- after its approval, only in the original of the sheet and only rows that somebody added, not rows of the template. In a year layout the
+-- first month carries the values of the whole year, so there the row stays, as on the page. Without a mark nothing is late.
+-- The one place of the rule in the report views: a row comes back if the row is late. @Archived - in which table the row lies.
+-- A view asks only for a row above the mark: NOT (ISNULL(mark, the largest bigint) < id AND EXISTS (this)). Written as NOT EXISTS (this)
+-- the server kept the answers of every cell in a worktable: three times the reads for all cells of a base without one late row.
+CREATE OR ALTER FUNCTION rpt.fn_LateRow (
+    @Archived bit, @RowId bigint, @ApprovedRowMark bigint, @Layout tinyint, @WorkflowMode tinyint, @SheetCopyId bigint, @ProjectId int,
+    @PeriodKey int, @TableInstanceId bigint)
+RETURNS TABLE
+AS
+RETURN
+SELECT added.Late
+  FROM (SELECT 1 AS Late FROM doc.TableRow AS lr
+         WHERE @Archived = 0 AND lr.PeriodKey = @PeriodKey AND lr.Id = @RowId AND lr.RowDefId IS NULL
+        UNION ALL
+        SELECT 1 FROM arc.TableRow AS lr
+         WHERE @Archived = 1 AND lr.PeriodKey = @PeriodKey AND lr.TableInstanceId = @TableInstanceId AND lr.Id = @RowId AND lr.RowDefId IS NULL) AS added
+ WHERE @RowId > @ApprovedRowMark AND @Layout <> 1 AND @WorkflowMode <> 1 AND @SheetCopyId IS NULL
+   AND NOT EXISTS (SELECT 1 FROM doc.Period AS f
+                    WHERE f.ProjectId = @ProjectId AND f.PeriodKey > (@PeriodKey / 100) * 100 AND f.PeriodKey < @PeriodKey);
+GO
+
 -- ══ Шар СИРИХ даних документів для SSRS ════════════════════════════════════
 -- Рішення людини 2026-09-30: «для SSRS ми маємо просто підготувати сирі дані
 -- на основі яких він буде формувати звіти сам». Отже тут — лише дані
@@ -149,6 +172,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
@@ -197,6 +221,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
@@ -421,8 +446,9 @@ RETURNS nvarchar(max)
 AS
 BEGIN
     IF @Archive = 1
-        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text,
+        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text,
                    N' WITH (FORCESEEK (1 (PeriodKey, TableRowId)))', N''),
+                   N'rpt.fn_LateRow(0,', N'rpt.fn_LateRow(1,'),
                    N'doc.TableInstance', N'arc.TableInstance'),
                    N'doc.TableRow', N'arc.TableRow'),
                    N'doc.CellValue', N'arc.CellValue'),
@@ -1395,7 +1421,13 @@ BEGIN
                @plainAggS = N'', @scAggS = N'', @vnLit = N'N''' + REPLACE(@view, N'''', N'''''') + N'''';
         DELETE FROM @slot;
         DELETE FROM @acc;
-        SET @layout = (SELECT LayoutKind FROM cfg.TableDef WHERE Id = @id);
+        -- fx-month-rows-two-numbers: a year table with its months in rows is kept once, but shows its rows in every month, as before: like a table
+        -- with months in columns (0) that has none, so each month reads the year's first one.
+        SET @layout = (SELECT CASE WHEN td.LayoutKind = 3 AND ltv.Layout = 1
+                                         AND EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
+                                   THEN 0 ELSE td.LayoutKind END
+                         FROM cfg.TableDef AS td JOIN cfg.SheetDef AS lsd ON lsd.Id = td.SheetDefId
+                         JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId WHERE td.Id = @id);
         -- D-474: маршрутизація місяців ДЛЯ ЦІЄЇ ВЕРСІЇ - прапор (усі версії) або розкладка версії YearWithMonthColumns (1).
         -- Прапор ON або Layout = 0 - текст вʼюхи рівно той самий, що до D-474.
         SET @mr = CASE WHEN @MonthRouting = 1
@@ -1963,7 +1995,12 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
              CASE WHEN @layout = 3 AND @rc = 1 THEN N'
   AND (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END);
+       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
+-- R4: a version with a table per month and an approval: the first month without the rows added after its approval (rpt.fn_LateRow).
+             CASE WHEN @rc = 0 AND EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
+                                            WHERE lsd.Id = @sheet AND ltv.WorkflowMode <> 1)
+                  THEN N'
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, 0, 0, ti.SheetCopyId, d.ProjectId, ti.PeriodKey, ti.Id) AS late))' ELSE N'' END);
 
         -- ✎ F-9: гаряча гілка завжди у формі pc, архівна - той самий текст (з архівними джерелами нижче).
         SET @hotCnt = @n + @extra;
@@ -2009,7 +2046,7 @@ UNION ALL
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяці колонок версії. Широка без змін -
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
         SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
-                              CAST(CASE WHEN @rc = 1 AND @layout = 0 THEN 1 ELSE 0 END AS tinyint) AS y,
+                              CAST(CASE WHEN @rc = 1 AND EXISTS (SELECT 1 FROM cfg.TableDef AS mk WHERE mk.Id = @id AND mk.LayoutKind = 0) THEN 1 ELSE 0 END AS tinyint) AS y,
                               CASE WHEN @rc = 0 THEN N'' END AS s
                          FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
@@ -2286,11 +2323,14 @@ BEGIN
     DECLARE @gt TABLE (
         TableDefId int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, TemplateVersionId int NOT NULL, TemplateId int NOT NULL,
         TemplateCode nvarchar(64) NOT NULL, SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL,
-        VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
+        VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, OwnLayoutKind tinyint NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
     -- D-474: Routed - маршрутизація місяців ВЕРСІЇ таблиці: прапор (усі версії) або розкладка версії YearWithMonthColumns (1).
     -- ✎ L5 (D-NEW): Rc - маршрутизація ОБЧИСЛЮВАНИХ колонок (Formula/Calculated) версії: лише Layout = 1, прапор її не дає.
-    INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, Routed, Rc)
-    SELECT td.Id, sd.Id, tv.Id, t.Id, t.Code, sd.Code, td.Code, tv.[Version], td.LayoutKind,
+    INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, OwnLayoutKind, Routed, Rc)
+    SELECT td.Id, sd.Id, tv.Id, t.Id, t.Code, sd.Code, td.Code, tv.[Version],
+           CASE WHEN td.LayoutKind = 3 AND tv.Layout = 1   -- months in rows: as in the _vN procedure
+                     AND EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
+                THEN 0 ELSE td.LayoutKind END, td.LayoutKind,
            CASE WHEN @MonthRouting = 1 OR tv.Layout = 1 THEN 1 ELSE 0 END,
            CASE WHEN tv.Layout = 1 THEN 1 ELSE 0 END
       FROM cfg.TableDef AS td
@@ -2756,6 +2796,10 @@ BEGIN
         -- b14 (D-579, review L-7): year-scoped tables of the group - PerPeriodInstance (3) in a YearWithMonthColumns version (Rc).
         DECLARE @ysTids nvarchar(max) = STUFF((SELECT N',' + CAST(TableDefId AS nvarchar(10)) FROM @gt
                            WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND LayoutKind = 3 AND Rc = 1 ORDER BY TableDefId
+                           FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
+        DECLARE @lateTids nvarchar(max) = STUFF((SELECT N',' + CAST(x.TableDefId AS nvarchar(10))
+                            FROM @gt AS x JOIN cfg.TemplateVersion AS ltv ON ltv.Id = x.TemplateVersionId AND ltv.WorkflowMode <> 1
+                           WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.Rc = 0 ORDER BY x.TableDefId
                            FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
         SET @sheetCase = N'CASE ti.TableDefId' + (SELECT N' WHEN ' + CAST(TableDefId AS nvarchar(10)) + N' THEN ' + CAST(SheetDefId AS nvarchar(10))
                            FROM @gt WHERE TableDefId IN (SELECT TableDefId FROM @gx) ORDER BY TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') + N' END';
@@ -3428,6 +3472,10 @@ WHERE ti.TableDefId IN (', @tids, N')',
   AND (ti.TableDefId NOT IN (', @ysTids, N')
        OR (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
        OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
+             -- R4: the rows added after the approval, as in the versioned view; asked only for the versions that can have them.
+             CASE WHEN @lateTids IS NULL THEN N'' ELSE CONCAT(N'
+  AND (ti.TableDefId NOT IN (', @lateTids, N')
+       OR NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, 0, 0, ti.SheetCopyId, d.ProjectId, ti.PeriodKey, ti.Id) AS late)))') END,
              CASE WHEN COALESCE(@rowScope, N'') = N'' THEN N'' ELSE CONCAT(N' AND (ti.TableDefId IN (', @baseTids, N')', @rowScope, N')') END);
         -- R-1 (D-498): the replacement touches the tail only (FROM/JOIN/APPLY/WHERE). It holds no literals with names (view names
         -- in @vnLit are sanitised to [A-Za-z0-9_]), so REPLACE changes table names only. doc.Document, doc.Project, doc.Period,
@@ -3531,11 +3579,12 @@ UNION ALL
             SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
         END
         -- The year versions whose rows show every month in every period: all versions of the table, or their list for the rows of the view.
+        -- OwnLayoutKind: a table with its months in rows has no month columns, although it is read like one that has (LayoutKind).
         DECLARE @yearVersions nvarchar(max), @yearAll bit;
         SET @yearVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
-                                    WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.LayoutKind = 0
+                                    WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.OwnLayoutKind = 0
                                     ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
-        SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND NOT (g.Rc = 1 AND g.LayoutKind = 0)) THEN 0 ELSE 1 END;
+        SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND NOT (g.Rc = 1 AND g.OwnLayoutKind = 0)) THEN 0 ELSE 1 END;
         DECLARE @monthVersions nvarchar(max);
         SET @monthVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
                                      WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 0
@@ -3685,12 +3734,13 @@ GO
 -- НАЕ та речовини: ON a.<Дозвіл>_Id = s.PermitId AND a.<НАЕ>_Id = s.NaeId AND a.<Речовина>_Id = s.SubstanceId.
 -- Ідентифікатори вʼюх — це Id записів довідників (ті самі, що `ValueRegistryEntryId` комірок і `<Код>_Id`).
 --   rpt.v_Permit                  — шапка дозволу (один рядок на дозвіл будь-якого опублікованого типу);
---   rpt.v_PermitAirSource         — рядки AIR_SOURCES типу AIR (джерело/НАЕ дозволу; ✎ AIR-ON-AIR: таблиці перенесено з
---                                    окремого типу AIR_LIMITS у тип AIR; Region/Area — код запису довідника або текст,
+--   rpt.v_PermitAirSource         — рядки таблиці з роллю air.sources будь-якого опублікованого типу (джерело/НАЕ дозволу; Region/Area — код запису довідника або текст,
 --                                    RegionId/AreaId — Id запису (вид поля Registry/List), NULL для Text);
---   rpt.v_PermitAirSourceSubstance — рядки AIR_SOURCE_SUBSTANCES (ліміт речовини по НАЕ дозволу).
+--   rpt.v_PermitAirSourceSubstance — рядки таблиці з роллю air.sourceSubstances (ліміт речовини по НАЕ дозволу).
 -- ⚠ Лише живі (не видалені логічно) записи; чернетки дозволів теж віддаються — відсіює звіт за `IsActive`/датами.
 -- ⚠ `ValidTo` — ПЕРШИЙ НЕчинний день (півінтервал [ValidFrom, ValidTo)), як у застосунку.
+-- ⛔ integ-permit-field-roles (людина 21.12): таблиця й поле — за РОЛЛЮ (`SystemRole`), дозвіл-батько — за відношенням
+-- композиції, а не за кодом: код задає тип. Склад, імена й порядок колонок вʼюх не змінено (їх читають звіти SSRS).
 CREATE OR ALTER VIEW rpt.v_Permit
 AS
 SELECT e.Id AS PermitId, pt.Code AS TypeCode, e.Code AS EntryCode,
@@ -3699,14 +3749,14 @@ SELECT e.Id AS PermitId, pt.Code AS TypeCode, e.Code AS EntryCode,
        h.Form300, h.Form301, h.Form302, h.Tox, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
   JOIN dic.RegistryEntry AS e ON e.RegistryDefId = pt.HeaderRegistryDefId AND e.IsDeleted = 0
- OUTER APPLY (SELECT MAX(CASE WHEN f.Code = N'Permit_Number' THEN v.ValueString END) AS PermitNumber,
-                     MAX(CASE WHEN f.Code = N'Location' THEN v.ValueString END) AS Location,
-                     CAST(MAX(CASE WHEN f.Code = N'Issue_Date' THEN v.ValueDate END) AS date) AS IssueDate,
-                     CAST(MAX(CASE WHEN f.Code = N'Actual_End_Date' THEN v.ValueDate END) AS date) AS ActualEnd,
-                     CAST(MAX(CASE WHEN f.Code = N'Form_300' THEN CAST(v.ValueBool AS tinyint) END) AS bit) AS Form300,
-                     CAST(MAX(CASE WHEN f.Code = N'Form_301' THEN CAST(v.ValueBool AS tinyint) END) AS bit) AS Form301,
-                     CAST(MAX(CASE WHEN f.Code = N'Form_302' THEN CAST(v.ValueBool AS tinyint) END) AS bit) AS Form302,
-                     CAST(MAX(CASE WHEN f.Code = N'TOx' THEN CAST(v.ValueBool AS tinyint) END) AS bit) AS Tox
+ OUTER APPLY (SELECT MAX(CASE WHEN f.SystemRole = N'permit.number' THEN v.ValueString END) AS PermitNumber,
+                     MAX(CASE WHEN f.SystemRole = N'permit.location' THEN v.ValueString END) AS Location,
+                     CAST(MAX(CASE WHEN f.SystemRole = N'permit.issueDate' THEN v.ValueDate END) AS date) AS IssueDate,
+                     CAST(MAX(CASE WHEN f.SystemRole = N'permit.actualEnd' THEN v.ValueDate END) AS date) AS ActualEnd,
+                     CAST(MAX(CASE WHEN f.SystemRole = N'report.form300' THEN CAST(v.ValueBool AS tinyint) END) AS bit) AS Form300,
+                     CAST(MAX(CASE WHEN f.SystemRole = N'report.form301' THEN CAST(v.ValueBool AS tinyint) END) AS bit) AS Form301,
+                     CAST(MAX(CASE WHEN f.SystemRole = N'report.form302' THEN CAST(v.ValueBool AS tinyint) END) AS bit) AS Form302,
+                     CAST(MAX(CASE WHEN f.SystemRole = N'report.tox' THEN CAST(v.ValueBool AS tinyint) END) AS bit) AS Tox
                 FROM dic.RegistryValue AS v
                 JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId
                WHERE v.RegistryEntryId = e.Id) AS h
@@ -3716,9 +3766,9 @@ GO
 -- ══ CALC-PI PR-2a: вікна дії дозволів за прапорцем (integ-calc-pi-2, DESIGN §4; legacy `Report_Air_Flarings_30X_Period`) ══
 -- `rpt.fn_PermitWindows(@PermitTypeCode, @FlagField)` — ЗАГАЛЬНА для будь-якого Bool-поля шапки опублікованого типу дозволу
 -- (будь-який прапорець звітної форми чи нове поле адміністратора): жодного імені прапорця в тексті функції.
--- Вікно дозволу з прапорцем = 1: [ValidFrom, COALESCE(Actual_End_Date + 1 день, ValidTo)) — півінтервал, як у застосунку
+-- Вікно дозволу з прапорцем = 1: [ValidFrom, COALESCE(фактичне закінчення + 1 день, ValidTo)) — півінтервал, як у застосунку
 -- (`ValidTo` — перший НЕчинний день; NULL — без кінця); обрізається стартом НАСТУПНОГО дозволу з тим самим прапорцем
--- (порядок: COALESCE(Issue_Date, ValidFrom), ValidFrom — як legacy `LEAD(StartDate) OVER (ORDER BY ISNULL(Issue_Date, …), …)`),
+-- (порядок: COALESCE(дата видачі, ValidFrom), ValidFrom — як legacy `LEAD(StartDate) OVER (ORDER BY ISNULL(Issue_Date, …), …)`),
 -- якщо той стартує всередині вікна. Решта часової осі — вікна `IsUnknown = 1`, `PermitLabel = 'Unknown permit'`, тож будь-яка
 -- дата потрапляє рівно в одне вікно (за непересічних після обрізання дозволів).
 -- ⚠ Відмінності від legacy (свідомі): (1) без меж року — вісь [0001-01-01, 9999-12-31), звіт обрізає своїм періодом;
@@ -3749,15 +3799,15 @@ WITH flagged AS (
         ON fv.RegistryEntryId = e.Id AND fv.RegistryFieldDefId = ff.Id AND fv.ValueBool = 1
       OUTER APPLY (SELECT MAX(v.ValueString) AS ValueString
                      FROM dic.RegistryValue AS v
-                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.Code = N'Permit_Number'
+                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.number'
                     WHERE v.RegistryEntryId = e.Id) AS pn
       OUTER APPLY (SELECT MAX(v.ValueDate) AS ValueDate
                      FROM dic.RegistryValue AS v
-                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.Code = N'Actual_End_Date'
+                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.actualEnd'
                     WHERE v.RegistryEntryId = e.Id) AS ae
       OUTER APPLY (SELECT MAX(v.ValueDate) AS ValueDate
                      FROM dic.RegistryValue AS v
-                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.Code = N'Issue_Date'
+                     JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.issueDate'
                     WHERE v.RegistryEntryId = e.Id) AS isd
      WHERE pt.Code = @PermitTypeCode AND pt.Status = 1   -- Published
 ),
@@ -3801,40 +3851,40 @@ SELECT r.Id AS SourceId, a.PermitId, a.NaeId, nc.NaeCode,
        a.X1, a.Y1, a.X2, a.Y2,
        a.RegionId, a.AreaId, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
-  JOIN cfg.PermitTypeTable AS ptt ON ptt.PermitTypeDefId = pt.Id AND ptt.Code = N'AIR_SOURCES'
+  JOIN cfg.PermitTypeTable AS ptt ON ptt.PermitTypeDefId = pt.Id AND ptt.SystemRole = N'air.sources'
   JOIN dic.RegistryEntry AS r ON r.RegistryDefId = ptt.RegistryDefId AND r.IsDeleted = 0
- OUTER APPLY (SELECT MAX(CASE WHEN f.Code = N'PERMIT' THEN v.ValueRefEntryId END) AS PermitId,
-                     MAX(CASE WHEN f.Code = N'NAE' THEN v.ValueRefEntryId END) AS NaeId,
-                     MAX(CASE WHEN f.Code = N'REGION' THEN v.ValueString END) AS Region,
-                     MAX(CASE WHEN f.Code = N'AREA' THEN v.ValueString END) AS Area,
-                     MAX(CASE WHEN f.Code = N'REGION' THEN v.ValueRefEntryId END) AS RegionId,
-                     MAX(CASE WHEN f.Code = N'AREA' THEN v.ValueRefEntryId END) AS AreaId,
-                     MAX(CASE WHEN f.Code = N'SITE_LABEL' THEN v.ValueString END) AS SiteLabel,
-                     MAX(CASE WHEN f.Code = N'PRODUCTION_CODE' THEN v.ValueString END) AS ProductionCode,
-                     MAX(CASE WHEN f.Code = N'SOURCE_NAME' THEN v.ValueString END) AS SourceName,
-                     MAX(CASE WHEN f.Code = N'QUANTITY' THEN v.ValueNumeric END) AS Quantity,
-                     MAX(CASE WHEN f.Code = N'HOURS_PER_YEAR' THEN v.ValueNumeric END) AS HoursPerYear,
-                     MAX(CASE WHEN f.Code = N'POINT_NAME' THEN v.ValueString END) AS PointName,
-                     MAX(CASE WHEN f.Code = N'SOURCE_TYPE' THEN v.ValueString END) AS SourceType,
-                     MAX(CASE WHEN f.Code = N'HEIGHT' THEN v.ValueNumeric END) AS Height,
-                     MAX(CASE WHEN f.Code = N'DIAMETER' THEN v.ValueNumeric END) AS Diameter,
-                     MAX(CASE WHEN f.Code = N'VELOCITY' THEN v.ValueNumeric END) AS Velocity,
-                     MAX(CASE WHEN f.Code = N'VOLUME' THEN v.ValueNumeric END) AS Volume,
-                     MAX(CASE WHEN f.Code = N'TEMPERATURE' THEN v.ValueNumeric END) AS Temperature,
-                     MAX(CASE WHEN f.Code = N'X1' THEN v.ValueNumeric END) AS X1,
-                     MAX(CASE WHEN f.Code = N'Y1' THEN v.ValueNumeric END) AS Y1,
-                     MAX(CASE WHEN f.Code = N'X2' THEN v.ValueNumeric END) AS X2,
-                     MAX(CASE WHEN f.Code = N'Y2' THEN v.ValueNumeric END) AS Y2
+ OUTER APPLY (SELECT MAX(CASE WHEN f.RelationKind = 1 THEN v.ValueRefEntryId END) AS PermitId,
+                     MAX(CASE WHEN f.SystemRole = N'air.nae' THEN v.ValueRefEntryId END) AS NaeId,
+                     MAX(CASE WHEN f.SystemRole = N'air.region' THEN v.ValueString END) AS Region,
+                     MAX(CASE WHEN f.SystemRole = N'air.area' THEN v.ValueString END) AS Area,
+                     MAX(CASE WHEN f.SystemRole = N'air.region' THEN v.ValueRefEntryId END) AS RegionId,
+                     MAX(CASE WHEN f.SystemRole = N'air.area' THEN v.ValueRefEntryId END) AS AreaId,
+                     MAX(CASE WHEN f.SystemRole = N'air.siteLabel' THEN v.ValueString END) AS SiteLabel,
+                     MAX(CASE WHEN f.SystemRole = N'air.productionCode' THEN v.ValueString END) AS ProductionCode,
+                     MAX(CASE WHEN f.SystemRole = N'air.sourceName' THEN v.ValueString END) AS SourceName,
+                     MAX(CASE WHEN f.SystemRole = N'air.quantity' THEN v.ValueNumeric END) AS Quantity,
+                     MAX(CASE WHEN f.SystemRole = N'air.hoursPerYear' THEN v.ValueNumeric END) AS HoursPerYear,
+                     MAX(CASE WHEN f.SystemRole = N'air.pointName' THEN v.ValueString END) AS PointName,
+                     MAX(CASE WHEN f.SystemRole = N'air.sourceType' THEN v.ValueString END) AS SourceType,
+                     MAX(CASE WHEN f.SystemRole = N'air.height' THEN v.ValueNumeric END) AS Height,
+                     MAX(CASE WHEN f.SystemRole = N'air.diameter' THEN v.ValueNumeric END) AS Diameter,
+                     MAX(CASE WHEN f.SystemRole = N'air.velocity' THEN v.ValueNumeric END) AS Velocity,
+                     MAX(CASE WHEN f.SystemRole = N'air.volume' THEN v.ValueNumeric END) AS Volume,
+                     MAX(CASE WHEN f.SystemRole = N'air.temperature' THEN v.ValueNumeric END) AS Temperature,
+                     MAX(CASE WHEN f.SystemRole = N'air.x1' THEN v.ValueNumeric END) AS X1,
+                     MAX(CASE WHEN f.SystemRole = N'air.y1' THEN v.ValueNumeric END) AS Y1,
+                     MAX(CASE WHEN f.SystemRole = N'air.x2' THEN v.ValueNumeric END) AS X2,
+                     MAX(CASE WHEN f.SystemRole = N'air.y2' THEN v.ValueNumeric END) AS Y2
                 FROM dic.RegistryValue AS v
                 JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId
                WHERE v.RegistryEntryId = r.Id) AS a
  OUTER APPLY (SELECT MAX(nv.ValueString) AS NaeCode
                 FROM dic.RegistryValue AS nv
-                JOIN cfg.RegistryFieldDef AS nf ON nf.Id = nv.RegistryFieldDefId AND nf.Code = N'NaeCode'
+                JOIN cfg.RegistryFieldDef AS nf ON nf.Id = nv.RegistryFieldDefId AND nf.SystemRole = N'nae.code'
                WHERE nv.RegistryEntryId = a.NaeId) AS nc
   LEFT JOIN dic.RegistryEntry AS re ON re.Id = a.RegionId
   LEFT JOIN dic.RegistryEntry AS ae ON ae.Id = a.AreaId
- WHERE pt.Code = N'AIR' AND pt.Status = 1;
+ WHERE pt.Status = 1;
 GO
 
 CREATE OR ALTER VIEW rpt.v_PermitAirSourceSubstance
@@ -3842,23 +3892,23 @@ AS
 SELECT r.Id AS SourceSubstanceId, a.PermitId, a.SourceId, s.NaeId, s.NaeCode, a.SubstanceId, sc.SubstanceCode,
        a.GramsPerSecond, a.MgPerNm3, a.TonsPerYear, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode
   FROM cfg.PermitTypeDef AS pt
-  JOIN cfg.PermitTypeTable AS ptt ON ptt.PermitTypeDefId = pt.Id AND ptt.Code = N'AIR_SOURCE_SUBSTANCES'
+  JOIN cfg.PermitTypeTable AS ptt ON ptt.PermitTypeDefId = pt.Id AND ptt.SystemRole = N'air.sourceSubstances'
   JOIN dic.RegistryEntry AS r ON r.RegistryDefId = ptt.RegistryDefId AND r.IsDeleted = 0
- OUTER APPLY (SELECT MAX(CASE WHEN f.Code = N'PERMIT' THEN v.ValueRefEntryId END) AS PermitId,
-                     MAX(CASE WHEN f.Code = N'SOURCE' THEN v.ValueRefEntryId END) AS SourceId,
-                     MAX(CASE WHEN f.Code = N'SUBSTANCE' THEN v.ValueRefEntryId END) AS SubstanceId,
-                     MAX(CASE WHEN f.Code = N'GRAMS_PER_SECOND' THEN v.ValueNumeric END) AS GramsPerSecond,
-                     MAX(CASE WHEN f.Code = N'MG_PER_NM3' THEN v.ValueNumeric END) AS MgPerNm3,
-                     MAX(CASE WHEN f.Code = N'TONS_PER_YEAR' THEN v.ValueNumeric END) AS TonsPerYear
+ OUTER APPLY (SELECT MAX(CASE WHEN f.RelationKind = 1 THEN v.ValueRefEntryId END) AS PermitId,
+                     MAX(CASE WHEN f.SystemRole = N'air.source' THEN v.ValueRefEntryId END) AS SourceId,
+                     MAX(CASE WHEN f.SystemRole = N'air.substance' THEN v.ValueRefEntryId END) AS SubstanceId,
+                     MAX(CASE WHEN f.SystemRole = N'air.gramsPerSecond' THEN v.ValueNumeric END) AS GramsPerSecond,
+                     MAX(CASE WHEN f.SystemRole = N'air.mgPerNm3' THEN v.ValueNumeric END) AS MgPerNm3,
+                     MAX(CASE WHEN f.SystemRole = N'air.tonsPerYear' THEN v.ValueNumeric END) AS TonsPerYear
                 FROM dic.RegistryValue AS v
                 JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId
                WHERE v.RegistryEntryId = r.Id) AS a
   LEFT JOIN rpt.v_PermitAirSource AS s ON s.SourceId = a.SourceId
  OUTER APPLY (SELECT MAX(COALESCE(sv.ValueString, CONVERT(nvarchar(64), sv.ValueNumeric))) AS SubstanceCode
                 FROM dic.RegistryValue AS sv
-                JOIN cfg.RegistryFieldDef AS sf ON sf.Id = sv.RegistryFieldDefId AND sf.Code = N'SUBSTANCE_CODE'
+                JOIN cfg.RegistryFieldDef AS sf ON sf.Id = sv.RegistryFieldDefId AND sf.SystemRole = N'substance.code'
                WHERE sv.RegistryEntryId = a.SubstanceId) AS sc
- WHERE pt.Code = N'AIR' AND pt.Status = 1;
+ WHERE pt.Status = 1;
 GO
 
 -- ══ (j5) rpt.v_DocumentCellsByPermit — числові комірки ЗА ДОЗВОЛОМ-ВЛАСНИКОМ (функція (j), людина 08.11) ═════════════════
@@ -4002,6 +4052,7 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        d.Id AS DocumentId, d.BusinessKey AS DocumentKey,
@@ -4123,6 +4174,7 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
+  AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
 GO
 

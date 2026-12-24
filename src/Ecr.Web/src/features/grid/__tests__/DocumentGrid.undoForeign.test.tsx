@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
-import { queryKeys } from '@/api/queryKeys';
+import { seedSlice } from '../paging/__tests__/paging.fixtures';
 import { showWarning } from '@/shared/ui/notify';
 import { cancelAutosave } from '../autosave';
 import { inFlightRowKeys } from '../inFlightEdits';
@@ -162,7 +162,8 @@ describe('DocumentGrid: Undo не затирає чужу правку (G1-05)',
 
     // A colleague wrote 9; the slice refetch brought it to the screen.
     await act(async () => {
-      client.setQueryData(queryKeys.slices.one(1, 202609), slice(9, 'v9'));
+      // ✎ Paging: a re-read lands as frame + page (what the frame query's open request stores).
+      seedSlice(client, slice(9, 'v9'));
       // ⚠ TanStack's `notifyManager` dispatches the change to observers via
       // `setTimeout(0)`: without a pause Ctrl+Z would go through the handler of the PREVIOUS render,
       // where the cell still holds its own 5 — and would legitimately roll back (the same trick

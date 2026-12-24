@@ -12,8 +12,8 @@ const tables: ScriptInputTable[] = [
     tableCode: 'T3_00',
     columns: [
       { code: 'Land_Fuel', header: 'Fuel', dataType: 'Registry', isMonthColumn: false },
-      { code: 'Land_Hours_M01', dataType: 'Number', isMonthColumn: true },
-      { code: 'Land_Hours_M02', dataType: 'Number', isMonthColumn: true },
+      { code: 'Land_Hours_M01', dataType: 'Number', isMonthColumn: true, monthName: 'Land_Hours' },
+      { code: 'Land_Hours_M02', dataType: 'Number', isMonthColumn: true, monthName: 'Land_Hours' },
     ],
   },
   {
@@ -123,14 +123,20 @@ describe('підказки: після крапки', () => {
 
   // months-by-data: which columns are months, and of which name, is told by the server, not by the end of the code.
   it.each([
-    { codes: ['Volume_M01', 'Volume_M02'], monthAliases: [] },
-    { codes: ['JanVolume', 'FebVolume'], monthAliases: ['Volume'] },
-    { codes: ['Quantity_M02', 'Quantity_M01'], monthAliases: ['Volume'] },
-  ])('row. offers the value by month under the name a script can read: $codes', ({ codes, monthAliases }) => {
-    const columns = codes.map((code, i) => ({ code, dataType: 'Number', isMonthColumn: true, monthNumber: i + 1 }));
+    // The default pattern.
+    { codes: ['Volume_M01', 'Volume_M02'], names: ['Volume', 'Volume'], monthAliases: [], expected: ['Volume[${1:period.Month}]'] },
+    // Another configured pattern: the code says nothing to the editor.
+    { codes: ['Hours_P1', 'Hours_P2'], names: ['Hours', 'Hours'], monthAliases: [], expected: ['Hours[${1:period.Month}]'] },
+    // Linked columns: the server gives no usual name, the value by month is offered under the alias.
+    { codes: ['JanVolume', 'FebVolume'], names: [null, null], monthAliases: ['Volume'], expected: ['Volume[${1:period.Month}]'] },
+    { codes: ['Quantity_M01', 'Quantity_M02'], names: [null, null], monthAliases: ['Volume'], expected: ['Volume[${1:period.Month}]'] },
+  ])('row. offers the value by month under the name the server tells: $codes', ({ codes, names, monthAliases, expected }) => {
+    const columns = codes.map((code, i) => ({
+      code, dataType: 'Number', isMonthColumn: true, monthNumber: i + 1, monthName: names[i] ?? null,
+    }));
     const result = at('var x = row.|', { outline: null, tables: [{ tableCode: 'T1', columns, monthAliases }] });
 
-    expect(result.filter((i) => i.isSnippet).map((i) => i.insertText)).toEqual(['Volume[${1:period.Month}]']);
+    expect(result.filter((i) => i.isSnippet).map((i) => i.insertText)).toEqual(expected);
   });
 
   it.each(['Volume_Total', 'Volume_M05'])('row. offers a column that is not a month as it is: %s', (code) => {

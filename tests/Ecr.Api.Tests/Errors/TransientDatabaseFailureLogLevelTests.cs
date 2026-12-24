@@ -23,6 +23,7 @@ public sealed class TransientDatabaseFailureLogLevelTests
     [Trait("Requirement", "ФВ-6.11")]
     [InlineData(-2)]
     [InlineData(1205)]
+    [InlineData(51205)]
     public async Task Тайм_аут_команди_на_записі_комірок_дає_503_з_Retry_After_і_Warning_а_не_Error(int number)
     {
         var logger = new CapturingLogger();
@@ -53,6 +54,8 @@ public sealed class TransientDatabaseFailureLogLevelTests
     [Trait("Requirement", "ФВ-6.11")]
     [InlineData(-2, "timeout")]
     [InlineData(1205, "deadlock")]
+    [InlineData(51205, "deadlock")]
+    [InlineData(51222, "lockTimeout")]
     [InlineData(1222, "lockTimeout")]
     [InlineData(10054, "other")]
     public void Вид_збою_для_метрики_db_busy_береться_з_номера_SqlException(int number, string expected)

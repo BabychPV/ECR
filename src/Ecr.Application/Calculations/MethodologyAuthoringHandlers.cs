@@ -957,7 +957,9 @@ public sealed class SaveCalculationBindingHandler(
     ICalculationTrigger? recalculation = null,
     IPeriodStore? periods = null,
     ILogger<SaveCalculationBindingHandler>? logger = null,
-    IBackgroundJobScheduler? jobs = null)
+    IBackgroundJobScheduler? jobs = null,
+    IMetadataCache? metadata = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право на редагування правил прив'язки (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -1144,6 +1146,11 @@ public sealed class SaveCalculationBindingHandler(
         var existing = await bindings
             .FindAsync(columnDefId, methodologyId, code.Value, ct)
             .ConfigureAwait(false);
+
+        if (isActive && existing?.IsActive != true && templateVersionId is { } ofVersion)
+        {
+            await RequireNoMonthsInRowsAsync(ofVersion, column, ct).ConfigureAwait(false);
+        }
 
         // ⛔ F-09: вихід мусить бути оголошений хоч однією версією методології.
         // `NO_SUCH_OUT` приймався з `200`, і прив'язка чекала числа, якого жодна
@@ -1366,6 +1373,7 @@ public sealed class SaveCalculationBindingHandler(
             {
                 ["messageKey"] = "err.ECR-TMPL-4091.lastSourceOfPublishedColumn",
                 ["columnCode"] = column.Code,
+                ["columnName"] = (column.Header ?? new()).Labelled(column.Code),
                 ["templateVersion"] = version.Version,
             });
     }
@@ -1443,6 +1451,37 @@ public sealed class SaveCalculationBindingHandler(
     }
 
     /// <summary>
+    /// ⛔ fx-month-rows-two-numbers: a year table with its months in rows is kept and calculated in the first month of the year. A result of a
+    /// methodology belongs to a month and a sheet, not to a row: an approved month could not keep the result of its rows. Publishing a version
+    /// refuses the same (<c>PublishChecks.CheckYearLayoutPeriodDependence</c>); a binding can also be added to a published one.
+    /// </summary>
+    private async Task RequireNoMonthsInRowsAsync(int templateVersionId, BoundColumnRef column, CancellationToken ct)
+    {
+        if (metadata is null || monthRouter is null)
+        {
+            return;
+        }
+
+        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        if (snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is not { } table
+            || !RowMonths.Has(table)
+            || !monthRouter.AppliesToTable(table))
+        {
+            return;
+        }
+
+        throw new BusinessRuleException(
+            Domain.Errors.ErrorCodes.TemplateInvalid,
+            $"Table {table.Code} holds its months in rows and is kept once for the year: the results of a methodology cannot be protected month by month.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0422.rowMonthBinding",
+                ["table"] = table.Code,
+                ["columnCode"] = column.Code,
+            });
+    }
+
+    /// <summary>
     /// Колонка-приймач мусить бути ОБЧИСЛЮВАНОЮ (<c>ECR-TMPL-4227</c>).
     /// </summary>
     /// <param name="column">Колонка, до якої прив'язується вихід.</param>
@@ -1483,6 +1522,7 @@ public sealed class SaveCalculationBindingHandler(
             {
                 ["messageKey"] = "err.ECR-TMPL-4227.bindingOnManualColumn",
                 ["columnCode"] = column.Code,
+                ["columnName"] = (column.Header ?? new()).Labelled(column.Code),
                 ["dataType"] = column.DataType.ToString(),
             });
     }

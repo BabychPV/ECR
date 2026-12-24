@@ -90,7 +90,7 @@ public sealed partial class MethodologyImplicitRegistryUseTests(SqlServerFixture
         var def = new RegistryDef(EcrCode.Create($"IU{_tag}{suffix}"), Text("Registry"), isTemporal: false);
         db.RegistryDefs.Add(def);
         await db.SaveChangesAsync();
-        var field = new RegistryFieldDef(def.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("Code"), CellDataType.String, 1);
+        var field = new RegistryFieldDef(def.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("Code"), CellDataType.String, 1).InRole("substance.code");
         var entry = new RegistryEntry(def.Id, EcrCode.Create("E1"), Text("Entry"));
         db.RegistryFieldDefs.Add(field);
         db.RegistryEntries.Add(entry);

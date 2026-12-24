@@ -21,5 +21,12 @@ export function selectedTableCode(params: URLSearchParams, draft: TypeDraft): st
 
 /** Server type with the working copy overlaid: what the person sees, not just what is saved. */
 export function typeWithDraft(type: PermitType, draft: TypeDraft): PermitType {
-  return { ...type, nameL10n: draft.nameL10n, category: draft.category, rules: [...draft.rules], tables: [...draft.tables] };
+  return {
+    ...type,
+    nameL10n: draft.nameL10n,
+    category: draft.category,
+    rules: [...draft.rules],
+    tables: [...draft.tables],
+    headerFields: [...draft.headerFields],
+  };
 }

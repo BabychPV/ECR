@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Scripting;
 
@@ -76,6 +77,11 @@ public sealed class ScriptPublishChecks(
             Reject(problems);
         }
 
+        // Before the check reads the tables: a version published in between is then seen as new (FollowNewTablesAsync).
+        var rowTables = ScriptOutputColumns.RowTables(compilation.Script!)
+            .Select(t => t.TableCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var live = await LiveTableIdsAsync(rowTables, ct).ConfigureAwait(false);
+
         var environment = await environmentChecker
             .CheckAsync(compilation.Script!, script.Text, methodology.Id, ct)
             .ConfigureAwait(false);
@@ -97,8 +103,34 @@ public sealed class ScriptPublishChecks(
             Reject(problems);
         }
 
-        return materialized;
+        return materialized with { RowTables = rowTables, LiveTableIds = live };
     }
+
+    /// <summary>
+    /// publish-both-at-once: checks and materializes the script again if another template version became live since the first time; its
+    /// result columns are connected then. Call under the lock of publications (<see cref="IPublicationOrder"/>).
+    /// </summary>
+    /// <param name="methodology">Methodology.</param>
+    /// <param name="version">Version being published.</param>
+    /// <param name="effectiveFrom">Effective date.</param>
+    /// <param name="first">Answer of <see cref="RunAsync"/>; its changes are saved.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Bindings added now.</returns>
+    public async Task<IReadOnlyList<CalculationBinding>> FollowNewTablesAsync(
+        Methodology methodology, MethodologyVersion version, DateOnly effectiveFrom, ScriptMaterialization first, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+
+        var live = await LiveTableIdsAsync(first.RowTables ?? [], ct).ConfigureAwait(false);
+        return live.SequenceEqual(first.LiveTableIds ?? [])
+            ? []
+            : (await RunAsync(methodology, version, effectiveFrom, ct).ConfigureAwait(false)).Added ?? [];
+    }
+
+    private async Task<IReadOnlyList<int>> LiveTableIdsAsync(IReadOnlyCollection<string> tableCodes, CancellationToken ct)
+        => tableCodes.Count == 0
+            ? []
+            : [.. (await methodologies.FindLiveTablesByCodesAsync(tableCodes, ct).ConfigureAwait(false)).Select(t => t.TableDefId).Order()];
 
     /// <summary>Діагностика скрипта як проблема перевірки публікації.</summary>
     /// <param name="diagnostic">Діагностика.</param>

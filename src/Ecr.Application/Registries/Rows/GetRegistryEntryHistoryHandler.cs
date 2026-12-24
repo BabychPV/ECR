@@ -243,6 +243,12 @@ public sealed class GetRegistryEntryHistoryHandler(
                 var (oldText, oldDisplay) = previous is null ? (null, null) : Show(previous);
                 var (newText, newDisplay) = Show(version);
 
+                // A field saved empty for the first time changed nothing. A field that left the definition is still shown.
+                if (previous is null && field is not null && string.IsNullOrEmpty(newText))
+                {
+                    continue;
+                }
+
                 // Версія без зміни САМЕ цього значення (переписано тим самим або змінилася лише одиниця
                 // числа, якої рядок не несе) — не рядок історії.
                 if (previous is not null
@@ -259,6 +265,11 @@ public sealed class GetRegistryEntryHistoryHandler(
             foreach (var ended in versions.Where(v => v.ToUtc.Year < 9999 && !versions.Exists(n => n.FromUtc == v.ToUtc)))
             {
                 var (oldText, oldDisplay) = Show(ended);
+                if (field is not null && string.IsNullOrEmpty(oldText))
+                {
+                    continue;
+                }
+
                 Add(ended.ToUtc, entryAuthorAt.GetValueOrDefault(ended.ToUtc), ValueChanged, code, oldText, null, oldDisplay);
             }
         }
