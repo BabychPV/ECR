@@ -3,17 +3,15 @@ import type { TableSliceDto } from '@/api/types';
 import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 import {
-  colourableCells,
   StandardColours,
   ThemeShades,
   userStyleOf,
   withUserStyle,
-  canColourCell,
   isLightHeaderFill,
   headerStyleProps,
-  scopeRange,
   withRowStyle,
 } from '../userCellStyle';
+import { canColourCell, colourableCells, scopeRange } from '../colourScope';
 import { areaChunks, areaOf, colourVariables } from '../cellStyleAreas';
 import { applyStylePatches, chunkPatches, isValidPatch } from '../cellStylePatches';
 

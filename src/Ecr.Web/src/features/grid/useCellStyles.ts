@@ -8,6 +8,9 @@ import { rowKeyOfCellKey } from './permissions';
 // ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the write body is a separate chunk, loaded with the first write.
 const loadMutation = () => import('./cellStylesMutation');
 
+/** The write of one table: the menu is drawn anew after an undo step and still has to know that a write is on its way. */
+export const cellStylesMutationKey = (tableInstanceId: number, periodKey: number) => ['cell-styles', tableInstanceId, periodKey] as const;
+
 /**
  * Writing the user color of cells (L4): `PATCH …/tables/{tid}/cell-styles`
  * (`PatchCellStylesRequest`: `periodKey`, `items`, `reset`).
@@ -37,6 +40,7 @@ export function useCellStyles(documentId: number, tableInstanceId: number, perio
   };
 
   return useMutation({
+    mutationKey: cellStylesMutationKey(tableInstanceId, periodKey),
     mutationFn: async (variables: CellStylesVariables): Promise<PatchCellStylesResponse | null> =>
       (await loadMutation()).sendCellStyles(path, periodKey, variables),
     meta: { handled: true },

@@ -1,6 +1,7 @@
 import type { TableSliceDto } from '@/api/types';
 import type { GridSelection } from './selection';
-import { colourableCells, type CellStylePatch, type StyleScope } from './userCellStyle';
+import { colourableCells } from './colourScope';
+import type { CellStylePatch, StyleScope } from './userCellStyle';
 
 /*
  * What a colour click sends (`cellStylesMutation.ts` re-exports it): needed only on the click, so not in the grid chunk.

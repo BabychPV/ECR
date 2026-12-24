@@ -27,10 +27,8 @@ import { useFrozenColumns } from '@/features/preferences/frozenColumnsSync';
 import { applyFrozenColumns, defaultFrozenCount, frozenProbesOf, resolveFrozenCount } from './frozenColumns';
 import { cellAppearanceClassOf, cellAppearanceOf, withExplicitTextColour } from './cellAppearance';
 import { cellFormatOf, withCellFormat } from './conditionalAppearance';
-import type { ColourTarget } from './CellColorMenu';
 import './cellColorMenuBar.css';
-import { useCellStyles } from './useCellStyles';
-import { colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
+import { headerStyleProps, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
 import { cellDisplayMemo, cellText, isNumericColumn, isTextColumnType, sameColumnValue } from './cellValue';
 import { columnIndexOf, entryIndexOf, rowIndexOf } from './rowIndex';
 import type { PasteRejection } from './clipboard';
@@ -69,7 +67,6 @@ import {
   confirmationOf,
   decide,
   rowKeyOfCellKey,
-  denyText,
 } from './permissions';
 import { markConfirmed } from './confirmedEdits';
 import {
@@ -164,8 +161,9 @@ const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('.
 const loadNeedsInputCounter = () => import('./NeedsInputCounter');
 const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
 const loadStickyGroupLabels = () => import('./stickyGroupLabels');
-const loadCellColorMenu = () => import('./CellColorMenu');
-const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
+// Grid chunk budget: the colour menu with everything it needs - which cells, whether they may be painted, the write.
+const loadCellColorMenu = () => import('./GridCellColour');
+const GridCellColour = lazy(loadCellColorMenu);
 
 function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element {
   return (
@@ -643,42 +641,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   const { patch, isPending, status: saveStatus, recalculationJobId } = useCellPatch(documentId);
 
-  // L4: cell colour. Selection — from the store (reactive), permission — `colourableCells`.
+  // L4: cell colour (`GridCellColour`). The scope lives here: the toolbar is drawn anew after every undo step, and the choice stays.
   const styleSelection = useSelectedRange(tableInstanceId, periodKey);
-  const cellStyles = useCellStyles(documentId, tableInstanceId, periodKey);
   const [styleScope, setStyleScope] = useState<StyleScope>('selection');
-  // ⛔ We do not materialize "the whole table" (~180k cells) on every selection change: for an area we only need
-  // to know whether there is at least one allowed cell (early-exit); the array is built only for "Selection" and for optimistic updates ≤ 5000.
   const styleOffset = view === undefined || !hasRowLabels(view) ? 0 : 1;
-  const styleRange = useMemo(
-    () => (view === undefined ? null : scopeRange(view, styleSelection, styleOffset, styleScope)),
-    [view, styleSelection, styleOffset, styleScope],
-  );
-  const canColour = useMemo(
-    () =>
-      view !== undefined && !readOnly && colourableCells(view, styleRange, styleOffset, 1).length > 0,
-    [view, styleRange, styleOffset, readOnly],
-  );
-  // The server decided that nothing may be painted: the reason is its own (`styleAccess.deniedReason`, text `deny.{reason}`).
-  const styleAccess = view?.styleAccess;
-  const styleDenied =
-    styleAccess !== null && styleAccess !== undefined && !styleAccess.canStyle && styleAccess.deniedReason !== null
-      ? { reason: styleAccess.deniedReason, hint: denyText(styleAccess.deniedReason) }
-      : null;
-  const applyColour = useCallback(
-    (target: ColourTarget, hex: string | null) => {
-      if (view === undefined || !canColour) return;
-
-      // Server: `""` — clear, `null` — do not touch. "No fill"/"Automatic" = `""`.
-      const value = hex ?? '';
-      const style = target === 'fill' ? { backgroundHex: value } : { foregroundHex: value };
-      void import('./cellStylesMutation').then(
-        (module) => cellStyles.mutate(module.colourVariables(view, styleSelection, styleRange, styleOffset, styleScope, style)),
-        showApiError,
-      );
-    },
-    [canColour, cellStyles, view, styleSelection, styleScope, styleOffset, styleRange],
-  );
 
   const queryClient = useQueryClient();
   // ✎ speed-first-open: the first slice arrived — the page starts the second queue of reads (`DocumentPage`, key `first-slice`).
@@ -3924,15 +3890,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           <HistoryButtonFace redo>{t('grid.redo')}</HistoryButtonFace>
         </Button>
         <Suspense fallback={<CellColorMenuPlaceholder scope={styleScope} />}>
-        <CellColorMenu
-          onApply={applyColour}
-          disabled={!canColour}
-          disabledHint={styleDenied?.hint ?? t(readOnly ? 'grid.cellColor.readOnly' : 'grid.cellColor.noSelection')}
-          disabledReason={styleDenied?.reason ?? (readOnly ? 'readOnly' : 'noSelection')}
-          scope={styleScope}
-          onScopeChange={setStyleScope}
-          pending={cellStyles.isPending}
-        />
+          <GridCellColour
+            table={{ documentId, tableInstanceId, periodKey }}
+            view={view}
+            readOnly={readOnly}
+            selection={styleSelection}
+            labelOffset={styleOffset}
+            scope={styleScope}
+            onScopeChange={setStyleScope}
+          />
         </Suspense>
         {/* ✎ AC-5 item 3: rare actions and filters (column freezing, "manual values only", reset widths) — in the
             "View ▾" menu: the panel is short, and their appearing/disappearing does not shift the buttons. */}
