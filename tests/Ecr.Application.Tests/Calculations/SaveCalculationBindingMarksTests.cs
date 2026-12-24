@@ -18,7 +18,7 @@ namespace Ecr.Application.Tests.Calculations;
 
 /// <summary>
 /// fx-binding-change-marks-months: saving a binding of a published methodology names the change so that the months are marked, queues the
-/// open months with one job per document, and refuses a change that would alter approved numbers.
+/// months that are not approved with one job per document, and refuses a change that would alter approved numbers.
 /// </summary>
 public sealed class SaveCalculationBindingMarksTests
 {
@@ -124,20 +124,24 @@ public sealed class SaveCalculationBindingMarksTests
         Assert.Equal([202605], _jobs.Single(j => j.DocumentId == 200).Periods);
     }
 
-    /// <summary>A closed month is marked by the record, never queued - also while the window of the project is open.</summary>
+    /// <summary>
+    /// fx-closed-months-queued: a month closed for input is asked for like an open one; whether it may be recalculated is decided by the
+    /// trigger. An approved one is not asked for.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "fx-binding-change-marks-months")]
-    public async Task Closed_month_is_marked_but_not_queued()
+    public async Task Closed_month_is_marked_and_queued_with_the_open_ones()
     {
-        Months(Month(100, Closed), Month(100, 202609), Month(200, Closed));
+        Months(Month(100, Closed), Month(100, 202609), Month(200, Closed), Month(200, 202601, approved: true));
 
         await SaveAsync();
 
         Assert.Equal(["Create"], _operations);
         Assert.NotEmpty(Assert.Single(_marked));
-        var job = Assert.Single(_jobs);
-        Assert.Equal((100L, 202609), (job.DocumentId, Assert.Single(job.Periods)));
+        Assert.Equal(2, _jobs.Count);
+        Assert.Equal([Closed, 202609], _jobs.Single(j => j.DocumentId == 100).Periods);
+        Assert.Equal([Closed], _jobs.Single(j => j.DocumentId == 200).Periods);
     }
 
     /// <summary>Condition, switching off and switching on are changes; a month before the methodology is in force is not queued.</summary>

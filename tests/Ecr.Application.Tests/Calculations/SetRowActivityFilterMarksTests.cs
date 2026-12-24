@@ -78,14 +78,14 @@ public sealed class SetRowActivityFilterMarksTests
     [InlineData("STATUS:Running", null)]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "fx-row-filter-change-marks-months")]
-    public async Task Changed_filter_is_recorded_and_queues_open_months_once(string? before, string? after)
+    public async Task Changed_filter_is_recorded_and_queues_the_months_not_approved_once(string? before, string? after)
     {
         await SaveAsync(before, after, MethodologyEngine.Formulas);
 
         Assert.Equal(("calc.MethodologyRowFilter", 0), (Assert.Single(_records).EntityType, _records[0].TemplateVersionId));
         Assert.Equal("Update", _records[0].Operation);
         Assert.Equal(1, _marks);
-        Assert.Equal([202609, 202610], Assert.Single(_jobs).Periods);
+        Assert.Equal([Closed, 202609, 202610], Assert.Single(_jobs).Periods);
     }
 
     /// <summary>The same value, also with spaces around it or as an empty text: no save, no record, no job.</summary>
