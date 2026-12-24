@@ -2979,6 +2979,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("0", "DF_RegField_Rel");
 
+                    b.Property<DateTime?>("RetiredAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("RetiredByUserId")
+                        .HasColumnType("int");
+
                     b.Property<string>("SystemRole")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
