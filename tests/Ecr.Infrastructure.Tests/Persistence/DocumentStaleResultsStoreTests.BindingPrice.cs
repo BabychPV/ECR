@@ -25,7 +25,7 @@ public sealed partial class DocumentStaleResultsStoreTests
     public async Task Question_about_one_document_does_not_cost_more_with_more_documents()
     {
         const int period = 203409;
-        const int growth = 40; // pages: the indexes may be a level deeper
+        _ = 0;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var chain = await builder.BuildAsync(periodKey: period, ct: CancellationToken.None);
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -42,7 +42,14 @@ public sealed partial class DocumentStaleResultsStoreTests
             await ForeignInstancesAsync(3_000);
             var many = await PagesAsync();
 
-            var red = few.Keys.Where(k => many[k] - few[k] > growth).Select(k => $"{k}: {few[k]} -> {many[k]} pages").ToList();
+            var red = few.Keys.Select(k => $"{k}: {few[k]} -> {many[k]} pages").ToList();
+            var capture = new TextCapture("BindingChangedAt");
+            await using (var context = CapturingContext(capture))
+            {
+                await new MethodologyStore(context).GetCalculationFreshnessAsync(chain.DocumentId, period, null, CancellationToken.None);
+            }
+
+            red.Add("PLAN " + InstancesOf(await ActualPlanAsync(Assert.Single(capture.Commands))));
             Assert.True(red.Count == 0, "With 3,000 documents instead of one: " + string.Join("; ", red));
         }
         finally
@@ -91,6 +98,16 @@ public sealed partial class DocumentStaleResultsStoreTests
             }
 
             return pages;
+        }
+
+        static string InstancesOf(string plan)
+        {
+            System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+            return string.Join(" | ", System.Xml.Linq.XDocument.Parse(plan).Descendants(ns + "RelOp")
+                .Where(op => op.Elements().Elements(ns + "Object").Any(o => (string?)o.Attribute("Table") is "[TableInstance]" or "[Document]" or "[StructureChange]"))
+                .Select(op => $"{(string?)op.Attribute("PhysicalOp")} {(string?)op.Elements().Elements(ns + "Object").First().Attribute("Index")} rows "
+                    + op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").Sum(t => long.Parse((string?)t.Attribute("ActualRowsRead") ?? "0", System.Globalization.CultureInfo.InvariantCulture))
+                    + " pages " + op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").Sum(t => long.Parse((string?)t.Attribute("ActualLogicalReads") ?? "0", System.Globalization.CultureInfo.InvariantCulture))));
         }
 
         async Task<long> ReadAsync()
