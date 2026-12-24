@@ -4196,6 +4196,16 @@
               "null",
               "array"
             ]
+          },
+          "waitingValues": {
+            "description": "Values of sources that wait for an approved period, with what to do about them; `null` — none.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingIssueDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -20299,6 +20309,44 @@
           "code",
           "nameNative",
           "isDefault"
+        ],
+        "type": "object"
+      },
+      "LeaveAsApprovedRequest": {
+        "description": "The decision about values that wait for approved periods: one of these periods, by whose right it is made.",
+        "properties": {
+          "left": {
+            "description": "`true` — leave the approved values; `false` — take that decision back.",
+            "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Period.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCopyId": {
+            "description": "Copy of the sheet; `null` — the original.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetDefId": {
+            "description": "Sheet.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "stamp": {
+            "description": "The stamp of the issue the person has seen.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheetDefId",
+          "periodKey",
+          "stamp",
+          "left"
         ],
         "type": "object"
       },
@@ -50981,6 +51029,220 @@
         ],
         "type": "object"
       },
+      "WaitingBlockingPeriodDto": {
+        "description": "An approved period that holds values back.",
+        "properties": {
+          "canDecide": {
+            "description": "The reader has the right to reopen it, and so may also leave the approved values.",
+            "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Period to reopen.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCode": {
+            "description": "Sheet to reopen.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sheetCopyId": {
+            "description": "Its copy.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetDefId": {
+            "description": "The same sheet, for the action.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sheetCode",
+          "sheetDefId",
+          "sheetCopyId",
+          "periodKey",
+          "canDecide"
+        ],
+        "type": "object"
+      },
+      "WaitingIssueDto": {
+        "description": "Values of sources that the same approved periods hold back, as one issue of the document.",
+        "properties": {
+          "blocking": {
+            "description": "All periods that hold the values back: they are written when all of them are reopened; empty — none the reader may see.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingBlockingPeriodDto"
+            },
+            "type": "array"
+          },
+          "count": {
+            "description": "How many values.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "left": {
+            "description": "A person has decided to leave the approved values: not counted, only to be found again.",
+            "type": "boolean"
+          },
+          "leftAt": {
+            "description": "When it was decided (UTC).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "leftBy": {
+            "description": "Who decided.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherSheet": {
+            "description": "A sheet or period the reader may not see holds them back too.",
+            "type": "boolean"
+          },
+          "since": {
+            "description": "Since when the oldest of them waits (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "stamp": {
+            "description": "What the reader sees; sent back with the decision.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`Waiting`, `BeingWritten` or `Stuck`.",
+            "type": "string"
+          },
+          "values": {
+            "description": "The first of them, a hundred at most.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingIssueValueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocking",
+          "otherSheet",
+          "state",
+          "left",
+          "count",
+          "since",
+          "stamp",
+          "leftAt",
+          "leftBy",
+          "values"
+        ],
+        "type": "object"
+      },
+      "WaitingIssueValueDto": {
+        "description": "One cell of an issue about waiting values.",
+        "properties": {
+          "approved": {
+            "description": "What stands in the cell; `null` — it is empty.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Type of the column: how to show the two values.",
+            "type": "string"
+          },
+          "periodKey": {
+            "description": "Period of the cell.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why the last run did not write it.",
+            "type": "string"
+          },
+          "rowExists": {
+            "description": "Whether the row is in the table; `false` — the source brings a new one.",
+            "type": "boolean"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          },
+          "scale": {
+            "description": "Digits after the point the table shows; `null` — not a number.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "shared": {
+            "description": "The value belongs to every period of the year.",
+            "type": "boolean"
+          },
+          "sheetCode": {
+            "description": "Sheet of the cell; not always the one to reopen.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sheetCopyId": {
+            "description": "Copy of the sheet of the cell.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "source": {
+            "description": "What the source has; `null` — it clears the cell.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceName": {
+            "description": "Name of the source.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheetCode",
+          "tableCode",
+          "sheetCopyId",
+          "periodKey",
+          "shared",
+          "rowKey",
+          "columnCode",
+          "dataType",
+          "scale",
+          "rowExists",
+          "approved",
+          "source",
+          "sourceName",
+          "reason"
+        ],
+        "type": "object"
+      },
       "WorkflowEventDto": {
         "description": "Подія журналу переходів стану аркуша (`BE-11b`).",
         "properties": {
@@ -71516,6 +71778,114 @@
         "summary": "Зрізи подання документа за період, найновіші перші, не більше 200. Право `Document.View`.",
         "tags": [
           "DocumentVersions"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/waiting-values/decision": {
+      "post": {
+        "description": "`409` — the values that wait are others than those the person has seen.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveAsApprovedRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveAsApprovedRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveAsApprovedRequest"
+              }
+            }
+          },
+          "description": "Cancellation token.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Leaves the approved values of a sheet and period, or takes that decision back. No value and no state is changed. The right is the\none that reopening the period asks for.",
+        "tags": [
+          "DocumentWaitingValues"
         ]
       }
     },
@@ -110416,6 +110786,9 @@
     },
     {
       "name": "DocumentVersions"
+    },
+    {
+      "name": "DocumentWaitingValues"
     },
     {
       "name": "DocumentWorkflowHistory"

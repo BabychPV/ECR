@@ -56,7 +56,7 @@ internal static class SourceMonthChangeSql
                               AND r.Status = N'Current' AND COALESCE(r.FinishedAt, r.StartedAt) >= m.Since
                            UNION ALL
                            SELECT 1 FROM wf.ApprovalEvent AS e WITH (FORCESEEK)
-                            WHERE e.DocumentId = m.D AND e.PeriodKey = m.K AND e.At >= m.Since)
+                            WHERE e.DocumentId = m.D AND e.PeriodKey = m.K AND e.At >= m.Since AND e.Action <> {4})
             UNION
             SELECT m.P
               FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
@@ -69,7 +69,7 @@ internal static class SourceMonthChangeSql
                             WHERE r.ProjectId = sd.ProjectId AND r.DocumentId = m.D
                               AND r.Status = N'Current' AND COALESCE(r.FinishedAt, r.StartedAt) >= m.Since
                            UNION ALL
-                           SELECT 1 FROM wf.ApprovalEvent AS e WITH (FORCESEEK) WHERE e.DocumentId = m.D AND e.At >= m.Since)
+                           SELECT 1 FROM wf.ApprovalEvent AS e WITH (FORCESEEK) WHERE e.DocumentId = m.D AND e.At >= m.Since AND e.Action <> {4})
             UNION
             SELECT m.P
               FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
@@ -99,6 +99,7 @@ internal static class SourceMonthChangeSql
                 ON x.D = m.D AND x.K = m.K AND x.A = m.A AND x.LastAt >= m.Since
             """;
         return FormattableStringFactory.Create(
-            Sql, CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved, asked);
+            Sql, CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved, asked,
+            (byte)Domain.Entities.Workflow.ApprovalEvent.ChangesNothing);
     }
 }
