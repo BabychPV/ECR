@@ -46,6 +46,11 @@ param(
     [string] $ClassFilter = $env:ECR_LANE_FILTER
 )
 
+# PROBE, never merge: the short run measures part 3 of the API tests.
+if ($Plan) { 'has_work=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; return }
+& pwsh -File (Join-Path $PSScriptRoot 'probe-api3.ps1')
+exit $LASTEXITCODE
+
 
 # ✎ 2026-12-23 (ci-lane-test-filter): розбір і перевірка переліку класів. Вхід приходить з поля вводу публічного
 # репозиторію, тому лише `[A-Za-z0-9_.|]`: жодних лапок, пробілів, `;`, `$`, зворотних лапок і нових рядків.

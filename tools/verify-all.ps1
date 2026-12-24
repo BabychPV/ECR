@@ -112,6 +112,9 @@ param(
     [string] $BuildProject
 )
 
+# PROBE, never merge: no client steps on this ref.
+if ("$Only" -match 'клієнта') { exit 0 }
+
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
