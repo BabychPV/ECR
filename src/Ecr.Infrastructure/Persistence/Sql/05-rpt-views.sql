@@ -845,8 +845,7 @@ BEGIN
         RETURN;   -- Skipped: ім'я не розвести
 
     -- Month columns with any other code (@Full = 1). They stay as they are and are given once more by
-    -- month, in a column that comes last. A name that is not free is left out, and so are all of
-    -- them where the view would not hold them.
+    -- month, in a column that comes last. A name that is not free is left out.
     -- A column stands under every name it has (rpt.fn_MonthNames), O - the version that brought the name.
     DECLARE @new TABLE (Name nvarchar(128) NOT NULL, Fam nvarchar(140) NOT NULL, Mo tinyint NOT NULL, O int NOT NULL,
                         ColId int NOT NULL, TypeKey nvarchar(300) NOT NULL, PRIMARY KEY (Fam, Name));
@@ -866,8 +865,13 @@ BEGIN
       FROM @new AS n
      WHERE EXISTS (SELECT 1 FROM @out AS z WHERE z.Name = n.Fam) AND NOT EXISTS (SELECT 1 FROM @new AS x WHERE x.Fam = n.Fam + N'_M');
     DELETE n FROM @new AS n WHERE EXISTS (SELECT 1 FROM @out AS z WHERE z.Name = n.Fam);
-    IF (SELECT COUNT(*) FROM @out) + (SELECT COUNT(DISTINCT Fam) FROM @new) > 1000
-        DELETE FROM @new;
+    -- Not all fit into the view: the names published first stay.
+    DELETE n
+      FROM @new AS n
+      JOIN (SELECT x.Fam, ROW_NUMBER() OVER (ORDER BY MIN(x.O), MIN(x.ColId), x.Fam) AS No FROM @new AS x GROUP BY x.Fam) AS f ON f.Fam = n.Fam
+     WHERE f.No > 1000 - (SELECT COUNT(*) FROM @out);
+    IF @@ROWCOUNT > 0 AND NOT EXISTS (SELECT 1 FROM @new)
+        RETURN;   -- Skipped: no room for any; a view that is there stays, data sets read it
     IF @Full = 1 AND NOT EXISTS (SELECT 1 FROM @new)
     BEGIN
         IF @existing IS NULL
@@ -886,6 +890,18 @@ BEGIN
     INSERT INTO @mo (Mo) SELECT Mo FROM @col WHERE Kind = 'M' UNION SELECT Mo FROM @new;
     IF EXISTS (SELECT 1 FROM @col WHERE Kind = 'A') OR NOT EXISTS (SELECT 1 FROM @mo)
         INSERT INTO @mo (Mo) VALUES (0);
+
+    -- An approved month never changes by itself. In a monthly version every sheet has the columns of all months, so a value of month k may
+    -- stand on the sheet of another month. It counts with the status of the sheet it stands on: while month k is approved and that
+    -- sheet isn't, month k does not have it. s - the sheets of such versions (ids); a year version needs no rule, it reads month k from month k.
+    DECLARE @sheets nvarchar(max) = (SELECT MAX(j.s) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (s nvarchar(max) N'$.s') AS j);
+    DECLARE @approved nvarchar(max) = CASE WHEN @sheets IS NOT NULL AND EXISTS (SELECT 1 FROM @mo WHERE Mo > 0) THEN CONCAT(CAST(N'' AS nvarchar(max)), N'
+NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100 AND w.[_Status] <> 2 AND w.[_WorkflowMode] = 0
+           AND EXISTS (SELECT 1 FROM wf.ApprovalState AS ka JOIN doc.Project AS kp ON kp.Id = w.[_ProjectId] AND kp.PeriodKind = 0
+                         LEFT JOIN doc.DocumentSheet AS ks ON ks.Id = ka.SheetCopyId
+                        WHERE ka.DocumentId = w.[_DocumentId] AND ka.SheetDefId IN (', @sheets, N')
+                          AND ka.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month] AND ka.[Status] = 2
+                          AND COALESCE(ks.CopyOrdinal, 1) = w.[_SheetCopyOrdinal]))') END;
 
     SET @list = STUFF((SELECT N',
        ' + CASE o.Kind WHEN 'S' THEN N'w.' ELSE N'mo.' END + QUOTENAME(o.Name)
@@ -915,10 +931,13 @@ SELECT', @list, N'
 FROM rpt.', QUOTENAME(@View), N' AS w
 CROSS APPLY (VALUES', @rows, N') AS mo ([_Month]', @names, N')', CASE WHEN @yearly = 1 THEN N'
 -- P-1130 AC-20: річна розкладка в місячному проєкті - кожен місяць лише у СВОЄМУ періоді (немісячне й місяць без періоду - у першому періоді року)
-WHERE ' + COALESCE(N'w.[_TemplateVersion] NOT IN (' + @yearVersions + N') OR ', N'') + N'w.[_PeriodKey] = CASE WHEN mo.[_Month] BETWEEN 1 AND 12
+WHERE (' + COALESCE(N'w.[_TemplateVersion] NOT IN (' + @yearVersions + N') OR ', N'') + N'w.[_PeriodKey] = CASE WHEN mo.[_Month] BETWEEN 1 AND 12
            AND EXISTS (SELECT 1 FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month])
       THEN w.[_PeriodKey] / 100 * 100 + mo.[_Month]
-      ELSE COALESCE((SELECT MIN(pe.PeriodKey) FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey / 100 = w.[_PeriodKey] / 100), w.[_PeriodKey]) END' ELSE N'' END, N';');
+      ELSE COALESCE((SELECT MIN(pe.PeriodKey) FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey / 100 = w.[_PeriodKey] / 100), w.[_PeriodKey]) END)' ELSE N'' END,
+        CASE WHEN @yearly = 1 THEN N'
+  AND ' + @approved ELSE N'
+WHERE ' + @approved END, N';');
 
     IF @existing IS NOT NULL
        AND SUBSTRING(@existing, CHARINDEX(@mMarker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2
@@ -1807,7 +1826,8 @@ UNION ALL
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяці колонок версії. Широка без змін -
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
         SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
-                              CAST(CASE WHEN @rc = 1 AND @layout = 0 THEN 1 ELSE 0 END AS tinyint) AS y
+                              CAST(CASE WHEN @rc = 1 AND @layout = 0 THEN 1 ELSE 0 END AS tinyint) AS y,
+                              CASE WHEN @rc = 0 THEN CAST(@sheet AS nvarchar(10)) END AS s
                          FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
         IF @ddl = 0
@@ -3221,8 +3241,12 @@ UNION ALL
                                     WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.LayoutKind = 0
                                     ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
         SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND NOT (g.Rc = 1 AND g.LayoutKind = 0)) THEN 0 ELSE 1 END;
+        DECLARE @monthSheets nvarchar(max);
+        SET @monthSheets = STUFF((SELECT N', ' + CAST(g.SheetDefId AS nvarchar(10)) FROM @gt AS g
+                                   WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 0
+                                   ORDER BY g.SheetDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
         SET @mCodes = (SELECT cc.Code AS c, CASE WHEN LastIsMonth = 1 AND LastMonthNo BETWEEN 1 AND 12 THEN LastMonthNo ELSE 0 END AS m,
-                              CAST(CASE WHEN @yearVersions IS NULL THEN 0 ELSE 1 END AS tinyint) AS y, CASE WHEN @yearAll = 0 THEN @yearVersions END AS v,
+                              CAST(CASE WHEN @yearVersions IS NULL THEN 0 ELSE 1 END AS tinyint) AS y, CASE WHEN @yearAll = 0 THEN @yearVersions END AS v, @monthSheets AS s,
                               (SELECT mf.Name AS n, mf.Mo AS m, mf.Born AS o FROM @mf AS mf WHERE mf.Code = cc.Code ORDER BY mf.Born, mf.Name FOR JSON PATH) AS f
                          FROM @cols AS cc FOR JSON PATH);
         SET @mNeed = 0;
