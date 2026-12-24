@@ -4,6 +4,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Errors;
 
 namespace Ecr.Application.Integration;
 
@@ -220,6 +221,12 @@ public static class RowWindowFetch
 
         // ⛔ Вікно недочитане: читали, коли воно ще тривало, — значення було неповним.
         if (current.ToUtc > current.RetrievedAt)
+        {
+            return true;
+        }
+
+        // The number was read and not written because the row was being changed: it is there to be had, whatever the age of the window.
+        if (current is { Status: RowWindowValueStatus.SourceError, ErrorCode: ErrorCodes.CellConflict })
         {
             return true;
         }

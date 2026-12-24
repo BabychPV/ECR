@@ -52,6 +52,9 @@ public sealed partial class RowWindowFetchJob(
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
+    // Of ONE run: the job is scoped, a new one for each run.
+    private bool _conflicts;
+
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
 
@@ -168,6 +171,8 @@ public sealed partial class RowWindowFetchJob(
 
         await progress.ReportKeyAsync(20, "jobs.rowWindowReading", ct).ConfigureAwait(false);
 
+        _conflicts = false;
+
         var totals = new Totals();
         var budget = RowsPerRun;
         var applied = 0;
@@ -180,6 +185,17 @@ public sealed partial class RowWindowFetchJob(
                 .ConfigureAwait(false);
             applied += done.Applied;
             budget -= done.Fetched;
+        }
+
+        // The rows were changed at every attempt: the same windows again, whatever their age and also in a pass that has just tried them
+        // (RowWindowFetch.NeedsFetch).
+        if (_conflicts && jobs is not null)
+        {
+            _ = await jobs
+                .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
+                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null }, MaterializeCollectedDataJob.ConflictRetryDelay, ct,
+                    createdByUserId: null)
+                .ConfigureAwait(false);
         }
 
         // ⛔ Крок 5 §4.4: нові числа в комірках — перерахунок методологій; ОДИН виклик на прогін.
@@ -627,6 +643,7 @@ public sealed partial class RowWindowFetchJob(
 
     private static void Distribute(List<Item> items, IntegrationWriteResult written)
     {
+        _conflicts |= written.WriteConflicts is { Count: > 0 };
         Mark(items, written.KeptManual, RowWindowValueStatus.KeptManual, null);
         Mark(items, written.WriteConflicts ?? [], RowWindowValueStatus.SourceError, WriteConflictCode);
         Mark(items, written.AwaitingConfirmation ?? [], RowWindowValueStatus.SourceError, NeedsConfirmationCode);
