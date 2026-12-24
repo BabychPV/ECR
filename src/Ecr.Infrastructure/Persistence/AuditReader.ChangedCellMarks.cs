@@ -113,6 +113,21 @@ public sealed partial class AuditReader : IChangedCellMarkStore
           JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId
         OPTION (LOOP JOIN, FORCE ORDER);
 
+        -- Where the grid shows results only, the stored value was never on the screen: a calculated column with a binding, and the month
+        -- columns of a calculated row while the table has one (the overlays CalculatedCellOverlay and MonthRowResultOverlay).
+        DELETE c
+          FROM @cell AS c
+          JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId AND cd.DataType = {(int)Domain.Enums.CellDataType.Calculated}
+         WHERE EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b WHERE b.ColumnDefId = cd.Id AND b.IsActive = 1);
+        DELETE c
+          FROM @cell AS c
+          JOIN @row AS r ON r.PeriodKey = c.PeriodKey AND r.TableRowId = c.TableRowId
+          JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId AND cd.IsMonthColumn = 1
+          JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId AND td.LayoutKind = {(int)Domain.Enums.TableLayoutKind.MonthsInColumns}
+          JOIN cfg.RowDef AS rd ON rd.TableDefId = td.Id AND rd.RowKey = r.RowKey AND rd.IsDeleted = 0
+                               AND rd.CalculationRole <> {(int)Domain.Enums.RowCalculationRole.None}
+         WHERE EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b WHERE b.TableDefId = td.Id AND b.IsActive = 1);
+
         SELECT c.PeriodKey, k.TableCode, r.RowKey, k.Code, c.FirstOld, c.ChangedAt, c.Source, k.TableOrdinal, r.Ordinal, k.Ordinal
           FROM @cell AS c
           JOIN @row AS r ON r.PeriodKey = c.PeriodKey AND r.TableRowId = c.TableRowId
