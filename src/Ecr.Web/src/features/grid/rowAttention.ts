@@ -179,7 +179,7 @@ export function lockedRowsOf(
 
 /**
  * ✎ UAT 08.11 (F13-p209 P2-2): WHICH registry value of the row is invalid and why — the entry name and its validity
- * ("KZ35VTE00340032, valid 01.03.2026 – …"), not just "value is invalid". The wording is as in rule (h)
+ * ("KZ55TST00000055, valid 01.03.2026 – …"), not just "value is invalid". The wording is as in rule (h)
  * (`err.ECR-CELL-4223.permitNotCoveringMonths`: «permit {permit} is valid {validity} and does not cover …»).
  */
 export interface RowLookupProblem {

@@ -104,7 +104,8 @@ public static class JobProgressMessageResolver
 
         var parameters = envelope.Params is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
-            : new Dictionary<string, string>(envelope.Params, StringComparer.Ordinal);
+            : new Dictionary<string, string>(
+                MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode)), StringComparer.Ordinal);
 
         if (envelope.Inner is not null)
         {

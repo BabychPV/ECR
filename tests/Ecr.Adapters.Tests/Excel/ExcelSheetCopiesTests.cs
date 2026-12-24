@@ -35,6 +35,7 @@ public sealed class ExcelSheetCopiesTests
     private const int TableId = 1;
     private const int InputColumnId = 11;
     private const int DoubledColumnId = 12;
+    private const string InputHeader = "Stack height";
 
     private static readonly PeriodKey Period = new(PeriodKeyValue);
 
@@ -187,6 +188,10 @@ public sealed class ExcelSheetCopiesTests
         var rejection = Assert.Single(preview.Rejected);
         Assert.Equal(("R2", "Stacks 2"), (rejection.RowKey, rejection.SheetNameL10n?.Get("en")));
         Assert.Equal((long?)CopyInstance, rejection.TableInstanceId);
+
+        // fx-small-findings AC-2: each line names its column as over the column in the table, not by its code.
+        Assert.All(preview.Changes, c => Assert.Equal(InputHeader, c.ColumnNameL10n?.Get("en")));
+        Assert.Equal(InputHeader, rejection.ColumnNameL10n?.Get("en"));
     }
 
     private async Task<XLWorkbook> ExportAsync()
@@ -262,7 +267,7 @@ public sealed class ExcelSheetCopiesTests
             sheet.Id, EcrCode.Create("T1"), Text("Table 1"), 1,
             TableLayoutKind.PerPeriodInstance, TableRowMode.Dynamic);
         SetId(table, TableId);
-        var input = new ColumnDef(TableId, EcrCode.Create("A"), Text("A"), 1, CellDataType.Decimal);
+        var input = new ColumnDef(TableId, EcrCode.Create("A"), Text(InputHeader), 1, CellDataType.Decimal);
         SetId(input, InputColumnId);
         var doubled = new ColumnDef(TableId, EcrCode.Create("B"), Text("B"), 2, CellDataType.Formula);
         SetId(doubled, DoubledColumnId);

@@ -147,17 +147,21 @@ public interface IBackgroundJobScheduler
     /// <param name="items">Ціль і payload кожної постановки.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="createdByUserId">Автор усіх постановок; <c>null</c> — системні.</param>
+    /// <param name="delay">Each job becomes available no earlier than after this time, as in <see cref="EnqueueCoalescedDelayedAsync{TJob}"/>; <c>null</c> - at once.</param>
     /// <returns><c>JobId</c> кожної постановки в порядку <paramref name="items"/>.</returns>
     /// <remarks>Типово — поштучно; черга в базі — одним зверненням (<see cref="EnqueuesInBatch"/>).</remarks>
     public async Task<IReadOnlyList<string>> EnqueueCoalescedManyAsync<TJob>(
-        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null)
+        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null,
+        TimeSpan? delay = null)
         where TJob : IBackgroundJob
     {
         ArgumentNullException.ThrowIfNull(items);
         var jobIds = new List<string>(items.Count);
         foreach (var (targetKey, payload) in items)
         {
-            jobIds.Add(await EnqueueCoalescedAsync<TJob>(targetKey, payload, ct, createdByUserId).ConfigureAwait(false));
+            jobIds.Add(delay is { } wait
+                ? await EnqueueCoalescedDelayedAsync<TJob>(targetKey, payload, wait, ct, createdByUserId).ConfigureAwait(false)
+                : await EnqueueCoalescedAsync<TJob>(targetKey, payload, ct, createdByUserId).ConfigureAwait(false));
         }
 
         return jobIds;
@@ -451,11 +455,21 @@ public static class JobListKinds
 
     /// <summary>Проєкт із ключа цілі чи ідентифікатора задачі перерахунку проєкту; <c>null</c> — не такий ключ.</summary>
     /// <param name="key"><c>TargetKey</c> або <c>JobId</c>.</param>
+    /// <remarks>Also of <see cref="IProjectMonthsRecalculationJob"/>: a job of a project without a document.</remarks>
     public static int? ProjectIdOfTarget(string? key)
     {
-        const string head = nameof(IRecalculationJob) + "~project";
+        const string recalculation = nameof(IRecalculationJob) + "~project";
+        const string months = nameof(IProjectMonthsRecalculationJob) + "~project";
 
-        if (key is null || !key.StartsWith(head, StringComparison.Ordinal))
+        if (key is null)
+        {
+            return null;
+        }
+
+        var head = key.StartsWith(recalculation, StringComparison.Ordinal) ? recalculation
+            : key.StartsWith(months, StringComparison.Ordinal) ? months
+            : null;
+        if (head is null)
         {
             return null;
         }

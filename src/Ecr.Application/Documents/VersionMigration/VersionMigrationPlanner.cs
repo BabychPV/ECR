@@ -1,3 +1,4 @@
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -97,6 +98,12 @@ public sealed partial record VersionMigrationPlan(
     public IReadOnlyList<string> FormulaChanges { get; init; } = [];
 
     /// <summary>
+    /// Months whose added template rows go to the row journal (and so mark the results out of date): those a recalculation may
+    /// write at the time of the migration; the store adds every month of a draft project. <c>null</c> - every month. Set right before the version switch, not part of the plan hash.
+    /// </summary>
+    public IReadOnlyList<CalculationTarget>? AddedRowMonths { get; init; }
+
+    /// <summary>
     /// ACC-OW: комірки, на які цільова версія кладе НОВУ комірочну формулу і де вже лежать введені значення —
     /// єдиний клас <c>guardedWithData</c>, який знімає прапор <c>acceptGuardedOverwrite</c> (їх, як похідні підсумки,
     /// замінить перерахунок). Те саме число входить у <see cref="GuardedValues"/>.
@@ -185,6 +192,12 @@ public sealed partial record VersionMigrationPlan(
             reasons.Add("renameConflict");
         }
 
+        // months-by-data: two columns claim the same month of the same name. The report names both.
+        if (MonthLinkConflicts.Count > 0)
+        {
+            reasons.Add("monthLinkConflict");
+        }
+
         return reasons;
     }
 }
@@ -244,7 +257,8 @@ public static partial class VersionMigrationPlanner
         var conflicts = new List<string>();
         var formulaChanges = new List<string>();
         var overwrites = new List<GuardedOverwriteItem>();
-        var month = monthColumns ? new MonthOutcome(target) : null;
+        var month = monthColumns ? new MonthOutcome() : null;
+        var links = new MonthLinkOutcome(source, target);
 
         // ⚠ Відновлення після обриву: комірки переносяться пачками з окремими комітами (див. `DocumentVersionMigrationStore`),
         // тож повторний запуск бачить частину значень уже на колонках ЦІЛЬОВОЇ версії. Вони вже перенесені: у «втрачені» їх
@@ -345,7 +359,7 @@ public static partial class VersionMigrationPlanner
                 var columnsBefore = columns.Count;
                 PresentationDiff(items, tablePath, "Name", table.NameL10n, otherTable.NameL10n);
                 CompareTableShape(items, tablePath, table, otherTable, valuesByColumn);
-                CompareColumns(items, columns, conflicts, tablePath, table, otherTable, valuesByColumn, columnRenames, month, unitRelabels, derived);
+                CompareColumns(items, columns, conflicts, tablePath, table, otherTable, valuesByColumn, columnRenames, month, links, unitRelabels, derived);
                 CompareRows(items, rows, newRows, tablePath, table, otherTable, valuesByRow);
                 CompareFormulas(formulaChanges, tablePath, table, otherTable, columns, rows);
                 CompareCellFormulas(items, overwrites, sheet.Code.ToString(), table.Code.ToString(), tablePath, table, otherTable, valuesByCell);
@@ -380,6 +394,8 @@ public static partial class VersionMigrationPlanner
                 AddedTableFormulas(formulaChanges, $"{added.Code}.{table.Code}", table);
             }
         }
+
+        items.AddRange(ConflictItems(links));
 
         var lookupOutcome = new LookupOutcome();
         var headerFields = CompareHeader(items, source, target, headerValues, lookup, lookupOutcome);
@@ -437,6 +453,7 @@ public static partial class VersionMigrationPlanner
             LookupUnmappedValues = lookupOutcome.Unmapped,
             LookupReport = lookupOutcome.Report,
             MonthColumns = month?.Map ?? [],
+            MonthLinkConflicts = links.Conflicts,
             MonthTransferredValues = monthTransferred,
             RecomputedValues = recomputed,
             MonthColumnsUnmapped = month is null ? [] : [.. month.Unmapped.Order(StringComparer.Ordinal)],
@@ -595,19 +612,27 @@ public static partial class VersionMigrationPlanner
     private static void CompareColumns(
         List<VersionMigrationItem> items, List<VersionMigrationColumn> map, List<string> conflicts, string tablePath,
         TableDef from, TableDef to, IReadOnlyDictionary<int, long> valuesByColumn,
-        IReadOnlyList<VersionMigrationColumnRename>? columnRenames, MonthOutcome? month,
+        IReadOnlyList<VersionMigrationColumnRename>? columnRenames, MonthOutcome? month, MonthLinkOutcome links,
         IReadOnlyDictionary<string, VersionMigrationResolvedRelabel>? unitRelabels = null, HashSet<int>? derived = null)
     {
         var targetColumns = Live(to.Columns).ToDictionary(c => c.Code, StringComparer.Ordinal);
         var sourceColumnCodes = Live(from.Columns).Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
-        var renamedTargets = new HashSet<int>();
+        var sourceLinks = LinksOf(links.Source, from);
+        var targetLinks = LinksOf(links.Target, to);
+        var pairs = PairByLink(links, tablePath, from, to, sourceLinks, targetLinks, valuesByColumn, columnRenames);
+        var renamedTargets = pairs.Values.Select(c => c.Id).ToHashSet();
+        var takenByCode = new List<(List<string> Names, ColumnDef Target, long Values)>();
 
         foreach (var column in Live(from.Columns))
         {
             var path = $"{tablePath}.{column.Code}";
             var values = Count(valuesByColumn, column.Id);
 
-            if (!targetColumns.TryGetValue(column.Code, out var other))
+            if (pairs.TryGetValue(column.Id, out var other))
+            {
+                items.Add(new(path, "Renamed", ChangeClass.Safe, values, "Code", column.Code, other.Code));
+            }
+            else if (!targetColumns.TryGetValue(column.Code, out other))
             {
                 // Той самий принцип, що й для таблиць: мапа діє лише там, де відповідника за кодом немає.
                 var rename = columnRenames?.FirstOrDefault(r => string.Equals(r.FromColumnCode, column.Code, StringComparison.Ordinal));
@@ -633,13 +658,18 @@ public static partial class VersionMigrationPlanner
                 if (other is null)
                 {
                     // ✎ LAND-YEAR L3: копія на місяць → рік — місячні цілі замість видалення (або «перерахується»).
-                    if (!TryMapMonthColumns(month, items, path, to, column, values, sourceColumnCodes, renamedTargets))
+                    if (!TryMapMonthColumns(
+                            month, links, items, tablePath, to, column, values, targetLinks, sourceColumnCodes, renamedTargets, takenByCode))
                     {
                         items.Add(Removal(path, values));
                     }
 
                     continue;
                 }
+            }
+            else if (other.IsMonthColumn && targetLinks.Count > 0)
+            {
+                takenByCode.Add((NamesOfData(links, sourceLinks, column), other, values));
             }
 
             // ✎ P-1124-2 (вода T7b_00, Land 1.0.21.0): формула таблиці -> вихід методології. Значення колонки — ОБЧИСЛЕНІ (формула),
@@ -691,6 +721,8 @@ public static partial class VersionMigrationPlanner
             PresentationDiff(items, path, nameof(ColumnDef.DisplayFormat), column.DisplayFormat, other.DisplayFormat);
             PresentationDiff(items, path, nameof(ColumnDef.IsHidden), column.IsHidden, other.IsHidden);
         }
+
+        NoteTakenByCode(items, tablePath, targetLinks, takenByCode);
 
         foreach (var added in targetColumns.Values
                      .Where(c => Live(from.Columns).All(s => s.Code != c.Code) && !renamedTargets.Contains(c.Id)))

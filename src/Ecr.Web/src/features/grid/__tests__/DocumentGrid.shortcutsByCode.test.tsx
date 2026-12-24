@@ -162,6 +162,35 @@ describe('L8-05: ярлики за event.code', () => {
     expect(patches[4]).toEqual({ baseVersion: 'v5', value: 5 });
   });
 
+  it('the focused cell was drawn anew and the focus fell to the page (a filtered, sorted table): Ctrl+Z still belongs to the table', async () => {
+    mockServer();
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <Host />
+          <input data-testid="other" />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+    const grid = await screen.findByTestId('revogrid-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'simulate-edit' }));
+    await wait(900);
+    expect(patches).toHaveLength(1);
+
+    act(() => { grid.focus(); });
+    act(() => { grid.blur(); }); // the element with the focus is gone
+    expect(document.activeElement).toBe(document.body);
+    expect(fireEvent.keyDown(document.body, { key: 'z', code: 'KeyZ', ctrlKey: true })).toBe(false);
+    await wait(100);
+    expect(patches[1]).toEqual({ baseVersion: 'v2', value: 1 });
+
+    // A click elsewhere: the page, not the table, has the keyboard now.
+    fireEvent.mouseDown(screen.getByTestId('other'));
+    expect(fireEvent.keyDown(document.body, { key: 'y', code: 'KeyY', ctrlKey: true })).toBe(true);
+    await wait(100);
+    expect(patches).toHaveLength(2);
+  });
+
   it('uk/kz розкладки (я/н/ы) і Ctrl+Z у відкритому редакторі лишається полю', async () => {
     mockServer();
     render(

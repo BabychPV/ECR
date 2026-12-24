@@ -80,7 +80,7 @@ describe('calcResults model', () => {
   });
 
   it('адреса джерела — документ на аркуші, таблиці й місяці виходу', () => {
-    expect(documentHref(7, 202602, airRows[0])).toBe('/documents/7?periodKey=202602&sheet=AIR&table=T1_2');
-    expect(documentHref(7, 202601)).toBe('/documents/7?periodKey=202601');
+    expect(documentHref(7, 202602, airRows[0])).toBe('/documents/7?periodKey=202602&focusMonth=2&sheet=AIR&table=T1_2');
+    expect(documentHref(7, 202601)).toBe('/documents/7?periodKey=202601&focusMonth=1');
   });
 });

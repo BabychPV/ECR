@@ -131,7 +131,7 @@ describe('PeriodsPage: Locked month reopened for documents (i4)', () => {
       expect(summary.textContent).toBe(`⟦periods.reopenedDocs.summary.one (count=1, until=${String(until)})⟧`);
 
       const link = within(jan).getByRole('link', { name: 'DOC-501' });
-      expect(link.getAttribute('href')).toBe('/documents/501?periodKey=202601');
+      expect(link.getAttribute('href')).toBe('/documents/501?periodKey=202601&focusMonth=1');
       expect(within(jan).getByRole<HTMLButtonElement>('button', { name: '⟦periods.reopenedDocs.closeNow⟧' }).disabled).toBe(false);
       expect(within(jan).queryByTestId('period-reopened-denied')).toBeNull();
 

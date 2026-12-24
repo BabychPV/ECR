@@ -68,13 +68,35 @@ public sealed class SeedOnlyStartTests(SqlServerFixture sql)
         Assert.Contains(StartupSequence.SeedOnlyKey, output, StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_seed_that_fails_ends_with_a_non_zero_code()
+    {
+        // setup-dev-db.ps1 throws on any exit code but 0 of the seed process; here the database cannot be reached, so the seed fails.
+        var (code, output) = await RunAsync(seedOnly: "true", connection: "Server=127.0.0.1,1;Database=NoSuchDb;User Id=x;Password=x;TrustServerCertificate=True;Connect Timeout=3");
+
+        Assert.NotEqual(0, code);
+        Assert.DoesNotContain("Startup: seed only", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void An_empty_value_is_not_set_and_does_not_throw()
+    {
+        var empty = Substitute.For<Microsoft.Extensions.Configuration.IConfiguration>();
+        empty[StartupSequence.SeedOnlyKey].Returns(string.Empty);
+
+        Assert.False(StartupSequence.IsSeedOnly(empty));
+    }
+
     private async Task<string[]> JobsAsync()
     {
         await using var db = sql.CreateContext();
         return await db.JobProgresses.AsNoTracking().OrderBy(p => p.JobId).Select(p => p.JobId).ToArrayAsync();
     }
 
-    private async Task<(int Code, string Output)> RunAsync(string seedOnly)
+    private async Task<(int Code, string Output)> RunAsync(string seedOnly, string? connection = null)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -88,7 +110,7 @@ public sealed class SeedOnlyStartTests(SqlServerFixture sql)
         // As setup-dev-db.ps1 starts it: Production, the in-process queue, a development key ring.
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
-        start.Environment["ECR_ConnectionStrings__Ecr"] = sql.ConnectionString;
+        start.Environment["ECR_ConnectionStrings__Ecr"] = connection ?? sql.ConnectionString;
         start.Environment["ECR_Schema__StartupMode"] = "Validate";
         start.Environment["ECR_Auth__DataProtection__AllowUnprotectedKeys"] = "true";
         start.Environment["ECR_Jobs__Queue__Mode"] = "Quartz";

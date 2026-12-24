@@ -50,6 +50,12 @@ public sealed class ConsistencyCheckJob(
     /// <summary>Код правила: рядок посилається на відсутній екземпляр таблиці.</summary>
     public const string BrokenFkRule = "BROKEN_FK";
 
+    /// <summary>Entity type of a finding about the key itself; the rows without a table instance are findings of <c>doc.TableRow</c>.</summary>
+    public const string KeyEntityType = "sys.foreign_keys";
+
+    private const string RowTable = "doc.TableRow";
+    private const string InstanceTable = "doc.TableInstance";
+
     /// <summary>Код правила: контрольні суми прогону архівації не збіглися.</summary>
     public const string ArchiveChecksumRule = "ARCHIVE_CHECKSUM";
 
@@ -240,7 +246,20 @@ public sealed class ConsistencyCheckJob(
         Collect(await OrphanedCellsAsync(periodKeys, ct).ConfigureAwait(false), OrphanedCellRule, "doc.CellValue", periodsComplete);
 
         await progress.ReportKeyAsync(40, "jobs.consistencyBrokenRefs", ct).ConfigureAwait(false);
-        Collect(await BrokenReferencesAsync(periodKeys, ct).ConfigureAwait(false), BrokenFkRule, "doc.TableRow", periodsComplete);
+        // A trusted key on exactly the compared columns makes such rows impossible, so the whole of doc.TableRow is not read for them.
+        // Not read, yet complete: `skipped` with `complete` is what the screen shows as "guaranteed by a database key".
+        var (guarantee, keyName) = await TrustedForeignKey
+            .StateAsync(db, RowTable, InstanceTable, [("PeriodKey", "PeriodKey"), ("TableInstanceId", "Id")], ct)
+            .ConfigureAwait(false);
+        var rowsGuaranteed = guarantee == ForeignKeyGuarantee.Trusted;
+        Collect(KeyIssues(guarantee, keyName), BrokenFkRule, KeyEntityType, complete: true);
+        Collect(
+            rowsGuaranteed ? [] : await BrokenReferencesAsync(periodKeys, ct).ConfigureAwait(false),
+            BrokenFkRule, RowTable, rowsGuaranteed || periodsComplete);
+        if (rowsGuaranteed)
+        {
+            checks[BrokenFkRule] = checks[BrokenFkRule] with { Skipped = true };
+        }
 
         await progress.ReportKeyAsync(60, "jobs.consistencyArchiveCheck", ct).ConfigureAwait(false);
         var archive = await ArchiveChecksumsAsync(ct).ConfigureAwait(false);
@@ -467,6 +486,10 @@ public sealed class ConsistencyCheckJob(
     /// ключ їх не тримає: перевірити посилання може лише ця задача. У
     /// нормалізованій моделі те саме тримає FK, і знахідок тут не буває — саме
     /// тому ненульовий результат означає або гібрид, або зламане обмеження.
+    /// <para>
+    /// Called only when <see cref="TrustedForeignKey"/> finds no enabled and trusted key for this relation: the read costs every page
+    /// of <c>doc.TableRow</c>.
+    /// </para>
     /// </remarks>
     private async Task<List<ConsistencyIssue>> BrokenReferencesAsync(
         IReadOnlyList<int> periodKeys, CancellationToken ct)
@@ -505,6 +528,30 @@ public sealed class ConsistencyCheckJob(
         }
 
         return issues;
+    }
+
+    /// <summary>The key that rules rows without a table instance out guarantees nothing: a person has to repair it.</summary>
+    /// <param name="guarantee">State of the key.</param>
+    /// <param name="keyName">Its name; <c>null</c> when it is missing.</param>
+    private static List<ConsistencyIssue> KeyIssues(ForeignKeyGuarantee guarantee, string? keyName)
+    {
+        var state = guarantee switch
+        {
+            ForeignKeyGuarantee.Trusted => null,
+            ForeignKeyGuarantee.Disabled => "KEY_DISABLED",
+            ForeignKeyGuarantee.Untrusted => "KEY_UNTRUSTED",
+            _ => "KEY_MISSING",
+        };
+
+        return state is null
+            ? []
+            :
+            [
+                new ConsistencyIssue(
+                    BrokenFkRule, Severity: 2, KeyEntityType, EntityId: 0,
+                    FindingText(
+                        $"{BrokenFkRule}_{state}", ("table", RowTable), ("parent", InstanceTable), ("key", keyName ?? string.Empty))),
+            ];
     }
 
     /// <summary>

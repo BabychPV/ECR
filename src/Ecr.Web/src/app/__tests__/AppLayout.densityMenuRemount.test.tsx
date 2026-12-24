@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { theme } from '@/shared/theme/theme';
 import { AppLayout } from '@/app/AppLayout';
+import { applyDensity, setDensity } from '@/shared/theme/preferences';
 
 /**
  * Регрес «щільність приїжджає з сервера, поки меню профілю відкрите»
@@ -102,12 +103,9 @@ afterEach(() => {
 
 describe('AppLayout → UserMenu: синхронізація щільності з сервера не закриває відкрите меню', () => {
   it('меню лишається відкритим і перемикач показує нове значення без ремонту', async () => {
-    let resolvePreferences: (value: unknown) => void = () => {};
-    const preferences = new Promise((resolve) => {
-      resolvePreferences = resolve;
-    });
-
-    renderAppLayout(preferences);
+    // ✎ fx-first-request-language: оболонка чекає налаштувань, тож до їхньої відповіді меню відкрити вже не можна. Правило
+    // лишається: щільність, що змінилась поза меню, відкритого меню не закриває.
+    renderAppLayout(Promise.resolve([]));
 
     const trigger = await screen.findByRole('button', { name: 'tester' });
     const user = userEvent.setup();
@@ -124,9 +122,10 @@ describe('AppLayout → UserMenu: синхронізація щільності 
     expect(compactBefore.checked).toBe(true);
     expect(comfortableBefore.checked).toBe(false);
 
-    // Відповідь сервера приходить ПІЗНІШЕ, ніж людина відкрила меню — саме
-    // той порядок подій, у якому жив дефект.
-    resolvePreferences([{ key: 'density', value: 'comfortable' }]);
+    act(() => {
+      setDensity('comfortable');
+      applyDensity('comfortable');
+    });
 
     // ⛔ Якщо ремонт через `key` повернувся, `Menu` закривається і
     // `SegmentedControl` зникає з дерева: `getByRole` усередині `waitFor`
@@ -146,5 +145,13 @@ describe('AppLayout → UserMenu: синхронізація щільності 
     // Меню й далі відкрите — вихід (пункт нижче в тому самому `Menu.Dropdown`)
     // усе ще в дереві.
     expect(screen.getByText('⟦profile.logout⟧')).toBeDefined();
+  });
+
+  it('щільність, збережена на сервері, стоїть у меню з першого відкриття', async () => {
+    renderAppLayout(Promise.resolve([{ key: 'density', value: 'comfortable' }]));
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'tester' }));
+
+    expect((await screen.findByRole<HTMLInputElement>('radio', { name: '⟦profile.densityComfortable⟧' })).checked).toBe(true);
   });
 });

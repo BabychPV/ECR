@@ -19,7 +19,7 @@ public sealed record AirScopeMatch(string? NaeRegion, string? NaeArea)
 /// <remarks>
 /// Region entry → NAE tree region by normalised English name (<c>Atyrau</c> → <c>ATYRAU</c>). Area entry → NAE tree area ONLY where
 /// that tree region has areas, by normalised name with a trailing «complex» dropped (<c>Offshore complex</c> → <c>OFFSHORE</c>,
-/// <c>Onshore complex</c> → <c>ONSHORE</c>). Any other area (work areas such as <c>Bautino base</c>) → match by region only.
+/// <c>Onshore complex</c> → <c>ONSHORE</c>). Any other area (work areas such as <c>Area 004</c>) → match by region only.
 /// Normalised = upper case, letters and digits only. Coordinator's decision 02.11.
 /// </remarks>
 public static class AirScopeMatcher

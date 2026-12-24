@@ -80,6 +80,16 @@ export async function revealGridCell(
   return true;
 }
 
+/** Brings a column into the window of the grid, if it is not there; the focus and the rows stay. */
+export async function showGridColumn(container: ParentNode, x: number, pinnedStart = 0): Promise<void> {
+  const grid = container.querySelector('revo-grid') as (Element & RevoGridNavigable) | null;
+  const target = viewportOfColumn(x, pinnedStart);
+  if (grid === null || target.colType === 'colPinStart') return;
+  revealSeq += 1;
+  await grid.componentOnReady?.();
+  if (!cellVisible(grid, `[data-rgcol="${String(target.x)}"]`, 'x')) await grid.scrollToColumnIndex?.(target.x);
+}
+
 /** How long the page is held in place after navigation. */
 const HoldPageMs = 1500;
 

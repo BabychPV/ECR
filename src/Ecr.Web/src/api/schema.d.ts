@@ -50005,6 +50005,7 @@ export interface components {
         ImportChange: {
             /** @description Колонка. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Значення з файлу; `null` — порожньо. */
             newValue: unknown;
             /** @description Поточне значення; `null` — порожньо. */
@@ -50324,6 +50325,7 @@ export interface components {
         ImportRejection: {
             /** @description Колонка; для відмови цілої таблиці — її код. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /**
              * @description Адреса комірки книги (`B3`), у якій стоїть відхилене значення (P3);
              *     для значення поза рядками таблиці (`V-10`) — єдиний її орієнтир.
@@ -50392,6 +50394,7 @@ export interface components {
             canReplace: boolean;
             /** @description Column. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Address of the cell in the workbook: rows that people added have no name of their own. */
             excelCell?: null | string;
             /** @description The value from the workbook; `null` — the cell is empty there. */

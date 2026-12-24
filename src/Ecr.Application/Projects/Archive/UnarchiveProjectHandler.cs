@@ -65,7 +65,9 @@ public sealed class ProjectUnarchiving(
     IAuditWriter audit,
     IArchiveTransferNotifier notifier,
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    // fx-reopen-after-version-migration: months of a returned project may be recalculated again.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>Тип сутності в журналі структурних змін.</summary>
     public const string AuditEntityType = "Project";
@@ -167,6 +169,18 @@ public sealed class ProjectUnarchiving(
         return view;
     }
 
+    /// <summary>In the transaction of the return: marks the months with a version migration since their last run.</summary>
+    /// <param name="projectId">Project returned from the archive.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<CalculationTarget>> MarkUnlockedAsync(int projectId, CancellationToken ct)
+        => unlocked?.MarkAsync(new UnlockedMonths(projectId), ct) ?? Task.FromResult<IReadOnlyList<CalculationTarget>>([]);
+
+    /// <summary>After the commit: queues the months of <see cref="MarkUnlockedAsync"/>.</summary>
+    /// <param name="targets">Marked months.</param>
+    /// <param name="ct">Cancellation token; the callers pass none, because the return is committed by then.</param>
+    public Task EnqueueUnlockedAsync(IReadOnlyList<CalculationTarget> targets, CancellationToken ct)
+        => unlocked?.EnqueueAsync(targets, ct) ?? Task.CompletedTask;
+
     /// <summary>
     /// ✎ restore-tails: суфікс причини в журналі структурних змін, коли нічна перевірка П9 продовжила вікно (мова журналу —
     /// як у решти системних причин; людині те саме каже лист <see cref="ArchiveTransferMail.UnarchivedWindowExtended"/>).
@@ -187,6 +201,7 @@ public sealed class ProjectUnarchiving(
     {
         ArgumentNullException.ThrowIfNull(request);
         var unarchived = false;
+        IReadOnlyList<CalculationTarget> migrated = [];
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             unarchived = false;
@@ -208,7 +223,9 @@ public sealed class ProjectUnarchiving(
 
             _ = await queue.CompleteAsync(request.Id, ArchiveRestoreStatus.Done, now, null, innerCt).ConfigureAwait(false);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            migrated = unarchived ? await MarkUnlockedAsync(request.ProjectId, innerCt).ConfigureAwait(false) : [];
         }, ct).ConfigureAwait(false);
+        await EnqueueUnlockedAsync(migrated, CancellationToken.None).ConfigureAwait(false);
         return unarchived;
     }
 
@@ -412,6 +429,7 @@ public sealed class UnarchiveProjectHandler(
         }
 
         UnarchiveProjectResult? result = null;
+        IReadOnlyList<CalculationTarget> migrated = [];
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             if (transferred.Count == 0)
@@ -422,6 +440,7 @@ public sealed class UnarchiveProjectHandler(
                         extension: null, now, innerCt)
                     .ConfigureAwait(false);
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+                migrated = await core.MarkUnlockedAsync(projectId, innerCt).ConfigureAwait(false);
                 result = new UnarchiveProjectResult(projectId, ActiveState, year, null, window);
                 return;
             }
@@ -464,6 +483,7 @@ public sealed class UnarchiveProjectHandler(
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             result = new UnarchiveProjectResult(projectId, PendingRestoreState, year, id, plan.Proposed);
         }, ct).ConfigureAwait(false);
+        await core.EnqueueUnlockedAsync(migrated, CancellationToken.None).ConfigureAwait(false);
 
         return result!;
     }

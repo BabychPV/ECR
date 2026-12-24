@@ -118,7 +118,7 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
     expect(banner.textContent).toContain('permits.header.bannerSplitTitle');
     expect(banner.textContent).toContain('permits.headerRows.other {\\"count\\":\\"2\\"}');
     expect(banner.textContent).toContain('"date":"15.02.2026"');
-    expect(banner.textContent).toContain('"old":"KZ29VCZ14622425"');
+    expect(banner.textContent).toContain('"old":"KZ04TST00000004"');
     const rows = [...banner.querySelectorAll('[data-header-split-rows] li')].map((item) => item.textContent);
     expect(rows).toEqual(['Air emissions — Nitrogen dioxide', 'Air emissions — Sulphur dioxide']);
   });
@@ -301,8 +301,8 @@ describe('HeaderPermitSection (jh1)', () => {
   it('F13 p223 (4): a change on the 1st — the note after saving does not ask to split anything', async () => {
     const queries = client();
     queries.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], [
-      { id: 11, code: 'E1', display: 'KZ29VCZ14622425', validFrom: '2021-02-15', validTo: '2026-01-31' },
-      { id: 12, code: 'E2', display: 'KZ46VCZ14622410', validFrom: '2026-02-01', validTo: '2031-02-14' },
+      { id: 11, code: 'E1', display: 'KZ04TST00000004', validFrom: '2021-02-15', validTo: '2026-01-31' },
+      { id: 12, code: 'E2', display: 'KZ05TST00000005', validFrom: '2026-02-01', validTo: '2031-02-14' },
     ]);
     addHeaderPermit.mockResolvedValue({ fieldCode: 'PermitNo', permits: [] });
     wrap(
@@ -312,7 +312,7 @@ describe('HeaderPermitSection (jh1)', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ permits.history.add' }));
     const form = screen.getByRole('form', { name: 'permits.header.addTitle' });
     fireEvent.click(within(form).getByRole('textbox', { name: 'permits.history.permit' }));
-    fireEvent.click(await screen.findByRole('option', { name: /KZ46VCZ14622410/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /KZ05TST00000005/ }));
     expect(form.querySelector('[data-add-split-hint]')).toBeNull();
     fireEvent.click(within(form).getByRole('button', { name: 'permits.history.addSubmit' }));
 
@@ -329,8 +329,8 @@ describe('HeaderPermitSection (jh1)', () => {
   it('shows the header history and adds a permit from a date to the header with the period', async () => {
     const queries = client();
     queries.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], [
-      { id: 11, code: 'E1', display: 'KZ29VCZ14622425', validFrom: '2021-02-15', validTo: '2026-02-14' },
-      { id: 12, code: 'E2', display: 'KZ46VCZ14622410', validFrom: '2026-02-15', validTo: '2031-02-14' },
+      { id: 11, code: 'E1', display: 'KZ04TST00000004', validFrom: '2021-02-15', validTo: '2026-02-14' },
+      { id: 12, code: 'E2', display: 'KZ05TST00000005', validFrom: '2026-02-15', validTo: '2031-02-14' },
     ]);
     addHeaderPermit.mockResolvedValue({ fieldCode: 'PermitNo', permits: [] });
     wrap(
@@ -339,7 +339,7 @@ describe('HeaderPermitSection (jh1)', () => {
     );
 
     const list = screen.getByRole('list', { name: 'permits.header.historyTitle' });
-    expect(list.textContent).toContain('KZ29VCZ14622425');
+    expect(list.textContent).toContain('KZ04TST00000004');
     expect(list.textContent).toContain('permits.cell.from {"date":"15.02.2026"}');
     expect(screen.getByRole('button', { name: 'permits.history.undo' })).toBeTruthy();
 
@@ -347,7 +347,7 @@ describe('HeaderPermitSection (jh1)', () => {
     const form = screen.getByRole('form', { name: 'permits.header.addTitle' });
     await waitFor(() => expect(form.textContent).toContain('permits.header.validFrom'));
     fireEvent.click(within(form).getByRole('textbox', { name: 'permits.history.permit' }));
-    fireEvent.click(await screen.findByRole('option', { name: /KZ46VCZ14622410/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /KZ05TST00000005/ }));
     fireEvent.click(within(form).getByRole('button', { name: 'permits.history.addSubmit' }));
 
     await waitFor(() => expect(addHeaderPermit).toHaveBeenCalled());

@@ -80,7 +80,7 @@ If-Match: "ti:9001:0x00000000000A1B2C"        // версія TableInstance — 
       "columnCode": "MonthValue",
       "yourValue": 125.5,
       "theirValue": 130.0,
-      "theirUser": "AGS\\ivanov",
+      "theirUser": "CORP\\ivanov",
       "theirChangedAt": "2026-09-02T10:15:33Z",
       "currentVersion": "0x0000000000A1B2FF" }
   ]

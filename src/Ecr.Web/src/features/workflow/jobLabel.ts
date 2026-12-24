@@ -33,6 +33,8 @@ const KindKeys: Record<string, string> = {
   IConsistencyCheckJob: 'jobs.kind.consistencyCheck',
   IOrphanScanJob: 'jobs.kind.orphanScan',
   IRegistryImpactRecalculationJob: 'jobs.kind.registryImpactRecalculation',
+  // Queues the documents of a project whose months were opened or migrated, one job per document.
+  IProjectMonthsRecalculationJob: 'jobs.kind.projectMonthsRecalculation',
   // ✎ D-451: one-off "send now" of sheet emails (submitted/returned).
   IOutboxFlushJob: 'jobs.kind.outboxFlush',
   // D-476: FLERT gas-composition sync — "Sync now" (marker) and daily (a concrete class).

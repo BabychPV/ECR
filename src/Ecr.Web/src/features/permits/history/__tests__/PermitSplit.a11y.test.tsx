@@ -42,8 +42,8 @@ function client(): QueryClient {
   } as never);
   queries.setQueryData(queryKeys.registries.lookupTargets(), [{ id: 90, code: 'PRM_WATER', kind: 'PermitType', nameL10n: {} }]);
   queries.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], [
-    { id: 11, code: 'KZ29VCZ14622425', display: 'KZ29VCZ14622425', validFrom: '2021-02-15', validTo: '2026-02-14' },
-    { id: 12, code: 'KZ46VCZ14622410', display: 'KZ46VCZ14622410', validFrom: '2026-02-15', validTo: '2031-02-14' },
+    { id: 11, code: 'KZ04TST00000004', display: 'KZ04TST00000004', validFrom: '2021-02-15', validTo: '2026-02-14' },
+    { id: 12, code: 'KZ05TST00000005', display: 'KZ05TST00000005', validFrom: '2026-02-15', validTo: '2031-02-14' },
   ]);
   queries.setQueryData(permitHistoryKey(3, 202602), historyOf(seaWaterRow()));
 
@@ -73,7 +73,7 @@ describe('feature (j): accessibility', { timeout: 120_000 }, () => {
 
       const dialog = await screen.findByRole('dialog');
       expect(dialog.textContent).not.toContain('⟦');
-      expect(screen.getByRole('textbox', { name: /Part A · KZ29VCZ14622425/ })).toBeTruthy();
+      expect(screen.getByRole('textbox', { name: /Part A · KZ04TST00000004/ })).toBeTruthy();
       expect(screen.getByRole('status').getAttribute('aria-live')).toBe('polite');
       const violations = await findViolations(dialog);
       expect(violations, describeViolations(violations)).toHaveLength(0);

@@ -50,7 +50,7 @@ const Stored: SourceEventMap = {
   volumeMode: 'EventAttribute',
   filterAttribute: 'Area',
   filterScope: 'PrimaryElement',
-  filterValue: 'Island A',
+  filterValue: 'Area 015',
   isActive: true,
   rowVersion: '00000000000007D1',
   fields: [
@@ -141,9 +141,9 @@ describe('validateForm', () => {
 
   it('звуження — три значення разом або жодного', () => {
     expect(validateForm(valid({ filterAttribute: 'Area', filterScope: 'Event' }), Columns)).toEqual(['filterIncomplete']);
-    expect(validateForm(valid({ filterValue: 'Island A' }), Columns)).toEqual(['filterIncomplete']);
+    expect(validateForm(valid({ filterValue: 'Area 015' }), Columns)).toEqual(['filterIncomplete']);
     expect(
-      validateForm(valid({ filterAttribute: 'Area', filterScope: 'Event', filterValue: 'Island A' }), Columns),
+      validateForm(valid({ filterAttribute: 'Area', filterScope: 'Event', filterValue: 'Area 015' }), Columns),
     ).toEqual([]);
   });
 });
@@ -203,7 +203,7 @@ describe('тіла запитів', () => {
       rowVersion: '00000000000007D1',
       filterAttribute: 'Area',
       filterScope: 'PrimaryElement',
-      filterValue: 'Island A',
+      filterValue: 'Area 015',
       fields: [
         { targetColumnDefId: 1, sourceAttribute: '$start', attributeScope: 'Event', valueKind: 'Direct', sourceUnitId: null, targetUnitId: null, values: null },
         {

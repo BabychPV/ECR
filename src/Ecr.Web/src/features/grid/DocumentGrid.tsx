@@ -61,7 +61,7 @@ import { createUnitCellEditor, unitCellDisplay, unitIdOfCode } from './UnitCellE
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
 import { attachLater } from './attachLater';
-import { copyPiece, pastePiece, revealGridCell, revealPiece, type PastePiece } from './gridPieces';
+import { copyPiece, pastePiece, revealGridCell, revealPiece, showGridColumn, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
   cellKey,
@@ -250,6 +250,7 @@ import { installF2Edit } from './f2Edit';
 import { installEnterKeyCompat } from './keyboardCompat';
 import {
   deferWhileCommitting,
+  hasWaitingKeys,
   installPasteQueue,
   installCopyDefer,
   installKeyCommitGate,
@@ -271,6 +272,7 @@ import {
   NavigationHighlightMs,
   cellCoordinateOf,
   completeCellNavigation,
+  FirstRowKey,
   requestCellNavigation,
   type CellNavigationRequest,
   type CellNavigationTarget,
@@ -306,7 +308,7 @@ import { useRowHeight } from '@/shared/theme/preferences';
 import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
-import { pickDecisionMonth, useDecisionView, type DecisionView } from '@/features/workflow/decisionTarget';
+import { chooseMarkedMonth, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
 // ⚠ Style order preserved: `cell-states.css` (previously in `App.tsx`) comes
 // BEFORE `cellEditors.css`, as it did in the single bundle. The reason the file is
 // here and not in the entry chunk is the route budget (`D-132`).
@@ -344,6 +346,8 @@ import {
 } from '@/features/registries/lookupTargets';
 import { splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitRefusal';
 import { usePermitGridMarks } from '@/features/permits/history/usePermitGridMarks';
+import { useEditAfterMarks } from '@/features/permits/history/useEditAfterMarks';
+import { headerEnds } from './headerEnds';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
 import { permitHistoryKey, usePermitHistory } from '@/features/permits/history/permitHistoryRead';
 import { localized } from '@/shared/i18n/localized';
@@ -1844,7 +1848,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         : {
             view: decisionView,
             periodOf: columnMonths,
-            choose: (month, kind) => pickDecisionMonth(documentId, sheetDefId, month, kind),
+            choose: (month, kind) => chooseMarkedMonth(documentId, sheetDefId, month, kind),
           },
     [decisionView, columnMonths, documentId, sheetDefId],
   );
@@ -2082,7 +2086,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     );
   }, [data?.columns, registryTargets]);
   const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
-  const permitMarks = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
+  const { marks: permitMarks, ready: permitMarksReady } = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
   useEffect(() => {
     seenPartsRef.current = permitMarks?.withSeenParts ?? null;
   }, [permitMarks]);
@@ -2111,25 +2115,35 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const openedCell = useRef<SeenCell | undefined>(undefined);
 
   // ✎ (j) j2: Enter/F2/double-click/typing on a month cell shared by two permits opens the split dialog, not the editor.
-  const onBeforeEditStart = useCallback(
-    (event: CustomEvent<{ prop?: unknown; model?: unknown }>) => {
-      const cell = { rowKey: rowKeyOf(event.detail?.model), columnCode: String(event.detail?.prop ?? '') };
+  // ⛔ Which cells are shared is known later than the cells themselves: an editor asked for before that waits (`useEditAfterMarks`).
+  // A failed answer ends the wait: the marks may never come.
+  const sharedCellsUnknown =
+    tableDefId !== undefined &&
+    (hasPermitColumn
+      ? !permitMarksReady || (permitHistory.isPending && permitHistory.failureCount === 0)
+      : lookupRegistryDefIds.length > 0 && registriesList.isPending && registriesList.failureCount === 0);
+  const mayBeShared = useCallback(
+    (prop: unknown) => data?.columns.some((column) => column.code === prop && isNumericColumn(column)) === true,
+    [data?.columns],
+  );
+  const onBeforeEditStart = useEditAfterMarks(
+    sharedCellsUnknown,
+    mayBeShared,
+    (start) => {
+      // Here and not at the event: an editor that waited for the marks opens later and is compared with what the cell shows then.
+      const cell = { rowKey: rowKeyOf(start.model), columnCode: String(start.prop ?? '') };
       openedCell.current =
         data === undefined
           ? undefined
           : seenCellOf(data, cell.rowKey, cell.columnCode, pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(cell)));
-      if (tableDefId === undefined) return;
-      const target = permitMarks?.splitTarget(
-        event.detail,
-        { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId },
-        rowKeyOf,
-      );
-      if (target === null || target === undefined) return;
-
-      event.preventDefault();
+      if (tableDefId === undefined) return false;
+      const target = permitMarks?.splitTarget(start, { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }, rowKeyOf);
+      if (target === null || target === undefined) return false;
       requestCellSplit(target);
+
+      return true;
     },
-    [data, permitMarks, documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId],
+    rowKeyOf,
   );
 
   const gridColumnData = useMemo(
@@ -2720,7 +2734,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const onBeforeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
-      if (data === undefined || readOnly) return;
+      if (data === undefined) event.preventDefault();
+      if (readOnly) {
+        // The sheet was closed while the value was on its way (the keys wait for a field that is drawn late): not drawn, not saved, and it is said.
+        event.preventDefault();
+        // Opened and left without a change - nothing of the person's was refused.
+        const changed = (event.detail as { val?: unknown } | undefined)?.val !== undefined && !untouchedEditor();
+        editorTouched.current?.reset();
+        if (changed) showWarning(t('grid.editTurnedReadOnly'));
+        return;
+      }
+      if (data === undefined) return;
 
       const detail = event.detail as
         | { prop?: string | number; model?: unknown; val?: unknown }
@@ -2859,7 +2883,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const onBeforeRangeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
-      if (data === undefined || readOnly || !isRangeEdit(event.detail)) return;
+      if (data === undefined) event.preventDefault();
+      if (data === undefined || !isRangeEdit(event.detail)) return;
+      if (readOnly) {
+        event.preventDefault();
+        showWarning(t('grid.editTurnedReadOnly'));
+        return;
+      }
 
       const detail = event.detail;
       // Delete over several cells of the total row: they must not even look empty until the next drawing.
@@ -3487,7 +3517,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         installF2Edit(node),
         // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
         // keys after Enter/Tab are queued until the focus move finishes.
-        installKeyCommitGate(node, () => showWarning(t('grid.typedBeforeClickLost'))),
+        installKeyCommitGate(node, (why) => showWarning(t(why === 'click' ? 'grid.typedBeforeClickLost' : 'grid.typedLate'))),
         // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
         installPasteQueue(
           node,
@@ -3515,7 +3545,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           // The session is closed (logout, change in another tab) — no prompt, as in
           // `useDocumentPending`: there is nothing left to save.
           const onUnload = (event: BeforeUnloadEvent): void => {
-            if (isSessionClosed() || !tracker.isTouched() || node.querySelector('.edit-input-wrapper') === null) return;
+            const typed = hasWaitingKeys(node) || (tracker.isTouched() && node.querySelector('.edit-input-wrapper') !== null);
+            if (isSessionClosed() || !typed) return;
 
             event.preventDefault();
             event.returnValue = '';
@@ -3652,6 +3683,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       })
       .finally(done);
   }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, queryView.busy, hiddenByFilter, longTable, serverQuery.current, serverOrder, goTo, locateRow]);
+
+  // fx-month-link-selects-month: a month chosen in the strip - its column comes into view; focus, selection and rows stay as they are.
+  const monthToShow = useMonthColumnToShow(documentId);
+  const shownMonthSeq = useRef(monthToShow?.seq ?? 0);
+  useEffect(() => {
+    if (monthToShow === null || monthToShow.seq === shownMonthSeq.current || data === undefined || gridContainer.current === null) return;
+    shownMonthSeq.current = monthToShow.seq;
+    const column = data.columns.find((candidate) => columnMonths.get(candidate.code)?.periodKey === monthToShow.periodKey);
+    const at = column === undefined ? null : cellCoordinateOf(data, hasRowLabels(data), FirstRowKey, column.code);
+    if (at !== null) void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
+  }, [monthToShow, data, columnMonths]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
   // cleaning up the navigation effect would extinguish the highlight before it is seen.
@@ -4510,6 +4552,7 @@ export function gridColumns(
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
   // contextual type that the function's return type itself used to give them — and
   // `model` becomes `any`. The same value, but silently without checks.
+  const ends = headerEnds(slice.columns.map((column) => column.header));
   const dataColumns: ColumnRegular[] = slice.columns.map((column) => {
     // ⛔ Requiredness — ON THE GRID, BEFORE a save attempt, not only at the moment
     // of a rejected PATCH. Two independent axes merge into one signal
@@ -4528,6 +4571,7 @@ export function gridColumns(
         : null;
     const needsCount = needsHeader?.counts.get(column.code) ?? 0;
     const monthState = monthStatus.get(column.code) ?? null;
+    const endsAt = ends.get(column.header);
     // ✎ D-6: the column's period and whether it is a decision target / can be made one.
     const monthPeriod = monthDecision?.periodOf.get(column.code)?.periodKey ?? null;
     // ✎ D-6 (item 7): the "Approve/Reject" target (submitted month) and the "Return for edits" target (approved) are different targets with their own
@@ -4630,15 +4674,15 @@ export function gridColumns(
       // hears "Name, Submitted". A column without a mark and without a unit stays an ordinary header.
       // ✎ DOCUX L2 (§4.3): the asterisk is a separate "value needed" colour sign (`aria-hidden`: the requirement is told to the screen reader by
       // the header's `aria-required` and the tooltip), next to it — the number of empty required cells of the column (a button — to the first).
-      ...(column.unitSymbol === null && monthState === null && !isRequired
+      ...(column.unitSymbol === null && monthState === null && !isRequired && endsAt === undefined
         ? {}
         : {
             columnTemplate: (h) =>
               h('span', { class: 'ecr-header-two-line' }, [
                 monthState === null
-                  ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader))
+                  ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt))
                   : h('span', { class: 'ecr-header-name' }, [
-                      h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader)),
+                      h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt)),
                       h('span', { class: 'ecr-header-sr' }, ', '),
                       decisionKind === undefined || monthPeriod === null || monthDecision === undefined
                         ? h(
@@ -5211,11 +5255,20 @@ function requiredHeaderParts(
   count: number,
   columnCode: string,
   needsHeader: { readonly goTo: (columnCode: string) => void } | undefined,
+  /** Where the end that tells the header from its neighbours starts (`headerEnds`). */
+  endsAt: number | undefined,
 ): ReturnType<Parameters<NonNullable<ColumnRegular['columnTemplate']>>[0]>[] {
-  if (!isRequired) return [h('span', {}, header)];
+  const name =
+    endsAt === undefined
+      ? h('span', {}, header)
+      : h('span', { class: 'ecr-header-ends' }, [
+          h('span', { class: 'ecr-header-start' }, header.slice(0, endsAt)),
+          h('span', { class: 'ecr-header-end' }, header.slice(endsAt)),
+        ]);
+  if (!isRequired) return [name];
 
   return [
-    h('span', {}, header),
+    name,
     h('span', { class: 'ecr-header-required', 'aria-hidden': 'true' }, ' *'),
     ...(count === 0 || needsHeader === undefined
       ? []
