@@ -290,7 +290,15 @@ async function gridColumn(page: Page, header: string): Promise<string> {
     }
     await expect(cell).toBeVisible({ timeout: 1_000 });
   }, `заголовка «${header}» немає в сітці навіть після прокрутки`).toPass({ timeout: 60_000 });
-  await cell.scrollIntoViewIfNeeded();
+  // RevoGrid applies a scroll a few frames later and may still move the table: a cell clicked meanwhile is another month (runs 51499066592 and
+  // 51478938303: December was clicked, the paste went into September). The header has to be in view and stand still for a quarter of a second.
+  await expect(async () => {
+    await cell.scrollIntoViewIfNeeded();
+    const before = await cell.boundingBox();
+    await page.waitForTimeout(250);
+    expect(await cell.boundingBox(), 'the table is still moving').toEqual(before);
+    await expect(cell).toBeInViewport({ ratio: 0.9, timeout: 500 });
+  }).toPass({ timeout: 30_000 });
   const index = await cell.getAttribute('aria-colindex');
   if (index === null) throw new Error(`заголовок «${header}» без aria-colindex`);
 
