@@ -430,7 +430,8 @@ public static class TemplatePackageMapper
                     ? null
                     : new SortedDictionary<string, int>(r.ExportAliases.ToDictionary(), StringComparer.Ordinal),
                 r.CalculationRole == Domain.Enums.RowCalculationRole.None ? null : r.CalculationRole,
-                r.CalculationTarget);
+                r.CalculationTarget,
+                r.MonthNumber);
         }
 
         private List<TemplatePackageFormulaDto> Formulas(
