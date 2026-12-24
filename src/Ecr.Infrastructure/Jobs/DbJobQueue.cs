@@ -616,6 +616,43 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         """;
 
     /// <summary>
+    /// Two requests for the events of one source become one run (the rule of <see cref="SourceEventSyncRequest.MergedWith"/>): the wider window,
+    /// only the changes when both ask for them, the named documents of both. Without it the later request is lost: its window is not read, and
+    /// whoever waits for its documents sees the job end well.
+    /// </summary>
+    private static readonly string EventWindowSql = $"""
+                IF JSON_VALUE(@payload, '$.sourceEntityId') IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM itg.JobProgress WHERE JobId = <<JOB>> AND JobCode = N'{EventSyncCode}')
+                BEGIN
+                    SET @existing = JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(@existing,
+                        '$.fromUtc', {WiderSql("fromUtc", "<")}),
+                        '$.toUtc', {WiderSql("toUtc", ">")}),
+                        '$.changedSinceUtc', {WiderSql("changedSinceUtc", "<")}),
+                        '$.repeat', NULLIF(IIF(ISNULL(TRY_CAST(JSON_VALUE(@payload, '$.repeat') AS int), 0) > ISNULL(TRY_CAST(JSON_VALUE(@existing, '$.repeat') AS int), 0),
+                            TRY_CAST(JSON_VALUE(@payload, '$.repeat') AS int), TRY_CAST(JSON_VALUE(@existing, '$.repeat') AS int)), 0)),
+                        '$.busy', JSON_QUERY(CASE WHEN JSON_QUERY(@existing, '$.busy') IS NOT NULL AND JSON_QUERY(@payload, '$.busy') IS NOT NULL
+                            THEN N'[' + STUFF((
+                                SELECT N',' + b.[value]
+                                FROM (SELECT [value] FROM OPENJSON(@existing, '$.busy') UNION SELECT [value] FROM OPENJSON(@payload, '$.busy')) AS b
+                                FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']' END));
+                    SET @rewrite = 1;
+                END
+        """;
+
+    /// <summary>Job code of <see cref="ISourceEventSyncJob"/>.</summary>
+    private const string EventSyncCode = "Ecr.Application.Ports." + nameof(ISourceEventSyncJob);
+
+    /// <summary>The wider of the two limits; one that is missing or cannot be read is no limit.</summary>
+    private static string WiderSql(string field, string wider)
+    {
+        var (added, waiting) = (Moment("@payload"), Moment("@existing"));
+        return $"CASE WHEN {added} IS NULL OR {waiting} IS NULL THEN NULL WHEN {added} {wider} {waiting} "
+               + $"THEN JSON_VALUE(@payload, '$.{field}') ELSE JSON_VALUE(@existing, '$.{field}') END";
+
+        string Moment(string json) => $"TRY_CONVERT(datetimeoffset(7), JSON_VALUE({json}, '$.{field}'), 127)";
+    }
+
+    /// <summary>
     /// Злиття в рядок, що чекає (<c>@payload</c> — тіло нової постановки). Ставить <c>@existing</c> і <c>@rewrite</c>;
     /// <c>{0}</c> — змінна з <c>JobId</c> рядка.
     /// </summary>
@@ -641,12 +678,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             IF ISJSON(@existing) = 1 AND ISJSON(@payload) = 1
             BEGIN
         <<MERGE>>
+        <<EVENTS>>
             END
         """;
 
     /// <summary>Злиття: <see cref="CoalescePayloadTemplate"/> для рядка <paramref name="jobVar"/>.</summary>
     internal static string CoalescePayloadSql(string jobVar)
         => CoalescePayloadTemplate
+            .Replace("<<EVENTS>>", EventWindowSql.Replace("<<JOB>>", jobVar, StringComparison.Ordinal), StringComparison.Ordinal)
             .Replace("{0}", jobVar, StringComparison.Ordinal)
             .Replace("<<RESET>>", ChainReset("@existing"), StringComparison.Ordinal)
             .Replace("<<APPEND>>", CascadeAppend("@existing"), StringComparison.Ordinal)
@@ -708,6 +747,8 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                                                    OR ISNULL(JSON_VALUE({{chainPayload}}, '$.readerPassMerged'), N'false') = N'true'
                                                    OR JSON_QUERY({{chainPayload}}, '$.sourceMonths') IS NOT NULL
                                                    OR (ISJSON(@payload) = 1 AND JSON_QUERY(@payload, '$.sourceMonths') IS NOT NULL)
+                                                   -- A run of events that is tried again and gives way to the one behind: its window goes there.
+                                                   OR EXISTS (SELECT 1 FROM itg.JobProgress WHERE JobId = @behind AND JobCode = N'{{EventSyncCode}}')
                                               THEN {{chainPayload}} END
                                END;
         {{CoalescePayloadSql("@behind")}}

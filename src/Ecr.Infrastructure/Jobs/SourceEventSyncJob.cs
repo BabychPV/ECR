@@ -310,14 +310,25 @@ public sealed partial class SourceEventSyncJob(
         // Queued before this job ends: whoever waits for the events of these documents (a refresh) sees a live job all the time. It has the target
         // of the ordinary run, so that two runs never write the same links, and it names the documents, so that the others do not wait for it. A
         // repeat never removes in bulk: what a person has confirmed was for this run.
+        SourceEventRepeat? left = null;
         if (_busy.Count > 0 && jobs is not null)
         {
-            _ = await jobs
+            var again = await jobs
                 .EnqueueCoalescedDelayedAsync<ISourceEventSyncJob>(
                     SourceEventSyncTarget.Of(entity.Id),
-                    request with { ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy] },
+                    request with
+                    {
+                        ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy], Left = null,
+                    },
                     MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct, createdByUserId: null)
                 .ConfigureAwait(false);
+            left = new SourceEventRepeat(again, [.. _busy]);
+        }
+
+        // The repeat may fail before a refresh looks again: this job tells whose values it still owes, else its good end would mean "done".
+        if (progress is IJobIdentity self && (left is not null || request != new SourceEventSyncRequest(request.SourceEntityId)))
+        {
+            await SourceJobLookup.LeaveAsync(db, self.JobId, request, left, ct).ConfigureAwait(false);
         }
 
         if (totals.Removed > 0 || totals.RemovalSkipped > 0)

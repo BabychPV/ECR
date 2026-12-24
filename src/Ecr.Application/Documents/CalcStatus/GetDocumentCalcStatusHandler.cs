@@ -145,12 +145,14 @@ public sealed class GetDocumentCalcStatusHandler(
     private async Task<SourceRefreshStateDto?> RefreshAsync(
         long documentId, int periodKey, bool yearLayout, bool hidden, CancellationToken ct)
     {
+        var cacheKey = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"source-refresh-failure:{documentId}:{periodKey}");
         if (await refreshes!.FindLiveAsync(documentId, periodKey, wholeYear: true, ct).ConfigureAwait(false) is { } live)
         {
+            // Its end is news: a failure from before it is not shown again after it.
+            cache?.Remove(cacheKey);
             return new SourceRefreshStateDto(live.Step.ToString(), live.Percent, hidden ? null : live.Sources, null);
         }
 
-        var cacheKey = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"source-refresh-failure:{documentId}:{periodKey}");
         if (cache is null || !cache.TryGetValue(cacheKey, out SourceRefreshFailure? failure))
         {
             failure = await refreshes.LastFailureAsync(documentId, periodKey, yearLayout, clock.UtcNow - FailureWindow, ct).ConfigureAwait(false);

@@ -49,6 +49,38 @@ public sealed record SourceEventSyncRequest(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<SourceEventBusyRows>? Busy { get; init; }
 
+    /// <summary>Written by the run at its end: the repeat it has left and what for; <c>null</c> - nothing is left.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SourceEventRepeat? Left { get; init; }
+
+    /// <summary>Whether a run of this request reads everything the source has from <paramref name="fromUtc"/> to <paramref name="toUtc"/>.</summary>
+    /// <param name="fromUtc">Start.</param>
+    /// <param name="toUtc">End.</param>
+    public bool Covers(DateTime fromUtc, DateTime toUtc)
+        => ChangedSinceUtc is null && (FromUtc is null || FromUtc <= fromUtc) && (ToUtc is null || ToUtc >= toUtc);
+
+    /// <summary>
+    /// One run for this request, which waits, and for <paramref name="added"/>: the wider window, only the changes when both ask for them, the
+    /// documents of both when both are for named ones. The queue in the database has the same rule (<c>DbJobQueue.EventWindowSql</c>).
+    /// </summary>
+    /// <param name="added">The later request of the same source.</param>
+    public SourceEventSyncRequest MergedWith(SourceEventSyncRequest added)
+    {
+        ArgumentNullException.ThrowIfNull(added);
+        return this with
+        {
+            FromUtc = Pick(FromUtc, added.FromUtc, earlier: true),
+            ToUtc = Pick(ToUtc, added.ToUtc, earlier: false),
+            ChangedSinceUtc = Pick(ChangedSinceUtc, added.ChangedSinceUtc, earlier: true),
+            Repeat = Math.Max(Repeat, added.Repeat),
+            Busy = Busy is { } mine && added.Busy is { } theirs ? [.. mine.Union(theirs)] : null,
+        };
+
+        // No limit is wider than any.
+        static DateTime? Pick(DateTime? mine, DateTime? theirs, bool earlier)
+            => mine is not { } a || theirs is not { } b ? null : a < b == earlier ? a : b;
+    }
+
     private static readonly System.Text.Json.JsonSerializerOptions Options =
         new(System.Text.Json.JsonSerializerDefaults.Web);
 
@@ -83,6 +115,11 @@ public sealed record SourceEventSyncRequest(
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Period.</param>
 public sealed record SourceEventBusyRows(long DocumentId, int PeriodKey);
+
+/// <summary>The run that comes again for the rows that were being changed.</summary>
+/// <param name="JobId">Its job.</param>
+/// <param name="Rows">The documents and periods whose values are still to be written.</param>
+public sealed record SourceEventRepeat(string JobId, IReadOnlyList<SourceEventBusyRows> Rows);
 
 /// <summary>Ціль злиття завдань синхронізації подій.</summary>
 public static class SourceEventSyncTarget

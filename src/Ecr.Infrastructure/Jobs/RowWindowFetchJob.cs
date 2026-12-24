@@ -816,16 +816,6 @@ public sealed partial class RowWindowFetchJob(
             }
         }
 
-        // Запитом, а не через трекер (L3-03): ChangeTracker.Clear() у патчері між читанням і
-        // записом не може загубити зняття «чинного».
-        if (superseded.Count > 0)
-        {
-            await db.RowWindowValues
-                .Where(v => v.PeriodKey == instance.PeriodKeyValue && superseded.Contains(v.Id) && v.IsCurrent)
-                .ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), ct)
-                .ConfigureAwait(false);
-        }
-
         foreach (var item in recorded)
         {
             var value = new RowWindowValue(
@@ -857,7 +847,36 @@ public sealed partial class RowWindowFetchJob(
             context.Current[(item.RowKey.ToUpperInvariant(), view.Target)] = value;
         }
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        // A refresh and the job of the table may take the same rows at once (both come back when a row is no longer being edited). So the records
+        // are taken off by their place, not only the ones this run has seen, and one run at a time: else the later one fails on the unique index.
+        // By a query, not by the tracker (L3-03): the patcher may clear the tracker between the reading and here.
+        var rowKeys = recorded.Select(i => i.RowKey).ToList();
+        var resource = string.Create(CultureInfo.InvariantCulture, $"ecr.row-window-record.{instance.Id}");
+        await db.Database.CreateExecutionStrategy()
+            .ExecuteAsync(
+                async token =>
+                {
+                    await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+                    await db.Database
+                        .ExecuteSqlAsync(
+                            $"""
+                            DECLARE @granted int;
+                            EXEC @granted = sys.sp_getapplock @Resource = {resource}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000;
+                            IF @granted < 0 THROW 51205, N'The lock of the row windows of a table was not granted.', 1;
+                            """,
+                            token)
+                        .ConfigureAwait(false);
+                    await db.RowWindowValues
+                        .Where(v => v.PeriodKey == instance.PeriodKeyValue && v.TableInstanceId == instance.Id && v.IsCurrent
+                                    && (superseded.Contains(v.Id) || (v.ColumnDefId == view.Target && rowKeys.Contains(v.RowKey))))
+                        .ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), token)
+                        .ConfigureAwait(false);
+                    await db.SaveChangesAsync(acceptAllChangesOnSuccess: false, token).ConfigureAwait(false);
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                },
+                ct)
+            .ConfigureAwait(false);
+        db.ChangeTracker.AcceptAllChanges();
     }
 
     private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);

@@ -160,6 +160,16 @@ public sealed partial class SourceRefreshTests
         }
 
         Assert.Equal(answer == "nothing" ? 1 : 2, folds.Count);
+
+        // The same when a period is opened.
+        await db.Periods.Where(p => p.ProjectId == w.Doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.StateChangedAt, DateTime.UtcNow));
+        for (var again = 0; again < 2; again++)
+        {
+            await PostAsync(approver, w, HttpStatusCode.Accepted);
+            await UntilAsync(async () => await JobsAsync(db, RefreshOf(w)) == 0);
+        }
+
+        Assert.Equal(answer == "nothing" ? 1 : 3, folds.Count);
     }
 
     /// <summary>
@@ -304,10 +314,12 @@ public sealed partial class SourceRefreshTests
                 new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(looks).Options);
             var queue = Substitute.For<IJobQueue>();
             queue.SupportsContinuation.Returns(true);
+            var lease = new JobLeaseContext();
+            lease.Bind(new JobClaimToken($"refresh-{Guid.NewGuid():N}", Guid.NewGuid()));
             var materialize = Substitute.For<IMaterializeCollectedDataJob>();
             var job = new SourceRefreshJob(
                 db, Substitute.For<IBackgroundJobScheduler>(), Substitute.For<IRowStore>(), materialize, Substitute.For<IRowWindowFetchJob>(),
-                new SystemClock(), SourceRefreshSettings.Default, queue);
+                new SystemClock(), SourceRefreshSettings.Default, queue, lease);
             await job.ExecuteAsync(
                 new SourceRefreshRequest(w.Doc.DocumentId, PeriodKeyValue, DateTime.UtcNow), Substitute.For<IJobProgress>(), CancellationToken.None);
             return (looks.Count, materialize.ReceivedCalls().Count());
@@ -374,9 +386,9 @@ public sealed partial class SourceRefreshTests
         .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM itg.JobProgress WHERE TargetKey LIKE {target} AND [State] IN ('Queued', 'Running')")
         .SingleAsync();
 
-    private EcrApiFactory BusyHost(World w, BusyRow busy, Looks? commands = null) => new(sql)
+    private EcrApiFactory BusyHost(World w, BusyRow busy, Looks? commands = null, RowsSource? rows = null, string mode = "Database", IInterceptor? also = null) => new(sql)
     {
-        Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database", [SourceRefreshSettings.ReuseMinutesKey] = commands is null ? "2" : "60" },
+        Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = mode, [SourceRefreshSettings.ReuseMinutesKey] = commands is null ? "2" : "60" },
         ExtraServices = services =>
         {
             if (commands is not null)
@@ -384,8 +396,13 @@ public sealed partial class SourceRefreshTests
                 services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(commands));
             }
 
+            if (also is not null)
+            {
+                services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(also));
+            }
+
             services.RemoveAll<IExternalDataSource>();
-            services.AddSingleton<IExternalDataSource>(new RowsSource(w.SourceName, refuses: false));
+            services.AddSingleton<IExternalDataSource>(rows ?? new RowsSource(w.SourceName, refuses: false));
             services.RemoveAll<ICollectionRunner>();
             services.AddScoped<ICollectionRunner>(sp => new Runner(new Source { Value = 7m }, sp.GetRequiredService<EcrDbContext>()));
             var real = services.Last(s => s.ServiceType == typeof(ICellPatcher));
@@ -428,6 +445,9 @@ public sealed partial class SourceRefreshTests
         /// <summary>How many writes have met the edit.</summary>
         public int Times => Volatile.Read(ref _times);
 
+        /// <summary>Done when the first write meets the edit, before it is answered.</summary>
+        public Action? AtFirst { get; init; }
+
         public void Release() => _free = true;
 
         public bool TryMeet()
@@ -437,7 +457,11 @@ public sealed partial class SourceRefreshTests
                 return false;
             }
 
-            Interlocked.Increment(ref _times);
+            if (Interlocked.Increment(ref _times) == 1)
+            {
+                AtFirst?.Invoke();
+            }
+
             return true;
         }
     }
