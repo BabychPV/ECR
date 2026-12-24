@@ -103,7 +103,7 @@ public sealed class CreatePermitTypeHandler(
                 innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        return PermitTypeAssembler.ToDto(type!, PermitTypeCodec.Parse(type!.DraftJson!));
+        return PermitTypeAssembler.ToDto(type!, PermitTypeCodec.Parse(type!.DraftJson!), header: null);
     }
 
     /// <summary>Склад копії іншого типу (без прихованих реєстрів його списків) або порожній.</summary>
@@ -112,7 +112,7 @@ public sealed class CreatePermitTypeHandler(
     {
         if (string.IsNullOrWhiteSpace(request.CopyFromCode))
         {
-            return new PermitTypeContent(request.NameL10n, request.Category, [], []);
+            return new PermitTypeContent(request.NameL10n, request.Category, [], [], PermitHeaderFields.Initial);
         }
 
         var source = await permits.FindByCodeAsync(request.CopyFromCode, ct).ConfigureAwait(false);
@@ -121,8 +121,13 @@ public sealed class CreatePermitTypeHandler(
             throw PermitTypeErrors.NotFound(request.CopyFromCode);
         }
 
-        var shown = await PermitTypeAssembler
-            .ShownAsync(source, new PermitTypeReader(registries, permits), ct).ConfigureAwait(false);
+        var reader = new PermitTypeReader(registries, permits);
+        var shown = await PermitTypeAssembler.WithHeaderAsync(
+            source,
+            await PermitTypeAssembler.ShownAsync(source, reader, ct).ConfigureAwait(false),
+            await registries.FindDefinitionByIdAsync(source.HeaderRegistryDefId, ct).ConfigureAwait(false),
+            reader,
+            ct).ConfigureAwait(false);
 
         // ⚠ Список «лише для типу» копіюється значеннями, а не посиланням на прихований реєстр джерела:
         // у копії він свій, код реєстру дасть публікація.
@@ -131,6 +136,6 @@ public sealed class CreatePermitTypeHandler(
             Columns = [.. t.Columns.Select(c => c.ListScope == nameof(PermitListScope.TypeOnly) ? c with { ListRegistryCode = null } : c)],
         }).ToList();
 
-        return new PermitTypeContent(request.NameL10n, request.Category, tables, shown.Rules);
+        return new PermitTypeContent(request.NameL10n, request.Category, tables, shown.Rules, shown.HeaderFields);
     }
 }

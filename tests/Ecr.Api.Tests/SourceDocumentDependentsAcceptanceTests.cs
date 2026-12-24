@@ -183,7 +183,8 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests(SqlServerFix
         string UserName,
         long SourceRowId = 0,
         int MonthColumnId = 0,
-        int MethodologyVersionId = 0);
+        int MethodologyVersionId = 0,
+        ReaderSheet? Reader = null);
 
     /// <summary>
     /// L2b: методологія тесту на документі-джерелі — <c>F_Density20</c> (вихід <c>M10</c>) = <c>Round(Methane / 110.6, 4)</c>
@@ -314,7 +315,7 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests(SqlServerFix
     /// <c>FG_Internal</c> з місячною колонкою жовтня й рядком <c>Vddg</c>; споживач — формула колонки, що читає склад за
     /// місяцем, опублікована (ребра видобуває публікація), документ із періодами вересень–листопад; зв'язка <c>Any</c>.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync(bool methodology = false, bool consumerInput = false)
+    private async Task<Scenario> ArrangeAsync(bool methodology = false, bool consumerInput = false, bool zeroWithoutData = false)
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
@@ -409,6 +410,7 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests(SqlServerFix
         await builder.AddPeriodInstanceAsync(consumer, new PeriodKey(PeriodKeyValue - 1)).ConfigureAwait(false);
         await builder.AddPeriodInstanceAsync(consumer, new PeriodKey(PeriodKeyValue + 1)).ConfigureAwait(false);
         int consumerColumn;
+        ReaderSheet? reader = null;
         await using (var db = builder.CreateContext())
         {
             var column = new ColumnDef(consumer.TableDefId, EcrCode.Create("DENS"), Name("DENS"), 10, CellDataType.Formula);
@@ -424,7 +426,9 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests(SqlServerFix
 
             var formula = new FormulaDef(
                 consumer.TableDefId, FormulaScope.Column,
-                $"DOCVALUE('{sourceTemplateCode}', '{stream}', '{indicator}')",
+                zeroWithoutData
+                    ? $"IFERROR(DOCVALUE('{sourceTemplateCode}', '{stream}', '{indicator}'), 0)"
+                    : $"DOCVALUE('{sourceTemplateCode}', '{stream}', '{indicator}')",
                 ExpressionDialect.Template);
             formula.AssignColumn(column.Id);
             db.FormulaDefs.Add(formula);
@@ -434,6 +438,11 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests(SqlServerFix
             }
 
             await db.SaveChangesAsync().ConfigureAwait(false);
+
+            if (zeroWithoutData)
+            {
+                reader = await AddReaderSheetAsync(db, consumer).ConfigureAwait(false);
+            }
 
             var store = new TemplateVersionStore(db);
             var version = await store.GetWithStructureAsync(consumer.TemplateVersionId, CancellationToken.None).ConfigureAwait(false);
@@ -461,7 +470,7 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests(SqlServerFix
 
         return new Scenario(
             builder, source, sourceInstance, rowKey, monthCode, sourceTemplateCode, consumer, consumerColumn, registryCode,
-            source.TemplateId, userName, rowId, monthColumnId, methodologyVersionId);
+            source.TemplateId, userName, rowId, monthColumnId, methodologyVersionId, reader);
     }
 
     /// <summary>Проєкт активний, усі його періоди відкриті з межами (як <c>CrossSheetFormulaRecalculationTests</c>).</summary>

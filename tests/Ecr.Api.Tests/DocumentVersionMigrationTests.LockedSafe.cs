@@ -119,6 +119,8 @@ public sealed partial class DocumentVersionMigrationTests
     [InlineData(Target.TableRenamed, false)]
     [InlineData(Target.C2ScaleNarrowed, true)]
     [InlineData(Target.AddsRowOnly, false)]
+    [InlineData(Target.DropsRow2, false)]
+    [InlineData(Target.DropsRow2, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

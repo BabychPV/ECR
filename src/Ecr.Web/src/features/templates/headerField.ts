@@ -40,6 +40,9 @@ export interface HeaderFieldDraft {
    */
   readonly lookupRegistryDefId: number | null;
 
+  /** What the field means for the application ('' - an ordinary field). */
+  readonly systemRole: string;
+
   readonly isNew: boolean;
 }
 
@@ -52,6 +55,7 @@ export function emptyHeaderFieldDraft(nextOrdinal: number | null): HeaderFieldDr
     dataType: 'String',
     isRequired: false,
     lookupRegistryDefId: null,
+    systemRole: '',
     isNew: true,
   };
 }
@@ -65,6 +69,7 @@ export function headerFieldDraftOf(field: HeaderFieldDefDto): HeaderFieldDraft {
     dataType: field.dataType,
     isRequired: field.isRequired,
     lookupRegistryDefId: field.lookupRegistryDefId,
+    systemRole: field.systemRole ?? '',
     isNew: false,
   };
 }
@@ -104,5 +109,7 @@ export function headerFieldBody(draft: HeaderFieldDraft): SaveHeaderFieldDefRequ
     // registry choice was not reset) would go into the PUT of a field to which a registry does
     // not belong at all (mutation proof: remove this condition — the test catches it).
     lookupRegistryDefId: draft.dataType === 'Lookup' ? draft.lookupRegistryDefId : null,
+    // An empty string removes the role; the form always knows the current one.
+    systemRole: draft.systemRole,
   };
 }

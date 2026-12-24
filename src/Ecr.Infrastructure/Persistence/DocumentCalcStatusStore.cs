@@ -2,6 +2,9 @@
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Integration;
+using Ecr.Infrastructure.Jobs;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -12,6 +15,7 @@ namespace Ecr.Infrastructure.Persistence;
 ///   <item>застарілі місяці — той самий текст предиката, що картка (<see cref="StaleResultsByIdsQuery"/>, форма для набору),
 ///   ОДНИМ об'єднанням по місяцях (як <c>DocumentStore.StaleResultsYearCardAsync</c>), але з місяцем у рядку;</item>
 ///   <item>задачі — фільтрований <c>IX_JobProgress_Document_Active</c> (живі рядки з документом — розміру черги);</item>
+///   <item>the job of the project that will queue the document - a seek in the indexes of the target (<see cref="ProjectMonthsJobs"/>);</item>
 ///   <item>актуальні прогони — фільтрований індекс <c>(ProjectId, PeriodKey, DocumentId) WHERE Status = 'Current'</c>;</item>
 ///   <item>провал — <c>IX_JobProgress_State_UpdatedAt</c> діапазоном <c>Failed</c> за добу.</item>
 /// </list>
@@ -53,30 +57,42 @@ public sealed class DocumentCalcStatusStore(EcrDbContext db) : IDocumentCalcStat
     public async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, CancellationToken ct)
     {
         var code = Application.Ports.JobListKinds.RecalculationJobCode;
-        var rows = await db.JobProgresses
-            .AsNoTracking()
-            .Where(p => p.DocumentId == documentId && (p.State == Queued || p.State == Running) && p.JobCode == code)
-            .OrderBy(p => p.CreatedAt)
-            .Select(p => new
-            {
-                p.JobId, p.State, p.Percent, p.TargetKey, p.CreatedByUserId, p.CreatedAt, p.StartedAt, p.Payload,
-                Name = db.Users.Where(u => u.Id == p.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault(),
-            })
-            .Take(MaxActive)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+
+        // First the jobs of the project that name the document, then its own: a job that hands over in between is seen there.
+        var named = (await db.Database
+                .SqlQueryRaw<NamedMonth>(ProjectMonthsJobs.LiveMonthsOfDocumentSql, new SqlParameter("@doc", documentId))
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(m => m.JobId, m => m.PeriodKey);
+        var live = db.JobProgresses.AsNoTracking().Where(p => p.State == Queued || p.State == Running);
+        var jobs = live.Where(p => p.DocumentId == documentId && p.JobCode == code);
+        if (named.Count > 0)
+        {
+            // One read of both, so that MaxActive is the ceiling of the whole answer; each side keeps its own index.
+            var ids = named.Select(g => g.Key).ToList();
+            jobs = jobs.Concat(live.Where(p => ids.Contains(p.JobId)));
+        }
+
+        var rows = await Facts(jobs).ToListAsync(ct).ConfigureAwait(false);
 
         return
         [
             .. rows.Select(r =>
             {
-                var (done, total, current) = ChainOf(r.Payload);
+                var (done, total, current) = named.Contains(r.JobId) ? (null, null, MonthOf(named[r.JobId])) : ChainOf(r.Payload);
                 return new ActiveRecalculationFact(
                     r.JobId, r.State, r.Percent, r.TargetKey, r.CreatedByUserId, r.Name, r.CreatedAt,
                     r.State == Running ? r.StartedAt : null, done, total, current);
             }),
         ];
     }
+
+    private IQueryable<ActiveRow> Facts(IQueryable<JobProgress> jobs)
+        => jobs
+            .OrderBy(p => p.CreatedAt)
+            .Select(p => new ActiveRow(
+                p.JobId, p.State, p.Percent, p.TargetKey, p.CreatedByUserId, p.CreatedAt, p.StartedAt, p.Payload,
+                db.Users.Where(u => u.Id == p.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
+            .Take(MaxActive);
 
     /// <inheritdoc />
     public async Task<DateTime?> CalculatedAtAsync(
@@ -98,21 +114,51 @@ public sealed class DocumentCalcStatusStore(EcrDbContext db) : IDocumentCalcStat
     public async Task<RecalculationFailureFact?> LastFailureAsync(long documentId, DateTime sinceUtc, CancellationToken ct)
     {
         var code = Application.Ports.JobListKinds.RecalculationJobCode;
-        var row = await db.JobProgresses
-            .AsNoTracking()
-            .Where(p => p.State == Failed && p.UpdatedAt > sinceUtc && p.DocumentId == documentId && p.JobCode == code)
-            .OrderByDescending(p => p.UpdatedAt)
-            .Select(p => new { p.JobId, p.UpdatedAt, p.ErrorCode, p.CorrelationId, p.TargetKey, p.CreatedByUserId, p.Payload })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
+        // integ-recalc-self-heal: the later one of the failure of the document's own job and of a job of the project that names it.
+        var row = (await db.Database
+                .SqlQueryRaw<FailedRow>(
+                    LastFailureSql, new SqlParameter("@doc", documentId),
+                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = sinceUtc }, new SqlParameter("@code", code))
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .MaxBy(p => p.UpdatedAt);
 
         // ✎ b30: місяць провалу — звуженому місяцями читачу провал чужого місяця не показується.
         return row is null
             ? null
             : new RecalculationFailureFact(
                 row.JobId, DateTime.SpecifyKind(row.UpdatedAt, DateTimeKind.Utc), row.ErrorCode, row.CorrelationId,
-                row.TargetKey, row.CreatedByUserId, ChainOf(row.Payload).Current);
+                row.TargetKey, row.CreatedByUserId, row.PeriodKey ?? ChainOf(row.Payload).Current);
     }
+
+    /// <summary>The month of the job, when it is one: a reader limited to months sees only the jobs of his months.</summary>
+    private static int? MonthOf(IEnumerable<int> months) => months.Distinct().ToList() is [var only] ? only : null;
+
+    private static readonly string LastFailureSql = $"""
+        SELECT own.JobId, own.UpdatedAt, own.ErrorCode, own.CorrelationId, own.TargetKey, own.CreatedByUserId, own.Payload, own.PeriodKey
+          FROM (SELECT TOP (1) p.JobId, p.UpdatedAt, p.ErrorCode, p.CorrelationId, p.TargetKey, p.CreatedByUserId, p.Payload,
+                       CAST(NULL AS int) AS PeriodKey
+                  FROM itg.JobProgress AS p
+                 WHERE p.[State] = '{Failed}' AND p.UpdatedAt > @since AND p.DocumentId = @doc AND p.JobCode = @code
+                 ORDER BY p.UpdatedAt DESC) AS own
+        UNION ALL
+        SELECT project.JobId, project.UpdatedAt, project.ErrorCode, project.CorrelationId, project.TargetKey, project.CreatedByUserId,
+               project.Payload, project.PeriodKey
+          FROM ({ProjectMonthsJobs.LastFailureOfDocumentSql}) AS project
+        """;
+
+    /// <summary>A failed job as the chip needs it; <c>PeriodKey</c> - of a job of the project that names one month.</summary>
+    private sealed record FailedRow(
+        string JobId, DateTime UpdatedAt, string? ErrorCode, string? CorrelationId, string? TargetKey, int? CreatedByUserId,
+        string? Payload, int? PeriodKey);
+
+    /// <summary>A live job as the chip needs it.</summary>
+    private sealed record ActiveRow(
+        string JobId, string State, int Percent, string? TargetKey, int? CreatedByUserId, DateTime? CreatedAt, DateTime? StartedAt,
+        string? Payload, string? Name);
+
+    /// <summary>A month of the document named by a job of the project.</summary>
+    private sealed record NamedMonth(string JobId, string TargetKey, string State, int PeriodKey);
 
     /// <summary>
     /// Шкала ланцюжка року з payload кроку (черга в базі, D-561/D-564): зроблені місяці, разом, місяць кроку. Quartz (payload

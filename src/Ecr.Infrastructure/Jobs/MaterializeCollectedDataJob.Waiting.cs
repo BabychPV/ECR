@@ -41,7 +41,8 @@ public sealed partial class MaterializeCollectedDataJob
     /// for it in any of them: another month may have brought it.
     /// </summary>
     private async Task SettleNoDataAsync(
-        MaterializeTask task, List<(EntityFieldMap Map, int ColumnDefId)> empty, TimeZoneInfo zone, CancellationToken ct)
+        MaterializeTask task, IReadOnlyList<BoundInstance> instances, List<(EntityFieldMap Map, int ColumnDefId)> empty, TimeZoneInfo zone,
+        CancellationToken ct)
     {
         if (waiting is null || empty.Count == 0)
         {
@@ -64,8 +65,10 @@ public sealed partial class MaterializeCollectedDataJob
             .GroupBy(e => (RowKey: e.Map.TargetRowKey!.ToUpperInvariant(), e.ColumnDefId))
             .ToDictionary(g => g.Key, g => g.Select(e => e.Map).ToList());
         var year = task.PeriodKey / 100;
+        var documents = instances.Select(i => i.DocumentId).ToHashSet();
+        var own = instances.Select(i => i.Id).ToHashSet();
         var stored = (await WaitingAsync(task, table.TableDefId, ct).ConfigureAwait(false))
-            .Where(w => w.DocumentId == task.DocumentId && w.PeriodKey / 100 == year
+            .Where(w => documents.Contains(w.DocumentId) && w.PeriodKey / 100 == year
                         && cells.ContainsKey((w.RowKey.ToUpperInvariant(), w.ColumnDefId)))
             .ToList();
         if (stored.Count == 0)
@@ -88,7 +91,7 @@ public sealed partial class MaterializeCollectedDataJob
             if (ofYear
                 ? !await HasPointsInYearAsync(task.SourceEntityId, cells[(value.RowKey.ToUpperInvariant(), value.ColumnDefId)], year, zone, ct)
                     .ConfigureAwait(false)
-                : value.TableInstanceId == task.TableInstanceId || months.Contains(value.ColumnDefId))
+                : own.Contains(value.TableInstanceId) || months.Contains(value.ColumnDefId))
             {
                 settled.Add(value);
             }
@@ -138,7 +141,7 @@ public sealed partial class MaterializeCollectedDataJob
                 .EnqueueCoalescedDelayedAsync<IMaterializeCollectedDataJob>(
                     string.Create(
                         System.Globalization.CultureInfo.InvariantCulture,
-                        $"conflict-e{task.SourceEntityId}-i{task.TableInstanceId}-p{task.PeriodKey}"),
+                        $"conflict-e{task.SourceEntityId}-{(task.TableDefId is { } table ? $"t{table}-j{task.ProjectId}" : $"i{task.TableInstanceId}")}-p{task.PeriodKey}"),
                     task, ConflictRetryDelay, ct)
                 .ConfigureAwait(false);
         }

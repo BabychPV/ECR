@@ -30,6 +30,6 @@ describe('адреса документа за період у блоці «По
   it('веде на маршрут документа і несе periodKey (інакше банер «Перерахувати» не видно)', () => {
     const href = staleDocumentHref(42, 202610);
 
-    expect(href).toBe(`${generatePath(routes.documentDetail.path, { id: '42' })}?periodKey=202610`);
+    expect(href).toBe(`${generatePath(routes.documentDetail.path, { id: '42' })}?periodKey=202610&focusMonth=10`);
   });
 });

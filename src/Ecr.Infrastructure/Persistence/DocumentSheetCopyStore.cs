@@ -303,6 +303,11 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
         await db.ApprovalEvents
             .Where(e => e.DocumentId == documentId && e.SheetCopyId == sheetCopyId)
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
+        // R4: the hidden rows of an approval go before it (foreign key without cascade).
+        await db.ApprovedHiddenRows
+            .Where(h => db.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == documentId && s.SheetCopyId == sheetCopyId))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.ApprovalStates
             .Where(s => s.DocumentId == documentId && s.SheetCopyId == sheetCopyId)
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);

@@ -2,6 +2,7 @@ using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Calculations.Scripting.Migration;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -253,7 +254,7 @@ public sealed class VersionSourceReader(EcrDbContext db, IFormulaEngine formulaE
 
     /// <summary>
     /// Коди речовин за записами довідника — той самий вибір, що в <see cref="MethodologyStore.GetSubstanceCodesAsync"/>
-    /// (поле <c>SUBSTANCE_CODE</c>, інакше код запису), але для довільного набору записів.
+    /// (поле з роллю <c>substance.code</c>, інакше код запису), але для довільного набору записів.
     /// </summary>
     private async Task<Dictionary<long, string>> SubstanceCodesAsync(List<long> entryIds, CancellationToken ct)
     {
@@ -267,7 +268,7 @@ public sealed class VersionSourceReader(EcrDbContext db, IFormulaEngine formulaE
             .Select(e => new { e.Id, e.Code, e.RegistryDefId }).ToListAsync(ct).ConfigureAwait(false);
         var registryIds = entries.Select(e => e.RegistryDefId).Distinct().ToList();
         var fieldIds = await db.RegistryFieldDefs.AsNoTracking()
-            .Where(f => registryIds.Contains(f.RegistryDefId) && f.Code == "SUBSTANCE_CODE")
+            .Where(f => registryIds.Contains(f.RegistryDefId) && f.SystemRole == RegistryFieldRoles.SubstanceCode)
             .Select(f => f.Id).ToListAsync(ct).ConfigureAwait(false);
 
         var fromField = new Dictionary<long, string>();

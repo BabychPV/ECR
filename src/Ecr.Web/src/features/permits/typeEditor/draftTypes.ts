@@ -1,4 +1,4 @@
-import type { PermitTypeRule, PermitTypeTable } from '../api/types';
+import type { PermitTypeColumn, PermitTypeRule, PermitTypeTable } from '../api/types';
 
 /* Shared model types and constants (no dependencies on the rest of typeEditor, so that modules do not go in circles). */
 
@@ -8,6 +8,8 @@ export interface TypeDraft {
   readonly category: string;
   readonly rules: readonly PermitTypeRule[];
   readonly tables: readonly PermitTypeTable[];
+  /** Fields of the permit header; what a field means is its `systemRole`. */
+  readonly headerFields: readonly PermitTypeColumn[];
 }
 
 /** Column types the server accepts. */

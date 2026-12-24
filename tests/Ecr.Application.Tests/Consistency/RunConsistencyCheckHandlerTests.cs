@@ -46,7 +46,7 @@ public sealed class RunConsistencyCheckHandlerTests
                 Arg.Do<SecurityEventRecord>(e => _recorded = e), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
 
-        _jobs.EnqueueAsync<IConsistencyCheckJob>(
+        _jobs.EnqueueCoalescedAsync<IConsistencyCheckJob>(Arg.Any<string>(),
                 Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
             .Returns("IConsistencyCheckJob-new");
 
@@ -60,13 +60,28 @@ public sealed class RunConsistencyCheckHandlerTests
                 var state = ((JobListFilter)call[0]).State;
 
                 return (IReadOnlyList<JobSummary>)_queue
-                    .Where(job => string.Equals(job.State, state, StringComparison.Ordinal))
+                    .Where(job => string.Equals(job.State, state, StringComparison.Ordinal)
+                                  && job.JobCode.EndsWith(((JobListFilter)call[0]).JobCodeSuffix!, StringComparison.Ordinal))
                     .ToList();
             });
     }
 
-    private RunConsistencyCheckHandler Handler() => new(
-        _jobs, _access, _user, _audit, new TestClock(new DateTime(2026, 9, 21, 9, 30, 0, DateTimeKind.Utc)));
+    private RunConsistencyCheckHandler Handler(int hour = 9) => new(
+        _jobs, _access, _user, _audit, new TestClock(new DateTime(2026, 9, 21, hour, 30, 0, DateTimeKind.Utc)));
+
+    /// <summary>The night window holds back only the check that starts by itself; a person starts it at any hour.</summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(9)]
+    [InlineData(15)]
+    [InlineData(21)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Run_by_hand_is_queued_at_any_hour(int hour)
+    {
+        Assert.Equal("IConsistencyCheckJob-new", await Handler(hour).HandleAsync(Reason, CancellationToken.None));
+        await _jobs.Received(1).EnqueueCoalescedAsync<IConsistencyCheckJob>(
+            Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Operator);
+    }
 
     private void Grant(params string[] permissions)
     {
@@ -102,7 +117,7 @@ public sealed class RunConsistencyCheckHandlerTests
         Assert.Contains(RunConsistencyCheckHandler.Permission, denied.Message, StringComparison.Ordinal);
 
         await _jobs.DidNotReceiveWithAnyArgs()
-            .EnqueueAsync<IConsistencyCheckJob>(default, default, default);
+            .EnqueueCoalescedAsync<IConsistencyCheckJob>(default!, default, default, default);
     }
 
     [Fact]
@@ -116,7 +131,7 @@ public sealed class RunConsistencyCheckHandlerTests
 
         // ⚠ Автор передається в чергу: без нього той, хто натиснув кнопку, не
         // прочитав би стан ВЛАСНОЇ задачі без `System.ViewHealth` (Q-156).
-        await _jobs.Received(1).EnqueueAsync<IConsistencyCheckJob>(
+        await _jobs.Received(1).EnqueueCoalescedAsync<IConsistencyCheckJob>(Arg.Any<string>(),
             Arg.Any<object?>(), Arg.Any<CancellationToken>(), Operator);
 
         // ⛔ Головне твердження: у журналі є і ДІЯ, і ПРИЧИНА. Подія без
@@ -152,7 +167,7 @@ public sealed class RunConsistencyCheckHandlerTests
         Assert.Equal(ErrorCodes.RequestInvalid, refused.ErrorCode);
 
         await _jobs.DidNotReceiveWithAnyArgs()
-            .EnqueueAsync<IConsistencyCheckJob>(default, default, default);
+            .EnqueueCoalescedAsync<IConsistencyCheckJob>(default!, default, default, default);
         await _audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
     }
 
@@ -195,7 +210,7 @@ public sealed class RunConsistencyCheckHandlerTests
         Assert.Equal(state, refused.Details?["state"]);
 
         await _jobs.DidNotReceiveWithAnyArgs()
-            .EnqueueAsync<IConsistencyCheckJob>(default, default, default);
+            .EnqueueCoalescedAsync<IConsistencyCheckJob>(default!, default, default, default);
     }
 
     [Fact]

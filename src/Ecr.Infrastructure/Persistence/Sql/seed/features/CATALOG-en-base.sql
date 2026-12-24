@@ -313,7 +313,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-DOC-0404.document',           N'en', N'Document {documentId} was not found.', 1),
     (N'err.ECR-DOC-0404.tableInstance',      N'en', N'Table instance {tableInstanceId} was not found.', 1),
     (N'err.ECR-DOC-0404.tableInstanceNotInDocument', N'en', N'Table instance {tableInstanceId} does not belong to document {documentId}.', 1),
-    (N'err.ECR-DOC-0404.sheetNotInDocument', N'en', N'Sheet {sheetDefId} is not part of document {documentId}.', 1),
+    (N'err.ECR-DOC-0404.sheetNotInDocument', N'en', N'This sheet is not in the document, or you have no access to it. Reload the page.', 1),
     (N'err.ECR-DOC-0404.periodEmpty',        N'en', N'Document {documentId} for period {periodKey} does not exist or is empty.', 1),
     (N'err.ECR-DOC-0404.exportExpired',      N'en', N'The workbook is gone or has expired: build the export again.', 1),
     (N'err.ECR-DOC-0404.version',             N'en', N'Version {versionId} of document {documentId} was not found.', 1),
@@ -715,7 +715,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-SUB-4221.orphanedRows',          N'en', N'The sheet cannot be submitted: {rowCount} row(s) lost their registry entry.', 1),
     (N'err.ECR-SUB-4221.validationBlocked',     N'en', N'The sheet cannot be submitted: {messageCount} blocking validation error(s).', 1),
     -- F-02/F-05 follow-up: a bound methodology result is stale (inputs changed after the calculation run) — submission is blocked until a recalculation.
-    (N'err.ECR-SUB-4221.staleMethodologyResults', N'en', N'The sheet cannot be submitted: methodology results are stale — document inputs changed after the calculation run. Recalculate before submitting.', 1),
+    (N'err.ECR-SUB-4221.staleMethodologyResults', N'en', N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Recalculate before submitting.', 1),
     (N'err.ECR-PRD-4223.reopenPeriodFirst',     N'en', N'Period {periodKey} is closed: reopen the period first, then the sheet.', 1),
     (N'err.ECR-DOC-0409.reopenWrongState',      N'en', N'Only a submitted or approved sheet can be returned to work; the sheet is {status}.', 1),
     (N'err.ECR-DOC-0409.submitWrongState',      N'en', N'Only a draft or rejected sheet can be submitted; the sheet is {status}.', 1),
@@ -3697,7 +3697,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'publish.problem.ambiguousReference', N'en', N'Formula {formula}: reference !{name} is found in {count} imports ({candidates}).', 1),
     (N'methodologies.columnNotFound', N'en', N'No column matches. Search by column code or by part of its header.', 1),
     (N'documents.calculationResultsStale', N'en', N'These results are out of date', 1),
-    (N'documents.calculationResultsStaleHint', N'en', N'The inputs changed after the last recalculation, so these numbers no longer match the data. Recalculate the sheet before submitting it.', 1),
+    (N'documents.calculationResultsStaleHint', N'en', N'The input data or the calculation settings changed after the last recalculation, so these numbers are out of date. Recalculate the sheet before submitting it.', 1),
     (N'methodologies.publications', N'en', N'Publication log', 1),
     (N'methodologies.publicationsEmpty', N'en', N'No version of this methodology has been published yet.', 1),
     (N'methodologies.publishedAt', N'en', N'Published', 1),
@@ -3913,8 +3913,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'integrationAudit.scheduleDependencyCleared', N'en', N'Dependency of collection schedule {id} cleared: schedule {deleted} of entity "{entity}" was deleted.', 1),
     -- COLL:p3-audit-key ── кінець секції ──
     -- COLL:stale-ui ── банер "результати застаріли" у картці документа; ru/kz — порцією COLL:stale-ui нижче ──
-    (N'document.staleResults.hint', N'en', N'Input data was changed after the last calculation. Recalculate to refresh the results.', 1),
-    (N'document.staleResults.hintSince', N'en', N'Input data was changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
+    (N'document.staleResults.hint', N'en', N'Input data, calculation settings or the template version were changed after the last calculation. Recalculate to refresh the results.', 1),
+    (N'document.staleResults.hintSince', N'en', N'Input data, calculation settings or the template version were changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
     (N'documents.filterStale', N'en', N'Needs recalculation ({count})', 1),
     (N'documents.filterStaleNoCount', N'en', N'Needs recalculation', 1),
     (N'nav.documents.staleCount', N'en', N'{count} need recalculation', 1),

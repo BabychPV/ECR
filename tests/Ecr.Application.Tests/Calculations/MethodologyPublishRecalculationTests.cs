@@ -242,6 +242,10 @@ public sealed class MethodologyPublishRecalculationTests
         public Task<string?> RequestAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
             => throw new InvalidOperationException("per-period enqueue is not used: one job per document and year");
 
+        public Task<IReadOnlyList<CalculationTarget>> FilterRecalculableAsync(
+            IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+            => throw new NotSupportedException();
+
         public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
             long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
         {

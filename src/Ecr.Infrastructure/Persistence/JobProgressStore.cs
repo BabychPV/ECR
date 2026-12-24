@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Integration;
+using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -459,6 +460,11 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             query = query.Where(p => p.JobCode == code);
         }
 
+        if (filter.JobCodeSuffix is { Length: > 0 } suffix)
+        {
+            query = query.Where(p => p.JobCode.EndsWith(suffix));
+        }
+
         // ⛔ F4-01: рутина відсікається ДО `Take(limit)`. Фільтр після стелі (як клієнтський
         // `isShownInMyTasks`) не рятує: 50 свіжіших успішних перерахунків формул витісняли
         // готовий експорт із відповіді ще до того, як клієнт міг їх сховати. State/JobCode — у
@@ -476,11 +482,12 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             // Документні задачі — за проєктом документа; перерахунок проєкту — за префіксом цілі (черга в базі пише
             // її в `TargetKey`, Quartz — на початок `JobId`).
             var prefix = JobListKinds.ProjectTargetPrefix(projectId);
+            var months = ProjectMonthsJobs.TargetPrefixOf(projectId);
 
             query = query.Where(p =>
                 (p.DocumentId != null && db.Documents.Any(d => d.Id == p.DocumentId && d.ProjectId == projectId))
                 || (p.DocumentId == null
-                    && (p.JobId.StartsWith(prefix) || (p.TargetKey != null && p.TargetKey.StartsWith(prefix)))));
+                    && (p.JobId.StartsWith(prefix) || (p.TargetKey != null && (p.TargetKey.StartsWith(prefix) || p.TargetKey.StartsWith(months))))));
         }
 
         if (filter.ParentJobId is { Length: > 0 } parent)

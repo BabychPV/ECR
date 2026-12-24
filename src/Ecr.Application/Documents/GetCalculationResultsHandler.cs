@@ -86,14 +86,17 @@ public sealed class GetCalculationResultsHandler(
         if (scope is not null)
         {
             // Прив'язки заархівованого періоду — зі знімка (зміна прив'язки після архівації архівних цифр не міняє).
+            // R4: an approved month - the bindings of its approval.
             var bindings = archived
-                ? await snapshot!.GetColumnResultBindingsAsync(periodKey, scope.TableIds(), ct).ConfigureAwait(false)
-                : await methodologies.GetColumnResultBindingsAsync(scope.TableIds(), ct).ConfigureAwait(false);
+                ? await ResultBindings.ReadArchivedAsync(methodologies, snapshot!, documentId, periodKey, [periodKey], scope.TableIds(), ct)
+                    .ConfigureAwait(false)
+                : await ResultBindings.ReadAsync(methodologies, documentId, [periodKey], scope.TableIds(), ct).ConfigureAwait(false);
+            var ofAllTables = bindings.OfMonth(periodKey);
 
             // ⛔ D-401: результат з екземпляром таблиці відсікається точно — прив'язки лише ТІЄЇ таблиці,
             // що дала число (інакше однойменний вихід іншої таблиці з видимою колонкою відкривав би чуже).
             // Результати без екземпляра (прогони до D-401) — як і раніше, за кодом виходу.
-            Dictionary<long, int>? defByInstance = null;
+            Dictionary<long, TableInstanceRef>? byInstance = null;
             if (rowStore is not null
                 && rows.Any(r => r.TableInstanceId is not null)
                 && new Ecr.Domain.ValueObjects.PeriodKey(periodKey).IsValid)
@@ -101,7 +104,7 @@ public sealed class GetCalculationResultsHandler(
                 var instances = await rowStore
                     .GetTableInstancesAsync(documentId, new Ecr.Domain.ValueObjects.PeriodKey(periodKey), ct)
                     .ConfigureAwait(false);
-                defByInstance = instances.ToDictionary(i => i.TableInstanceId, i => i.TableDefId);
+                byInstance = instances.ToDictionary(i => i.TableInstanceId);
             }
             rows =
             [
@@ -110,13 +113,13 @@ public sealed class GetCalculationResultsHandler(
                     // ⛔ Рядок результату не знає своєї таблиці, тож вихід, прив'язаний і до видимої, і до схованої
                     // колонки, віддається лише коли читані ВСІ прив'язки (known limitation: вузький читач не бачить
                     // такий вихід цілком; точніше відсікання за SourceRowKey -> RowDef — backlog).
-                    var matching = bindings.Where(b =>
+                    var instance = r.TableInstanceId is { } id ? byInstance?.GetValueOrDefault(id) : null;
+                    var candidates = instance is null
+                        ? ofAllTables
+                        : bindings.Of(periodKey, instance.SheetCopyId, instance.TableDefId);
+                    var matching = candidates.Where(b =>
                         string.Equals(b.OutputCode, r.OutputCode, StringComparison.OrdinalIgnoreCase)
-                        && b.VersionIds.Contains(r.MethodologyVersionId)
-                        && (r.TableInstanceId is not { } instanceId
-                            || defByInstance is null
-                            || !defByInstance.TryGetValue(instanceId, out var tableDefId)
-                            || b.TableDefId == tableDefId)).ToList();
+                        && b.VersionIds.Contains(r.MethodologyVersionId)).ToList();
                     return matching.Count > 0 && matching.All(b => scope.CanReadColumn(b.ColumnDefId));
                 }),
             ];
@@ -166,5 +169,32 @@ public sealed class GetCalculationResultsHandler(
                 freshness.ChangedRegistryCodes,
                 r.TableInstanceId);
         })];
+    }
+
+    /// <summary>Registries changed after the calculation of the month, for a month that has no numbers to carry their codes.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Codes of the registries; empty - nothing changed, or the reader does not see the whole document.</returns>
+    /// <remarks>
+    /// fx-registry-use-complete: a document calculated only by template formulas has no rows in <see cref="HandleAsync"/>, yet it is
+    /// marked as out of date when a registry of its formulas changes. ⛔ A narrowed reader gets nothing, by the same rule as there.
+    /// </remarks>
+    public async Task<IReadOnlyList<string>> ChangedRegistriesAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireInAnyProjectAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        await DocumentVisibility
+            .RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, Permission, ct)
+            .ConfigureAwait(false);
+        if (await DocumentSheetVisibility.IsRestrictedInAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        var freshness = await Issues.SheetMonthState
+            .FreshnessAsync(methodologies, documentId, periodKey, tableDefIds: null, ct)
+            .ConfigureAwait(false);
+
+        return freshness.ChangedRegistryCodes ?? [];
     }
 }

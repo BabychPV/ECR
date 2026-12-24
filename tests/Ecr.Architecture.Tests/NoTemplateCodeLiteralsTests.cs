@@ -108,12 +108,12 @@ public sealed partial class NoTemplateCodeLiteralsTests
         new("src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs", "STREAM",
             "private const string StreamField = \"STREAM\";",
             "поле-посилання на потік у довідниках розподілу й прив'язки, які створює FlaringRegistryProvisioner"),
-        new("src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql", "AIR_SOURCES",
-            "ptt.Code = N'AIR_SOURCES'",
-            "звітний вид читає системну таблицю джерел типу AIR (SQL не бачить C#-константи)"),
-        new("src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql", "AIR_SOURCE_SUBSTANCES",
-            "ptt.Code = N'AIR_SOURCE_SUBSTANCES'",
-            "звітний вид читає системну таблицю речовин типу AIR"),
+        new("src/Ecr.Infrastructure/Persistence/Migrations/FR01FieldRolesData.cs", "AIR_SOURCES",
+            "(N''AIR_SOURCES'', N''air.sources'')",
+            "integ-permit-field-roles: one-time fill of roles - nothing in an existing database says which table it is"),
+        new("src/Ecr.Infrastructure/Persistence/Migrations/FR01FieldRolesData.cs", "AIR_SOURCE_SUBSTANCES",
+            "(N''AIR_SOURCE_SUBSTANCES'', N''air.sourceSubstances'')",
+            "integ-permit-field-roles: one-time fill of roles"),
     ];
 
     /// <summary>

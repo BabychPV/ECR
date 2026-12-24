@@ -27,8 +27,10 @@ import { RegistryDeletionPanel } from '@/features/registries/deletion/RegistryDe
 import {
   buildSaveRequest,
   draftLevelEdits,
+  draftRoleEdits,
   draftLinkEdits,
   type LevelEdits,
+  type RoleEdits,
   type LinkEdits,
   emptyField,
   emptyRule,
@@ -97,6 +99,7 @@ export function RegistryConstructorPage(): JSX.Element {
   const [reason, setReason] = useState('');
   const [linkEdits, setLinkEdits] = useState<LinkEdits>({});
   const [levelEdits, setLevelEdits] = useState<LevelEdits>({});
+  const [roleEdits, setRoleEdits] = useState<RoleEdits>({});
   const [tab, setTab] = useState('fields');
 
   const definition = useQuery({
@@ -282,6 +285,7 @@ export function RegistryConstructorPage(): JSX.Element {
       setNewFields([]);
       setLinkEdits({});
       setLevelEdits({});
+      setRoleEdits({});
       setReason('');
       return;
     }
@@ -290,6 +294,7 @@ export function RegistryConstructorPage(): JSX.Element {
     setNewFields(draftNewFields(saved, language()));
     setLinkEdits(draftLinkEdits(saved.fields, definition.data));
     setLevelEdits(draftLevelEdits(saved.fields, definition.data));
+    setRoleEdits(draftRoleEdits(saved.fields, definition.data));
     setReason(saved.reason);
   }, [definition.data, draft.data, draft.isPending]);
 
@@ -314,9 +319,9 @@ export function RegistryConstructorPage(): JSX.Element {
   const request = useMemo<SaveRegistryDefinitionDto | null>(
     () =>
       ready && definition.data !== undefined
-        ? buildSaveRequest(definition.data, rules, newFields, reason, language(), linkEdits, levelEdits)
+        ? buildSaveRequest(definition.data, rules, newFields, reason, language(), linkEdits, levelEdits, roleEdits)
         : null,
-    [ready, definition.data, rules, newFields, reason, linkEdits, levelEdits],
+    [ready, definition.data, rules, newFields, reason, linkEdits, levelEdits, roleEdits],
   );
 
   // ⚠ The seeding effect reads the current form via a ref: with `request` in the dependencies the seeding would fire
@@ -428,6 +433,8 @@ export function RegistryConstructorPage(): JSX.Element {
                   levelOptions={levelOptions}
                   levelEdits={levelEdits}
                   onChangeLevel={(fieldId, levelCode) => setLevelEdits((all) => ({ ...all, [fieldId]: levelCode }))}
+                  roleEdits={roleEdits}
+                  onChangeRole={(fieldId, role) => setRoleEdits((all) => ({ ...all, [fieldId]: role }))}
                   onAddField={() => setNewFields((all) => [...all, emptyField()])}
                   onChangeField={(index, field) =>
                     setNewFields((all) => all.map((item, i) => (i === index ? field : item)))

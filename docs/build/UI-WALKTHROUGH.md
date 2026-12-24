@@ -8,7 +8,7 @@
 грант `Write` на проєкт) і `e2e-admin` (повний набір, грант `Manage`).
 
 **Знімки:** 54 файли,
-`C:\Users\Babyc\AppData\Local\Temp\claude\H--ECR\c16aeaa2-e44e-49f8-bcd8-d2d38e467e8e\scratchpad\screens\`.
+`C:\Users\User\AppData\Local\Temp\claude\H--ECR\c16aeaa2-e44e-49f8-bcd8-d2d38e467e8e\scratchpad\screens\`.
 У репозиторій вони НЕ входять: `fullPage` на `/admin/ui-strings` — це 11.5 МБ
 одним файлом, а весь набір однаково перезнімається за 3.6 хвилини на стенді.
 Поруч зі знімками лежить `walkthrough.ndjson` — машинний журнал кожного екрана

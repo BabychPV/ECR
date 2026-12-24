@@ -88,7 +88,7 @@ public sealed class UpdatePermitHandler(
             throw PermitErrors.Overlap(permitId, other.Entry.Id, number);
         }
 
-        var values = PermitInput.HeaderValues(number, location, request.IssueDate, request.ActualEnd, request.ReportingFlags, clearEmpty: true);
+        var values = PermitInput.HeaderValues(view.Header, number, location, request.IssueDate, request.ActualEnd, request.ReportingFlags, clearEmpty: true);
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {

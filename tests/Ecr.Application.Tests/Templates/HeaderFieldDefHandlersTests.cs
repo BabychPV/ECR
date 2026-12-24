@@ -116,6 +116,28 @@ public sealed class HeaderFieldDefHandlersTests
         Assert.Equal("err.ECR-TMPL-0422.headerFieldDataTypeImmutable", error.Details!["messageKey"]);
     }
 
+    /// <summary>integ-registry-field-roles: the role stays when a client says nothing, moves only after it was removed.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "integ-registry-field-roles")]
+    public async Task Role_of_a_header_field_is_kept_removed_and_refused_when_taken_or_unfit()
+    {
+        const string role = "document.facility";
+        Assert.Equal(role, (await Save().HandleAsync(1, "Site", Command() with { SystemRole = role }, CancellationToken.None)).SystemRole);
+        Assert.Equal(role, (await Save().HandleAsync(1, "Site", Command(), CancellationToken.None)).SystemRole);
+
+        Assert.Equal("err.ECR-TMPL-0422.headerFieldRoleTaken", await RefusalAsync("Plant", Command() with { SystemRole = role }));
+        Assert.Equal("err.ECR-TMPL-0422.headerFieldRoleUnknown", await RefusalAsync("Plant", Command() with { SystemRole = "permit.number" }));
+        Assert.Equal(
+            "err.ECR-TMPL-0422.headerFieldRoleType", await RefusalAsync("Day", Command(dataType: CellDataType.Date) with { SystemRole = role }));
+
+        Assert.Null((await Save().HandleAsync(1, "Site", Command() with { SystemRole = "" }, CancellationToken.None)).SystemRole);
+        Assert.Equal(role, (await Save().HandleAsync(1, "Plant", Command() with { SystemRole = role }, CancellationToken.None)).SystemRole);
+    }
+
+    private async Task<object?> RefusalAsync(string code, SaveHeaderFieldDefCommand command)
+        => (await Assert.ThrowsAsync<BusinessRuleException>(() => Save().HandleAsync(1, code, command, CancellationToken.None))).Details!["messageKey"];
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task Довідник_на_полі_не_типу_Lookup_відхиляється_доменом()

@@ -74,8 +74,30 @@ public sealed partial class IntegrationCellPatcher(
     IPeriodStore? periods = null,
 
     // Values held back by an approved month. `null` (a direct constructor in tests) — nothing is recorded.
-    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : ICellPatcher
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
+    // The intent to recalculate the written documents, in the transaction of the write (RecalcIntentsAtCommit); `null` - a direct
+    // constructor in tests.
+    IRecalcOutbox? outbox = null) : ICellPatcher
 {
+    /// <summary>Intents of the writes whose recalculation the caller has not queued yet.</summary>
+    private List<RecalcIntentTicket> _stored = [];
+
+    /// <inheritdoc />
+    public async Task RecalculationQueuedAsync(CancellationToken ct)
+    {
+        if (outbox is null || _stored.Count == 0)
+        {
+            return;
+        }
+
+        var queued = _stored;
+        _stored = [];
+        await outbox.DoneByCallerAsync(queued, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public void LeaveRecalculationToDispatcher() => _stored = [];
+
     /// <summary>How many times to try a write if the row was changed between reading and writing.</summary>
     public const int MaxAttempts = 3;
 
@@ -242,6 +264,8 @@ public sealed partial class IntegrationCellPatcher(
 
         public long DocumentId { get; set; }
 
+        public int ProjectId { get; set; }
+
         public int TableDefId { get; set; }
 
         public Dictionary<int, ColumnDef> ColumnById { get; set; } = [];
@@ -326,17 +350,25 @@ public sealed partial class IntegrationCellPatcher(
                     writing.Add(target);
                 }
 
-                outcomes = writing.Count == 0
-                    ? []
-                    : await patch
-                    .HandleManyAsync(
-                        [.. writing.Select(t => new PatchCellsRequest(
-                            t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows)
-                        {
-                            Sources = SourcesOf(t.Cells),
-                        })],
-                        ct)
-                    .ConfigureAwait(false);
+                if (writing.Count == 0)
+                {
+                    // Still not the end: a month returned meanwhile is planned again, and the values that do not wait any more are released.
+                    outcomes = [];
+                }
+                else
+                {
+                    using var intents = RecalcIntentsAtCommit.Begin(
+                        db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))), _stored);
+                    outcomes = await patch
+                        .HandleManyAsync(
+                            [.. writing.Select(t => new PatchCellsRequest(
+                                t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows)
+                            {
+                                Sources = SourcesOf(t.Cells),
+                            })],
+                            ct)
+                        .ConfigureAwait(false);
+                }
             }
 
             var raced = pending.Where(t => t.PlanAgain).ToList();
@@ -412,25 +444,26 @@ public sealed partial class IntegrationCellPatcher(
     {
         // Asked in the query that runs anyway: with nothing waiting there is not one command more.
         var asksWaiting = waiting is not null && targets.Any(t => t.Cells.Any(c => c.Waiting is not null));
-        Dictionary<long, (int TableDefId, long DocumentId, long? SheetCopyId, int PeriodKey, bool HasWaiting)> found;
+        Dictionary<long, (int TableDefId, long DocumentId, long? SheetCopyId, int PeriodKey, int ProjectId, bool HasWaiting)> found;
         if (targets.Count == 1)
         {
             var only = targets[0];
             var one = await db.TableInstances
                 .AsNoTracking()
                 .Where(t => t.Id == only.TableInstanceId && t.PeriodKeyValue == only.PeriodKey.Value)
-                .Select(t => new
+                .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new
                 {
                     t.Id,
                     t.TableDefId,
                     t.DocumentId,
                     t.SheetCopyId,
                     t.PeriodKeyValue,
+                    d.ProjectId,
                     HasWaiting = asksWaiting && db.WaitingCellValues.Any(w => w.DocumentId == t.DocumentId && w.TableDefId == t.TableDefId),
                 })
                 .FirstOrDefaultAsync(ct)
                 .ConfigureAwait(false);
-            found = one is null ? [] : new() { [one.Id] = (one.TableDefId, one.DocumentId, one.SheetCopyId, one.PeriodKeyValue, one.HasWaiting) };
+            found = one is null ? [] : new() { [one.Id] = (one.TableDefId, one.DocumentId, one.SheetCopyId, one.PeriodKeyValue, one.ProjectId, one.HasWaiting) };
         }
         else
         {
@@ -439,16 +472,17 @@ public sealed partial class IntegrationCellPatcher(
             found = await db.TableInstances
                 .AsNoTracking()
                 .Where(t => periods.Contains(t.PeriodKeyValue) && ids.Contains(t.Id))
-                .Select(t => new
+                .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new
                 {
                     t.Id,
                     t.TableDefId,
                     t.DocumentId,
                     t.SheetCopyId,
                     t.PeriodKeyValue,
+                    d.ProjectId,
                     HasWaiting = asksWaiting && db.WaitingCellValues.Any(w => w.DocumentId == t.DocumentId && w.TableDefId == t.TableDefId),
                 })
-                .ToDictionaryAsync(t => t.Id, t => (t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, t.HasWaiting), ct)
+                .ToDictionaryAsync(t => t.Id, t => (t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, t.ProjectId, t.HasWaiting), ct)
                 .ConfigureAwait(false);
         }
 
@@ -473,6 +507,7 @@ public sealed partial class IntegrationCellPatcher(
             target.TableDefId = instance.TableDefId;
             target.DocumentId = instance.DocumentId;
             target.HasWaiting = instance.HasWaiting;
+            target.ProjectId = instance.ProjectId;
         }
 
         var live = targets.Where(t => t.Pending).ToList();

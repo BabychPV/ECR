@@ -39,7 +39,7 @@ function problem(errorCode: string): EcrApiError {
 /** Відповідь сервера: те, що надіслали, з новим токеном. */
 function echo(rowVersion: string) {
   return (_code: string, body: Parameters<typeof typesApi.replacePermitType>[1]) =>
-    Promise.resolve(permitType({ ...body, rowVersion }));
+    Promise.resolve(permitType({ ...body, headerFields: body.headerFields ?? [], rowVersion }));
 }
 
 async function open(type = permitType()) {

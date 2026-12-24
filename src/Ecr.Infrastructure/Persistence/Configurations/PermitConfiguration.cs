@@ -73,6 +73,11 @@ public sealed class PermitTypeTableConfiguration : IEntityTypeConfiguration<Perm
         builder.HasIndex(x => new { x.PermitTypeDefId, x.Code })
                .IsUnique().HasDatabaseName("UQ_PermitTypeTable");
 
+        // integ-permit-field-roles: one table per role in a permit type.
+        builder.Property(x => x.SystemRole).HasMaxLength(64);
+        builder.HasIndex(x => new { x.PermitTypeDefId, x.SystemRole }).IsUnique().HasFilter("[SystemRole] IS NOT NULL")
+               .HasDatabaseName("UX_PermitTypeTable_SystemRole");
+
         // Реєстр — таблиця рівно одного типу: інакше правка складу одного типу
         // мовчки змінила б інший.
         builder.HasIndex(x => x.RegistryDefId)

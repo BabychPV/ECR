@@ -66,7 +66,8 @@ public sealed class LeaveAsApprovedHandler(
             // The sheet is not approved any more: there is nothing to leave, the person looks again.
             throw decision.Reason == EditDenyReason.BusinessRule && !profile.IsIntegrationWriter
                 ? Changed(WaitingMatch.ApprovalChanged)
-                : ReopenDocumentHandler.ReopenDenied(request.SheetDefId, decision);
+                : await ReopenDocumentHandler
+                    .ReopenDeniedAsync(documents, documentId, request.SheetDefId, request.SheetCopyId, decision, ct).ConfigureAwait(false);
         }
 
         var blocking = new WaitingBlockingPeriod(request.SheetDefId, request.SheetCopyId, period.Value);

@@ -37,7 +37,8 @@ public static partial class StartupSequence
     /// <summary>Whether this start is for the seed only (<see cref="SeedOnlyKey"/>).</summary>
     /// <param name="configuration">The configuration of the host.</param>
     /// <returns><c>true</c> - the host must not run.</returns>
-    public static bool IsSeedOnly(IConfiguration configuration) => configuration.GetValue<bool>(SeedOnlyKey);
+    public static bool IsSeedOnly(IConfiguration configuration)
+        => bool.TryParse(configuration[SeedOnlyKey], out var value) && value; // an empty value is «not set», not a crash
 
     /// <summary>Виконує кроки старту в порядку, заданому B01 §6.3.</summary>
     public static async Task RunEcrStartupSequenceAsync(this WebApplication app)
@@ -343,6 +344,13 @@ public static partial class StartupSequence
             LogReportViewsFailed(logger, ex.Message);
         }
 
+        // 5c) fx-registry-use-complete: which registries the versions published before this rule read. Too long for the start (42 s for 210
+        //     versions): one job, only while something is left. After step 5, so that the new job isn't taken for an abandoned one.
+        await RegistryUseCompletionBackfill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+
+        // 5d) fx-month-rows-two-numbers: the months of the rows of year tables, once after the update.
+        await RowMonthFill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+
         Lap(logger, lap, "4b вʼюхи rpt.v_* (постановка)");
 
         // ⚠ Запас партицій окремим кроком тут більше не рахується: його
@@ -391,7 +399,7 @@ public static partial class StartupSequence
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: seed only (Startup:SeedOnly) - done, no background jobs; the process ends.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Startup: seed only (Startup:SeedOnly) - done, no background jobs; the process ends.")]
     private static partial void LogSeedOnlyDone(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Startup: delayed enqueues lost by a restart, re-enqueued: {Count}.")]

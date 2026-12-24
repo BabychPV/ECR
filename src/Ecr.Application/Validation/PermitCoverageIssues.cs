@@ -1,4 +1,5 @@
 // src/Ecr.Application/Validation/PermitCoverageIssues.cs
+using Ecr.Application.Localization;
 using Ecr.Application.Permits.Validity;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -145,6 +146,8 @@ public static class PermitCoverageIssues
         var ids = permitInstances.ConvertAll(i => i.TableInstanceId);
         var slices = await cells.ReadSlicesAsync(ids, periodKey, ct).ConfigureAwait(false);
         var rowIdsByInstance = await rows.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
+        (rowIdsByInstance, slices) = await Security.LateRows
+            .LeaveOutAsync(rows, Security.LateRowsOf.Month, periodKey, rowIdsByInstance, slices, ct).ConfigureAwait(false);
 
         // Rows with a permit: instance → row → its cells.
         var byRow = new List<(TableInstanceRef Instance, long RowId, Dictionary<int, CellValueData> Cells)>();
@@ -348,7 +351,7 @@ public static class PermitCoverageIssues
                 var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["month"] = unit.Label,
-                    ["column"] = cell.HeaderL10n.Get("en") ?? cell.Code,
+                    ["column"] = MessageNames.Text(cell.HeaderL10n, language, cell.Code),
                     ["permits"] = permits,
                 };
                 messages.Add(new ValidationMessage(
@@ -431,6 +434,8 @@ public static class PermitCoverageIssues
         var ids = relying.ConvertAll(i => i.TableInstanceId);
         var slices = await cells.ReadSlicesAsync(ids, periodKey, ct).ConfigureAwait(false);
         var keys = await rows.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
+        (keys, slices) = await Security.LateRows
+            .LeaveOutAsync(rows, Security.LateRowsOf.Month, periodKey, keys, slices, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
 
         foreach (var instance in relying)
@@ -467,7 +472,7 @@ public static class PermitCoverageIssues
                         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
                         {
                             ["month"] = unit.Label,
-                            ["column"] = cell.HeaderL10n.Get("en") ?? cell.Code,
+                            ["column"] = MessageNames.Text(cell.HeaderL10n, language, cell.Code),
                             ["permits"] = permits,
                         };
                         messages.Add(new ValidationMessage(
@@ -495,10 +500,11 @@ public static class PermitCoverageIssues
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["permit"] = entry.DisplayL10n.Get("en") is { Length: > 0 } shown ? shown : entry.Code,
-            ["column"] = permitColumn.HeaderL10n.Get("en") ?? permitColumn.Code,
+            ["column"] = permitColumn.Code,
             ["month"] = month.ToString("MM.yyyy", System.Globalization.CultureInfo.InvariantCulture),
             ["days"] = PermitMonthCoverage.DescribeDays(days),
         };
+        MessageNames.Store(parameters, "column", permitColumn.HeaderL10n);
 
         return new ValidationMessage(
             ValidationSeverity.Warning,
@@ -565,7 +571,7 @@ public static class PermitCoverageIssues
             var calculatedUncovered = PermitMonthCoverage.Uncovered(entry.ValidFrom, entry.ValidTo, byKind.CalculatedOnly);
             if (calculatedUncovered.Count > 0)
             {
-                messages.Add(HeaderCalculatedMessage(field.Code, entry, calculatedUncovered, language));
+                messages.Add(HeaderCalculatedMessage(field, entry, calculatedUncovered, language));
             }
 
             var uncovered = PermitMonthCoverage.Uncovered(entry.ValidFrom, entry.ValidTo, byKind.WithData);
@@ -574,7 +580,7 @@ public static class PermitCoverageIssues
                 continue;
             }
 
-            var parameters = Parameters(entry, uncovered, field.Code);
+            var parameters = MessageNames.Store(Parameters(entry, uncovered, field.Code), "column", field.LabelL10n);
             messages.Add(new ValidationMessage(
                 ValidationSeverity.Error,
                 ErrorCodes.HeaderValueInvalid,
@@ -593,8 +599,7 @@ public static class PermitCoverageIssues
     private static ValidationMessage RowMessage(
         int tableDefId, string? rowKey, ColumnDef column, RegistryEntry entry, IReadOnlyList<DateOnly> uncovered, string language)
     {
-        // ⚠ Stored parameters are read in any language: the column by its default (en) header, as the permit number.
-        var parameters = Parameters(entry, uncovered, column.HeaderL10n.Get("en") ?? column.Code);
+        var parameters = Parameters(entry, uncovered, MessageNames.Text(column.HeaderL10n, language, column.Code));
         return new ValidationMessage(
             ValidationSeverity.Error,
             RowRuleCode,
@@ -610,7 +615,7 @@ public static class PermitCoverageIssues
     private static ValidationMessage CalculatedMessage(
         int tableDefId, string? rowKey, ColumnDef column, RegistryEntry entry, IReadOnlyList<DateOnly> uncovered, string language)
     {
-        var parameters = Parameters(entry, uncovered, column.HeaderL10n.Get("en") ?? column.Code);
+        var parameters = Parameters(entry, uncovered, MessageNames.Text(column.HeaderL10n, language, column.Code));
         var key = uncovered.Count == 1
             ? ValidationMessageTemplates.PermitCalculatedNotCoveringOne
             : ValidationMessageTemplates.PermitCalculatedNotCovering;
@@ -627,9 +632,9 @@ public static class PermitCoverageIssues
     }
 
     private static ValidationMessage HeaderCalculatedMessage(
-        string fieldCode, RegistryEntry entry, IReadOnlyList<DateOnly> uncovered, string language)
+        HeaderFieldDef field, RegistryEntry entry, IReadOnlyList<DateOnly> uncovered, string language)
     {
-        var parameters = Parameters(entry, uncovered, fieldCode);
+        var parameters = MessageNames.Store(Parameters(entry, uncovered, field.Code), "column", field.LabelL10n);
         var key = uncovered.Count == 1
             ? ValidationMessageTemplates.PermitHeaderCalculatedNotCoveringOne
             : ValidationMessageTemplates.PermitHeaderCalculatedNotCovering;

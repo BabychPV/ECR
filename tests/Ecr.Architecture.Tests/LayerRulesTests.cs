@@ -178,6 +178,10 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Security/AccessDecisionService.cs", "db.Projects", 1),
         ("src/Ecr.Infrastructure/Security/ResourceNameResolver.cs", "db.Projects", 1),
 
+        // Settings of the site and the journal of deleted connections: tens.
+        ("src/Ecr.Infrastructure/Persistence/PeriodStore.cs", "db.PeriodPolicies", 1),
+        ("src/Ecr.Infrastructure/Persistence/Deletion/SourceDeletionStore.cs", "db.SourceDeletions", 1),
+
         // Permit groups and types: tens. A missing one takes its rows off the permit sheets.
         ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroups", 4),
         ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroupMembers", 1),
@@ -185,12 +189,22 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs", "db.PermitTypeDefs", 2),
         ("src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs", "db.PermitTypeTables", 2),
 
+        // Channels, their roles and the rules of notifications: handfuls. One left out is a person who is not told.
+        ("src/Ecr.Infrastructure/Notifications/NotificationStore.cs", "db.NotificationChannels", 1),
+        ("src/Ecr.Infrastructure/Notifications/NotificationStore.cs", "db.NotificationChannelRoles", 1),
+        ("src/Ecr.Infrastructure/Notifications/NotificationStore.cs", "db.NotificationRules", 1),
+        ("src/Ecr.Infrastructure/Notifications/NotificationDispatchStore.cs", "db.NotificationChannels", 1),
+        ("src/Ecr.Infrastructure/Notifications/NotificationDispatchStore.cs", "db.NotificationRules", 1),
+
         // A unit or an edge left out is a wrong conversion or a result that is not recalculated.
         ("src/Ecr.Infrastructure/Persistence/UnitCatalog.cs", "db.Units", 1),
         ("src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs", "db.MethodologyDependencies", 1),
 
         // Not a whole table: the document and the month are in the query this one is built on.
         ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)", 1),
+
+        // Reads no table: one row for each month the caller put into the parameter.
+        ("src/Ecr.Infrastructure/Persistence/MonthTemplateVersions.cs", "FROM OPENJSON({json})", 1),
     ];
 
     /// <summary>

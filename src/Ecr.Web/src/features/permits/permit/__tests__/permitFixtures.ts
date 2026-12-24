@@ -47,6 +47,7 @@ export function permitType(): PermitType {
     hasUnpublishedChanges: false,
     rowVersion: 'type-rv',
     headerFields: [],
+    headerRoles: [],
     rules: [],
     publishedAt: null,
     updatedAt: null,

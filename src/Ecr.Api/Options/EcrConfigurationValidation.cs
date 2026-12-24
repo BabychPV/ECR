@@ -138,6 +138,7 @@ public static partial class EcrConfigurationValidation
         ("Jobs:RecalcOutbox:IntervalSeconds", 1), // how often recalculations that could not be queued are tried again; one short read when there are none
         ("Jobs:RecalcOutbox:ApprovedOverrideHours", 1), // how long after the confirmation a delayed recalculation may still rewrite approved months
         ("Jobs:RecalcOutbox:RetentionDays", 1), // how long the record of a queued recalculation is kept
+        (Infrastructure.Jobs.SourceCascadePendingGate.HoldMinutesKey, 1), // how long submit and approve wait for a stored recalculation that cannot be read
         // Unwritten formula cells one step may hold in memory: zero would refuse every recalculation.
         (Ecr.Application.Recalculation.FormulaWriteDeferral.MaxCellsKey, 1),
 
@@ -173,6 +174,7 @@ public static partial class EcrConfigurationValidation
         // ✎ integ-rds-max-columns: межа колонок звітного набору; верхня межа 4000 — нижче.
         (Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsKey, 1),
         ("Calculations:MaxParallelism", 1),
+        ("Calculations:ApprovedBindingsInMemory", 0), // result bindings of approved months one process keeps in memory (about 200 bytes each); 0 - none
         ("Calculations:MaxInputCellsPerBinding", 1),
 
         // ── PSS-21 (лейн L7 pss-script-security): бюджет рядка скрипта й межі прогонів/перевірок скрипта ──
@@ -203,7 +205,10 @@ public static partial class EcrConfigurationValidation
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.LogPauseSecondsKey, 0),
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.MaxLogPausesKey, 0),
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.CheckpointEveryBatchesKey, 1),
-        (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.NotDeletingAfterHoursKey, 1),
+        (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.NotDeletingAfterHoursKey, Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MinHours),
+
+        // The card "consistency" has a limit of its own; the upper limit of both (720) is checked below.
+        (Ecr.Infrastructure.Jobs.NightlyOverdueLimit.ConsistencyCheckHoursKey, Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MinHours),
 
         // R2: поріг рядків ext.RawDataPoint у картці db; 0 вимикає перевірку, від'ємне — помилка.
         (RawDataPointHealthKey, 0),
@@ -464,6 +469,21 @@ public static partial class EcrConfigurationValidation
             && flertPercentValue > 100)
         {
             problems.Add(Describe(flertPercentKey, flertPercent, "очікується ціле число від 0 до 100 (відсотків)"));
+        }
+
+        // A limit above 30 days warns nobody, and one above the range of a time span made /health/ready answer 503.
+        foreach (var overdueKey in Ecr.Infrastructure.Jobs.NightlyOverdueLimit.Keys)
+        {
+            if (Value(configuration, overdueKey) is { } overdue
+                && int.TryParse(overdue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var overdueValue)
+                && overdueValue > Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MaxHours)
+            {
+                problems.Add(Describe(
+                    overdueKey, overdue,
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"expected a whole number of hours from {Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MinHours} to {Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MaxHours}")));
+            }
         }
 
         // source-test-hang: дедлайн перевірки з'єднання понад 90 с клієнт не дочекається (він перериває запит за 90 + 15 с).

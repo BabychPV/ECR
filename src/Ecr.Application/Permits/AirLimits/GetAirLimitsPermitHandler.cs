@@ -26,15 +26,15 @@ public sealed class GetAirLimitsPermitHandler(
     {
         var (type, entry) = await new PermitLocator(permits, registries, access, currentUser)
             .FindAsync(permitId, Permission, GrantLevel.Read, ct).ConfigureAwait(false);
-        if (!string.Equals(type.Code, AirLimitsSchema.TypeCode, StringComparison.Ordinal))
+        var data = accessor.Data;
+        if (!await data.SelectAsync(type.Code, ct).ConfigureAwait(false))
         {
             throw PermitErrors.NotFound(permitId);
         }
 
-        var data = accessor.Data;
         var tables = await data.TablesAsync(ct).ConfigureAwait(false);
-        var number = (await data.ReadAsync(tables.Header, [permitId], ct).ConfigureAwait(false)).GetValueOrDefault(permitId)?.Text("Permit_Number")
-                     ?? entry.Code;
+        var header = (await data.ReadAsync(tables.Header, [permitId], ct).ConfigureAwait(false)).GetValueOrDefault(permitId);
+        var number = (header is null ? null : tables.PermitNumber(header)) ?? entry.Code;
 
         var sourceIds = await data.EntriesPointingAtAsync(tables.Sources, PermitHeaderFields.PermitFieldCode, [permitId], ct).ConfigureAwait(false);
         var sources = await data.ReadAsync(tables.Sources, sourceIds, ct).ConfigureAwait(false);

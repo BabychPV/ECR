@@ -26,6 +26,13 @@ export async function waitCalcIdle(
 }
 
 /**
+ * Whether a refused submission or decision (422) only waits for a recalculation: it changed nothing and may be sent again. ⛔ By the key of the
+ * message, not by its words: five specs looked for «recalculated», the text was improved, and all of them stopped waiting (run 51430932400).
+ */
+export const waitsForRecalculation = (body: string): boolean =>
+  /err\.ECR-SUB-4221\.(ownRecalculationPending|projectRecalculationPending|registryRecalculationPending|sourceCascadePending|publishWaiting|publishFailing|publishSourceFailing|publishNotPrepared|queueFailing|queueSourceFailing)/.test(body);
+
+/**
  * ✎ fx-test-flakes (liveStatus.spec.ts:227, ECR-SUB-4221 «being recalculated» на 9-й секунді): calc-status показує лише
  * перерахунки документа (`activeJobs`) і застарілі результати, а ворота подання (`SourceCascadePendingGate`) дивляться ще й
  * на задачі формул і відкладені автоперерахунки, тож між правкою і постановкою такої задачі `calc-status` уже «idle», а
@@ -42,7 +49,7 @@ export async function submitWhenRecalcDone(
   for (;;) {
     const response = await request.post(`/api/v1/documents/${String(documentId)}/submit`, { data });
     if (response.status() !== 422 || Date.now() > deadline) return response;
-    if (!/ownRecalculationPending|sourceCascadePending|publishWaiting|publishFailing|publishSourceFailing|publishNotPrepared|being recalculated/.test(await response.text())) return response;
+    if (!waitsForRecalculation(await response.text())) return response;
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
 }

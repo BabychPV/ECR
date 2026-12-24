@@ -47,7 +47,7 @@ const sample: TreeNode[] = [
   node(5, 4, '1085', 'nae', 1),
   node(6, 4, '1086', 'nae', 2),
   node(7, 4, '1087', 'nae', 3, { retired: true }),
-  node(8, 2, 'Island_A', 'site', 2),
+  node(8, 2, 'Islet_X', 'site', 2),
   node(9, null, 'Mangistau', 'region', 2),
   node(10, 9, 'ZPK_1', 'site'),
 ];
@@ -70,11 +70,11 @@ describe('visibleRows', () => {
     const rows = visibleRows(index, new Set([1, 2, 3, 4]), false);
 
     expect(rows.map((row) => row.node.label)).toEqual([
-      'Atyrau', 'Offshore', 'Barges', 'Generator', '1085', '1086', '1087', 'Island_A', 'Mangistau',
+      'Atyrau', 'Offshore', 'Barges', 'Generator', '1085', '1086', '1087', 'Islet_X', 'Mangistau',
     ]);
     const nae = rows.find((row) => row.node.label === '1086');
     expect(nae).toMatchObject({ level: 5, posInSet: 2, setSize: 3, hasChildren: false });
-    expect(rows.find((row) => row.node.label === 'Island_A')).toMatchObject({ level: 3, posInSet: 2, setSize: 2 });
+    expect(rows.find((row) => row.node.label === 'Islet_X')).toMatchObject({ level: 3, posInSet: 2, setSize: 2 });
   });
 
   it('пошук (expandAll) розгортає все, незалежно від набору розгорнутих', () => {
@@ -197,7 +197,7 @@ describe('moveTargets', () => {
 
     expect(all.items).toHaveLength(1);
     expect(all.total).toBeGreaterThan(1);
-    expect(moveTargets(index, levels, naeNode, 'island', 50).items.map((item) => item.node.label)).toEqual(['Island_A']);
+    expect(moveTargets(index, levels, naeNode, 'islet', 50).items.map((item) => item.node.label)).toEqual(['Islet_X']);
   });
 
   it('виведений вузол не пропонується батьком', () => {
@@ -300,7 +300,7 @@ describe('typeahead', () => {
   it('кілька літер уточнюють з поточного рядка', () => {
     const labels = rows.map((row) => row.node.label);
 
-    expect(typeaheadTarget(rows, labels.indexOf('Island_A'), 'isl')?.node.label).toBe('Island_A');
+    expect(typeaheadTarget(rows, labels.indexOf('Islet_X'), 'isl')?.node.label).toBe('Islet_X');
     expect(typeaheadTarget(rows, 0, 'zpk')?.node.label).toBe('ZPK_1');
   });
 });

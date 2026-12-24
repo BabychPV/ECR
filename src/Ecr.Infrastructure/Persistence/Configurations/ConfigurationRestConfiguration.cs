@@ -59,6 +59,12 @@ public sealed class FormulaDefConfiguration : IEntityTypeConfiguration<FormulaDe
         // `RegistryDef.Fields`.
         builder.HasOne<TableDef>().WithMany(t => t.Formulas).HasForeignKey(x => x.TableDefId)
                .HasConstraintName("FK_Formula_Table");
+
+        // Which table a formula belongs to, without its text: the staleness marks ask it for every formula that reads a registry
+        // (StaleFormulaRegistries). 107,000 formulas: 250 pages instead of 8,190.
+        builder.HasIndex(x => x.TableDefId)
+               .HasDatabaseName("IX_FormulaDef_Table")
+               .IncludeProperties(x => new { x.IsDeleted });
     }
 }
 
@@ -418,6 +424,11 @@ public sealed class RegistryFieldDefConfiguration : IEntityTypeConfiguration<Reg
                .OnDelete(DeleteBehavior.Restrict)
                .HasConstraintName("FK_RegField_Level");
         builder.HasIndex(x => x.LevelId).HasDatabaseName("IX_RegistryFieldDef_Level").HasFilter("[LevelId] IS NOT NULL");
+
+        // integ-permit-field-roles: one field per role in a registry.
+        builder.Property(x => x.SystemRole).HasMaxLength(64);
+        builder.HasIndex(x => new { x.RegistryDefId, x.SystemRole }).IsUnique().HasFilter("[SystemRole] IS NOT NULL")
+               .HasDatabaseName("UX_RegistryFieldDef_SystemRole");
     }
 }
 
@@ -474,6 +485,12 @@ public sealed class CalculationBindingConfiguration : IEntityTypeConfiguration<C
         builder.Property(x => x.IsActive).HasDefaultValue(true, "DF_CalcBind_Act");
         builder.HasIndex(x => new { x.ColumnDefId, x.MethodologyId, x.OutputCode })
                .IsUnique().HasDatabaseName("UQ_CalculationBinding");
+
+        // R4: every final approval, grid and run reads the bindings of a few tables; without the index each reads the bindings of
+        // all versions. Covering, or the server goes back to the scan for a large sheet.
+        builder.HasIndex(x => x.TableDefId)
+               .IncludeProperties(x => new { x.IsActive, x.ColumnDefId, x.MethodologyId, x.OutputCode, x.MatchJson })
+               .HasDatabaseName("IX_CalculationBinding_Table");
 
         // ⛔ Q-222: були в 02a-db-schema.md (FK_CalcBind_Table/_Column), ніколи
         // не потрапили в цю конфігурацію. MethodologyId навмисно без FK — так

@@ -29,6 +29,18 @@ public interface ISourceCascadePendingGate
     public Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct);
 
     /// <summary>
+    /// The stored recalculation that cannot be read, behind <see cref="CascadePendingReason.NotQueued"/> and
+    /// <see cref="CascadePendingReason.NotQueuedOverdue"/>: how long it waits and how long it still holds the month. Asked right
+    /// after <see cref="GetPendingReasonAsync"/> for the same month it costs no command.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The waiting recalculation; <c>null</c> - none waits.</returns>
+    public Task<WaitingRecalculation?> GetWaitingAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<WaitingRecalculation?>(null);
+
+    /// <summary>
     /// integ-recalc-self-heal: which published methodology holds the month and how its recalculation is doing, for the text of the
     /// refusal. Asked only after <see cref="CascadePendingReason.PublishedMethodology"/>.
     /// </summary>
@@ -38,6 +50,29 @@ public interface ISourceCascadePendingGate
     /// <returns>The publish; <c>null</c> - no publish holds the month any more.</returns>
     public Task<PublishHold?> GetPublishHoldAsync(long documentId, int periodKey, CancellationToken ct)
         => Task.FromResult<PublishHold?>(null);
+
+    /// <summary>
+    /// The month waits for a recalculation that could not be queued (after a version migration or an approval of a source sheet), so
+    /// nothing runs now: the refusal says so instead of "is being recalculated". Asked only after
+    /// <see cref="CascadePendingReason.OwnRecalculation"/> or <see cref="CascadePendingReason.SourceCascade"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The failed attempts and the next one; <c>null</c> - a job is waiting or running, or the first attempt is still ahead.</returns>
+    public Task<QueueHold?> GetQueueHoldAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<QueueHold?>(null);
+
+    /// <summary>
+    /// The job of many documents that holds the month before the document has a job of its own (the recalculation of the whole project, or the
+    /// one after a change of a registry), for the text of the refusal. Asked only after <see cref="CascadePendingReason.OwnRecalculation"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The job; <c>null</c> - the document has a job of its own (the page shows it), or nothing holds the month any more.</returns>
+    public Task<SharedJobHold?> GetSharedJobAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<SharedJobHold?>(null);
 
     /// <summary>
     /// The numbers of this month were calculated from source data that has changed since, and nothing is queued that would calculate
@@ -56,6 +91,12 @@ public interface ISourceCascadePendingGate
         => Task.FromResult(false);
 }
 
+/// <summary>A stored recalculation of documents of the project (<see cref="IRecalcOutbox"/>) that cannot be read: nobody knows which documents.</summary>
+/// <param name="IntentId">The record, as the nightly check and the service log name it.</param>
+/// <param name="WaitingMinutes">Whole minutes since it was stored.</param>
+/// <param name="HeldMinutes">Submit and approve wait at most this many minutes more; 0 - they do not wait any longer.</param>
+public sealed record WaitingRecalculation(long IntentId, int WaitingMinutes, int HeldMinutes);
+
 /// <summary>A published methodology whose recalculation of a document is not queued yet.</summary>
 /// <param name="IntentId">Stored recalculation, as the service log names it.</param>
 /// <param name="Methodology">Name of the methodology in the language of the reader.</param>
@@ -69,6 +110,20 @@ public sealed record PublishHold(
     long IntentId, string Methodology, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes,
     IReadOnlyList<int> PeriodKeys, string? SourceDocument, long? SourceDocumentId = null);
 
+/// <summary>A job of many documents that waits or runs.</summary>
+/// <param name="OfRegistry">After a change of a registry; otherwise the recalculation of the whole project.</param>
+/// <param name="Percent">How far it is; 0 - it waits.</param>
+/// <param name="Ahead">Jobs before it in its queue; at most 1000 are counted.</param>
+/// <param name="Minutes">How long ago it was asked for.</param>
+public sealed record SharedJobHold(bool OfRegistry, int Percent, int Ahead, int Minutes);
+
+/// <summary>A recalculation of a document that could not be queued yet.</summary>
+/// <param name="IntentId">Stored recalculation, as the service log names it.</param>
+/// <param name="FailedAttempts">How many attempts to queue it failed; at least 1.</param>
+/// <param name="NextAttemptAt">When the system tries again (UTC).</param>
+/// <param name="RetryInMinutes">The same from now, rounded up, at least 1.</param>
+public sealed record QueueHold(long IntentId, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes);
+
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>
 public enum CascadePendingReason
 {
@@ -80,6 +135,19 @@ public enum CascadePendingReason
 
     /// <summary>Власна жива задача перерахунку чи формул самого документа (натискання, <c>-auto</c>, формули, SHEETNAME…).</summary>
     OwnRecalculation = 2,
+
+    /// <summary>
+    /// A stored recalculation of documents of the project cannot be read, so it may concern this one. It holds for a limited time: it never
+    /// becomes a job by itself. One that can be read holds as the job it turns into (<see cref="OwnRecalculation"/>,
+    /// <see cref="SourceCascade"/>), without a limit.
+    /// </summary>
+    NotQueued = 3,
+
+    /// <summary>
+    /// The same, but it waits longer than the limit. It holds NOTHING (<see cref="ISourceCascadePendingGate.IsPendingAsync"/> is
+    /// <c>false</c>): one broken record must not stop a project for good. "Validate" warns about it.
+    /// </summary>
+    NotQueuedOverdue = 4,
 
     /// <summary>
     /// integ-recalc-self-heal: a methodology was published and its recalculation of the document, or of a source document, is not

@@ -858,6 +858,47 @@
   white-space: nowrap;
 }
 
+/*
+ * fx-small-findings AC-3 (`headerEnds.ts`): long headers that differ only at the end. The start gives way with an ellipsis, the end
+ * is whole: on the second line, or after the start when the name has one line only (a unit line stands under it).
+ */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> .ecr-header-ends:only-child),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name > :first-child:not(.ecr-header-ends):has(> .ecr-header-ends:only-child) {
+  display: block;
+  max-width: 100%;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name .ecr-header-ends:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 2.2em;
+  overflow: hidden;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric .ecr-header-two-line > .ecr-header-name .ecr-header-ends:first-child {
+  justify-content: flex-end;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-ends:first-child {
+  flex-wrap: nowrap;
+  max-height: 1.1em;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-ends > .ecr-header-start,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-ends > .ecr-header-end {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-ends > .ecr-header-end {
+  flex: none;
+}
+
 /* The lines stand in the middle of the header, not at its top edge. */
 :root revo-grid[theme] revogr-header .rgHeaderCell > .header-content:has(> .ecr-header-two-line),
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line {

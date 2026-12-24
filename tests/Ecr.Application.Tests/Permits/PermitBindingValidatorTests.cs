@@ -1,5 +1,6 @@
 // tests/Ecr.Application.Tests/Permits/PermitBindingValidatorTests.cs
 using Ecr.Application.Permits.Bindings;
+using Ecr.Application.Registries;
 using Ecr.Domain.Enums;
 using Xunit;
 
@@ -160,8 +161,11 @@ public sealed class PermitBindingValidatorTests
     public void Правило_за_об_єктом_вимагає_поля_Facility_і_забороняє_поле_шапки()
     {
         Refused("bindingFacilityFieldMissing", Input(Key(), Limit()), Ctx(headers: []));
-        Refused("bindingFacilityFieldType", Input(Key(), Limit()), Ctx(headers: [new HeaderFieldInfo(1, "Facility", CellDataType.Date, null)]));
-        Assert.True(Validate(Input(Key(), Limit()), Ctx(headers: [new HeaderFieldInfo(1, "facility", CellDataType.Lookup, 3)])).IsValid);
+        Refused("bindingFacilityFieldType", Input(Key(), Limit()), Ctx(headers: [new HeaderFieldInfo(1, "Site", CellDataType.Date, null, DocumentHeaderRoles.Facility)]));
+
+        // integ-registry-field-roles: the role decides, not the code.
+        Assert.True(Validate(Input(Key(), Limit()), Ctx(headers: [new HeaderFieldInfo(1, "Site", CellDataType.Lookup, 3, DocumentHeaderRoles.Facility)])).IsValid);
+        Refused("bindingFacilityFieldMissing", Input(Key(), Limit()), Ctx(headers: [new HeaderFieldInfo(1, "Facility", CellDataType.String, null)]));
         Refused("bindingHeaderFieldUnexpected", Input(Key(), Limit()) with { HeaderFieldDefId = 1 }, Ctx());
     }
 
@@ -224,7 +228,7 @@ public sealed class PermitBindingValidatorTests
 
         return new PermitBindingContext(
             new SheetTableInfo(10, "Emissions", rowMode, max, columns),
-            headers ?? [new HeaderFieldInfo(1, "Facility", CellDataType.String, null)],
+            headers ?? [new HeaderFieldInfo(1, "Facility", CellDataType.String, null, DocumentHeaderRoles.Facility)],
             true,
             fields,
             rows);

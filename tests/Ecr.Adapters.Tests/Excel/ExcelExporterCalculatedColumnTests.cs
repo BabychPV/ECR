@@ -42,6 +42,37 @@ public sealed class ExcelExporterCalculatedColumnTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Результат_методології_лягає_в_колонку_Calculated_книги()
     {
+        var methodologies = Substitute.For<IMethodologyStore>();
+        methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns([Binding("EMISSION")]);
+
+        Assert.Equal([20m, 12.5m], await EmissionsAsync(methodologies));
+    }
+
+    /// <summary>R4: an approved month is exported with the binding of its approval, not with the present one.</summary>
+    /// <remarks>Mutation: <c>GetColumnResultBindingsAsync</c> instead of <c>ResultBindings.ReadAsync</c> in <c>CalculatedCellOverlay</c>.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task An_approved_month_is_exported_with_the_binding_of_its_approval(bool approved)
+    {
+        var methodologies = Substitute.For<IMethodologyStore, IApprovedResultBindings>();
+        ((IApprovedResultBindings)methodologies)
+            .GetResultBindingsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>>(), true, Arg.Any<CancellationToken>())
+            .Returns(new ResultBindings(
+                [Binding("OTHER")],
+                approved ? [new ApprovedTableBindings(PeriodKeyValue, null, TableId, [Binding("EMISSION")])] : []));
+
+        decimal[] expected = approved ? [20m, 12.5m] : [30m, 31m];
+        Assert.Equal(expected, await EmissionsAsync(methodologies));
+    }
+
+    private static ColumnResultBinding Binding(string output)
+        => new(TableId, EmissionColumnId, MethodologyId, output, "{}", [MethodologyVersionId]);
+
+    private static async Task<decimal[]> EmissionsAsync(IMethodologyStore methodologies)
+    {
         var sheet = new SheetDef(TemplateVersionId, EcrCode.Create("S1"), Text("Sheet"), 1);
         SetId(sheet, 1);
         var table = new TableDef(
@@ -84,16 +115,14 @@ public sealed class ExcelExporterCalculatedColumnTests
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(TemplateVersionId, Arg.Any<CancellationToken>()).Returns(snapshot);
 
-        var methodologies = Substitute.For<IMethodologyStore>();
-        methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns([new ColumnResultBinding(TableId, EmissionColumnId, MethodologyId, "EMISSION", "{}", [MethodologyVersionId])]);
-
         var results = Substitute.For<ICalculationResultStore>();
         results.ReadCurrentAsync(DocumentId, PeriodKeyValue, Arg.Any<CancellationToken>())
             .Returns(
             [
                 new CalculationResultRow(MethodologyVersionId, "R1", "EMISSION", 20m, 8, null),
                 new CalculationResultRow(MethodologyVersionId, "R2", "EMISSION", 12.5m, 8, null),
+                new CalculationResultRow(MethodologyVersionId, "R1", "OTHER", 30m, 8, null),
+                new CalculationResultRow(MethodologyVersionId, "R2", "OTHER", 31m, 8, null),
             ]);
 
         var exporter = new ExcelExporter(
@@ -109,8 +138,7 @@ public sealed class ExcelExporterCalculatedColumnTests
         var worksheet = workbook.Worksheet("Sheet");
 
         // Заголовок — рядок 2, дані — з рядка 3; EMISSION — друга колонка.
-        Assert.Equal(20m, worksheet.Cell(3, 2).GetValue<decimal>());
-        Assert.Equal(12.5m, worksheet.Cell(4, 2).GetValue<decimal>());
+        return [worksheet.Cell(3, 2).GetValue<decimal>(), worksheet.Cell(4, 2).GetValue<decimal>()];
     }
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });

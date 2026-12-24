@@ -72,13 +72,16 @@ public sealed class GetDocumentRequiredInputsHandler(
         {
             var snapshot = await metadata.GetAsync(byVersion.Key, ct).ConfigureAwait(false);
             var tablesById = snapshot.Sheets.SelectMany(s => s.Tables).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
-            var versionTables = byVersion.Select(i => tablesById.GetValueOrDefault(i.TableDefId)).OfType<TableDef>().Distinct().ToList();
+            var versionTables = byVersion
+                .Where(i => tablesById.ContainsKey(i.TableDefId))
+                .Select(i => (tablesById[i.TableDefId], i.SheetCopyId))
+                .ToList();
             var plans = await scanner
                 .PlanManyAsync(documentId, periodKey, byVersion.Key, versionTables, ct, snapshot)
                 .ConfigureAwait(false);
             foreach (var instance in byVersion)
             {
-                if (plans.TryGetValue(instance.TableDefId, out var plan))
+                if (plans.TryGetValue((instance.TableDefId, instance.SheetCopyId), out var plan))
                 {
                     planned.Add((instance, tablesById[instance.TableDefId], snapshot, plan));
                 }
@@ -90,6 +93,8 @@ public sealed class GetDocumentRequiredInputsHandler(
         IReadOnlyDictionary<long, IReadOnlyList<RowState>> rowsByInstance = ids.Count == 0
             ? new Dictionary<long, IReadOnlyList<RowState>>()
             : await rowStore.GetRowsBatchAsync(ids, period, ct).ConfigureAwait(false);
+        // R4: without the rows added after the approval of the month; their tables do not go by the memory, which knows no approvals.
+        var late = await rowStore.GetLateRowIdsAsync(ids, period, Security.LateRowsOf.Month, ct).ConfigureAwait(false);
 
         var scannedById = new Dictionary<long, List<Validation.ValidationMessage>>();
         var misses = new List<(TableInstanceRef Instance, TableDef Table, TemplateVersionSnapshot Snapshot, RequiredInputPlan Plan, IReadOnlyList<RowState> Rows, string? Key)>();
@@ -97,14 +102,15 @@ public sealed class GetDocumentRequiredInputsHandler(
         {
             var id = instance.TableInstanceId;
             var rows = rowsByInstance.GetValueOrDefault(id) ?? [];
-            var key = memory is null ? null : GetRequiredInputsHandler.CacheKey(id, rows.Select(r => r.RowVersion), currentUser.Language);
+            var hasLate = late.Count > 0 && rows.Any(r => late.Contains(r.Id));
+            var key = memory is null || hasLate ? null : GetRequiredInputsHandler.CacheKey(id, rows.Select(r => r.RowVersion), currentUser.Language);
             if (key is not null && memory!.TryGetValue(key, out List<Validation.ValidationMessage>? cached) && cached is not null)
             {
                 scannedById[id] = cached;
             }
             else
             {
-                misses.Add((instance, table, snapshot, plan, rows, key));
+                misses.Add((instance, table, snapshot, plan, hasLate ? [.. rows.Where(r => !late.Contains(r.Id))] : rows, key));
             }
         }
 
@@ -120,7 +126,8 @@ public sealed class GetDocumentRequiredInputsHandler(
                 var id = instance.TableInstanceId;
                 var rowIds = rows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
                 var scanned = RequiredInputsScanner.Scan(
-                    plan, table, snapshot.ColumnsById, cells.GetValueOrDefault(id) ?? [], rowIds, currentUser.Language);
+                    plan, table, snapshot.ColumnsById, Security.LateRows.Without(cells.GetValueOrDefault(id) ?? [], late), rowIds,
+                    currentUser.Language);
                 scannedById[id] = scanned;
                 if (key is not null)
                 {

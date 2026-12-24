@@ -49,6 +49,7 @@ function bodyOf(draft: TypeDraft, rowVersion: string) {
     nameL10n: { ...draft.nameL10n },
     rules: [...draft.rules],
     tables: [...draft.tables],
+    headerFields: [...draft.headerFields],
     rowVersion,
   };
 }
@@ -97,7 +98,11 @@ export function useTypeEditor(code: string): TypeEditorHook {
 
   const editable = serverType?.hasUnpublishedChanges ?? false;
 
-  const problemsOf = useCallback((value: TypeDraft): DraftProblem[] => validateDraft(value, { typeCode: code }), [code]);
+  const headerRoles = serverType?.headerRoles;
+  const problemsOf = useCallback(
+    (value: TypeDraft): DraftProblem[] => validateDraft(value, { typeCode: code, headerRoles }),
+    [code, headerRoles],
+  );
 
   const clearTimer = useCallback((): void => {
     if (timer.current !== null) {

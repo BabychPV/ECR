@@ -66,12 +66,20 @@ public sealed class ReplacePermitTypeHandler(
 
         PermitTypeErrors.RequireRowVersion(type, request.RowVersion);
 
-        var content = PermitTypeAssembler.Normalize(new PermitTypeContent(
-            request.NameL10n, request.Category, request.Tables ?? [], request.Rules ?? []));
+        // A request that says nothing about the header (an older client, the system) keeps the header of the draft.
+        var reader = new PermitTypeReader(registries, permits);
+        var header = await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
+        var headerFields = request.HeaderFields ?? (type.HasDraft ? PermitTypeCodec.Parse(type.DraftJson!).HeaderFields : null);
+        var content = PermitTypeAssembler.Normalize(await PermitTypeAssembler.WithHeaderAsync(
+            type,
+            new PermitTypeContent(request.NameL10n, request.Category, request.Tables ?? [], request.Rules ?? [], headerFields),
+            header,
+            reader,
+            ct).ConfigureAwait(false));
 
         // Опублікований склад не можна зламати: стовпець не зникає, не міняє тип, ключ не змінюється.
         var published = type.Status == PermitTypeStatus.Published
-            ? await new PermitTypeReader(registries, permits).ReadPublishedAsync(type, ct).ConfigureAwait(false)
+            ? await reader.ReadPublishedAsync(type, ct).ConfigureAwait(false)
             : null;
 
         PermitTypeDefinitionValidator.Validate(type.Code, content, published);
@@ -95,7 +103,7 @@ public sealed class ReplacePermitTypeHandler(
             throw PermitTypeErrors.Changed(type.Code, type.RowVersion);
         }
 
-        return PermitTypeAssembler.ToDto(type, content);
+        return PermitTypeAssembler.ToDto(type, content, header);
     }
 
     private async Task RequireSharedRegistriesAsync(PermitTypeContent content, CancellationToken ct)
@@ -173,6 +181,7 @@ public sealed class OpenPermitTypeVersionHandler(
             throw PermitTypeErrors.DraftExists(type.Code);
         }
 
-        return PermitTypeAssembler.ToDto(type, content);
+        return PermitTypeAssembler.ToDto(
+            type, content, await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false));
     }
 }

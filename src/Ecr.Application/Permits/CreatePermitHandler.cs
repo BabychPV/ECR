@@ -102,7 +102,7 @@ public sealed class CreatePermitHandler(
         // Швидка відмова без транзакції й замка; вирішує перевірка ПІД замком нижче.
         await EnsureNoTwinAsync(ct).ConfigureAwait(false);
 
-        var values = PermitInput.HeaderValues(number, location, request.IssueDate, null, request.ReportingFlags, clearEmpty: false);
+        var values = PermitInput.HeaderValues(view.Header, number, location, request.IssueDate, null, request.ReportingFlags, clearEmpty: false);
         long createdId = 0;
 
         await uow.ExecuteInTransactionAsync(async innerCt =>

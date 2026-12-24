@@ -28,6 +28,7 @@ import { Banner } from '@/shared/ui/Banner';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { statusKey, toneFills } from '@/shared/ui/StatusBadge';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
+import { monthQuery } from '@/shared/documentMonth';
 import './campaign.css';
 
 /** The period for which to summarize the campaign; `null` — no period selected. */
@@ -976,7 +977,7 @@ function OpenAction({
   const href =
     periodKey === null
       ? `/documents/${String(row.documentId)}`
-      : `/documents/${String(row.documentId)}?periodKey=${String(periodKey)}`;
+      : `/documents/${String(row.documentId)}?${monthQuery(periodKey)}`;
 
   return (
     <Button component={Link} to={href} size="xs" variant="default" data-open-document="">

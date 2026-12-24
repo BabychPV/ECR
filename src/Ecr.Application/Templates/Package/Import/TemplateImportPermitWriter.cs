@@ -77,7 +77,7 @@ public sealed class TemplateImportPermitWriter(
 
             var content = Content(type, packageRegistries, UnitId);
             var saved = await replaceType.HandleAsync(
-                    type.Code, new ReplacePermitTypeRequest(created.RowVersion, name, category, content.Tables, content.Rules), ct)
+                    type.Code, new ReplacePermitTypeRequest(created.RowVersion, name, category, content.Tables, content.Rules, content.HeaderFields), ct)
                 .ConfigureAwait(false);
             _ = await publishType.HandleAsync(type.Code, new PublishPermitTypeRequest(TemplateImportPermits.Reason, saved.RowVersion), ct)
                 .ConfigureAwait(false);
@@ -100,7 +100,8 @@ public sealed class TemplateImportPermitWriter(
             var saved = await replaceType.HandleAsync(
                     type.Code,
                     new ReplacePermitTypeRequest(
-                        opened.RowVersion, merged.Content.NameL10n, merged.Content.Category, merged.Content.Tables, merged.Content.Rules),
+                        opened.RowVersion, merged.Content.NameL10n, merged.Content.Category, merged.Content.Tables, merged.Content.Rules,
+                        merged.Content.HeaderFields),
                     ct)
                 .ConfigureAwait(false);
             _ = await publishType.HandleAsync(type.Code, new PublishPermitTypeRequest(TemplateImportPermits.Reason, saved.RowVersion), ct)

@@ -49,7 +49,7 @@ public sealed class RegistryEntriesScopedViewTests
         _registries.FindDefinitionAsync(Code, Arg.Any<CancellationToken>()).Returns(definition);
         _registries.FindDefinitionByIdAsync(RegistryId, Arg.Any<CancellationToken>()).Returns(definition);
         _cache.GetOrAddAsync(
-                Arg.Any<string>(),
+                Arg.Any<RegistryEntryListKey>(),
                 Arg.Any<Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>>>(),
                 Arg.Any<CancellationToken>())
             .Returns(new List<RegistryEntry>());

@@ -39,10 +39,14 @@ public sealed partial class SheetCopyQuerySitesTests
             "integ-pi-binding-next: not a query — table names from the store's list are only grouped into a refusal kind (projects/documents/…)",
         ["src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs"] = "прогрів: лише оригінальні екземпляри таблиць (SheetCopyId == null), відповіді відкидаються",
         // ── копієвідомі (RS 1–4) ──
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = "R4: each approval carries its SheetCopyId, the reader asks for the month of ONE copy (null - the original)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] =
+            "R4: a set belongs to a SHEET, whatever copy is approved; the count and the version migration take approvals of the original and of copies alike",
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] =
             "цілі (таблиця, копія) у кожному періоді; Q-17 (рік, дзеркала якоря) — лише оригінал",
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
             "архівні екземпляри несуть SheetCopyId; решта — за Id екземпляра",
+        ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = "R4: approvals of the originals (SheetCopyId == null) - a copy has no mirrors of the first month",
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
         ["src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs"] =
             "аудит BL-3: подані стани документа рахуються і оригіналу, і копій — передача власника блокується будь-яким поданим",
@@ -62,6 +66,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] =
             "NAE purge: «де вживається» id запису в зрізах подання — навмисно в усіх копіях і оригіналі (будь-який зріз блокує); "
             + "ФВ-8.14: документи із записом у комірках — так само в усіх копіях",
+        ["src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs"] =
+            "fx-registry-use-complete: which tables the document has in the month - originals and copies, grouped to one line per document",
         ["src/Ecr.Infrastructure/Persistence/StepApproverStore.cs"] = "AN-59: подані стани оригіналів І копій документа за період — кожен несе SheetCopyId у SubmittedStepRef",
         ["src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs"] = "кандидати несуть SheetCopyId; склад і журнал — своєї копії",
         ["src/Ecr.Infrastructure/Jobs/SubmissionSnapshotRetentionJob.cs"] = "ранжування й зрізи погодження — на (аркуш, копія)",
@@ -72,6 +78,9 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] =
             "R3 F2: статуси рядків — за екземпляром таблиці (оригінал і копія мають власний TableInstanceId); рік — з SheetCopyId екземпляра",
 
+        ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] =
+            "fx-binding-change-marks-months: calculated months - DISTINCT documents and the state of the original; the refusal reads the "
+            + "original and every copy, each line carries SheetCopyId",
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
         ["src/Ecr.Infrastructure/Jobs/RecalcIntentHandlers.cs"] =
@@ -87,6 +96,12 @@ public sealed partial class SheetCopyQuerySitesTests
             "P-1123-18: лише факт ЗАТВЕРДЖЕНОГО стану в періоді — оригінал чи будь-яка копія однаково знімає період із прибирання",
         ["src/Ecr.Infrastructure/Jobs/OpenedPeriodRecalculation.cs"] =
             "D-575: лише DISTINCT DocumentId екземплярів відкритого періоду — перерахунок документа сам рахує оригінал і кожну копію",
+        ["src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs"] =
+            "the first table of the sheet: an original or a copy, each instance is journalled under its own id; the job calculates all of them",
+        ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs"] =
+            "fx-binding-change-marks-months: DISTINCT tables of a document in a year, the originals and the copies alike",
+        ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] =
+            "whole document month: every instance counts, original and copies; a table and a row are journalled under their own instance, the job calculates all of them",
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] =
             "лише факт існування рядків за аркушем/таблицею версії — і копія, і оригінал однаково блокують відкидання",
         ["src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs"] = "OriginalOnly (адресати й відсутні екземпляри)",
@@ -128,7 +143,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/FullyApprovedMonths.cs"] =
             "a month counts as approved only with the original AND every copy approved, each by its own state (SheetCopyId = Id of its row)",
         ["src/Ecr.Infrastructure/Persistence/RegistryImpactStore.cs"] =
-            "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал",
+            "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал; "
+            + "readers by a template formula: the original or a copy, the document is recalculated with its copies",
         ["src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs"] =
             "D-NEW: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =
@@ -177,6 +193,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
             "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+        ["src/Ecr.Infrastructure/Jobs/SourceMonthChangeSql.cs"] =
+            "moved out of RecalculationJob.Selective.cs, rule unchanged: an approval of any copy of a source sheet wakes the month",
         ["src/Ecr.Infrastructure/Jobs/NightlyInputChangeQuery.cs"] =
             "зміни екземплярів і повернення затвердженого — будь-яка копія будить документ (надмножина, «сумніваєшся — рахуй»)",
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] =
@@ -185,6 +203,7 @@ public sealed partial class SheetCopyQuerySitesTests
             + "marks kept in another month (ReadRoutedInstanceAsync) - originals only (SheetCopyId IS NULL), a copy is never read this way",
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = "Q-17 для копій не діє: екземпляр копії не «маршрутизований»",
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = "Q-17 — лише оригінали (OriginalOnly)",
+        ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = "originals only: a sheet copy has its own rows and no first month of the year",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = "заповненість — лише оригінали (OriginalOnly), копії не входять",
         ["src/Ecr.Infrastructure/Persistence/PeriodStore.cs"] = "HasReopenedSheetAsync — оригінал; HasReopenedSheetCopyAsync — своя копія",
         ["src/Ecr.Infrastructure/Persistence/CellSourceStore.cs"] = "останній запис журналу — екземпляра своєї копії (@copy)",
@@ -242,7 +261,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs"] =
             "✎ 25.11: видалення проєкту з даними забирає ВСІ екземпляри, стани, події й зрізи (копії теж); вибір джерела B80 — лише оригінал (SheetCopyId == null), як у завантажувачі",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] =
-            "перенос версії міняє TableDefId/SheetDefId на місці — SheetCopyId лишається; значення копій входять у «втрату» (Q4)",
+            "перенос версії міняє TableDefId/SheetDefId на місці — SheetCopyId лишається; значення копій входять у «втрату» (Q4); "
+            + "the check of submitted and approved months (LockedChangesSql) is about originals: a copy shows the values of each month itself",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] =
             "перелік і порівняння зрізів — за Id зрізу/рядка; рядки копій мають власні Id",
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] =

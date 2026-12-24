@@ -17,12 +17,14 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { recalculateImpacted, registryImpact, type RegistryImpactItem, type RegistryImpactResponse } from './api';
+import { monthQuery } from '@/shared/documentMonth';
 
 /** The right required by `POST …/recalculate-impacted` (`RecalculateImpactedHandler.Permission`). */
 export const RecalculatePermission = 'Calculation.Recalculate';
 
-/** Methodology code from the `methodology:<code>` label; another label — as is. */
+/** Who reads the registry: the code of `methodology:<code>`, the table of `formula:<sheet>.<table>`; another label — as is. */
 export function viaLabel(via: string): string {
+  if (via.startsWith('formula:')) return t('registries.impact.viaFormula', { table: via.slice('formula:'.length) });
   return via.startsWith('methodology:') ? via.slice('methodology:'.length) : via;
 }
 
@@ -72,7 +74,7 @@ export function impactJobRefetchInterval(state: {
  * ⚠ Without `periodKey` the document page would open the current period, not the one whose results became stale.
  */
 export function documentHref(item: Pick<RegistryImpactItem, 'documentId' | 'periodKey'>): string {
-  return `/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`;
+  return `/documents/${String(item.documentId)}?${monthQuery(item.periodKey)}`;
 }
 
 /** Query key of the affected list — separate from the registry data. */

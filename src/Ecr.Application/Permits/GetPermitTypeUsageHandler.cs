@@ -61,6 +61,7 @@ public sealed class GetPermitTypeUsageHandler(
         return new PermitTypeUsageDto(
             counts.GetValueOrDefault(type.HeaderRegistryDefId),
             [.. tables.Select(t => new PermitTypeTableUsageDto(t.Code, counts.GetValueOrDefault(t.RegistryDefId)))],
-            used);
+            used,
+            await permits.CountHeaderValuesAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false));
     }
 }

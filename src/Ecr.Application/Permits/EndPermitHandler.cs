@@ -67,6 +67,7 @@ public sealed class EndPermitHandler(
         var view = await reader.ViewAsync(type, ct).ConfigureAwait(false) ?? throw PermitErrors.NotFound(permitId);
         ExternalRegistryGuard.EnsureManualEditAllowed(view.Header);
         var endDate = request.EndDate ?? reader.Today;
+        var actualEndCode = PermitHeaderRoles.Of(view.Header).CodeToWrite(PermitFieldRoles.ActualEnd);
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -92,7 +93,7 @@ public sealed class EndPermitHandler(
                 new(RegistryEntryWriter.ValidityFieldCode, PermitWindowText.Of(old), PermitWindowText.Of(entry.Window)),
             };
             changes.AddRange(await writer.ApplyValuesAsync(
-                view.Header, entry, new Dictionary<string, object?> { ["Actual_End_Date"] = endDate }, prefetch: null, innerCt).ConfigureAwait(false));
+                view.Header, entry, new Dictionary<string, object?> { [actualEndCode] = endDate }, prefetch: null, innerCt).ConfigureAwait(false));
             await writer.SaveEntryAsync(view.Header, entry, changes, userId, innerCt).ConfigureAwait(false);
 
             await audit.WriteStructureChangeAsync(

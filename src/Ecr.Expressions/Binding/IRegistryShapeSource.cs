@@ -64,11 +64,13 @@ public sealed record RegistryShape(
 /// Ціль <c>Lookup</c>-поля; для решти типів — <c>null</c>. Проміжні сегменти
 /// шляху <c>ROW.a.b</c> мусять мати ціль (перевірка 16).
 /// </param>
+/// <param name="IsComposition">The entry is a part of the entry this field points to: it is visible only while its owner is.</param>
 public sealed record RegistryFieldShape(
     string Code,
     CellDataType DataType,
     int? UnitId,
-    string? LookupRegistryCode);
+    string? LookupRegistryCode,
+    bool IsComposition = false);
 
 /// <summary>Форма ключа довідника.</summary>
 /// <param name="Code">Код ключа (<c>cfg.RegistryKeyDef.Code</c>).</param>

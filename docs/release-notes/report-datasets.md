@@ -137,3 +137,22 @@ GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 Екран редактора й переліку наборів, нічна звірка покриття періодів — наступні кроки плану. Приєднання (шапка документа,
 шапка й таблиця дозволу, реєстр) у сервері є: опис джерела, вʼюха, перевірка, кратність; у редакторі їх ще немає.
 Приєднання «інша таблиця документа», дозвіл «чинний на кінець місяця» й автоматичний вибір ключа дозволу — пізніше.
+
+## A year sheet in the "Table rows" form: one row a year
+
+- A table of a year sheet gave its rows twelve times, once for each month, so a sum in a report was twelve times too large. Now it gives one
+  row a year, with the first period of the year as its `_PeriodKey`; a copy of a sheet has numbers of its own in every month and keeps them all.
+  "Rows by month" was right before and does not change; monthly templates and the
+  views `rpt.v_*` do not change either. The views `rpt.ds_*` are rebuilt by themselves.
+- Each month column of the year row comes from its own month and the shared columns from the month that keeps them. `_RecalculatedAfterSubmission`
+  is 1 when any month with a value was recalculated; a permit "in force at the end of the period" is that of the last month with a value.
+- `_Status` of the year row is the lowest status of all months that give it a value: approved (2) only when all of them are. A value entered for
+  a month without a table counts for the month whose row keeps it, a calculated total of the year for every month of the table with a value, and
+  a column from another table of the document for the months of that table.
+- A month whose table was not opened yet has its entered values, if there are any, but no calculated ones.
+- A published data set whose bounds lie inside a year keeps its old view when its template becomes a year sheet, and the state of the view says
+  to set the bounds from January to December. Without this the year would have disappeared from the report.
+- A filter by period (`_PeriodKey BETWEEN 202601 AND 202612`) or by year is applied before the tables are read, also without a project: the
+  other years cost nothing.
+- ⚠ A report that filters such a data set by one month finds nothing for the other months. Take "Rows by month" for it, if that form splits the months of the table. The check of a data
+  set refuses bounds inside a year for such a table, and the preview says the same.

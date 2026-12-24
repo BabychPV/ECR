@@ -828,7 +828,7 @@ public sealed class TemplateVersionsController(
                 code,
                 new SaveHeaderFieldDefCommand(
                     request.LabelL10n, request.Ordinal, request.DataType,
-                    request.IsRequired, request.LookupRegistryDefId),
+                    request.IsRequired, request.LookupRegistryDefId, request.SystemRole),
                 ct)
             .ConfigureAwait(false));
     }
@@ -914,7 +914,8 @@ public sealed class TemplateVersionsController(
                 new SaveRowDefCommand(
                     request.LabelL10n, request.Ordinal, request.RowKind,
                     request.ParentRowKey, request.IsReadOnly, request.StyleId, request.CellDefaults,
-                    request.ExportName, request.ExportAliases, request.CalculationRole, request.CalculationTarget),
+                    request.ExportName, request.ExportAliases, request.CalculationRole, request.CalculationTarget,
+                    request.MonthNumber),
                 ct)
             .ConfigureAwait(false));
     }
@@ -1363,12 +1364,14 @@ public sealed record SaveColumnBatchItem(
 /// <param name="DataType">Тип даних; незмінний після створення.</param>
 /// <param name="IsRequired">Обов'язковість заповнення.</param>
 /// <param name="LookupRegistryDefId">Довідник; лише для поля типу <c>Lookup</c>.</param>
+/// <param name="SystemRole">Role of the field for the application (<c>document.facility</c>); empty string - remove, <c>null</c> - unchanged.</param>
 public sealed record SaveHeaderFieldDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
     Ecr.Domain.Enums.CellDataType DataType,
     bool IsRequired,
-    int? LookupRegistryDefId);
+    int? LookupRegistryDefId,
+    string? SystemRole = null);
 
 /// <summary>Оформлення стилю чернетки (директива registry-lookup / cell-style, Частина B).</summary>
 /// <param name="FontName"><c>null</c>/порожнє — шрифт теми за замовчуванням.</param>
@@ -1422,6 +1425,7 @@ public sealed record SaveStyleDefRequest(
 /// <param name="CalculationTarget">
 /// Short formula target of a calculated row (<c>&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;</c>); <c>""</c> - remove; <c>null</c> - keep.
 /// </param>
+/// <param name="MonthNumber">Month of the row in a year table with months in rows (1-12); 0 - remove; <c>null</c> - keep.</param>
 public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -1433,7 +1437,8 @@ public sealed record SaveRowDefRequest(
     string? ExportName = null,
     IReadOnlyDictionary<string, int>? ExportAliases = null,
     Ecr.Domain.Enums.RowCalculationRole? CalculationRole = null,
-    string? CalculationTarget = null);
+    string? CalculationTarget = null,
+    byte? MonthNumber = null);
 
 /// <summary>Налаштування формули чернетки (<c>W5.3</c>).</summary>
 /// <param name="Dialect">Діалект, за яким читається вираз.</param>

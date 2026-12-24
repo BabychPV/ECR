@@ -4,6 +4,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents;
 
@@ -117,7 +118,7 @@ public static class HeaderApprovalRule
         }
 
         // First every approved month that is affected, seen or not: a role can be limited to some months of the same sheet.
-        var codes = await SheetCodesAsync(documents, metadata, documentId, approved, ct).ConfigureAwait(false);
+        var (codes, names) = await SheetsAsync(documents, metadata, documentId, approved, ct).ConfigureAwait(false);
         if (sheetCode is not null)
         {
             // A state whose sheet is not in the version of its month can be the row's sheet: a doubt refuses.
@@ -134,7 +135,7 @@ public static class HeaderApprovalRule
             .ToList();
         if (sheetCode is null)
         {
-            throw months.Count == 0 ? PatchDocumentHeaderHandler.Locked(EditDenyReason.DocumentSubmitted) : Refusal(months, messageKey);
+            throw months.Count == 0 ? PatchDocumentHeaderHandler.Locked(EditDenyReason.DocumentSubmitted) : Refusal(months, names, messageKey);
         }
 
         var undo = messageKey == RowPermitUndoMessageKey;
@@ -151,14 +152,15 @@ public static class HeaderApprovalRule
                 });
         }
 
-        throw Refusal(months, hidden.Count == 0 ? messageKey : undo ? RowPermitUndoAndHiddenMessageKey : RowPermitAndHiddenMessageKey);
+        throw Refusal(months, names, hidden.Count == 0 ? messageKey : undo ? RowPermitUndoAndHiddenMessageKey : RowPermitAndHiddenMessageKey);
     }
 
-    /// <summary>Codes of the sheets of the states. A move «from a month» leaves the earlier months on another version, with other sheet ids.</summary>
-    private static async Task<Dictionary<int, string>> SheetCodesAsync(
+    /// <summary>Codes of the sheets of the states by id, and their names by code. A move «from a month» leaves the earlier months on another version, with other sheet ids.</summary>
+    private static async Task<(Dictionary<int, string> Codes, Dictionary<string, LocalizedText> Names)> SheetsAsync(
         IDocumentStore documents, IMetadataCache metadata, long documentId, IReadOnlyList<ApprovalState> states, CancellationToken ct)
     {
         var codes = new Dictionary<int, string>();
+        var names = new Dictionary<string, LocalizedText>(StringComparer.Ordinal);
         foreach (var month in states.GroupBy(s => s.PeriodKey).OrderByDescending(g => g.Key))
         {
             if (month.All(s => codes.ContainsKey(s.SheetDefId)))
@@ -170,16 +172,19 @@ public static class HeaderApprovalRule
             foreach (var sheet in (await metadata.GetAsync(version, ct).ConfigureAwait(false)).Sheets)
             {
                 codes[sheet.Id] = sheet.Code;
+                names.TryAdd(sheet.Code, sheet.NameL10n);
             }
         }
 
-        return codes;
+        return (codes, names);
     }
 
     /// <summary>The refusal: which sheets and months, and in the text what to do next.</summary>
-    /// <param name="months">Code of the sheet and month.</param>
+    /// <param name="months">Code of the sheet and month. ⛔ Only of sheets and months the person may see.</param>
+    /// <param name="names">Names of the sheets by code.</param>
     /// <param name="messageKey">The text: <see cref="MessageKey"/> or <see cref="RowPermitMessageKey"/>.</param>
-    public static AccessDeniedException Refusal(IEnumerable<(string Sheet, int Period)> months, string messageKey = MessageKey)
+    public static AccessDeniedException Refusal(
+        IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names, string messageKey = MessageKey)
     {
         var sheets = DependentMonthsRule.Describe(months);
         return new AccessDeniedException(
@@ -190,6 +195,7 @@ public static class HeaderApprovalRule
                 ["messageKey"] = messageKey,
                 ["reason"] = nameof(EditDenyReason.DocumentApproved),
                 ["sheets"] = sheets,
+                ["sheetNames"] = DependentMonthsRule.Describe(months, names),
             });
     }
 }

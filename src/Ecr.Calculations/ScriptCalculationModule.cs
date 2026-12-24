@@ -452,21 +452,20 @@ public sealed class ScriptCalculationModule(
         var own = await InstanceOfAsync(tableInstanceId, ct).ConfigureAwait(false);
         var wanted = new HashSet<(int TableDefId, int ColumnDefId, long InstanceId)>();
 
-        async Task AddAsync(TableInstanceRef instance, IEnumerable<string> columnNames)
+        async Task AddAsync(TableInstanceRef instance, HashSet<string> columnNames, HashSet<string> monthlyNames)
         {
             var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
-            var set = new HashSet<string>(columnNames, StringComparer.OrdinalIgnoreCase);
             foreach (var column in TemplateStructureIndex.For(snapshot).Columns(instance.TableDefId))
             {
                 if (!column.IsDeleted && column.DataType == CellDataType.Calculated
-                    && ScriptRuntime.IsRead(column, snapshot, set, monthly))
+                    && ScriptRuntime.IsRead(column, snapshot, columnNames, monthlyNames))
                 {
                     wanted.Add((column.TableDefId, column.Id, instance.TableInstanceId));
                 }
             }
         }
 
-        await AddAsync(own, names).ConfigureAwait(false);
+        await AddAsync(own, names, monthly).ConfigureAwait(false);
 
         var aliasScripts = ScriptRuntime.AllScripts(program).Where(s => s.Tables.Count > 0).ToList();
         if (aliasScripts.Count > 0)
@@ -487,7 +486,11 @@ public sealed class ScriptCalculationModule(
                         if (string.Equals(tableRef.TableCode, code, StringComparison.OrdinalIgnoreCase)
                             && script.TableColumns.TryGetValue(alias, out var columns))
                         {
-                            await AddAsync(instance, columns).ConfigureAwait(false);
+                            await AddAsync(
+                                    instance,
+                                    columns.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                                    columns.Where(c => c.IsMonthly).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase))
+                                .ConfigureAwait(false);
                         }
                     }
                 }
@@ -704,9 +707,7 @@ public sealed class ScriptCalculationModule(
     {
         var entries = new Dictionary<string, long>(StringComparer.Ordinal);
         var registryCodes = refs.Select(r => r.RegistryCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var definitions = (await registryStore.FindDefinitionsAsync(registryCodes, ct).ConfigureAwait(false) ?? [])
-            .GroupBy(d => d.Code, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+        var definitions = await JobBatchedReads.RegistryIdsAsync(registryStore, registryCodes, ct).ConfigureAwait(false);
 
         foreach (var registry in refs
                      .Where(r => definitions.ContainsKey(r.RegistryCode))
@@ -738,14 +739,14 @@ public sealed class ScriptCalculationModule(
     /// <summary>Id довідників знімка: названі кодами й довідники колонок Lookup методології.</summary>
     private async Task<IReadOnlyList<int>> ResolveRegistryIdsAsync(int methodologyId, List<string> codes, CancellationToken ct)
     {
-        var definitions = codes.Count == 0
+        IEnumerable<int> named = codes.Count == 0
             ? []
-            : await registryStore!.FindDefinitionsAsync(codes, ct).ConfigureAwait(false);
+            : (await JobBatchedReads.RegistryIdsAsync(registryStore!, codes, ct).ConfigureAwait(false)).Values;
 
         // REGFIELD(row.Lookup, 'NAME') читає запис, що прийшов Lookup-колонкою, — довідники цих колонок
         // ідуть у той самий знімок (аудит L7-06).
         var lookups = await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false);
-        return [.. definitions.Select(d => d.Id).Concat(lookups).Distinct().Order()];
+        return [.. named.Concat(lookups).Distinct().Order()];
     }
 
     /// <summary>

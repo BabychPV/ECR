@@ -154,6 +154,7 @@ public static class DependencyInjection
         services.AddScoped<ITableFillStore, TableFillStore>();
         services.AddScoped<IDocumentListSummaryStore, DocumentListSummaryStore>();
         services.AddScoped<ICampaignSummaryStore, CampaignSummaryStore>();
+        services.AddScoped<IProjectRecalculationFailures, Jobs.ProjectRecalculationFailures>();
         services.AddScoped<ICampaignDocumentStore, CampaignDocumentStore>(); // ✎ campaign-attention (B1/B2)
         services.AddSingleton(new Application.Reporting.CampaignProgressPolicy(Math.Max(0,
             ReadInt(configuration, "Campaign:AtRiskDays", Application.Reporting.CampaignProgressPolicy.DefaultAtRiskDays))));
@@ -201,6 +202,9 @@ public static class DependencyInjection
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<IRowChangeAudit, RowChangeAudit>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
+        services.AddScoped<IApprovedContentStore, ApprovedContentStore>();
+        services.AddSingleton(new ApprovedBindingSetCache(
+            Math.Max(0, ReadInt(configuration, ApprovedBindingSetCache.LimitKey, ApprovedBindingSetCache.DefaultMaxItems))));
         services.AddScoped<ISheetEditGate, SheetEditGate>();
         services.AddSingleton(new SheetEditGatePolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, "Database:SheetLockTimeoutSeconds", SheetEditGatePolicy.DefaultLockTimeoutSeconds),
@@ -322,6 +326,7 @@ public static class DependencyInjection
         services.AddScoped<ICalculationTraceReader, CalculationTraceReader>(); // ✎ D-565: кроки рядка й факт прогону
         services.AddScoped<IFormulaErrorStore, FormulaErrorStore>(); // ✎ C-1: стан помилок формул
         services.AddScoped<ICalculationBindingStore, CalculationBindingStore>();
+        services.AddScoped<IBindingMonthStore, BindingMonthStore>();
         services.AddScoped<IOrphanScanner, OrphanScanner>();
         services.AddScoped(typeof(IRepository<,>), typeof(Repository<,>));
 
@@ -415,7 +420,7 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<CacheLifetimes>()));
         services.AddSingleton<IAccessProfileInvalidator>(sp => sp.GetRequiredService<Caching.AccessProfileCache>());
-        services.AddSingleton<IRegistryEntryCache, Caching.RegistryEntryCache>();
+        services.AddSingleton<IRegistryEntryCache>(_ => new Caching.RegistryEntryCache(TimeProvider.System));
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
         // потрібен, і через обгортку утворилося б коло залежностей.
@@ -647,7 +652,8 @@ public static class DependencyInjection
         services.AddScoped<ISourceCascadePendingGate>(sp => new Jobs.SourceCascadePendingGate(
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<Jobs.SourceBindingGateCache>(),
             sp.GetRequiredService<IDependencyGraphProvider>(), sp.GetRequiredService<IPeriodStore>(), sp.GetRequiredService<IClock>(),
-            sp.GetService<Application.Common.ICurrentUser>(), sp.GetRequiredService<Jobs.PublishPlanProblems>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
+            sp.GetService<Application.Common.ICurrentUser>(), sp.GetRequiredService<Jobs.PublishPlanProblems>(),
+            sp.GetRequiredService<IBackgroundJobScheduler>(), sp.GetRequiredService<IConfiguration>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
         services.AddSingleton<Jobs.PublishPlanProblems>();
         // ✎ Прогноз каскаду — окремий екземпляр задачі (кеш читачів не ділиться з прогоном у тій самій області).
         services.AddScoped<Jobs.ISourceCascadePlanner>(sp => ActivatorUtilities.CreateInstance<Jobs.RecalculationJob>(sp));
@@ -673,6 +679,8 @@ public static class DependencyInjection
         // ✎ D-575: перерахунок документів періоду, що вийшов зі Scheduled — `PeriodStateJob` і зміна політики зсувів.
         services.AddScoped<Jobs.OpenedPeriodRecalculation>();
         services.AddScoped<IOpenedPeriodRecalculation>(sp => sp.GetRequiredService<Jobs.OpenedPeriodRecalculation>());
+        services.AddScoped<IUnlockedMonthRecalculation, Jobs.UnlockedMonthRecalculation>();
+        services.AddScoped<IProjectMonthsRecalculationJob, Jobs.ProjectMonthsRecalculationJob>();
         services.AddScoped<Jobs.ArchiveJob>();
         services.AddScoped<Jobs.ConsistencyCheckJob>();
         services.AddScoped<Jobs.PartitionCheckJob>();
@@ -848,6 +856,8 @@ public static class DependencyInjection
         // ✎ P-4b (D-479): вʼюхи SSRS після публікації — фоновою задачею злиття на шаблон (лейн Default, процес Api:
         // стан картки `reportviews` — singleton у тому самому процесі).
         services.AddScoped<IReportViewsJob, Jobs.ReportViewsJob>();
+        services.AddScoped<IRegistryUseCompletionJob, Jobs.RegistryUseCompletionJob>();
+        services.AddScoped<IRowMonthFillJob, Jobs.RowMonthFillJob>();
         services.AddSingleton<ISecretProvider, ConfigurationSecretProvider>();
         services.AddSingleton<Ecr.Application.Ports.IEndpointNetwork, Integration.EndpointNetwork>();
 

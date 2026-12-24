@@ -1,4 +1,5 @@
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -172,8 +173,17 @@ public sealed class PermitBindingStore(EcrDbContext db) : IPermitBindingStore
             .Where(t => typeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Code, ct).ConfigureAwait(false);
         var permitTableCodes = await db.PermitTypeTables.AsNoTracking()
             .Where(t => permitTables.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Code, ct).ConfigureAwait(false);
-        var headerCodes = await db.HeaderFieldDefs.AsNoTracking()
-            .Where(h => headers.Contains(h.Id)).ToDictionaryAsync(h => h.Id, h => h.Code, ct).ConfigureAwait(false);
+        // Поле прив'язки і поле з роллю об'єкта - одним запитом (integ-registry-field-roles).
+        var versionIds = bindings.Select(b => b.TemplateVersionId).Distinct().ToList();
+        var headerFields = await db.HeaderFieldDefs.AsNoTracking()
+            .Where(h => headers.Contains(h.Id)
+                        || (versionIds.Contains(h.TemplateVersionId) && !h.IsDeleted && h.SystemRole == DocumentHeaderRoles.Facility))
+            .Select(h => new { h.Id, h.Code, h.TemplateVersionId, h.SystemRole, h.IsDeleted })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var headerCodes = headerFields.ToDictionary(h => h.Id, h => h.Code);
+        var facilityCodes = headerFields
+            .Where(h => !h.IsDeleted && h.SystemRole == DocumentHeaderRoles.Facility)
+            .ToDictionary(h => h.TemplateVersionId, h => h.Code);
         var columnCodes = await db.ColumnDefs.AsNoTracking()
             .Where(c => columnIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Code, ct).ConfigureAwait(false);
 
@@ -186,7 +196,8 @@ public sealed class PermitBindingStore(EcrDbContext db) : IPermitBindingStore
                 typeCodes.GetValueOrDefault(b.PermitTypeDefId, string.Empty),
                 permitTableCodes.GetValueOrDefault(b.PermitTypeTableId, string.Empty),
                 b.HeaderFieldDefId is { } h ? headerCodes.GetValueOrDefault(h) : null,
-                columnCodes)),
+                columnCodes,
+                facilityCodes.GetValueOrDefault(b.TemplateVersionId))),
         ];
     }
 }

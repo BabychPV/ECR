@@ -171,7 +171,7 @@ public sealed class PermitImportLookupHandler(
         HashSet<long>? sources = null;
         if (isNae)
         {
-            if (def.Fields.FirstOrDefault(f => string.Equals(f.Code, NaeTreeSchema.NaeCodeField, StringComparison.OrdinalIgnoreCase)) is { } naeCode)
+            if (RegistryFieldRoles.Find(def, RegistryFieldRoles.NaeCode) is { } naeCode)
             {
                 foreach (var value in await rows.ListFieldValuesAsync([naeCode.Id], null, ct).ConfigureAwait(false))
                 {

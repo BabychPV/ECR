@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
-import { Alert, Button, Group, Modal, Progress, Radio, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Button, Group, Modal, Progress, Radio, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
@@ -23,6 +23,9 @@ import {
 /** How many differences to show in the dialog; the rest — as a counter. */
 const ShownItems = 50;
 
+/** Kind of a report line: the calculation bindings of the column differ between the versions. */
+const BindingsDiffer = 'BindingsDiffer';
+
 /**
  * Label of the refusal reason. Keys are LITERALS, not string assembly: the catalog
  * guard looks for literals in the client, and an assembled key would slip past.
@@ -37,6 +40,9 @@ export function refusalText(reason: string): string {
       return t('documents.migrateRefusalGuarded');
     case 'sheetsLocked':
       return t('documents.migrateRefusalSheetsLocked');
+    // A shared value of a year template: the month would show another value without anything written into it.
+    case 'lockedMonthsChange':
+      return t('documents.migrateRefusalLockedMonths');
     // The header belongs to every month: an approved one keeps its registry entry.
     case 'headerEntryApproved':
       return t('documents.migrateRefusalHeaderApproved');
@@ -60,6 +66,9 @@ export function refusalText(reason: string): string {
     // ✎ LAND-YEAR L3 (B-static): the year anchor is empty, the year months disagree in a non-monthly cell.
     case 'nonMonthConflict':
       return t('documents.migrateRefusalNonMonthConflict');
+    // months-by-data: both columns are named by an item of the report.
+    case 'monthLinkConflict':
+      return t('documents.migrateRefusalMonthLinkConflict');
     default:
       return reason;
   }
@@ -81,6 +90,27 @@ export function itemKindText(kind: string): string {
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
+    // fx-binding-change-marks-months: the numbers of a submitted or approved sheet would come from other bindings.
+    case BindingsDiffer:
+      return t('documents.migrateKindBindingsDiffer');
+    // An empty cell shows the default value of its column or row, in an approved month too.
+    case 'DefaultValue':
+      return t('documents.migrateKindDefaultValue');
+    // The number of values of such an item is the number of submitted or approved months that would show another value.
+    case 'LockedMonthValue':
+      return t('documents.migrateKindLockedMonthValue');
+    // Reported only: empty rows (the number of values is the number of rows) and totals of the year; the new value names the months.
+    case 'LockedMonthRowsAppear':
+      return t('documents.migrateKindLockedMonthRowsAppear');
+    case 'LockedMonthRowsDisappear':
+      return t('documents.migrateKindLockedMonthRowsDisappear');
+    case 'YearTotalFormula':
+      return t('documents.migrateKindYearTotalFormula');
+    // months-by-data: a note, it stops nobody.
+    case 'TakenByCode':
+      return t('documents.migrateKindTakenByCode');
+    case 'MonthLinkConflict':
+      return t('documents.migrateKindMonthLinkConflict');
     default:
       return kind;
   }
@@ -572,17 +602,29 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
             {(report.lockedSheetsAffected ?? 0) > 0 && (
               <Stack gap="xs" data-migrate-locked-affected="">
                 <Text size="sm">{t('documents.migrateLockedAffected', { count: report.lockedSheetsAffected ?? 0 })}</Text>
+                {report.items.some((item) => item.kind === BindingsDiffer) && (
+                  <Text size="sm" data-migrate-bindings-differ="">
+                    {t('documents.migrateBindingsDifferHint')}
+                  </Text>
+                )}
                 {(report.lockedSheetItems ?? [])
                   .filter((item) => item.affected)
                   .slice(0, ShownItems)
                   .map((item) => (
-                    <Text size="xs" key={`${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}>
+                    // A new tab: the report of the check stays open.
+                    <Anchor
+                      size="xs"
+                      key={`${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}
+                      href={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
                       {t('documents.migrateLockedItem', {
                         sheet: item.sheetCode,
                         period: item.periodKey,
                         status: item.status,
                       })}
-                    </Text>
+                    </Anchor>
                   ))}
               </Stack>
             )}
@@ -626,6 +668,11 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                   {item.field !== null && item.field !== undefined && (
                     <Text span size="xs" c="dimmed">
                       {` ${item.field}: ${item.oldValue ?? '—'} → ${item.newValue ?? '—'}`}
+                    </Text>
+                  )}
+                  {(item.field === null || item.field === undefined) && item.newValue !== null && item.newValue !== undefined && (
+                    <Text span size="xs" c="dimmed">
+                      {` ${item.newValue}`}
                     </Text>
                   )}
                 </Table.Td>

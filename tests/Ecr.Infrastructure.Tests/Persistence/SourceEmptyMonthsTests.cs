@@ -33,7 +33,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "land-gas-silent-zero")]
-public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
+public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
 {
     private const int Year = 2099;
     private const int March = SourceIssueWorld.March;
@@ -96,6 +96,22 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
     [InlineData(Reader.NotRecorded, 1)]
     public async Task Рядок_лише_версії_яка_читає_склад(Reader reader, int expected)
         => Assert.Equal(expected, (await ListAsync(await ArrangeAsync(new Options { Reader = reader }))).Count);
+
+    /// <summary>
+    /// months-by-data: the script reads <c>Bridge</c>, a month column takes the composition from the source. Whether that column is
+    /// <c>Bridge</c> is told by the link of the template; without links, by the usual code.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "months-by-data")]
+    [InlineData("Bridge_M03", null, 1)]
+    [InlineData("MarBridge", "Bridge", 1)]
+    [InlineData("Quantity_M05", "Bridge", 1)]
+    [InlineData("Bridge_M03", "Density", 0)]
+    [InlineData("MarBridge", "Density", 0)]
+    public async Task The_reader_of_a_month_column_is_found_by_the_link_not_by_the_code(string code, string? link, int expected)
+        => Assert.Equal(
+            expected,
+            (await ListAsync(await ArrangeAsync(new Options { MonthBridgeCode = code, MonthBridgeLink = link }))).Count);
 
     /// <summary>Паливо Lookup-коміркою — за полем NAME запису, а не за ідентифікатором.</summary>
     [Fact]
@@ -458,6 +474,12 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
 
         public bool DocValueBridge { get; init; }
 
+        /// <summary>Makes the bridge a March column with this code; the script then reads the name <c>Bridge</c>.</summary>
+        public string? MonthBridgeCode { get; init; }
+
+        /// <summary>Name the template links the March bridge to; <c>null</c> - no link.</summary>
+        public string? MonthBridgeLink { get; init; }
+
         public bool AmbiguousMapping { get; init; }
 
         public bool CompositeKey { get; init; }
@@ -545,6 +567,18 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
             mapping.AssignColumn(map.Id);
             c.FormulaDefs.Add(mapping);
             await c.SaveChangesAsync();
+            if (o.MonthBridgeCode is { } bridgeColumn)
+            {
+                var id = consumer.ColumnDefIds[1];
+                await c.ColumnDefs.Where(x => x.Id == id).ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Code, bridgeColumn).SetProperty(x => x.IsMonthColumn, true).SetProperty(x => x.MonthNumber, (byte?)3));
+                if (o.MonthBridgeLink is { } name)
+                {
+                    c.MonthInputAliases.Add(new MonthInputAlias(consumer.TableDefId, name, 3, id));
+                    await c.SaveChangesAsync();
+                }
+            }
+
             if (o.Layout != TemplateLayout.PerMonthCopies)
             {
                 await c.TemplateVersions.Where(v => v.Id == consumer.TemplateVersionId).ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, o.Layout));
@@ -592,7 +626,7 @@ public sealed class SourceEmptyMonthsTests(SqlServerFixture sql)
 
         // Land: паливо, обсяг березня й квітня.
         var land = world.Land;
-        var bridgeCode = await db.ColumnDefs.Where(c => c.Id == land.ColumnDefIds[1]).Select(c => c.Code).SingleAsync();
+        var bridgeCode = o.MonthBridgeCode is not null ? "Bridge" : await db.ColumnDefs.Where(c => c.Id == land.ColumnDefIds[1]).Select(c => c.Code).SingleAsync();
         var rowKey = await db.TableRows.Where(r => r.Id == land.RowIds[0] && r.PeriodKeyValue == March).Select(r => r.RowKeyValue).SingleAsync();
         var instanceId = await db.TableInstances.Where(i => i.DocumentId == land.DocumentId && i.TableDefId == land.TableDefId).Select(i => i.Id).SingleAsync();
         var key = new PeriodKey(March);

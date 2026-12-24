@@ -23,7 +23,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
   apiFetch: vi.fn(),
 }));
-vi.mock('@/features/permits/api/typesApi', () => ({ getPermitType: vi.fn(), replacePermitType: vi.fn() }));
+vi.mock('@/features/permits/api/typesApi', () => ({ getPermitType: vi.fn(), replacePermitType: vi.fn(), getPermitTypeUsage: vi.fn(() => new Promise(() => {})) }));
 // Права сесії міняються між прогонами: без `Permit.PublishType` кнопка «Publish» вимкнена, з ним — активна;
 // обидва стани мають пройти перевірку доступності.
 const session = vi.hoisted(() => ({ permissions: ['Permit.EditType'] as string[] }));
@@ -64,7 +64,7 @@ async function scan(colorScheme: 'light' | 'dark', entry: string, type = permitT
     </RouteShell>,
   );
   await screen.findByRole(ready);
-  if (entry.includes('panel=')) await screen.findByTestId('column-inspector');
+  if (entry.includes('panel=')) await screen.findByTestId(entry.includes('t=__head') ? 'header-field-inspector' : 'column-inspector');
   // Тіла «Checks» і «Versions» — ліниві чанки: скануємо готовий вміст, а не скелет-заглушку.
   await waitFor(() => expect(container.querySelector('.mantine-Skeleton-root')).toBeNull());
   await waitFor(() => expect(container.textContent).not.toContain('⟦'));
@@ -88,6 +88,8 @@ describe('PermitTypeEditor — доступність', { timeout: 180_000 }, ()
 
     it(`${colorScheme}: Permit details, вкладки Checks і Versions`, async () => {
       await scan(colorScheme, '/admin/permits/types/WaterDischarge?t=__head');
+      cleanup();
+      await scan(colorScheme, '/admin/permits/types/WaterDischarge?t=__head&panel=Permit_Number');
       cleanup();
       await scan(colorScheme, '/admin/permits/types/WaterDischarge?tab=rules');
       cleanup();

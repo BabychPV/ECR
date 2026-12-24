@@ -65,7 +65,7 @@ export function TypeEditorHeader(): JSX.Element {
   // Only a type that was never published can be deleted (server: `ECR-PRM-4094` for a published one).
   const deletable = writable && isNeverPublished(type);
 
-  const check = (): void => setChecked([...validateDraft(draft, { typeCode: type.code }), ...validateForPublish(draft)]);
+  const check = (): void => setChecked([...validateDraft(draft, { typeCode: type.code, headerRoles: type.headerRoles }), ...validateForPublish(draft, type.headerRoles)]);
 
   return (
     <>

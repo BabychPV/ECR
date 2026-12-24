@@ -56,6 +56,7 @@ function monthProblem(period: CalcSubjectPeriod): { readonly badge: string; read
       ? { badge: t('flaring.noResult'), text: t('flaring.outsideNoResultHint', params) }
       : { badge: t('flaring.outdated'), text: t('flaring.outsideOutdatedHint', params) };
   }
+  if (period.outdatedReason === 'ChangeNotCalculated') return { badge: t('flaring.outdated'), text: t('flaring.changeNotCalculatedHint', params) };
   if (attempt?.failed !== true) return null;
   // Approved after the failure (possible only before the approval began to refuse it): recalculation is refused, so do not advise it.
   if (period.status === 'Approved') return { badge: t('flaring.lastRunFailed'), text: t('flaring.lastRunFailedApprovedHint', params) };
@@ -98,6 +99,7 @@ function outdatedApproveReason(period: CalcSubjectPeriod): string | null {
   if (period.outdatedReason === 'OutsideProjects' || (period.outsideProjects && period.compositionChanged === true)) {
     return t('flaring.outsideApprove');
   }
+  if (period.outdatedReason === 'ChangeNotCalculated') return t('flaring.changeNotCalculatedApprove');
   return period.outdatedReason === 'LastRunFailed' ? t('flaring.lastRunFailedApprove') : null;
 }
 

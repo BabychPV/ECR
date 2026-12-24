@@ -176,6 +176,13 @@ public sealed class GetCalculationIssuesSourceIssuesTests
         access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
               .Returns(new Dictionary<long, EditDecision> { [Source] = EditDecision.Allow() });
 
+        // Every table is open here: the months come from the visibility of the document, not from the tables.
+        var template = new TemplateBuilder();
+        template.Table(template.Sheet("S1"), "T1");
+        var open = new AccessBuilder { UserId = 9 }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build();
+        var tables = DocumentReadScope.For(open, AccessBuilder.ProjectId, template.Build());
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>()).Returns(tables);
+
         var issues = Substitute.For<ICalculationIssueStore>();
         issues.ListAsync(Document, Arg.Any<int>(), null, Arg.Any<CancellationToken>()).Returns([]);
         var reader = Substitute.For<ISourceIssueReader>();
@@ -184,7 +191,7 @@ public sealed class GetCalculationIssuesSourceIssuesTests
                   .Select(p => Changed with { PeriodKey = p, MonthNumber = p % 100, SourcePeriodKey = p })]);
         var router = Substitute.For<IMonthColumnRouter>();
         router.Enabled.Returns(true);
-        router.GetDocumentAsync(Document, Arg.Any<CancellationToken>())
+        router.GetDocumentAsync(Document, Arg.Any<Ecr.Domain.ValueObjects.PeriodKey>(), Arg.Any<CancellationToken>())
               .Returns(new MonthRoutingDocument(Document, AccessBuilder.ProjectId, 9));
         router.RoutesComputedVersion(9).Returns(true);
         router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2099, Arg.Any<CancellationToken>())
@@ -197,6 +204,9 @@ public sealed class GetCalculationIssuesSourceIssuesTests
 
         var issue = Assert.Single(year.SourceIssues!);
         Assert.Equal((1, january), (issue.MonthNumber, issue.SourcePeriodKey));
+
+        // The year was really asked for: without the calendar the answer is the one month of the address, and the limit is not looked at.
+        await router.Received(1).YearPeriodKeysAsync(AccessBuilder.ProjectId, 2099, Arg.Any<CancellationToken>());
         await reader.DidNotReceive().ListSourceIssuesAsync(
             Document, Arg.Is<IReadOnlyCollection<int>>(p => p.Contains(february)), Arg.Any<CancellationToken>());
         await Assert.ThrowsAsync<Ecr.Application.Errors.NotFoundException>(

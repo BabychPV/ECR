@@ -146,6 +146,25 @@ public sealed class RegistryFieldDef : Entity<int>
     /// </returns>
     public bool IsRequiredFor(int? entryLevelId) => IsRequired && (LevelId is null || LevelId == entryLevelId);
 
+    /// <summary>
+    /// integ-permit-field-roles (no hard-coded codes): system role of the field (<c>permit.number</c>...); the application
+    /// finds by it a field whose code the data set. <c>null</c> - an ordinary field. The role is unique within a registry.
+    /// </summary>
+    public string? SystemRole { get; private set; }
+
+    /// <summary>Sets the system role (<c>null</c> - remove).</summary>
+    /// <param name="role">Role.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Empty or longer than 64 characters.</exception>
+    public void AssignSystemRole(string? role)
+    {
+        if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "The system role of a field has 1..64 characters.");
+        }
+
+        SystemRole = role;
+    }
+
     /// <summary>Вказує одиницю значення поля.</summary>
     /// <param name="unitId">Одиниця; <c>null</c> — безрозмірне.</param>
     public void MeasureIn(int? unitId) => UnitId = unitId;

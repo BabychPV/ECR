@@ -14,7 +14,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Original = 'C:\Users\Babyc\Downloads\HSE401_v1.0.3.1_patched 2.xlsm',
+    [string]$Original = 'C:\Users\User\Downloads\HSE401_v1.0.3.1_patched 2.xlsm',
     [string]$WorkDir = (Join-Path $env:TEMP 'hse401-work'),
     [string]$OutFile
 )

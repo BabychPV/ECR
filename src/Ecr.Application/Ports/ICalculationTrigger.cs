@@ -81,6 +81,16 @@ public interface ICalculationTrigger
     }
 
     /// <summary>
+    /// The pairs <see cref="RequestManyAsync"/> would enqueue, without enqueueing: the period is open (or closed inside the project
+    /// window), the project is not archived and not every sheet of the document is approved. Same batched reads.
+    /// </summary>
+    /// <param name="targets">Pairs; duplicates are merged.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>No default implementation: a trigger that silently kept every pair would mark closed and approved months.</remarks>
+    public Task<IReadOnlyList<CalculationTarget>> FilterRecalculableAsync(
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+
+    /// <summary>
     /// ✎ D-577 (Q2, рішення людини 26.11: «автоперерахунок методологій після правок — так, тихо»): те саме, що
     /// <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/>, після ПРАВКИ людини, з відкладенням (вікно злиття
     /// сплеску правок). Ціль — та сама <c>-auto</c>: одна задача в черзі на документ і період, хоч би скільки правок.
@@ -260,6 +270,36 @@ public interface ICalculationTrigger
         return new SourceCascadeEnqueued(last, queued);
     }
 
+    /// <summary>
+    /// Whether <see cref="RequestSourceCascadesAsync"/> really is one request. <c>false</c> - it goes document by document (the in-memory
+    /// queue, test fakes), and a caller that has to tell the documents apart when one fails asks for them itself.
+    /// </summary>
+    public bool RequestsCascadesInBatch => false;
+
+    /// <summary>
+    /// <see cref="RequestSourceCascadeAsync"/> for many documents: the same jobs with the same months, target, payload and delay. The
+    /// number of commands depends on the number of months, not of documents.
+    /// </summary>
+    /// <param name="targets">Document and period pairs; duplicates are merged.</param>
+    /// <param name="sourceHop">Link of the source chain (≥ 1).</param>
+    /// <param name="origins">What caused the cascade.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>One answer per document and year.</returns>
+    /// <remarks>The default implementation is one by one (test fakes); the real one is <c>CalculationTrigger</c>.</remarks>
+    public async Task<IReadOnlyList<SourceCascadeEnqueued>> RequestSourceCascadesAsync(
+        IReadOnlyCollection<CalculationTarget> targets, int sourceHop, CascadeOrigins origins, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        var answers = new List<SourceCascadeEnqueued>();
+        foreach (var months in targets.Distinct().GroupBy(t => (t.DocumentId, t.PeriodKey.Year)).OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year))
+        {
+            answers.Add(await RequestSourceCascadeAsync(
+                    months.Key.DocumentId, months.Key.Year, [.. months.Select(t => t.PeriodKey.Value)], sourceHop, origins, ct)
+                .ConfigureAwait(false));
+        }
+
+        return answers;
+    }
 }
 
 /// <summary>✎ integ-calc-trigger-batch: пара «документ × період» пакетної постановки (<see cref="ICalculationTrigger.RequestManyAsync"/>).</summary>

@@ -102,6 +102,9 @@ function render(key: string, params: Record<string, string>): string | null {
     // PI-FLOW-C2: the business key attribute of a collection entity (`SetSourceEntityKeyAttributeHandler`).
     case 'integrationAudit.keyAttributeChanged':
       return t('integrationAudit.keyAttributeChanged', params);
+    // fx-visible-messages-en: the full event reconciliation removed a row of an event gone from the source (`SourceEventSyncJob`).
+    case 'integrationAudit.sourceEventReconcileRemoved':
+      return t('integrationAudit.sourceEventReconcileRemoved', params);
     // fx-source-entity-active-toggle: a collection entity disabled / enabled (`SetSourceEntityActiveHandler`).
     case 'integrationAudit.sourceEntityDeactivated':
       return t('integrationAudit.sourceEntityDeactivated', params);

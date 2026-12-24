@@ -13,11 +13,14 @@ import { useTypeEditorApi } from './editorContext';
 import { headerRegistryCode, tableRegistryCode, textOf } from './labels';
 import { useUnits } from './lookups';
 import { selectedNode } from './selection';
+import { sameCode } from './header/headerRoles';
 import { StructureTree } from './StructureTree';
 import { UnderTheHood } from './UnderTheHood';
 import './typeEditor.css';
 
 const ColumnInspector = lazy(() => import('./ColumnInspector').then((module) => ({ default: module.ColumnInspector })));
+
+const HeaderPanel = lazy(() => import('./header/HeaderPanel').then((module) => ({ default: module.HeaderPanel })));
 
 const MaxProblemsShown = 5;
 
@@ -28,6 +31,7 @@ export function StructureTab(): JSX.Element {
   const units = useUnits();
   const [params, setParams] = useSearchParams();
   const [treeOpen, setTreeOpen] = useState(false);
+  const [adding, setAdding] = useState<'field' | 'flag' | null>(null);
   // Writing is possible only in a draft, and only with the right outside a simulation (the server would refuse anyway, but the UI does not promise).
   const mayEdit = useMayEditPermitTypes();
   const editable = api.editable && mayEdit;
@@ -52,7 +56,7 @@ export function StructureTab(): JSX.Element {
   };
   const closePanel = (): void => go((next) => next.delete(EditorParams.panel));
 
-  const shown = table?.columns ?? type.headerFields;
+  const shown = table?.columns ?? draft.headerFields;
   const keyParts =
     table === undefined ? [] : uniqueKeyParts(table, (c) => textOf(c.nameL10n) || c.code);
   const title = table === undefined ? t('permits.editor.tree.head') : textOf(table.nameL10n) || table.code;
@@ -86,7 +90,6 @@ export function StructureTab(): JSX.Element {
       <div className="pt-split">
         <StructureTree
           draft={draft}
-          headerFieldCount={type.headerFields.length}
           selected={selected}
           editable={editable}
           onSelect={selectNode}
@@ -96,7 +99,11 @@ export function StructureTab(): JSX.Element {
           <div className="pt-pane-h">
             <h2>
               {title}
-              <span className="pt-count">{t('permits.editor.table.columns', { count: shown.length })}</span>
+              <span className="pt-count">
+                {table === undefined
+                  ? t('permits.headerRole.fields', { count: shown.length })
+                  : t('permits.editor.table.columns', { count: shown.length })}
+              </span>
             </h2>
             <div className="pt-pane-actions">
               <Button
@@ -108,6 +115,16 @@ export function StructureTab(): JSX.Element {
               >
                 {t('permits.editor.tree.title')}
               </Button>
+              {editable && table === undefined && (
+                <>
+                  <Button variant="default" size="xs" onClick={() => setAdding('field')}>
+                    {t('permits.headerRole.addField')}
+                  </Button>
+                  <Button variant="default" size="xs" onClick={() => setAdding('flag')}>
+                    {t('permits.headerRole.addFlag')}
+                  </Button>
+                </>
+              )}
               {editable && table !== undefined && (
                 <>
                   <Button variant="default" size="xs" onClick={actions.openAddColumn}>
@@ -131,20 +148,27 @@ export function StructureTab(): JSX.Element {
               )}
             </div>
           </div>
-          <ColumnsTable
-            columns={shown}
-            tables={draft.tables}
-            selectedCode={column?.code ?? null}
-            unitCode={units.codeOf}
-            readOnly={table === undefined}
-            onSelect={(code) => go((next) => next.set(EditorParams.panel, code))}
-          />
+          {table === undefined ? (
+            <Suspense fallback={null}>
+              <HeaderPanel
+                editable={editable}
+                selectedCode={draft.headerFields.find((field) => sameCode(field.code, panel))?.code ?? null}
+                onSelect={(code) => go((next) => (code === null ? next.delete(EditorParams.panel) : next.set(EditorParams.panel, code)))}
+                adding={adding}
+                onAdding={setAdding}
+              />
+            </Suspense>
+          ) : (
+            <ColumnsTable
+              columns={shown}
+              tables={draft.tables}
+              selectedCode={column?.code ?? null}
+              unitCode={units.codeOf}
+              onSelect={(code) => go((next) => next.set(EditorParams.panel, code))}
+            />
+          )}
           <div className="pt-below">
-            {table === undefined ? (
-              <p className="pt-empty pt-flush">
-                {t('permits.editor.head.note')}
-              </p>
-            ) : (
+            {table !== undefined && (
               <Code block>
                 {keyParts.length === 0
                   ? t('permits.editor.key.none')

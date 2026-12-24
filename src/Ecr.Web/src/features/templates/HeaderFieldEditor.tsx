@@ -1,6 +1,7 @@
 import { useMemo, type JSX } from 'react';
 import { Alert, Button, NumberInput, Select, Skeleton, Stack, Switch, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
+import { headerRoleOptions } from '@/features/registries/fieldRoles';
 import { LookupTargetSelect } from '@/features/registries/LookupTargetSelect';
 import { lookupTargetsQuery } from '@/features/registries/lookupTargets';
 import { lookupTargetSelectData, useUnlistedTarget } from '@/features/registries/lookupTargetOptions';
@@ -84,9 +85,24 @@ export function HeaderFieldEditor({
         disabled={disabled || !draft.isNew}
         allowDeselect={false}
         onChange={(value) => {
-          if (value !== null) onChange({ ...draft, dataType: value as HeaderFieldDraft['dataType'] });
+          if (value === null) return;
+          // A role that does not fit the new type is dropped at once: the form no longer offers it.
+          const fits = headerRoleOptions(value, '').some((option) => option.value === draft.systemRole);
+          onChange({ ...draft, dataType: value as HeaderFieldDraft['dataType'], systemRole: fits ? draft.systemRole : '' });
         }}
       />
+
+      {headerRoleOptions(draft.dataType, draft.systemRole).length > 1 && (
+        <Select
+          allowDeselect={false}
+          label={t('fieldRoles.label')}
+          description={t('fieldRoles.hint')}
+          disabled={disabled}
+          value={draft.systemRole}
+          data={headerRoleOptions(draft.dataType, draft.systemRole)}
+          onChange={(value) => { if (value !== null) onChange({ ...draft, systemRole: value }); }}
+        />
+      )}
 
       <NumberInput
         label={t('headerFields.ordinal')}

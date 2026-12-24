@@ -127,7 +127,8 @@ public interface IBackgroundJobScheduler
     /// Quartz у пам'яті такого бар'єра не має, тож за наявної задачі на ціль —
     /// у черзі чи виконуваної — нову зараз не ставить і повертає наявну; злиття
     /// з ВИКОНУВАНОЮ позначає її, і після завершення задача ставиться ще раз
-    /// (один раз, з payload останньої постановки).
+    /// (один раз; перерахунок — зі злитим payload цих постановок, як у черзі в базі,
+    /// other job types - with the payload of the last one).
     /// </para>
     /// <para>
     /// ⚠ Exception — jobs with a merge array (<see cref="IFormulaRecalculationJob"/>,
@@ -147,17 +148,21 @@ public interface IBackgroundJobScheduler
     /// <param name="items">Ціль і payload кожної постановки.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="createdByUserId">Автор усіх постановок; <c>null</c> — системні.</param>
+    /// <param name="delay">Each job becomes available no earlier than after this time, as in <see cref="EnqueueCoalescedDelayedAsync{TJob}"/>; <c>null</c> - at once.</param>
     /// <returns><c>JobId</c> кожної постановки в порядку <paramref name="items"/>.</returns>
     /// <remarks>Типово — поштучно; черга в базі — одним зверненням (<see cref="EnqueuesInBatch"/>).</remarks>
     public async Task<IReadOnlyList<string>> EnqueueCoalescedManyAsync<TJob>(
-        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null)
+        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null,
+        TimeSpan? delay = null)
         where TJob : IBackgroundJob
     {
         ArgumentNullException.ThrowIfNull(items);
         var jobIds = new List<string>(items.Count);
         foreach (var (targetKey, payload) in items)
         {
-            jobIds.Add(await EnqueueCoalescedAsync<TJob>(targetKey, payload, ct, createdByUserId).ConfigureAwait(false));
+            jobIds.Add(delay is { } wait
+                ? await EnqueueCoalescedDelayedAsync<TJob>(targetKey, payload, wait, ct, createdByUserId).ConfigureAwait(false)
+                : await EnqueueCoalescedAsync<TJob>(targetKey, payload, ct, createdByUserId).ConfigureAwait(false));
         }
 
         return jobIds;
@@ -399,6 +404,10 @@ public interface IBackgroundJobScheduler
 /// з лічильниками, а не 92 рядками документів.
 /// </param>
 /// <param name="Kind">Job kind (<see cref="JobListKinds"/>); <c>null</c> — any.</param>
+/// <param name="JobCodeSuffix">
+/// Only jobs whose code ends with this text: a job has two codes, the marker interface and the class of the schedule. A
+/// question "is one running" must ask the queue, not look for it among the newest jobs of every kind.
+/// </param>
 public sealed record JobListFilter(
     string? State = null,
     string? JobCode = null,
@@ -407,7 +416,8 @@ public sealed record JobListFilter(
     int? ProjectId = null,
     string? ParentJobId = null,
     bool HideChildren = false,
-    string? Kind = null)
+    string? Kind = null,
+    string? JobCodeSuffix = null)
 {
     /// <summary>Empty narrowing: all jobs of all authors.</summary>
     public static readonly JobListFilter None = new();
@@ -451,11 +461,21 @@ public static class JobListKinds
 
     /// <summary>Проєкт із ключа цілі чи ідентифікатора задачі перерахунку проєкту; <c>null</c> — не такий ключ.</summary>
     /// <param name="key"><c>TargetKey</c> або <c>JobId</c>.</param>
+    /// <remarks>Also of <see cref="IProjectMonthsRecalculationJob"/>: a job of a project without a document.</remarks>
     public static int? ProjectIdOfTarget(string? key)
     {
-        const string head = nameof(IRecalculationJob) + "~project";
+        const string recalculation = nameof(IRecalculationJob) + "~project";
+        const string months = nameof(IProjectMonthsRecalculationJob) + "~project";
 
-        if (key is null || !key.StartsWith(head, StringComparison.Ordinal))
+        if (key is null)
+        {
+            return null;
+        }
+
+        var head = key.StartsWith(recalculation, StringComparison.Ordinal) ? recalculation
+            : key.StartsWith(months, StringComparison.Ordinal) ? months
+            : null;
+        if (head is null)
         {
             return null;
         }

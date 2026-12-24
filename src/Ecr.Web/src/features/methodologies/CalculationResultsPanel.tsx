@@ -13,7 +13,7 @@ import './calcResults.css';
 import { useCalculationIssues } from '@/features/calculationIssues/useCalculationIssues';
 import { UnmatchedRowsBannerSelector } from '@/features/documents/unmatchedRowsModel';
 import { resultsHref } from '@/features/calcResults/DocumentResultsLinks';
-import { calculationResults } from './api';
+import { calculationResults, changedRegistriesWithoutNumbers } from './api';
 import { RecalculateHintId, calculationResultsKey } from './calculationResultsKey';
 
 /** Memory of the "block collapsed/expanded" choice (global, like `ecr.tableNavigator.hidden`): `1` collapsed, `0` expanded. */
@@ -106,10 +106,22 @@ export function CalculationResultsPanel({
   });
   const count = results.data?.length;
 
+  // A month calculated only by template formulas has no numbers to carry the codes: they are asked for separately, and only then.
+  const ofFormulas = useQuery({
+    queryKey: [...calculationResultsKey(documentId, periodKey), 'changed-registries'],
+    queryFn: () => changedRegistriesWithoutNumbers(documentId, periodKey),
+    enabled: !collapsed && count === 0,
+    retry: false,
+  });
+  const changedCodes = count === 0 ? (ofFormulas.data ?? []) : changedRegistriesOf(results.data ?? []);
+
   // The truth about staleness is on the server: as soon as fresh numbers arrive, the import toast hint
   // ("Recalculate") loses its meaning and is dismissed, rather than hanging until reload.
   const fresh =
-    results.data !== undefined && !results.data.some((r) => r.isStale) && changedRegistriesOf(results.data).length === 0;
+    results.data !== undefined &&
+    !results.data.some((r) => r.isStale) &&
+    changedCodes.length === 0 &&
+    (count !== 0 || ofFormulas.isSuccess);
   useEffect(() => {
     if (fresh) notifications.hide(RecalculateHintId);
   }, [fresh]);
@@ -117,7 +129,6 @@ export function CalculationResultsPanel({
   // ⚠ The registry catalogue — only when the banner has someone to name, and under the shared list key
   // (the grid and the document header already read it), so as not to multiply requests. A refusal (no
   // `Registry.View`) is not a panel error: the banner will show the code.
-  const changedCodes = changedRegistriesOf(results.data ?? []);
   const registries = useQuery({
     queryKey: queryKeys.registries.list(),
     queryFn: () => apiFetch<RegistryDefDto[]>('/api/v1/registries'),
@@ -139,6 +150,22 @@ export function CalculationResultsPanel({
   const href = resultsHref(documentId, periodKey, true);
   const inRouter = useInRouterContext();
   const linkTitle = t('calcResults.allMonthsHint', { year: Math.floor(periodKey / 100) });
+
+  /*
+    ⛔ F-05 / RT-25: the inputs or a registry read by the methodology changed after the run — the numbers no longer
+    match the data. Without the registry name a person would look for a change in the document that is not there.
+    ✎ DOCUX L4 (BUG-14): "results are stale" is said by ONE place — the calculation state chip in the status row. Here — only
+    what the chip does not know: which registry changed (a quiet row, not a second yellow banner).
+  */
+  const staleNote = (results.data?.some((result) => result.isStale) === true || changedCodes.length > 0) && (
+    <Stack gap="xs" data-results-stale="">
+      {changedCodes.map((code) => (
+        <Text key={code} size="sm" c="dimmed" data-results-stale-registry={code}>
+          {`ⓘ ${t('calculation.staleRegistry', { name: registryDisplayName(code, registries.data) })}`}
+        </Text>
+      ))}
+    </Stack>
+  );
 
   return (
     <Stack gap="xs">
@@ -191,6 +218,7 @@ export function CalculationResultsPanel({
       )}
 
       <div id={ResultsBodyId} hidden={collapsed} aria-busy={!collapsed && results.isPending ? true : undefined}>
+      {!collapsed && count === 0 && staleNote}
       {!collapsed && (
       <AsyncBoundary<CalculationResultDto[]>
         isPending={results.isPending}
@@ -202,23 +230,9 @@ export function CalculationResultsPanel({
         skeleton="table"
         onRetry={() => void results.refetch()}
       >
-        {(list) => (
+        {() => (
           <Stack gap="xs">
-            {/*
-              ⛔ F-05 / RT-25: the inputs or a registry read by the methodology changed after the run — the numbers no longer
-              match the data. Without the registry name a person would look for a change in the document that is not there.
-            */}
-            {/* ✎ DOCUX L4 (BUG-14): "results are stale" is said by ONE place — the calculation state chip in the status row. Here — only
-                what the chip does not know: which registry changed (a quiet row, not a second yellow banner). */}
-            {(list.some((result) => result.isStale) || changedRegistriesOf(list).length > 0) && (
-              <Stack gap="xs" data-results-stale="">
-                {changedRegistriesOf(list).map((code) => (
-                  <Text key={code} size="sm" c="dimmed" data-results-stale-registry={code}>
-                    {`ⓘ ${t('calculation.staleRegistry', { name: registryDisplayName(code, registries.data) })}`}
-                  </Text>
-                ))}
-              </Stack>
-            )}
+            {staleNote}
 
             <Text size="sm">
               {inRouter ? (

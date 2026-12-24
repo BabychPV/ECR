@@ -18,7 +18,8 @@ namespace Ecr.Api.Tests.Security;
 /// Чужа ротація (блокування, скидання пароля, «вийти з усіх») — це відкликання.
 /// </summary>
 /// <remarks>
-/// Фабрика — з <c>StampCacheSeconds=5</c>: саме в цьому вікні кешу викрадена
+/// Фабрика — з <c>StampCacheSeconds=300</c> (у продукті 5; довше за тест, щоб повільна
+/// машина не вийшла з вікна): саме в цьому вікні кешу викрадена
 /// cookie встигала отримати нову.
 /// </remarks>
 [Collection("SqlServer")]
@@ -38,7 +39,7 @@ public sealed class SecurityStampReissueTests(SqlServerFixture sql)
     public async Task Чужа_ротація_штампа_не_перевидає_cookie()
     {
         var ids = await ArrangeAsync().ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 5);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300);
         using var victim = await SignedInAsync(app, $"usr_{_tag}").ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await victim.GetAsync(Me)).StatusCode); // кеш штампа прогрітий
 
@@ -64,7 +65,7 @@ public sealed class SecurityStampReissueTests(SqlServerFixture sql)
     public async Task Блокування_адміністратором_обриває_сесію_з_наступного_запиту_попри_кеш()
     {
         var ids = await ArrangeAsync().ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 5);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300);
         using var admin = await SignedInAsync(app, $"adm_{_tag}").ConfigureAwait(true);
         using var victim = await SignedInAsync(app, $"usr_{_tag}").ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await victim.GetAsync(Me)).StatusCode);
@@ -103,7 +104,7 @@ public sealed class SecurityStampReissueTests(SqlServerFixture sql)
     public async Task Власна_зміна_ролей_перевидає_cookie_і_з_кешем()
     {
         var ids = await ArrangeAsync().ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 5);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300);
         using var admin = await SignedInAsync(app, $"adm_{_tag}").ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(Me)).StatusCode);
 
@@ -124,7 +125,7 @@ public sealed class SecurityStampReissueTests(SqlServerFixture sql)
     public async Task Відкликана_cookie_не_перевидає_себе_власною_зміною_ролей()
     {
         var ids = await ArrangeAsync().ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 5);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300);
         using var stolen = await SignedInAsync(app, $"adm_{_tag}").ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await stolen.GetAsync(Me)).StatusCode); // кеш тримає штамп A
 
@@ -194,6 +195,9 @@ public sealed class SecurityStampReissueTests(SqlServerFixture sql)
         var response = await client.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password }).ConfigureAwait(false);
         Assert.True(response.IsSuccessStatusCode, $"{userName}: {response.StatusCode} {app.ErrorsText}");
+        // A session is prolonged by an action once a minute (IdleSession.RenewAfter): the same old stamp in a new cookie, no reissue.
+        // On a slow machine the sign-in is older than that. An action marked as background doesn't prolong: only a reissue shows.
+        client.DefaultRequestHeaders.Add(Ecr.Api.Auth.IdleSession.BackgroundHeader, "1");
         return client;
     }
 

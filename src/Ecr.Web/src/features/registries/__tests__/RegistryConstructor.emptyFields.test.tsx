@@ -38,7 +38,7 @@ describe('RegistryFields: порожній стан', () => {
     show([]);
 
     const cell = screen.getByText('⟦registries.noFields⟧').closest('td');
-    expect(cell?.getAttribute('colspan')).toBe('7');
+    expect(cell?.getAttribute('colspan')).toBe('8');
   });
 
   it('щойно додане поле прибирає порожній стан', () => {

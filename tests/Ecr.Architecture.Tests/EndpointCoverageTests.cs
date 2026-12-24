@@ -440,12 +440,13 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.excelImport", "jobs.kind.materializeCollectedData",
                 "jobs.kind.collection", "jobs.kind.sourceEventSync", "jobs.kind.rowWindowFetch", "jobs.kind.revalidateDocument",
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
+                "jobs.kind.projectMonthsRecalculation",
                 "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
                 "jobs.kind.calcSubjectComposition",
                 "jobs.kind.calcSubjectSync",
 
                 // P-4b (D-479): вʼюхи SSRS після публікації — фонова задача злиття на шаблон.
-                "jobs.kind.reportViews",
+                "jobs.kind.reportViews", "jobs.kind.registryUseCompletion", "jobs.kind.rowMonthFill",
 
                 // FP-7: повторювані задачі конкретного класу (`typeof(TJob).FullName`).
                 "jobs.kind.archive", "jobs.kind.datasetRangeCheck", "jobs.kind.notification", "jobs.kind.outboxRetry", "jobs.kind.partitionCheck",
@@ -684,7 +685,7 @@ public sealed partial class EndpointCoverageTests
             ["audit.originLabel.UserEdit", "audit.originLabel.Import", "audit.originLabel.Recalculation",
              "audit.originLabel.Migration", "audit.originLabel.FormulaOverride", "audit.originLabel.FormulaRestored",
              "audit.originLabel.CalcError", "audit.originLabel.CalcErrorResolved",
-             "audit.originLabel.SourceOverride", "audit.originLabel.SourceRestored"],
+             "audit.originLabel.SourceOverride", "audit.originLabel.SourceRestored", "audit.originLabel.VersionMigration"],
             "UI-38: походження зміни словом (OriginIcons); ✎ D-461 — ручне значення замість формули й повернення формули; ✎ C-1 (D-475) — помилка розрахунку та її усунення; ✎ D-603 — ручне значення замість PI й повернення до PI."),
         new("features/audit/auditLabels.ts", "key", 1, "features/audit/auditLabels.ts",
             ["audit.operationLabel.Create",
@@ -712,6 +713,7 @@ public sealed partial class EndpointCoverageTests
              "audit.entityLabel.dic.RegistryEntry",
              "audit.entityLabel.dic.RegistryExternalKey",
              "audit.entityLabel.calc.MethodologyPackage",
+             "audit.entityLabel.calc.MethodologyRowFilter",
              "audit.entityLabel.Project",
              "audit.entityLabel.Project.CurrentPeriod",
              "audit.entityLabel.Period",

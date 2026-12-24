@@ -280,6 +280,48 @@ public sealed class CalculationYearViewTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// R4: whether a reader may see a number is decided by the column the number was approved in. After the approval the output of
+    /// January was bound to a column this reader may read; January stays hidden, the open February follows the present binding.
+    /// </summary>
+    /// <remarks>Mutation: <c>GetColumnResultBindingsAsync</c> instead of <c>ResultBindings.ReadAsync</c> in <c>NarrowingAsync</c>.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-6.14")]
+    public async Task A_new_binding_does_not_show_a_narrowed_reader_a_number_of_an_approved_month(bool approved)
+    {
+        var s = await ArrangeAsync("denyColumn").ConfigureAwait(true);
+        var tableId = int.Parse(s.TableBKey, CultureInfo.InvariantCulture);
+        await using (var db = Context())
+        {
+            var sheetId = await db.TableDefs.Where(t => t.Id == tableId).Select(t => t.SheetDefId).SingleAsync().ConfigureAwait(true);
+            if (approved)
+            {
+                await ApprovedMonths.ApproveAsync(sql, s.DocumentId, sheetId, PeriodKey.Create(2026, 1)).ConfigureAwait(true);
+            }
+
+            var methodologyId = await db.CalculationBindings
+                .Where(b => b.TableDefId == tableId).Select(b => b.MethodologyId).SingleAsync().ConfigureAwait(true);
+            var readable = await db.ColumnDefs
+                .Where(c => c.TableDefId == tableId && c.Ordinal == 3).Select(c => c.Id).SingleAsync().ConfigureAwait(true);
+            await ApprovedMonths.SwitchOffBindingsAsync(sql, tableId).ConfigureAwait(true);
+            db.CalculationBindings.Add(new CalculationBinding(tableId, readable, methodologyId, s.OutHidden, "{}"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        var year = await YearAsync(client, s.DocumentId, 2026).ConfigureAwait(true);
+        Assert.True(year.Status == HttpStatusCode.OK, $"{year.Status}: {year.Body}\n{app.ErrorsText}");
+
+        var months = Values(Row(year, s.DynKey, s.OutHidden).Row);
+        Assert.Equal(approved ? (decimal?)null : 3m, months[0]);
+        Assert.Equal(5m, months[1]);
+    }
+
+    /// <summary>
     /// CRY04: зведення (маски місяців, без розгортання фактів) — те саме, що зведення з повного огляду (числа по місяцях,
     /// шлях експорту): лічильники, таблиці в порядку, варіанти фільтрів у порядку, стани місяців — для кожного читача й
     /// фільтра. Мутація (локально): не обробляти числа без екземпляра в місячному проході — червоніє.

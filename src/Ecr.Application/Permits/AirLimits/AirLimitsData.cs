@@ -9,7 +9,7 @@ namespace Ecr.Application.Permits.AirLimits;
 
 /// <summary>A registry row read with its values by field code.</summary>
 /// <param name="Entry">The entry.</param>
-/// <param name="Values">Values by field code.</param>
+/// <param name="Values">Values by the name of the field in the application (<see cref="AirLimitsSchema.KeyOf"/>).</param>
 /// <param name="Version">System version of the row (what <c>GET …/rows</c> gives as <c>version</c>); <c>null</c> — unknown.</param>
 internal sealed record AirRow(RegistryEntry Entry, IReadOnlyDictionary<string, RegistryRowValue> Values, DateTime? Version = null)
 {
@@ -23,7 +23,7 @@ internal sealed record AirRow(RegistryEntry Entry, IReadOnlyDictionary<string, R
     public object? Value(RegistryFieldDef field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        if (!Values.TryGetValue(field.Code, out var v))
+        if (!Values.TryGetValue(AirLimitsSchema.KeyOf(field), out var v))
         {
             return null;
         }
@@ -51,6 +51,9 @@ internal sealed record AirRow(RegistryEntry Entry, IReadOnlyDictionary<string, R
 /// <summary>The registries of the air-limits permit, resolved once per request.</summary>
 internal sealed class AirTables
 {
+    /// <summary>Code of the permit type the tables belong to.</summary>
+    public required string TypeCode { get; init; }
+
     /// <summary>Sources table.</summary>
     public required RegistryDef Sources { get; init; }
 
@@ -66,14 +69,71 @@ internal sealed class AirTables
     /// <summary>Substance registry; <c>null</c> when it does not exist.</summary>
     public RegistryDef? SubstanceRegistry { get; init; }
 
-    /// <summary>Id of a field by code.</summary>
-    public static int Field(RegistryDef def, string code)
-        => def.Fields.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))?.Id
-           ?? throw new InvalidOperationException($"Registry {def.Code} has no field {code}.");
+    /// <summary>Permit number of a header row (field of role <see cref="PermitFieldRoles.Number"/>); <c>null</c> - empty.</summary>
+    /// <param name="permit">Row of <see cref="Header"/>.</param>
+    public string? PermitNumber(AirRow permit)
+    {
+        ArgumentNullException.ThrowIfNull(permit);
+        return PermitHeaderRoles.Of(Header).Find(PermitFieldRoles.Number) is { } field ? permit.Text(AirLimitsSchema.KeyOf(field)) : null;
+    }
+
+    /// <summary>Id of the field with a role.</summary>
+    /// <param name="def">Registry.</param>
+    /// <param name="role">Role (<see cref="Registries.RegistryFieldRoles"/>).</param>
+    /// <exception cref="BusinessRuleException"><c>ECR-REG-0422 fieldRoleMissing</c>: which registry, which role, where to set it.</exception>
+    public static int FieldOfRole(RegistryDef def, string role)
+    {
+        ArgumentNullException.ThrowIfNull(def);
+        return Registries.RegistryFieldRoles.Find(def, role)?.Id ?? throw RoleMissing(def, role);
+    }
+
+    private static BusinessRuleException RoleMissing(RegistryDef def, string role)
+        => new(
+            "ECR-REG-0422",
+            $"Registry {def.Code} has no field with the role {role}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-REG-0422.fieldRoleMissing",
+                ["registryCode"] = def.Code,
+                ["role"] = role,
+            });
+
+    /// <summary>Id of a field by its name in the application.</summary>
+    public static int Field(RegistryDef def, string key) => FieldDef(def, key).Id;
+
+    /// <summary>Values with the codes the fields have in this table - what the registry writer takes.</summary>
+    /// <param name="def">Table registry.</param>
+    /// <param name="values">Values by <see cref="AirLimitsSchema.KeyOf"/>.</param>
+    /// <exception cref="BusinessRuleException"><c>ECR-REG-0422 fieldRoleMissing</c>: a value without a column is refused, never dropped.</exception>
+    public static Dictionary<string, object?> Stored(RegistryDef def, IReadOnlyDictionary<string, object?> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var stored = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (key, value) in values)
+        {
+            if (value is not null || AirLimitsSchema.FieldOf(def, key) is not null)
+            {
+                stored[FieldDef(def, key).Code] = value;
+            }
+        }
+
+        return stored;
+    }
+
+    private static RegistryFieldDef FieldDef(RegistryDef def, string key)
+        => AirLimitsSchema.FieldOf(def, key) ?? throw RoleMissing(def, AirLimitsSchema.ColumnRoles.GetValueOrDefault(key, key));
 }
 
+/// <summary>A permit type with emission tables.</summary>
+/// <param name="Code">Type code.</param>
+/// <param name="HeaderRegistryDefId">Header registry.</param>
+/// <param name="SourcesRegistryDefId">Table of sources.</param>
+/// <param name="SubstancesRegistryDefId">Table of substances.</param>
+internal sealed record AirType(string Code, int HeaderRegistryDefId, int SourcesRegistryDefId, int SubstancesRegistryDefId);
+
 /// <summary>Reads the air-limits registries through the existing registry ports (no SQL of its own).</summary>
-internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuery rows, AirLimitsSettings settings)
+internal sealed class AirLimitsData(
+    IPermitTypeStore permits, IRegistryStore registries, IRegistryRowsQuery rows, AirLimitsSettings settings)
 {
     private const int Chunk = 400;
 
@@ -110,16 +170,58 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
         return list;
     }
 
-    /// <summary>Registries of the type; <c>422 airNotProvisioned</c> when the type is not published yet.</summary>
+    // Type of the permit this request works with; null - no permit named: the first type with emission tables.
+    private string? _typeCode;
+
+    /// <summary>
+    /// Published permit types with both emission tables, found by the role of the table. Two reads whatever the number of types.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<AirType>> TypesAsync(CancellationToken ct)
+    {
+        var tables = (await permits.ListAllTablesAsync(ct).ConfigureAwait(false)).ToLookup(t => (t.PermitTypeDefId, t.SystemRole));
+        var types = new List<AirType>();
+        foreach (var type in (await permits.ListSummariesAsync(ct).ConfigureAwait(false)).OrderBy(t => t.Id))
+        {
+            if (type.Status == Domain.Enums.PermitTypeStatus.Published
+                && tables[(type.Id, AirLimitsSchema.SourcesRole)].FirstOrDefault() is { } sources
+                && tables[(type.Id, AirLimitsSchema.SubstancesRole)].FirstOrDefault() is { } substances)
+            {
+                types.Add(new AirType(type.Code, type.HeaderRegistryDefId, sources.RegistryDefId, substances.RegistryDefId));
+            }
+        }
+
+        return types;
+    }
+
+    /// <summary>Every later read of this request is about this permit type.</summary>
+    /// <param name="typeCode">Type of the permit; <c>null</c> - not known.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> - the type has no emission tables.</returns>
+    public async Task<bool> SelectAsync(string? typeCode, CancellationToken ct)
+    {
+        if (typeCode is not null && (await TypesAsync(ct).ConfigureAwait(false)).All(t => t.Code != typeCode))
+        {
+            return false;
+        }
+
+        _typeCode = typeCode;
+        return true;
+    }
+
+    /// <summary>
+    /// Registries of the selected type (<see cref="SelectAsync"/>), else of the first one; <c>422 airNotProvisioned</c> when no type
+    /// with emission tables is published yet.
+    /// </summary>
     public async Task<AirTables> TablesAsync(CancellationToken ct)
     {
-        var sources = await registries.FindDefinitionAsync(AirLimitsSchema.SourcesRegistry, ct).ConfigureAwait(false);
-        var substances = await registries.FindDefinitionAsync(AirLimitsSchema.SubstancesRegistry, ct).ConfigureAwait(false);
-        var header = await registries.FindDefinitionAsync(AirLimitsSchema.HeaderRegistry, ct).ConfigureAwait(false);
+        var type = (await TypesAsync(ct).ConfigureAwait(false)).FirstOrDefault(t => _typeCode is null || t.Code == _typeCode);
+        var sources = type is null ? null : await registries.FindDefinitionByIdAsync(type.SourcesRegistryDefId, ct).ConfigureAwait(false);
+        var substances = type is null ? null : await registries.FindDefinitionByIdAsync(type.SubstancesRegistryDefId, ct).ConfigureAwait(false);
+        var header = type is null ? null : await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
         var nae = await registries.FindDefinitionAsync(settings.NaeRegistryCode, ct).ConfigureAwait(false);
 
-        if (sources is null || substances is null || header is null || nae is null
-            || !sources.Fields.Any(f => f.Code == AirLimitsSchema.Nae))
+        if (type is null || sources is null || substances is null || header is null || nae is null)
         {
             throw new BusinessRuleException(
                 "ECR-IMP-0422",
@@ -129,6 +231,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
 
         return new AirTables
         {
+            TypeCode = type.Code,
             Sources = sources,
             Substances = substances,
             Header = header,
@@ -175,7 +278,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
 
         var idSet = ids as ISet<long> ?? ids.ToHashSet();
         var entries = (await EntriesAsync(def, ct).ConfigureAwait(false)).Where(e => idSet.Contains(e.Id)).ToDictionary(e => e.Id);
-        var codeById = def.Fields.ToDictionary(f => f.Id, f => f.Code);
+        var codeById = def.Fields.ToDictionary(f => f.Id, AirLimitsSchema.KeyOf);
 
         foreach (var chunk in ids.Where(entries.ContainsKey).Chunk(Chunk))
         {
@@ -213,7 +316,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
         }
 
         var wanted = codes.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var codeField = AirTables.Field(tables.Nae, NaeTreeSchema.NaeCodeField);
+        var codeField = AirTables.FieldOfRole(tables.Nae, Registries.RegistryFieldRoles.NaeCode);
         var codeValues = (await FieldValuesAsync(codeField, ct).ConfigureAwait(false))
             .Where(v => v.Text is not null && wanted.Contains(NaeCodeNormalizer.Normalize(v.Text) ?? v.Text))
             .ToList();
@@ -229,7 +332,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
                 continue;
             }
 
-            var code = NaeCodeNormalizer.Normalize(row.Text(NaeTreeSchema.NaeCodeField));
+            var code = NaeCodeNormalizer.Normalize(row.Text(AirLimitsSchema.KeyOf(tables.Nae.Fields.First(f => f.Id == codeField))));
             if (code is not null)
             {
                 result.TryAdd(code, row.Entry.Id);
@@ -249,7 +352,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
             return result;
         }
 
-        var field = AirTables.Field(registry, AirLimitsSchema.SubstanceCodeField);
+        var field = AirTables.FieldOfRole(registry, Registries.RegistryFieldRoles.SubstanceCode);
         var wanted = codes.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var values = (await FieldValuesAsync(field, ct).ConfigureAwait(false))
             .Select(v => (v.RegistryEntryId, Code: NaeCodeNormalizer.Normalize(v.Text ?? v.Numeric?.ToString(System.Globalization.CultureInfo.InvariantCulture))))
@@ -275,7 +378,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
             return result;
         }
 
-        var field = AirTables.Field(registry, AirLimitsSchema.SubstanceCodeField);
+        var field = AirTables.FieldOfRole(registry, Registries.RegistryFieldRoles.SubstanceCode);
         var idSet = ids as ISet<long> ?? ids.ToHashSet();
         foreach (var v in await FieldValuesAsync(field, ct).ConfigureAwait(false))
         {
@@ -298,7 +401,7 @@ internal sealed class AirLimitsData(IRegistryStore registries, IRegistryRowsQuer
             return result;
         }
 
-        var field = AirTables.Field(tables.Nae, NaeTreeSchema.NaeCodeField);
+        var field = AirTables.FieldOfRole(tables.Nae, Registries.RegistryFieldRoles.NaeCode);
         var idSet = ids as ISet<long> ?? ids.ToHashSet();
         foreach (var v in await FieldValuesAsync(field, ct).ConfigureAwait(false))
         {

@@ -34,7 +34,7 @@ describe('PermitDefTable — доступність', { timeout: 120_000 }, () =
             columns={dischargeColumns}
             rows={dischargeRows}
             caption="Discharge volumes"
-            totals={{ label: 'Σ all 2 rows', sums: { Annual: 192.312 } }}
+            totals={{ label: 'Σ all 2 rows', sums: { Annual: 150.125 } }}
             warnCell={(row, column) => (row.id === 'd1' && column.code === 'Annual' ? 'Months do not add up' : null)}
             onRowClick={() => undefined}
           />

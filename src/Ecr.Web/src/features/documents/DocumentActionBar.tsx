@@ -13,7 +13,7 @@ import { DocumentSaveState } from './DocumentSaveState';
 import { DocumentToolbar } from './DocumentToolbar';
 // ✎ doc-head-a2 (mockup A″, defect 8): the ▾ next to the primary action (`SubmitPeriodPicker`, `DecisionPeriodPicker`) was removed — the month
 // is chosen in the strip, via the «Waiting for you» chip or in «More» («Submit another month» / «Approve or return another month»).
-import { useActionMonth } from './useActionMonth';
+import { useActionMonth, type MonthInAddress } from './useActionMonth';
 import { DueText, MonthHead, MonthStrip, ResultRow, RoleText, WarnRow, type WaitingKind } from './header/DocumentHeadParts';
 import { afterApproveOf, dueOf, nextWaitingOf, roleLineOf, type HeadPeriod } from './header/headModel';
 import { requestCompareVersions, useRequiredHeader } from './header/headSignals';
@@ -81,6 +81,8 @@ interface DocumentActionBarProps {
   readonly yearLayout?: boolean;
   /** ✎ D-6: month from the approval queue link (`?decide=`) — the default «Approve» target, if it awaits approval. */
   readonly decideMonth?: number | null;
+  /** The month chosen in the address of the page (yearly document); absent — the bar keeps its own choice. */
+  readonly monthInAddress?: MonthInAddress | null;
   /** ✎ D-6: `?decide` was applied (or the sheet changed) — the page removes it from the address. */
   readonly onDecideConsumed?: () => void;
   /** ✎ B143 (B75): a template without submission and approval — no state chip and no process row («Nothing to do»). */
@@ -136,6 +138,7 @@ export function DocumentActionBar({
   periodAction = null,
   yearLayout = false,
   decideMonth = null,
+  monthInAddress = null,
   onDecideConsumed,
   workflowOff = false,
   periods = NoPeriods,
@@ -193,7 +196,7 @@ export function DocumentActionBar({
   const staleProps = actions.stale ? { 'data-disabled': true, 'aria-disabled': true } : {};
   const queryClient = useQueryClient();
   const sourceValues = useWaitingMonths();
-  const month = useActionMonth(documentId, sheetDefId, actions, decideMonth);
+  const month = useActionMonth(documentId, sheetDefId, actions, decideMonth, monthInAddress);
   // ✎ P-1204-ACTION-BAR-A: a yearly document — actions only of the SELECTED month and without its name; the rest — as before.
   const eff = month.active
     ? {

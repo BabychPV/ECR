@@ -215,6 +215,8 @@ BEGIN
           AND (ISNULL(i.RowKey,N'') <> ISNULL(d.RowKey,N'')
             OR i.RowKind            <> d.RowKind
             OR i.TableDefId         <> d.TableDefId
+            -- The month decides what an approval protects: it is recorded once (RowMonthFill), never changed.
+            OR (d.MonthNumber IS NOT NULL AND ISNULL(i.MonthNumber, 0) <> d.MonthNumber)
             OR ISNULL(i.ParentRowDefId,-1) <> ISNULL(d.ParentRowDefId,-1))
     )
     BEGIN

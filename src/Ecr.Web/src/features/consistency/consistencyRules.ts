@@ -15,6 +15,7 @@ export const ConsistencyRuleCodes = [
   'UNSOURCED_FORMULA_COLUMN',
   'NON_CURRENT_RUN_ROWS',
   'STALE_APPROVED_DEPENDENT',
+  'RECALCULATION_UNREADABLE',
   'CALC_RESULT_VERSION_NOT_EFFECTIVE',
   'EFFECTIVE_VERSION_FORMULAS',
   'ROW_INPUTS_COMPLETE_NO_RESULT',
@@ -30,6 +31,7 @@ export const ConsistencyRuleCodes = [
   'CALC_DUPLICATE_SOURCE_ROW',
   'CALC_SUBJECT_FAILED_AFTER_CURRENT',
   'APPROVED_MONTH_CHANGED',
+  'FIELD_ROLE_MISSING',
 ] as const;
 
 /** A rule code known to the client. */
@@ -56,6 +58,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.NON_CURRENT_RUN_ROWS');
     case 'STALE_APPROVED_DEPENDENT':
       return t('consistency.rule.STALE_APPROVED_DEPENDENT');
+    case 'RECALCULATION_UNREADABLE':
+      return t('consistency.rule.RECALCULATION_UNREADABLE');
     case 'CALC_RESULT_VERSION_NOT_EFFECTIVE':
       return t('consistency.rule.CALC_RESULT_VERSION_NOT_EFFECTIVE');
     case 'EFFECTIVE_VERSION_FORMULAS':
@@ -86,6 +90,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.CALC_SUBJECT_FAILED_AFTER_CURRENT');
     case 'APPROVED_MONTH_CHANGED': // hardcode-ok: server rule code
       return t('consistency.rule.APPROVED_MONTH_CHANGED');
+    case 'FIELD_ROLE_MISSING': // hardcode-ok: server rule code
+      return t('consistency.rule.FIELD_ROLE_MISSING');
     default:
       return code;
   }

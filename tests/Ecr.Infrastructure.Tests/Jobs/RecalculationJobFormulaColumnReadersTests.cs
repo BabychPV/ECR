@@ -135,6 +135,44 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         await AssertPassesAsync(world, scheduler, 1, 3);
     }
 
+    /// <summary>
+    /// fx-one-cell-two-numbers: a formula may also write into ENTERED month columns. A script of another month reads the owner's number, so it
+    /// is run again like the reader of a formula column. Without a formula nobody works the column out: no pass.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_reader_of_an_entered_column_that_a_formula_writes_is_run_again(bool alias, bool formula)
+    {
+        var world = await ArrangeAsync(alias ? Reader.Alias : Reader.OwnOtherMonths);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var months = world.Doc.MonthColumnDefIds.ToList();
+            await db.ColumnDefs.Where(c => months.Contains(c.Id))
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.DataType, CellDataType.Decimal));
+            foreach (var column in formula ? months : [])
+            {
+                var writer = new FormulaDef(world.Doc.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+                writer.AssignColumn(column);
+                db.FormulaDefs.Add(writer);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        await RunAsync(world, scheduler, new Runner(), Request(world, Period(2)));
+
+        var queued = scheduler.ReceivedCalls()
+            .SelectMany(call => call.GetArguments().OfType<RecalculationRequest>())
+            .Where(request => request.ForeignOwnerPass)
+            .Select(request => request.PeriodKey!.Value % 100)
+            .Order();
+        Assert.Equal(formula ? NeighbourMonths : [], queued);
+    }
+
     /// <summary>ms-bindings-month-metadata: the reader of another month is found by the links of the template, not by the codes.</summary>
     [Theory]
     [Trait("Requirement", "ms-bindings-month-metadata")]

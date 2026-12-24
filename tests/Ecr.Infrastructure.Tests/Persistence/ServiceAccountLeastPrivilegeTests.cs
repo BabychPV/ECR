@@ -5,7 +5,9 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Evaluation;
@@ -199,6 +201,25 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         var details = await database.AdminScalarAsync<string>(
             $"SELECT TOP (1) DetailsJson FROM itg.MaintenanceRun WHERE JobCode = N'{PartitionCheckJob.Code}' ORDER BY Id DESC");
         Assert.DoesNotContain("Failed", details, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The service account sees the key that lets the consistency check skip a read. Without the right to see it the check would read
+    /// every row again and report the key as missing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Consistency_key_is_visible_to_the_service_account()
+    {
+        await using var db = database.LowPrivContext();
+
+        var (guarantee, name) = await TrustedForeignKey.StateAsync(
+            db, "doc.TableRow", "doc.TableInstance", [("PeriodKey", "PeriodKey"), ("TableInstanceId", "Id")], CancellationToken.None);
+
+        Assert.Equal(ForeignKeyGuarantee.Trusted, guarantee);
+        Assert.Equal("FK_TableRow_Instance", name);
     }
 
     /// <summary>
@@ -600,6 +621,57 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
                 await store.ApproveAsync(subjectId, 202602, UserId, Now, CancellationToken.None));
             Assert.Single(await store.ReadResultsAsync(subjectId, 202602, 10, CancellationToken.None));
         }
+    }
+
+    /// <summary>
+    /// R4: the approval stores the bindings, the readers and the report views read them, the reopening releases them - all with the
+    /// rights the service already has (new tables and views, no new procedure).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Approved_bindings_are_stored_read_and_released_by_the_service()
+    {
+        var doc = await database.ArrangeAsync();
+        await using (var admin = database.AdminContext())
+        {
+            var methodology = new Methodology(EcrCode.Create($"R4LP_{Guid.NewGuid():N}"[..14].ToUpperInvariant()), Name("m"));
+            admin.Methodologies.Add(methodology);
+            await admin.SaveChangesAsync();
+            admin.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[0], methodology.Id, "OUT", "{}"));
+            await admin.SaveChangesAsync();
+        }
+
+        await using (var db = database.LowPrivContext())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var content = await new ApprovedContentStore(db).CaptureAsync(doc.SheetDefId, CancellationToken.None);
+            var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
+            state.Submit(UserId, Now);
+            state.Approve(UserId, Now);
+            state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+
+        await using (var db = database.LowPrivContext())
+        {
+            var held = await new MethodologyStore(db).GetResultBindingsAsync(
+                doc.DocumentId, [doc.PeriodKey.Value], [doc.TableDefId], present: false, CancellationToken.None);
+            Assert.Equal("OUT", Assert.Single(held.Of(doc.PeriodKey.Value, null, doc.TableDefId)).OutputCode);
+            _ = await new ApprovedContentStore(db).CountMissingAsync(CancellationToken.None);
+            foreach (var view in new[] { "cfg.v_ResultBinding", "arc.v_ResultBindingEff" })
+            {
+                Assert.True(await ScalarAsync<int>(db, $"SELECT COUNT(*) AS [Value] FROM {view} WHERE TableDefId = {doc.TableDefId}") > 0, view);
+            }
+
+            (await db.ApprovalStates.SingleAsync(s => s.DocumentId == doc.DocumentId)).Reopen(UserId, "correction", Now);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(0, await database.AdminScalarAsync<int>(
+            $"SELECT COUNT(*) FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId} AND ApprovedBindingSetId IS NOT NULL"));
     }
 
     private static void SetId(object entity, int id) => typeof(Entity<int>).GetProperty("Id")!.SetValue(entity, id);

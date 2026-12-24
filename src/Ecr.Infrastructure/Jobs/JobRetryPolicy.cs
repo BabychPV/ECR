@@ -103,6 +103,7 @@ public static class JobRetryPolicy
         SourceResponseTooLargeException => false,
         SourceReadTimeoutException => false, // ✎ integ-pi-sync-own-query-months: шматок уже мав повтор; AF не звільняє скасоване
         InsufficientExecutionStackException => false,
+        DocumentsNotWrittenException documents => documents.Causes.Any(IsWorthRetrying),
         BusinessRuleException rule => TransientRuleCodes.Contains(rule.ErrorCode),
         ConcurrencyConflictException conflict when IsMigrationRefusal(conflict) => false,
         DomainException
@@ -132,6 +133,7 @@ public static class JobRetryPolicy
         "err.ECR-DOC-0409.migrateSheetsLocked",
         "err.ECR-DOC-0409.migrateProjectArchived",
         "err.ECR-DOC-0409.migrateLockedOverrides", // ✎ V-7
+        "err.ECR-DOC-0409.migrateLockedMonths",
     };
 
     /// <summary>

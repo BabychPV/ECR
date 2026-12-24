@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -42,7 +43,9 @@ public sealed class DeleteDocumentHandler(
     ICurrentUser currentUser,
     IClock clock,
     // ✎ B80 (N2a, T-C): видалення документа-джерела — перерахунок залежних (лише за ApprovedOnly), ПІСЛЯ коміту.
-    ISourceApprovalChangeTrigger? sourceTrigger = null)
+    ISourceApprovalChangeTrigger? sourceTrigger = null,
+    // The documents that read this one in any state: their recalculation is asked for in the transaction of the deletion.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Право на видалення документа.</summary>
     public const string Permission = "Document.Delete";
@@ -156,9 +159,12 @@ public sealed class DeleteDocumentHandler(
             // зводиться до загальної причини «документ уже проходив погодження» (без sheetDefId/reason).
             var hidden = await DocumentSheetVisibility
                 .HiddenStatesAsync(access, profile, documentId, facts.SheetStates, innerCt).ConfigureAwait(false);
+            var visible = facts.SheetStates.Except(hidden).ToList();
+            var name = DraftDocumentDeletion.Blocking(visible) is { } blocking
+                ? await RefusedSheet.OfAsync(documents, documentId, blocking.SheetDefId, blocking.SheetCopyId, innerCt).ConfigureAwait(false)
+                : null;
             DraftDocumentDeletion.EnsureDraft(
-                [.. facts.SheetStates.Except(hidden)],
-                facts.HasWorkflowHistory || hidden.Any(s => s.Status != DocumentStatus.Draft));
+                visible, facts.HasWorkflowHistory || hidden.Any(s => s.Status != DocumentStatus.Draft), name);
             // ⛔ R1 (3c, людина: «так, з попередженням»): у режимі власника правки ІНШИХ людей не зникають без явного
             // підтвердження. Під винятковим блоком структури: запис, що встиг раніше, тут уже видно.
             if (ownerMode)
@@ -173,6 +179,12 @@ public sealed class DeleteDocumentHandler(
             // ✎ PSS-15 (огляд L-new-1, D-562): споживачі документа-джерела B179 — дотик (вхід нічного перерахунку) ДО
             // видалення (шаблон джерела — за його екземплярами), у тій самій транзакції.
             await deletion.TouchSourceConsumersAsync(documentId, userId, clock.UtcNow, innerCt).ConfigureAwait(false);
+
+            // Read before the deletion, because after it nobody can tell who read this document. A failed read stops the deletion like
+            // any other statement of it, and the person gets the usual sentence about the failure.
+            var readers = sourceTrigger is null || outbox is null
+                ? []
+                : await sourceTrigger.ListReadersInAnyStateAsync(documentId, document.ProjectId, innerCt).ConfigureAwait(false);
             cells = await deletion.DeleteAsync(documentId, innerCt).ConfigureAwait(false);
 
             // ⛔ F2-03 (аудит R11): журнал — В ТІЙ САМІЙ транзакції. `AuditWriter` бере поточну
@@ -205,6 +217,10 @@ public sealed class DeleteDocumentHandler(
                     userId,
                     currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
+            if (readers.Count > 0)
+            {
+                await outbox!.AddDocumentsAsync(readers, innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         if (sourceDeletion is not null)

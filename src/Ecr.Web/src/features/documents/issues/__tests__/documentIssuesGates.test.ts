@@ -96,6 +96,8 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(gateOf(gate(GateKeys.sourceProject))).toBe('sourceProject');
     expect(gateOf(gate(GateKeys.cascadePending))).toBe('recalcPending');
     expect(gateOf(gate(GateKeys.ownRecalculation))).toBe('recalcPending');
+    expect(gateOf(gate(GateKeys.projectRecalculation))).toBe('recalcPending');
+    expect(gateOf(gate(GateKeys.registryRecalculation))).toBe('recalcPending');
     expect(gateOf(gate(GateKeys.publishWaiting))).toBe('recalcPending');
     expect(gateOf(gate(GateKeys.orphans))).toBe('orphans');
     expect(gateOf(gate(GateKeys.hidden))).toBe('hidden');
@@ -104,8 +106,11 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(gateOf(gate(GateKeys.sourceMonth, { tableDefId: 1 }))).toBeNull();
   });
 
-  it('a publish that keeps failing does not pass by itself: it is an item with the text of the server', () => {
-    for (const key of ['publishFailing', 'publishFailingNoRight', 'publishSourceFailing', 'publishSourceFailingHidden', 'publishNotPrepared']) {
+  it('a recalculation that cannot be queued does not pass by itself: it is an item with the text of the server', () => {
+    for (const key of [
+      'publishFailing', 'publishFailingNoRight', 'publishSourceFailing', 'publishSourceFailingHidden', 'publishNotPrepared',
+      'queueFailing', 'queueSourceFailing',
+    ]) {
       const messageKey = `err.ECR-SUB-4221.${key}`;
       const { items, calcState } = buildDocumentIssues(sources({ messages: [gate(messageKey)] }));
 
@@ -197,6 +202,16 @@ describe('AC-0: ворота документа — свій вид, ціль і
 
     expect(item).toMatchObject({ kind: 'gate', problem: 'Server text for err.ECR-SUB-4221.futureGate' });
     expect(item?.why).toContain('inspector.issues.why.blocksSubmit');
+  });
+
+  it('a recalculation that is not queued yet is a state; one that waits too long is a warning that does not block', () => {
+    const waiting = buildDocumentIssues(sources({ messages: [gate(GateKeys.notQueued)] }));
+    expect(waiting.items).toHaveLength(0);
+    expect(waiting.calcState).toBe('pending');
+
+    const [item] = buildDocumentIssues(sources({ messages: [gate(GateKeys.overdue, { severity: 'Warning' })] })).items;
+    expect(item).toMatchObject({ kind: 'gate', severity: 'warning' });
+    expect(item?.why).toContain('inspector.issues.why.gateOverdue');
   });
 
   it('«іде перерахунок» — не пункт, а стан pending', () => {

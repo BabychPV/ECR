@@ -97,6 +97,12 @@ public static class SheetActivityKinds
 
     /// <summary><c>Action</c> рядка <see cref="RowChange"/>: рядок відновлено (зарезервовано).</summary>
     public const string RowRestored = "RowRestored";
+
+    /// <summary>
+    /// <c>Action</c> of an entry without a row: the template version of the sheet changed after its last calculation, its results are
+    /// out of date until the next one.
+    /// </summary>
+    public const string ResultsOutOfDate = "ResultsOutOfDate";
 }
 
 /// <summary>Вже авторизований запит до <see cref="SheetActivityQuery"/>: що саме читач має право бачити.</summary>
@@ -162,7 +168,7 @@ public sealed record SheetActivityPeriod(int PeriodKey, IReadOnlyList<int> Visib
 ///
 /// <para>
 /// Межі: вікно правок — <see cref="CellWindow"/> від поточного моменту (партиції <c>aud.CellChange</c>
-/// відсікаються лише вікном); журнал процесу — до <see cref="WorkflowCap"/> найновіших подій документа й періоду.
+/// відсікаються лише вікном); журнал процесу — усі події документа за період.
 /// Старіше за вікно у списку не з'явиться — це журнал «що щойно відбувалось», не архів аудиту.
 /// </para>
 /// </remarks>
@@ -172,9 +178,6 @@ public sealed class SheetActivityQuery(
 {
     /// <summary>Скільки днів назад читаються правки комірок (як вікно історії однієї комірки).</summary>
     public static readonly TimeSpan CellWindow = TimeSpan.FromDays(396);
-
-    /// <summary>Скільки найновіших подій процесу документа за період читається (далі подій на аркуш ще менше).</summary>
-    public const int WorkflowCap = 500;
 
     /// <summary>Підпис виконавця для системного переходу.</summary>
     public const string SystemActor = "system";
@@ -273,7 +276,7 @@ public sealed class SheetActivityQuery(
         SheetActivityScope scope, int periodKey, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
     {
         var events = await workflow.GetHistoryAsync(
-            scope.DocumentId, new PeriodKey(periodKey), WorkflowCap, ct).ConfigureAwait(false);
+            scope.DocumentId, new PeriodKey(periodKey), int.MaxValue, ct).ConfigureAwait(false);
 
         return [.. events
             .Where(e => string.Equals(e.SheetCode, scope.SheetCode, StringComparison.Ordinal))
@@ -369,7 +372,7 @@ public sealed class SheetActivityQuery(
             {
                 RowChangeAction.Added => SheetActivityKinds.RowAdded,
                 RowChangeAction.Deleted => SheetActivityKinds.RowDeleted,
-                _ => SheetActivityKinds.RowRestored,
+                _ => r.RowKey.Length == 0 ? SheetActivityKinds.ResultsOutOfDate : SheetActivityKinds.RowRestored,
             },
             FromState: null, ToState: null, Reason: null);
 

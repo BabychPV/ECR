@@ -741,7 +741,7 @@ ext.SourceEventLink                   -- подія джерела ↔ рядо�
 ### 5.1 Документ і періоди
 
 - Шаблон `HSE301`, проєкт із помісячними періодами (`PeriodKind.Monthly`), таблиці
-  `PerPeriodInstance`. Один документ на ділянку (`Offshore · Island A`): документ періоду
+  `PerPeriodInstance`. Один документ на ділянку (`Offshore · Area 015`): документ періоду
   не має (`Document.cs:24-42`), екземпляри таблиць — на кожен місяць.
 - Річний вид — це 12 місячних екземплярів разом, і рахує його представлення (§8.8), а не таблиця.
 
@@ -765,11 +765,11 @@ ext.SourceEventLink                   -- подія джерела ↔ рядо�
 | `IsPilot` | — | Formula `REGFIELD([RecordKind], 'IsPilot')` | формула | прихована; 1/0 для `@IsPilot` (Д-6) |
 | `Regime` | Regime / Режим | Formula `REGFIELD([RecordKind], 'Regime')` | формула | `Intermittent`/`Continuous` |
 | `Region` | Offshore / На море | Lookup `Region` | PI (EF) або ввід, типово Offshore | |
-| `Area` | Area / Район работ | Lookup `Area` | PI (EF) або ввід, типово Island A | |
+| `Area` | Area / Район работ | Lookup `Area` | PI (EF) або ввід, типово Area 015 | |
 | `Start` | Start / Начало | Date (з часом) | PI (EF, `$start`) або ввід | до секунди, у поясі проєкту |
 | `End` | End / Окончание | Date (з часом) | PI (EF, `$end`) або ввід | виключно; подія без кінця не матеріалізується (§4.7.4) |
 | `DurationSec` | Duration, s / Длительность, с | Formula `ROUND(([End] - [Start]) * 86400, 0)` | формула | одиниця `s` |
-| `Flare` | Flare unit / Тип факельной установки | Lookup `FlareUnit` | PI (EF) або ввід | HP / LP / HP Pilot, Island A |
+| `Flare` | Flare unit / Тип факельной установки | Lookup `FlareUnit` | PI (EF) або ввід | HP / LP / HP Pilot, Area 015 |
 | `FlareSide` | — | Formula `REGFIELD([Flare], 'Side')` | формула | HP/LP для зведень (HP Pilot → HP) |
 | `TipArea_m2` | — | Formula `REGFIELD([Flare], 'TipArea_m2')` | формула | прихована; площа оголовка (HQ-6) |
 | `SourceUnit` | Type of unit – source of discharge | Lookup `ProcessUnit` | PI (EF) або ввід | |
@@ -810,7 +810,7 @@ Lookup потрібен для зручного вводу, а числа для
 | Довідник | Поля | Записи |
 |---|---|---|
 | `FlareRecordKind` | `IsPilot` (0/1), `Regime` (text), `Code` | Event, Pilot, Purge |
-| `FlareUnit` | `Side` (HP/LP), `TipArea_m2`, `Code` | HP Flare Island A (0.200256265), HP Pilot (0.00092), LP Flare (HQ-6) |
+| `FlareUnit` | `Side` (HP/LP), `TipArea_m2`, `Code` | HP Flare Area 015 (0.200256265), HP Pilot (0.00092), LP Flare (HQ-6) |
 | `TugfCategory` | — | V6, V7, V8, V9 |
 | `FlareGasType` | — | FG, SG |
 | `YesNo` | `Flag` (0/1) | Yes, No |
@@ -848,7 +848,7 @@ V1: властивості місячного аналізу (ρ, μ, S, wt% с�
 ### 5.6 Ліміти дозволів
 
 `100.0 ст.м3/с` і `30 000.00000000 г/с` — константи методології з вікнами чинності,
-вирівняними на дати дозволів: KZ14VCZ14622113 — 01.01–01.09.2026, KZ50VCZ14912853 —
+вирівняними на дати дозволів: KZ03TST00000003 — 01.01–01.09.2026, KZ10TST00000010 —
 01.09.2026–01.01.2027 (розбір §1.1). Константа резолвиться за кінцем періоду
 (`GenericCalculationModule.cs:336`), і зміна 01.09 припадає рівно на межу місяця. Значення
 після 01.09 — HQ-5; нейтральний дефолт — те саме число.
@@ -1200,7 +1200,7 @@ cfg.ViewVersion   Id, ViewDefId FK, Version nvarchar(20), Status tinyint (Draft|
 ```jsonc
 {
   "code": "AI_Int_SG_V8",
-  "title": { "en": "Island A · Intermittent · Sour gas · V8" },
+  "title": { "en": "Area 015 · Intermittent · Sour gas · V8" },
   "kind": "recordMatrix",
   "source": {
     "tables": ["FLARE_RECORD"], "periods": "year",
@@ -1515,7 +1515,7 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 `viewer.switchViews`: «Tables» / «Views») у `DocumentToolbar`.
 
 ```
-┌ ← DOC-000123 · HSE301 Offshore Island A ───────────────────────────────────────────────────┐
+┌ ← DOC-000123 · HSE301 Offshore Area 015 ───────────────────────────────────────────────────┐
 │ HSE301.Year · 2026                                        [ Export to Excel ]  Print  More ▾ │
 │ ● PI 27.09 20:00 · 1 partial   ● Calculated 27.09 20:02   ● Edited 26.09 17:49 (M. Petrenko)│
 ├────────────────┬────────────────────────────────────────────────────────────────────────────┤
@@ -1651,7 +1651,7 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 │         synced 27.09 20:00 · 1 field edited manually│
 │ WHEN    Start 28.01.2026 14:09:20 [PI]  End 14:24:50 [PI]
 │ WHAT    Category V8 [PI]   HMB 370 Winter [PI]      │
-│         Flare HP Flare – Island A [edited]  [Revert to PI value]
+│         Flare HP Flare – Area 015 [edited]  [Revert to PI value]
 │ VOLUME  250.125 Sm3 ● From PI · Total over the row window
 │ ☐ Do not count this event                           │
 └─────────────────────────────────────────────────────┘
@@ -1663,7 +1663,7 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 │  Start [28.01.2026 14:09:20]   End [28.01.2026 14:24:50]
 │  Duration 00:15:30 (930 s)  · period: January 2026  │
 │ WHERE                                               │
-│  Flare [HP Flare – Island A ▾]  Unit [Unit 100 ▾]   │
+│  Flare [HP Flare – Area 015 ▾]  Unit [Unit 100 ▾]   │
 │  Description [Production Wellhead B1-100-DW-001   ] │
 │ WHAT                                                │
 │  Kind (•) Event ( ) Pilot ( ) Purge   Category [V8 ▾]
@@ -1749,8 +1749,8 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 ```
 ┌ Table FLARE_RECORD · Events from PI ─────────────────────────── [ Save ] ┐
 │ Source     [PI SQL Client · NCOC ▾]   Template [ HP flare events ▾ ] (catalog…)
-│ Document   [DOC-000123 HSE301 Offshore Island A ▾]                         │
-│ Only events where  [Area (event) ▾] = [Island A      ]                     │
+│ Document   [DOC-000123 HSE301 Offshore Area 015 ▾]                         │
+│ Only events where  [Area (event) ▾] = [Area 015      ]                     │
 │ ┌ Column ───────┬ PI attribute ───────────────┬ Where ──┬ How ──────────┐  │
 │ │ Start *       │ event start time            │ event   │ as is         │  │
 │ │ End *         │ event end time              │ event   │ as is         │  │

@@ -33,15 +33,6 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
       params !== undefined && name in params ? String(params[name]) : match,
     ),
 }));
-// ✎ PR9c: коди таблиць AIR — від сервера (`/air-limits/schema`).
-vi.mock('@/features/permits/air/airSchema', async (importOriginal) => {
-  const schema = { typeCode: 'AIR', sourcesTable: 'AIR_SOURCES', substancesTable: 'AIR_SOURCE_SUBSTANCES' };
-  return {
-    ...(await importOriginal<typeof import('@/features/permits/air/airSchema')>()),
-    getAirSchema: () => Promise.resolve(schema),
-    useAirSchema: () => ({ data: schema, isSuccess: true, isPending: false, error: null }),
-  };
-});
 vi.mock('@/features/permits/api/typesApi', () => ({
   getPermitType: vi.fn(),
   openPermitTypeVersion: vi.fn(),
@@ -69,10 +60,11 @@ function airType(patch: Partial<PermitType> = {}): PermitType {
     updatedAt: '2026-11-01T00:00:00Z',
     rowVersion: 'rv-published',
     headerFields: [],
+    headerRoles: [],
     rules: [],
     tables: [
-      { code: 'AIR_SOURCES', nameL10n: { en: 'Sources' }, order: 1, rules: [], columns: [column('SOURCE_NAME', 'Source name', 1)] },
-      { code: 'AIR_SOURCE_SUBSTANCES', nameL10n: { en: 'Substances' }, order: 2, rules: [], columns: [column('TONS_PER_YEAR', 't/year', 1)] },
+      { code: 'AIR_SOURCES', systemRole: 'air.sources', nameL10n: { en: 'Sources' }, order: 1, rules: [], columns: [column('SOURCE_NAME', 'Source name', 1)] },
+      { code: 'AIR_SOURCE_SUBSTANCES', systemRole: 'air.sourceSubstances', nameL10n: { en: 'Substances' }, order: 2, rules: [], columns: [column('TONS_PER_YEAR', 't/year', 1)] },
     ],
     ...patch,
   };
@@ -118,7 +110,7 @@ describe('addColumn — the permit table column and the profile field', () => {
   });
 
   it('new version → replace with the column → publish with a reason', async () => {
-    const code = await addPermitTableColumn(Workshop, 'Column «Workshop» added from import file column B');
+    const code = await addPermitTableColumn('AIR', Workshop, 'Column «Workshop» added from import file column B');
 
     expect(code).toBe('FILE_B');
     expect(api.openPermitTypeVersion).toHaveBeenCalledWith('AIR');
@@ -136,7 +128,7 @@ describe('addColumn — the permit table column and the profile field', () => {
   it('someone else\'s unpublished draft is refused: nothing is opened or published', async () => {
     api.getPermitType.mockResolvedValue(airType({ hasUnpublishedChanges: true }));
 
-    await expect(addPermitTableColumn(Workshop, 'reason long enough')).rejects.toEqual(new AddColumnError('draftOpen'));
+    await expect(addPermitTableColumn('AIR', Workshop, 'reason long enough')).rejects.toEqual(new AddColumnError('draftOpen'));
     expect(api.openPermitTypeVersion).not.toHaveBeenCalled();
     expect(api.publishPermitType).not.toHaveBeenCalled();
   });
@@ -146,7 +138,7 @@ describe('addColumn — the permit table column and the profile field', () => {
       new EcrApiError({ type: 'about:blank', title: 'Conflict', status: 409, errorCode: 'ECR-PRM-4093', correlationId: 'c1' } as never),
     );
 
-    await expect(addPermitTableColumn(Workshop, 'reason long enough')).rejects.toEqual(new AddColumnError('draftOpen'));
+    await expect(addPermitTableColumn('AIR', Workshop, 'reason long enough')).rejects.toEqual(new AddColumnError('draftOpen'));
     expect(api.replacePermitType).not.toHaveBeenCalled();
     expect(api.publishPermitType).not.toHaveBeenCalled();
   });
@@ -155,11 +147,14 @@ describe('addColumn — the permit table column and the profile field', () => {
     api.getPermitType.mockResolvedValue(
       airType({
         hasUnpublishedChanges: true,
-        tables: [{ code: 'AIR_SOURCES', nameL10n: { en: 'Sources' }, order: 1, rules: [], columns: [column('FILE_B', 'Workshop', 1)] }],
+        tables: [
+          { code: 'AIR_SOURCES', systemRole: 'air.sources', nameL10n: { en: 'Sources' }, order: 1, rules: [], columns: [column('FILE_B', 'Workshop', 1)] },
+          { code: 'AIR_SOURCE_SUBSTANCES', systemRole: 'air.sourceSubstances', nameL10n: { en: 'Substances' }, order: 2, rules: [], columns: [] },
+        ],
       }),
     );
 
-    await expect(addPermitTableColumn(Workshop, 'reason long enough')).resolves.toBe('FILE_B');
+    await expect(addPermitTableColumn('AIR', Workshop, 'reason long enough')).resolves.toBe('FILE_B');
     expect(api.openPermitTypeVersion).not.toHaveBeenCalled();
     expect(api.replacePermitType).not.toHaveBeenCalled();
   });

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { waitsForRecalculation } from './calcIdle';
 
 /**
  * ✎ fx-sheet-header-ui (людина, live b89, документ «Submitted», січень, аркуш зі «Stationary Equipment», ~1866 px, темна тема):
@@ -57,7 +58,7 @@ function column(ordinal: number, header: string, dataType: 'String' | 'Decimal',
 async function postRetry(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const response = await request.post(url, { data });
-    if (response.status() !== 422 || !(await response.text()).includes('recalculated')) {
+    if (response.status() !== 422 || !waitsForRecalculation(await response.text())) {
       await ok(response, what);
 
       return;

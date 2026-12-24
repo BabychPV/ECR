@@ -100,7 +100,8 @@ public sealed class SubstanceReferenceResolver(AirLimitsSettingsAccessor data) :
 }
 
 /// <summary>Public carrier of the internal reader, so DI-registered public classes can take it.</summary>
-public sealed class AirLimitsSettingsAccessor(Ports.IRegistryStore registries, Ports.IRegistryRowsQuery rows, AirLimitsSettings settings)
+public sealed class AirLimitsSettingsAccessor(
+    Ports.IPermitTypeStore permits, Ports.IRegistryStore registries, Ports.IRegistryRowsQuery rows, AirLimitsSettings settings)
 {
-    internal AirLimitsData Data { get; } = new(registries, rows, settings);
+    internal AirLimitsData Data { get; } = new(permits, registries, rows, settings);
 }

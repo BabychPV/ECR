@@ -32,6 +32,11 @@ public sealed class HeaderFieldDefConfiguration : IEntityTypeConfiguration<Heade
         builder.HasIndex(x => new { x.TemplateVersionId, x.Code })
                .IsUnique().HasDatabaseName("UQ_HeaderFieldDef");
 
+        // integ-registry-field-roles: one live field per role in a template version.
+        builder.Property(x => x.SystemRole).HasMaxLength(64);
+        builder.HasIndex(x => new { x.TemplateVersionId, x.SystemRole }).IsUnique()
+               .HasFilter("[SystemRole] IS NOT NULL AND [IsDeleted] = 0").HasDatabaseName("UX_HeaderFieldDef_SystemRole");
+
         // PM-GRP-IDX: "які поля шапки посилаються на реєстр R" (група пермітів, перевірка
         // видалення, PermitGroupRegistryGuard) - аналог IX_ColumnDef_LookupRegistryDefId.
         builder.HasIndex(x => x.LookupRegistryDefId).HasDatabaseName("IX_HeaderFieldDef_LookupRegistryDefId");

@@ -60,7 +60,7 @@ public sealed class GetRequiredInputsHandler(
         var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
         var plan = table is null
             ? null
-            : await scanner.PlanAsync(documentId, instance.PeriodKey, instance.TemplateVersionId, table, ct, snapshot).ConfigureAwait(false);
+            : await scanner.PlanAsync(documentId, instance.PeriodKey, instance.TemplateVersionId, table, ct, snapshot, instance.SheetCopyId).ConfigureAwait(false);
         if (plan is null || table is null)
         {
             return new RequiredInputsDto(tableInstanceId, [], 0, Truncated: false);
@@ -133,8 +133,10 @@ public sealed class GetRequiredInputsHandler(
         Domain.Entities.Configuration.TableDef table, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot,
         CancellationToken ct)
     {
+        // R4: without the rows added after the approval of the month. The memory knows nothing of approvals, so it is not used then.
+        var late = await rowStore.GetLateRowIdsAsync([tableInstanceId], period, Security.LateRowsOf.Month, ct).ConfigureAwait(false);
         string? key = null;
-        if (memory is not null)
+        if (memory is not null && late.Count == 0)
         {
             var versions = await rowStore.GetRowVersionsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
             key = CacheKey(tableInstanceId, versions.Values, currentUser.Language);
@@ -146,6 +148,12 @@ public sealed class GetRequiredInputsHandler(
 
         var rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
         var cells = await cellStore.ReadSliceAsync(tableInstanceId, period, ct).ConfigureAwait(false);
+        if (late.Count > 0)
+        {
+            rowIds = Security.LateRows.Without(rowIds, late);
+            cells = Security.LateRows.Without(cells, late);
+        }
+
         var scanned = RequiredInputsScanner.Scan(plan, table, snapshot.ColumnsById, cells, rowIds, currentUser.Language);
         if (key is not null)
         {

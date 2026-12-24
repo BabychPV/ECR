@@ -196,9 +196,9 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
             await seed.SaveChangesAsync();
 
             var field = new RegistryFieldDef(
-                withField.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1);
+                withField.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1).InRole("substance.code");
             var secondField = new RegistryFieldDef(
-                second.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1);
+                second.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1).InRole("substance.code");
             seed.RegistryFieldDefs.AddRange(field, secondField);
             await seed.SaveChangesAsync();
 

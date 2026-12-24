@@ -41,6 +41,11 @@ public sealed class AirLimitsImportHandler(
         ArgumentNullException.ThrowIfNull(options);
         await Security.PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
 
+        if (!await accessor.Data.SelectAsync(options.TypeCode, ct).ConfigureAwait(false))
+        {
+            throw NotAirPermit($"Permit type {options.TypeCode} has no emission tables.", options.TypeCode!);
+        }
+
         var tables = await accessor.Data.TablesAsync(ct).ConfigureAwait(false);
         var (spec, code) = await SpecAsync(options, tables, ct).ConfigureAwait(false);
         // The analysis keeps the user's field names (the wizard matches findings by them) with the SAME reading rules as preview and
@@ -74,11 +79,11 @@ public sealed class AirLimitsImportHandler(
     private static IReadOnlyList<AirAddedColumnDto> EmptiedColumns(AirTables tables, RegistryImportPreview preview)
     {
         var read = (preview.Header?.Mapped ?? []).Select(m => m.Field).ToHashSet(StringComparer.Ordinal);
-        AirAddedColumnDto Column(string table, Domain.Entities.Configuration.RegistryDef def, string code)
+        AirAddedColumnDto Column(string table, Domain.Entities.Configuration.RegistryDef def, string key)
         {
-            var field = def.Fields.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase));
+            var field = AirLimitsSchema.FieldOf(def, key);
             return new AirAddedColumnDto(
-                table, code, field is null ? new Dictionary<string, string>() : new Dictionary<string, string>(field.NameL10n.Values, StringComparer.Ordinal),
+                table, field?.Code ?? key, field is null ? new Dictionary<string, string>() : new Dictionary<string, string>(field.NameL10n.Values, StringComparer.Ordinal),
                 field?.DataType.ToString() ?? "String");
         }
 
@@ -137,12 +142,9 @@ public sealed class AirLimitsImportHandler(
 
         var locator = new PermitLocator(permits, registries, access, currentUser);
         var (type, _) = await locator.FindAsync(permitId, Permission, GrantLevel.Write, ct).ConfigureAwait(false);
-        if (!string.Equals(type.Code, AirLimitsSchema.TypeCode, StringComparison.Ordinal))
+        if (!await accessor.Data.SelectAsync(type.Code, ct).ConfigureAwait(false))
         {
-            throw new BusinessRuleException(
-                "ECR-IMP-0422",
-                $"Permit {permitId} is not an Air Limits Import permit.",
-                new Dictionary<string, object?> { ["messageKey"] = AirLimitsKeys.NotAirPermit, ["typeCode"] = type.Code });
+            throw NotAirPermit($"Permit {permitId} is of a type without emission tables.", type.Code);
         }
 
         var tables = await accessor.Data.TablesAsync(ct).ConfigureAwait(false);
@@ -153,7 +155,7 @@ public sealed class AirLimitsImportHandler(
 
         // ✎ AIR-ON-AIR: the scope values per the kind configured on the type (Registry → entry id, Text / List → string), mapped to
         // the NAE tree through the ONE shared matcher.
-        var (regionColumn, areaColumn) = await columns.ReadAsync(ct).ConfigureAwait(false);
+        var (regionColumn, areaColumn) = await columns.ReadAsync(type.Code, ct).ConfigureAwait(false);
         var region = await ScopeValueAsync(regionColumn, options.RegionEntryId, options.Region, ct).ConfigureAwait(false)
                      ?? throw ScopeInvalid("The region of the import is required.", AirLimitsSchema.Region);
         var area = await ScopeValueAsync(areaColumn, options.AreaEntryId, options.Area, ct).ConfigureAwait(false);
@@ -172,7 +174,7 @@ public sealed class AirLimitsImportHandler(
         }
 
         var header = await accessor.Data.ReadAsync(tables.Header, [permitId], ct).ConfigureAwait(false);
-        var number = header.TryGetValue(permitId, out var row) ? row.Text("Permit_Number") ?? string.Empty : string.Empty;
+        var number = header.TryGetValue(permitId, out var row) ? tables.PermitNumber(row) ?? string.Empty : string.Empty;
 
         var request = new ImportRequest(
             new ImportScope(permitId.ToString(CultureInfo.InvariantCulture), air.Key()),
@@ -186,6 +188,12 @@ public sealed class AirLimitsImportHandler(
 
         return new Ctx(spec, profileCode, request, number, air, unsaved);
     }
+
+    private static BusinessRuleException NotAirPermit(string message, string typeCode)
+        => new(
+            "ECR-IMP-0422",
+            message,
+            new Dictionary<string, object?> { ["messageKey"] = AirLimitsKeys.NotAirPermit, ["typeCode"] = typeCode });
 
     /// <summary>The file name as shown on the card: no directory part (either separator), no control characters, ≤ 255 chars.</summary>
     internal static string? CleanFileName(string? fileName)

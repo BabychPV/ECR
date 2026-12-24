@@ -34,7 +34,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <c>SheetDefId</c> у <c>RefusedPeriodsAsync</c> — червоніють відповідні тести.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
+public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 10, 8, 10, 0, 0, DateTimeKind.Utc);
 
@@ -169,6 +169,35 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         Assert.Equal(["A|2001", "B|1001"], await ShapeAsync(arranged));
     }
 
+    /// <summary>
+    /// fx-row-filter-change-marks-months: the row filter acts only inside a run, and a run does not calculate an approved sheet. After the
+    /// filter of both methodologies changed, the next run gives new numbers to the draft and leaves the approved ones as they were.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Changed_row_filter_does_not_reach_the_numbers_of_an_approved_sheet()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        await SubmitSecondSheetAsync(arranged);
+
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            foreach (var methodologyId in arranged.Versions.Keys)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE calc.Methodology SET RowActivityFilter = N'STATUS:Running' WHERE Id = {methodologyId}");
+            }
+        }
+
+        // Another label stands for the numbers the new filter would give.
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
+
+        Assert.Equal(["A|2001", "B|1001"], await ShapeAsync(arranged));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -254,6 +283,90 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         // Повтор не множить і не губить перенесене.
         await RunJobAsync(arranged, request, label: 3_000m, stampTables: true);
         Assert.Equal(["A|1001", "A|3001", "B|1001"], await ShapeAsync(arranged));
+    }
+
+    /// <summary>
+    /// R4: a binding switched off after the approval must not take the results of the approved sheet with it. The run that comes next
+    /// carries them over by the methodologies of the approval; without that they would be gone for good, not only from the screen.
+    /// </summary>
+    /// <remarks>Mutation: <c>methodologiesOf</c> of the present bindings only - B is gone after the first run.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_binding_switched_off_later_does_not_take_the_results_of_an_approved_sheet(bool sharedMethodology)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false, sharedMethodology: sharedMethodology);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        var before = await ShapeAsync(arranged);
+
+        await SubmitSecondSheetAsync(arranged);
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var content = await new ApprovedContentStore(db).CaptureAsync(arranged.SecondSheetId, CancellationToken.None);
+            var state = await db.ApprovalStates.SingleAsync(
+                a => a.DocumentId == arranged.Document.DocumentId && a.SheetDefId == arranged.SecondSheetId);
+            state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE b SET b.IsActive = 0 FROM cfg.CalculationBinding b JOIN cfg.TableDef t ON t.Id = b.TableDefId WHERE t.SheetDefId = {arranged.SecondSheetId}");
+            await tx.CommitAsync();
+        }
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, stampTables: true);
+
+        // The open sheet has the numbers of the last run, the approved one those of the run before the approval.
+        List<string> expected = [.. before];
+        expected[expected.IndexOf("A|1001")] = "A|3001";
+        Assert.Equal(expected.Order(StringComparer.Ordinal), (await ShapeAsync(arranged)).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// R4: a methodology on an open and an approved sheet is switched off on both. The approved sheet keeps its numbers; those of the
+    /// open one go, as they do without any approval: nothing shows them, but the results panel, the report view and the consistency
+    /// check would go on reading them in every later run.
+    /// </summary>
+    /// <remarks>Mutation: no <c>heldByPeriod</c> (the whole methodology is carried over) - "A|1001" twice.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_the_approved_sheet_keeps_the_results_of_a_methodology_switched_off_everywhere(bool approved)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false, sharedMethodology: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        Assert.Equal(["A|1001", "A|1001", "B|1001"], await ShapeAsync(arranged));
+
+        if (approved)
+        {
+            await ApprovedMonths.ApproveAsync(sql, arranged.Document.DocumentId, arranged.SecondSheetId, arranged.Document.PeriodKey);
+        }
+
+        var shared = arranged.Versions.Keys.First();
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE MethodologyId = {shared}");
+        }
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, stampTables: true);
+
+        List<string> expected = approved ? ["A|1001", "B|1001"] : ["B|3001"];
+        Assert.Equal(expected, await ShapeAsync(arranged));
+        if (approved)
+        {
+            await using var db = arranged.Builder.CreateContext();
+            var secondTable = await db.TableDefs.Where(t => t.SheetDefId == arranged.SecondSheetId).Select(t => t.Id).SingleAsync();
+            var kept = await db.TableInstances
+                .Where(i => i.DocumentId == arranged.Document.DocumentId && i.TableDefId == secondTable).Select(i => i.Id).SingleAsync();
+            var current = await new CalculationResultStore(db, new TestClock(Now))
+                .ReadCurrentAsync(arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, default);
+            Assert.Equal(kept, Assert.Single(current, r => r.OutputCode == arranged.Versions[shared].Output).TableInstanceId);
+        }
     }
 
     /// <summary>
@@ -1430,10 +1543,11 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
 
     private static async Task<WritingRunner> RunJobAsync(
         Arranged arranged, RecalculationRequest request, decimal label, Func<Task>? during = null,
-        ISheetEditGate? gate = null, IAuditWriter? audit = null, decimal? secondLabel = null, bool stampTables = false)
+        ISheetEditGate? gate = null, IAuditWriter? audit = null, decimal? secondLabel = null, bool stampTables = false,
+        DateTime? at = null)
     {
         await using var db = arranged.Builder.CreateContext();
-        var clock = new TestClock(Now);
+        var clock = new TestClock(at ?? Now);
         var runner = new WritingRunner(arranged, label, during, secondLabel, stampTables);
 
         var job = new RecalculationJob(

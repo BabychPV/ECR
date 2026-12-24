@@ -309,47 +309,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/air-limits/schema": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * ✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes
-         *     reveal no permit data.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AirLimitsSchemaDto"];
-                        "text/json": components["schemas"]["AirLimitsSchemaDto"];
-                        "text/plain": components["schemas"]["AirLimitsSchemaDto"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/air-limits/scope-codes": {
         parameters: {
             query?: never;
@@ -416,7 +375,10 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Permit type; without it - the first type with emission tables. */
+                    typeCode?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -10290,6 +10252,51 @@ export interface paths {
                         "application/json": components["schemas"]["CalculationResultDto"][];
                         "text/json": components["schemas"]["CalculationResultDto"][];
                         "text/plain": components["schemas"]["CalculationResultDto"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/calculation-results/changed-registries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Registries changed after the calculation of the month, for a month without methodology numbers. Right `Calculation.View`.
+         * @description Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in `calculation-results`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    periodKey?: number;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": string[];
+                        "text/json": string[];
+                        "text/plain": string[];
                     };
                 };
             };
@@ -23497,6 +23504,8 @@ export interface paths {
                      *     `null`. Читачу, що має інструменти приховування аркушів, віддається `null` і з прапорцем.
                      */
                     withSheetCounts?: boolean;
+                    /** @description Add `recalculationFailure`: documents of the project whose recalculation could not be queued. */
+                    withRecalculationFailure?: boolean;
                 };
                 header?: never;
                 path: {
@@ -41341,18 +41350,6 @@ export interface components {
              */
             version: number;
         };
-        /**
-         * @description ✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them
-         *     («Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).
-         */
-        AirLimitsSchemaDto: {
-            /** @description Table of sources (one row per NAE in the permit). */
-            sourcesTable: string;
-            /** @description Table of substances (one row per NAE and substance). */
-            substancesTable: string;
-            /** @description Permit type code. */
-            typeCode: string;
-        };
         /** @description One region. */
         AirRegionCodeDto: {
             /** @description Areas used in the region, by code (`-` style "no area" code included when NAE exist without one). */
@@ -42395,7 +42392,7 @@ export interface components {
             lastRunId: null | number;
             /**
              * @description ✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in
-             *     no linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.
+             *     no linked project), `LastRunFailed` or `ChangeNotCalculated`; `null` — they are not. While it is set, approval is refused.
              */
             outdatedReason?: null | string;
             /**
@@ -47403,8 +47400,8 @@ export interface components {
              */
             id: number;
             /**
-             * @description The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is
-             *     empty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.
+             * @description The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the
+             *     source changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.
              */
             issuesAtLeast?: null | boolean;
             /**
@@ -47835,7 +47832,7 @@ export interface components {
             /**
              * Format: int32
              * @description LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення
-             *     й журнал погодження лишаються. Формульні колонки таких аркушів не перераховуються до повернення в роботу.
+             *     й журнал погодження лишаються. Числа затверджених не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються.
              * @default 0
              */
             lockedSheetsCarried: number;
@@ -49342,6 +49339,7 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** Format: int32 */
             ordinal: number;
+            systemRole?: null | string;
         };
         /** @description Група у запиті заміни дерева. */
         HeaderGroupInputDto: {
@@ -49462,6 +49460,7 @@ export interface components {
         ImportChange: {
             /** @description Колонка. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Значення з файлу; `null` — порожньо. */
             newValue: unknown;
             /** @description Поточне значення; `null` — порожньо. */
@@ -49781,6 +49780,7 @@ export interface components {
         ImportRejection: {
             /** @description Колонка; для відмови цілої таблиці — її код. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /**
              * @description Адреса комірки книги (`B3`), у якій стоїть відхилене значення (P3);
              *     для значення поза рядками таблиці (`V-10`) — єдиний її орієнтир.
@@ -49849,6 +49849,7 @@ export interface components {
             canReplace: boolean;
             /** @description Column. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Address of the cell in the workbook: rows that people added have no name of their own. */
             excelCell?: null | string;
             /** @description The value from the workbook; `null` — the cell is empty there. */
@@ -50563,7 +50564,7 @@ export interface components {
              * @description Період.
              */
             periodKey: number;
-            /** @description Код аркуша вихідної версії. */
+            /** @description Sheet code of the source version; a copy of the sheet has its number: `GAS (2)`. */
             sheetCode: string;
             /** @description `Submitted` або `Approved`. */
             status: string;
@@ -51164,6 +51165,8 @@ export interface components {
              */
             previousVersionId: null | number;
             recalculation?: null | components["schemas"]["PublishRecalculationOutcome"];
+            /** @description Bindings added switched off because they would alter approved months; `null` - none. */
+            switchedOffBindings?: null | components["schemas"]["SwitchedOffBinding"][];
             /**
              * @description Попередження публікації — те, що не валить її, але має бути
              *     показане (№05 §7): оголошений і невжитий аргумент.
@@ -52915,6 +52918,7 @@ export interface components {
              *     це значення. Адитивне.
              */
             projectYearGraceOffsetDays: number;
+            recalculationFailure?: null | components["schemas"]["ProjectRecalculationFailureDto"];
             /**
              * @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані
              *     межі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на
@@ -53279,6 +53283,29 @@ export interface components {
             nameL10n: {
                 [key: string]: string;
             };
+        };
+        /** @description A published header field and how many permits have a value in it. */
+        PermitHeaderFieldUsageDto: {
+            /** @description Code of the field. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Permits with a value.
+             */
+            valueCount: number;
+        };
+        /** @description A role the application or the reports look for in the header of a permit type. */
+        PermitHeaderRoleDto: {
+            /** @description Role as it stands in `systemRole` of a header field. */
+            code: string;
+            /** @description Data type of a field that can hold the role. */
+            dataType: string;
+            /** @description Code of the field that holds the role in the published version; `null` - none, or never published. */
+            publishedField: null | string;
+            /** @description The role is a fixed flag column of the permit report. */
+            reportColumn: boolean;
+            /** @description A type without this role is not published. */
+            required: boolean;
         };
         /** @description One permit of a history and the days it is in force. */
         PermitHistoryItemDto: {
@@ -53755,6 +53782,8 @@ export interface components {
             scale: null | number;
             /** @description Код сестринської таблиці того самого типу (`SamePermitTable`). */
             siblingTableCode: null | string;
+            /** @description Role of the column for the application (`air.quantity`); `null` - an ordinary column. */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця виміру; `null` — безрозмірне.
@@ -53774,8 +53803,10 @@ export interface components {
             draftVersion: null | number;
             /** @description Чи показане визначення — чернетка. */
             hasUnpublishedChanges: boolean;
-            /** @description Поля шапки дозволу (фіксовані системою). */
+            /** @description Fields of the permit header with their roles. */
             headerFields: components["schemas"]["PermitTypeColumnDto"][];
+            /** @description What the application and the reports look for in the header, and the field that holds each role in the published version. */
+            headerRoles: components["schemas"]["PermitHeaderRoleDto"][];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -53880,6 +53911,8 @@ export interface components {
             order: number;
             /** @description Перевірки таблиці. */
             rules: components["schemas"]["PermitTypeRuleDto"][];
+            /** @description Role of the table for the application (`air.sources`); `null` - an ordinary table. */
+            systemRole?: null | string;
         };
         /** @description Короткий опис таблиці в переліку типів. */
         PermitTypeTableSummaryDto: {
@@ -53910,6 +53943,8 @@ export interface components {
          *     Лише кількості - жодних значень чи ідентифікаторів записів.
          */
         PermitTypeUsageDto: {
+            /** @description Published header fields and how many permits have a value in each; a field only in the draft is not here. */
+            headerFields: components["schemas"]["PermitHeaderFieldUsageDto"][];
             /**
              * Format: int32
              * @description Скільки живих дозволів цього типу (чернетки теж: їхні дані втратилися б так само).
@@ -53921,7 +53956,6 @@ export interface components {
              * Format: int32
              * @description У скількох документах (проєктів, документи яких читач бачить) обрано значенням шапки чи комірки або стоїть в історії
              *     дозволів бодай один дозвіл типу (B56: документи, не сегменти); 0 — ніде (або читач не бачить жодного проєкту).
-             * @default 0
              */
             usedInDocumentCount: number;
         };
@@ -54600,6 +54634,21 @@ export interface components {
             skipped: components["schemas"]["SkippedSheet"][];
             /** @description Пропущених більше, ніж у Skipped (стеля 200). */
             skippedTruncated: boolean;
+        };
+        /** @description Documents of a project that a failed job left without a recalculation. */
+        ProjectRecalculationFailureDto: {
+            /**
+             * Format: int32
+             * @description How many documents still have no later recalculation.
+             */
+            documents: number;
+            /** @description Code of the error; the client shows its text from the catalog. */
+            errorCode: null | string;
+            /**
+             * Format: date-time
+             * @description When it failed last (UTC).
+             */
+            failedAt: string;
         };
         /** @description Запит на перерахунок усього проєкту (Q-151). */
         ProjectRecalculationRequest: {
@@ -56509,6 +56558,8 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** @description Підпис мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
+            /** @description Role of the field for the application; `null` - an ordinary field (or an answer that gives no roles). */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця для числових полів; `null` — безрозмірне.
@@ -56550,6 +56601,11 @@ export interface components {
              */
             ordinal: number;
             relationKind?: null | components["schemas"]["RegistryRelationKind"];
+            /**
+             * @description Role of the field for the application (`substance.code`, `nae.code`): the field is found by it, whatever its code. Empty string -
+             *     remove the role; `null` - unchanged. One role - one field of a registry.
+             */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця значення.
@@ -56609,7 +56665,7 @@ export interface components {
             periodKey: number;
             /** @description `Open` або `Grace`. */
             periodState: string;
-            /** @description Через що: `methodology:&lt;код&gt;`, впорядковано. */
+            /** @description What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template. */
             via: string[];
         };
         /** @description Відповідь `GET /registries/{code}/impact`. */
@@ -57187,6 +57243,8 @@ export interface components {
         ReplacePermitTypeRequest: {
             /** @description Категорія. */
             category: string;
+            /** @description All header fields with their roles; `null` - the header is left as it is. */
+            headerFields?: null | components["schemas"]["PermitTypeColumnDto"][];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -57877,6 +57935,8 @@ export interface components {
             id: number;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            monthNumber?: null | number;
             /** Format: int32 */
             ordinal: number;
             parentRowKey: null | string;
@@ -58398,6 +58458,8 @@ export interface components {
              * @description `null` — нове поле стає останнім за порядком.
              */
             ordinal: null | number;
+            /** @description Role of the field for the application (`document.facility`); empty string - remove, `null` - unchanged. */
+            systemRole?: null | string;
         };
         /** @description Body of `PUT /api/v1/air-limits/import-profiles/{code}` (create or replace). */
         SaveImportProfileRequest: {
@@ -58675,6 +58737,11 @@ export interface components {
             labelL10n: {
                 [key: string]: string;
             };
+            /**
+             * Format: uint8
+             * @description Month of the row in a year table with months in rows (1-12); 0 - remove; `null` - keep.
+             */
+            monthNumber?: null | number;
             /**
              * Format: int32
              * @description `null` — новий рядок стає останнім за порядком.
@@ -61342,6 +61409,37 @@ export interface components {
             /** @description Нове джерело для всіх перелічених. */
             sourceKind: components["schemas"]["RegistrySourceKind"];
         };
+        /** @description A binding that a publication added switched off. */
+        SwitchedOffBinding: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description The first three as text; "(+)" marks a copy of a sheet. */
+            examples: string;
+            /**
+             * Format: int32
+             * @description How many months of documents are the reason.
+             */
+            monthCount: number;
+            /** @description The first of them. */
+            months: components["schemas"]["SwitchedOffBindingMonth"][];
+            /** @description Output. */
+            outputCode: string;
+            /** @description Table. */
+            tableCode: string;
+        };
+        /** @description A month of a document. */
+        SwitchedOffBindingMonth: {
+            /**
+             * Format: int64
+             * @description Document.
+             */
+            documentId: number;
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
+        };
         /** @description Версія, перемкнена групою. */
         SwitchedVersionDto: {
             /** @description Код методології. */
@@ -62522,6 +62620,7 @@ export interface components {
             lookupRegistry: null | string;
             /** Format: int32 */
             ordinal: number;
+            systemRole?: null | string;
         };
         /** @description Група заголовків колонок. */
         TemplatePackageHeaderGroupDto: {
@@ -62582,6 +62681,7 @@ export interface components {
             /** Format: int32 */
             ordinal: number;
             registry: string;
+            systemRole?: null | string;
         };
         /** @description Тип дозволу. */
         TemplatePackagePermitTypeDto: {
@@ -62639,6 +62739,7 @@ export interface components {
             ordinal: number;
             refRegistry: null | string;
             relationKind: components["schemas"]["RegistryRelationKind"];
+            systemRole?: null | string;
             unit: null | string;
         };
         /** @description Ключ довідника. */
@@ -62705,6 +62806,8 @@ export interface components {
             exportName?: null | string;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            monthNumber?: null | number;
             /** Format: int32 */
             ordinal: number;
             parentRowKey: null | string;
@@ -62877,6 +62980,11 @@ export interface components {
             isReadOnly: boolean;
             /** @description Локалізований підпис. */
             label: null | string;
+            /**
+             * Format: uint8
+             * @description Month of the row in a year table with months in rows; `null` - that of the row above it, or every month.
+             */
+            monthNumber?: null | number;
             /**
              * Format: int32
              * @description Порядок відображення; презентаційне поле.

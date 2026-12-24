@@ -251,8 +251,8 @@ public sealed record DocumentSummary(
     public int? TemplateId { get; init; }
 
     /// <summary>
-    /// The document reads a source document, so <c>errorCount + warningCount</c> is «at least»: notes about the source (its month is
-    /// empty, not approved, changed) are only in the document's Issues panel. <c>null</c> — no number. Only the list.
+    /// The number <c>errorCount + warningCount</c> is «at least»: the source document or the results changed after the last check, or the
+    /// source changed after an approval; the document's Issues panel shows all of it. <c>null</c> — no number. Only the list.
     /// </summary>
     public bool? IssuesAtLeast { get; init; }
 }
@@ -557,6 +557,15 @@ public interface IDocumentStore
     public Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, CancellationToken ct);
 
     /// <summary>
+    /// The same without the staleness of the results (<see cref="DocumentSummary.ResultsStale"/> is <c>null</c>): for the card, which
+    /// takes it from the state of the months.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="period">Period of the sheet states.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<DocumentSummary?> FindWithoutStalenessAsync(long documentId, PeriodKeyFilter period, CancellationToken ct);
+
+    /// <summary>
     /// Чи є в документі пізня правка (<c>D-70</c>) поза тим, чого читач не бачить: колонки схованих
     /// аркушів, таблиць і колонок не враховуються (R-7).
     /// </summary>
@@ -711,6 +720,18 @@ public interface IDocumentStore
     /// <remarks>⚠ Типова реалізація (тестові підміни) копій не знає; справжня — <c>DocumentStore</c>.</remarks>
     public Task<bool> HasSheetCopyAsync(long documentId, int sheetDefId, long sheetCopyId, CancellationToken ct)
         => throw new NotSupportedException("Копії аркушів не реалізовано цим сховищем.");
+
+    /// <summary>
+    /// fx-names-in-refusals: the name of the sheet as the person sees it in the document: the name given in the document or the one of
+    /// the template, with the number when the sheet has copies. One statement, for refusals only.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="sheetCopyId">Copy; <c>null</c> - the original.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>null</c> - no such sheet, or it has no name. The default (test doubles) knows no names.</returns>
+    public Task<LocalizedText?> FindSheetDisplayNameAsync(long documentId, int sheetDefId, long? sheetCopyId, CancellationToken ct)
+        => Task.FromResult<LocalizedText?>(null);
 
     /// <summary>Усі аркуші, що входять у склад документа (RC15, P2-A).</summary>
     /// <param name="documentId">Документ.</param>

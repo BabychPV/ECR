@@ -50,6 +50,25 @@ public sealed class PermitTypeTable : Entity<int>
     /// <summary>Реєстр, у якому лежать рядки таблиці.</summary>
     public int RegistryDefId { get; private set; }
 
+    /// <summary>
+    /// integ-permit-field-roles (no hard-coded codes): system role of the table (<c>air.sources</c>); the application and the
+    /// report views find the table by it, whatever its code. <c>null</c> - an ordinary table. The role is unique within a type.
+    /// </summary>
+    public string? SystemRole { get; private set; }
+
+    /// <summary>Sets the system role (<c>null</c> - remove).</summary>
+    /// <param name="role">Role.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Empty or longer than 64 characters.</exception>
+    public void AssignSystemRole(string? role)
+    {
+        if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "The system role of a table has 1..64 characters.");
+        }
+
+        SystemRole = role;
+    }
+
     /// <summary>Змінює назву й позицію; код і реєстр лишаються.</summary>
     public void Update(LocalizedText name, int ordinal)
     {
