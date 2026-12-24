@@ -43,7 +43,12 @@ public sealed class ReopenDocumentHandler(
 
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the reopen transaction; `null` — the old
     // after-commit trigger call.
-    IRecalcOutbox? recalcOutbox = null)
+    IRecalcOutbox? recalcOutbox = null,
+
+    // R4: a returned month gets the rows added to the year while it was approved; `null` - test factories without month columns.
+    IRowStore? rows = null,
+    ISheetEditGate? sheetGate = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право, без якого повернення в роботу неможливе (ФВ-6.12).</summary>
     public const string Permission = "Document.Reopen";
@@ -221,13 +226,21 @@ public sealed class ReopenDocumentHandler(
         var reopenedFromApproved = false;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         ApprovedRecalculationOverride? approvedOverride = null;
-        IReadOnlyList<CalculationTarget> toRecalculate = [];
+        RecalcIntentRef? unlockedIntent = null;
         RecalcIntentRef? sourceIntent = null;
-        RecalcIntentRef? monthIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             reopenedFromApproved = false;
             approvedOverride = null;
+
+            // R4: a row that is being added to the year holds the locks of all its months. The lock of this month makes one of the two
+            // see the other: the row is there when the missing rows are read, or its handler finds this month open. First, as in a submit.
+            var takesRowsOfYear = sheetCopyId is null && rows is not null && sheetGate is not null && monthRouter is { Enabled: true };
+            if (takesRowsOfYear)
+            {
+                await sheetGate!.EnterStructureAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false);
+                await sheetGate.EnterEditAsync(documentId, sheetDefId, key, innerCt).ConfigureAwait(false);
+            }
 
             // ⚠ Період береться з UPDLOCK ДО будь-яких змін (ФВ-1.10a) — тепер
             // блокування справді тримається до кінця транзакції.
@@ -292,8 +305,21 @@ public sealed class ReopenDocumentHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
-            toRecalculate = unlocked is null || approvedAt is null
-                ? []
+            // R4: the rows added to the year after the approval belong to the month again.
+            if (fromStatus == DocumentStatus.Approved)
+            {
+                await workflow.ShowHiddenRowsAsync(state, innerCt).ConfigureAwait(false);
+                if (takesRowsOfYear)
+                {
+                    await rows!
+                        .AddMissingRowsOfYearAsync(documentId, sheetDefId, key, userId, now, currentUser.CorrelationId, innerCt)
+                        .ConfigureAwait(false);
+                }
+            }
+
+            // Stores the month itself too, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
+            unlockedIntent = unlocked is null || approvedAt is null
+                ? null
                 : await unlocked
                     .MarkAsync(new UnlockedMonths(projectId, documentId, [periodKey], new ReturnedSheet(sheetDefId, approvedAt.Value)), innerCt).ConfigureAwait(false);
 
@@ -304,11 +330,6 @@ public sealed class ReopenDocumentHandler(
                     .InsideTransactionAsync(materialization, documentId, sheetDefId, periodKey, innerCt)
                     .ConfigureAwait(false);
             }
-
-            // The month itself, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
-            monthIntent = await recalcOutbox
-                .TryAddAsync(Calculations.RecalcIntents.ForDocumentPeriods(projectId, toRecalculate), innerCt)
-                .ConfigureAwait(false);
 
             // integ-recalc-self-heal (A4): the dependents' recalculation commits with the reopen. ⛔ The intent is the last write of
             // every change: all of them take the locks of the job queue first and those of the outbox after.
@@ -325,9 +346,7 @@ public sealed class ReopenDocumentHandler(
         // First after the commit: a failure of a later step must not lose the recalculation.
         if (unlocked is not null)
         {
-            await recalcOutbox
-                .AfterCommitAsync(monthIntent, () => unlocked.EnqueueAsync(toRecalculate, CancellationToken.None), CancellationToken.None)
-                .ConfigureAwait(false);
+            await unlocked.EnqueueAsync(unlockedIntent, CancellationToken.None).ConfigureAwait(false);
         }
 
         if (sheetCopyId is null)

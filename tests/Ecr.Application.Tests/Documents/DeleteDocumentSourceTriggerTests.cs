@@ -1,9 +1,11 @@
 // tests/Ecr.Application.Tests/Documents/DeleteDocumentSourceTriggerTests.cs
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -100,7 +102,52 @@ public sealed class DeleteDocumentSourceTriggerTests
         await _trigger.DidNotReceiveWithAnyArgs().OnSourceDocumentDeletedAsync(default!, default, default);
     }
 
-    private DeleteDocumentHandler Handler()
+    /// <summary>
+    /// integ-recalc-self-heal: who reads the document is asked before the deletion and stored after it, both inside its transaction.
+    /// No readers - nothing is stored; a failed read stops the deletion.
+    /// </summary>
+    [Theory]
+    [InlineData("readers")]
+    [InlineData("none")]
+    [InlineData("failed")]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Readers_are_stored_in_the_transaction_of_the_deletion(string kind)
+    {
+        var steps = new List<string>();
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            steps.Add("begin");
+            await call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1));
+            steps.Add("commit");
+        });
+        _trigger.ListReadersInAnyStateAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            steps.Add("read");
+            return kind == "failed"
+                ? throw new InvalidOperationException("injected: the read failed")
+                : kind == "none" ? [] : [(3, new CalculationTarget(77, new PeriodKey(209903)))];
+        });
+        _deletion.When(d => d.DeleteAsync(DocumentId, Arg.Any<CancellationToken>())).Do(_ => steps.Add("delete"));
+        var outbox = Substitute.For<IRecalcOutbox>();
+        outbox.When(o => o.AddDueAsync("DocumentPeriods", Arg.Any<IReadOnlyList<RecalcIntent>>(), Arg.Any<CancellationToken>()))
+            .Do(call => steps.Add(Assert.Single(call.Arg<IReadOnlyList<RecalcIntent>>()).DedupKey));
+
+        var run = Handler(outbox).HandleAsync(DocumentId, CancellationToken.None);
+
+        if (kind == "failed")
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => run);
+            Assert.Equal(["begin", "read"], steps);
+            return;
+        }
+
+        await run;
+        string[] stored = kind == "none" ? [] : ["project3:77=209903"];
+        Assert.Equal(["begin", "read", "delete", .. stored, "commit"], steps);
+    }
+
+    private DeleteDocumentHandler Handler(IRecalcOutbox? outbox = null)
     {
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
@@ -117,6 +164,6 @@ public sealed class DeleteDocumentSourceTriggerTests
 
         return new DeleteDocumentHandler(
             _documents, _deletion, Substitute.For<IWorkflowStore>(), gate, access, _uow, Substitute.For<IAuditWriter>(),
-            user, new TestClock(DateTime.UnixEpoch), sourceTrigger: _trigger);
+            user, new TestClock(DateTime.UnixEpoch), sourceTrigger: _trigger, outbox: outbox);
     }
 }

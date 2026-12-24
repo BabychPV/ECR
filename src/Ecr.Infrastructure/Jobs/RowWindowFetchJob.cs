@@ -173,6 +173,7 @@ public sealed partial class RowWindowFetchJob(
         if (applied > 0 && recalculation is not null)
         {
             await recalculation.RequestAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false);
+            await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
         }
 
         await progress

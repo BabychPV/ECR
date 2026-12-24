@@ -53,7 +53,7 @@ export function usePublishVersion(
       await queryClient.invalidateQueries({
         queryKey: queryKeys.methodologies.versionsOf(methodologyId),
       });
-      // A publication adds bindings, and the summary compares them with the script now in force.
+      // A publication adds bindings (some of them switched off): the list is out of date, and the summary compares them with the script now in force.
       void queryClient.invalidateQueries({ queryKey: queryKeys.methodologies.bindings(methodologyId) });
       setPublishing(null);
       setPublishReason('');
@@ -81,6 +81,7 @@ export function usePublishVersion(
       {armed || publishing !== null || publishDiff !== null ? (
         <Suspense fallback={null}>
           <PublishVersionDialogs
+            methodologyId={methodologyId}
             publishing={publishing}
             publishReason={publishReason}
             publishEffectiveFrom={publishEffectiveFrom}

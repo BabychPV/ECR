@@ -141,8 +141,8 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql) : IAsyncL
             var reads = await ReadsAsync(db => new MaterializationScheduler(db, jobs)
                 .EnqueueAfterTransitionAsync(chain.ProjectId, [chain.PeriodKey.Value], CancellationToken.None));
             var kept = jobs.ReceivedCalls()
-                .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueAsync))
-                .Select(c => (MaterializeTask)c.GetArguments()[0]!)
+                .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+                .Select(c => (MaterializeTask)c.GetArguments()[1]!)
                 .Count(t => t.SourceEntityId == entityId);
             return (kept, reads);
         }

@@ -106,4 +106,16 @@ public sealed record PeriodCalendarDto(
 
     /// <summary>✎ project-window (етап 2): кінець вікна проєкту (виключно), UTC.</summary>
     public DateTime WindowEndsAtUtc { get; init; }
+
+    /// <summary>
+    /// integ-recalc-self-heal: documents of the project whose recalculation could not be queued; <c>null</c> - none, not asked for, or
+    /// the reader sees only single documents of the project.
+    /// </summary>
+    public ProjectRecalculationFailureDto? RecalculationFailure { get; init; }
 }
+
+/// <summary>Documents of a project that a failed job left without a recalculation.</summary>
+/// <param name="FailedAt">When it failed last (UTC).</param>
+/// <param name="Documents">How many documents still have no later recalculation.</param>
+/// <param name="ErrorCode">Code of the error; the client shows its text from the catalog.</param>
+public sealed record ProjectRecalculationFailureDto(DateTime FailedAt, int Documents, string? ErrorCode);

@@ -89,6 +89,8 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         ["cfg.RegistryUse.RegistryDefId"] =
             // An implicit use repeats a substance, a constant or a row filter: those block in their own right and are named to the user.
             "(r.SourceKind = 2 AND r.SourceId IN (SELECT x.Id FROM cfg.RegistryRuleDef AS x WHERE x.RegistryDefId = @id)) OR "
+            // Template formulas are named one by one, only the live ones (FormulaUsesAsync); the rows of the others go with the registry.
+            + "r.SourceKind = 0 OR "
             + MethodologyImplicitRegistryUses.IsImplicitSql,
         ["dic.RegistryEntry.RegistryDefId"] = "1 = 1",
         ["dic.RegistryEntry.ParentEntryId"] = "r.RegistryDefId = @id",
@@ -198,7 +200,6 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             .Where(d => !db.PermitTypeTables.Any(t => t.RegistryDefId == d.Id))
             .OrderBy(d => d.Code)
             .Select(d => new { d.Id, d.Code, d.NameL10n })
-            .Take(1000)
             .ToListAsync(ct).ConfigureAwait(false);
         return [.. rows.Select(r => new ArchivedRegistryDto(r.Id, r.Code, r.NameL10n))];
     }
@@ -236,6 +237,8 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 DELETE FROM cfg.RegistryUse
                  WHERE SourceKind = 2 AND SourceId IN (SELECT x.Id FROM cfg.RegistryRuleDef AS x WHERE x.RegistryDefId = @id);
                 DELETE r FROM cfg.RegistryUse AS r WHERE r.RegistryDefId = @id AND {MethodologyImplicitRegistryUses.IsImplicitSql};
+                DELETE r FROM cfg.RegistryUse AS r
+                 WHERE r.RegistryDefId = @id AND r.SourceKind = 0 AND r.SourceId NOT IN ({SourceBindingDropSql.LiveTemplateFormulas});
                 {deadUses}
                 DELETE FROM dic.RegistryEntryKey WHERE RegistryEntryId IN {Entries};
                 DELETE FROM dic.RegistryExternalKey WHERE RegistryEntryId IN {Entries};
@@ -411,7 +414,29 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             }
         }
 
+        result.AddRange(await FormulaUsesAsync(id, lockForChange, ct).ConfigureAwait(false));
         return result;
+    }
+
+    /// <summary>
+    /// fx-registry-use-complete: live template formulas that read the registry, also when their text does not name it. The location is the
+    /// one of the text of the formula: <c>RegistryDeletionHandler.Blockers</c> names it once. A formula of a draft or of a version that is
+    /// no longer in use does not block here.
+    /// </summary>
+    private async Task<IReadOnlyList<RegistryDeletionBlocker>> FormulaUsesAsync(int id, bool lockForChange, CancellationToken ct)
+    {
+        var hint = lockForChange ? " WITH (HOLDLOCK)" : string.Empty;
+        var sql = $"SELECT DISTINCT TOP ({CountCap.ToString(CultureInfo.InvariantCulture)}) r.SourceId AS Value FROM cfg.RegistryUse AS r{hint} "
+                  + $"WHERE r.RegistryDefId = @id AND r.SourceKind = 0 AND r.SourceId IN ({SourceBindingDropSql.LiveTemplateFormulas})";
+#pragma warning disable EF1002 // Constants only; the value is a parameter.
+        var formulas = await db.Database.SqlQueryRaw<int>(sql, new SqlParameter("@id", id))
+            .ToListAsync(ct).ConfigureAwait(false);
+#pragma warning restore EF1002
+        return
+        [
+            .. formulas.Order().Select(f => new RegistryDeletionBlocker(
+                KindOf("cfg", "RegistryUse"), "cfg.FormulaDef#" + f.ToString(CultureInfo.InvariantCulture), 1)),
+        ];
     }
 
     /// <summary>Тексти, у яких трапляється код довідника (рішення «називає чи ні» — у застосунку).</summary>

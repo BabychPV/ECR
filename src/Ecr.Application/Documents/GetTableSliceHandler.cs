@@ -418,6 +418,16 @@ public sealed class GetTableSliceHandler(
                                            .ConfigureAwait(false);
                 }
             }
+            else if (anchor is not null
+                     && await rowStore
+                         .GetLateRowIdsAsync(
+                             [tableInstanceId], new Domain.ValueObjects.PeriodKey(instance.PeriodKey), Security.LateRowsOf.Page, ct)
+                         .ConfigureAwait(false) is { Count: > 0 } late)
+            {
+                // R4: the first month holds the rows of the whole year; approved, its page shows those it was approved with.
+                pageRows = pageRows?.Where(r => !late.Contains(r.Id)).ToList();
+                rowIds = Security.LateRows.Without(rowIds, late);
+            }
         }
 
         // ✎ perf-doc93: перший екран — перші рядки В ПОРЯДКУ СІТКИ (той самий, що збирає рядки нижче: Ordinal опису

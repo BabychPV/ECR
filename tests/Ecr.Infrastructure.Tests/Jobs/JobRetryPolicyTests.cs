@@ -86,6 +86,17 @@ public sealed class JobRetryPolicyTests
         Assert.Equal(ErrorCodes.ExpressionTooComplex, JobRetryPolicy.ErrorCodeOf(tooDeep));
     }
 
+    /// <summary>A first document that can never be written does not take the repeat from the others.</summary>
+    [Fact]
+    public void Documents_not_written_are_tried_again_when_one_of_them_is_worth_it()
+    {
+        var never = new InsufficientExecutionStackException("too deep");
+        var later = new TimeoutException("test");
+
+        Assert.True(JobRetryPolicy.IsWorthRetrying(new DocumentsNotWrittenException(["A", "B"], [never, later])));
+        Assert.False(JobRetryPolicy.IsWorthRetrying(new DocumentsNotWrittenException(["A", "B"], [never, never])));
+    }
+
     /// <summary>
     /// RCN-2: детермінована відмова переносу версії (<c>ECR-DOC-0409</c>, подані аркуші / архів) не
     /// повторюється: задача одразу <c>Failed</c> з кодом, а не «виконується» 210 с із порожнім кодом.

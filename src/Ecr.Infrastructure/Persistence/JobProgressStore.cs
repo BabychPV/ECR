@@ -460,6 +460,11 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             query = query.Where(p => p.JobCode == code);
         }
 
+        if (filter.JobCodeSuffix is { Length: > 0 } suffix)
+        {
+            query = query.Where(p => p.JobCode.EndsWith(suffix));
+        }
+
         // ⛔ F4-01: рутина відсікається ДО `Take(limit)`. Фільтр після стелі (як клієнтський
         // `isShownInMyTasks`) не рятує: 50 свіжіших успішних перерахунків формул витісняли
         // готовий експорт із відповіді ще до того, як клієнт міг їх сховати. State/JobCode — у

@@ -359,7 +359,7 @@ public sealed partial class UnlockedMonthQueryTests(SqlServerFixture sql) : IAsy
             .Returns(call => call.Arg<IReadOnlyCollection<CalculationTarget>>().Where(open ?? (_ => true)).ToList());
         var clock = Substitute.For<IClock>();
         _ = clock.UtcNow.Returns(DateTime.UtcNow);
-        var service = new UnlockedMonthRecalculation(db, trigger, jobs, clock);
+        var service = new UnlockedMonthRecalculation(db, trigger, jobs, Substitute.For<IRecalcOutbox>(), clock);
         await using var transaction = await db.Database.BeginTransactionAsync();
         if (opened)
         {

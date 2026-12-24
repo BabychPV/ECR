@@ -12,9 +12,6 @@ namespace Ecr.Infrastructure.Notifications;
 /// <summary>Notification channels over <see cref="EcrDbContext"/>.</summary>
 public sealed class NotificationStore(EcrDbContext db) : INotificationStore
 {
-    /// <summary>List ceiling: channels are a handful, but a query without a bound does not go to the database at all.</summary>
-    public const int MaxChannels = 200;
-
     /// <inheritdoc />
     /// <remarks>
     /// ✎ fx-workflow-mail-silent (16.12): one aggregate query; the integration service record is not counted (it receives
@@ -37,7 +34,7 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<NotificationChannel>> ListChannelsAsync(CancellationToken ct)
-        => await db.NotificationChannels.AsNoTracking().OrderBy(c => c.Name).Take(MaxChannels)
+        => await db.NotificationChannels.AsNoTracking().OrderBy(c => c.Name)
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
@@ -53,7 +50,7 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
 
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListChannelRolesAsync(CancellationToken ct)
         => (await db.NotificationChannelRoles.AsNoTracking()
-                .OrderBy(r => r.ChannelId).ThenBy(r => r.RoleId).Take(MaxChannelRoles).ToListAsync(ct).ConfigureAwait(false))
+                .OrderBy(r => r.ChannelId).ThenBy(r => r.RoleId).ToListAsync(ct).ConfigureAwait(false))
             .GroupBy(r => r.ChannelId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(r => r.RoleId)]);
 
@@ -92,16 +89,9 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
         return rules.Count;
     }
 
-    /// <summary>Matrix ceiling: event kinds × <see cref="MaxChannels"/> channels.</summary>
-    public static readonly int MaxRules =
-        MaxChannels * Enum.GetValues<Ecr.Domain.Entities.Notifications.NotificationEventKind>().Length;
-
-    /// <summary>Ceiling of "channel — role" links: 50 roles for each of <see cref="MaxChannels"/> channels.</summary>
-    public const int MaxChannelRoles = MaxChannels * 50;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<NotificationRule>> ListRulesAsync(CancellationToken ct)
-        => await db.NotificationRules.OrderBy(r => r.EventKind).ThenBy(r => r.ChannelId).Take(MaxRules)
+        => await db.NotificationRules.OrderBy(r => r.EventKind).ThenBy(r => r.ChannelId)
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />

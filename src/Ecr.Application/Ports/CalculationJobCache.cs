@@ -34,6 +34,7 @@ public sealed class CalculationJobCache : IDisposable
     private readonly Dictionary<int, IReadOnlyList<int>> _lookupRegistryIds = [];
     private readonly Dictionary<int, IReadOnlyDictionary<string, byte?>> _outputScales = [];
     private readonly Dictionary<int, string> _methodologyRevisions = [];
+    private readonly Dictionary<string, int> _registryIdsByCode = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<int> _revisionMethodologies = [];
     private int _revisionBatches;
     private int _lookupBatches;
@@ -137,6 +138,62 @@ public sealed class CalculationJobCache : IDisposable
             new Dictionary<string, byte?>(StringComparer.OrdinalIgnoreCase),
             () => Interlocked.Increment(ref _scaleBatches),
             ct);
+
+    /// <summary>
+    /// perf-registry-definition-repeat-reads: ids of registries by code, each code read once per job. The methodologies of a job name the
+    /// same few registries, but the list of registries is kept per methodology, so the same definitions were read again for each of them.
+    /// Codes are compared without case and trailing spaces, as the database does. Only what was found is kept: a code without a
+    /// registry is asked again, so a registry added while the job runs is not missing until its end.
+    /// </summary>
+    /// <param name="codes">Codes of registries.</param>
+    /// <param name="load">Reads the definitions of the codes the job does not know yet.</param>
+    /// <param name="ct">Cancellation token of the asking branch.</param>
+    /// <returns>Asked code to id; a code without a registry is left out.</returns>
+    public async Task<IReadOnlyDictionary<string, int>> RegistryIdsAsync(
+        IReadOnlyCollection<string> codes,
+        Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyList<Domain.Entities.Configuration.RegistryDef>>> load,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        ArgumentNullException.ThrowIfNull(load);
+
+        await _batchGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var unknown = codes
+                .Select(c => c.TrimEnd())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(c => !_registryIdsByCode.ContainsKey(c))
+                .ToList();
+            if (unknown.Count > 0)
+            {
+                // A failed read leaves nothing behind: the next branch asks again.
+                var definitions = await load(unknown, ct).ConfigureAwait(false) ?? [];
+                foreach (var code in unknown)
+                {
+                    if (definitions.FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase)) is { } definition)
+                    {
+                        _registryIdsByCode[code] = definition.Id;
+                    }
+                }
+            }
+
+            var found = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var code in codes)
+            {
+                if (_registryIdsByCode.TryGetValue(code.TrimEnd(), out var id))
+                {
+                    found[code] = id;
+                }
+            }
+
+            return found;
+        }
+        finally
+        {
+            _batchGate.Release();
+        }
+    }
 
     /// <summary>Batched revision reads made by this job (tests).</summary>
     public int RevisionBatchCount => Volatile.Read(ref _revisionBatches);

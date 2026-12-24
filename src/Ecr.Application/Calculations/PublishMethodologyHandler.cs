@@ -2,11 +2,13 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
@@ -47,6 +49,8 @@ public sealed class PublishMethodologyHandler(
     // Template batch AC-3 (D-NEW 20.12): range recalculation after publish; absent (manual assembly, tests) — none.
     ICalculationTrigger? recalculation = null,
     Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null,
+    // fx-binding-change-marks-months: a binding that would alter approved months is added switched off; absent (tests) - no check.
+    IBindingMonthStore? bindingMonths = null,
     // integ-recalc-self-heal (A3): the range recalculation as an intent in the publish transaction; `null` (manual assembly,
     // tests) — the old after-commit enqueue.
     IRecalcOutbox? recalcOutbox = null) : IFormulaLinkRebuilder, IGoldenSetGate
@@ -378,7 +382,7 @@ public sealed class PublishMethodologyHandler(
             // на кого, а ті, що лишилися від попередньої редакції, тягли б
             // методологію в чергу перерахунку без жодної причини.
             await methodologies.ReplaceDependenciesAsync(methodology.Id, [], ct).ConfigureAwait(false);
-            await ReplaceRegistryUsesAsync(methodologyVersionId, [], null, ct).ConfigureAwait(false);
+            await ReplaceRegistryUsesAsync(methodology, methodologyVersionId, [], [], null, ct).ConfigureAwait(false);
             return [];
         }
 
@@ -520,12 +524,14 @@ public sealed class PublishMethodologyHandler(
         // тож його перевіряють і фіксують у `cfg.RegistryUse` разом із ними (код джерела — `CategoryRule`).
         // Одиниці (`RequireCompatibleUnits` нижче) лишаються над формулами: ключ категорії — текст.
         IReadOnlyList<ParsedFormula> registryScope = [.. parsed, .. ruleFormulas];
-        var registryShapes = await RegistryShapesAsync(registryScope, ct).ConfigureAwait(false);
+        // fx-registry-use-complete: the run calculates library formulas in the row of the caller, so their registries are read by this version.
+        ParsedFormula[] libraryScope = [.. LibraryFormulas(libraries)];
+        var registryShapes = await RegistryShapesAsync([.. registryScope, .. libraryScope], ct).ConfigureAwait(false);
         // ✎ RC14 (P3): аргумент `@Col` з Lookup-колонки прив'язаної таблиці має відомий довідник -
         // `REGFIELD(@Col, 'X')` перевіряється (4222) і пише ребро `cfg.RegistryUse`, а не мовчить.
         var argumentRegistries = registryShapes is null
             ? null
-            : await ArgumentRegistriesAsync(methodology.Id, ct).ConfigureAwait(false);
+            : await MethodologyRegistryUseBuilder.ArgumentRegistriesAsync(methodology.Id, bindings, ct).ConfigureAwait(false);
         var formulaRegistries = registryShapes is null
             ? null
             : MethodologyRegistryChecks.FormulaRegistries(parsed, argumentRegistries);
@@ -581,25 +587,10 @@ public sealed class PublishMethodologyHandler(
             .ReplaceDependenciesAsync(methodology.Id, dependencies, ct)
             .ConfigureAwait(false);
 
-        await ReplaceRegistryUsesAsync(methodologyVersionId, registryScope, registryShapes, ct, argumentRegistries)
+        await ReplaceRegistryUsesAsync(methodology, methodologyVersionId, registryScope, libraryScope, registryShapes, ct, argumentRegistries)
             .ConfigureAwait(false);
 
         return warnings;
-    }
-
-    /// <summary>Код колонки → довідник її <c>Lookup</c>-цілі в таблицях прив'язки методології (порожньо - прив'язок немає).</summary>
-    private async Task<IReadOnlyDictionary<string, string>> ArgumentRegistriesAsync(int methodologyId, CancellationToken ct)
-    {
-        var methodologyBindings = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
-        if (methodologyBindings is null || methodologyBindings.Count == 0)
-        {
-            return new Dictionary<string, string>();
-        }
-
-        var map = await bindings
-            .ListLookupRegistryCodesAsync([.. methodologyBindings.Select(b => b.TableDefId).Distinct()], ct)
-            .ConfigureAwait(false);
-        return map ?? new Dictionary<string, string>();
     }
 
     /// <summary>
@@ -633,8 +624,10 @@ public sealed class PublishMethodologyHandler(
     /// ребра не чіпаються: переписати їх порожньою множиною означало б стерти правду.
     /// </remarks>
     private async Task ReplaceRegistryUsesAsync(
+        Methodology methodology,
         int methodologyVersionId,
         IReadOnlyList<ParsedFormula> parsed,
+        IReadOnlyList<ParsedFormula> libraryFormulas,
         RegistryShapeCatalog? shapes,
         CancellationToken ct,
         IReadOnlyDictionary<string, string>? argumentRegistries = null)
@@ -644,16 +637,21 @@ public sealed class PublishMethodologyHandler(
             return;
         }
 
-        if (shapes is null && MethodologyRegistryChecks.UsesRegistries(parsed))
+        if (shapes is null && MethodologyRegistryChecks.UsesRegistries([.. parsed, .. libraryFormulas]))
         {
             return;
         }
 
-        var uses = shapes is null
-            ? []
-            : MethodologyRegistryChecks.BuildUses(methodologyVersionId, parsed, shapes, argumentRegistries);
-
+        var (uses, readsCallerEntries) = await MethodologyRegistryUseBuilder
+            .OfFormulasAsync(methodology, methodologyVersionId, parsed, libraryFormulas, shapes, argumentRegistries, bindings, ct)
+            .ConfigureAwait(false);
         await registryUses.ReplaceMethodologyUsesAsync(methodologyVersionId, uses, ct).ConfigureAwait(false);
+        if (methodology.Kind == MethodologyKind.Library)
+        {
+            await registryUses
+                .AddImporterUsesAsync(methodology.Id, [.. uses.Select(u => u.RegistryDefId).Distinct()], readsCallerEntries, ct)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -1487,15 +1485,7 @@ public sealed class PublishMethodologyHandler(
 
     /// <summary>Формули замикання бібліотек як вхід перевірки аргументів.</summary>
     private IEnumerable<ParsedFormula> LibraryFormulas(CalculationLibraries? libraries)
-        => libraries?.Versions
-               .SelectMany(v => v.Formulas)
-               .Select(f => new ParsedFormula(
-                   f.Code,
-                   f.ResultType,
-                   formulaEngine.Parse(f.Expression, ExpressionDialect.Methodology).Expression?.Root,
-                   // D-OA: лише для 0438 — маркер `Name?` бібліотечної формули звільняє аргумент викликача.
-                   Ecr.Expressions.Binding.ArgumentDeclarationChecker.Declared(f.ArgumentsCsv)))
-           ?? [];
+        => MethodologyRegistryUseBuilder.LibraryFormulas(libraries, formulaEngine);
 
     /// <summary>
     /// Проблема «посилання <c>!Name</c> не веде ні у формулу цієї версії, ні в
@@ -1904,6 +1894,8 @@ public sealed class PublishMethodologyHandler(
         await RejectBackdatedStrictAsync(methodology, version, previous, from, ct).ConfigureAwait(false);
 
         MethodologyPublicationDiff? diff = null;
+        IReadOnlyList<CalculationBinding> added = [];
+        IReadOnlyList<SwitchedOffBinding> switchedOff = [];
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
@@ -1911,7 +1903,7 @@ public sealed class PublishMethodologyHandler(
                 // залежностей документів; перевірка — після публікації й збереження в цій транзакції (відмова її відкочує).
                 var onCycle = await Templates.DependencyCyclePublishCheck
                     .MethodologiesOnCycleAsync(dependencyGraph, [methodology.Id], token).ConfigureAwait(false);
-                await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false);
+                added = (await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false)).Added ?? [];
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
 
                 diff = await BuildDiffAsync(methodology, version, previous, testCases, token).ConfigureAwait(false);
@@ -1919,6 +1911,13 @@ public sealed class PublishMethodologyHandler(
                 var verdicts = await JudgeAsync(methodology, version, testCases, token).ConfigureAwait(false);
                 var greenTest = !methodology.RequiresGoldenSet || GoldenSet.IsGreen(verdicts, testCases);
                 RejectRedGoldenSet(version, verdicts, greenTest);
+
+                if (added.Count > 0 && bindingMonths is not null)
+                {
+                    switchedOff = await PublicationApprovedBindings
+                        .GuardAsync(added, bindingMonths, bindings, uow, token).ConfigureAwait(false);
+                    diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
+                }
 
                 methodology.PublishVersion(version, userId, changeReason, from, greenTest, clock.UtcNow);
 
@@ -1943,7 +1942,31 @@ public sealed class PublishMethodologyHandler(
             },
             ct).ConfigureAwait(false);
 
+        foreach (var binding in switchedOff)
+        {
+            PublicationApprovedBindings.Log(logger, methodology.Code, version.Version, binding);
+        }
+
         return diff!;
+    }
+
+    /// <summary>The switched off bindings in the answer and in the record of the publication: as data and as text for the person.</summary>
+    private async Task<MethodologyPublicationDiff> WithSwitchedOffAsync(
+        MethodologyPublicationDiff diff, IReadOnlyList<SwitchedOffBinding> switchedOff, CancellationToken ct)
+    {
+        if (switchedOff.Count == 0)
+        {
+            return diff;
+        }
+
+        var strings = uiCatalog is null
+            ? null
+            : await uiCatalog.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
+        return diff with
+        {
+            Warnings = [.. diff.Warnings ?? [], .. switchedOff.Select(b => PublicationApprovedBindings.Warning(strings, b))],
+            SwitchedOffBindings = switchedOff,
+        };
     }
 
     /// <summary>Template batch AC-3: queues the recalculation of the published version's range (never throws).</summary>
@@ -2012,6 +2035,7 @@ public sealed class PublishMethodologyHandler(
 /// What the publish queued for recalculation (fx-publish-failed-run-counts); <c>null</c> — no recalculation trigger
 /// (manual assembly, tests).
 /// </param>
+/// <param name="SwitchedOffBindings">Bindings added switched off because they would alter approved months; <c>null</c> - none.</param>
 public sealed record MethodologyPublicationDiff(
     int MethodologyVersionId,
     int? PreviousVersionId,
@@ -2019,7 +2043,8 @@ public sealed record MethodologyPublicationDiff(
     MethodologyCalendarChange Calendar,
     IReadOnlyList<MethodologyResultDelta> Changes,
     IReadOnlyList<string>? Warnings = null,
-    PublishRecalculationOutcome? Recalculation = null)
+    PublishRecalculationOutcome? Recalculation = null,
+    IReadOnlyList<SwitchedOffBinding>? SwitchedOffBindings = null)
 {
     /// <summary>Чи змінює публікація хоч одне число або режим.</summary>
     public bool IsSignificant

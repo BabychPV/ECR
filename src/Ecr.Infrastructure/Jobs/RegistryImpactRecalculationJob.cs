@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/RegistryImpactRecalculationJob.cs
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Binding;
@@ -117,27 +118,26 @@ public sealed partial class RegistryImpactRecalculationJob(
         var hop = request.IsSourceDocumentChange ? request.Hop + 1 : 0;
         if (cascade)
         {
-            foreach (var group in targets.GroupBy(t => (t.DocumentId, Year: t.PeriodKey / 100)).OrderBy(g => g.Key))
-            {
-                try
-                {
-                    int[] periods = [.. group.Select(t => t.PeriodKey)];
-                    var enqueued = await trigger
-                        .RequestSourceCascadeAsync(group.Key.DocumentId, group.Key.Year, periods, hop, request.Origins, ct)
-                        .ConfigureAwait(false);
-                    if (enqueued.JobId is not null)
+            // One document that cannot be queued does not stop the rest; it is named at the end.
+            var enqueued = await SourceCascadeRequests
+                .RequestAsync(
+                    trigger,
+                    [
+                        .. targets.GroupBy(t => (t.DocumentId, Year: t.PeriodKey / 100)).OrderBy(g => g.Key)
+                            .Select(g => new SourceCascadeRequest(g.Key.DocumentId, g.Key.Year, [.. g.Select(t => t.PeriodKey)])),
+                    ],
+                    hop, request.Origins,
+                    (document, ex) =>
                     {
-                        queued += enqueued.Periods.Count;
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    LogCascadeFailed(_logger, group.Key.DocumentId, group.Key.Year, ex);
-                    failed += group.Count();
-                    failedDocuments.Add(group.Key.DocumentId);
-                    errors.Add(ex);
-                }
-            }
+                        LogCascadeFailed(_logger, document.DocumentId, document.Year, ex);
+                        failed += document.PeriodKeys.Count;
+                        failedDocuments.Add(document.DocumentId);
+                        errors.Add(ex);
+                    },
+                    (count, ex) => LogPortionFailed(_logger, count, ex),
+                    ct)
+                .ConfigureAwait(false);
+            queued = enqueued.Where(e => e.JobId is not null).Sum(e => e.Periods.Count);
         }
 
         foreach (var (documentId, periodKey) in targets.Where(_ => !cascade))
@@ -307,6 +307,11 @@ public sealed partial class RegistryImpactRecalculationJob(
         Level = LogLevel.Error,
         Message = "PERF-06: каскад від правки джерела — не вдалось поставити документ-споживач {DocumentId} за рік {Year}.")]
     private static partial void LogCascadeFailed(ILogger logger, long documentId, int year, Exception exception);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Dependent documents: {Count} recalculations could not be queued together; they are queued one by one.")]
+    private static partial void LogPortionFailed(ILogger logger, int count, Exception exception);
 
     [LoggerMessage(
         Level = LogLevel.Error,

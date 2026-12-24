@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeSharedValueNewestMonthTests.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -123,6 +124,62 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         Assert.Equal($"{first.TargetRowKey}:{column}", envelope.Params!["cell"]);
         Assert.Equal($"{stand.Field} (№{first.Id}), {second.SourceField} (№{second.Id})", envelope.Params["mappings"]);
         Assert.Equal($"{second.SourceField} (№{second.Id})", envelope.Params["used"]);
+    }
+
+    /// <summary>
+    /// One job writes a table of all documents. The newer month has data, but only one of the documents has that month: it leaves
+    /// the value to it, the other one gets the number of the older month.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_document_without_the_newer_month_gets_the_number_of_the_older_one()
+    {
+        await using var stand = await ArrangeAsync(yearSheet: true);
+        await PointsAsync(stand, (1, 10m), (2, 20m));
+        var second = await SecondDocumentAsync(stand);
+
+        var tableDefId = await stand.Db.TableInstances.AsNoTracking()
+            .Where(i => i.Id == stand.Chain.TableInstanceId).Select(i => i.TableDefId).SingleAsync();
+        var written = new List<(long Instance, decimal? Value)>();
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher.ApplyIntegrationBatchAsync(Arg.Any<IReadOnlyList<IntegrationInstanceWrite>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var items = (IReadOnlyList<IntegrationInstanceWrite>)call[0];
+                written.AddRange(items.SelectMany(i => i.Cells.Select(c => (i.TableInstanceId, c.Value))));
+                return (IReadOnlyList<IntegrationBatchOutcome>)[.. items.Select(i => new IntegrationBatchOutcome(new IntegrationWriteResult(i.Cells.Count, []), null))];
+            });
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var job = new MaterializeCollectedDataJob(
+            db, patcher, Substitute.For<ICoverageJournal>(),
+            new IntegrationActor(db, new Ecr.Application.Common.JobActorScope()),
+            recalculation: null, clock: new TestClock(Now));
+        await job.ExecuteAsync(
+            new MaterializeTask(
+                stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Chain.TableInstanceId, 202601,
+                new DateTime(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 31, 19, 0, 0, DateTimeKind.Utc),
+                TableDefId: tableDefId),
+            Substitute.For<IJobProgress>(),
+            CancellationToken.None);
+
+        Assert.Equal([(second, 10m)], written);
+    }
+
+    /// <summary>A document of the same project that has January only.</summary>
+    private async Task<long> SecondDocumentAsync(Stand stand)
+    {
+        var first = await stand.Db.Documents.AsNoTracking().SingleAsync(d => d.Id == stand.Chain.DocumentId);
+        var document = new Document(first.ProjectId, $"{first.BusinessKey}-2", first.CreatedByUserId, first.CreatedAt, first.TemplateId);
+        stand.Db.Documents.Add(document);
+        await stand.Db.SaveChangesAsync();
+        var instance = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        await stand.Db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT PeriodKey, {instance}, {document.Id}, TableDefId, CreatedAt, ModifiedAt
+              FROM doc.TableInstance WHERE PeriodKey = 202601 AND Id = {stand.Chain.TableInstanceId}
+            """);
+        return instance;
     }
 
     /// <summary>A sheet with a copy per month has no shared values: every month writes its own.</summary>

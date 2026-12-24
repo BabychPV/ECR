@@ -226,7 +226,7 @@ public sealed class MetadataAndFeaturesTests
         Assert.Equal("($cell('Gtu', 'Land_GTU_MonthNo') = [Period].Sequence)", AstPrinter.Print(agg.Where!));
         Assert.Equal("T10_03", s.Tables["Gtu"].TableCode);
         Assert.Equal(["T10_03"], s.ReadTables);
-        Assert.Equal(["Land_Measure_GTU1_301", "Land_GTU_MonthNo"], s.TableColumns["Gtu"]);
+        Assert.Equal(["Land_Measure_GTU1_301", "Land_GTU_MonthNo"], s.TableColumns["Gtu"].Select(c => c.Name));
     }
 
     [Theory] [Trait(TestCategories.Stage, TestCategories.Stage2)]

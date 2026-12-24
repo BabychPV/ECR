@@ -30,6 +30,8 @@ const Kinds = [
   // FR-8.14: "where used" of a methodology constant and a template column.
   'templateFormula',
   'calculationBinding',
+  'methodologyIndirectRead',
+  'methodologyPossibleRead',
   'methodologyRowFilter',
   'methodologyRule',
   'methodologyRequiredInput',

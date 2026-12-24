@@ -41,10 +41,10 @@ public sealed class DocumentCardStaleYearRuleTests
         user.UserId.Returns(UserId);
 
         var documents = Substitute.For<IDocumentStore>();
-        documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
+        documents.FindWithoutStalenessAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
             .Returns(new DocumentSummary(
                 DocumentId, AccessBuilder.ProjectId, "DOC-L3", DateTime.UnixEpoch, 1, new Dictionary<string, string>(),
-                ResultsStale: true, PeriodKind: nameof(PeriodKind.Monthly), TemplateLayout: currentLayout));
+                PeriodKind: nameof(PeriodKind.Monthly), TemplateLayout: currentLayout));
 
         var methodologies = Substitute.For<IMethodologyStore>();
         methodologies.GetCalculationFreshnessAsync(DocumentId, Arg.Any<int>(), Arg.Is<IReadOnlyCollection<int>?>(x => x == null), Arg.Any<CancellationToken>())
@@ -65,6 +65,9 @@ public sealed class DocumentCardStaleYearRuleTests
 
         Assert.NotNull(card);
         Assert.False(card.ResultsStale);
+
+        // perf-doc-card: the staleness is worked out once, by the state of the months; the store does not do it as well.
+        await documents.DidNotReceive().FindAsync(Arg.Any<long>(), Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>());
         if (expectedMonths == 12)
         {
             await methodologies.Received(1).GetCalculationFreshnessManyAsync(

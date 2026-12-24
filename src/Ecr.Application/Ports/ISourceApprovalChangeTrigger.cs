@@ -100,6 +100,18 @@ public interface ISourceApprovalChangeTrigger
     /// <param name="ct">Токен скасування.</param>
     public Task<SourceDocumentDeletion?> PrepareDocumentDeletionAsync(long documentId, CancellationToken ct);
 
+    /// <summary>
+    /// Before the deletion, in its transaction: the documents with their open months that read this one through a source of state
+    /// <c>Any</c>, whose numbers count without approval. Under <c>ApprovedOnly</c> nobody has read a document that may still be deleted.
+    /// </summary>
+    /// <remarks>Unlike the rest of the port it throws: "not read" must not look like "nobody reads it".</remarks>
+    /// <param name="documentId">The document to be deleted.</param>
+    /// <param name="projectId">Its project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<(int ProjectId, CalculationTarget Target)>> ListReadersInAnyStateAsync(
+        long documentId, int projectId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<(int ProjectId, CalculationTarget Target)>>([]);
+
     /// <summary>ПІСЛЯ коміту видалення: ставить перерахунок залежних за роками документа.</summary>
     /// <param name="deletion">Результат <see cref="PrepareDocumentDeletionAsync"/>.</param>
     /// <param name="userId">Хто видалив.</param>

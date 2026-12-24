@@ -87,6 +87,9 @@ public sealed class RunConsistencyCheckHandler(
     /// </remarks>
     private const string JobCodeSuffix = "ConsistencyCheckJob";
 
+    /// <summary>One target for every request: two people who ask at the same moment get the same job, not two of them.</summary>
+    private const string Target = "consistency-check:manual";
+
     /// <summary>Чи цей <c>JobCode</c> належить перевірці узгодженості.</summary>
     /// <param name="jobCode">Код задачі з <c>itg.JobProgress</c>.</param>
     /// <remarks>
@@ -177,7 +180,7 @@ public sealed class RunConsistencyCheckHandler(
         // кнопку, не прочитав би стан ВЛАСНОЇ задачі без `System.ViewHealth`
         // (Q-156) — тобто отримав би `jobId` і `403` на першому ж опитуванні.
         var jobId = await jobs
-            .EnqueueAsync<IConsistencyCheckJob>(payload: null, ct, userId)
+            .EnqueueCoalescedAsync<IConsistencyCheckJob>(Target, payload: null, ct, userId)
             .ConfigureAwait(false);
 
         // ⛔ Журнал пишеться ПІСЛЯ постановки, а не перед нею. `IAuditWriter`
@@ -216,7 +219,7 @@ public sealed class RunConsistencyCheckHandler(
         foreach (var state in InFlightStates)
         {
             var page = await jobs
-                .ListRecentAsync(new JobListFilter(State: state), ListJobsHandler.MaxLimit, ct)
+                .ListRecentAsync(new JobListFilter(State: state, JobCodeSuffix: JobCodeSuffix), ListJobsHandler.MaxLimit, ct)
                 .ConfigureAwait(false);
 
             if (page.FirstOrDefault(job => IsConsistencyCheckCode(job.JobCode)) is { } found)

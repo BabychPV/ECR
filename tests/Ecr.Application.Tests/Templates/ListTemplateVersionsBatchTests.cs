@@ -76,7 +76,7 @@ public sealed class ListTemplateVersionsBatchTests
 
         await _store.Received(1).ListVersionsForTemplatesAsync(
             Arg.Is<IReadOnlyCollection<int>>(ids => ids.Count == 2 && ids.Contains(First) && ids.Contains(Second)),
-            100,
+            int.MaxValue,
             Arg.Any<CancellationToken>());
         await _store.DidNotReceive().ListVersionsAsync(
             Arg.Any<int>(), Arg.Any<CursorRequest>(), Arg.Any<CancellationToken>());

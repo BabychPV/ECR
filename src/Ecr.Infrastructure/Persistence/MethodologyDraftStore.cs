@@ -10,15 +10,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IMethodologyDraftStore"/> над <see cref="EcrDbContext"/>.</summary>
 public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftStore
 {
-    /// <summary>
-    /// Стеля вибірки дочірніх записів версії.
-    /// </summary>
-    /// <remarks>
-    /// Та сама межа, що й у <see cref="MethodologyStore"/>, і з тієї ж
-    /// причини: помилка в даних без неї виглядала б як повільність.
-    /// </remarks>
-    private const int MaxChildren = 10_000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ListActiveIdsAsync(CancellationToken ct)
         => await db.Methodologies
@@ -26,7 +17,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             .Where(m => m.IsActive)
             .OrderBy(m => m.Code)
             .Select(m => m.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -76,7 +66,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
 
         return await filtered
             .OrderBy(m => m.Code)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -94,7 +83,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             .Where(v => v.MethodologyId == methodologyId)
             .OrderBy(v => v.Version)
             .ThenBy(v => v.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -125,7 +113,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             .Where(s => s.MethodologyVersionId == methodologyVersionId)
             .OrderBy(s => s.Ordinal)
             .ThenBy(s => s.SubstanceEntryId)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -139,7 +126,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
                 orderby substance.Ordinal, substance.SubstanceEntryId
                 select new MethodologySubstanceRow(
                     substance.SubstanceEntryId, substance.Ordinal, entry.Code, entry.RegistryDefId, entry.IsDeleted))
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -180,7 +166,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             .Where(r => r.MethodologyVersionId == methodologyVersionId)
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -191,7 +176,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             .AsNoTracking()
             .Where(r => r.MethodologyVersionId == methodologyVersionId)
             .OrderBy(r => r.ColumnDefId)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -202,7 +186,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             .AsNoTracking()
             .Where(t => t.MethodologyVersionId == methodologyVersionId)
             .OrderBy(t => t.Code)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -475,7 +458,6 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
         => await source
             .AsNoTracking()
             .OrderBy(c => c.Id)
-            .Take(MaxChildren)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

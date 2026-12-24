@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-SUB-4221.sourceCascadePending', N'ru', N'Лист нельзя подать или утвердить: идёт пересчёт после изменения источника — попробуйте через минуту.'),
-    (N'err.ECR-SUB-4221.sourceCascadePending', N'kz', N'Парақты тапсыруға немесе бекітуге болмайды: дереккөз өзгергеннен кейін қайта есептеу жүріп жатыр — бір минуттан соң қайталап көріңіз.')
+    (N'err.ECR-SUB-4221.sourceCascadePending', N'ru', N'Лист пока нельзя подать или утвердить: документ-источник изменился, и пересчёт этого документа стоит в очереди или уже идёт. Пересчёт завершится сам, после этого подайте или утвердите лист снова.'),
+    (N'err.ECR-SUB-4221.sourceCascadePending', N'kz', N'Парақты әзірге тапсыруға немесе бекітуге болмайды: дереккөз құжат өзгерді, осы құжатты қайта есептеу кезекте тұр немесе жүріп жатыр. Қайта есептеу өзі аяқталады, содан кейін парақты қайта тапсырыңыз немесе бекітіңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -13,7 +13,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-SUB-4221.sourceCascadePending', N'en', N'The sheet cannot be submitted or approved: recalculation after a change of the source is in progress — try again in a minute.', 1)
+    (N'err.ECR-SUB-4221.sourceCascadePending', N'en', N'The sheet cannot be submitted or approved yet: a source document changed, and the recalculation of this document is queued or running. It ends by itself; then submit or approve again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

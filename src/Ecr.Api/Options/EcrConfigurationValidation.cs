@@ -148,6 +148,7 @@ public static partial class EcrConfigurationValidation
         ("Jobs:RecalcOutbox:IntervalSeconds", 1), // how often recalculations that could not be queued are tried again; one short read when there are none
         ("Jobs:RecalcOutbox:ApprovedOverrideHours", 1), // how long after the confirmation a delayed recalculation may still rewrite approved months
         ("Jobs:RecalcOutbox:RetentionDays", 1), // how long the record of a queued recalculation is kept
+        (Infrastructure.Jobs.SourceCascadePendingGate.HoldMinutesKey, 1), // how long submit and approve wait for a stored recalculation that cannot be read
         // Unwritten formula cells one step may hold in memory: zero would refuse every recalculation.
         (Ecr.Application.Recalculation.FormulaWriteDeferral.MaxCellsKey, 1),
 

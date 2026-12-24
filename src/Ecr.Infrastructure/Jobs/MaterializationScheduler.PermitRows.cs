@@ -57,7 +57,7 @@ public sealed partial class MaterializationScheduler
             return;
         }
 
-        await PermitMaterializationRecalculation.EnqueueAsync(jobs, _logger, documentId, key, created, ct).ConfigureAwait(false);
+        await PermitMaterializationRecalculation.EnqueueAsync(jobs, _logger, documentId, key, created, permits, ct).ConfigureAwait(false);
     }
 
     /// <summary>Bound tables of the original sheet in the month that have no row of a permit, removed ones included.</summary>

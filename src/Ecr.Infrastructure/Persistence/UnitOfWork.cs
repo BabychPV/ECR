@@ -76,10 +76,11 @@ public sealed class UnitOfWork(
         StampRegistryDataChanges();
         StampRegistryAuthors();
         var bumps = TakeRegistryRevisionBumps();
+        var created = db.ChangeTracker.Entries<RegistryDef>().Where(e => e.State == EntityState.Added).Select(e => e.Entity).ToList();
 
         try
         {
-            if (bumps.Count == 0)
+            if (bumps.Count == 0 && created.Count == 0)
             {
                 return await db.SaveChangesAsync(ct).ConfigureAwait(false);
             }
@@ -94,6 +95,7 @@ public sealed class UnitOfWork(
                 {
                     await ApplyRegistryRevisionBumpsAsync(bumps, token).ConfigureAwait(false);
                     saved = await db.SaveChangesAsync(token).ConfigureAwait(false);
+                    await RegistryArrivalUses.RecordAsync(db, created, token).ConfigureAwait(false);
 
                     // D1-03: мітку `DataChangedAt` буде переставлено перед КОМІТОМ транзакції.
                     foreach (var bump in bumps)
@@ -901,6 +903,8 @@ public sealed class UnitOfWork(
         {
             await bypass.WriteAsync(ct).ConfigureAwait(false);
         }
+
+        await RecalcIntentsAtCommit.BeforeCommitAsync(db, ct).ConfigureAwait(false);
     }
 
     /// <summary>

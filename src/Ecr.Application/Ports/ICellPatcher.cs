@@ -17,6 +17,22 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface ICellPatcher
 {
+    /// <summary>
+    /// The caller has queued the recalculation of everything it has written since the last call. Every write stores an intent for it in
+    /// its own transaction (<c>IRecalcOutbox.AddForCallerAsync</c>): submit and approval wait from the commit on, and when this call does
+    /// not come, the dispatcher queues the recalculation.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task RecalculationQueuedAsync(CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// The caller could not queue the recalculation of what it has written since the last call: the stored intents stay, whatever is
+    /// queued later. Submit and approval of these documents wait until the dispatcher has queued it.
+    /// </summary>
+    public void LeaveRecalculationToDispatcher()
+    {
+    }
+
     /// <summary>Записує згорнуті значення збору в комірки.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="tableInstanceId">Екземпляр таблиці.</param>

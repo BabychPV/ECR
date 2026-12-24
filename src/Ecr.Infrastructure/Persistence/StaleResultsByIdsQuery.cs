@@ -149,7 +149,9 @@ internal static class StaleResultsByIdsQuery
                 UNION ALL
                 SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
                   FROM {{CurrentRuns(documents)}}
-                  JOIN calc.CalculationRun AS r ON r.Id = x.RunId
+                  CROSS APPLY (SELECT TOP (1) COALESCE(r1.InputsAsOfUtc, r1.StartedAt) AS Since
+                                 FROM calc.CalculationRun AS r1
+                                WHERE r1.Id = x.RunId) AS r
                   CROSS APPLY (SELECT DISTINCT TOP (2147483647) cr2.MethodologyVersionId AS MethodologyVersionId
                                  FROM calc.CalculationResult AS cr2 {{ResultSeek}}
                                 WHERE cr2.PeriodKey = {0}
@@ -160,7 +162,9 @@ internal static class StaleResultsByIdsQuery
                    AND u.SourceKind = 1
                   JOIN cfg.RegistryDef AS rd
                     ON rd.Id = u.RegistryDefId
-                   AND rd.DataChangedAt > COALESCE(r.InputsAsOfUtc, r.StartedAt)
+                   AND rd.DataChangedAt > r.Since
+                UNION ALL
+                {{(documents == PeriodSource ? StaleFormulaRegistries.BranchOfMonth(documents, "{0}") : StaleFormulaRegistries.BranchOfDocuments(documents, "{0}"))}}
                ) AS t
          GROUP BY t.DocumentId
         """;
