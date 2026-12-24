@@ -217,6 +217,7 @@ export function airPermitType(sources: readonly (readonly [string, string])[] = 
     updatedAt: '2026-11-01T00:00:00Z',
     rowVersion: 'rv-published',
     headerFields: [],
+    headerRoles: [],
     rules: [],
     tables: [
       {

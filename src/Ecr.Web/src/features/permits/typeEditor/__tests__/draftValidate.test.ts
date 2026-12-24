@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addColumn, addTable, removeColumn, removeTable, updateColumn, newColumn, type TypeDraft } from '../draftModel';
 import { validateDraft, validateForPublish, type DraftProblem } from '../draftValidate';
-import { column, draftFixture, table } from './fixtures';
+import { column, draftFixture, headerRoles, table } from './fixtures';
 
 /**
  * Валідатори дзеркалять `PermitTypeDefinitionValidator` (PM-03): той самий `messageKey` на кожен
@@ -195,7 +195,37 @@ describe('validateDraft: опублікований склад', () => {
 
 describe('validateForPublish', () => {
   it('noTables', () => {
-    expect(keys(validateForPublish({ ...draftFixture(), tables: [] }))).toEqual(['noTables']);
-    expect(validateForPublish(draftFixture())).toEqual([]);
+    expect(keys(validateForPublish({ ...draftFixture(), tables: [] }, headerRoles))).toEqual(['noTables']);
+    expect(validateForPublish(draftFixture(), headerRoles)).toEqual([]);
+  });
+  it('a required role without a field, and a required field without a role', () => {
+    const { headerFields } = draftFixture();
+    const bare = headerFields.map((field) => (field.systemRole === 'permit.actualEnd' ? { ...field, systemRole: null } : field));
+    expect(validateForPublish({ ...draftFixture(), headerFields: bare }, headerRoles).map((p) => [p.messageKey, p.params])).toEqual([
+      ['err.ECR-PRM-0422.headerRoleRequired', { role: 'permit.actualEnd' }],
+    ]);
+    const extra = [...headerFields, column('Extra', { required: true })];
+    expect(keys(validateForPublish({ ...draftFixture(), headerFields: extra }, headerRoles))).toEqual(['headerRequiredWithoutRole']);
+  });
+});
+
+describe('validateDraft: permit header', () => {
+  const withHeader = (...more: ReturnType<typeof column>[]): DraftProblem[] =>
+    validateDraft({ ...draftFixture(), headerFields: [...draftFixture().headerFields, ...more] }, { ...options, headerRoles });
+
+  it('code, repeated code in another case, name', () => {
+    expect(keys(withHeader(column('1st')))).toEqual(['headerFieldCodeInvalid']);
+    expect(keys(withHeader(column('Extra'), column('EXTRA')))).toEqual(['headerFieldDuplicate']);
+    expect(keys(withHeader(column('Extra', { nameL10n: { en: ' ' } })))).toEqual(['nameRequired']);
+  });
+  it('one field per role, of the type the role needs', () => {
+    expect(keys(withHeader(column('Other', { systemRole: 'permit.number' })))).toEqual(['roleTaken']);
+    const [wrong] = withHeader(column('In_report', { systemRole: 'report.form300' }));
+    expect(wrong?.messageKey).toBe('err.ECR-PRM-0422.roleType');
+    expect(wrong?.params).toMatchObject({ item: 'In_report', allowed: 'Bool' });
+  });
+  it('a header without a key', () => {
+    const headerFields = draftFixture().headerFields.map((field) => ({ ...field, key: false }));
+    expect(check({ ...draftFixture(), headerFields })).toEqual(['headerWithoutKey']);
   });
 });
