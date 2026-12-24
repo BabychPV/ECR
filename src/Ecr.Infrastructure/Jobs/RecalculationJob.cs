@@ -365,7 +365,7 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// perf-journal-boundary: the boundary of the inputs, taken once a claim. It costs a shared lock on the whole cell journal: it waits
-    /// for every open writer, and every new writer of any document waits behind it (an edit beside an open import: up to two seconds).
+    /// for every open writer, and every new writer of any document waits behind it (an edit beside an open import: up to half a second).
     /// Taken before the first month reads anything, it is true for the later months too. An edit written meanwhile isn't claimed as seen:
     /// it brings its own recalculation or, with that off, leaves a mark that the next press removes. Unknown is shared as well: asking
     /// again would make people wait again behind the same import.

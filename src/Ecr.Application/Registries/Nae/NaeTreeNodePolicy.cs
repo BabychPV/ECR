@@ -128,6 +128,29 @@ public sealed class NaeTreeNodePolicy(
     }
 
     /// <summary>
+    /// Gives the number of an NAE tree the role its readers look for (import of permits, reports, the tree itself). A tree made by hand
+    /// in the constructor gets it too: the policy writes the number into this field only, so there is nothing to choose.
+    /// </summary>
+    /// <param name="definition">Tracked registry with its fields.</param>
+    /// <returns>Whether the role was given now. A role that sits on some field already is left where it is.</returns>
+    internal static bool GiveNumberItsRole(RegistryDef definition)
+    {
+        if (!IsNaeTree(definition) || RegistryFieldRoles.Find(definition, RegistryFieldRoles.NaeCode) is not null)
+        {
+            return false;
+        }
+
+        var number = definition.Fields.First(f => string.Equals(f.Code, NaeTreeSchema.NaeCodeField, StringComparison.OrdinalIgnoreCase));
+        if (number.SystemRole is not null)
+        {
+            return false;
+        }
+
+        number.AssignSystemRole(RegistryFieldRoles.NaeCode);
+        return true;
+    }
+
+    /// <summary>
     /// Before the values are written: English name required, server-owned fields dropped from the input, the NAE code normalised
     /// and, on SRC, the derived region/area set from the new ancestors.
     /// </summary>

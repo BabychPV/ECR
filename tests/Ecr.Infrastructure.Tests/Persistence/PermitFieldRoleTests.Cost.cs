@@ -42,11 +42,24 @@ public sealed partial class PermitFieldRoleTests
         await MoveEndDateAsync(h, "Extended");
         await MoveEndDateAsync(h, usual);
         var one = await MoveEndDateAsync(h, "Extended");
-        await AddPermitsAsync(permit.Id, 249, "A");
-        var quarter = await MoveEndDateAsync(h, usual);
-        await AddPermitsAsync(permit.Id, 750, "B");
-        var thousand = await MoveEndDateAsync(h, "Extended");
+        (int Commands, long Pages) quarter, thousand;
+        int removed;
+        try
+        {
+            await AddPermitsAsync(permit.Id, 249, "A");
+            quarter = await MoveEndDateAsync(h, usual);
+            await AddPermitsAsync(permit.Id, 750, "B");
+            thousand = await MoveEndDateAsync(h, "Extended");
+        }
+        finally
+        {
+            // The database is shared: left here they fill the first page of every list of permits.
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            removed = await PermitClones.RemoveAsync(connection, permit.Id, "A" + _tag) + await PermitClones.RemoveAsync(connection, permit.Id, "B" + _tag);
+        }
 
+        Assert.Equal(999, removed);
         output.WriteLine($"publish: commands {one.Commands}/{quarter.Commands}/{thousand.Commands}, pages {one.Pages}/{quarter.Pages}/{thousand.Pages}");
         Assert.Equal((one.Commands, one.Commands), (quarter.Commands, thousand.Commands));
         Assert.True(PermitClones.InProportion(one.Pages, quarter.Pages, thousand.Pages), $"pages: {one.Pages}, {quarter.Pages}, {thousand.Pages}");

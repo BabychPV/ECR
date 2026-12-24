@@ -97,7 +97,12 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
                 $"({periodKey}, {first.RowIds[0]}, {first.ColumnDefIds[i]}, {first.TableDefId}, {i + 1}, 0, 0);");
         }
 
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5));
+        // B121: a year template that another test of the shard left in the shared database turns the router of month columns on, and it
+        // reads the document twice and its instances once: 25 commands instead of 22.
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
+        {
+            LayoutRegistry = EmptyLayoutRegistry.Instance,
+        };
         app.Server.PreserveExecutionContext = true;
 
 
