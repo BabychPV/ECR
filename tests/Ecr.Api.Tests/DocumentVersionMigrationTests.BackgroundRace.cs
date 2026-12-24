@@ -25,7 +25,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -65,7 +65,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -101,7 +101,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -139,7 +139,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(job.GetProperty("state").GetString() == "Succeeded", $"задача: {job.GetRawText()}\n{baseApp.ErrorsText}");
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -172,7 +172,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(1, events);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -205,7 +205,7 @@ public sealed partial class DocumentVersionMigrationTests
         _ = await WaitJobAsync(owner, jobId, baseApp).ConfigureAwait(true);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

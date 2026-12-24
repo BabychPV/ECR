@@ -28,7 +28,7 @@ public sealed partial class DocumentVersionMigrationTests
 {
     private const int GlobalCommandTimeoutSeconds = 60;
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

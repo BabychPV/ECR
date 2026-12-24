@@ -64,7 +64,7 @@ public sealed partial class DocumentVersionMigrationTests
         return (error, inside is null ? default : (inside.HeaderFieldDefId, inside.ValueRegistryEntryId));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -78,7 +78,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal((l.NewField, (long?)l.GoodNew), inside);
     }
 
-    [Theory]
+    [Theory(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

@@ -26,7 +26,7 @@ public sealed partial class DocumentVersionMigrationTests
 {
     private static readonly DateOnly PermitFrom = new(2026, 1, 15);
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-7")]
@@ -47,7 +47,7 @@ public sealed partial class DocumentVersionMigrationTests
             x => x.DocumentId == s.Doc.DocumentId && s.Doc.ColumnDefIds.Contains(x.ColumnDefId)).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-7")]

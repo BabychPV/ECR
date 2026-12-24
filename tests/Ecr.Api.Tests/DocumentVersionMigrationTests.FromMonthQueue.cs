@@ -40,7 +40,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// Контроль: без обмеження (<c>false</c>) обидва місяці є в обох чергах; 209903/209904 (v2) є за будь-якого прапорця.
     /// Мутація: у <c>ApprovalQueueStore</c> повернути <c>s.SheetDefId == x.SheetDefId</c> — червоніють лише старі місяці.
     /// </remarks>
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]

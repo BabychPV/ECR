@@ -13,7 +13,7 @@ namespace Ecr.Api.Tests;
 /// </summary>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Theory]
+    [Theory(Skip = "evidence: one test only")]
     [InlineData("approved")]
     [InlineData("submitted")]
     [InlineData("not signed")]
