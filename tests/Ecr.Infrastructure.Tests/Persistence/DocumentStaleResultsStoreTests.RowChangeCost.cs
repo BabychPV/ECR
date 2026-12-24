@@ -79,17 +79,21 @@ public sealed partial class DocumentStaleResultsStoreTests
                 $"aud.RowChange is read by {(string?)op.Attribute("PhysicalOp")} on {index}, not a seek on IX_RowChange_Document");
         }
 
-        var rowsRead = reads
-            .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
-            .Sum(t => long.Parse(
-                (string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows") ?? "0", CultureInfo.InvariantCulture));
+        var rowsOfSeek = reads
+            .Select(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread")
+                .Sum(t => long.Parse(
+                    (string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows") ?? "0", CultureInfo.InvariantCulture)))
+            .ToList();
+        var rowsRead = rowsOfSeek.Sum();
         var pagesRead = reads
             .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
             .Sum(t => long.Parse((string?)t.Attribute("ActualLogicalReads") ?? "0", CultureInfo.InvariantCulture));
         Console.WriteLine(
             $"ROW JOURNAL card: {pagesRead} pages, {rowsRead} rows of aud.RowChange; own {OwnRows}, other documents {OtherRows}");
 
-        Assert.True(rowsRead <= OwnRows, $"the card read {rowsRead} row journal rows; its own document has {OwnRows}");
+        // Two seeks: the edits since the run and the stored marks of a registry change. Neither leaves its own document.
+        Assert.True(reads.Count <= 2, $"the card reads the row journal {reads.Count} times");
+        Assert.All(rowsOfSeek, n => Assert.True(n <= OwnRows, $"a seek read {n} row journal rows; its own document has {OwnRows}"));
     }
 
     /// <summary>Commands of one list page and one card when <paramref name="n"/> documents each have <paramref name="n"/> row changes.</summary>
