@@ -380,6 +380,45 @@ public sealed class Q17SliceReadModelTests(SqlServerFixture sql, ITestOutputHelp
     }
 
     /// <summary>
+    /// A file reads all tables of a month at once, but the ceiling is of ONE table: 50 results of each of three tables (30 own and 20
+    /// without an instance, which every table gets) pass a ceiling of 50 and do not pass 49; the other tables do not count.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_ceiling_of_results_is_of_one_table_not_of_all_tables_of_a_file()
+    {
+        const int Rows = 20, Own = 30, Tables = 3, AllTables = 30;
+        var world = await BuildAsync(
+            TableLayoutKind.PerPeriodInstance, columns: 4, filledEvery: 4, rows: Rows, noiseResults: Own * AllTables, extraTables: 0);
+        var noInstance = world.Bindings[4];
+        long[] instances = [.. Enumerable.Range(0, Tables).Select(i => 999_000_000L + i)];
+        var filter = new CurrentResultFilter(
+            instances,
+            [noInstance.Output, .. Enumerable.Range(0, 40).Select(i => $"NOISE{i}")],
+            [noInstance.Version, world.Bindings[0].Version]);
+        var request = new CalculationYearReadRequest(
+            world.Main.DocumentId, [ViewPeriod], instances, [], IncludeRows: false, SliceResults: true, Aggregate: false,
+            IncludeFormulaCells: false);
+
+        await using var db = sql.CreateContext();
+        var enough = new CalculationResultStore(db, new TestClock(Now), readCeiling: Own + Rows);
+        var tooLow = new CalculationResultStore(db, new TestClock(Now), readCeiling: Own + Rows - 1);
+
+        Assert.Equal((Own * Tables) + Rows, (await enough.ReadCurrentMatchingAsync(world.Main.DocumentId, ViewPeriod, filter, CancellationToken.None)).Count);
+        Assert.Equal((Own * Tables) + Rows, (await enough.ReadYearAsync(request, CancellationToken.None)).Results.Count);
+
+        foreach (var read in new Func<Task>[]
+                 {
+                     () => tooLow.ReadCurrentMatchingAsync(world.Main.DocumentId, ViewPeriod, filter, CancellationToken.None),
+                     () => tooLow.ReadYearAsync(request, CancellationToken.None),
+                 })
+        {
+            Assert.Equal("ECR-CALC-0422", (await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(read)).ErrorCode);
+        }
+    }
+
+    /// <summary>
     /// <c>GET .../tables/status</c> з прапором ON: заповненість колонок з чужими власниками - ОДИН запит на всі
     /// періоди-власники року, а не по запиту на період (раніше 13 звернень до <c>doc.TableInstance</c>); числа ті
     /// самі, що в колишнього покроково-періодного запиту (еталон нижче).

@@ -64,7 +64,11 @@ public sealed class ExcelImporter(
 
     // fx-import-split-month: cells divided between permits. `null` - none (manual constructions in tests); always resolved in the
     // container.
-    ImportSplitCells? splitCells = null) : IExcelImporter
+    ImportSplitCells? splitCells = null,
+
+    // Results and bindings of an archived month: the file holds those numbers. `null` - none (manual constructions in tests); always
+    // resolved in the container.
+    IArchivedCalculationSnapshot? archivedCalculations = null) : IExcelImporter
 {
     /// <summary>Empty slice - a table without any row or non-empty cell.</summary>
     private static readonly IReadOnlyDictionary<string, long> EmptyRowIds =
@@ -282,7 +286,7 @@ public sealed class ExcelImporter(
         if (methodologies is not null && results is not null)
         {
             var included = tableInstanceIds.ToHashSet();
-            slicesBatch = await new Ecr.Application.Calculations.ShownResults(methodologies, results, monthRouter)
+            slicesBatch = await new Ecr.Application.Calculations.ShownResults(methodologies, results, monthRouter, archivedCalculations)
                 .ApplyAsync(
                     documentId,
                     map.PeriodKey,
@@ -294,14 +298,14 @@ public sealed class ExcelImporter(
                 .ConfigureAwait(false);
         }
 
-        // ⚠ The access decision is BATCHED per slice. A per-item check of
-        // thousands of import cells fits no budget and that is exactly why
-        // it tempts one to skip it.
-        // ⛔ P8 (perf audit): and not slice by slice, but with one call for the WHOLE
         // The defaults the export wrote into cells nobody filled. Beside the slices, not in them: those are what is stored.
         var defaults = await new Ecr.Application.Recalculation.ColumnDefaultValues(metadata, registries)
             .ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false);
 
+        // ⚠ The access decision is BATCHED per slice. A per-item check of
+        // thousands of import cells fits no budget and that is exactly why
+        // it tempts one to skip it.
+        // ⛔ P8 (perf audit): and not slice by slice, but with one call for the WHOLE
         // workbook. Before that `CanEditSliceAsync` per table cost ~5-7
         // calls, i.e. ~91 × 6 for a typical template; now a constant number,
         // independent of the number of tables (`ImportPreviewAccessQueryCountTests`).

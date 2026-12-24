@@ -37,7 +37,7 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage4)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class FileNumbersApiTests(SqlServerFixture sql)
+public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
 {
     private const string Password = "S3cret!pass";
     private const int Rows = 6, CalculationRow = 2;
@@ -331,7 +331,7 @@ public sealed class FileNumbersApiTests(SqlServerFixture sql)
         var files = new List<Dictionary<(string Row, string Column), string>>();
         foreach (var (format, read) in new (string, Func<byte[], Dictionary<(string Row, string Column), string>>)[]
                  {
-                     ("json", ReadJson), ("csv", ReadCsv), ("xlsx", ReadExcel),
+                     ("json", ReadJson), ("csv", ReadCsv), ("xlsx", file => ReadExcel(file, instanceId: null)),
                  })
         {
             files.Add(read(await ExportAsync(app, client, s, format).ConfigureAwait(false)));
@@ -369,10 +369,11 @@ public sealed class FileNumbersApiTests(SqlServerFixture sql)
         }
     }
 
-    private static async Task<Dictionary<(string Row, string Column), string>> GridAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    private static async Task<Dictionary<(string Row, string Column), string>> GridAsync(
+        EcrApiFactory app, HttpClient client, Scenario s, long? instanceId = null)
     {
         using var response = await client.GetAsync(
-            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}", UriKind.Relative)).ConfigureAwait(false);
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId ?? s.Doc.TableInstanceId}", UriKind.Relative)).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"grid: {response.StatusCode} {body}\n{app.ErrorsText}");
         using var slice = JsonDocument.Parse(body);
@@ -433,11 +434,11 @@ public sealed class FileNumbersApiTests(SqlServerFixture sql)
         return cells;
     }
 
-    private static Dictionary<(string Row, string Column), string> ReadExcel(byte[] file)
+    private static Dictionary<(string Row, string Column), string> ReadExcel(byte[] file, long? instanceId)
     {
         using var workbook = new XLWorkbook(new MemoryStream(file));
         var cells = new Dictionary<(string Row, string Column), string>();
-        foreach (var block in MapOf(workbook).Tables)
+        foreach (var block in MapOf(workbook).Tables.Where(t => instanceId is null || t.TableInstanceId == instanceId))
         {
             var sheet = workbook.Worksheet(block.SheetName);
             foreach (var row in block.Rows)
