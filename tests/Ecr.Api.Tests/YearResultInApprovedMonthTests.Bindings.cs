@@ -151,6 +151,15 @@ public sealed partial class YearResultInApprovedMonthTests
     public async Task The_origin_of_the_approved_number_stays_readable()
     {
         var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        await using (var db = w.Builder.CreateContext())
+        {
+            // Steps are kept only where the methodology asks for them.
+            Assert.Equal(1, await db.Methodologies
+                .Where(m => db.CalculationBindings.Any(b => b.MethodologyId == m.Id && b.IsActive
+                    && db.ColumnDefs.Any(x => x.Id == b.ColumnDefId && x.TableDefId == w.Doc.TableDefId && x.Code == "ZRES")))
+                .ExecuteUpdateAsync(u => u.SetProperty(m => m.TraceSteps, true)));
+        }
+
         using var app = Boot();
         using var writer = await SignInAsync(app, w.Writer);
         using var approver = await SignInAsync(app, w.Approver);
