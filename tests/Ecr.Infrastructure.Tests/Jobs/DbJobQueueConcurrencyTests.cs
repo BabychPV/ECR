@@ -250,6 +250,145 @@ public sealed class DbJobQueueConcurrencyTests(SqlServerFixture sql) : DbJobQueu
         Assert.Equal(held ? 1222 : 0, (beat as Microsoft.Data.SqlClient.SqlException)?.Number ?? (beat is null ? 0 : -1));
     }
 
+    /// <summary>
+    /// A running job goes back to the queue, or on to its next step, while another job waits for the same target. Whoever holds that waiting
+    /// job at this moment (a new request, a cancel, a request that also stops the running job) goes on after it, and nobody is a victim.
+    /// </summary>
+    [Theory]
+    [InlineData("retry", "request")]
+    [InlineData("retry", "cancel")]
+    [InlineData("retry", "superseding request")]
+    [InlineData("next step", "request")]
+    [InlineData("next step", "cancel")]
+    [InlineData("next step", "superseding request")]
+    public async Task Owner_that_gives_its_job_back_waits_for_the_holder_of_the_waiting_one(string owner, string holder)
+    {
+        var (running, behind, errors) = await MeetHalfWayAsync(owner, holder);
+
+        Assert.Empty(errors);
+        var cancelled = holder == "cancel";
+        Assert.Equal(cancelled ? "Queued" : "Cancelled", (await RowAsync(running))!.State);
+        Assert.Equal(cancelled ? "Cancelled" : "Queued", (await RowAsync(behind))!.State);
+    }
+
+    /// <summary>
+    /// The control of the test above: an owner that locks its own row, then the target, then the waiting row meets the same holders at the
+    /// same point and must end in a deadlock. If it does not, the test above proves nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("request")]
+    [InlineData("cancel")]
+    [InlineData("superseding request")]
+    public async Task Control_owner_that_locks_the_target_before_the_waiting_row_deadlocks(string holder)
+    {
+        var (_, _, errors) = await MeetHalfWayAsync("wrong order", holder);
+
+        Assert.Equal([DeadlockVictim], errors);
+    }
+
+    private const int DeadlockVictim = 1205;
+
+    /// <summary>
+    /// Session A holds the waiting job as <paramref name="holder"/> does half way; session B, the owner of the running one, starts and must
+    /// wait for A; then A does the rest. Returns the error numbers of both.
+    /// </summary>
+    private async Task<(string Running, string Behind, List<int> Errors)> MeetHalfWayAsync(string owner, string holder)
+    {
+        var target = Target();
+        var running = await EnqueueAsync(target);
+        await using var a = NewHost();
+        await using var b = NewHost();
+        var claim = (await b.ClaimAsync())!.Claim;
+        Assert.Equal(running, claim.JobId);
+        var behind = await EnqueueAsync(target);
+        await a.Db.Database.OpenConnectionAsync();
+        await b.Db.Database.OpenConnectionAsync();
+        var (sessionA, sessionB) = (await SessionAsync(a), await SessionAsync(b));
+
+        var errors = new List<int>();
+        Task<bool> back;
+        await using (var tx = await a.Db.Database.BeginTransactionAsync())
+        {
+            _ = holder switch
+            {
+                "request" => await a.Db.Database.ExecuteSqlRawAsync(
+                    "DECLARE @first nvarchar(100) = {0};\n" + DbJobQueue.LockFirstSql, behind),
+                "cancel" => await a.Db.Database.ExecuteSqlAsync($"UPDATE itg.JobProgress SET [Percent] = 1 WHERE JobId = {behind}"),
+                _ => (await a.Queue.EnqueueAsync(Request(target), CancellationToken.None)).JobId == behind ? 1 : 0,
+            };
+
+            back = Task.Run(() => owner switch
+            {
+                "retry" => b.Queue.RequeueAsync(claim, TimeSpan.Zero, CancellationToken.None),
+                "next step" => b.Queue.ContinueAsync(claim, "{}", TimeSpan.Zero, 202601, CancellationToken.None),
+                _ => LockInWrongOrderAsync(b, running),
+            });
+            await using (var look = Sql.CreateContext())
+            {
+                var waits = 0;
+                for (var i = 0; i < 100 && waits == 0; i++)
+                {
+                    await Task.Delay(50);
+                    waits = (await look.Database.SqlQuery<int>($"""
+                        SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests
+                         WHERE session_id = {sessionB} AND blocking_session_id = {sessionA}
+                        """).ToListAsync())[0];
+                }
+
+                Assert.True(waits > 0, "the owner does not wait for the holder: the test would show nothing");
+            }
+
+            try
+            {
+                if (holder == "cancel")
+                {
+                    Assert.Equal(CancelOutcome.Cancelled, await a.Queue.RequestCancelAsync(behind, CancellationToken.None));
+                }
+                else
+                {
+                    var request = Request(target) with { SupersedeRunning = holder == "superseding request" };
+                    Assert.Equal(behind, (await a.Queue.EnqueueAsync(request, CancellationToken.None)).JobId);
+                }
+
+                await tx.CommitAsync();
+            }
+            catch (Microsoft.Data.SqlClient.SqlException ex)
+            {
+                errors.Add(ex.Number);
+            }
+        }
+
+        try
+        {
+            Assert.True(await back.WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex)
+        {
+            errors.Add(ex.Number);
+        }
+
+        return (running, behind, errors);
+    }
+
+    private static async Task<int> SessionAsync(Host host)
+        => (await host.Db.Database.SqlQuery<int>($"SELECT CONVERT(int, @@SPID) AS [Value]").ToListAsync())[0];
+
+    private static async Task<bool> LockInWrongOrderAsync(Host host, string running)
+    {
+        await host.Db.Database.ExecuteSqlAsync($"""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @target nvarchar(200), @behind nvarchar(100);
+            SELECT @target = TargetKey FROM itg.JobProgress WITH (UPDLOCK) WHERE JobId = {running};
+            SELECT @behind = JobId
+            FROM itg.JobProgress WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
+            WHERE TargetKey = @target AND TargetKey IS NOT NULL AND [State] = 'Queued';
+            UPDATE itg.JobProgress SET [Percent] = 1 WHERE JobId = @behind;
+            COMMIT TRANSACTION;
+            """);
+        return true;
+    }
+
     [Theory]
     [InlineData("/* ecr:jobqueue-claim */", "Index Seek [IX_JobProgress_Claim]")]
     [InlineData("/* ecr:jobqueue-reclaim */", "Index Seek [IX_JobProgress_Claim]")]
