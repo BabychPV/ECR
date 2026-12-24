@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type APIResponse, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { savedAfterPaste, watchPaste } from './pasteReport';
 import { overSeen, type SeenRow } from './seenCell';
 
 /**
@@ -373,6 +374,7 @@ test.describe('Permit validity:', () => {
     const page = await context.newPage();
     await openDocument(page, world);
     const monthCell = dataCell(page, 1, await gridColumn(page, MonthNames[world.month - 1]!));
+    await watchPaste(page);
     await monthCell.click();
     await page.evaluate(async () => {
       await navigator.clipboard.writeText('7');
@@ -380,7 +382,7 @@ test.describe('Permit validity:', () => {
     const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname.endsWith('/cells'), { timeout: 90_000 });
     await page.keyboard.press('Control+v');
     await page.keyboard.press('Control+s');
-    const response = await saved;
+    const response = await savedAfterPaste(page, saved);
     expect(response.status(), await response.text()).toBe(422);
     const problem = (await response.json()) as { messageKey?: string; cells?: { rowKey: string; columnCode: string }[] };
     expect(problem.messageKey).toBe('err.ECR-CELL-4223.permitNotCoveringMonths');
@@ -434,6 +436,7 @@ test.describe('Permit validity:', () => {
     const page = await context.newPage();
     await openDocument(page, world);
     const monthCell = dataCell(page, 3, await gridColumn(page, MonthNames[world.month - 1]!));
+    await watchPaste(page);
     await monthCell.click();
     await page.evaluate(async () => {
       await navigator.clipboard.writeText('4');
@@ -441,7 +444,7 @@ test.describe('Permit validity:', () => {
     const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname.endsWith('/cells'), { timeout: 90_000 });
     await page.keyboard.press('Control+v');
     await page.keyboard.press('Control+s');
-    const response = await saved;
+    const response = await savedAfterPaste(page, saved);
     expect(response.status(), `місяць із дозволом від 15-го: ${await response.text()}`).toBe(200);
 
     const year = Math.floor(world.periodKey / 100);
