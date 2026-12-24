@@ -131,7 +131,7 @@ Goal: enter a specific permit (number, validity period, rows) for a chosen type.
 
 1. Open “Permits” and click “New permit”.
 2. Wait for the permit types to load (“Loading permit types…”) and choose a type.
-3. Fill in the fields of the dialog and confirm the creation.
+3. Fill in the fields of the dialog and confirm the creation. If the permit type has its own required fields, the dialog asks for them too. The optional ones are filled in later, on the permit page.
 4. Open the new permit to fill in “Sources & parameters” (A11.8).
 
 ![The permits list: the “New permit” button and the columns “Type”, “Validity”, “Rows”, “Used in documents”, “State”](img/admin-howto/a11-permits-list.webp)
@@ -157,10 +157,12 @@ Goal: set the validity period, the issue date and the parameters by which the pe
 
 ![The permit card: the “Import parameters…”, “Renew…”, “Save changes” buttons and the tabs “Overview”, “Sources & parameters”, “Used in”](img/admin-howto/a11-permit-card.webp)
 
+**Fields of the permit type.** Fields that were added to the permit type in the type editor are in the “Further details” section on the “Overview” tab. They are saved together with the rest by “Save changes”. If there are many of them, the empty optional ones are hidden behind “Show empty fields”. A field that became required later is asked for at the next save, and when you renew the permit.
+
 **Result:** the parameters are saved. The “Used in” section shows the documents where the permit is applied.
 
 **If it does not work:**
-- The permit is not saved. Check the required dates “Valid from” and “Valid to”.
+- The permit is not saved. Check the required dates “Valid from” and “Valid to” and the marked fields in “Further details”.
 - The import does not accept the file. Use the format described in the import dialog.
 
 ### A11.9. How to set up the NAE structure
