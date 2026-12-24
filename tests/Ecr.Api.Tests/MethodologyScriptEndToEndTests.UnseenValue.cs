@@ -377,11 +377,21 @@ public sealed partial class MethodologyScriptEndToEndTests
         var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
 
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}");
-        Assert.All([body, check.Body, stored], text =>
+        Assert.All([body, check.Body, stored], text => Assert.Contains($"\"{key}\"", text, StringComparison.Ordinal));
+
+        // The answer of the check itself carries the key and a short text; the saved check, which the page reads, gives the whole one.
+        var named = behind is SourceBehind.SheetCalculatedAfterIt or SourceBehind.NothingCalculated;
+        Assert.Equal(named, body.Contains("Sheet B", StringComparison.Ordinal));
+        if (!third)
         {
-            Assert.Contains($"\"{key}\"", text, StringComparison.Ordinal);
-            Assert.Equal(behind is SourceBehind.SheetCalculatedAfterIt or SourceBehind.NothingCalculated, text.Contains("Sheet B", StringComparison.Ordinal));
-        });
+            // With a source of the source the check of the source sheet names its own source, which is right.
+            Assert.Equal(named, stored.Contains("Sheet B", StringComparison.Ordinal));
+        }
+
+        if (behind == SourceBehind.HiddenSource)
+        {
+            Assert.DoesNotContain("Sheet B", check.Body, StringComparison.Ordinal);
+        }
 
         // Exactly what the text says: the named sheet, or the whole document (by the person themselves or by the one they ask).
         await RecalculateAsync(
