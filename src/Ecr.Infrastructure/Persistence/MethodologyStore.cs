@@ -1471,7 +1471,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                       SELECT TOP (1)
                              CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
                              COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS InputsAsOf,
-                             cur.FinishedAt AS CalculatedAt, sheets.Json AS SheetsJson,
+                             CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson,
                              (SELECT MAX(v.At) FROM (VALUES
                              ((SELECT MAX(c.ChangedAt)
                                 FROM aud.CellChange AS c
@@ -1598,7 +1598,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                        SELECT TOP (1)
                               CASE WHEN has.One = 1 THEN cur.Id END AS RunId, cur.StartedAt AS StartedAt,
                               COALESCE(cur.InputsAsOfUtc, cur.StartedAt) AS InputsAsOf,
-                              cur.FinishedAt AS CalculatedAt, sheets.Json AS SheetsJson,
+                              CASE WHEN has.One = 1 THEN cur.FinishedAt END AS CalculatedAt, sheets.Json AS SheetsJson,
                               (SELECT MAX(v.At) FROM (VALUES
                               ((SELECT MAX(c.ChangedAt)
                                  FROM aud.CellChange AS c
@@ -1726,8 +1726,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// looked for. It is the start of the run, or the oldest of those moments: the last change is then compared with the sheet asked for.
     /// The profile of a full run isn't read, it has none.
     /// </summary>
-    private const string RunOfSheets = """
-        CROSS APPLY (SELECT CASE WHEN cur.FullAsOfUtc = cur.StartedAt OR ISJSON(cur.ModulesProfileJson) = 0 THEN NULL
+    private static readonly string RunOfSheets = $"""
+        CROSS APPLY (SELECT CASE WHEN {FullCalculation.IsKnownFull("cur")} OR ISJSON(cur.ModulesProfileJson) = 0 THEN NULL
                                  ELSE JSON_QUERY(cur.ModulesProfileJson, '$.sheets') END AS Json) AS sheets
         CROSS APPLY (SELECT COALESCE((SELECT MIN(TRY_CAST(e.value AS datetime2(3))) FROM OPENJSON(sheets.Json) AS e), cur.StartedAt) AS StartedAt) AS r
         """;

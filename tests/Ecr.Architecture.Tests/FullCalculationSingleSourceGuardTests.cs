@@ -27,14 +27,14 @@ public sealed class FullCalculationSingleSourceGuardTests
     /// <summary>File → how many lines of its code name the scope, and why that is not a second decision.</summary>
     private static readonly Dictionary<string, (int Lines, string Reason)> Reviewed = new(StringComparer.Ordinal)
     {
-        [NamedPlace] = (4, "the named place: the only decision, in its strict and its lenient reading, for a month and for a sheet"),
+        [NamedPlace] = (6, "the named place: the only decision, in its strict and its lenient reading, for a month and for a sheet"),
         ["src/Ecr.Domain/Entities/Calculations/CalculationRun.cs"] = (1, "the column FullAsOfUtc"),
         ["src/Ecr.Infrastructure/Persistence/Configurations/CalculationsConfiguration.cs"] = (1, "the type of the column"),
         ["src/Ecr.Infrastructure/Persistence/PartialRunInheritance.cs"] =
             (2, "the writer of the column: a partial run takes the answer of FullCalculation for the previous run, or its older inputs"),
         ["src/Ecr.Application/Calculations/CalculationPlan.cs"] =
             (10, "ModuleProfile: definition of the key, its record in the profile and its parsing; decides nothing"),
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (3, "the writer: the run records what it calculated"),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (4, "the writer: the run records what it calculated, and hands the run before it to FullCalculation.Previous"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
             (3, "PlanningInputsAsync: does this run cover what the same request would calculate again (one sheet included) - "
                 + "a question about the request, not about the whole month"),
