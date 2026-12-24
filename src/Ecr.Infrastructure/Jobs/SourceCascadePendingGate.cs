@@ -176,20 +176,21 @@ public sealed partial class SourceCascadePendingGate(
                ) AS waiting
         """;
 
-    // `S` - an approved or returned source sheet (SourceApprovalIntents), only in the statement of an installation with source links.
+    // `S` - an approved or returned source sheet, or another state of a source (SourceApprovalIntents): only in the statement of an
+    // installation with source links.
     private static string ClaimedIntentsSql(bool withSources) => """
         SELECT CASE WHEN o.Kind = @publishKind THEN N'P' WHEN o.Kind = @partKind THEN N'D' WHEN o.Kind = @markKind THEN N'G'
-        """ + (withSources ? $"\n               WHEN o.Kind = '{RecalcIntents.SourceApproval}' THEN N'S'" : "")
+        """ + (withSources ? $"\n               WHEN o.Kind IN ({SourceApprovalIntents.Kinds}) THEN N'S'" : "")
         + "\n               WHEN " + ProjectRecalcIntents.Names("own.ProjectId", "@doc", "@period / 100") + "\n" + """
                     THEN N'M' ELSE N'I' END,
-        """ + (withSources ? $"\n               CASE WHEN o.Kind = '{RecalcIntents.SourceApproval}' THEN approval.TargetKey ELSE " + RegistryMarkTarget + " END, " : "\n               " + RegistryMarkTarget + ", ") + "CASE WHEN o.Kind = @partKind THEN CONVERT(nvarchar(30), o.CreatedAt, 126) END,\n" + """
+        """ + (withSources ? $"\n               CASE WHEN o.Kind IN ({SourceApprovalIntents.Kinds}) THEN approval.TargetKey ELSE " + RegistryMarkTarget + " END, " : "\n               " + RegistryMarkTarget + ", ") + "CASE WHEN o.Kind = @partKind THEN CONVERT(nvarchar(30), o.CreatedAt, 126) END,\n" + """
                CASE WHEN o.Kind = @partKind THEN o.PayloadJson END, NULL, NULL, NULL, NULL, NULL, NULL,
                o.Id, CASE WHEN o.Attempts > 0 THEN o.Attempts - 1 ELSE 0 END, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
          CROSS JOIN (SELECT (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc) AS ProjectId) AS own
         """ + (withSources ? SourceApprovalIntents.OfClaimedSql : "\n")
         + $" WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL AND o.Kind IN (@partKind, @publishKind, @markKind, {ProjectRecalcIntents.Kinds}"
-        + (withSources ? $", '{RecalcIntents.SourceApproval}')" : ")");
+        + (withSources ? $", {SourceApprovalIntents.Kinds})" : ")");
 
     private static readonly string CascadeSql = Cascade(inMemory: false);
 

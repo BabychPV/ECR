@@ -581,6 +581,7 @@ public static class DependencyInjection
         services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.MethodologyPublishedIntentHandler>()); // A3
         services.AddScoped<IRecalcIntentHandler, Jobs.MethodologyDocumentIntentHandler>(); // A3: one document and year
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceApprovalIntentHandler>(); // A4
+        services.AddScoped<IRecalcIntentHandler, Jobs.SourceStateIntentHandler>(); // another state of a source
         services.AddScoped<IRecalcIntentHandler, Jobs.DocumentPeriodsIntentHandler>(); // A1: rows changed without formulas; unlocked months
         services.AddScoped<IRecalcIntentHandler, Jobs.RegistryMonthMarkIntentHandler>(); // fx-registry-change-month-without-run
 
