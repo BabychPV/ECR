@@ -558,6 +558,51 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         Assert.Equal(2 * rows, source.Requests.Count);
     }
 
+    /// <summary>
+    /// A row that was changed at every attempt is asked for again by a job of its own, also when the portion belongs to a pass that has tried
+    /// the row already: the request does not carry the start of that pass, or the row would count as done.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-refresh-button-and-hold")]
+    public async Task A_row_changed_at_every_attempt_is_asked_for_again_without_the_start_of_the_pass()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var busy = Substitute.For<ICellPatcher>();
+        busy.ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(call => new IntegrationWriteResult(
+                0, [], WriteConflicts: [.. ((IReadOnlyList<IntegrationCellValue>)call[3]).Select(c => $"{c.RowKey}:VOL")]));
+        var asked = new List<object?>();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
+                Arg.Any<string>(), Arg.Do<object?>(asked.Add), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("again");
+
+        await using (var scope = stand.Provider.CreateAsyncScope())
+        {
+            var services = scope.ServiceProvider;
+            var clock = Substitute.For<IClock>();
+            clock.UtcNow.Returns(Now);
+            var job = new RowWindowFetchJob(
+                services.GetRequiredService<EcrDbContext>(), [new FakeWindowSource(Result(5m))], busy,
+                services.GetRequiredService<IntegrationActor>(), clock, jobs);
+            await job.ExecuteAsync(
+                new RowWindowFetchRequest(stand.InstanceId, 202601) { TriedSince = Now.AddMinutes(-1) }, Substitute.For<IJobProgress>(),
+                CancellationToken.None);
+        }
+
+        var again = Assert.IsType<RowWindowFetchRequest>(Assert.Single(asked));
+        Assert.Equal((stand.InstanceId, 202601, (DateTime?)null), (again.TableInstanceId, again.PeriodKey, again.TriedSince));
+
+        // The request does read the row again and writes it.
+        await RunAsync(stand, new FakeWindowSource(Result(5m)), now: Now.AddMinutes(1));
+        Assert.Equal(RowWindowValueStatus.Fetched, Assert.Single(await ValuesAsync(stand), v => v.IsCurrent).Status);
+    }
+
     /// <summary>Джерело з готовою відповіддю вікна; запам'ятовує запити.</summary>
     private sealed class FakeWindowSource(WindowResult result) : IExternalDataSource
     {

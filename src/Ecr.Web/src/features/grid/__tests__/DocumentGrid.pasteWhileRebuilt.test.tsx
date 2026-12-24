@@ -27,6 +27,17 @@ vi.mock('@revolist/react-datagrid', () => ({
       >
         row 2, C3
       </button>
+      <button
+        type="button"
+        onClick={(event) => {
+          const at = { x: 2, y: 0 };
+          event.currentTarget.dispatchEvent(new CustomEvent('focuscell', {
+            bubbles: true, composed: true, detail: { rowType: 'rowPinEnd', colType: 'rgCol', focus: at, end: at, range: { x: 2, y: 0, x1: 2, y1: 0 } },
+          }));
+        }}
+      >
+        the total, C3
+      </button>
     </div>
   ),
 }));
@@ -54,6 +65,26 @@ afterEach(() => {
   resetPending();
   vi.unstubAllGlobals();
   localStorage.clear();
+});
+
+it('a cell, then the total row was chosen when they come: the cursor is back on the cell, and a paste goes there', async () => {
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <DocumentGrid documentId={12} tableInstanceId={4} tableDefId={1} periodKey={202609} readOnly={false} allowsDynamicRows={false} maxDynamicRows={null} />
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  fireEvent.click(await screen.findByText('row 2, C3'));
+  fireEvent.click(screen.getByText('the total, C3'));
+  await act(async () => {
+    preferencesCome();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+  fireEvent.paste(screen.getByTestId('grid'), { clipboardData: { getData: () => '7' } });
+
+  await waitFor(() => expect(written()).toEqual(['r2.C3=7']));
 });
 
 it('the person is elsewhere when they come: nothing stays chosen that the table does not show', async () => {

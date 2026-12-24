@@ -62,7 +62,7 @@ public sealed class UnitReferenceHandlerTests(SqlServerFixture sql)
         Assert.Equal("ECR-TMPL-0422", problem.GetProperty("errorCode").GetString());
         Assert.Equal("err.ECR-TMPL-0422.unknownUnit", problem.GetProperty("messageKey").GetString());
         Assert.Equal(
-            "Column \"U1_LIMIT\": unit 999999 does not exist in the unit catalog.",
+            "Column \"Limit (U1_LIMIT)\": unit 999999 does not exist in the unit catalog. Pick a unit from the catalogue.",
             problem.GetProperty("detail").GetString());
 
         // Відмова ДО запису: колонки немає.

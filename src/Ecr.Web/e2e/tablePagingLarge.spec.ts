@@ -256,6 +256,18 @@ test.describe('doc-server-paging: 6 500-row document', () => {
       return pathname === table || (pathname === `${table}/compact` && !new URLSearchParams(search).has('rows'));
     };
 
+    // The rest of the table does not come until it is let through (step 1b).
+    let letThrough = (): void => undefined;
+    const held = new Promise<void>((resolve) => { letThrough = resolve; });
+    await page.route((url) => url.pathname === `${table}/rows`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const lostReads: number[] = [];
+    page.on('response', (response) => {
+      if (new URL(response.url()).pathname === `${table}/rows/lost-references`) lostReads.push(response.status());
+    });
+
     // 1. Open: the first rows are shown from one paged request.
     const opened = Date.now();
     await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.periodKey)}`);
@@ -263,6 +275,16 @@ test.describe('doc-server-paging: 6 500-row document', () => {
     await expect(cellAt(page, 0, 0)).toHaveText(nameOf(1), { timeout: 60_000 });
     console.log(`tablePagingLarge: first screen in ${String(Date.now() - opened)} ms; table calls ${JSON.stringify(tableCalls)}`);
     expect(tableCalls.filter(whole), 'the grid read the whole table').toEqual([]);
+
+    // 1b. While the rest is still on its way: its rows are grey, the first ones stay, and the read of lost references is answered.
+    await scrollToRow(page, Rows - 1);
+    await expect(page.locator('revo-grid .rgCell.ecr-cell-placeholder').first()).toBeVisible();
+    await scrollToRow(page, 0);
+    await expect(cellAt(page, 0, 0)).toHaveText(nameOf(1));
+    await expect.poll(() => lostReads, { timeout: 15_000 }).toContain(200);
+    expect(lostReads.filter((status) => status !== 200)).toEqual([]);
+    expect(new URL(page.url()).pathname).toBe(`/documents/${String(arranged.documentId)}`);
+    letThrough();
 
     // 2. Scroll to the end: the placeholders there fill with the last rows (page fetch, not the whole table).
     // Diagnostics for a failure here: the `viewportscroll` events the grid emitted (the grid reads pages from them).

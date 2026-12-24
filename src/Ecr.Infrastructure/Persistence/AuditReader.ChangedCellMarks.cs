@@ -34,6 +34,14 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         SET NOCOUNT ON;
         DECLARE @scope TABLE (PeriodKey int NOT NULL, ColumnDefId int NOT NULL, Since datetime2(3) NOT NULL, PRIMARY KEY (PeriodKey, ColumnDefId));
         INSERT INTO @scope (PeriodKey, ColumnDefId, Since)
+        SELECT m.p, CAST(c.[value] AS int), m.o
+          FROM OPENJSON(@months) WITH (p int, o datetime2(3), c nvarchar(max) AS JSON) AS m
+         CROSS APPLY OPENJSON(m.c) AS c
+         WHERE m.o IS NOT NULL;
+
+        -- The month that keeps rows of other months is looked at from the first of their submissions on; it may not be submitted itself.
+        DECLARE @look TABLE (PeriodKey int NOT NULL, ColumnDefId int NOT NULL, Since datetime2(3) NOT NULL, PRIMARY KEY (PeriodKey, ColumnDefId));
+        INSERT INTO @look (PeriodKey, ColumnDefId, Since)
         SELECT m.p, CAST(c.[value] AS int), m.s
           FROM OPENJSON(@months) WITH (p int, s datetime2(3), c nvarchar(max) AS JSON) AS m
          CROSS APPLY OPENJSON(m.c) AS c;
@@ -45,14 +53,30 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId, i.Since, c.OldValue, c.NewValue,
                CASE WHEN c.Origin = N'{CellChangeOrigins.Integration}' THEN c.Reason END
           FROM (SELECT TOP (9223372036854775807) i.ChangedAt, i.Id, s.Since
-                  FROM (SELECT DISTINCT PeriodKey, Since FROM @scope) AS m
-                 {RecordsOf("@scope", "i.ChangedAt > m.Since")}
+                  FROM (SELECT DISTINCT PeriodKey, Since FROM @look) AS m
+                 {RecordsOf("@look", "i.ChangedAt > m.Since")}
                  ORDER BY i.ChangedAt DESC, i.Id DESC) AS i
          INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = i.ChangedAt AND c.Id = i.Id
          WHERE {OfTheSheet("c")}
          ORDER BY i.ChangedAt DESC, i.Id DESC
         OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
         DECLARE @full bit = CASE WHEN @@ROWCOUNT = @window THEN 1 ELSE 0 END;
+
+        -- A row with a month is compared with the submission of that month, the other cells with that of the month they are kept in.
+        IF @rows IS NOT NULL
+        BEGIN
+            DECLARE @own TABLE (TableDefId int NOT NULL, RowKey nvarchar(400) NOT NULL, Since datetime2(3) NULL, PRIMARY KEY (TableDefId, RowKey));
+            INSERT INTO @own (TableDefId, RowKey, Since)
+            SELECT r.t, r.k, r.s FROM OPENJSON(@rows) WITH (t int, k nvarchar(400), s datetime2(3)) AS r;
+            UPDATE w SET Since = ISNULL(CASE WHEN o.TableDefId IS NULL THEN s.Since ELSE o.Since END, '9999-12-31')
+              FROM @w AS w
+              JOIN doc.TableRow AS tr ON tr.PeriodKey = w.PeriodKey AND tr.Id = w.TableRowId
+              JOIN doc.TableInstance AS ti ON ti.PeriodKey = tr.PeriodKey AND ti.Id = tr.TableInstanceId
+              LEFT JOIN @own AS o ON o.TableDefId = ti.TableDefId AND o.RowKey = tr.RowKey
+              LEFT JOIN @scope AS s ON s.PeriodKey = w.PeriodKey AND s.ColumnDefId = w.ColumnDefId
+            OPTION (LOOP JOIN, FORCE ORDER);
+            DELETE FROM @w WHERE ChangedAt <= Since;
+        END;
 
         DECLARE @cell TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, Since datetime2(3) NOT NULL,
                              ChangedAt datetime2(3) NOT NULL, NewValue nvarchar(max) NULL, Source nvarchar(1000) NULL,
@@ -539,10 +563,11 @@ public sealed partial class AuditReader : IChangedCellMarkStore
 
     /// <inheritdoc />
     public async Task<ChangedCells> ReadChangedCellsAsync(
-        long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct)
+        long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct,
+        MonthOfKeptRows? kept = null)
     {
         ArgumentNullException.ThrowIfNull(months);
-        if (months.Count == 0)
+        if (months.Count == 0 && kept is null)
         {
             return new ChangedCells([], false, [], new Dictionary<long, IReadOnlyDictionary<string, string?>>(), 0);
         }
@@ -552,23 +577,39 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         command.Parameters.Add("@documentId", SqlDbType.BigInt).Value = documentId;
         command.Parameters.Add("@copy", SqlDbType.BigInt).Value = (object?)sheetCopyId ?? DBNull.Value;
         command.Parameters.Add("@window", SqlDbType.Int).Value = window;
-        AddMoment(command, "@since", months.Min(m => m.SubmittedAt));
-        var scope = JsonSerializer.Serialize(months.Select(m => new
+        // Month, its columns, its own submission, and the moment its records are looked at from.
+        var looked = months.Where(m => m.PeriodKey != kept?.PeriodKey)
+            .Select(m => (m.PeriodKey, m.ColumnDefIds, Own: (DateTime?)m.SubmittedAt, From: m.SubmittedAt)).ToList();
+        if (kept is not null)
+        {
+            var own = months.FirstOrDefault(m => m.PeriodKey == kept.PeriodKey)?.SubmittedAt;
+            var from = kept.Rows.Select(r => r.SubmittedAt).Append(own).Min()
+                       ?? throw new ArgumentException("No month of the kept rows is submitted.", nameof(kept));
+            looked.Add((kept.PeriodKey, kept.ColumnDefIds, own, from));
+        }
+
+        AddMoment(command, "@since", looked.Min(m => m.From));
+        var scope = JsonSerializer.Serialize(looked.OrderBy(m => m.PeriodKey).Select(m => new
         {
             p = m.PeriodKey,
-            s = m.SubmittedAt.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture),
+            s = Text(m.From),
+            o = Text(m.Own),
             c = m.ColumnDefIds.Distinct().Order(),
         }));
         command.Parameters.Add("@months", SqlDbType.NVarChar, -1).Value = scope;
+        var rows = kept is null ? null : JsonSerializer.Serialize(kept.Rows.Select(r => new { t = r.TableDefId, k = r.RowKey, s = Text(r.SubmittedAt) }));
+        command.Parameters.Add("@rows", SqlDbType.NVarChar, -1).Value = (object?)rows ?? DBNull.Value;
 
         // The mark first: what is written between the two reads makes the kept answer newer than its key, never older. Everybody asks for an
         // own mark, also while another one reads: only so does nobody get a state from before their own save.
         await connection.OpenAsync(ct).ConfigureAwait(false);
-        var (key, yearRecords) = await MarkAsync(command, $"{documentId}:{sheetCopyId}:{window}:{scope}", ct).ConfigureAwait(false);
+        var (key, yearRecords) = await MarkAsync(command, $"{documentId}:{sheetCopyId}:{window}:{scope}:{rows}", ct).ConfigureAwait(false);
         await connection.CloseAsync().ConfigureAwait(false);
         return changedCells is null
             ? await ReadAsync().ConfigureAwait(false)
             : await changedCells.GetOrReadAsync(key, yearRecords, ReadAsync, ct).ConfigureAwait(false);
+
+        static string? Text(DateTime? moment) => moment?.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
 
         async Task<ChangedCells> ReadAsync()
         {

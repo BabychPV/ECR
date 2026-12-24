@@ -309,17 +309,17 @@ public sealed partial class ReportViewYearComputedTests : IAsyncLifetime
     /// Опублікована версія: аркуш S, таблиця T (MonthsInColumns): A (число, введена не-місячна; лише з <paramref name="withInput"/>),
     /// формули C_M03, C_M09 (місячні) і CY (не-місячна).
     /// </summary>
-    private async Task<Version> AddVersionAsync(int templateId, bool withInput = true)
+    private async Task<Version> AddVersionAsync(int templateId, bool withInput = true, string number = "1", TableLayoutKind layoutKind = TableLayoutKind.MonthsInColumns)
     {
         await using var db = _sql.CreateContext();
-        var version = new TemplateVersion(templateId, "1", 1, Now);
+        var version = new TemplateVersion(templateId, number, 1, Now);
         db.TemplateVersions.Add(version);
         await db.SaveChangesAsync();
         _versions.Add(version.Id);
         var sheet = new SheetDef(version.Id, EcrCode.Create("S"), Name("S"), 1);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync();
-        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, layoutKind, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
         var columns = new List<ColumnDef>();

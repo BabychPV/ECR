@@ -14,18 +14,12 @@ public sealed record DatasetTableKey(string TemplateCode, string SheetCode, stri
 /// <param name="Code">Код колонки.</param>
 /// <param name="DataType">Тип даних.</param>
 /// <param name="Month">Month the column is bound to; <c>null</c> - not a month column.</param>
-public sealed record TemplateTableColumn(string Code, CellDataType DataType, byte? Month = null)
-{
-    /// <summary>
-    /// Name under which a "month is a row" view gives the values of this month column; <c>null</c> - it gives the column as it is.
-    /// </summary>
-    /// <remarks>
-    /// ⚠ The rule of <c>rpt.usp_GenerateMonthView</c>, not of the calculation: the month is the binding of the column, the name is in its
-    /// usual code, and links (<c>cfg.MonthInputAlias</c>) are not asked, because the view does not ask them. When the view does, this
-    /// is the one place to change: a warning must say what the view really gives.
-    /// </remarks>
-    public string? MonthFamily => Month is { } month ? Domain.Services.MonthColumnCodes.Default.NameOf(Code, month) : null;
-}
+/// <param name="MonthNames">
+/// Names under which a "month is a row" view gives the values of this month column; <c>null</c> - it gives the column as it is. ⚠ The one rule
+/// of the view itself, <c>rpt.fn_MonthNames</c>, read from the database: a warning must say what the view really gives. More than one, if the
+/// versions of the table named it differently: a name once published stays.
+/// </param>
+public sealed record TemplateTableColumn(string Code, CellDataType DataType, byte? Month = null, IReadOnlyList<string>? MonthNames = null);
 
 /// <summary>Таблиця в одній версії шаблону.</summary>
 /// <param name="TemplateVersionId">Версія шаблону.</param>
@@ -322,7 +316,7 @@ public static class ReportDatasetCoverageRules
 
     /// <summary>Whether a "month is a row" view gives the name from month columns of the version (at least one).</summary>
     private static bool HasMonthFamily(TemplateTableVersion version, string code)
-        => version.Columns.Any(c => c.MonthFamily is { } family && Same(family, code));
+        => version.Columns.Any(c => c.MonthNames is { } names && names.Any(n => Same(n, code)));
 
     /// <summary>Родина типу; <c>null</c> — тип значення з типу колонки не видно (формула, одиниця).</summary>
     private static string? Family(CellDataType type) => type switch
