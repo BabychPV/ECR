@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
@@ -29,6 +30,60 @@ public sealed class FormulaDependencyWriteCostTests(SqlServerFixture sql, ITestO
 
         Assert.True(few.First > 0, "the commands were not seen");
         Assert.Equal(few, many);
+    }
+
+    /// <summary>
+    /// The columns of the insert are written by hand, three times: a new column of the table has to be added to them, or it is lost without
+    /// a word.
+    /// </summary>
+    [Fact]
+    public async Task The_insert_names_every_column_of_the_table()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        var formula = new FormulaDef(document.TableDefId, FormulaScope.Column, "[C1]", ExpressionDialect.Template);
+        formula.AssignColumn(document.ColumnDefIds[2]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        var texts = new List<string>();
+        using (new SqlClientCommandCounter(new CommandTally(), c =>
+        {
+            if (Measuring.Value is { Value: true } && c.CommandText.Contains("INSERT INTO cfg.FormulaDependency", StringComparison.Ordinal))
+            {
+                texts.Add(c.CommandText);
+            }
+
+            return true;
+        }))
+        {
+            Measuring.Value = new StrongBox<bool>(true);
+            try
+            {
+                await new TemplateVersionStore(db).ReplaceFormulaDependenciesAsync(
+                    document.TemplateVersionId,
+                    [FormulaDependency.ForFormula(formula.Id, 0, document.TableDefId, "R1", document.ColumnDefIds[0], null, null, 0)],
+                    CancellationToken.None);
+            }
+            finally
+            {
+                Measuring.Value = null;
+            }
+        }
+
+        var text = Assert.Single(texts);
+        var table = db.Model.FindEntityType(typeof(FormulaDependency))!;
+        var expected = table.GetProperties().Where(p => !p.IsPrimaryKey()).Select(p => p.GetColumnName()).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(expected, Names(text, @"cfg\.FormulaDependency\s*\((?<list>[^)]*)\)"));
+        Assert.Equal(expected, Names(text, @"SELECT\s(?<list>.*?)\sFROM"));
+        Assert.Equal(expected, Names(text.Replace("(max)", string.Empty, StringComparison.Ordinal), @"WITH\s*\((?<list>[^)]*)\)"));
+
+        static List<string> Names(string text, string pattern)
+            => [.. Regex.Match(text, pattern, RegexOptions.Singleline, TimeSpan.FromSeconds(5)).Groups["list"].Value
+                .Split(',', StringSplitOptions.TrimEntries)
+                .Select(n => n.Split(' ')[0].Replace("e.", string.Empty, StringComparison.Ordinal))
+                .Where(n => n != "N")   // the order of the edges, not a column
+                .Order(StringComparer.Ordinal)];
     }
 
     /// <summary>Writes the edges, then replaces them by as many others; every field comes back as it was given, in the same order.</summary>

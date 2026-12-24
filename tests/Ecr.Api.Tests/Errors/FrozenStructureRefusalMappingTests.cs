@@ -5,6 +5,7 @@ using Ecr.TestKit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Ecr.Api.Tests.Errors;
@@ -47,15 +48,54 @@ public sealed class FrozenStructureRefusalMappingTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>Another refusal of the database stays what it was.</summary>
-    [Fact]
-    public async Task Another_error_of_the_database_is_no_published_version()
+    /// <summary>
+    /// Another refusal of the database stays what it was, also with a number the triggers use: the lock of the raw points throws 50001 too.
+    /// </summary>
+    [Theory]
+    [InlineData(50999)]
+    [InlineData(50001)]
+    public async Task Another_error_of_the_database_is_no_published_version(int number)
     {
-        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-
-        var other = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync("THROW 50999, N'other', 1;"));
+        var other = await RefusalAsync(number, "The table is locked by another write.");
 
         Assert.Equal(StatusCodes.Status500InternalServerError, Map(other).Status);
+    }
+
+    /// <summary>A handler should have refused earlier: the log names the statement's error, not only the code of the answer.</summary>
+    [Fact]
+    public async Task The_refusal_of_the_database_is_a_warning_with_its_error()
+    {
+        var refusal = await RefusalAsync(50006, "Refused [ECR-TMPL-0409 structurallyFrozen].");
+        var log = new CapturingLogger();
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+
+        await new ExceptionHandlingMiddleware(_ => throw refusal, log).InvokeAsync(context);
+
+        Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+        var (level, error) = Assert.Single(log.Entries);
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.Same(refusal, error);
+    }
+
+    private async Task<SqlException> RefusalAsync(int number, string text)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        return await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"THROW {number}, {text}, 1;"));
+    }
+
+    private sealed class CapturingLogger : ILogger<ExceptionHandlingMiddleware>
+    {
+        public List<(LogLevel Level, Exception? Error)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, exception));
     }
 
     private static (int Status, string Code, string Message, IReadOnlyDictionary<string, object?>? Details) Map(Exception exception)
