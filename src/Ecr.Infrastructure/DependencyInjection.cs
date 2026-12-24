@@ -213,6 +213,7 @@ public static class DependencyInjection
             ReadInt(configuration, "Database:RecalcCommandTimeoutSeconds", 180)));
         services.AddScoped<IRecalcCommandTimeout, Jobs.RecalcCommandTimeout>();
         services.AddScoped<IAuditWriter, AuditWriter>();
+        services.AddScoped<Jobs.FailedFormulaJobMarks>(); // the same for a job that ended without its result
         services.AddScoped<Jobs.ReaderMonthMarks>(); // fx-common-column-freshness: months that read a value of another month
         services.AddScoped<IRowChangeAudit, RowChangeAudit>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();

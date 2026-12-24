@@ -1005,6 +1005,21 @@ public sealed partial class QuartzJobScheduler(
         }
     }
 
+    /// <summary>A job of formulas was cancelled before it ran: the months that read the edit are marked (<see cref="FailedFormulaJobMarks"/>).</summary>
+    private async Task MarkReadersOfRemovedAsync(string jobId, string? body)
+    {
+        if (scopes is null)
+        {
+            return;
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService(typeof(FailedFormulaJobMarks)) is FailedFormulaJobMarks marks)
+        {
+            await marks.OnNotDoneAsync(jobId, body, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Скільки разів пробуємо перепостановку, перш ніж визнати зміну непорахованою.</summary>
     private const int RequeueAttempts = 3;
 
@@ -1306,9 +1321,13 @@ public sealed partial class QuartzJobScheduler(
         // DeleteJob тут зняв би крон-тригер до рестарту. Зняття розкладу —
         // окремий метод (UnscheduleAsync).
         var jobKey = new JobKey(jobId);
-        if (!IsRecurring(await instance.GetJobDetail(jobKey, ct).ConfigureAwait(false)))
+        var detail = await instance.GetJobDetail(jobKey, ct).ConfigureAwait(false);
+        if (!IsRecurring(detail))
         {
+            var waited = !executingHere && detail is not null && FailedFormulaJobMarks.IsCandidate(detail.JobDataMap.GetString(JobCodeKey))
+                         && (await instance.GetTriggersOfJob(jobKey, ct).ConfigureAwait(false)).Count > 0;
             await instance.DeleteJob(jobKey, ct).ConfigureAwait(false);
+            var body = waited ? QuartzPayloadMerges.Peek(jobId) ?? detail!.JobDataMap.GetString(PayloadKey) : null;
             QuartzDocumentFifo.Forget(instance.SchedulerName, jobId);
 
             // Знята з черги задача злиття більше не приймає масивів — наступна постановка стане новою.
@@ -1327,6 +1346,11 @@ public sealed partial class QuartzJobScheduler(
             if (!executingHere)
             {
                 await RequeueOfRemovedAsync(instance, jobId).ConfigureAwait(false);
+            }
+
+            if (waited)
+            {
+                await MarkReadersOfRemovedAsync(jobId, body).ConfigureAwait(false);
             }
         }
 
@@ -1763,6 +1787,15 @@ internal static class QuartzPayloadMerges
                 entry.Taken = false;
                 OpenByTarget[entry.Target] = jobId;
             }
+        }
+    }
+
+    /// <summary>Merged body of the job; <c>null</c> - it has none.</summary>
+    public static string? Peek(string jobId)
+    {
+        lock (Gate)
+        {
+            return ByJob.TryGetValue(jobId, out var entry) ? entry.Payload : null;
         }
     }
 
