@@ -554,8 +554,8 @@ public sealed class MonthRoutedCellStore(
                     plan.Add(new Entry(
                         instance,
                         foreign.ToDictionary(f => f.Column.Id),
-                        foreign.Where(f => !f.Column.IsComputed).ToDictionary(f => f.Column.Id),
-                        foreign.Where(f => f.Column.IsComputed).ToDictionary(f => f.Column.Id)));
+                        foreign.Where(f => !f.OwnerComputes).ToDictionary(f => f.Column.Id),
+                        foreign.Where(f => f.OwnerComputes).ToDictionary(f => f.Column.Id)));
                 }
             }
         }
@@ -576,7 +576,7 @@ public sealed class MonthRoutedCellStore(
             result[entry.Instance.TableInstanceId] =
             [
                 .. cells.Where(c => !entry.ForeignColumns.TryGetValue(c.Address.ColumnDefId, out var foreign)
-                                    || (c.Value.IsCalculated && !foreign.Column.IsComputed)),
+                                    || (c.Value.IsCalculated && !foreign.OwnerComputes)),
             ];
         }
 
