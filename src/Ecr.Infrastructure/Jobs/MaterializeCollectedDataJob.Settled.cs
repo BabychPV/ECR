@@ -55,7 +55,8 @@ public sealed partial class MaterializeCollectedDataJob
                 })
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        if (!folded && (cells.Count == 0 || cells.Exists(c => c.FoldedAt < readAt)))
+        // Without the mark every binding must have its stored answer: one that was added since then has none.
+        if (!folded && (cells.Count < bound.Count || cells.Exists(c => c.FoldedAt < readAt)))
         {
             return null;
         }
