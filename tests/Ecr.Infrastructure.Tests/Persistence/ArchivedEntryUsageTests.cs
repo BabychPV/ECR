@@ -51,7 +51,8 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
         try
         {
             Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == used.Document.DocumentId), "the month is still live");
-            Assert.Equal(expected, await AnswersAsync(used));
+            var answers = await AnswersAsync(used);
+            Assert.True(expected.SequenceEqual(answers), string.Join("; ", answers));
         }
         finally
         {
