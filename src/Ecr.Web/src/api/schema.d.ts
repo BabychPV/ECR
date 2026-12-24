@@ -45296,7 +45296,8 @@ export interface components {
             moreCells: boolean;
             /**
              * Format: int32
-             * @description Results of methodologies calculated again after the submission whose submitted numbers aren't kept: whether they differ isn't known.
+             * @description Results of methodologies whose submitted number isn't known for certain, so whether they differ isn't known either: the run of the
+             *     submission isn't kept, or the binding or a value its rule asks for was changed since. They have no frame and no submitted value.
              */
             resultsNotCompared: number;
         };
