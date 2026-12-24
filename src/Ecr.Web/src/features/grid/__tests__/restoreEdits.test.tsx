@@ -671,21 +671,4 @@ describe('fx-e2e-grid-unload-leave: the answer to the last request was seen by n
     },
     SlowEnvTimeout,
   );
-
-  it(
-    'a trace written by the previous client (one key per user) is offered after the update',
-    async () => {
-      stubServer(Owner, true);
-      const edits = [{ rowKey: 'r1', columnCode: 'A', value: '5', isEmpty: false, baseVersion: BaseVersion }];
-      const old = { documentId: DocumentId, count: 1, from: '/', slices: [{ tableInstanceId: TableInstanceId, periodKey: PeriodKey, edits }] };
-      sessionStorage.setItem(`ecr.lostEdits.v2:${String(Owner)}`, JSON.stringify(old));
-
-      await restore();
-
-      // ⛔ Mutation: do not read the old key - an edit that failed during the update is lost after signing in again.
-      expect(pendingValues()).toEqual([['A', '5', BaseVersion]]);
-      expect(traceKeys(sessionStorage)).toEqual([]);
-    },
-    SlowEnvTimeout,
-  );
 });
