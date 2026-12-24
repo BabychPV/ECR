@@ -77,7 +77,7 @@ public sealed class GetTableResultsHandler(
                     .Select(c => new ColumnShownResultDto(
                         c.Code, c.HeaderL10n, c.MonthNumber!.Value, c.HeaderGroupId,
                         table.HeaderGroups.FirstOrDefault(g => g.Id == c.HeaderGroupId)?.HeaderL10n,
-                        names.NamesOf(c).FirstOrDefault(), names.IsLinked(c.Id))),
+                        names.NamesOf(c) is [var held, ..] ? held : null, names.IsLinked(c.Id))),
             ]);
     }
 }
