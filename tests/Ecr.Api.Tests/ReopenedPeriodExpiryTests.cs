@@ -1,12 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -42,15 +44,17 @@ public sealed class ReopenedPeriodExpiryTests(SqlServerFixture sql)
         var document = await builder.BuildAsync().ConfigureAwait(true);
         var (userName, columnCode, rowKey) = await ArrangeClosedPeriodAsync(builder, document).ConfigureAwait(true);
 
-        using var app = new EcrApiFactory(sql);
+        // The clock of the application is ours: with real seconds a slow computer made the first write after the end.
+        var clock = new TestClock(DateTime.UtcNow);
+        using var app = new EcrApiFactory(sql) { ExtraServices = services => services.AddSingleton<IClock>(clock) };
         var client = app.CreateClient();
         var login = await client.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative),
             new { userName, password = Password }).ConfigureAwait(true);
         Assert.True(login.IsSuccessStatusCode, $"Вхід: {login.StatusCode}: {app.ErrorsText}");
 
-        var until = DateTime.UtcNow.AddSeconds(4);
-        await ReopenAsync(builder, document, until).ConfigureAwait(true);
+        var open = TimeSpan.FromMinutes(5);
+        await ReopenAsync(builder, document, clock.UtcNow + open, clock.UtcNow).ConfigureAwait(true);
 
         // До межі — період перевідкрито, запис проходить.
         var before = await WriteAsync(client, document, rowKey, columnCode, 1m).ConfigureAwait(true);
@@ -58,11 +62,7 @@ public sealed class ReopenedPeriodExpiryTests(SqlServerFixture sql)
             before.StatusCode == HttpStatusCode.OK,
             $"до until: {before.StatusCode}: {await before.Content.ReadAsStringAsync().ConfigureAwait(true)}; {app.ErrorsText}");
 
-        var wait = until - DateTime.UtcNow + TimeSpan.FromSeconds(1);
-        if (wait > TimeSpan.Zero)
-        {
-            await Task.Delay(wait).ConfigureAwait(true);
-        }
+        clock.Advance(open + TimeSpan.FromSeconds(1));
 
         // ⛔ Мутація: повернути в `AccessDecisionService.BuildContextAsync`
         // збережений `period.State` — тут знову 200.
@@ -73,6 +73,14 @@ public sealed class ReopenedPeriodExpiryTests(SqlServerFixture sql)
         var problem = JsonDocument.Parse(body).RootElement;
         Assert.Equal("ECR-ACCS-0403", problem.GetProperty("errorCode").GetString());
         Assert.Equal("PeriodClosed", problem.GetProperty("reason").GetString());
+
+        // The write was refused by the clock, not by the job: the stored state is still the reopened one.
+        await using var db = builder.CreateContext();
+        Assert.Equal(PeriodState.Grace, await db.Periods
+            .Where(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == document.PeriodKey.Value)
+            .Select(p => p.State)
+            .SingleAsync()
+            .ConfigureAwait(true));
     }
 
     /// <summary>Активний проєкт, період із порахованими межами — закритий; користувач із грантом Write.</summary>
@@ -130,14 +138,14 @@ public sealed class ReopenedPeriodExpiryTests(SqlServerFixture sql)
         return (userName, columnCode, rowKey);
     }
 
-    private static async Task ReopenAsync(TestDocumentBuilder builder, TestDocument document, DateTime until)
+    private static async Task ReopenAsync(TestDocumentBuilder builder, TestDocument document, DateTime until, DateTime now)
     {
         await using var db = builder.CreateContext();
 
         var period = await db.Periods
             .SingleAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == document.PeriodKey.Value)
             .ConfigureAwait(false);
-        period.Reopen(until, "F-08", DateTime.UtcNow);
+        period.Reopen(until, "F-08", now);
 
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
