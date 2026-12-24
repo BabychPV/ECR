@@ -178,6 +178,27 @@ public sealed class CellsController(
         return await RowsPageAsync(documentId, tableInstanceId, 0, keys.Count, keys, request.Rowset, ct).ConfigureAwait(false);
     }
 
+    /// <summary>doc-server-paging: rows of the whole table whose reference is lost, for the list of document problems.</summary>
+    /// <remarks>
+    /// Same rights, masking and maps as the slice. At most <c>Documents:Paging:MaxRows</c> rows, the first in grid order; <c>total</c> counts all.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="ct">Cancellation.</param>
+    [HttpGet("tables/{tableInstanceId:long}/rows/lost-references")]
+    [ProducesResponseType<LostReferenceRowsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<LostReferenceRowsDto>> GetLostReferenceRows(long documentId, long tableInstanceId, CancellationToken ct)
+    {
+        var profile = await ProfileAsync(ct).ConfigureAwait(false);
+        var (page, totalRows, token, lost, positions) = await sliceHandler
+            .HandleLostReferencesAsync(documentId, tableInstanceId, profile, currentUser.Language, paging.Value.For(1).MaxRows, ct)
+            .ConfigureAwait(false);
+        Observability.EcrMetrics.ReportCount(HttpContext, page.Rows.Sum(r => r.Cells.Count));
+        return new LostReferenceRowsDto(lost, positions, new CompactRowsPageDto(
+            From: null, totalRows, token, RowsetChanged: false, CompactTableSliceDto.From(page with { Columns = [], HeaderGroups = [] })));
+    }
+
     /// <summary>doc-server-paging §4: totals row of the whole table, with the watermark for own edits (R5).</summary>
     /// <remarks>Same rights and masking as the slice; a masked cell takes no part. Read lazily after the first screen.</remarks>
     /// <param name="documentId">Document.</param>

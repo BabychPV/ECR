@@ -799,6 +799,11 @@ public sealed class RowStore(
     }
 
     /// <inheritdoc />
+    /// <remarks>The hot rows only: an archived row never has the flag, and an answer as long as the table is not needed for a few rows.</remarks>
+    public async Task<IReadOnlyList<long>> GetOrphanedRowIdsOfTableAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+        => await RowsQuery(db, tableInstanceId, periodKey).Where(r => r.IsOrphaned).Select(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⚠ F-13. Якщо гарячий запит повернув порожній список — фолбек на
     /// <c>arc.TableInstance</c>: період міг бути заархівований

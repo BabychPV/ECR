@@ -24,6 +24,14 @@ public sealed record CompactRowsPageDto(
     bool RowsetChanged,
     CompactTableSliceDto Page);
 
+/// <summary>
+/// doc-server-paging: the rows of the WHOLE table whose reference is lost (<c>GET …/rows/lost-references</c>), whatever pages the reader has loaded.
+/// </summary>
+/// <param name="Total">How many there are, listed here or not.</param>
+/// <param name="Positions">Grid positions of the listed rows, in the order of the page.</param>
+/// <param name="Page">The first of them in grid order, with the rights, masking and maps of any other page.</param>
+public sealed record LostReferenceRowsDto(int Total, IReadOnlyList<int> Positions, CompactRowsPageDto Page);
+
 /// <summary>doc-server-paging (PR 1): Options <c>Documents:Paging</c> and the page size derived for one table.</summary>
 /// <param name="CellBudget">Cells per page.</param>
 /// <param name="MinRows">Smallest page.</param>

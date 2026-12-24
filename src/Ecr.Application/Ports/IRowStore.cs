@@ -235,6 +235,13 @@ public interface IRowStore
     public Task<IReadOnlyDictionary<long, bool>> GetOrphanFlagsAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
+    /// <summary>
+    /// doc-server-paging: ids of the live rows of ONE table instance whose saved flag says that their reference is lost. The flag is read,
+    /// not computed (<see cref="GetOrphanFlagsAsync"/>); the archive has none.
+    /// </summary>
+    public async Task<IReadOnlyList<long>> GetOrphanedRowIdsOfTableAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+        => [.. (await GetOrphanFlagsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)).Where(r => r.Value).Select(r => r.Key)];
+
     /// <summary>Екземпляри таблиць документа за період.</summary>
     /// <remarks>
     /// Потрібні валідації і поданню: обидві працюють із ДОКУМЕНТОМ цілком, а
