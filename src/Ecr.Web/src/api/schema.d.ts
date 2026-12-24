@@ -59136,8 +59136,10 @@ export interface components {
             dataType: string;
             /** @description Місячна колонка. */
             isMonthColumn: boolean;
-            /** @description Name under which a script reads the column by month (`Name[m]`) without a month link; `null` — the column has no such name
-             *     (a linked column is offered by its alias). Answered by MonthColumnNames, never by the end of the code on the client. */
+            /**
+             * @description Name under which a script reads the column by month (`Name[m]`) without a month link; `null` — the column has no such name
+             *     (a linked column is offered by its alias). Answered by MonthColumnNames, never by the end of the code on the client.
+             */
             monthName: null | string;
             /**
              * Format: uint8
