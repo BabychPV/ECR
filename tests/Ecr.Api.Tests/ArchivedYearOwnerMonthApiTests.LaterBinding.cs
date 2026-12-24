@@ -100,10 +100,21 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
 
                     Assert.Equal(expected, page);
 
-                    var shown = await InReportsAsync(doc, name, wide, months).ConfigureAwait(true);
-                    var wrong = shown.Where(s => Text(s.Value) != Text(page)).Select(s => $"{s.Key}: {Text(s.Value)}").ToList();
-                    Assert.True(wrong.Count == 0, $"page: {Text(page)}\n{string.Join('\n', wrong)}");
-                    Assert.True(shown.Count >= 7, string.Join(", ", shown.Keys));
+                    // The views as they were made before the change, and made anew after it, as a start of the application does.
+                    foreach (var anew in new[] { false, true })
+                    {
+                        if (anew)
+                        {
+                            await using var db = sql.CreateContext();
+                            await new ReportViewGenerator(db).GenerateAsync(versionId, CancellationToken.None).ConfigureAwait(true);
+                        }
+
+                        var shown = await InReportsAsync(doc, name, wide, months).ConfigureAwait(true);
+                        var wrong = shown.Where(s => Text(s.Value) != Text(page)).Select(s => $"{s.Key}: {Text(s.Value)}").ToList();
+                        Assert.True(wrong.Count == 0, $"made anew: {anew}, page: {Text(page)}\n{string.Join('\n', wrong)}");
+                        Assert.True(shown.Count >= 7, string.Join(", ", shown.Keys));
+                    }
+
                     Assert.Empty(await RowsOfAsync(
                         $"SELECT RowKey, ValueNumeric FROM rpt.v_DocumentCellsByPermit WHERE DocumentId = {doc.DocumentId} AND ColumnCode = N'{ResultColumn}'")
                         .ConfigureAwait(true));
