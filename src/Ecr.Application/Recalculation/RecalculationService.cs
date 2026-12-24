@@ -1095,6 +1095,7 @@ public sealed class RecalculationService(
         // в порядку обчислення — саме її значення вже лежить у контексті й
         // його читають залежні формули, тож база й каскад не розходяться.
         var byInstance = new Dictionary<long, Dictionary<CellAddress, CellRecord>>();
+        var approvedRows = formulaErrors is not null && rowMonths is { Approved.Count: > 0 } ? new ApprovedRows(rowMonths.Approved) : null;
 
         void EvaluateTargets(IEnumerable<int> ids, bool narrowRows)
         {
@@ -1151,7 +1152,7 @@ public sealed class RecalculationService(
                     owner.Table, owner.Formula, expression, rows, rowFilter,
                     periodKey, context, values, stored, sink, errors, tables,
                     foreignByTable?.GetValueOrDefault(owner.Table.Id), overridden,
-                    ownedElsewhere?.GetValueOrDefault(owner.Table.Id), rowMonths?.Kept);
+                    ownedElsewhere?.GetValueOrDefault(owner.Table.Id), rowMonths?.Kept, approvedRows, approvedRows?.CellsOf(target));
             }
         }
 
@@ -1331,7 +1332,8 @@ public sealed class RecalculationService(
             ? null
             : new ApprovedMonthMarks(
                 [.. persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)], errors.Outcomes, changedIn,
-                IsGone: formula => fullRun && (targetFormulas.Contains(formula) || !liveFormulas.Contains(formula)));
+                IsGone: formula => fullRun && (targetFormulas.Contains(formula) || !liveFormulas.Contains(formula)),
+                approvedRows);
 
         if (written == 0 && errorDelta.IsEmpty && marks?.Touched != true)
         {
@@ -1661,10 +1663,12 @@ public sealed class RecalculationService(
 
             if (marks is not null && (marks.Touched || approved!.Count > 0))
             {
-                bool Kept(long target, int columnDefId)
-                    => sheetOfInstance.TryGetValue(target, out var sheetKey) && approved!.Contains(sheetKey)
+                // A row with a month of its own that is in the pass is written: those of approved months are apart (ApprovedRows).
+                bool Kept(long target, CellRecord cell)
+                    => RowPeriodOf(target, cell.TableDefId, cell.Address.TableRowId) is null
+                       && sheetOfInstance.TryGetValue(target, out var sheetKey) && approved!.Contains(sheetKey)
                        && !(annualWritable is not null && annualSheets!.Contains(sheetKey) && annualWritable.Contains(sheetKey)
-                            && NonMonthRoutedColumns(target, instances, tables).Contains(columnDefId));
+                            && NonMonthRoutedColumns(target, instances, tables).Contains(cell.Address.ColumnDefId));
 
                 var (marked, unmarked) = marks.Change(instance.DocumentId, byInstance, Kept, instances, now);
                 if (marked.Count + unmarked.Count > 0)
@@ -2241,8 +2245,12 @@ public sealed class RecalculationService(
         HashSet<int>? foreignColumns = null,
         IReadOnlySet<CellAddress>? overridden = null,
         HashSet<int>? ownedElsewhere = null,
-        IReadOnlySet<(int TableDefId, string RowKey)>? keptRows = null)
+        IReadOnlySet<(int TableDefId, string RowKey)>? keptRows = null,
+        ApprovedRows? approvedRows = null,
+        Dictionary<CellAddress, CellRecord>? approvedCells = null)
     {
+        var (writtenCells, passErrors) = (upserts, errors);
+
         // ФВ-0.2: діапазони цієї формули — за ключами, зафіксованими при публікації.
         context.UseFormula(formula, parsed.Root);
 
@@ -2256,10 +2264,14 @@ public sealed class RecalculationService(
             }
 
             // The row of a month this pass may not write: its stored number stays in the context, and the rows after it read that one.
-            if (keptRows is not null && keptRows.Contains((table.Id, rowKey)))
+            // That of an approved month is worked out apart, for the mark "today this would be another number".
+            var isKept = keptRows is not null && keptRows.Contains((table.Id, rowKey));
+            if (isKept && approvedRows?.Keys.Contains((table.Id, rowKey)) != true)
             {
                 continue;
             }
+
+            (upserts, errors) = isKept ? (approvedCells!, approvedRows!.WorkedOut) : (writtenCells, passErrors);
 
             if (!rowIds.TryGetValue(rowKey, out var rowId))
             {
@@ -2336,7 +2348,11 @@ public sealed class RecalculationService(
                 var nullKey = new CellKey(0, table.Id, rowKey, columnDefId);
                 if (stored.GetValueOrDefault(nullKey) is { IsCalculated: true, IsEmpty: false })
                 {
-                    values[nullKey] = result.Value;
+                    if (!isKept)
+                    {
+                        values[nullKey] = result.Value;
+                    }
+
                     upserts[new CellAddress(periodKey, rowId, columnDefId)] = new CellRecord(
                         new CellAddress(periodKey, rowId, columnDefId),
                         table.Id,
@@ -2380,7 +2396,10 @@ public sealed class RecalculationService(
             // для каскаду. Різниця тут нульова за побудовою (значення те
             // саме), але залежність порядку — ні, і покласти цей рядок після
             // `continue` означало б завести її наново.
-            values[key] = value;
+            if (!isKept)
+            {
+                values[key] = value;
+            }
 
             // ⛔ Директива №14 частина 3, `DAT-02` п. 1. Незмінене не
             // пишеться. Колонкова формула віддає ціль у КОЖНОМУ рядку
