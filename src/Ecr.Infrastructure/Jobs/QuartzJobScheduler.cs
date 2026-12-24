@@ -1218,7 +1218,7 @@ public sealed partial class QuartzJobScheduler(
     {
         if (string.IsNullOrWhiteSpace(expression))
         {
-            error = "вираз порожній";
+            error = "the expression is empty";
             return false;
         }
 
