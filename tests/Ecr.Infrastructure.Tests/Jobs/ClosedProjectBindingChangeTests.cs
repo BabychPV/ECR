@@ -150,6 +150,7 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         {
             var refused = await Assert.ThrowsAsync<BusinessRuleException>(save);
             Assert.Equal("err.ECR-TMPL-0422.rowMonthBinding", refused.Details!["messageKey"]);
+            Assert.True(refused.Details.ContainsKey("tableName") && refused.Details.ContainsKey("columnName"), "The refusal shows codes only.");
         }
         else
         {

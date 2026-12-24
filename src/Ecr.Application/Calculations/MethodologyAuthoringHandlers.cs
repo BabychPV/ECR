@@ -1476,8 +1476,10 @@ public sealed class SaveCalculationBindingHandler(
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-TMPL-0422.rowMonthBinding",
-                ["table"] = table.Code,
+                ["tableCode"] = table.Code,
+                ["tableName"] = table.NameL10n.Labelled(table.Code),
                 ["columnCode"] = column.Code,
+                ["columnName"] = (column.Header ?? new()).Labelled(column.Code),
             });
     }
 
