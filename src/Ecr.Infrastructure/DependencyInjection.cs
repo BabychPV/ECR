@@ -576,6 +576,7 @@ public static class DependencyInjection
         services.AddScoped<Jobs.RecalcOutbox>();
         services.AddScoped<IRecalcOutbox>(sp => sp.GetRequiredService<Jobs.RecalcOutbox>());
         services.AddHostedService<Jobs.RecalcOutboxService>();
+        services.AddScoped<Jobs.LostRecalculations>();
         services.AddScoped<IRecalcIntentHandler, Jobs.MigrationRecalcIntentHandler>(); // A1
         services.AddScoped<IRecalcIntentHandler, Jobs.OpenedPeriodIntentHandler>(); // A2
         services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.MethodologyPublishedIntentHandler>()); // A3
