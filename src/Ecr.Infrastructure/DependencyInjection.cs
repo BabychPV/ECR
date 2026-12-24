@@ -117,7 +117,7 @@ public static class DependencyInjection
                     sql.EnableRetryOnFailure(
                         maxRetryCount: 3,
                         maxRetryDelay: TimeSpan.FromSeconds(5),
-                        errorNumbersToAdd: null);
+                        errorNumbersToAdd: [SqlStallClassifier.JobTargetNotLockedNumber]);
                 }
             }));
 
@@ -670,7 +670,7 @@ public static class DependencyInjection
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<Jobs.SourceBindingGateCache>(),
             sp.GetRequiredService<IDependencyGraphProvider>(), sp.GetRequiredService<IPeriodStore>(), sp.GetRequiredService<IClock>(),
             sp.GetService<Application.Common.ICurrentUser>(), sp.GetRequiredService<Jobs.PublishPlanProblems>(),
-            sp.GetRequiredService<IBackgroundJobScheduler>(), sp.GetRequiredService<IConfiguration>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
+            sp.GetRequiredService<IBackgroundJobScheduler>(), sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<Jobs.SourceRefreshSettings>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
         services.AddSingleton<Jobs.PublishPlanProblems>();
         // ✎ Прогноз каскаду — окремий екземпляр задачі (кеш читачів не ділиться з прогоном у тій самій області).
         services.AddScoped<Jobs.ISourceCascadePlanner>(sp => ActivatorUtilities.CreateInstance<Jobs.RecalculationJob>(sp));
@@ -823,6 +823,9 @@ public static class DependencyInjection
         // `PeriodStateJob`, ставиться розкладом у `RecurringScheduleService`). Знімок колонок вікна — одиночка:
         // хук питає його на кожен запис комірок.
         services.AddScoped<IRowWindowFetchJob, Jobs.RowWindowFetchJob>();
+        services.AddScoped<ISourceRefreshJob, Jobs.SourceRefreshJob>();
+        services.AddScoped<ISourceRefreshStore, SourceRefreshStore>();
+        services.AddSingleton(Jobs.SourceRefreshSettings.Read(configuration));
         services.AddScoped<Jobs.RowWindowRefetchJob>();
         services.AddScoped<Jobs.ProjectRolloverJob>(); // project-window (етап 5b): щогодинний перехід року
         services.AddScoped<Jobs.ProjectAutoArchiveJob>(); // project-window (етап 7): автопозначка архіву, типово вимкнена
@@ -874,7 +877,6 @@ public static class DependencyInjection
         // стан картки `reportviews` — singleton у тому самому процесі).
         services.AddScoped<IReportViewsJob, Jobs.ReportViewsJob>();
         services.AddScoped<IRegistryUseCompletionJob, Jobs.RegistryUseCompletionJob>();
-        services.AddScoped<IRowMonthFillJob, Jobs.RowMonthFillJob>();
         services.AddSingleton<ISecretProvider, ConfigurationSecretProvider>();
         services.AddSingleton<Ecr.Application.Ports.IEndpointNetwork, Integration.EndpointNetwork>();
 

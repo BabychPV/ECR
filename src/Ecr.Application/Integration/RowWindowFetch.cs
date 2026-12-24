@@ -182,8 +182,12 @@ public static class RowWindowFetch
     /// <c>SourceError</c>) і вікно закрилося не раніше, ніж <paramref name="refetchWithinDays"/> діб тому;
     /// або вікно на момент читання ще не закрилося (<c>ToUtc &gt; RetrievedAt</c>).
     /// </returns>
+    /// <param name="triedSince">
+    /// A pass over the rows began then: what it has read already, with whatever result, is not read again in the same pass.
+    /// </param>
     public static bool NeedsFetch(
-        RowWindowValue? current, RowWindowSpan span, int refetchWithinDays, DateTime utcNow, RowWindowProvenance? expected = null)
+        RowWindowValue? current, RowWindowSpan span, int refetchWithinDays, DateTime utcNow, RowWindowProvenance? expected = null,
+        DateTime? triedSince = null)
     {
         ArgumentNullException.ThrowIfNull(span);
 
@@ -208,6 +212,11 @@ public static class RowWindowFetch
         if (current.Status is RowWindowValueStatus.NotApplicable)
         {
             return true;
+        }
+
+        if (triedSince is { } since && current.RetrievedAt >= since)
+        {
+            return false;
         }
 
         // ⛔ Вікно недочитане: читали, коли воно ще тривало, — значення було неповним.

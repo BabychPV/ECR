@@ -4974,6 +4974,7 @@ public sealed partial class RecalculationJob(
                     .ToList();
                 return scopes.Count > 0 && scopes.All(s => skippedScopes.Contains((period, s.SheetDefId, s.CopyKey)));
             })];
+            submittedKeys.ExceptWith(await AnchorsWithOpenRowsAsync(request, submittedKeys, ct).ConfigureAwait(false));
         }
 
         var refused = new HashSet<int>();

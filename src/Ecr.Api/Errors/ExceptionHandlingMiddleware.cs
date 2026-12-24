@@ -878,9 +878,11 @@ public sealed partial class ExceptionHandlingMiddleware(
         233,    // connection established but dropped during login
         121,    // semaphore timeout: network drop during the request (E1-05)
         1205,   // deadlock victim
+        Infrastructure.Persistence.SqlStallClassifier.JobTargetNotLockedNumber, // the same on the lock of a job target
         8645,   // PSS-12: memory grant wait timeout (server) — the Api does not retry it but answers 503
         8642,   // the server could not start the threads of a parallel query (seen when a hundred people open documents at once)
         1222,   // lock request timeout exceeded
+        Infrastructure.Persistence.LockWaitGuard.JobTargetLockTimeoutNumber, // the same on the lock of a job target
         4060,   // database unavailable during failover
         10053,  // connection aborted by the software on the host
         10054,  // connection reset by the remote host
@@ -936,9 +938,9 @@ public sealed partial class ExceptionHandlingMiddleware(
             {
                 case Microsoft.Data.SqlClient.SqlException sql when sql.Number is -2 or 8645:
                     return "timeout";
-                case Microsoft.Data.SqlClient.SqlException sql when sql.Number == 1205:
+                case Microsoft.Data.SqlClient.SqlException sql when Infrastructure.Persistence.SqlStallClassifier.IsDeadlock(sql):
                     return "deadlock";
-                case Microsoft.Data.SqlClient.SqlException sql when sql.Number == 1222:
+                case Microsoft.Data.SqlClient.SqlException sql when Infrastructure.Persistence.LockWaitGuard.IsLockWaitTimeout(sql):
                     return "lockTimeout";
                 case InvalidOperationException pool when IsPoolExhausted(pool):
                     return "pool";

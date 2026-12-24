@@ -507,6 +507,101 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         Assert.All(events, e => Assert.Contains("202602", e.Details, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// More rows without a value than fit into one portion: the job goes on by queueing itself, reads every row once and ends.
+    /// Such a row is due again at once, so without the start of the pass the first portion would be read again and again, and the
+    /// rows behind it never.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Rows_that_keep_failing_beyond_one_portion_are_read_once_and_the_job_ends()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        const int rows = 5;
+        for (var n = 0; n < rows; n++)
+        {
+            await AddRowAsync(stand, $"R{n + 1}", LocalStart.AddHours(n), LocalEnd.AddHours(n));
+        }
+
+        var source = new FakeWindowSource(Result(5m)) { Fail = _ => true };
+        var queued = new Queue<object?>([new RowWindowFetchRequest(stand.InstanceId, 202601)]);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<IRowWindowFetchJob>(
+                Arg.Any<string>(), Arg.Do<object?>(queued.Enqueue), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("next");
+
+        var runs = 0;
+        for (; runs < 10 && queued.TryDequeue(out var payload); runs++)
+        {
+            await using var scope = stand.Provider.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var clock = Substitute.For<IClock>();
+            clock.UtcNow.Returns(Now.AddSeconds(runs));
+            var job = new RowWindowFetchJob(
+                services.GetRequiredService<EcrDbContext>(), [source], services.GetRequiredService<ICellPatcher>(),
+                services.GetRequiredService<IntegrationActor>(), clock, jobs) { RowsPerRun = 2 };
+
+            // The queue keeps the request as JSON.
+            await job.ExecuteAsync(
+                System.Text.Json.JsonSerializer.Serialize(payload, System.Text.Json.JsonSerializerOptions.Web),
+                Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
+
+        var read = source.Requests.GroupBy(r => r.FromUtc).Select(g => g.Count()).ToList();
+        Assert.True(queued.Count == 0 && runs == 3, $"{runs} runs, still queued {queued.Count}, reads per row {string.Join(",", read)} of {rows} rows");
+        Assert.Equal(Enumerable.Repeat(1, rows), read);
+        Assert.Equal(rows, (await ValuesAsync(stand)).Count(v => v.IsCurrent && v.Status == RowWindowValueStatus.SourceError));
+
+        // The next pass, for whatever reason it begins, asks for them again.
+        await RunAsync(stand, source, now: Now.AddHours(1));
+        Assert.Equal(2 * rows, source.Requests.Count);
+    }
+
+    /// <summary>
+    /// A row that was changed at every attempt is asked for again by a job of its own, also when the portion belongs to a pass that has tried
+    /// the row already: the request does not carry the start of that pass, or the row would count as done.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task A_row_changed_at_every_attempt_is_asked_for_again_without_the_start_of_the_pass()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var busy = Substitute.For<ICellPatcher>();
+        busy.ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(call => new IntegrationWriteResult(
+                0, [], WriteConflicts: [.. ((IReadOnlyList<IntegrationCellValue>)call[3]).Select(c => $"{c.RowKey}:VOL")]));
+        var asked = new List<object?>();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
+                Arg.Any<string>(), Arg.Do<object?>(asked.Add), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("again");
+
+        await using (var scope = stand.Provider.CreateAsyncScope())
+        {
+            var services = scope.ServiceProvider;
+            var clock = Substitute.For<IClock>();
+            clock.UtcNow.Returns(Now);
+            var job = new RowWindowFetchJob(
+                services.GetRequiredService<EcrDbContext>(), [new FakeWindowSource(Result(5m))], busy,
+                services.GetRequiredService<IntegrationActor>(), clock, jobs);
+            await job.ExecuteAsync(
+                new RowWindowFetchRequest(stand.InstanceId, 202601) { TriedSince = Now.AddMinutes(-1) }, Substitute.For<IJobProgress>(),
+                CancellationToken.None);
+        }
+
+        Assert.Equal(new RowWindowFetchRequest(stand.InstanceId, 202601), Assert.Single(asked));
+
+        // The request does read the row again and writes it.
+        await RunAsync(stand, new FakeWindowSource(Result(5m)), now: Now.AddMinutes(1));
+        Assert.Equal(RowWindowValueStatus.Fetched, Assert.Single(await ValuesAsync(stand), v => v.IsCurrent).Status);
+    }
+
     /// <summary>Джерело з готовою відповіддю вікна; запам'ятовує запити.</summary>
     private sealed class FakeWindowSource(WindowResult result) : IExternalDataSource
     {

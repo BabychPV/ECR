@@ -35,8 +35,9 @@ public sealed record ChangedCellsDto(IReadOnlyList<ChangedCellDto> Cells, bool M
 /// </summary>
 /// <remarks>
 /// A cell is compared with the submission of the month it belongs to, whatever month is opened: a year sheet shows the cells of all its
-/// months, and a column kept once a year belongs to the month it is kept in. A month that isn't submitted gives nothing. The bounds of
-/// reading are those of the list of the approval (<see cref="SheetChangesSinceSubmission.ScopeAsync"/>).
+/// months, and a column kept once a year belongs to the month it is kept in; a row with a month belongs to that month.
+/// A month that isn't submitted gives nothing. The bounds of reading are those of the list of the approval
+/// (<see cref="SheetChangesSinceSubmission.ScopeAsync"/>).
 /// </remarks>
 public sealed class CellsChangedSinceSubmission(
     SheetChangesSinceSubmission changes, IWorkflowStore workflow, IChangedCellMarkStore store)
@@ -82,23 +83,30 @@ public sealed class CellsChangedSinceSubmission(
             .ToDictionary(g => g.Key, g => (IReadOnlyCollection<int>)[.. g.SelectMany(o => o.ColumnDefIds).Distinct()]);
         columns[periodKey] = [.. scope.ColumnDefIds.Where(c => !foreign.Contains(c))];
 
-        var states = await workflow.GetSheetsForPeriodsAsync(documentId, [.. columns.Keys], ct).ConfigureAwait(false);
-        var months = new List<SubmittedMonthColumns>();
-        foreach (var (period, ids) in columns.OrderBy(c => c.Key))
-        {
-            var state = states.GetValueOrDefault(period)?.FirstOrDefault(s => s.SheetDefId == sheetDefId && s.SheetCopyId == sheetCopyId);
-            if (state is { Status: DocumentStatus.Submitted, SubmittedAt: { } submittedAt } && ids.Count > 0)
-            {
-                months.Add(new SubmittedMonthColumns(period, submittedAt, ids));
-            }
-        }
+        var rowMonths = sheetCopyId is null
+            ? await changes.RowMonthsAsync(documentId, sheetDefId, PeriodKey.Parse(periodKey), ct).ConfigureAwait(false)
+            : [];
+        var year = periodKey / 100 * 100;
+        var states = await workflow
+            .GetSheetsForPeriodsAsync(documentId, [.. columns.Keys.Union(rowMonths.Select(r => year + r.Month))], ct).ConfigureAwait(false);
+        var months = columns.OrderBy(c => c.Key)
+            .Select(c => (Period: c.Key, Ids: c.Value, At: SubmittedAt(c.Key)))
+            .Where(c => c.At is not null && c.Ids.Count > 0)
+            .Select(c => new SubmittedMonthColumns(c.Period, c.At!.Value, c.Ids))
+            .ToList();
 
-        if (months.Count == 0)
+        // Tables with months in rows are kept whole in the first month of the year.
+        var rows = rowMonths.Select(r => new RowOfSubmittedMonth(r.Row.TableDefId, r.Row.RowKey, SubmittedAt(year + r.Month))).ToList();
+        var first = columns.Keys.Min();
+        var kept = rows.Exists(r => r.SubmittedAt is not null) || (rows.Count > 0 && SubmittedAt(first) is not null)
+            ? new MonthOfKeptRows(first, columns[first], rows)
+            : null;
+        if (months.Count == 0 && kept is null)
         {
             return Nothing;
         }
 
-        var read = await store.ReadChangedCellsAsync(documentId, sheetCopyId, months, RecordsPerRead, ct).ConfigureAwait(false);
+        var read = await store.ReadChangedCellsAsync(documentId, sheetCopyId, months, RecordsPerRead, ct, kept).ConfigureAwait(false);
         var results = ChangedResults(read);
         var cells = read.Stored
             .Select(c => (c.Order, Cell: new ChangedCellDto(
@@ -112,6 +120,9 @@ public sealed class CellsChangedSinceSubmission(
             .GroupBy(r => (r.TableRowId, r.ColumnDefId))
             .Count(cell => cell.Any(r => Meets(read, r.TableRowId, r.MatchJson)));
         return new ChangedCellsDto([.. cells], read.MoreStored, read.ResultsNotCompared + notCompared + results.NotCompared);
+
+        DateTime? SubmittedAt(int period) => states.GetValueOrDefault(period)?.FirstOrDefault(
+            s => s.SheetDefId == sheetDefId && s.SheetCopyId == sheetCopyId && s.Status == DocumentStatus.Submitted)?.SubmittedAt;
     }
 
     /// <summary>Whether the row meets the rule of a binding.</summary>

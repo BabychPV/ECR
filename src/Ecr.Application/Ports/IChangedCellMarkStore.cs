@@ -7,6 +7,21 @@ namespace Ecr.Application.Ports;
 /// <param name="ColumnDefIds">Columns the reader sees, those of earlier versions of the template included.</param>
 public sealed record SubmittedMonthColumns(int PeriodKey, DateTime SubmittedAt, IReadOnlyCollection<int> ColumnDefIds);
 
+/// <summary>
+/// The month a year sheet keeps whole tables with months in rows in. A row with a month belongs to that month, whatever month keeps it; the
+/// other cells of this month belong to the month itself.
+/// </summary>
+/// <param name="PeriodKey">The month the tables are kept in.</param>
+/// <param name="ColumnDefIds">Columns the reader sees in it.</param>
+/// <param name="Rows">Every row with a month.</param>
+public sealed record MonthOfKeptRows(int PeriodKey, IReadOnlyCollection<int> ColumnDefIds, IReadOnlyList<RowOfSubmittedMonth> Rows);
+
+/// <summary>A row with a month of its own.</summary>
+/// <param name="TableDefId">Table.</param>
+/// <param name="RowKey">Row.</param>
+/// <param name="SubmittedAt">Moment its month was submitted, UTC; <c>null</c> — the month isn't submitted.</param>
+public sealed record RowOfSubmittedMonth(int TableDefId, string RowKey, DateTime? SubmittedAt);
+
 /// <summary>A stored cell whose value isn't the submitted one.</summary>
 /// <param name="PeriodKey">Month the value is kept in.</param>
 /// <param name="TableCode">Table.</param>
@@ -78,6 +93,8 @@ public interface IChangedCellMarkStore
     /// <param name="months">Submitted months with their columns.</param>
     /// <param name="window">How many records of the journal are looked at: the price of the read.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="kept">Tables with months in rows; <c>null</c> — the sheet has none, or no month of their rows is submitted.</param>
     public Task<ChangedCells> ReadChangedCellsAsync(
-        long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct);
+        long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct,
+        MonthOfKeptRows? kept = null);
 }

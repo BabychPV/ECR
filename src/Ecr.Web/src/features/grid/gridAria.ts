@@ -33,8 +33,6 @@ export class GridAriaPlugin extends BasePlugin {
   private headerRows = 1;
   /** The cell a person's step goes to and that is not drawn yet. */
   private step: string | null = null;
-  /** Where the focus stood at the click: the grid stops the browser from moving it, so it stands there until the cell is drawn. */
-  private focusAtClick: Element | null = null;
 
   constructor(revogrid: HTMLRevoGridElement, providers: PluginProviders) {
     super(revogrid, providers);
@@ -97,8 +95,10 @@ export class GridAriaPlugin extends BasePlugin {
     this.patchStatic();
   }
 
+  /** The grid stops the browser from moving the focus at a click: what had it lets it go here, so that a control outside with the focus is one gone to since. */
   private readonly onMouseDown = (): void => {
-    this.focusAtClick = document.activeElement;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !this.revogrid.contains(active)) active.blur();
   };
 
   private readonly onStep = (event: Event): void => {
@@ -115,9 +115,8 @@ export class GridAriaPlugin extends BasePlugin {
     const { rowType, colType, rowIndex, colIndex } = (event as CustomEvent<{ rowType: string; colType: string; rowIndex: number; colIndex: number }>).detail;
     const own = this.step === [rowType, colType, rowIndex, colIndex].join(':');
     const active = document.activeElement;
-    if (own && active !== null && active !== document.body && active !== this.focusAtClick && !this.revogrid.contains(active)) event.preventDefault();
+    if (own && active !== null && active !== document.body && !this.revogrid.contains(active)) event.preventDefault();
     this.step = null;
-    this.focusAtClick = null;
   };
 
   private rowIndexOf(type: string, index: number): number {

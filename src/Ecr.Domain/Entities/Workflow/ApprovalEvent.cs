@@ -61,6 +61,9 @@ public static class SourceRefreshWords
 
     /// <summary>That decision was taken back.</summary>
     public const string LeftTakenBack = "leftTakenBack";
+
+    /// <summary>A person asked for the newest values of the source; what came is a line of its own.</summary>
+    public const string Requested = "refreshRequested";
 }
 
 /// <summary>
@@ -181,6 +184,20 @@ public sealed class ApprovalEvent : Entity<long>
             string.Create(
                 System.Globalization.CultureInfo.InvariantCulture,
                 $"{(left ? SourceRefreshWords.LeftAsApproved : SourceRefreshWords.LeftTakenBack)}={count}"),
+            stepOrdinal: null, sheetCopyId);
+
+    /// <summary>A person asked for the newest values of the source; the state of the sheet does not change.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet on his screen.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; <c>null</c> — the original.</param>
+    /// <param name="status">State of the sheet.</param>
+    /// <param name="byUserId">Who asked.</param>
+    /// <param name="at">When, UTC.</param>
+    public static ApprovalEvent SourceRefreshRequested(
+        long documentId, int sheetDefId, int periodKey, long? sheetCopyId, DocumentStatus status, int byUserId, DateTime at)
+        => new(
+            documentId, sheetDefId, periodKey, status, status, ApprovalAction.SourceRefreshed, byUserId, at, $"{SourceRefreshWords.Requested}=1",
             stepOrdinal: null, sheetCopyId);
 
     /// <summary>Запис переходу зі стану <paramref name="fromStatus"/> у поточний стан аркуша.</summary>
