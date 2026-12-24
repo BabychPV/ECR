@@ -11,15 +11,19 @@ import type { IssueNames, IssueTarget } from './documentIssuesModel';
 import type { IssueReopenAction } from './issueReopenAction';
 import { sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import { tableOfWaiting, waitingCellName, waitingMonth, waitingMonths } from './waitingIssues';
-import { decideWaitingValues, type WaitingIssue, type WaitingIssueValue } from './waitingValuesApi';
+import { decideWaitingValues, getWaitingValues, type WaitingIssue, type WaitingIssueValue } from './waitingValuesApi';
 
 /** Values shown before "Show all". */
 const FirstValues = 3;
+/** Values the server gives at once. */
+const PageSize = 100;
 /** Months with a button of their own; the text names all of them, and after a reopening the next ones come. */
 const ReopenButtons = 3;
 
 export interface WaitingContext {
   readonly documentId: number;
+  /** Period on the screen; of a yearly document any of its year. */
+  readonly periodKey: number;
   readonly tables: readonly DocumentTableDto[];
   readonly names: IssueNames;
   readonly onGo: (target: IssueTarget) => void;
@@ -42,11 +46,27 @@ function shownValue(value: string | null, cell: WaitingIssueValue): string {
   return value === null ? t('issues.waiting.empty') : auditValueText(value, cell.dataType, cell.scale);
 }
 
-/** Cell, what is approved, what the source has. */
-function ValuesTable({ issue, tables, names }: Pick<WaitingContext, 'tables' | 'names'> & { readonly issue: WaitingIssue }): JSX.Element | null {
+/** Which source, who left the approved value and when: two values of one group may have been left by two people. */
+function leftText(value: WaitingIssueValue): string {
+  const by = { name: value.leftBy ?? '—', date: value.leftAt === null ? '—' : formatDateTime(value.leftAt) };
+
+  return value.sourceName === null ? t('issues.waiting.leftValue', by) : t('issues.waiting.leftValueOf', { ...by, source: value.sourceName });
+}
+
+/** Cell, what is approved, what the source has; of the values left as approved also who left them and when. Mounted per stamp. */
+function ValuesTable({ issue, documentId, periodKey, tables, names }: Omit<WaitingContext, 'onGo'> & { readonly issue: WaitingIssue }): JSX.Element | null {
+  const queryClient = useQueryClient();
   const [all, setAll] = useState(false);
+  const [next, setNext] = useState<readonly WaitingIssueValue[]>([]);
+  const known = [...issue.values, ...next];
+  const more = useMutation({
+    mutationFn: () => getWaitingValues(documentId, periodKey, issue, known.length),
+    onSuccess: (page) => setNext((before) => [...before, ...page.items]),
+    // The values are others than those on the screen: the list is read again.
+    onError: () => refreshCalcIssues(queryClient, documentId),
+  });
   if (issue.values.length === 0) return null;
-  const values = all ? issue.values : issue.values.slice(0, FirstValues);
+  const values = all ? known : known.slice(0, FirstValues);
 
   return (
     <>
@@ -61,7 +81,14 @@ function ValuesTable({ issue, tables, names }: Pick<WaitingContext, 'tables' | '
         <tbody>
           {values.map((value) => (
             <tr key={keyOf(value)} data-waiting-cell={`${value.rowKey}|${value.columnCode}`}>
-              <th scope="row">{atLineStart(waitingCellName(value, tables, names))}</th>
+              <th scope="row">
+                {atLineStart(waitingCellName(value, tables, names))}
+                {issue.left && (
+                  <Text size="xs" c="dimmed" fw={400} data-waiting-left-value="">
+                    {leftText(value)}
+                  </Text>
+                )}
+              </th>
               <td>{value.rowExists ? shownValue(value.approved, value) : t('issues.waiting.newRow')}</td>
               <td className="ecr-waiting-new">{shownValue(value.source, value)}</td>
             </tr>
@@ -73,10 +100,15 @@ function ValuesTable({ issue, tables, names }: Pick<WaitingContext, 'tables' | '
           {t('issues.waiting.more', { count: issue.count })}
         </Button>
       )}
-      {all && issue.count > issue.values.length && (
-        <Text size="xs" c="dimmed">
-          {t('issues.waiting.first', { shown: issue.values.length, count: issue.count })}
-        </Text>
+      {all && issue.count > known.length && (
+        <Group gap="xs">
+          <Text size="xs" c="dimmed">
+            {t('issues.waiting.first', { shown: known.length, count: issue.count })}
+          </Text>
+          <Button size="xs" variant="subtle" loading={more.isPending} onClick={() => more.mutate()} data-waiting-next="">
+            {t('issues.waiting.next', { count: Math.min(PageSize, issue.count - known.length) })}
+          </Button>
+        </Group>
       )}
     </>
   );
@@ -140,7 +172,7 @@ function hintsOf(issue: WaitingIssue, tables: readonly DocumentTableDto[], canDe
 }
 
 /** One issue "values of the source wait for an approved month": the numbers, why, and both answers side by side. */
-export function WaitingIssueRow({ issue, problem, sheetName, documentId, tables, names, activeSheet, reopen, onGo, onGoSheet }: WaitingIssueRowProps): JSX.Element {
+export function WaitingIssueRow({ issue, problem, sheetName, documentId, periodKey, tables, names, activeSheet, reopen, onGo, onGoSheet }: WaitingIssueRowProps): JSX.Element {
   const { decide, pending } = useDecision(documentId, issue);
   const canDecide = issue.blocking.some((held) => held.canDecide);
   const here = issue.blocking.filter((held) => held.canDecide && held.sheetCode !== null && sheetTabKey(held.sheetCode, held.sheetCopyId ?? null) === activeSheet);
@@ -162,7 +194,7 @@ export function WaitingIssueRow({ issue, problem, sheetName, documentId, tables,
         <Text size="xs" c="dimmed">
           {t('issues.waiting.since', { sheet: sheetName, date: formatDateTime(issue.since) })}
         </Text>
-        <ValuesTable issue={issue} tables={tables} names={names} />
+        <ValuesTable key={issue.stamp} issue={issue} documentId={documentId} periodKey={periodKey} tables={tables} names={names} />
         {hintsOf(issue, tables, canDecide, here.length > 0 && reopenable.length === 0).map((hint) => (
           <Text key={hint} size="xs" data-issue-why="">
             {hint}
@@ -200,7 +232,7 @@ export function WaitingIssueRow({ issue, problem, sheetName, documentId, tables,
   );
 }
 
-function LeftGroup({ issue, sheetName, documentId, tables, names }: WaitingContext & { readonly issue: WaitingIssue; readonly sheetName: string }): JSX.Element {
+function LeftGroup({ issue, sheetName, documentId, periodKey, tables, names }: WaitingContext & { readonly issue: WaitingIssue; readonly sheetName: string }): JSX.Element {
   const { decide, pending } = useDecision(documentId, issue);
 
   return (
@@ -211,7 +243,12 @@ function LeftGroup({ issue, sheetName, documentId, tables, names }: WaitingConte
       <Text size="xs" c="dimmed">
         {t('issues.waiting.leftBy', { sheet: sheetName, name: issue.leftBy ?? '—', date: issue.leftAt === null ? '—' : formatDateTime(issue.leftAt) })}
       </Text>
-      <ValuesTable issue={issue} tables={tables} names={names} />
+      <ValuesTable issue={issue} documentId={documentId} periodKey={periodKey} tables={tables} names={names} />
+      {issue.hiddenCount > 0 && (
+        <Text size="xs" c="dimmed" data-waiting-left-hidden="">
+          {t('issues.waiting.leftHidden', { count: issue.hiddenCount })}
+        </Text>
+      )}
       {issue.blocking.some((held) => held.canDecide) && (
         <Button size="xs" variant="default" loading={pending} onClick={() => decide(false)} data-waiting-take-back="">
           {t('issues.waiting.takeBack')}
@@ -221,7 +258,7 @@ function LeftGroup({ issue, sheetName, documentId, tables, names }: WaitingConte
   );
 }
 
-/** The quiet line at the end of the list: what was left as approved, by whom, and the way back. */
+/** The quiet line at the end of the list: which values are left as approved now, by whom, and the way back. */
 export function LeftAsApproved({ left, sheetNameOf, ...context }: WaitingContext & {
   readonly left: readonly WaitingIssue[];
   readonly sheetNameOf: (issue: WaitingIssue) => string;
@@ -234,6 +271,11 @@ export function LeftAsApproved({ left, sheetNameOf, ...context }: WaitingContext
       <Button size="xs" variant="subtle" aria-expanded={open} onClick={() => setOpen((value) => !value)} data-waiting-left-toggle="">
         {`${open ? '▴' : '▾'} ${t('issues.waiting.leftFooter', { count: left.reduce((sum, issue) => sum + issue.count, 0) })}`}
       </Button>
+      {open && (
+        <Text size="xs" c="dimmed" data-waiting-left-now="">
+          {t('issues.waiting.leftNow')}
+        </Text>
+      )}
       {open &&
         left.map((issue) => (
           <LeftGroup key={issue.stamp} issue={issue} sheetName={sheetNameOf(issue)} {...context} />
