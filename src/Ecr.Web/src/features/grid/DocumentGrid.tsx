@@ -51,7 +51,7 @@ import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
-import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
 import { CopiedEntriesType, copiedEntries, copiedTextOf, unnamedColumnOf, type ListNames } from './listClipboard';
 import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
@@ -4751,7 +4751,7 @@ export function gridColumns(
           }),
 
       // Saved width of this column for this user (FR-14.29, D-201).
-      size: columnWidth(widths[column.code], column.widthPx, column.header),
+      size: columnWidth(widths[column.code], column.widthPx, column.header, wholeNumberMinWidth(column, slice.rows.length)),
 
       // ⚠ The asterisk in the header is a SIGN, not an explanation: a screen reader and
       // mouse hover must hear/see the FULL text of the requirement, not just the

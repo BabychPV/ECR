@@ -15,6 +15,10 @@
  * what remains here is the default width and parsing of the RevoGrid event.
  */
 
+import type { ColumnDto } from '@/api/types';
+import { formatNumber } from '@/shared/format/number';
+import { isNumericColumn } from './cellValue';
+
 /** Default width when there is no saved one. */
 export const DefaultColumnWidth = 140;
 
@@ -26,14 +30,29 @@ export function columnWidth(
   userWidth: number | undefined,
   templateWidth: number | null | undefined,
   headerName?: string,
+  contentWidth = 0,
 ): number {
   if (userWidth !== undefined) return userWidth;
 
-  return Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName));
+  return Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName), contentWidth);
+}
+
+/** A digit of a cell (px) and the padding of the cell on both sides with the place of a corner mark. */
+const DigitWidth = 8.5;
+const NumberCellPadding = 32;
+
+/**
+ * A column of whole numbers has room for the number of rows of its table: a template drawn for 99 rows is filled with thousands, and «6,4…»
+ * tells no row. It is the count that decides, not the values: the rows of the next pages are not here yet.
+ */
+export function wholeNumberMinWidth(column: ColumnDto, rowCount: number): number {
+  const whole = column.dataType === 'Int' || (isNumericColumn(column) && column.scale === 0);
+
+  return whole && rowCount > 0 ? Math.ceil(formatNumber(rowCount).length * DigitWidth + NumberCellPadding) : 0;
 }
 
 /** Width of a letter of the column name (px, bold header font) and cell padding on both sides. */
-const HeaderCharWidth = 8.5;
+const HeaderCharWidth = 9.5;
 const HeaderCellPadding = 28;
 /** Ceiling: a very long word is truncated with an ellipsis rather than stretching the column. */
 const HeaderWordMaxWidth = 160;
