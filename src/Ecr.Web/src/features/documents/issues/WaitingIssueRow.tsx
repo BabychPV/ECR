@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import { Button, Group, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
@@ -60,16 +60,22 @@ function ValuesTable({ issue, documentId, periodKey, tables, names }: Omit<Waiti
   const [all, setAll] = useState(false);
   const [next, setNext] = useState<readonly WaitingIssueValue[]>([]);
   const known = [...issue.values, ...next];
+  const reading = useRef(false);
   const more = useMutation({
     mutationFn: () => getWaitingValues(documentId, periodKey, issue, known.length),
     onSuccess: (page) => setNext((before) => [...before, ...page.items]),
     // The values are others than those on the screen: the list is read again.
     onError: () => refreshCalcIssues(queryClient, documentId),
+    onSettled: () => {
+      reading.current = false;
+    },
   });
   const moreLoading = usePendingLoading(more.isPending);
-  // A second press before the answer would put the same values in twice.
+  // A second press before the answer would put the same values in twice. A flag of its own: `isPending` is known only after the next render.
   const readMore = (): void => {
-    if (!more.isPending) more.mutate();
+    if (reading.current) return;
+    reading.current = true;
+    more.mutate();
   };
   if (issue.values.length === 0) return null;
   const values = all ? known : known.slice(0, FirstValues);

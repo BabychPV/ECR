@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
@@ -201,6 +201,27 @@ describe.each(Templates)('which values were left as approved, template $sheet', 
     await waitFor(() => expect(cellOf('r102')).not.toBe(''));
     expect(nextPage).toHaveBeenCalledExactlyOnceWith(7, template.period, expect.objectContaining({ stamp: 'SEEN', left: true }), 100);
     expect(action('next')).toBeNull();
+  });
+
+  it('a second press before the answer asks once and shows no value twice', async () => {
+    const all = Array.from({ length: 103 }, (_, n) => leftValue(`r${String(n)}`));
+    let answer: (page: WaitingValuesPage) => void = () => undefined;
+    nextPage.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    openLeft({ count: 103, values: all.slice(0, 100) });
+    fireEvent.click(action('all')!);
+    fireEvent.click(action('next')!);
+    fireEvent.click(action('next')!);
+    await waitFor(() => expect(nextPage).toHaveBeenCalled());
+    fireEvent.click(action('next')!);
+    await act(async () => {
+      answer({ total: 103, items: all.slice(100) });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(action('next')).toBeNull());
+    expect(nextPage).toHaveBeenCalledTimes(1);
+    const shown = [...document.querySelectorAll('[data-waiting-cell]')].map((row) => row.getAttribute('data-waiting-cell'));
+    expect(shown).toHaveLength(103);
+    expect(new Set(shown).size).toBe(103);
   });
 
   it('counts the values the reader may not see', () => {

@@ -96,9 +96,21 @@ public sealed class SetRowActivityFilterMarksTests
     public async Task A_thousand_documents_get_one_job_each()
     {
         const int documents = 1000;
+        // As the queue in the database does: the jobs are asked for in portions.
+        _trigger.RequestsCascadesInBatch.Returns(true);
+        _trigger.RequestSourceCascadesAsync(
+                Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var asked = call.ArgAt<IReadOnlyCollection<CalculationTarget>>(0).GroupBy(t => t.DocumentId)
+                    .Select(g => (g.Key, Periods: g.Select(t => t.PeriodKey.Value).Order().ToArray())).ToList();
+                _jobs.AddRange(asked);
+                return (IReadOnlyList<SourceCascadeEnqueued>)[.. asked.Select(a => new SourceCascadeEnqueued("job", a.Periods))];
+            });
         var ofTen = await SaveForAsync(10);
         _jobs.Clear();
         _marks = 0;
+        _trigger.ClearReceivedCalls();
         var ofAll = await SaveForAsync(documents);
 
         Assert.True(ofTen > 0, "The questions to the stores are not counted.");
@@ -107,6 +119,10 @@ public sealed class SetRowActivityFilterMarksTests
         Assert.All(_jobs, job => Assert.Equal([Closed, 202609, 202610], job.Periods));
         Assert.Equal(1, _marks);
         await _months.Received(1).ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+        await _trigger.Received(documents / SourceCascadeRequests.PortionSize).RequestSourceCascadesAsync(
+            Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(), Arg.Any<CancellationToken>());
+        await _trigger.DidNotReceive().RequestSourceCascadeAsync(
+            Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(), Arg.Any<CancellationToken>());
 
         async Task<int> SaveForAsync(int count)
         {
