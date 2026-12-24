@@ -47,6 +47,7 @@ public sealed class JobRetryPolicyTests
     public void Тайм_аут_шматка_синку_не_повторює_задачу()
     {
         Assert.False(JobRetryPolicy.ShouldRetry(0, new SourceReadTimeoutException(ErrorCodes.SourceUnavailable, "шматок")));
+        Assert.False(JobRetryPolicy.ShouldRetry(0, new SourceRefreshFailedException(ErrorCodes.SourceUnavailable, "refresh")));
         Assert.True(JobRetryPolicy.ShouldRetry(0, new EcrException(ErrorCodes.SourceUnavailable, "шматок")));
         Assert.Equal(ErrorCodes.SourceUnavailable, JobRetryPolicy.ErrorCodeOf(new SourceReadTimeoutException(ErrorCodes.SourceUnavailable, "x")));
     }

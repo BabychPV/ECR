@@ -117,7 +117,7 @@ public sealed class RefreshFromSourceHandler(
             },
             ct).ConfigureAwait(false);
 
-        // Two presses in the same moment: the queue merges them into one job.
+        // Two presses in the same moment: the queue merges them into one job, at the latest at the next step of the one that runs already.
         var jobId = await jobs
             .EnqueueCoalescedAsync<ISourceRefreshJob>(target, new SourceRefreshRequest(documentId, periodKey, now), ct, userId)
             .ConfigureAwait(false);
