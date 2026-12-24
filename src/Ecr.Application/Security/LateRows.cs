@@ -39,14 +39,104 @@ public static class LateRows
             IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> cells,
             CancellationToken ct)
     {
+        var content = await ContentAsync(rows, view, periodKey, rowIds, cells, ct).ConfigureAwait(false);
+        return (content.RowIds, content.Cells);
+    }
+
+    /// <summary>The same with the columns that were left out: whoever asks for required values does not ask for theirs.</summary>
+    /// <param name="rows">Rows.</param>
+    /// <param name="view">What the rows are read for.</param>
+    /// <param name="periodKey">Month of the instances.</param>
+    /// <param name="rowIds">Rows by instance.</param>
+    /// <param name="cells">Cells by instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<MonthContent> ContentAsync(
+        IRowStore rows,
+        LateRowsOf view,
+        PeriodKey periodKey,
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
+        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> cells,
+        CancellationToken ct)
+    {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(rowIds);
         ArgumentNullException.ThrowIfNull(cells);
 
+        if (rowIds.Count == 0)
+        {
+            return new MonthContent(rowIds, cells, []);
+        }
+
         var late = await rows.GetLateRowIdsAsync([.. rowIds.Keys], periodKey, view, ct).ConfigureAwait(false);
-        return late.Count == 0
-            ? (rowIds, cells)
-            : (rowIds.ToDictionary(i => i.Key, i => Without(i.Value, late)), cells.ToDictionary(i => i.Key, i => Without(i.Value, late)));
+        if (late.Count > 0)
+        {
+            rowIds = rowIds.ToDictionary(i => i.Key, i => Without(i.Value, late));
+            cells = cells.ToDictionary(i => i.Key, i => Without(i.Value, late));
+        }
+
+        List<LateColumn> columns =
+            [.. (await rows.GetLateColumnsAsync([.. rowIds.Keys], periodKey, view, ct).ConfigureAwait(false)).Where(c => c.IsLeftOut)];
+        return new MonthContent(rowIds, WithoutColumns(cells, columns, periodKey, rowIds), columns);
+    }
+
+    /// <summary>The cells with the late columns empty in every row.</summary>
+    /// <param name="cells">Cells by instance.</param>
+    /// <param name="columns">Late columns; those that are not left out change nothing.</param>
+    /// <param name="periodKey">Month of the instances.</param>
+    /// <param name="rowIds">Rows by instance.</param>
+    /// <remarks>An explicit emptiness and not a missing cell: a missing one takes the default of the column or of the row.</remarks>
+    public static IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> WithoutColumns(
+        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> cells,
+        IReadOnlyCollection<LateColumn> columns,
+        PeriodKey periodKey,
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(rowIds);
+
+        var byInstance = columns.Where(c => c.IsLeftOut).ToLookup(c => c.TableInstanceId);
+        if (byInstance.Count == 0)
+        {
+            return cells;
+        }
+
+        var result = new Dictionary<long, IReadOnlyList<CellRecord>>(cells);
+        foreach (var instance in byInstance)
+        {
+            result[instance.Key] = WithoutColumns(
+                cells.GetValueOrDefault(instance.Key) ?? [], [.. instance], periodKey,
+                rowIds.TryGetValue(instance.Key, out var ids) ? ids.Values : []);
+        }
+
+        return result;
+    }
+
+    /// <summary>The cells of one instance with the late columns empty in the rows given.</summary>
+    /// <param name="cells">Cells.</param>
+    /// <param name="columns">Late columns of the instance; those that are not left out change nothing.</param>
+    /// <param name="periodKey">Month of the instance.</param>
+    /// <param name="rowIds">Rows that are read.</param>
+    public static IReadOnlyList<CellRecord> WithoutColumns(
+        IReadOnlyList<CellRecord> cells, IReadOnlyCollection<LateColumn> columns, PeriodKey periodKey, IEnumerable<long> rowIds)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(rowIds);
+
+        List<LateColumn> leftOut = [.. columns.Where(c => c.IsLeftOut)];
+        if (leftOut.Count == 0)
+        {
+            return cells;
+        }
+
+        var ids = leftOut.Select(c => c.ColumnDefId).ToHashSet();
+        return
+        [
+            .. cells.Where(c => !ids.Contains(c.Address.ColumnDefId)),
+            .. rowIds.SelectMany(row => leftOut.Select(c =>
+                new CellRecord(new CellAddress(periodKey, row, c.ColumnDefId), c.TableDefId, CellValueData.Empty))),
+        ];
     }
 
     /// <summary>
@@ -94,3 +184,22 @@ public static class LateRows
 /// <param name="Live">Number of the live rows, the late ones included: what the table itself says.</param>
 /// <param name="Late">Ids of the late rows.</param>
 public sealed record PageRows(IReadOnlyDictionary<string, long> Shown, int Live, IReadOnlySet<long> Late);
+
+/// <summary>What a month or its page consists of: without the late rows, with the late columns empty.</summary>
+/// <param name="RowIds">Rows by instance.</param>
+/// <param name="Cells">Cells by instance.</param>
+/// <param name="LeftOut">The columns that are empty because they came after the approval.</param>
+public sealed record MonthContent(
+    IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> RowIds,
+    IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> Cells,
+    IReadOnlyList<LateColumn> LeftOut)
+{
+    /// <summary>The columns of an instance the month was approved without.</summary>
+    /// <param name="tableInstanceId">Table instance.</param>
+    public IReadOnlySet<int> LateColumnsOf(long tableInstanceId)
+        => LeftOut.Count == 0
+            ? NoColumns
+            : LeftOut.Where(c => c.TableInstanceId == tableInstanceId).Select(c => c.ColumnDefId).ToHashSet();
+
+    private static readonly IReadOnlySet<int> NoColumns = new HashSet<int>();
+}

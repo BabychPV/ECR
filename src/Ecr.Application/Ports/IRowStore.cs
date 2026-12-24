@@ -458,6 +458,19 @@ public interface IRowStore
         => Task.FromResult<IReadOnlySet<long>>(new HashSet<long>());
 
     /// <summary>
+    /// The common columns of the table instances that were added to the template after an approval (<c>LateColumnRule</c>). Whoever
+    /// shows or counts the values of a month asks for them together with the late rows. One command for any number of instances.
+    /// </summary>
+    /// <param name="tableInstanceIds">Table instances of the month.</param>
+    /// <param name="periodKey">The month.</param>
+    /// <param name="view">What the values are read for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles that know no approvals) knows of none; the real one is <c>RowStore</c>.</remarks>
+    public Task<IReadOnlyList<Security.LateColumn>> GetLateColumnsAsync(
+        IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, Security.LateRowsOf view, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<Security.LateColumn>>([]);
+
+    /// <summary>
     /// R4: gives the tables of a month the rows of the year they lack: those added while the month was approved. A row deleted in the
     /// month is not brought back. The added rows are journalled, so the results of the month count as out of date.
     /// </summary>
