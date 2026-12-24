@@ -415,8 +415,8 @@ public sealed class ConsistencyIssueReader(EcrDbContext db) : IConsistencyIssueR
             .ConfigureAwait(false);
 
     /// <summary>
-    /// Умова пошуку: текст, код правила або номер сутності. ⛔ У тексті-конверті шукається лише за підстановками, КРІМ номерів
-    /// документів (<c>documentId</c>, <c>sourceDocumentId</c>): читач, якому номер показано рискою, не підтверджує його добіркою.
+    /// The search: text, code of a rule or number of an entity. ⛔ In the envelope of a text only the arguments are searched, EXCEPT the
+    /// numbers of documents (<c>documentId</c>, <c>sourceDocumentId</c>): a reader who is shown a dash must not confirm the number.
     /// </summary>
     private const string QueryPredicate = """
         AND ((ISJSON(Message) = 0 AND Message LIKE @q ESCAPE N'\')
