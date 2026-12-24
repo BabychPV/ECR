@@ -31,9 +31,17 @@ public sealed partial class ReportViewYearComputedTests
             await ExecuteAsync($"""
                 INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
                 VALUES (209901, {january.R1}, {v.Cols["TYPED"]}, {v.TableId}, 3, 0),
-                       (209901, {january.R2}, {v.Cols["CALC"]}, {v.TableId}, 6, 1),
-                       (209903, {march.R2}, {v.Cols["CALC"]}, {v.TableId}, 7, 1)
+                       (209901, {january.R2}, {v.Cols["CALC"]}, {v.TableId}, 6, 1)
                 """);
+            if (rowMonths)
+            {
+                // The number of March from before the months of the rows were known: it stays stored and is not shown.
+                await ExecuteAsync($"""
+                    INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                    VALUES (209903, {march.R2}, {v.Cols["CALC"]}, {v.TableId}, 7, 1)
+                    """);
+            }
+
             await GenerateAsync(v.VersionId, routing: false);
 
             foreach (var view in new[] { Sanitize($"v_{tpl}_S_T_v1"), Sanitize($"v_{tpl}_S_T") })
@@ -44,10 +52,10 @@ public sealed partial class ReportViewYearComputedTests
                     .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r[0]} {r[1]} {(decimal?)r[2]:0.#}/{(decimal?)r[3]:0.#}"))
                     .ToList();
 
-                // Without months of rows the table belongs to the whole year: its first month, and a later one only where it holds something.
+                // Without months of rows the table belongs to the whole year and is shown in its first month.
                 string[] expected = rowMonths
                     ? ["209901 R1 3/", "209901 R2 /6", "209903 R1 3/", "209903 R2 /6", "209909 R1 3/", "209909 R2 /6"]
-                    : ["209901 R1 3/", "209901 R2 /6", "209903 R2 /6"];
+                    : ["209901 R1 3/", "209901 R2 /6"];
                 Assert.True(expected.SequenceEqual(shown), $"{view}: {string.Join("; ", shown)}");
             }
         }
