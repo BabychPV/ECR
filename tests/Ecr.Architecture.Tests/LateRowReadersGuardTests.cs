@@ -126,6 +126,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Whole, 30, "Archives and restores all rows."),
         ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Open, 25, "Report views: the first month carries the values of the whole year, so its late rows stay. The rows hidden in other months are left out."),
         ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Whole, 7, "The archive table itself."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql"] = (Use.Open, 2, "Which months of a year sheet have a value; takes the rows the report views show, so it is decided together with 05-rpt-views.sql."),
         ["src/Ecr.Infrastructure/Persistence/Sql/integrity/data-integrity-invariants.sql"] = (Use.Whole, 3, "Integrity checks over all rows."),
         ["src/Ecr.Infrastructure/Persistence/SystemHealthStore.cs"] = (Use.Known, 1, "Values of the month; an approved month takes none for a late row."),
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = (Use.Shown, 4, "Fill counters of the month."),
