@@ -83,9 +83,12 @@ internal static class DocumentIssueCounts
                                 st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, PRIMARY KEY (d, p));
         INSERT INTO @sources (d, j, p, na, ms, st)
         SELECT d.Id, d.ProjectId, k.p, k.na, k.ms, k.st
-        FROM OPENJSON(@issueSources) WITH (j int, t int, p int, na int, ms int, st nvarchar(64)) k
+        FROM OPENJSON(@issueSources) WITH (j int, t int, p int, na int, ms int, st nvarchar(64), d bigint) k
         JOIN doc.Document d ON d.ProjectId = k.j AND (d.TemplateId = k.t OR (d.TemplateId IS NULL AND k.t IS NULL))
-        JOIN @docs x ON x.d = d.Id;
+        JOIN @docs x ON x.d = d.Id
+        WHERE k.d IS NULL;
+        -- A document whose approval reads a source of its own.
+        UPDATE k SET ms = 1 FROM @sources k JOIN OPENJSON(@issueSources) WITH (d bigint, p int) o ON o.d = k.d AND o.p = k.p;
         -- An approved month of the document does not wait for the source any more.
         UPDATE k SET na = 0 FROM @sources k
         WHERE k.na > 0
@@ -245,15 +248,19 @@ internal static class DocumentIssueCounts
             INSERT INTO @older (d)
             SELECT DISTINCT k.d
             FROM @sources k
-            CROSS APPLY (SELECT MAX(r.Id) AS id FROM calc.CalculationRun r
-                         WHERE r.ProjectId = k.j AND r.PeriodKey = k.p AND r.Status = N'{CalculationRun.CurrentStatus}'
-                           AND r.CalcSubjectId IS NULL AND (r.DocumentId = k.d OR r.DocumentId IS NULL)) run
-            LEFT JOIN @checks c ON c.d = k.d AND c.p = k.p
-            LEFT JOIN wf.ValidationResult v ON v.Id = c.id
-            OUTER APPLY (SELECT CAST(v.MessagesJson AS nvarchar(200)) AS head) h
+            -- At most one current run of the document and one of the whole project: two seeks, not all runs of the month for each document.
+            CROSS APPLY (SELECT MAX(two.Id) AS id
+                         FROM (SELECT r.Id FROM calc.CalculationRun r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.ProjectId = k.j AND r.PeriodKey = k.p AND r.DocumentId = k.d
+                                 AND r.CalcSubjectId IS NULL AND r.Status = N'{CalculationRun.CurrentStatus}'
+                               UNION ALL
+                               SELECT r.Id FROM calc.CalculationRun r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.ProjectId = k.j AND r.PeriodKey = k.p AND r.DocumentId IS NULL
+                                 AND r.CalcSubjectId IS NULL AND r.Status = N'{CalculationRun.CurrentStatus}') two) run
+            LEFT JOIN @heads h ON h.d = k.d AND h.p = k.p
             WHERE k.st IS NOT NULL AND run.id IS NOT NULL
               AND (h.head IS NULL OR LEFT(h.head, LEN(@issueSavedStart) + 1) <> N'[' + @issueSavedStart
-                   OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), h.head) = 0);
+                   OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), LEFT(h.head, 200)) = 0);
 
         SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
                CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast
