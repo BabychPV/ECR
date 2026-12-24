@@ -128,6 +128,25 @@ public sealed class MethodologyDocumentIntentHandler(EcrDbContext db, ICalculati
     }
 }
 
+/// <summary>
+/// The dependents of a source that is read in another state, in one year: the same job that
+/// <see cref="Application.Calculations.Sources.SwitchDocumentSourceStateHandler"/> queues.
+/// </summary>
+public sealed class SourceStateIntentHandler(IBackgroundJobScheduler jobs) : IRecalcIntentHandler
+{
+    /// <inheritdoc />
+    public string Kind => RecalcIntents.SourceState;
+
+    /// <inheritdoc />
+    public async Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct)
+    {
+        var p = RecalcIntents.Read<RecalcIntents.SourceStatePayload>(payloadJson);
+        await jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(p.Target, p.Request, ct, createdByUserId: p.UserId)
+            .ConfigureAwait(false);
+        return new RecalcIntentOutcome(true);
+    }
+}
+
 /// <summary>A4 handler (integ-recalc-self-heal): <see cref="SourceApprovalChangeTrigger.ApplyApprovalChangeAsync"/>.</summary>
 /// <remarks>
 /// ⛔ The consumers of a source document are documents of ITS project (<see cref="SourceLink.Target"/>), so an archived source

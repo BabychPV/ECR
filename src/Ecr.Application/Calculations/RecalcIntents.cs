@@ -34,6 +34,12 @@ public static class RecalcIntents
     /// </summary>
     public const string DocumentPeriods = "DocumentPeriods";
 
+    /// <summary>
+    /// A source is read in another state from now on: its dependents in one year (<see cref="Sources.SwitchDocumentSourceStateHandler"/>).
+    /// The key is the target of the job it turns into.
+    /// </summary>
+    public const string SourceState = "SourceState";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>A1 intent.</summary>
@@ -111,6 +117,14 @@ public static class RecalcIntents
                 new DocumentPeriodsPayload(projectId, documents));
     }
 
+    /// <summary>Intent of <see cref="SourceState"/>.</summary>
+    /// <remarks>Another switch of the same source and year is the same work: the job reads the state that is stored when it runs.</remarks>
+    /// <param name="target">Target of the job.</param>
+    /// <param name="request">What the job does.</param>
+    /// <param name="userId">Who has switched the state.</param>
+    public static RecalcIntent ForSourceState(string target, RegistryImpactRecalculationRequest request, int userId)
+        => Create(SourceState, target, new SourceStatePayload(target, request, userId));
+
     /// <summary>Reads a payload.</summary>
     /// <typeparam name="T">Payload type of the kind.</typeparam>
     /// <param name="json">Stored payload.</param>
@@ -145,6 +159,9 @@ public static class RecalcIntents
     public sealed record SourceApprovalPayload(
         long DocumentId, int SheetDefId, int PeriodKey, SourceApprovalChange Change, int? UserId,
         ApprovedRecalculationOverride? ApprovedOverride, DateTime At);
+
+    /// <summary>Payload of <see cref="SourceState"/>.</summary>
+    public sealed record SourceStatePayload(string Target, RegistryImpactRecalculationRequest Request, int UserId);
 
     /// <summary>Payload of <see cref="DocumentPeriods"/>.</summary>
     public sealed record DocumentPeriodsPayload(int ProjectId, IReadOnlyList<DocumentPeriodsItem> Documents);
