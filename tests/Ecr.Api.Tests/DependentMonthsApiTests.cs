@@ -308,28 +308,12 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         const int Next = View + 1;
         var s = await ArrangeAsync().ConfigureAwait(true);
         await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Next)).ConfigureAwait(true);
-        await using (var db = s.Builder.CreateContext())
-        {
-            var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes["M10"]}]", ExpressionDialect.Template);
-            formula.AssignColumn(s.ColumnIds["M11"]);
-            db.FormulaDefs.Add(formula);
-            await db.SaveChangesAsync().ConfigureAwait(true);
-            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
-                formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds["M10"],
-                filterJson: null, periodOffset: null, sortOrder: 0));
-            await db.SaveChangesAsync().ConfigureAwait(true);
-
-            // A year sheet: every month keeps its own column, computed ones too.
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {s.Doc.TemplateVersionId}")
-                .ConfigureAwait(true);
-        }
-
+        await TakeOverAsync(s).ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 5m))).ConfigureAwait(true);
         await RecalculateAsync(app, s).ConfigureAwait(true);
-        Assert.Equal([(Next, 5m)], await StoredAsync(s, "M11").ConfigureAwait(true));
+        Assert.Equal(5m, await NumberOfAsync(s, Next).ConfigureAwait(true));
         await CurrentRunAsync(s, Next).ConfigureAwait(true);
         Assert.False(await OutOfDateAsync(s, Next).ConfigureAwait(true));
         await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
@@ -344,11 +328,71 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
         await RecalculateAsync(app, s).ConfigureAwait(true);
         Assert.Equal([(View, 7m)], await StoredAsync(s, "M10").ConfigureAwait(true));
-        Assert.Equal([(Next, 5m)], await StoredAsync(s, "M11").ConfigureAwait(true));
+        Assert.Equal(5m, await NumberOfAsync(s, Next).ConfigureAwait(true));
         Assert.True(
             await OutOfDateAsync(s, Next).ConfigureAwait(true),
             "October was changed to 7 without a refusal, approved November still takes over 5 and looks current");
     }
+
+    /// <summary>
+    /// The same, seen from October: a computed cell of a year sheet that is no formula COLUMN (a formula of one cell, as in a balance) is kept
+    /// in every month. The number of approved November must be the same one from every month.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task An_approved_month_has_one_number_seen_from_every_month()
+    {
+        const int Next = View + 1;
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Next)).ConfigureAwait(true);
+        await TakeOverAsync(s).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 5m))).ConfigureAwait(true);
+        await RecalculateAsync(app, s).ConfigureAwait(true);
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+
+        using var edit = await PatchAsync(client, s, ("M10", 7m)).ConfigureAwait(true);
+        await RecalculateAsync(app, s).ConfigureAwait(true);
+
+        Assert.Equal([(View, edit.StatusCode == HttpStatusCode.OK ? 7m : 5m)], await StoredAsync(s, "M10").ConfigureAwait(true));
+        Assert.Equal(5m, await NumberOfAsync(s, Next).ConfigureAwait(true));
+
+        // What the person sees in the table opened in October, in the column of November.
+        var row = (await SliceAsync(client, s).ConfigureAwait(true)).GetProperty("rows").EnumerateArray()
+            .Single(r => r.GetProperty("rowKey").GetString() == s.RowKeys[0]);
+        Assert.Contains("\"" + s.ColumnCodes["M11"] + "\"", row.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var shown = System.Text.RegularExpressions.Regex.Match(
+            row.GetRawText(), "\"" + s.ColumnCodes["M11"] + "\":[^,}]*?(?<n>-?[0-9]+(\\.[0-9]+)?)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        Assert.True(
+            shown.Success && decimal.Parse(shown.Groups["n"].Value, CultureInfo.InvariantCulture) == 5m,
+            $"approved November is 5 in its own month, October shows: {row.GetRawText()}");
+    }
+
+    /// <summary>November = October, as an opening stock; a year sheet.</summary>
+    private static async Task TakeOverAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes["M10"]}]", ExpressionDialect.Template);
+        formula.AssignColumn(s.ColumnIds["M11"]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+            formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds["M10"],
+            filterJson: null, periodOffset: null, sortOrder: 0));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        // A year sheet: every month keeps its own column, computed ones too.
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {s.Doc.TemplateVersionId}")
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The number of November in the instance of a month.</summary>
+    private static async Task<decimal?> NumberOfAsync(Scenario s, int period)
+        => (await StoredAsync(s, "M11").ConfigureAwait(false)).Where(v => v.Period == period).Select(v => (decimal?)v.Value).SingleOrDefault();
 
     /// <summary>Waits until the worker of the host has done what the edit queued, in every month.</summary>
     private static async Task RecalculateAsync(EcrApiFactory app, Scenario s)
