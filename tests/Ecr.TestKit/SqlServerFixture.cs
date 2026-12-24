@@ -152,7 +152,7 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
     {
         DatabaseName = (Environment.GetEnvironmentVariable("ECR_TEST_DB") ?? DefaultDatabaseName()) + _nameSuffix;
 
-        string? serverConnection = null; // evidence only, never merge: the server of this lane
+        var serverConnection = Environment.GetEnvironmentVariable(LocalServerVariable + "_NONE"); // evidence only, never merge: the server of this lane
         if (string.IsNullOrWhiteSpace(serverConnection))
         {
             // Образ задається конструктором: беспараметричний MsSqlBuilder
