@@ -27,7 +27,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-common-column-freshness")]
-public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
+public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
 {
     private readonly List<int> _yearVersions = [];
 

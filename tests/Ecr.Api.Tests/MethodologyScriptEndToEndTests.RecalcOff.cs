@@ -1,15 +1,20 @@
 // tests/Ecr.Api.Tests/MethodologyScriptEndToEndTests.RecalcOff.cs
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -28,6 +33,9 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         /// <summary>A year with month columns: the input is a common column kept in January, November is submitted.</summary>
         CommonColumnOfTheYear,
+
+        /// <summary>The same, but the methodology reads a common column that a formula calculates from the input.</summary>
+        FormulaInACommonColumn,
     }
 
     /// <summary>Why no recalculation follows the edit.</summary>
@@ -43,13 +51,15 @@ public sealed partial class MethodologyScriptEndToEndTests
         Follows,
     }
 
-    private sealed record InputWorld(Stand Edited, Stand Month, int FormulaColumnId, string FormulaCode);
+    // Read: the number the methodology reads before the edit.
+    private sealed record InputWorld(Stand Edited, Stand Month, int FormulaColumnId, string FormulaCode, decimal Read = 10m);
 
     [Theory]
     [InlineData(InputPlace.PageOfTheMonth, NoRecalculation.SwitchedOff)]
     [InlineData(InputPlace.PageOfTheMonth, NoRecalculation.DocumentTooLarge)]
     [InlineData(InputPlace.CommonColumnOfTheYear, NoRecalculation.SwitchedOff)]
     [InlineData(InputPlace.CommonColumnOfTheYear, NoRecalculation.DocumentTooLarge)]
+    [InlineData(InputPlace.FormulaInACommonColumn, NoRecalculation.SwitchedOff)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-common-column-freshness")]
@@ -70,10 +80,65 @@ public sealed partial class MethodologyScriptEndToEndTests
                 && check.Body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)
                 && submitted.Status == HttpStatusCode.UnprocessableEntity
                 && submitted.Body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal),
-                $"{place}, {why}: input 30, right are formula 60 and methodology 90. Shown: {seen}, {shown}. Check names it: "
+                $"{place}, {why}: input 30, right is formula 60. Shown: {seen}, {shown}. Check names it: "
                 + $"{check.Body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal)}. "
                 + $"Submit: {(int)submitted.Status} {submitted.Body}");
         }).ConfigureAwait(true);
+
+    /// <summary>
+    /// The mark for a value that a formula wrote cannot be written once: the value goes back with it, and the next attempt of the job writes
+    /// both. The number of the formula is never there without the mark.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-common-column-freshness")]
+    public async Task A_mark_that_fails_once_still_stops_the_submission()
+    {
+        var fault = new MarkFailsOnce();
+        await OnWorldAsync(
+            InputPlace.FormulaInACommonColumn, NoRecalculation.SwitchedOff,
+            async (app, w, u) =>
+            {
+                fault.Armed = true;
+                await PatchCellAsync(app, u.Worker, w.Edited, rowIndex: 0, 30m).ConfigureAwait(false);
+
+                // The next attempt of the job comes half a minute later.
+                var seen = string.Empty;
+                for (var deadline = DateTime.UtcNow.AddMinutes(3);
+                     DateTime.UtcNow < deadline && !seen.StartsWith("formula 60", StringComparison.Ordinal);
+                     await Task.Delay(500).ConfigureAwait(false))
+                {
+                    seen = await SeenAsync(u, w).ConfigureAwait(false);
+                }
+
+                await SettleAsync(app, w).ConfigureAwait(false);
+                Assert.False(fault.Armed, "No mark was tried.");
+                Assert.Equal("formula 60, methodology 60, marked out of date: True", await SeenAsync(u, w).ConfigureAwait(false));
+                using var author = await SignInAsync(app, ["Document.View"], w.Month, GrantLevel.Submit).ConfigureAwait(false);
+                var submitted = await SubmitMonthAsync(author, w).ConfigureAwait(false);
+                Assert.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, submitted.Body, StringComparison.Ordinal);
+            },
+            fault).ConfigureAwait(true);
+    }
+
+    private sealed class MarkFailsOnce : DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && command.CommandText.Contains("INSERT aud.RowChange", StringComparison.Ordinal)
+                && command.Parameters.Cast<DbParameter>().Any(p => p.Value is CellChangeOrigins.ReadByOtherMonth))
+            {
+                Armed = false;
+                throw new InvalidOperationException("The mark cannot be written.");
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     /// <summary>The control: after the recalculation of the month nothing is marked and the submission is taken.</summary>
     [Theory]
@@ -153,11 +218,12 @@ public sealed partial class MethodologyScriptEndToEndTests
         return (card.GetProperty("resultsStale").GetBoolean(), line.GetProperty("resultsStale").GetBoolean());
     }
 
-    private async Task OnWorldAsync(InputPlace place, NoRecalculation why, Func<EcrApiFactory, InputWorld, Users, Task> act)
+    private async Task OnWorldAsync(
+        InputPlace place, NoRecalculation why, Func<EcrApiFactory, InputWorld, Users, Task> act, params IInterceptor[] interceptors)
     {
         var w = place == InputPlace.PageOfTheMonth
             ? await PageWorldAsync().ConfigureAwait(false)
-            : await YearWorldAsync().ConfigureAwait(false);
+            : await YearWorldAsync(place == InputPlace.FormulaInACommonColumn).ConfigureAwait(false);
         try
         {
             using var app = new EcrApiFactory(sql)
@@ -167,18 +233,19 @@ public sealed partial class MethodologyScriptEndToEndTests
                     [EditAutoRecalculation.EnabledKey] = why == NoRecalculation.SwitchedOff ? "false" : "true",
                     [EditAutoRecalculation.MaxRowsKey] = why == NoRecalculation.DocumentTooLarge ? "1" : "100000",
                 },
+                ExtraServices = services => services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(interceptors)),
             };
             var u = await SignInAllAsync(app, w.Month).ConfigureAwait(false);
             var m = await CreateScriptVersionAsync(u.Author, "O").ConfigureAwait(false);
             await SaveTextAsync(
                 u.Author, m,
                 $"rows from {w.Month.TableCode} where row.{w.Month.KindColumn} == \"gas\";\noutput OUT_A : t = row.{w.Month.ValueColumn} * 3;").ConfigureAwait(false);
-            await AddGoldenAsync(u.Author, m, w.Month, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":30}""").ConfigureAwait(false);
+            await AddGoldenAsync(u.Author, m, w.Month, rowIndex: 0, value: w.Read, extra: [], expected: $$"""{"OUT_A":{{Text(w.Read * 3)}}}""").ConfigureAwait(false);
             await PublishAsync(u.Publisher, m).ConfigureAwait(false);
             await SettleAsync(app, w).ConfigureAwait(false);
             await RecalculateAsync(app, u.Worker, w.Month).ConfigureAwait(false);
             await SettleAsync(app, w).ConfigureAwait(false);
-            Assert.Equal("formula 20, methodology 30, marked out of date: False", await SeenAsync(u, w).ConfigureAwait(false));
+            Assert.Equal($"formula 20, methodology {Text(w.Read * 3)}, marked out of date: False", await SeenAsync(u, w).ConfigureAwait(false));
 
             await act(app, w, u).ConfigureAwait(false);
         }
@@ -233,14 +300,15 @@ public sealed partial class MethodologyScriptEndToEndTests
     }
 
     /// <summary>January keeps the kind and the value; November has its formula column and its calculated column.</summary>
-    private async Task<InputWorld> YearWorldAsync()
+    /// <param name="formulaIsCommon">The methodology reads a common column with a formula instead of the value.</param>
+    private async Task<InputWorld> YearWorldAsync(bool formulaIsCommon)
     {
         const int january = 209901;
         const int november = 209911;
         var now = DateTime.UtcNow;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            january, columnCount: 2, rowCount: 2, rowMode: TableRowMode.Fixed,
+            january, columnCount: formulaIsCommon ? 3 : 2, rowCount: 2, rowMode: TableRowMode.Fixed,
             layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
         var instance = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(november)).ConfigureAwait(false);
         await IncludeSheetAsync(builder, doc).ConfigureAwait(false);
@@ -252,7 +320,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await db.SaveChangesAsync().ConfigureAwait(false);
         var codes = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == doc.TableDefId)
             .ToDictionaryAsync(c => c.Id, c => c.Code).ConfigureAwait(false);
-        var formulaColumn = doc.MonthColumnDefIds[10];
+        var formulaColumn = formulaIsCommon ? doc.ColumnDefIds[2] : doc.MonthColumnDefIds[10];
         await AddDoublingFormulaAsync(builder, doc, codes[doc.ColumnDefIds[1]], formulaColumn).ConfigureAwait(false);
 
         var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId).ConfigureAwait(false);
@@ -277,6 +345,12 @@ public sealed partial class MethodologyScriptEndToEndTests
                 new CellAddress(doc.PeriodKey, doc.RowIds[row], doc.ColumnDefIds[0]), doc.TableDefId, new CellValueData { ValueString = kind }));
             db.CellValues.Add(new CellValue(
                 new CellAddress(doc.PeriodKey, doc.RowIds[row], doc.ColumnDefIds[1]), doc.TableDefId, new CellValueData { ValueNumeric = value }));
+            if (formulaIsCommon)
+            {
+                db.CellValues.Add(new CellValue(
+                    new CellAddress(doc.PeriodKey, doc.RowIds[row], formulaColumn), doc.TableDefId,
+                    new CellValueData { ValueNumeric = value * 2, IsCalculated = true }));
+            }
         }
 
         await db.SaveChangesAsync().ConfigureAwait(false);
@@ -291,8 +365,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         {
             PeriodKey = november,
             Document = doc with { PeriodKey = new PeriodKey(november), TableInstanceId = instance.TableInstanceId, RowIds = instance.RowIds },
+            ValueColumn = formulaIsCommon ? codes[formulaColumn] : edited.ValueColumn,
         };
-        return new InputWorld(edited, month, formulaColumn, codes[formulaColumn]);
+        return new InputWorld(edited, month, formulaColumn, codes[formulaColumn], formulaIsCommon ? 20m : 10m);
     }
 
     private static async Task IncludeSheetAsync(TestDocumentBuilder builder, TestDocument doc)
