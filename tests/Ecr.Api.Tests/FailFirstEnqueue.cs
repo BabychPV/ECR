@@ -129,6 +129,7 @@ internal class FailFirstEnqueue : DispatchProxy
             return Call(targetMethod, args);
         }
 
+        Console.WriteLine($"EV ENQUEUE {(args![0] is string one ? one : System.Text.Json.JsonSerializer.Serialize(args[0]))} {string.Join(" < ", Environment.StackTrace.Split('\n').Where(l => l.Contains("Ecr.", StringComparison.Ordinal)).Select(l => l.Trim().Split('(')[0]).Take(14))}");
         if (_plan.TakeFailure())
         {
             return targetMethod.ReturnType == typeof(Task<string>)

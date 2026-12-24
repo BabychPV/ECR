@@ -33,6 +33,14 @@ public sealed partial class DocumentVersionMigrationTests
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
+        await using (var ev = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            foreach (var w in await ev.RecalcOutbox.AsNoTracking().Where(x => x.DispatchedAt == null).ToListAsync().ConfigureAwait(true))
+            {
+                Console.WriteLine($"EV WAITING {w.Id} {w.Kind} {w.DedupKey} created {w.CreatedAt:O} due {w.AvailableAt:O} attempts {w.Attempts} {w.PayloadJson}");
+            }
+        }
+
         await MigrateAsync(client, s, app).ConfigureAwait(true);
 
         await FailFirstEnqueue.AssertHealedAsync(plan, outbox: true).ConfigureAwait(true);

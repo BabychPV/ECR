@@ -499,6 +499,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         var doc = await builder.BuildAsync(
             periodKey, columnCount: target == Target.TableRenamedDropsC4AddsZ ? 4 : 3, rowCount: 2,
             rowMode: target == Target.KeepsMixedMode ? TableRowMode.Mixed : TableRowMode.Fixed).ConfigureAwait(false);
+        Console.WriteLine($"EV DOCUMENT {doc.DocumentId} {periodKey} {string.Join(" < ", Environment.StackTrace.Split('\n').Where(l => l.Contains("DocumentVersionMigrationTests", StringComparison.Ordinal)).Select(l => l.Trim().Split('(')[0]))}");
         var tag = doc.SheetCode["SHEET".Length..];
         var now = new DateTime(2026, 1, 16, 9, 0, 0, DateTimeKind.Utc);
 
