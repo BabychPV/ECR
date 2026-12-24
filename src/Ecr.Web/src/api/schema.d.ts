@@ -62077,14 +62077,14 @@ export interface components {
         };
         /** @description What the publication of a template version connects by itself, before the press and after it. */
         TemplateConnectionsDto: {
-            /** @description The connected columns by table and methodology; the first ones of a long list. */
+            /** @description The connected columns by table and methodology. */
             connected: components["schemas"]["ConnectedColumnsDto"][];
             /**
              * Format: int32
              * @description Columns connected to a methodology.
              */
             connectedColumns: number;
-            /** @description The columns that stay empty by table and reason; the first ones of a long list. */
+            /** @description The columns that stay empty by table and reason. */
             left: components["schemas"]["LeftColumnsDto"][];
             /**
              * Format: int32

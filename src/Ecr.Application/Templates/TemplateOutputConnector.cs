@@ -88,7 +88,7 @@ public sealed class TemplateOutputConnector(
     /// <summary>
     /// The calculated months of documents that already use the version: out of date from the commit on, and queued by the dispatcher. The
     /// same parts and the same gate as after a publication of a methodology (<see cref="MethodologyPublishedIntentHandler"/>), but only for
-    /// the documents of this version: nothing changed for the others.
+    /// the years in which a document runs on this version: nothing changed for the others.
     /// </summary>
     /// <remarks>Inside the transaction of the publication, after the bindings are saved. An approved month keeps its bindings (R4).</remarks>
     /// <param name="plan">Plan.</param>
@@ -101,11 +101,13 @@ public sealed class TemplateOutputConnector(
             return;
         }
 
-        var documents = await store.ListDocumentIdsAsync(plan.TemplateVersionId, ct).ConfigureAwait(false);
-        if (documents.Count == 0)
+        var years = (await store.ListDocumentYearsAsync(plan.TemplateVersionId, ct).ConfigureAwait(false)).ToHashSet();
+        if (years.Count == 0)
         {
             return;
         }
+
+        var documents = years.Select(y => y.DocumentId).Distinct().ToList();
 
         var months = new Dictionary<(long DocumentId, int PeriodKey), int>();
         foreach (var methodologyId in plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId).Distinct().Order())
@@ -113,7 +115,8 @@ public sealed class TemplateOutputConnector(
             var own = plan.Versions.Where(v => v.MethodologyId == methodologyId).ToList();
             var calculated = await bindings
                 .ListBoundDocumentPeriodsAsync(methodologyId, DateOnly.MinValue, null, documents, ct).ConfigureAwait(false);
-            foreach (var month in calculated.Where(m => InForce(own, m.PeriodEnd) is not null))
+            foreach (var month in calculated.Where(m => years.Contains(new DocumentYear(m.DocumentId, m.PeriodKey / 100))
+                                                          && InForce(own, m.PeriodEnd) is not null))
             {
                 months.TryAdd((month.DocumentId, month.PeriodKey), methodologyId);
             }
