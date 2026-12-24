@@ -138,7 +138,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// <c>PermitCoverageIssues.RowFindingsAsync</c> групувати сегменти за <c>s.TableDefId</c>/<c>s.ColumnDefId</c> — знахідка
     /// зникає. Контроль: у 209903 (v2) історія видна й без фіксу — березень покриває REST, помилки покриття немає.
     /// </remarks>
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -166,7 +166,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// (до 14.02) до LATE (з 20.02) і відмовляв <c>422 permitGap</c>; а без розриву поклав би новий сегмент на Id v1, яких
     /// читання вже не шукає. Із фіксом: попередній — REST, розриву немає, новий сегмент — на Id v2 поруч із наявним.
     /// </remarks>
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]

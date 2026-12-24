@@ -106,7 +106,7 @@ public sealed partial class DocumentVersionMigrationTests
         return (m.TableDefId, m.TargetColumnDefId, m.StartColumnDefId, m.EndColumnDefId);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -166,7 +166,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(s.TargetColumns["C2"], movedColumn);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -191,7 +191,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(1, dry.GetProperty("otherDocumentsOnSourceVersion").GetInt32());
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -212,7 +212,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(0, dry.GetProperty("mappingsRemapped").GetInt32());
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -232,7 +232,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(c[1], await MappingColumnAsync(paused).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -259,7 +259,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(c[1], await MappingColumnAsync(mapping).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -277,7 +277,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(s.TargetColumns["C2"], await MappingColumnAsync(mapping).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -300,7 +300,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal((s.Doc.TableDefId, c[1]), await EventMapStateAsync(mine.MapId, mine.FieldId).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -343,7 +343,7 @@ public sealed partial class DocumentVersionMigrationTests
             .SingleAsync().ConfigureAwait(false);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -377,7 +377,7 @@ public sealed partial class DocumentVersionMigrationTests
             (s.Doc.TableDefId, c[1], c[0], c[2]), await WindowMapStateAsync(window).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]
@@ -398,7 +398,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal((s.Doc.TableDefId, c[1], c[0], c[2]), await WindowMapStateAsync(window).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-1b")]

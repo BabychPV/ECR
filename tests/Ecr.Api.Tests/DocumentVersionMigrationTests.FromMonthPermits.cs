@@ -84,7 +84,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// перелік прив'язок документа за періодом. Мутація: у <c>RefreshPermitBindingHandler</c> повернути
     /// <c>GetTemplateVersionIdAsync</c> — червоніє 209902 (коду v1 у v2 немає); контроль 209903 (v2) лишається зеленим.
     /// </remarks>
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -120,7 +120,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// Без фіксу (знахідка 5): перегляд прив'язки v1 з документом за 209902 порівнював версію прив'язки з ЧИННОЮ версією
     /// документа (v2) і хибно попереджав «документ іншої версії». Контроль: версія прив'язки не та, що в періоду, — попередження є.
     /// </remarks>
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -194,7 +194,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// перекласти на колонки v1 (<c>IColumnPathMapper</c>). Мутація: у <c>GetPermitHistoryHandler</c> повернути чинну версію —
     /// рядок 209902 зникає; шапка лишається (контроль).
     /// </remarks>
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]

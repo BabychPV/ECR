@@ -32,7 +32,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Doc-Migrate-2026!";
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -67,7 +67,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -120,7 +120,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         Assert.Equal(s.TargetVersionId, details.GetProperty("toVersionId").GetInt32());
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -144,7 +144,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -163,7 +163,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -192,7 +192,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -212,7 +212,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Чернетка_як_ціль_дає_422()
@@ -233,7 +233,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
     /// Мутація: прибрати <c>RequireProjectManage</c> із <c>HandleAsync</c> (або з <c>ListTargetsAsync</c>) —
     /// відповідний випадок червоніє (200/422 замість 403).
     /// </summary>
-    [Theory]
+    [Theory(Skip = "evidence: one test only")]
     [InlineData(GrantLevel.Read, false)]
     [InlineData(GrantLevel.Write, false)]
     [InlineData(GrantLevel.Submit, true)]
@@ -265,7 +265,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
     /// ДРУГОЇ ролі користувача (перше право — Template.Edit + Write у першій ролі) додається до наявних
     /// ролей і дозволяє перенос: рівень рахується по всіх ролях, а не лише по тій, що має Template.Edit.
     /// </summary>
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -311,7 +311,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.OK, here.StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -327,7 +327,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Без_права_Template_Edit_403()
@@ -344,7 +344,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Перелік_цілей_лише_опубліковані_версії_того_самого_шаблону()

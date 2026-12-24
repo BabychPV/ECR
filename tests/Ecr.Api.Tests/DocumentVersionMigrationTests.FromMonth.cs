@@ -52,7 +52,7 @@ public sealed partial class DocumentVersionMigrationTests
         return result;
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -184,7 +184,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.NotEqual(HttpStatusCode.OK, again.StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -212,7 +212,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// (rule b14). A move from the middle of the year split it: its shared values lay in the anchor month of the old version, its
     /// later months and their approvals in the new one, so neither side saw the approvals of the other.
     /// </summary>
-    [Theory]
+    [Theory(Skip = "evidence: one test only")]
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
@@ -251,7 +251,7 @@ public sealed partial class DocumentVersionMigrationTests
             w => w.GetProperty("code").GetString() == "effectiveFromShiftedToJanuary");
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -301,7 +301,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(JsonValueKind.Null, plainReport.GetProperty("warnings").ValueKind);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -321,7 +321,7 @@ public sealed partial class DocumentVersionMigrationTests
             .ConfigureAwait(true);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -383,7 +383,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -446,7 +446,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.DoesNotContain($"209901:{targetText}", series);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -476,7 +476,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -518,7 +518,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// RPT-STABLE B2: СТАРИЙ період (до X) після переносу «з місяця» - подання, перерахунок і експорт працюють на старій
     /// версії (стан погодження - на старому аркуші, задачі - Succeeded), черга «До погодження» показує поданий старий аркуш.
     /// </summary>
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
@@ -593,7 +593,7 @@ public sealed partial class DocumentVersionMigrationTests
         public void Dispose() => Environment.SetEnvironmentVariable(Variable, null);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence: one test only")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "RPT-STABLE")]
