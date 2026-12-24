@@ -27,6 +27,7 @@ namespace Ecr.Api.Tests;
 /// <summary>
 /// How long "Recalculate project" keeps each document from being submitted, asked by the gate of the product
 /// (<see cref="ISourceCascadePendingGate"/>). ECR_RP200 = "docs:places[:key=value,...];..." ; without it the test does nothing.
+/// "press=5" among the keys: every 5 s a person recalculates one of the documents already released; how long the job waits is reported.
 /// Not in the "SqlServer" collection on purpose: its shared fixture sweeps databases of other runs.
 /// </summary>
 [Trait(TestCategories.Category, "Bench")]
@@ -80,6 +81,8 @@ public sealed class RecalcProjectHoldBenchTests
         };
         settings.AddRange(extra.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=')).Select(p => (p[0], p[1])));
         var oneMonth = settings.RemoveAll(x => x.Key == "month") > 0;
+        var pressEvery = settings.Where(x => x.Key == "press").Select(x => double.Parse(x.Value, CultureInfo.InvariantCulture)).FirstOrDefault();
+        settings.RemoveAll(x => x.Key == "press");
         foreach (var (key, value) in settings)
         {
             Environment.SetEnvironmentVariable("ECR_" + key.Replace(":", "__", StringComparison.Ordinal), value);
@@ -151,6 +154,8 @@ public sealed class RecalcProjectHoldBenchTests
             var maxRunning = 0;
             var nextSweep = 0.0;
             double? parentEnd = null;
+            var pressed = new HashSet<long>();
+            var nextPress = 0.0;
             while (free.Count < ids.Count)
             {
                 Assert.True(wall.Elapsed < TimeSpan.FromMinutes(40), $"only {free.Count} free\n{app.ErrorsText}");
@@ -173,7 +178,7 @@ public sealed class RecalcProjectHoldBenchTests
                 if (wall.Elapsed.TotalSeconds >= nextSweep)
                 {
                     // The gate for every document: the queue read above must not be the only witness.
-                    foreach (var id in ids)
+                    foreach (var id in ids.Where(i => !pressed.Contains(i)))
                     {
                         var held = await HeldAsync(app, id, s.Months[^1]);
                         if (held && free.Remove(id))
@@ -188,6 +193,14 @@ public sealed class RecalcProjectHoldBenchTests
                     }
 
                     nextSweep = wall.Elapsed.TotalSeconds + 20;
+                }
+
+                if (pressEvery > 0 && wall.Elapsed.TotalSeconds >= nextPress && free.Keys.FirstOrDefault(i => !pressed.Contains(i)) is > 0 and var chosen)
+                {
+                    pressed.Add(chosen);
+                    nextPress = wall.Elapsed.TotalSeconds + pressEvery;
+                    using var own = await client.PostAsJsonAsync(new Uri($"/api/v1/documents/{chosen}/recalculate", UriKind.Relative), new { periodKey = s.Months[^1], full = true });
+                    Assert.True(own.IsSuccessStatusCode, await own.Content.ReadAsStringAsync() + app.ErrorsText);
                 }
 
                 foreach (var (wait, running) in await RequestsAsync(s))
@@ -231,6 +244,12 @@ public sealed class RecalcProjectHoldBenchTests
                        MIN(ran) AS ran_min, AVG(ran) AS ran_avg, MAX(ran) AS ran_max, SUM(ran) AS ran_sum, MAX(waited) AS waited_max, MAX(ISNULL(Attempt,0)) AS attempt_max,
                        MIN(DATEDIFF(ms,'{pressedUtc:yyyy-MM-ddTHH:mm:ss.fff}',CreatedAt)) AS created_first_ms, MAX(DATEDIFF(ms,'{pressedUtc:yyyy-MM-ddTHH:mm:ss.fff}',CreatedAt)) AS created_last_ms
                   FROM j GROUP BY CASE WHEN FanOutParentJobId IS NOT NULL THEN 'child' WHEN DocumentId IS NULL THEN 'project' ELSE 'other' END, [State]
+                """)));
+            text.Append(await TableAsync(s, Inv($"""
+                SELECT 'own press' AS kind, q.DocumentId, DATEDIFF(ms, '{pressedUtc:yyyy-MM-ddTHH:mm:ss.fff}', q.CreatedAt)/1000.0 AS pressed_at_s,
+                       DATEDIFF(ms, q.CreatedAt, q.StartedAt)/1000.0 AS waited_s, DATEDIFF(ms, q.StartedAt, q.UpdatedAt)/1000.0 AS ran_s, q.[State]
+                  FROM itg.JobProgress q WHERE q.CreatedAt >= '{pressedUtc:yyyy-MM-ddTHH:mm:ss.fff}' AND q.Lane='recalc' AND q.CreatedByUserId IS NOT NULL
+                   AND q.DocumentId IS NOT NULL AND q.FanOutParentJobId IS NULL ORDER BY q.CreatedAt
                 """)));
             text.Append(await TableAsync(s, Inv($"""
                 SELECT Status, COUNT(*) AS runs, COUNT(DISTINCT DocumentId) AS docs, COUNT(DISTINCT PeriodKey) AS months,
