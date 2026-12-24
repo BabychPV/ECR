@@ -434,6 +434,26 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal([Period(3)], await MarkedAsync(world));
     }
 
+    /// <summary>A kept answer costs a look at the newest record of each earlier month, also of a month that has none.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Reading_a_kept_mark_does_not_read_the_journal_of_others()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 3);
+        await UnchangedRecordsAsync(world, from: 0, count: 60_000, world.Doc.DocumentId + 2_000_000);
+        await UnchangedRecordsAsync(world, from: 0, count: 50, world.Doc.DocumentId);
+        using var cache = new CountingCache();
+        await CountReadsAsync(world, cache);
+
+        var (_, kept) = await CountReadsAsync(world, cache);
+
+        Assert.Equal(1, cache.Kept);
+        Assert.True(kept is > 0 and <= 300, $"reads of the journal for a kept answer: {kept}");
+    }
+
     /// <summary>Data entry in a month after the last approved one cannot change the answer, so the kept one stays.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -580,7 +600,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>The marked months and the pages of the journal read for them.</summary>
-    private static async Task<(int[] Marked, long Reads)> CountReadsAsync(World world)
+    private static async Task<(int[] Marked, long Reads)> CountReadsAsync(World world, IMemoryCache? cache = null)
     {
         await using var db = world.Builder.CreateContext();
         await db.Database.OpenConnectionAsync();
@@ -589,7 +609,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
             .Matches(e.Message, @"'CellChange'\. Scan count \d+, logical reads (\d+)")
             .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
         await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
-        var marked = await new DocumentCalcStatusStore(db).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+        var marked = await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
         return ([.. marked.Select(m => m.PeriodKey).Order()], reads);
     }
 
