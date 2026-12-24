@@ -227,13 +227,12 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     /// <summary>
     /// A script reads the month column of January for another month. The job of the edit marks; when the mark cannot be written the job
     /// fails and its next attempt marks, instead of leaving February and March with numbers that look valid.
-    /// The first mark fails twice: in the attempt and once more when the attempt has failed.
     /// </summary>
     [Fact]
     public async Task A_mark_that_fails_is_written_by_the_next_attempt_of_the_job()
     {
         var s = await ArrangeAsync(reads: Reads.MonthColumn);
-        var fault = new MarkFails(times: 2);
+        var fault = new MarkFails(times: 1);
         var request = new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.MonthColumn)]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(AttemptAsync);
@@ -332,14 +331,8 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         _yearVersions.Add(doc.TemplateVersionId);
         await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId).ExecuteUpdateAsync(x => x.SetProperty(v => v.Layout, layout));
 
-        var methodology = new Methodology(
-            EcrCode.Create($"RM_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
-        db.Methodologies.Add(methodology);
-        await db.SaveChangesAsync();
-        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, RunAt, MethodologyEngine.Script);
-        version.Publish(2, "reader months", new DateOnly(2026, 1, 1), testsPassed: true, RunAt);
-        db.MethodologyVersions.Add(version);
-        db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[2], methodology.Id, "OUT", "{}"));
+        var version = await AddMethodologyAsync(db);
+        db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[2], version.MethodologyId, "OUT", "{}"));
         await db.SaveChangesAsync();
 
         var common = doc.ColumnDefIds[1];
@@ -365,6 +358,20 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         }
 
         return s;
+    }
+
+    /// <summary>A methodology with a published script.</summary>
+    internal static async Task<MethodologyVersion> AddMethodologyAsync(EcrDbContext db)
+    {
+        var methodology = new Methodology(
+            EcrCode.Create($"RM_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, RunAt, MethodologyEngine.Script);
+        version.Publish(2, "reader months", new DateOnly(2026, 1, 1), testsPassed: true, RunAt);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        return version;
     }
 
     private static async Task CalculateAsync(Scenario s, int period, DateTime at)

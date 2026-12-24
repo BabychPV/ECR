@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sql)
+public sealed partial class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 10, 29, 12, 0, 0, DateTimeKind.Utc);
     private const int ShiftFormulaId = 920_411;
@@ -480,7 +480,8 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
     }
 
     private FormulaRecalculationJob Job(
-        EcrDbContext db, World world, IBackgroundJobScheduler jobs, IPeriodStore periods, IRecalculationCompletionHook? hook = null)
+        EcrDbContext db, World world, IBackgroundJobScheduler jobs, IPeriodStore periods, IRecalculationCompletionHook? hook = null,
+        ReaderMonthMarks? marks = null)
     {
         var bulk = new BulkCellLoader(sql.ConnectionString, 1000);
         // Віяло бачить звичайні стани періодів (подається лише АРКУШ квітня, період не закрито): «зайнятість» кидає тільки
@@ -488,7 +489,8 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         var fanOut = new CrossPeriodFanOut(
             new RowStore(db, bulk, new TestClock(Now)), Versions(world), Periods(world), jobs, db);
 
-        return new FormulaRecalculationJob(Formulas(db, world, new RecordingAuditWriter()), db, fanOut, periods, completionHook: hook);
+        return new FormulaRecalculationJob(
+            Formulas(db, world, new RecordingAuditWriter(), marks), db, fanOut, periods, completionHook: hook, readerMonths: marks);
     }
 
     // ── завершення ───────────────────────────────────────────────────────────
@@ -962,7 +964,7 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         return versions;
     }
 
-    private RecalculationService Formulas(EcrDbContext db, World world, RecordingAuditWriter audit)
+    private RecalculationService Formulas(EcrDbContext db, World world, RecordingAuditWriter audit, ReaderMonthMarks? marks = null)
     {
         var bulk = new BulkCellLoader(db.Database.GetConnectionString()!, 1000);
         var clock = new TestClock(Now);
@@ -977,7 +979,7 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         return new RecalculationService(
             new NormalizedCellStore(db), new RowStore(db, bulk, clock), Periods(world), Metadata(world),
             Versions(world), new RealFormulaEngine(), units, Substitute.For<IRegistryStore>(), headers,
-            audit.Bind(new AuditWriter(db)), clock, new UnitOfWork(db), new SheetEditGate(db));
+            audit.Bind(new AuditWriter(db, readerMonths: marks)), clock, new UnitOfWork(db), new SheetEditGate(db));
     }
 
     private static IMetadataCache Metadata(World world)
