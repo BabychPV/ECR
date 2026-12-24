@@ -11,6 +11,7 @@ import { usePagedSlice } from './paging/usePagedSlice';
 import { rowLabelsOf } from './paging/pageFetch';
 import { usePagedTotals } from './paging/usePagedTotals';
 import type { ManualCell } from './paging/manualCells';
+import { useKnownRows } from './paging/manualCount';
 import { loadQueryModule, useServerQuery } from './paging/useServerQuery';
 import { loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
 import './paging/placeholderRows.css';
@@ -600,6 +601,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // paste, colour, "Restore formula", navigation) works with the same rows the grid shows. Writing is
   // by `rowKey`, so it does not touch hidden rows. Without manual cells the filter has no effect.
   const fullSlice = paged.data;
+  // What Issues and the names of closed entries are made of: for a long table with its lost rows that are not loaded.
+  const known = useKnownRows(documentId, tableInstanceId, periodKey, fullSlice, longTable);
+  const knownSlice = known?.slice;
   // The rows in the grid's order before the "manual values" filter: a long table under a query — the server's view of it.
   const listed = useMemo(
     () => (paged.view === undefined || fullSlice === undefined ? fullSlice : asViewOf(paged.view, fullSlice)),
@@ -1520,22 +1524,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⛔ From the WHOLE table, not the filtered view: otherwise every filter gives a new list, and with it the row states for Issues
   // are worked out again (fx-table-filter-freeze-counts); the filter's own value list also names rows that are hidden now.
   const unlistedInRows = useMemo(() => {
-    if (fullSlice === undefined) return [];
+    if (knownSlice === undefined) return [];
 
     return lookupRegistryCodes.flatMap(({ id, code }) => {
-      const columnCodes = fullSlice.columns
+      const columnCodes = knownSlice.columns
         .filter((column) => column.dataType === 'Lookup' && column.lookupRegistryDefId === id)
         .map((column) => column.code);
       if (columnCodes.length === 0) return [];
 
       const ids = unlistedIdsOf(
-        fullSlice.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode])),
+        knownSlice.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode])),
         lookupEntriesByRegistryId.get(id),
       );
 
       return ids.length === 0 ? [] : [{ registryId: id, code, ids }];
     });
-  }, [fullSlice, lookupRegistryCodes, lookupEntriesByRegistryId]);
+  }, [knownSlice, lookupRegistryCodes, lookupEntriesByRegistryId]);
   // ✎ Paging: a value chosen in the filter may stand in no row that is read (a kept filter): its name is asked for as well. ⛔ As text, and only
   // what the rows do not ask for: a filter that brings nothing new leaves the requests, and the row states with them, as they are.
   const unlistedChosen = useMemo(
@@ -1577,13 +1581,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ UAT 08.11 (F13-p209 P2-2): a row with a lost reference — WHICH value and why ("permit KZ…, valid
   // 01.03.2026 – …, does not cover January 2026"). The data is already on the client: the list on the date and the fetched closed entries.
   const rowLookupProblems = useMemo(() => {
-    if (fullSlice === undefined) return new Map<string, RowLookupProblem>();
+    if (knownSlice === undefined) return new Map<string, RowLookupProblem>();
     const permitRegistries = new Set(
       registryTargets.filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
     );
 
     return rowLookupProblemsOf(
-      fullSlice,
+      knownSlice,
       (registryId, id) => {
         const listed = entryIndexOf(lookupEntriesByRegistryId.get(registryId))?.get(id);
         if (listed !== undefined) return { label: listed.display || listed.code, validFrom: listed.validFrom, validTo: listed.validTo };
@@ -1595,7 +1599,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       },
       (registryId) => permitRegistries.has(registryId),
     );
-  }, [fullSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
+  }, [knownSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
 
   // ✎ UAT 08.11 (Water Report): rows with a lost reference and closed months — into the shared store, from which
   // Issues (item and explanation) and the save-status row read. The same slice as in the grid (`rowAttention.ts`).
@@ -1603,8 +1607,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // from the validation result that Issues already reads (`DocumentPage` → `publishRowFindings`).
   const rowFindings = useRowFindings();
   const rowWarnings = useMemo(
-    () => (fullSlice === undefined ? new Map<string, string>() : rowWarningsOf(fullSlice, tableDefId, rowFindings)),
-    [fullSlice, tableDefId, rowFindings],
+    () => (knownSlice === undefined ? new Map<string, string>() : rowWarningsOf(knownSlice, tableDefId, rowFindings)),
+    [knownSlice, tableDefId, rowFindings],
   );
 
   // ✎ 12.11 (person): the month of each monthly column — Issues names the closed months of the row by name.
@@ -1624,14 +1628,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   useEffect(() => {
-    if (fullSlice === undefined) return undefined;
-    publishTableAttention(
-      tableInstanceId,
-      tableAttentionOf(fullSlice, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel),
-    );
+    if (known === undefined) return undefined;
+    const attention = tableAttentionOf(known.slice, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel);
+    // A long table: a list of closed rows would be a list of the rows scrolled to - the one sentence about its columns instead.
+    publishTableAttention(tableInstanceId, longTable ? { ...attention, lockedRows: [], lostTotal: known.total } : attention);
 
     return () => publishTableAttention(tableInstanceId, null);
-  }, [fullSlice, tableInstanceId, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel]);
+  }, [known, longTable, tableInstanceId, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel]);
 
   /*
    * ⚠ `X-13`: registries that are STILL IN FLIGHT. The editor of such a column shows
@@ -3863,6 +3866,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           <GridCellColour
             table={{ documentId, tableInstanceId, periodKey }}
             view={view}
+            order={shownOrder}
             readOnly={readOnly}
             selection={styleSelection}
             labelOffset={styleOffset}
@@ -3965,7 +3969,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           const rowActionProps = { documentId, periodKey, canDelete, lockTable, locks: tableLocks };
           const rowActions = data !== undefined && (canDelete || lockTable !== null) && (
             <Suspense fallback={<GridRowActionsPlaceholder {...rowActionProps} />}>
-              <GridRowActions {...rowActionProps} tableInstanceId={tableInstanceId} slice={data} documentRows={fullSlice?.rows} onDeleted={() => void slice.refetch()} />
+              <GridRowActions {...rowActionProps} tableInstanceId={tableInstanceId} slice={data} order={shownOrder} documentRows={fullSlice?.rows} onDeleted={() => void slice.refetch()} />
             </Suspense>
           );
           if (!narrowToolbar || rowActions === false) return rowActions;
@@ -4338,6 +4342,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           rows={rows}
           pending={pending}
           shownSum={shownSum}
+          totals={longTable ? totals : null}
+          totalsNote={totalsNote}
         />
       )}
 

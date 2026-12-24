@@ -1,6 +1,7 @@
 import type { TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
-import { addendOf, isTotalableColumn, scaledOf, unscale, type TotalsEdit } from './gridTotals';
+import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from './gridTotals';
+import { isPlaceholderRow } from './paging/pagedSource';
 import type { GridSelection } from './selection';
 
 /** Summary of selected numeric cells (UI-23). */
@@ -26,6 +27,26 @@ interface SelectionStatsInput {
   /** Unsaved edits, key — `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
 }
+
+/** The numbers of whole columns of a long table (`totals` of the bottom row, own edits included): true whatever rows are loaded. */
+export function wholeColumnStats({ slice, columns, range }: SelectionStatsInput, totals: ReadonlyMap<string, ColumnTotal>): SelectionStats | null {
+  if (range === null) return null;
+  const props = new Set(columns.slice(range.fromColumn, range.toColumn + 1).map((column) => String(column.prop)));
+  const chosen = slice.columns.flatMap((column) => {
+    const total = props.has(column.code) && isTotalableColumn(column) ? totals.get(column.code) : undefined;
+
+    return total === undefined ? [] : [total];
+  });
+
+  return statsOf(chosen.map((total) => total.sum), chosen.reduce((sum, total) => sum + total.count, 0));
+}
+
+/** Every row of the table on the screen is selected. */
+export const isWholeColumns = ({ slice, range }: SelectionStatsInput): boolean => range !== null && range.fromRow <= 0 && range.toRow >= slice.rows.length - 1;
+
+/** Some of the selected rows are not loaded: their numbers are not in the sum. */
+export const hasRowsNotLoaded = ({ slice, range }: SelectionStatsInput): boolean =>
+  range !== null && slice.rows.slice(Math.max(0, range.fromRow), range.toRow + 1).some(isPlaceholderRow);
 
 /**
  * Count / Sum / Average of the selected range, as in the Excel status bar (mockup
@@ -69,7 +90,12 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
     }
   }
 
-  if (addends.length < 2) return null;
+  return statsOf(addends, addends.length);
+}
+
+/** Sum and average of `cells` numbers given by their (partial) sums; fewer than two numbers - nothing to say. */
+function statsOf(addends: readonly string[], cells: number): SelectionStats | null {
+  if (cells < 2) return null;
 
   // ⛔ Not `Math.max(...addends)`: spreading hundreds of thousands of arguments (Ctrl+A on
   // a large table) throws RangeError — the call stack has a limit.
@@ -79,7 +105,7 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
 
   const averageScale = scale + AverageExtraDigits;
   const widened = total * 10n ** BigInt(AverageExtraDigits);
-  const count = BigInt(addends.length);
+  const count = BigInt(cells);
 
   // Round half away from zero, like the server's `decimal` (`MidpointRounding.AwayFromZero`).
   const quotient = widened / count;
@@ -87,7 +113,7 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
   const twice = (remainder < 0n ? -remainder : remainder) * 2n;
   const average = twice >= count ? quotient + (widened < 0n ? -1n : 1n) : quotient;
 
-  return { count: addends.length, sum: unscale(total, scale), average: unscale(average, averageScale) };
+  return { count: cells, sum: unscale(total, scale), average: unscale(average, averageScale) };
 }
 
 function scaleOf(decimal: string): number {

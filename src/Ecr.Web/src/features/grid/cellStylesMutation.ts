@@ -9,7 +9,7 @@ import { denyText } from './permissions';
 import type { StyleArea } from './cellStyleAreas';
 import type { CellStylePatch } from './userCellStyle';
 
-export { colourVariables } from './cellStyleAreas';
+export { colourWrite } from './colourUnloaded';
 
 export { applyStylePatches, isValidPatch, revertCellStyles } from './cellStylePatches';
 
