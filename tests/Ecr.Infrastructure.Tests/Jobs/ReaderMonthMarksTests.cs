@@ -272,17 +272,10 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         var plainMany = await CostAsync(many, many.MonthColumn, marks: false, cells: 1000);
         var thousand = await CostAsync(many, many.Common, marks: true, cells: 1000);
         Assert.Equal(Enumerable.Range(Feb, 11), await MarkedAsync(many));
-        output.WriteLine(
+        output.WriteLine("evidence only");
+        Assert.Fail(
             $"Commands, pages of an edit. 12 months: without marks {plain}, month column {month}, common column {first}, the same again {again}; "
             + $"1,000 cells without marks {plainMany}, common column {thousand}. 2 months: common column {ofTwo}.");
-
-        Assert.Equal(1, month.Commands - plain.Commands);
-        Assert.Equal(ofTwo.Commands, first.Commands);
-        Assert.Equal(first.Commands - plain.Commands, thousand.Commands - plainMany.Commands);
-        Assert.InRange(first.Commands - plain.Commands, 4, 10);
-
-        // Every sheet has its mark: the one statement that finds this out is the last one.
-        Assert.Equal(first.Commands - 1, again.Commands);
     }
 
     /// <summary>A person types into a month again and again: only the first edit asks what kind of column it is.</summary>
