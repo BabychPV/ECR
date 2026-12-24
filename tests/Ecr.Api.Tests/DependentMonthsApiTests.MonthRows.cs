@@ -30,6 +30,7 @@ public sealed partial class DependentMonthsApiTests
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
         var november = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November)).ConfigureAwait(true);
+        await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November + 1)).ConfigureAwait(true);   // December works M12 out
         await MakeYearTableAsync(s, layout, rowMonths ? [10, 11] : []).ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
@@ -84,7 +85,7 @@ public sealed partial class DependentMonthsApiTests
             {
                 var formula = new FormulaDef(
                     s.Doc.TableDefId, FormulaScope.Cell,
-                    $"[{s.Doc.SheetCode}].[{s.TableCode}].[{s.RowKeys[row - 1]}].[{s.ColumnCodes[Free]}]", ExpressionDialect.Template);
+                    $"[{s.TableCode}].[{s.RowKeys[row - 1]}].[{s.ColumnCodes[Free]}]", ExpressionDialect.Template);
                 formula.AssignCell(s.Doc.RowDefIds[row], s.ColumnIds[Free]);
                 db.FormulaDefs.Add(formula);
                 await db.SaveChangesAsync().ConfigureAwait(true);
@@ -99,7 +100,14 @@ public sealed partial class DependentMonthsApiTests
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
-        Assert.Equal([5m, 5m, 5m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+        var before = await FreeOfRowsAsync(client, s).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var errors = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == s.Doc.DocumentId)
+                .Select(e => $"{e.RowKey} {e.Kind} {e.ErrorCode}").ToListAsync().ConfigureAwait(true);
+            Assert.True(before.SequenceEqual([5m, 5m, 5m]), $"{string.Join(", ", before)}; {string.Join("; ", errors)}");
+        }
+
 
         await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 7m))).ConfigureAwait(true);
