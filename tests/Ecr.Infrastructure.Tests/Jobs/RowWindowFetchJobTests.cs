@@ -659,6 +659,9 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
         /// <summary>Сирий виняток адаптера (не <c>EcrException</c>) — як HttpRequestException останньої спроби.</summary>
         public Func<WindowRequest, Exception?>? Throw { get; init; }
 
+        /// <summary>What goes by while the source is being read.</summary>
+        public Func<Task>? Before { get; init; }
+
         public List<WindowRequest> Requests { get; } = [];
 
         public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct)
@@ -670,9 +673,14 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
         public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
             => throw new NotSupportedException();
 
-        public Task<WindowResult> ReadWindowAsync(WindowRequest request, CancellationToken ct)
+        public async Task<WindowResult> ReadWindowAsync(WindowRequest request, CancellationToken ct)
         {
             Requests.Add(request);
+            if (Before is not null)
+            {
+                await Before();
+            }
+
             if (Fail?.Invoke(request) == true)
             {
                 throw new BusinessRuleException("ECR-INT-0503", "source down");
@@ -683,7 +691,7 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
                 throw raw;
             }
 
-            return Task.FromResult(Result);
+            return Result;
         }
     }
 

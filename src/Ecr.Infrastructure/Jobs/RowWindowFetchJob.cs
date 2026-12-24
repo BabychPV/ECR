@@ -287,6 +287,41 @@ public sealed partial class RowWindowFetchJob(
         Message = "RowWindowFetchJob: прив'язка {MapId} не має колонок у версії шаблону періоду {PeriodKey} екземпляра {TableInstanceId} (B2, перенос «з місяця»): цьому періоду не підтягується.")]
     private static partial void LogMapNotInPeriodVersion(ILogger logger, int mapId, long tableInstanceId, int periodKey);
 
+    /// <summary>Cells of these columns in the rows there are.</summary>
+    private IQueryable<CellRead> CellsOf(long tableInstanceId, int periodKey, List<int> columnIds, List<string>? rowKeys = null)
+    {
+        var rows = db.TableRows.AsNoTracking().Where(r => r.TableInstanceId == tableInstanceId && r.PeriodKeyValue == periodKey && !r.IsDeleted);
+        if (rowKeys is not null)
+        {
+            rows = rows.Where(r => rowKeys.Contains(r.RowKeyValue));
+        }
+
+        return from c in db.CellValues.AsNoTracking()
+               join r in rows on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
+               where columnIds.Contains(c.ColumnDefId)
+               select new CellRead(r.RowKeyValue, c.ColumnDefId, c.ValueDate, c.ValueString, c.ValueRegistryEntryId);
+    }
+
+    /// <summary>
+    /// Rows whose window or selector is not the one this run has read, or that are gone: whoever has changed them may have been served by another
+    /// run already.
+    /// </summary>
+    private async Task<HashSet<string>> MovedAsync(
+        MapView view, TableInstance instance, RowContext context, List<Item> items, CancellationToken ct)
+    {
+        List<int> columns = [.. new int?[] { view.Start, view.End, view.Selector }.OfType<int>().Distinct()];
+        var keys = items.Select(i => i.RowKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var now = (await CellsOf(instance.Id, instance.PeriodKeyValue, columns, [.. keys]).ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(c => c.RowKey, StringComparer.OrdinalIgnoreCase);
+        return context.Rows
+            .Where(r => keys.Contains(r.Key)
+                        && !now[r.Key].Select(Of).ToHashSet().SetEquals(r.Cells.Values.Where(c => columns.Contains(c.ColumnId)).Select(Of)))
+            .Select(r => r.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        static (int, DateTime?, string?, long?) Of(CellRead cell) => (cell.ColumnId, cell.Date, cell.Text, cell.EntryId);
+    }
+
     private async Task<RowContext> LoadRowsAsync(
         long tableInstanceId, int periodKey, IReadOnlyList<MapView> maps, CancellationToken ct)
     {
@@ -296,15 +331,7 @@ public sealed partial class RowWindowFetchJob(
             .Distinct()
             .ToList();
 
-        var cells = await (
-                from c in db.CellValues.AsNoTracking()
-                join r in db.TableRows.AsNoTracking()
-                    on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
-                where r.TableInstanceId == tableInstanceId && r.PeriodKeyValue == periodKey && !r.IsDeleted
-                      && columnIds.Contains(c.ColumnDefId)
-                select new CellRead(r.RowKeyValue, c.ColumnDefId, c.ValueDate, c.ValueString, c.ValueRegistryEntryId))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var cells = await CellsOf(tableInstanceId, periodKey, columnIds).ToListAsync(ct).ConfigureAwait(false);
 
         var entryIds = cells.Where(c => c.EntryId is not null).Select(c => c.EntryId!.Value).Distinct().ToList();
         var entryCodes = entryIds.Count == 0
@@ -452,6 +479,16 @@ public sealed partial class RowWindowFetchJob(
             return new MapRun(0, 0);
         }
 
+        // The source may have answered for long: what it said about a window the row has not any more is not written.
+        var asked = items.Count(i => i.Reads);
+        var moved = await MovedAsync(view, instance, context, items, ct).ConfigureAwait(false);
+        left.UnionWith(items.Where(i => moved.Contains(i.RowKey)).Select(i => i.SourceEntityId));
+        items.RemoveAll(i => moved.Contains(i.RowKey));
+        if (items.Count == 0)
+        {
+            return new MapRun(0, asked);
+        }
+
         await SettleWithoutValueAsync(view, instance, items, ct).ConfigureAwait(false);
         var applied = await WriteAsync(view, instance, periodKey, items, ct).ConfigureAwait(false);
         await RecordAsync(view, instance, items, context, now, ct).ConfigureAwait(false);
@@ -472,7 +509,7 @@ public sealed partial class RowWindowFetchJob(
             }
         }
 
-        return new MapRun(applied, items.Count(i => i.Reads));
+        return new MapRun(applied, asked);
     }
 
     /// <summary>Джерело рядка: за значенням селектора, інакше «для всіх» (§4.4 крок 2).</summary>
@@ -736,9 +773,9 @@ public sealed partial class RowWindowFetchJob(
         }
 
         var events = items
-            .Where(i => !i.Abandoned && KeepsStaleValue(map, i))
+            .Where(i => !i.Abandoned && (i.WroteOutdated || KeepsStaleValue(map, i)))
             .Select(i => new CoverageEvent(
-                i.Previous!.SourceEntityId,
+                i.WroteOutdated ? i.SourceEntityId : i.Previous!.SourceEntityId,
                 periodKey,
                 CollectionCoverage.SkippedNoData,
                 CoverageDetails.RowWindowStale(i.RowKey, map.Id, i.Status)))
@@ -816,6 +853,7 @@ public sealed partial class RowWindowFetchJob(
             }
         }
 
+        var values = new Dictionary<Item, RowWindowValue>(ReferenceEqualityComparer.Instance);
         foreach (var item in recorded)
         {
             var value = new RowWindowValue(
@@ -832,18 +870,9 @@ public sealed partial class RowWindowFetchJob(
                 map.TargetUnitId,
                 now);
 
-            value.Record(
-                item.Status,
-                item.Read is { ComputedBy: WindowComputedBy.Server } ? RowWindowComputedBy.Server : RowWindowComputedBy.Local,
-                item.Fold?.ValueSource,
-                item.Fold?.SourceUnitSymbol,
-                item.Fold?.ValueTarget,
-                item.Fold?.Factor,
-                item.Read?.PointCount ?? 0,
-                item.Read?.PercentGood,
-                item.ErrorCode);
-
+            Fill(item, value);
             db.RowWindowValues.Add(value);
+            values[item] = value;
             context.Current[(item.RowKey.ToUpperInvariant(), view.Target)] = value;
         }
 
@@ -866,6 +895,23 @@ public sealed partial class RowWindowFetchJob(
                             """,
                             token)
                         .ConfigureAwait(false);
+
+                    // Another run has been here since this one looked, for another window, source or way to count: it cannot be known whose number
+                    // the cell has, so the row is read once more. The next run finds this record and compares it with the row as it is.
+                    var others = await db.RowWindowValues.AsNoTracking()
+                        .Where(v => v.PeriodKey == instance.PeriodKeyValue && v.TableInstanceId == instance.Id && v.IsCurrent
+                                    && v.ColumnDefId == view.Target && rowKeys.Contains(v.RowKey) && !superseded.Contains(v.Id))
+                        .ToListAsync(token)
+                        .ConfigureAwait(false);
+                    foreach (var (item, value) in values)
+                    {
+                        if (others.Exists(o => string.Equals(o.RowKey, item.RowKey, StringComparison.OrdinalIgnoreCase) && !IsOfTheSame(o, value)))
+                        {
+                            AskAgain(item);
+                            Fill(item, value);
+                        }
+                    }
+
                     await db.RowWindowValues
                         .Where(v => v.PeriodKey == instance.PeriodKeyValue && v.TableInstanceId == instance.Id && v.IsCurrent
                                     && (superseded.Contains(v.Id) || (v.ColumnDefId == view.Target && rowKeys.Contains(v.RowKey))))
@@ -877,7 +923,47 @@ public sealed partial class RowWindowFetchJob(
                 ct)
             .ConfigureAwait(false);
         db.ChangeTracker.AcceptAllChanges();
+
+        // The window was changed after the look before the writing. This look comes after the record is there for everybody: whoever changes the
+        // window later is served by a run that finds the record of the older one and reads again.
+        var moved = await MovedAsync(view, instance, context, recorded, ct).ConfigureAwait(false);
+        var outdated = recorded.Where(i => moved.Contains(i.RowKey)).ToList();
+        if (outdated.Count > 0)
+        {
+            outdated.ForEach(AskAgain);
+            var ids = outdated.Select(i => values[i].Id).ToList();
+            await db.RowWindowValues
+                .Where(v => v.PeriodKey == instance.PeriodKeyValue && ids.Contains(v.Id) && v.IsCurrent)
+                .ExecuteUpdateAsync(
+                    set => set.SetProperty(v => v.Status, RowWindowValueStatus.SourceError).SetProperty(v => v.ErrorCode, WriteConflictCode), ct)
+                .ConfigureAwait(false);
+        }
+
+        static bool IsOfTheSame(RowWindowValue one, RowWindowValue two)
+            => one.FromUtc == two.FromUtc && one.ToUtc == two.ToUtc && one.RowWindowMapId == two.RowWindowMapId
+               && one.SourceEntityId == two.SourceEntityId && string.Equals(one.SourceField, two.SourceField, StringComparison.OrdinalIgnoreCase)
+               && one.Summary == two.Summary && one.TargetUnitId == two.TargetUnitId;
     }
+
+    /// <summary>As a number that met a row being changed: the row is read again by a job of its own, and a refresh is not over until then.</summary>
+    private void AskAgain(Item item)
+    {
+        item.WroteOutdated |= item is { Status: RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial, Fold.ValueTarget: not null };
+        item.Override(RowWindowValueStatus.SourceError, WriteConflictCode);
+        _conflicts = true;
+    }
+
+    private static void Fill(Item item, RowWindowValue value)
+        => value.Record(
+            item.Status,
+            item.Read is { ComputedBy: WindowComputedBy.Server } ? RowWindowComputedBy.Server : RowWindowComputedBy.Local,
+            item.Fold?.ValueSource,
+            item.Fold?.SourceUnitSymbol,
+            item.Fold?.ValueTarget,
+            item.Fold?.Factor,
+            item.Read?.PointCount ?? 0,
+            item.Read?.PercentGood,
+            item.ErrorCode);
 
     private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
 
@@ -931,6 +1017,9 @@ public sealed partial class RowWindowFetchJob(
 
         /// <summary>Чинний запис провенансу комірки ДО цього прогону; <c>null</c> — не підтягували.</summary>
         public RowWindowValue? Previous { get; set; }
+
+        /// <summary>The value was written, and the row has another window or another run was there: the cell may have a number of the older one.</summary>
+        public bool WroteOutdated { get; set; }
 
         /// <summary>The value was not written because an approved month shows the cell.</summary>
         public ApprovedMonthSkip? Waiting { get; set; }

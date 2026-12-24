@@ -617,7 +617,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
     /// <summary>
     /// Two requests for the events of one source become one run (the rule of <see cref="SourceEventSyncRequest.MergedWith"/>): the wider window,
-    /// only the changes when both ask for them, the named documents of both. Without it the later request is lost: its window is not read, and
+    /// only the changes when both ask for them, the named documents of both, the removals confirmed in either. Without it the later request is lost: its window is not read, and
     /// whoever waits for its documents sees the job end well.
     /// </summary>
     private static readonly string EventWindowSql = $"""
@@ -635,6 +635,17 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                                 SELECT N',' + b.[value]
                                 FROM (SELECT [value] FROM OPENJSON(@existing, '$.busy') UNION SELECT [value] FROM OPENJSON(@payload, '$.busy')) AS b
                                 FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']' END));
+                    IF JSON_VALUE(@payload, '$.confirmRemoval') = N'true'
+                        SET @existing = JSON_MODIFY(JSON_MODIFY(@existing,
+                            '$.confirmedRemovals', JSON_QUERY(N'[' + ISNULL(STUFF((
+                                SELECT CONCAT(N',{{"mapId":', c.MapId, N',"candidates":', MIN(c.Candidates), N'}}')
+                                FROM (SELECT p.MapId, p.Candidates FROM OPENJSON(@payload, '$.confirmedRemovals') WITH (MapId int '$.mapId', Candidates int '$.candidates') AS p
+                                      UNION ALL
+                                      SELECT e.MapId, e.Candidates FROM OPENJSON(@existing, '$.confirmedRemovals') WITH (MapId int '$.mapId', Candidates int '$.candidates') AS e
+                                       WHERE JSON_VALUE(@existing, '$.confirmRemoval') = N'true') AS c
+                                GROUP BY c.MapId
+                                FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N''), N'') + N']')),
+                            '$.confirmRemoval', CAST(1 AS bit));
                     SET @rewrite = 1;
                 END
         """;

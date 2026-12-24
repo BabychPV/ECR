@@ -61,7 +61,7 @@ public sealed record SourceEventSyncRequest(
 
     /// <summary>
     /// One run for this request, which waits, and for <paramref name="added"/>: the wider window, only the changes when both ask for them, the
-    /// documents of both when both are for named ones. The queue in the database has the same rule (<c>DbJobQueue.EventWindowSql</c>).
+    /// documents of both when both are for named ones, and the removals a person has confirmed in either (the smaller number of one mapping). The queue in the database has the same rule (<c>DbJobQueue.EventWindowSql</c>).
     /// </summary>
     /// <param name="added">The later request of the same source.</param>
     public SourceEventSyncRequest MergedWith(SourceEventSyncRequest added)
@@ -74,7 +74,14 @@ public sealed record SourceEventSyncRequest(
             ChangedSinceUtc = Pick(ChangedSinceUtc, added.ChangedSinceUtc, earlier: true),
             Repeat = Math.Max(Repeat, added.Repeat),
             Busy = Busy is { } mine && added.Busy is { } theirs ? [.. mine.Union(theirs)] : null,
+            ConfirmRemoval = ConfirmRemoval || added.ConfirmRemoval,
+            ConfirmedRemovals = !ConfirmRemoval && !added.ConfirmRemoval
+                ? null
+                : [.. Confirmed(this).Concat(Confirmed(added)).GroupBy(c => c.MapId).Select(g => g.MinBy(c => c.Candidates)!)],
         };
+
+        static IReadOnlyList<Integration.SourceEvents.SourceEventRemovalConfirmation> Confirmed(SourceEventSyncRequest request)
+            => request.ConfirmRemoval ? request.ConfirmedRemovals ?? [] : [];
 
         // No limit is wider than any.
         static DateTime? Pick(DateTime? mine, DateTime? theirs, bool earlier)

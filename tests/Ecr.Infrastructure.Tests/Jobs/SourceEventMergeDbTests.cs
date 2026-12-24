@@ -54,14 +54,45 @@ public sealed class SourceEventMergeDbTests(SqlServerFixture sql) : DbJobQueueTe
         Assert.Equal("|||", Text(SourceEventSyncRequest.Parse((await RowAsync(waiting))!.Payload)));
     }
 
-    private async Task<string> MergedAsync(string first, string second)
+    /// <summary>
+    /// A person confirmed a removal while a run waits: the run has the confirmation, whichever request came first. Of two numbers for one mapping
+    /// the smaller holds: more than somebody has seen is never removed.
+    /// </summary>
+    [Fact]
+    public async Task Confirmation_of_a_removal_survives_the_merge()
+    {
+        var plain = new SourceEventSyncRequest(5);
+        var confirmed = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 40), new(4, 7)]);
+        var other = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 25), new(9, 1)]);
+        // A list without the confirmation itself opens nothing.
+        var unconfirmed = new SourceEventSyncRequest(5, ConfirmedRemovals: [new(8, 1000)]);
+
+        foreach (var (one, two, expected) in new[]
+                 {
+                     (plain, confirmed, "3:40 4:7"), (confirmed, other, "3:25 4:7 9:1"), (unconfirmed, confirmed, "3:40 4:7"), (plain, plain, "-"),
+                 })
+        {
+            Assert.Equal(expected, Confirmed(await MergedAsync(one, two)));
+            Assert.Equal(expected, Confirmed(await MergedAsync(two, one)));
+            Assert.Equal(expected, Confirmed(one.MergedWith(two)));
+            Assert.Equal(expected, Confirmed(two.MergedWith(one)));
+        }
+
+        static string Confirmed(SourceEventSyncRequest request) => !request.ConfirmRemoval
+            ? "-"
+            : string.Join(' ', (request.ConfirmedRemovals ?? []).OrderBy(c => c.MapId).Select(c => $"{c.MapId}:{c.Candidates}"));
+    }
+
+    private async Task<string> MergedAsync(string first, string second) => Text(await MergedAsync(Request(first), Request(second)));
+
+    private async Task<SourceEventSyncRequest> MergedAsync(SourceEventSyncRequest first, SourceEventSyncRequest second)
     {
         await using var host = NewHost();
         var jobs = Scheduler(host);
         var target = $"source-events-{Guid.NewGuid():N}";
-        var id = await jobs.EnqueueCoalescedAsync<ISourceEventSyncJob>(target, Request(first), CancellationToken.None);
-        Assert.Equal(id, await jobs.EnqueueCoalescedAsync<ISourceEventSyncJob>(target, Request(second), CancellationToken.None));
-        return Text(SourceEventSyncRequest.Parse((await RowAsync(id))!.Payload));
+        var id = await jobs.EnqueueCoalescedAsync<ISourceEventSyncJob>(target, first, CancellationToken.None);
+        Assert.Equal(id, await jobs.EnqueueCoalescedAsync<ISourceEventSyncJob>(target, second, CancellationToken.None));
+        return SourceEventSyncRequest.Parse((await RowAsync(id))!.Payload);
     }
 
     private static SourceEventSyncRequest Request(string text)
