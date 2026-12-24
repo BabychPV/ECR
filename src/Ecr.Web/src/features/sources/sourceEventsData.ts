@@ -5,6 +5,7 @@ import type {
   DocumentTableDto,
   RegistryDefDto,
   RegistryEntryDto,
+  CompactTableSliceDto,
   TableSliceDto,
   UnitRef,
 } from '@/api/types';
@@ -60,11 +61,16 @@ export async function fetchDynamicTables(documentId: number): Promise<DocumentTa
   });
 }
 
-/** Columns of a table from one of its instances (`ColumnDto` carries the type, reference and unit of the column). */
+/**
+ * Columns of a table from one of its instances (`ColumnDto` carries the type, reference and unit of the column).
+ * ✎ Paging (DESIGN-doc-server-paging §6): the frame alone (`compact?rows=0`) - columns without a single row, not the whole slice
+ * (HSE401: 6 430 rows read to learn 62 columns).
+ */
 export async function fetchTableColumns(documentId: number, tableInstanceId: number): Promise<MapColumn[]> {
-  const slice = await apiFetch<TableSliceDto>(`/api/v1/documents/${documentId}/tables/${tableInstanceId}`);
+  const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(`/api/v1/documents/${documentId}/tables/${tableInstanceId}/compact?rows=0`);
+  const columns = 'slice' in body ? body.slice.columns : body.columns;
 
-  return slice.columns.map((column) => ({
+  return columns.map((column) => ({
     id: column.id,
     code: column.code,
     header: column.header,

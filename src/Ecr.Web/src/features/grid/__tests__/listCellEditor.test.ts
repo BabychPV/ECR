@@ -1,13 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { h } from '@revolist/revogrid';
 import type { ColumnDataSchemaModel, EditCell } from '@revolist/revogrid';
-import {
-  createListCellEditor,
-  filterOptions,
-  MaxShownOptions,
-  mountListEditor,
-  type ListOption,
-} from '../listCellEditor';
+import { listEditorPiece } from '../gridPieces';
+import { createListCellEditor, type ListOption } from '../listCellEditor';
+import { filterOptions, MaxShownOptions, mountListEditor } from '../listEditorField';
 
 /**
  * Cell list editor (`X-13`, `R-01`): arrows MOVE, Enter and click
@@ -218,6 +214,9 @@ describe('filterOptions', () => {
 });
 
 describe('createListCellEditor — як його бачить RevoGrid', () => {
+  // The grid asks for the list when it is drawn.
+  beforeAll(async () => void (await listEditorPiece.get()));
+
   it('редагування, почате з літери, одразу стає пошуком', () => {
     const save = vi.fn();
     const editor = createListCellEditor(() => ({ options: Options }), 'Fuel')(

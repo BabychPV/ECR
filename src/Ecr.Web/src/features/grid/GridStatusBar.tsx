@@ -1,12 +1,14 @@
-import { memo, useDeferredValue, useMemo, type JSX } from 'react';
+import { lazy, memo, Suspense, useDeferredValue, useMemo, type JSX } from 'react';
 import { Group, Text } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
-import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import type { TotalsEdit } from './gridTotals';
 import { useSelectedRange } from './selectionStore';
-import { selectionStats } from './selectionStats';
+import type { ShownSumSource } from './statusSums';
 import { isDataRow } from './tableQueryBasics';
+
+const ShownSum = lazy(async () => ({ default: (await import('./statusSums')).ShownSum }));
+const SelectionSums = lazy(async () => ({ default: (await import('./statusSums')).SelectionSums }));
 
 interface GridStatusBarProps {
   readonly tableInstanceId: number;
@@ -19,7 +21,7 @@ interface GridStatusBarProps {
   /** Unsaved edits of the slice, key - `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
   /** Sum of the query column over the SHOWN rows (only with an active filter): "Σ Name: 12 of 40 shown". */
-  readonly shownSum?: { readonly header: string; readonly sum: string; readonly shown: number; readonly total: number } | null;
+  readonly shownSum?: ShownSumSource | null;
 }
 
 /**
@@ -37,25 +39,26 @@ interface GridStatusBarProps {
 function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
   const range = useDeferredValue(useSelectedRange(props.tableInstanceId, props.periodKey));
 
-  // ⛔ C1-05: the selection sum is a pass over all cells of the range (up to 500x60) with `BigInt` arithmetic, and here
-  // it was computed on EVERY render of the parent (every cursor move, every edit) - even when neither the selection nor
-  // the data changed. Now - only when the inputs change.
   const { slice, columns, rows, pending } = props;
-  const stats = useMemo(
+  // One cell is no range: the table size stays, and nothing is loaded.
+  const source = useMemo(
     () =>
-      selectionStats({
-        slice,
-        columns,
-        rows,
-        range,
-        ...(pending === undefined ? {} : { pending }),
-      }),
+      range === null || (range.fromRow === range.toRow && range.fromColumn === range.toColumn)
+        ? null
+        : { slice, columns, rows, range, ...(pending === undefined ? {} : { pending }) },
     [slice, columns, rows, range, pending],
   );
 
   // Rows of data, as «N of M rows» of the filter counts them; group, balance and note rows are named separately.
   const dataRows = useMemo(() => slice.rows.filter(isDataRow).length, [slice]);
   const structureRows = slice.rows.length - dataRows;
+
+  const size = (
+    <Text size="xs" c="dimmed" data-testid="grid-status-size">
+      {t('grid.status.size', { rows: dataRows, columns: props.slice.columns.length })}
+      {structureRows > 0 && ` · ${t('grid.query.structureRows', { count: structureRows })}`}
+    </Text>
+  );
 
   return (
     <Group
@@ -66,32 +69,16 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
       data-testid="grid-status-bar"
     >
       {props.shownSum !== null && props.shownSum !== undefined && (
-        <Text size="xs" c="dimmed" data-testid="grid-status-shown-sum">
-          {t('grid.query.shownSum', {
-            column: props.shownSum.header,
-            sum: formatDecimal(props.shownSum.sum) ?? props.shownSum.sum,
-            shown: props.shownSum.shown,
-            total: props.shownSum.total,
-          })}
-        </Text>
+        <Suspense fallback={null}>
+          <ShownSum {...props.shownSum} />
+        </Suspense>
       )}
-      {stats === null ? (
-        <Text size="xs" c="dimmed" data-testid="grid-status-size">
-          {t('grid.status.size', { rows: dataRows, columns: props.slice.columns.length })}
-          {structureRows > 0 && ` · ${t('grid.query.structureRows', { count: structureRows })}`}
-        </Text>
+      {source === null ? (
+        size
       ) : (
-        <>
-          <Text size="xs" c="dimmed" data-testid="grid-status-average">
-            {t('grid.status.average')} <b>{formatDecimal(stats.average) ?? stats.average}</b>
-          </Text>
-          <Text size="xs" c="dimmed" data-testid="grid-status-count">
-            {t('grid.status.count')} <b>{stats.count}</b>
-          </Text>
-          <Text size="xs" c="dimmed" data-testid="grid-status-sum">
-            {t('grid.status.sum')} <b>{formatDecimal(stats.sum) ?? stats.sum}</b>
-          </Text>
-        </>
+        <Suspense fallback={size}>
+          <SelectionSums source={source}>{size}</SelectionSums>
+        </Suspense>
       )}
     </Group>
   );

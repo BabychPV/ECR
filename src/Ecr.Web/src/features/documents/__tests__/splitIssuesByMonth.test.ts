@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CalculationIssues } from '@/features/calculationIssues/api';
 import { formulaErrorsTruncated } from '@/features/documents/calculationIssuesPanelModel';
-import { splitIssuesByMonth } from '@/features/documents/useUnmatchedRows';
+import { splitIssuesByMonth } from '@/features/documents/yearIssuesByMonth';
 
 /**
  * ✎ W15z M4: відповідь `calculation-issues?year=true` документа «рік» — по місяцях (`monthNumber`): лише місяці з

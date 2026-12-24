@@ -178,6 +178,7 @@ bounded|src/Ecr.Api/Security/CspReportParser.cs|Take(MaxReportsPerRequest)|1|fix
 bounded|src/Ecr.Application/Consistency/RunConsistencyCheckHandler.cs|ListRecentAsync(ListJobsHandler.MaxLimit)|1|unfinished jobs of one kind, picked by the query
 bounded|src/Ecr.Application/Documents/Discussions/TableDiscussionAccess.cs|Take(MaxMentions)|1|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|loop<4|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Documents/TableQuery/TableQueryEngine.cs|Take(FormulaSampleRows)|1|a sample in memory that only chooses the kind of the filter (the rule of the client); no row leaves the answer
 bounded|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListRecentAsync(ActiveJobScanLimit)|1|unfinished jobs of one kind, picked by the query
 bounded|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListUsersWithGrantsAsync(MaxInvalidatedUsers)|1|more users than an installation has
 bounded|src/Ecr.Application/Integration/DataSourceHandlers.cs|loop<16|1|guard against a cycle, far above the deepest tree
@@ -207,6 +208,7 @@ bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImp
 bounded|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|at most 100 rows are accepted when the list is saved
 bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs|TOP(2147483647)|6|the largest int: cuts nothing, only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs|TOP(9223372036854775807)|1|cannot be reached; it only fixes the order of the moments, the window above it stops the read
 bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs|TOP(9223372036854775807)|1|cannot be reached; it only fixes the order of the moments, the window above it stops the read
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two

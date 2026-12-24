@@ -21,6 +21,12 @@ public interface ICellStyleStore
     public Task<IReadOnlyList<CellStyle>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
+    /// <summary>
+    /// Styling of the given LIVE rows only (one page of the grid): a seek per row, without looking at the rest of the instance.
+    /// </summary>
+    public Task<IReadOnlyList<CellStyle>> ReadRowsAsync(
+        PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
+
     /// <summary>The same for several instances of one document-period (export): instance → styling.</summary>
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellStyle>>> ReadInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);

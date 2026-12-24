@@ -120,8 +120,9 @@ public sealed class SheetChangesSinceSubmission(
     /// <param name="key">Period.</param>
     /// <param name="sheetCopyId">Copy of the sheet.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="closed">Gets the columns that belong to another month, where the person may not see them.</param>
     public async Task<SubmittedSheetScope> ScopeAsync(
-        long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, CancellationToken ct)
+        long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, CancellationToken ct, ICollection<int>? closed = null)
     {
         var document = await getDocument.HandleAsync(documentId, key.Value, ct).ConfigureAwait(false)
                        ?? throw GetSheetActivityHandler.NotFound(documentId);
@@ -139,7 +140,7 @@ public sealed class SheetChangesSinceSubmission(
         }
 
         var owners = await OwnerPeriodColumns
-            .CollectAsync(monthRouter, metadata, anyPeriod, documentId, key, columns, ct, sheetDefId: sheetDefId)
+            .CollectAsync(monthRouter, metadata, anyPeriod, documentId, key, columns, ct, sheetDefId: sheetDefId, closed: closed)
             .ConfigureAwait(false);
         (columns, owners) = await GetSheetActivityHandler
             .WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);

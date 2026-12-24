@@ -284,9 +284,10 @@ public sealed partial class SupersededResultsSweepJob(
         else
         {
             SupersededResultsPurger.LogRunIndexesMissing(logger);
-            var periods = await purger.ListEligiblePeriodsAsync(ct).ConfigureAwait(false);
+            var runs = await purger.ListEligibleRunsAsync(ct).ConfigureAwait(false);
+            var periods = runs.Select(r => r.PeriodKey).Distinct().Order().ToList();
             outcome = options.DeleteEnabled
-                ? await DeleteAsync(purger, options, periods, progress, deleteUntilUtc, ct).ConfigureAwait(false)
+                ? await DeleteAsync(purger, options, periods, runs, progress, deleteUntilUtc, ct).ConfigureAwait(false)
                 : await CountAsync(purger, periods, ct).ConfigureAwait(false);
             outcome = outcome with { RunIndexes = false };
         }
@@ -334,6 +335,7 @@ public sealed partial class SupersededResultsSweepJob(
         var betweenBatches = guard.BetweenBatches;
         var touched = new SortedSet<int>();
         var finishedAll = true;
+        var postponed = 0;
         var started = System.Diagnostics.Stopwatch.StartNew();
 
         // ⛔ H2: журнал і вікно перевіряються ще ДО першого пакета, а не лише після нього (fail closed).
@@ -367,6 +369,14 @@ public sealed partial class SupersededResultsSweepJob(
                 touched.Add(run.PeriodKey);
             }
 
+            if (purge.Postponed)
+            {
+                // Somebody submits a sheet of this run right now: the other runs don't wait for it.
+                finishedAll = false;
+                postponed++;
+                continue;
+            }
+
             if (!purge.Complete)
             {
                 finishedAll = false;
@@ -392,7 +402,7 @@ public sealed partial class SupersededResultsSweepJob(
             RunCandidates = runs.Count,
             Batches = budget.Done,
             Complete = finishedAll,
-            StopReason = budget.StopReason ?? (finishedAll ? null : "maxBatches"),
+            StopReason = budget.StopReason ?? (finishedAll ? null : postponed > 0 && budget.CanContinue ? SupersededSweepOutcome.SubmissionGoingOn : "maxBatches"),
             ElapsedSeconds = (long)started.Elapsed.TotalSeconds,
             CheckpointSkipped = guard.CheckpointSkipped,
         };
@@ -544,7 +554,8 @@ public sealed partial class SupersededResultsSweepJob(
 
     /// <summary>Видалення запасною формою (індексів прогону немає): keyset за партиціями, лише рядки.</summary>
     private async Task<SupersededSweepOutcome> DeleteAsync(
-        SupersededResultsPurger purger, SupersededPurgeOptions options, List<int> periods, IJobProgress? progress,
+        SupersededResultsPurger purger, SupersededPurgeOptions options, List<int> periods,
+        List<SupersededResultsPurger.EligibleRun> runs, IJobProgress? progress,
         DateTime? deleteUntilUtc, CancellationToken ct)
     {
         var budget = new SupersededResultsPurger.Budget(options.MaxBatchesPerRun);
@@ -559,8 +570,12 @@ public sealed partial class SupersededResultsSweepJob(
             budget.Stopped = true;
         }
 
+        var postponed = false;
         foreach (var period in periods)
         {
+            var ofPeriod = runs.Where(r => r.PeriodKey == period).Select(r => r.RunId).ToList();
+            var free = budget.CanContinue ? await purger.WithoutSubmissionPendingAsync(ofPeriod, ct).ConfigureAwait(false) : [];
+            postponed |= budget.CanContinue && free.Count < ofPeriod.Count;
             foreach (var table in purger.Tables)
             {
                 if (budget.Stopped || budget.Remaining <= 0)
@@ -569,7 +584,7 @@ public sealed partial class SupersededResultsSweepJob(
                     break;
                 }
 
-                var count = await purger.DeleteNonCurrentAsync(table, period, budget, betweenBatches, ct)
+                var count = await purger.DeleteNonCurrentAsync(table, period, free, budget, betweenBatches, ct)
                     .ConfigureAwait(false);
                 if (count > 0)
                 {
@@ -597,13 +612,16 @@ public sealed partial class SupersededResultsSweepJob(
             }
         }
 
+        // Every month was gone through, only runs that a submission going on may need were left.
+        var waited = finishedAll && postponed;
+        finishedAll &= !postponed;
         var outcome = new SupersededSweepOutcome(SupersededSweepOutcome.DeleteMode)
         {
             Deleted = deleted,
             Periods = periods.Count,
             Batches = budget.Done,
             Complete = finishedAll,
-            StopReason = budget.StopReason,
+            StopReason = budget.StopReason ?? (waited ? SupersededSweepOutcome.SubmissionGoingOn : null),
             CheckpointSkipped = guard.CheckpointSkipped,
         };
 
@@ -895,6 +913,9 @@ public sealed record SupersededSweepOutcome(string Mode)
 
     /// <summary>Причина зупинки: скінчилося нічне вікно.</summary>
     public const string WindowEnd = "windowEnd";
+
+    /// <summary>Stop reason: only runs that a submission going on may need were left; the next pass takes them.</summary>
+    public const string SubmissionGoingOn = "submissionGoingOn";
 
     /// <summary>Причина зупинки: заповненість журналу не прочитано (fail closed).</summary>
     public const string LogUnknown = "logUnknown";

@@ -1,6 +1,7 @@
 import type { TableSliceDto } from '@/api/types';
 import { editorValueOf } from './cellValue';
 import { effectiveDefault } from './rowDefaults';
+import { isPlaceholderRow } from './paging/pagedRows';
 
 /** Row in the grid model: values by column codes plus a service key. */
 export type GridRow = Record<string, unknown> & { __rowKey: string };
@@ -44,6 +45,13 @@ export function rowLabelOf(row: SliceRow): string {
  */
 function rowModel(row: SliceRow, columns: TableSliceDto['columns'], overrides: ReadonlyMap<string, unknown> | undefined): GridRow {
   const model: GridRow = { __rowKey: row.rowKey };
+
+  // Paging: a row not loaded yet shows nothing - not even the column defaults (they belong to a real row).
+  if (isPlaceholderRow(row)) {
+    model[RowLabelProp] = '';
+    for (const column of columns) model[column.code] = '';
+    return model;
+  }
 
   // ⚠ The label is ALWAYS put into the model, while a column for it appears only
   // where there is something to show (`hasRowLabels`). A conditional field would make the row

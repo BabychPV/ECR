@@ -1,0 +1,212 @@
+using System.Data;
+using System.Globalization;
+using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Domain.ValueObjects;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>doc-server-paging §4: SQL side of the table totals (<see cref="ITableTotalsReader"/>).</summary>
+/// <remarks>
+/// Separate statements, on purpose: under RCSI each one sees the commits made before IT starts, which is what the
+/// mark - read - check order of the caller relies on. SNAPSHOT isolation is off by decision (<c>06-rcsi.sql</c>).
+/// </remarks>
+public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? archive = null) : ITableTotalsReader
+{
+    private const string MarkSql = "SELECT CAST(MIN_ACTIVE_ROWVERSION() AS binary(8));";
+
+    /// <summary>FORCESEEK: otherwise the plan scans the clustered partition of the period, the rows of ALL documents.</summary>
+    private const string StateSql = """
+        SELECT CAST(MAX(r.RowVersion) AS binary(8)), COUNT(CASE WHEN r.IsDeleted = 0 THEN 1 END), COUNT(*)
+          FROM doc.TableRow r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId)))
+         WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance;
+        """;
+
+    /// <summary>
+    /// Numbers of every column: sum and count, cells, explicitly empty cells (an empty cell holds no value,
+    /// <c>CK_CellValue_Empty</c>). As little work per cell as possible: grouped by the column only, the wanted columns are
+    /// picked by the caller, no predicate on a value column (the first run would wait for statistics on it). FORCESEEK: one
+    /// seek per row of THIS table; a merge over the period's partition would read the cells of all documents.
+    /// </summary>
+    private const string NumbersSql = """
+        SELECT c.ColumnDefId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
+        """ + CellsOfTable + RowsPlace + " GROUP BY c.ColumnDefId" + OneThread;
+
+    /// <summary>Where the rows are chosen: those of a filtered view, or all but the balance and group rows; removed when every row counts.</summary>
+    private const string RowsPlace = "/*rows*/";
+
+    /// <summary>PR 4: the rows of a filtered view, one parameter whatever their number.</summary>
+    private const string RowsFilter = """
+
+           AND r.Id IN (SELECT j.value FROM OPENJSON(@rows) WITH (value bigint '$') j)
+        """;
+
+    /// <summary>The rows that take no part in the sums of the whole table: a few, whatever its size.</summary>
+    private const string RowsExcept = """
+
+           AND NOT EXISTS (SELECT 1 FROM OPENJSON(@rows) WITH (value bigint '$') j WHERE j.value = r.Id)
+        """;
+
+    /// <summary>Filled cells of the given columns that hold no number (text in a formula column): rare, read as they are.</summary>
+    private const string OthersSql = """
+        SELECT c.ColumnDefId, c.ValueDate, c.ValueBool, c.ValueString, c.ValueRegistryEntryId, c.ValueUnitId
+        """ + CellsOfTable + """
+         AND c.IsEmpty = 0 AND c.ValueNumeric IS NULL
+           AND c.ColumnDefId IN (SELECT j.value FROM OPENJSON(@columns) WITH (value int '$') j)
+        """ + RowsPlace + OneThread;
+
+    /// <summary>
+    /// One thread for one reader. A large table got a parallel plan; 100 people opening it at once took all worker threads and
+    /// the server refused some of them (error 8642).
+    /// </summary>
+    private const string OneThread = " OPTION (MAXDOP 1);";
+
+    private const string CellsOfTable = """
+
+          FROM doc.TableRow r
+          JOIN doc.CellValue c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+            ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+         WHERE r.PeriodKey = @period AND c.PeriodKey = @period AND r.TableInstanceId = @instance AND r.IsDeleted = 0
+        """;
+
+    /// <inheritdoc />
+    public Task<ulong> MarkAsync(CancellationToken ct)
+        => RunAsync(MarkSql, _ => { }, async reader =>
+        {
+            await reader.ReadAsync(ct).ConfigureAwait(false);
+            return SheetChangeStore.ToVersion((byte[])reader.GetValue(0)) - 1;
+        }, ct);
+
+    /// <inheritdoc />
+    public Task<TableVersionState> StateAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+        => RunAsync(StateSql, p => Bind(p, tableInstanceId, periodKey), async reader =>
+        {
+            await reader.ReadAsync(ct).ConfigureAwait(false);
+            return new TableVersionState(
+                reader.IsDBNull(0) ? 0 : SheetChangeStore.ToVersion((byte[])reader.GetValue(0)), reader.GetInt32(1), reader.GetInt32(2));
+        }, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ColumnCellGroup>?> GroupsAsync(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, IReadOnlyCollection<long>? rowIds,
+        IReadOnlyCollection<long> exceptRowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(columnDefIds);
+        ArgumentNullException.ThrowIfNull(exceptRowIds);
+
+        // V8-02: an interrupted restore leaves a part of the year in doc.*; the archive is the source then (as in the slice).
+        if (archive is not null
+            && (await archive.ArchivedOfHotInstancesAsync([tableInstanceId], [periodKey.Value], ct).ConfigureAwait(false)).Count > 0)
+        {
+            return null;
+        }
+
+        var wanted = columnDefIds.ToHashSet();
+        var rows = rowIds is null && exceptRowIds.Count == 0 ? null : JsonSerializer.Serialize(rowIds ?? exceptRowIds);
+        var choice = rows is null ? string.Empty : rowIds is null ? RowsExcept : RowsFilter;
+        string Of(string sql) => sql.Replace(RowsPlace, choice, StringComparison.Ordinal);
+        void BindRows(SqlParameterCollection p)
+        {
+            Bind(p, tableInstanceId, periodKey);
+            if (rows is not null)
+            {
+                p.Add("@rows", SqlDbType.NVarChar, -1).Value = rows;
+            }
+        }
+
+        var groups = new List<ColumnCellGroup>();
+        var others = new List<int>();
+        await RunAsync(Of(NumbersSql), BindRows, async reader =>
+        {
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var (column, numbers) = (reader.GetInt32(0), reader.GetInt32(2));
+                if (!wanted.Contains(column))
+                {
+                    continue;
+                }
+
+                if (numbers > 0)
+                {
+                    groups.Add(new ColumnCellGroup(column, new CellValueData { ValueNumeric = ToDecimal(reader.GetSqlDecimal(1)) }, numbers));
+                }
+
+                if (reader.GetInt32(3) > numbers + reader.GetInt32(4))
+                {
+                    others.Add(column);
+                }
+            }
+
+            return true;
+        }, ct).ConfigureAwait(false);
+        if (others.Count == 0)
+        {
+            return groups;
+        }
+
+        return await RunAsync(
+            Of(OthersSql),
+            p =>
+            {
+                BindRows(p);
+                p.Add("@columns", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(others);
+            },
+            async reader =>
+            {
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    groups.Add(new ColumnCellGroup(
+                        reader.GetInt32(0),
+                        new CellValueData
+                        {
+                            ValueDate = reader.IsDBNull(1) ? null : reader.GetDateTime(1),
+                            ValueBool = reader.IsDBNull(2) ? null : reader.GetBoolean(2),
+                            ValueString = reader.IsDBNull(3) ? null : reader.GetString(3),
+                            ValueRegistryEntryId = reader.IsDBNull(4) ? null : reader.GetInt32(4),
+                            ValueUnitId = reader.IsDBNull(5) ? null : reader.GetInt32(5),
+                        },
+                        Cells: 1));
+                }
+
+                return groups;
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>decimal(38,16)</c> of SUM as <c>decimal</c>: <c>GetDecimal</c> throws above 28 digits even when the tail is zeros;
+    /// parsing rounds the tail, as adding the values one by one in C# does.
+    /// </summary>
+    private static decimal ToDecimal(System.Data.SqlTypes.SqlDecimal value)
+        => decimal.Parse(value.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture);
+
+    private static void Bind(SqlParameterCollection parameters, long tableInstanceId, PeriodKey periodKey)
+    {
+        parameters.Add("@period", SqlDbType.Int).Value = periodKey.Value;
+        parameters.Add("@instance", SqlDbType.BigInt).Value = tableInstanceId;
+    }
+
+    private async Task<T> RunAsync<T>(
+        string sql, Action<SqlParameterCollection> bind, Func<SqlDataReader, Task<T>> read, CancellationToken ct)
+    {
+        var connection = (SqlConnection)db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.CommandTimeout = db.Database.GetCommandTimeout() ?? command.CommandTimeout;
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction() as SqlTransaction;
+            bind(command.Parameters);
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            return await read(reader).ConfigureAwait(false);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+    }
+}

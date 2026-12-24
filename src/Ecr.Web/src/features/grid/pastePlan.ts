@@ -7,6 +7,8 @@ import { roundToScale, type RoundedCell } from './rounding';
 import { parseClipboard } from './tsvClipboard';
 import type { PendingEdit } from './useCellPatch';
 
+export { pastedIdentifier } from './pastedIdentifier';
+
 /** What a paste would write; the grid itself asks for a confirmation or a reason, and saves. */
 export interface PlannedPaste {
   /** Cells that must not be written: there is one - nothing is pasted. */

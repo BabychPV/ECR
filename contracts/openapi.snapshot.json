@@ -7746,6 +7746,89 @@
         ],
         "type": "object"
       },
+      "ChangedCellDto": {
+        "description": "A cell of a submitted sheet that isn't the submitted one any more.",
+        "properties": {
+          "changedAt": {
+            "description": "When the present value came, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "isResult": {
+            "description": "A result of a methodology.",
+            "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Month the cell belongs to.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Code of the source the present value came from; `null` — it was calculated.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedValue": {
+            "description": "The submitted value in the storage format; `null` — the cell was empty.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "periodKey",
+          "tableCode",
+          "rowKey",
+          "columnCode",
+          "submittedValue",
+          "changedAt",
+          "source",
+          "isResult"
+        ],
+        "type": "object"
+      },
+      "ChangedCellsDto": {
+        "description": "The cells of a sheet to frame in the table.",
+        "properties": {
+          "cells": {
+            "description": "In the order of the sheet: table, row, column.",
+            "items": {
+              "$ref": "#/components/schemas/ChangedCellDto"
+            },
+            "type": "array"
+          },
+          "moreCells": {
+            "description": "Only the newest changes have been looked at: older ones have no frame.",
+            "type": "boolean"
+          },
+          "resultsNotCompared": {
+            "description": "Results of methodologies calculated again after the submission whose submitted numbers aren't kept: whether they differ isn't known.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cells",
+          "moreCells",
+          "resultsNotCompared"
+        ],
+        "type": "object"
+      },
       "ChangesSinceSubmissionPage": {
         "description": "A page of what changed in a sheet since it was submitted.",
         "properties": {
@@ -8645,6 +8728,55 @@
         ],
         "type": "object"
       },
+      "ColumnDistinctDto": {
+        "description": "Set filter list of one column (`GET …/columns/{code}/distinct`, owner decision 21.12): the first\nint ColumnDistinctDto.Cap values by count; with bool ColumnDistinctDto.Truncated the list shows «showing N of M, refine by search»\n(`grid.query.valuesShown`).",
+        "properties": {
+          "cap": {
+            "description": "The cap (N), from `Documents:Paging:DistinctCap`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalDistinct": {
+            "description": "Distinct values in all (M); with a search - all that match it.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "There are more distinct values than int ColumnDistinctDto.Cap.",
+            "type": "boolean"
+          },
+          "values": {
+            "description": "Values, most frequent first.",
+            "items": {
+              "$ref": "#/components/schemas/DistinctValueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "truncated",
+          "totalDistinct",
+          "cap"
+        ],
+        "type": "object"
+      },
+      "ColumnDistinctRequest": {
+        "description": "Search in the set filter list (`POST …/columns/{code}/distinct`): in the body, because it may be document data.",
+        "properties": {
+          "search": {
+            "description": "Part of a value, or of the label of a lookup value, in any case; `null` or blank - no search.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "search"
+        ],
+        "type": "object"
+      },
       "ColumnDto": {
         "description": "Опис колонки для клієнта.",
         "properties": {
@@ -8862,6 +8994,26 @@
         ],
         "type": "object"
       },
+      "ColumnTotalDto": {
+        "description": "Total of one column.",
+        "properties": {
+          "count": {
+            "description": "How many cells took part.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sum": {
+            "description": "Sum of the addends.",
+            "format": "decimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sum",
+          "count"
+        ],
+        "type": "object"
+      },
       "CompactCellGroupDto": {
         "description": "Група комірок однієї колонки з однаковим значенням.",
         "properties": {
@@ -9022,6 +9174,44 @@
         ],
         "type": "object"
       },
+      "CompactRowsPageDto": {
+        "description": "doc-server-paging (PR 1): rows of one page of a table (`GET …/rows?from&amp;count&amp;rowset`,\n`POST …/rows/by-keys`).",
+        "properties": {
+          "from": {
+            "description": "Grid position of the first row; for `by-keys` - only with ONE key (a jump to a row that is not loaded), otherwise `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "page": {
+            "$ref": "#/components/schemas/CompactTableSliceDto",
+            "description": "The rows and their maps."
+          },
+          "rowsetChanged": {
+            "description": "The request's `rowset` was given and is not the current one.",
+            "type": "boolean"
+          },
+          "rowsetToken": {
+            "description": "Token of the current row order.",
+            "type": "string"
+          },
+          "totalRows": {
+            "description": "Rows in the table.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "totalRows",
+          "rowsetToken",
+          "rowsetChanged",
+          "page"
+        ],
+        "type": "object"
+      },
       "CompactSubmissionTargetDto": {
         "description": "✎ perf-doc93: SubmissionTargetDto без повторів (`GET …/submission-targets/compact`): замість\nIReadOnlyList&lt;MonthColumnStatusDto&gt; SubmissionTargetDto.MonthColumns (колонка × стан) — стани місяців і таблиці «місяці в колонках»; колонки\nмісяців — IReadOnlyList&lt;MonthColumnRefDto&gt;? CompactSubmissionTargetDto.MonthColumnCodes. SubmissionTargetDto CompactSubmissionTargetDto.Expand() відновлює повну форму без втрат.",
         "properties": {
@@ -9160,11 +9350,29 @@
               }
             ]
           },
+          "hasRowLabels": {
+            "description": "doc-server-paging: page response only - whether ANY live row of the table has a label, also one that is not loaded: the\nclient lays the label column out from the first screen and the other columns never shift.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "nextCursor": {
             "description": "✎ perf-open (all1217): лише сторінкова відповідь (`rows` чи `cursor` + `limit`) — непрозорий курсор наступної\nсторінки; немає — сторінка остання.",
             "type": [
               "null",
               "string"
+            ]
+          },
+          "paging": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TablePagingDto",
+                "description": "doc-server-paging (PR 1): page response only - the paging settings and the page size for this table."
+              }
             ]
           },
           "permissions": {
@@ -9184,6 +9392,13 @@
               "$ref": "#/components/schemas/CompactRowDto"
             },
             "type": "array"
+          },
+          "rowsetToken": {
+            "description": "doc-server-paging (PR 1): page response only (`?rows=`, `rows=0` = frame) - token of the row order.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "slice": {
             "$ref": "#/components/schemas/TableSliceDto",
@@ -12705,6 +12920,33 @@
           "message",
           "position",
           "length"
+        ],
+        "type": "object"
+      },
+      "DistinctValueDto": {
+        "description": "One value of the set filter list.",
+        "properties": {
+          "count": {
+            "description": "Data rows holding it.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "label": {
+            "description": "Lookup entry label in the reader's language; `null` for other columns and for blank.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "Value as the filter sends it back (`''` - blank; lookup - entry id).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "count"
         ],
         "type": "object"
       },
@@ -17288,6 +17530,31 @@
         ],
         "type": "object"
       },
+      "GroupCountDto": {
+        "description": "«k of n» of one group row.",
+        "properties": {
+          "rowKey": {
+            "description": "Group row.",
+            "type": "string"
+          },
+          "shown": {
+            "description": "Data rows of its subtree that match.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Data rows of its subtree.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rowKey",
+          "shown",
+          "total"
+        ],
+        "type": "object"
+      },
       "GroupRoleAssignedResult": {
         "description": "Наслідок призначення ролі групі.",
         "properties": {
@@ -20125,6 +20392,67 @@
         },
         "required": [
           "window"
+        ],
+        "type": "object"
+      },
+      "ManualCellDto": {
+        "description": "One manual cell.",
+        "properties": {
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "index": {
+            "description": "0-based number among the manual cells.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "position": {
+            "description": "0-based place of the row in the grid's own order: the row need not be loaded to be shown.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rowKey",
+          "columnCode",
+          "position",
+          "index"
+        ],
+        "type": "object"
+      },
+      "ManualCellsDto": {
+        "description": "Manual cells of a table longer than one page (`GET …/tables/{id}/manual-cells`): the counter and one ‹ › step. The size does\nnot depend on how many there are, so the cells themselves are never sent as a list.",
+        "properties": {
+          "cell": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManualCellDto",
+                "description": "The cell of the step; `null` - none was asked for, or there are no manual cells."
+              }
+            ]
+          },
+          "count": {
+            "description": "Manual cells the reader sees.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "token": {
+            "description": "Opaque id of the set; it changes when a manual value is set or taken away.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "token",
+          "cell"
         ],
         "type": "object"
       },
@@ -30203,6 +30531,66 @@
         ],
         "type": "object"
       },
+      "QueryFilter": {
+        "description": "One filter condition of the table view (doc-server-paging §2). Same shape and meaning as the client engine's\n`QueryFilter` (`features/grid/tableQuery.ts`, #1415): the golden fixture\n`tests/fixtures/table-query-matrix.json` holds both engines to one result.",
+        "properties": {
+          "col": {
+            "description": "Column code.",
+            "type": "string"
+          },
+          "op": {
+            "description": "Operator: `eq ne lt le gt ge between contains equals startsWith in inPeriod empty notEmpty`.",
+            "type": "string"
+          },
+          "v": {
+            "description": "First operand.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "v2": {
+            "description": "Second operand (`between`).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vs": {
+            "description": "Values of `in` (lookup id / `true` / `false` / `''` for blank).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "col",
+          "op"
+        ],
+        "type": "object"
+      },
+      "QuerySort": {
+        "description": "One sort level of the table view.",
+        "properties": {
+          "col": {
+            "description": "Column code.",
+            "type": "string"
+          },
+          "dir": {
+            "description": "`asc` or `desc`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "col",
+          "dir"
+        ],
+        "type": "object"
+      },
       "RawCollectionStatus": {
         "description": "Стан збору сутності.",
         "properties": {
@@ -35956,6 +36344,29 @@
           "Maximum",
           "Count"
         ]
+      },
+      "RowsByKeysRequest": {
+        "description": "doc-server-paging (PR 1): body of `POST …/rows/by-keys`.",
+        "properties": {
+          "rowKeys": {
+            "description": "Row keys (at most `Documents:Paging:MaxRows`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rowset": {
+            "description": "Token the client holds; `null` - none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "rowKeys"
+        ],
+        "type": "object"
       },
       "RunConsistencyCheckRequest": {
         "description": "Запит на прогін перевірки узгодженості.",
@@ -43973,6 +44384,102 @@
           "PerPeriodInstance"
         ]
       },
+      "TablePagingDto": {
+        "description": "doc-server-paging (PR 1): Options `Documents:Paging` and the page size derived for one table.",
+        "properties": {
+          "cellBudget": {
+            "description": "Cells per page.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxRows": {
+            "description": "Largest page, and the most rows one request may ask for.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "minRows": {
+            "description": "Smallest page.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageRows": {
+            "description": "`clamp(floor(CellBudget / visible columns), MinRows, MaxRows)`.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cellBudget",
+          "minRows",
+          "maxRows",
+          "pageRows"
+        ],
+        "type": "object"
+      },
+      "TableQueryResultDto": {
+        "description": "Result of one «Apply» on the server (`POST …/tables/{id}/query`, doc-server-paging §2): the view's row keys in\ndisplay order. The client keeps them fixed until «Refresh» and loads the rows by key.",
+        "properties": {
+          "groups": {
+            "description": "«k of n» of every group row.",
+            "items": {
+              "$ref": "#/components/schemas/GroupCountDto"
+            },
+            "type": "array"
+          },
+          "manualToken": {
+            "description": "With `manualOnly`: the set of manual cells the view was made of (string ManualCellsDto.Token); otherwise `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "matched": {
+            "description": "Shown data rows.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowKeys": {
+            "description": "Row keys in display order (data rows that match, their groups and structural rows).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "All data rows.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "totals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ColumnTotalDto"
+            },
+            "description": "Sum and addend count per summed visible column over the MATCHING data rows; a column without addends is absent, a column\nthe reader does not see never appears.",
+            "type": "object"
+          },
+          "viewToken": {
+            "description": "Opaque id of this result (cache key of the view's pages); the same order, the same token.",
+            "type": "string"
+          },
+          "watermark": {
+            "description": "As in `GET …/totals`, for the rows and the totals alike: every edit with a row version at or below it is in them, none\nabove it is; `null` - not settled.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "viewToken",
+          "matched",
+          "total",
+          "rowKeys",
+          "groups",
+          "totals",
+          "watermark"
+        ],
+        "type": "object"
+      },
       "TableRelationDto": {
         "description": "Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,\n`ФВ-2.13`).",
         "properties": {
@@ -44361,6 +44868,70 @@
           "inputCells",
           "errorCount",
           "warningCount"
+        ],
+        "type": "object"
+      },
+      "TableTotalsDto": {
+        "description": "doc-server-paging (§4): totals row of a table (`GET …/tables/{id}/totals`).",
+        "properties": {
+          "columns": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ColumnTotalDto"
+            },
+            "description": "Summed visible columns with at least one addend: column code to total.",
+            "type": "object"
+          },
+          "rowsetToken": {
+            "description": "Token of the row order the totals were read in.",
+            "type": "string"
+          },
+          "totalRows": {
+            "description": "Rows in the table.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "watermark": {
+            "description": "Every edit with a row version (base64, like `RowDto.RowVersion`) at or below it is in the sums, none above it is.\n`null` - NOT settled: the table kept changing, or another transaction was open, while the totals were read. Such sums\nare approximate: do not add own deltas to them, do not replace settled totals by them, ask again.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "columns",
+          "watermark",
+          "totalRows",
+          "rowsetToken"
+        ],
+        "type": "object"
+      },
+      "TableViewQuery": {
+        "description": "Filters and sort levels of one «Apply».",
+        "properties": {
+          "filters": {
+            "description": "Conditions, all must hold.",
+            "items": {
+              "$ref": "#/components/schemas/QueryFilter"
+            },
+            "type": "array"
+          },
+          "manualOnly": {
+            "default": false,
+            "description": "Only rows with a manual value the reader sees (ManualCellIndex): the other conditions, the sort and the counts are over\nthose rows, as in a table of one page.",
+            "type": "boolean"
+          },
+          "sort": {
+            "description": "Sort levels, first one first.",
+            "items": {
+              "$ref": "#/components/schemas/QuerySort"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "filters",
+          "sort"
         ],
         "type": "object"
       },
@@ -64153,6 +64724,272 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/columns/{code}/distinct": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Column code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Values of one column for the set filter list: the first N by count (N = `Documents:Paging:DistinctCap`),\n`truncated` and `totalDistinct` (M) for the note «showing N of M, refine by search».",
+        "tags": [
+          "TableQuery"
+        ]
+      },
+      "post": {
+        "description": "422 `err.ECR-REQ-0422.tableQuerySearchTooLong` - longer than `Documents:Paging:MaxSearchLength`.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Column code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColumnDistinctRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColumnDistinctRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColumnDistinctRequest"
+              }
+            }
+          },
+          "description": "Cancellation.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "The same list with a search over ALL values: `totalDistinct` and `truncated` are those of the matches. POST,\nbecause the text may be document data: an address ends up in logs and in the browser history.",
+        "tags": [
+          "TableQuery"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
       "get": {
         "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..2000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.\n✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з `rows` несе `nextCursor`; наступна\nсторінка — `cursor` + `limit` (рядки ПІСЛЯ останнього виданого в порядку сітки; `limit` 1..2000, 0 —\n2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.",
@@ -64274,6 +65111,508 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/manual-cells": {
+      "get": {
+        "description": "The step goes from the place of the cell the reader stands on, so a manual value taken back or a deleted row meanwhile gives the\nnearest manual cell, with the new count.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1 - the next manual cell, -1 - the previous one, 0 - only the count.",
+            "in": "query",
+            "name": "step",
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Row of the cell the reader stands on; without it the step starts at the first (the last) one.",
+            "in": "query",
+            "name": "rowKey",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Its column.",
+            "in": "query",
+            "name": "columnCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Its number among the manual cells, from the earlier answer.",
+            "in": "query",
+            "name": "index",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualCellsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualCellsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualCellsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Manual values of the whole table: how many the reader sees and one step of ‹ ›. The answer has the same size for one manual\ncell and for tens of thousands.",
+        "tags": [
+          "TableQuery"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/query": {
+      "post": {
+        "description": "422 `err.ECR-REQ-0422.`: `tableQueryColumn` - a condition names a column the reader does not see;\n`tableQueryInvalid` - an empty item, an operator the column does not have, an unknown direction;\n`tableQueryTooLarge` - more filters, sort levels or values than `Documents:Paging` allows.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableViewQuery"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableViewQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableViewQuery"
+              }
+            }
+          },
+          "description": "Cancellation.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableQueryResultDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableQueryResultDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableQueryResultDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "One «Apply»: the whole table filtered and sorted with the #1415 semantics; the client keeps the order until\n«Refresh». POST keeps the filter values out of URLs.",
+        "tags": [
+          "TableQuery"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows": {
+      "get": {
+        "description": "Same rights, masking and maps as the slice, only for these rows. Columns come from the frame\n(`/compact?rows=0`). rowset is the token the client's other pages were fetched with: if\nthe row order changed since, the page is of the CURRENT order and `rowsetChanged` is `true`.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Grid position of the first row, 0 or more.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows, 1..`Documents:Paging:MaxRows`.",
+            "in": "query",
+            "name": "count",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Token of the client's pages; absent - none.",
+            "in": "query",
+            "name": "rowset",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "doc-server-paging (PR 1): rows of the table at grid position from.",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/by-keys": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsByKeysRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsByKeysRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsByKeysRequest"
+              }
+            }
+          },
+          "description": "Cancellation.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "doc-server-paging (PR 1): rows of the table by row key, in grid order; unknown keys are skipped.",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
       "delete": {
         "description": "Лише рядки, додані користувачем; лише поки аркуш у Draft/Rejected; право — те саме, що на створення рядка.\nРядка немає або його вже видалено — однакова 404 (нерозкриття).",
@@ -64390,6 +65729,81 @@
           }
         },
         "summary": "М'яко видаляє динамічний рядок таблиці (D3).",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/totals": {
+      "get": {
+        "description": "Same rights and masking as the slice; a masked cell takes no part. Read lazily after the first screen.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableTotalsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableTotalsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableTotalsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "doc-server-paging §4: totals row of the whole table, with the watermark for own edits (R5).",
         "tags": [
           "Cells"
         ]
@@ -67502,6 +68916,98 @@
           }
         },
         "summary": "Журнал дій на аркуші за період (панель History): правки значень людьми (сітка, імпорт, правка погоджувача)\nі дії процесу з коментарем; найновіші перші, keyset (50 за замовчуванням, до 100). Право `Document.View`;\nаркуш, закритий читачеві, - `404`, як неіснуючий документ; закриті таблиці в журнал не потрапляють.",
+        "tags": [
+          "DocumentWorkflowHistory"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/cells-changed-since-submission": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sheet.",
+            "in": "path",
+            "name": "sheetDefId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Copy of the sheet; without it — the original.",
+            "in": "query",
+            "name": "sheetCopyId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Cells of the opened sheet whose value isn't the submitted one any more, stored values and results of methodologies, each with the\nsubmitted value. A cell is compared with the submission of its own month; months that aren't submitted give nothing.",
         "tags": [
           "DocumentWorkflowHistory"
         ]
@@ -107933,6 +109439,9 @@
     },
     {
       "name": "TableDiscussions"
+    },
+    {
+      "name": "TableQuery"
     },
     {
       "name": "TemplateImport"

@@ -83,6 +83,7 @@ namespace Ecr.Application.Documents;
 /// ✎ D-603: прив'язки комірок до PI й останні значення PI (<see cref="TableSliceDto.SourceCells"/>). <c>null</c> — тести,
 /// що конструюють обробник вручну (тоді прив'язок у відповіді немає).
 /// </param>
+/// <param name="rowStates">doc-server-paging: state of the page rows by id; <c>null</c> - tests (the full read).</param>
 public sealed class GetTableSliceHandler(
     IRowStore rowStore,
     ICellStore cellStore,
@@ -106,7 +107,8 @@ public sealed class GetTableSliceHandler(
     IFormulaOverrideStore? formulaOverrides = null,
     IFormulaErrorStore? formulaErrors = null,
     IArchivedCalculationSnapshot? archivedCalculations = null,
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+    ITableRowStateReader? rowStates = null)
 {
     /// <summary>
     /// Q-17: колонки таблиці з іншим власником, період якого НЕ в області ролі читача (<c>InPeriod(власник)</c>).
@@ -182,25 +184,118 @@ public sealed class GetTableSliceHandler(
         long documentId, long tableInstanceId, AccessProfile profile, string language, string? cursor, int rows,
         CancellationToken ct)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
+        var (slice, totalRows, nextCursor, _, _) = await HandleOpenAsync(
+            documentId, tableInstanceId, profile, language, cursor, rows, ct).ConfigureAwait(false);
+        return (slice, totalRows, nextCursor);
+    }
+
+    /// <summary>
+    /// doc-server-paging (PR 1): <see cref="HandlePageAsync"/> plus the <c>rowsetToken</c> of the whole table.
+    /// <paramref name="rows"/> = 0 is the frame: columns and maps, row count and token, no rows.
+    /// </summary>
+    /// <returns>
+    /// The page, the row count, the next cursor, the <c>rowsetToken</c> and whether any live row of the table has a label.
+    /// </returns>
+    public async Task<(TableSliceDto Slice, int TotalRows, string? NextCursor, string RowsetToken, bool HasRowLabels)> HandleOpenAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, string? cursor, int rows,
+        CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(rows);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
         var head = new HeadInfo { After = TableSliceCursor.Decode(cursor) };
         var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
-        return (slice, head.TotalRows, head.NextCursor);
+        return (slice, head.TotalRows, head.NextCursor, head.RowsetToken, head.HasRowLabels);
+    }
+
+    /// <summary>
+    /// doc-server-paging (PR 1): up to <paramref name="rows"/> rows at grid position <paramref name="from"/>, or, with
+    /// <paramref name="keys"/>, the rows with those keys (in grid order, unknown keys skipped). Same rights, overlays and
+    /// maps as <see cref="HandleAsync"/>, only for these rows; plus the row count and the <c>rowsetToken</c> of the whole
+    /// table (<see cref="Paging.TableRowOrder"/>).
+    /// </summary>
+    /// <remarks>
+    /// The caller already has the frame, so what only describes COLUMNS is not read: unit symbols, methodology marks and
+    /// provenance, the column style. Rights, masking and every per-row and per-cell map are the full ones.
+    /// </remarks>
+    /// <returns>The rows, the row count of the table and the current <c>rowsetToken</c>.</returns>
+    public async Task<(TableSliceDto Slice, int TotalRows, string RowsetToken, int? Position)> HandleRowsAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, int from, int rows,
+        IReadOnlySet<string>? keys, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(from);
+        ArgumentOutOfRangeException.ThrowIfNegative(rows);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
+        var head = new HeadInfo { From = from, Keys = keys, Detail = SliceDetail.Rows };
+        var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
+        return (slice, head.TotalRows, head.RowsetToken, head.Position);
+    }
+
+    /// <summary>How much of the slice a request needs.</summary>
+    private enum SliceDetail
+    {
+        /// <summary>Everything.</summary>
+        Full,
+
+        /// <summary>Rows with all per-row and per-cell maps; column descriptions are in the frame.</summary>
+        Rows,
+    }
+
+    /// <summary>
+    /// doc-server-paging (PR 1): version and orphan flag of the page rows only; <c>Live</c> is false when they came from the
+    /// full read (an archived period has no live rows).
+    /// </summary>
+    private async Task<(IReadOnlyList<RowState> Rows, bool Live)> PageRowStatesAsync(
+        long tableInstanceId, Domain.ValueObjects.PeriodKey period, HashSet<long> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+        {
+            return ([], true);
+        }
+
+        if (rowStates is not null)
+        {
+            var found = await rowStates.ReadAsync(tableInstanceId, period, ids, ct).ConfigureAwait(false);
+            if (found.Count == ids.Count)
+            {
+                return (found, true);
+            }
+        }
+
+        var all = await rowStore.GetRowsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
+        return ([.. all.Where(r => ids.Contains(r.Id))], false);
     }
 
     private sealed class HeadInfo
     {
         public TableSliceCursor.Key? After { get; init; }
 
+        public int? From { get; init; }
+
+        public IReadOnlySet<string>? Keys { get; init; }
+
+        public SliceDetail Detail { get; init; }
+
         public int TotalRows { get; set; }
 
+        /// <summary>Place of the row asked for by ONE key, in grid order.</summary>
+        public int? Position { get; set; }
+
         public string? NextCursor { get; set; }
+
+        public string RowsetToken { get; set; } = string.Empty;
+
+        /// <summary>Some live row of the table, loaded or not, has a label in the reader's language.</summary>
+        public bool HasRowLabels { get; set; }
     }
 
-    private async Task<TableSliceDto> HandleCoreAsync(long documentId, long tableInstanceId,
-                                                      AccessProfile profile, string language, int? rowLimit,
-                                                      HeadInfo? head, CancellationToken ct)
+    /// <summary>A table the profile may read: the instance, the read scope (any period and this one) and the structure.</summary>
+    internal sealed record OpenedTable(
+        TableInstanceRef Instance, DocumentReadScope AnyPeriod, DocumentReadScope Readable,
+        Domain.Entities.Configuration.TemplateVersionSnapshot Snapshot, Domain.Entities.Configuration.TableDef Table);
+
+    /// <summary>Every read check of the slice, in one place for the slice and the totals; a hidden table is the same 404.</summary>
+    internal async Task<OpenedTable> OpenAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -266,21 +361,26 @@ public sealed class GetTableSliceHandler(
                             ["versionId"] = instance.TemplateVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         });
 
+        return new OpenedTable(instance, anyPeriodScope, readable, snapshot, table);
+    }
+
+    private async Task<TableSliceDto> HandleCoreAsync(long documentId, long tableInstanceId,
+                                                      AccessProfile profile, string language, int? rowLimit,
+                                                      HeadInfo? head, CancellationToken ct)
+    {
+        var detail = head?.Detail ?? SliceDetail.Full;
+        var (instance, anyPeriodScope, readable, snapshot, table) =
+            await OpenAsync(documentId, tableInstanceId, profile, ct).ConfigureAwait(false);
+
         // ⛔ L6-04: версії рядків читаються ДО значень. Навпаки (значення, потім
         //    версії) PATCH, що закомітився між двома читаннями, давав клієнту
         //    НОВУ версію зі СТАРИМ значенням — і наступна правка проходила
         //    перевірку версії, мовчки затираючи чужу. Стара версія з новим
         //    значенням безпечна: гірше, що буває, — зайвий 409.
-        // ✎ perf-open (all1217): сторінка — ключ, Id, версія й ознака осиротілості рядків ОДНИМ запитом (`GetRowsAsync`,
-        // той самий предикат і архівний фолбек), а не трьома (Id, версії, осиротілі) на кожну сторінку.
-        IReadOnlyList<RowState>? pageRows = rowLimit is null
-            ? null
-            : await rowStore.GetRowsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                .ConfigureAwait(false);
-        var rowIds = pageRows is not null
-            ? pageRows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal)
-            : await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                .ConfigureAwait(false);
+        // doc-server-paging (PR 1): a page reads the row list index-only (`IX_TableRow_Live`: Id + RowKey) and the
+        // version and orphan flag of ITS rows only (`PageRowStatesAsync`), not the state of every row of the instance.
+        var rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+            .ConfigureAwait(false);
 
         // ✎ HU-16 (Q-17): склад рядків таблиці «місяці в колонках» — за якорем року. Екземпляр не-якірного періоду
         // (Scheduled/Open…), створений до прапора чи до появи якоря, не має дзеркал — добираємо їх (лише рядки).
@@ -312,13 +412,7 @@ public sealed class GetTableSliceHandler(
                     reread = true;
                 }
 
-                if (reread && pageRows is not null)
-                {
-                    pageRows = await rowStore.GetRowsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                        .ConfigureAwait(false);
-                    rowIds = pageRows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
-                }
-                else if (reread)
+                if (reread)
                 {
                     rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
                                            .ConfigureAwait(false);
@@ -339,26 +433,40 @@ public sealed class GetTableSliceHandler(
         // ✎ perf-doc93: перший екран — перші рядки В ПОРЯДКУ СІТКИ (той самий, що збирає рядки нижче: Ordinal опису
         // рядка, далі Id); решта коду працює з цією підмножиною (усі мапи фільтруються за keyById).
         HashSet<long>? headRowIds = null;
+        IReadOnlyList<RowState>? pageRows = null;
+        var liveRows = false;
         if (rowLimit is { } limit)
         {
             head!.TotalRows = rowIds.Count;
-            var ordinals = table.Rows.Where(r => !r.IsDeleted)
-                .GroupBy(r => r.RowKeyValue, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First().Ordinal, StringComparer.Ordinal);
-            // ✎ perf-open (all1217): сторінка — рядки з ключем порядку (Ordinal, Id) ПІСЛЯ курсора (keyset), а не зсув.
-            var after = head.After;
-            var ordered = rowIds
-                .Select(kv => (kv.Key, Id: kv.Value, Order: new TableSliceCursor.Key(
-                    ordinals.TryGetValue(kv.Key, out var o) ? o : int.MaxValue, kv.Value)))
-                .Where(r => after is null || r.Order.CompareTo(after.Value) > 0)
-                .OrderBy(r => r.Order)
-                .Take(limit + 1)
-                .ToList();
-            var page = ordered.Take(limit).ToList();
-            head.NextCursor = ordered.Count > limit ? TableSliceCursor.Encode(page[^1].Order) : null;
-            var kept = page.ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
-            rowIds = kept;
-            headRowIds = [.. kept.Values];
+            var ordered = Paging.TableRowOrder.Of(rowIds, table);
+            head.RowsetToken = Paging.TableRowOrder.Token(ordered);
+
+            // A label comes only from the template row (`Label` below); a dynamic row has none. The snapshot and the live row keys
+            // are already here: no command. The keys are those of the rows this reader pages through, deleted ones are not among them.
+            head.HasRowLabels = table.Rows.Any(r => !r.IsDeleted && !string.IsNullOrEmpty(r.LabelL10n.Get(language)) && rowIds.ContainsKey(r.RowKeyValue));
+            List<Paging.TableRowOrder.Entry> page;
+            if (head.Keys is { } keys)
+            {
+                page = [.. ordered.Where(r => keys.Contains(r.RowKey)).Take(limit)];
+                head.Position = keys.Count == 1 && page.Count == 1 ? ordered.IndexOf(page[0]) : null;
+            }
+            else if (head.From is { } from)
+            {
+                page = [.. ordered.Skip(from).Take(limit)];
+            }
+            else
+            {
+                // ✎ perf-open (all1217): сторінка — рядки з ключем порядку (Ordinal, Id) ПІСЛЯ курсора (keyset), а не зсув.
+                var after = head.After;
+                var next = ordered.Where(r => after is null || r.Order.CompareTo(after.Value) > 0).Take(limit + 1).ToList();
+                page = [.. next.Take(limit)];
+                head.NextCursor = next.Count > limit && page.Count > 0 ? TableSliceCursor.Encode(page[^1].Order) : null;
+            }
+
+            rowIds = page.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
+            headRowIds = [.. rowIds.Values];
+            (pageRows, liveRows) = await PageRowStatesAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), headRowIds, ct)
+                .ConfigureAwait(false);
         }
 
         var versions = pageRows is not null
@@ -385,7 +493,11 @@ public sealed class GetTableSliceHandler(
         // поштучний `Decide` на кожну адресу (`CanEditCellsAsync`: 2 000 рядків × 45 колонок = 90 тис. викликів на сторінку).
         var pageDecisions = headRowIds is null
             ? null
-            : await access.SliceRowsDecisionsAsync(profile, tableInstanceId, headRowIds, ct).ConfigureAwait(false);
+            // The rows just read as live need no second look by id; otherwise the decision service finds them itself.
+            : liveRows
+                ? await access.PageDecisionsAsync(
+                    profile, instance, anyPeriodScope, rowIds.ToDictionary(kv => kv.Value, kv => kv.Key), ct).ConfigureAwait(false)
+                : await access.SliceRowsDecisionsAsync(profile, tableInstanceId, headRowIds, ct).ConfigureAwait(false);
         var decisions = pageDecisions?.Edit
             ?? await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false);
 
@@ -448,8 +560,9 @@ public sealed class GetTableSliceHandler(
         // ⚠ Довідник читається ОДИН раз на зріз і кешується сховищем:
         // запит на колонку зробив би шістдесят походів у базу там, де
         // бюджет усього зрізу — 1.5 с.
-        var catalogue = await units.GetAsync(ct).ConfigureAwait(false);
-        var symbolById = catalogue.Units.Values.ToDictionary(u => u.Id, u => u.Code);
+        var symbolById = detail == SliceDetail.Full
+            ? (await units.GetAsync(ct).ConfigureAwait(false)).Units.Values.ToDictionary(u => u.Id, u => u.Code)
+            : [];
 
         // ⛔ Директива «правила методологій на сторінці»: оператор мав
         // дізнаватися про обов'язковий вхід методології лише ПІСЛЯ спроби
@@ -457,8 +570,10 @@ public sealed class GetTableSliceHandler(
         // сигналу на сітці ДО того не було. Тут той самий факт (яка версія
         // методології зараз чинна для цієї таблиці й що вона вимагає)
         // рахується для позначки в заголовку, а не для gate.
-        var methodologyColumns = await RequiredByMethodologyColumnIdsAsync(
-            table, documentId, instance, ct).ConfigureAwait(false);
+        var methodologyColumns = detail == SliceDetail.Full
+            ? await RequiredByMethodologyColumnIdsAsync(
+                table, documentId, instance, ct).ConfigureAwait(false)
+            : MethodologyColumns.None;
         var requiredByMethodology = methodologyColumns.Required;
 
         // ✎ D-577 (інспектор комірки): хто пише колонку і хто читає її як обов'язковий вхід — по КОЛОНЦІ. Лише коли до
@@ -471,7 +586,11 @@ public sealed class GetTableSliceHandler(
         // запит на ВЕСЬ знімок стилів версії (`IStyleCatalog.GetAsync`, уже
         // такий самий за формою, що й `units.GetAsync` вище), не по колонці:
         // шістдесят колонок не повинні коштувати шістдесяти походів у базу.
-        var styleById = await styles.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
+        // doc-server-paging: a page needs styles only for its rows' own style.
+        var needStyles = detail == SliceDetail.Full || table.Rows.Any(r => !r.IsDeleted && r.StyleId is not null);
+        var styleById = needStyles
+            ? await styles.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false)
+            : new Dictionary<int, Domain.Entities.Configuration.StyleDef>();
 
         // ⛔ `V-14`: прихована колонка (Appearance → Hidden) приходила в зріз, і
         // сітка показувала її та давала редагувати — хоча експорт її вже
@@ -646,7 +765,7 @@ public sealed class GetTableSliceHandler(
         var outOfWindow = await OutOfWindowCellsAsync(
             documentId, instance.PeriodKey, mask, ct).ConfigureAwait(false);
 
-        var userStyles = await UserCellStylesAsync(tableInstanceId, instance.PeriodKey, mask, ct)
+        var userStyles = await UserCellStylesAsync(tableInstanceId, instance.PeriodKey, keyById, mask, liveRows, ct)
             .ConfigureAwait(false);
 
         // ⛔ CELL-STYLE P1A: «можна фарбувати» — рішення запису `PATCH …/cell-styles` (`CanStyleSliceAsync` = те саме
@@ -803,7 +922,7 @@ public sealed class GetTableSliceHandler(
         var bindings = cellSources is null
             ? null
             : (await cellSources.ForVersionAsync(templateVersionId, ct).ConfigureAwait(false)).ForTable(table.Id);
-        if (!policy.HasTargets && bindings is not { Count: > 0 })
+        if (!TableQuery.ManualCellIndex.CanHoldManualValues(policy, bindings is { Count: > 0 }))
         {
             return (null, null);
         }
@@ -925,7 +1044,9 @@ public sealed class GetTableSliceHandler(
     private async Task<IReadOnlyDictionary<string, Templates.CellFormatDto>> UserCellStylesAsync(
         long tableInstanceId,
         int periodKey,
+        Dictionary<long, string> keyById,
         SliceCellMask mask,
+        bool liveRowsOnly,
         CancellationToken ct)
     {
         var result = new Dictionary<string, Templates.CellFormatDto>(StringComparer.Ordinal);
@@ -935,9 +1056,10 @@ public sealed class GetTableSliceHandler(
             return result;
         }
 
-        var all = await cellStyles
-            .ReadInstanceAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(periodKey), ct)
-            .ConfigureAwait(false);
+        var period = new Domain.ValueObjects.PeriodKey(periodKey);
+        var all = liveRowsOnly
+            ? await cellStyles.ReadRowsAsync(period, keyById.Keys, ct).ConfigureAwait(false)
+            : await cellStyles.ReadInstanceAsync(tableInstanceId, period, ct).ConfigureAwait(false);
 
         foreach (var style in all)
         {

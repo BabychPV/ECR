@@ -42,6 +42,12 @@ export interface ColumnTotal {
   readonly count: number;
 }
 
+/** What the totals cells read when they are drawn; `note` - why there are no sums yet (server totals of a long table). */
+export interface TotalsView {
+  readonly get: (columnCode: string) => ColumnTotal | undefined;
+  readonly note?: () => string | null;
+}
+
 /**
  * Column types that are summed.
  *
