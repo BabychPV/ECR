@@ -118,6 +118,10 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.CALC_SUBJECT_FAILED_AFTER_CURRENT', params);
     case 'consistency.finding.APPROVED_MONTH_CHANGED':
       return t('consistency.finding.APPROVED_MONTH_CHANGED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_RECORDED':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_RECORDED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_SHOWN':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_SHOWN', params);
     default:
       return null;
   }

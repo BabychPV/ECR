@@ -329,6 +329,11 @@ public sealed class ConsistencyCheckJob(
             checks[outcome.RuleCode] = checks[outcome.RuleCode] with { Ms = outcome.ElapsedMs };
         }
 
+        foreach (var months in await new MonthRowsCheck(db, router?.Enabled ?? true).RunAsync(MaxIssues, ct).ConfigureAwait(false))
+        {
+            Collect([.. months.Found.Select(f => new ConsistencyIssue(MonthRowsCheck.Rule, 2, months.EntityType, f.Id, f.Text, f.PeriodKey))], MonthRowsCheck.Rule, months.EntityType, true);
+        }
+
         // ⚠ Перерахунок ознаки IsOrphaned — В ОБИДВА боки (ФВ-8.13a). Задача
         // симетрична: те, що ставить ознаку, її ж і знімає. Асиметрія тут не
         // половина функції, а пастка — виправлення довідника не розблокувало б
@@ -1212,6 +1217,7 @@ public sealed class ConsistencyCheckJob(
         DataIntegrityInvariantChecks.DuplicateSourceRowRule,
         DataIntegrityInvariantChecks.SubjectFailedAfterCurrentRule,
         DataIntegrityInvariantChecks.ApprovedMonthChangedRule,
+        MonthRowsCheck.Rule,
     ];
 
     /// <summary>Масив <c>checks</c> деталей прогону: правило, знахідок, повнота, пропуск, час (мс).</summary>

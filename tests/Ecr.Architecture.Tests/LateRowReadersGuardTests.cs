@@ -76,6 +76,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Calculations/ScriptRuntime.cs"] = (Use.Open, 2, "Rows a script reads, also of other months and documents. Still reads the late rows of the first month."),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (Use.Writer, 4, "Rows collected values are written to."),
         ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Known, 5, "Rows without a result; approved instances are left out before the rows are read."),
+        ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = (Use.Whole, 1, "Whether a copy that is not read holds a typed value."),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (Use.Whole, 1, "Broken references of all rows."),
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Whole, 1, "What an edit has to recalculate; a wider answer only costs time."),
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Whole, 4, "Runs the queries once with an id that does not exist."),

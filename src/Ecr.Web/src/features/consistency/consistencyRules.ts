@@ -31,6 +31,7 @@ export const ConsistencyRuleCodes = [
   'CALC_DUPLICATE_SOURCE_ROW',
   'CALC_SUBJECT_FAILED_AFTER_CURRENT',
   'APPROVED_MONTH_CHANGED',
+  'MONTHS_IN_ROWS',
 ] as const;
 
 /** A rule code known to the client. */
@@ -89,6 +90,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.CALC_SUBJECT_FAILED_AFTER_CURRENT');
     case 'APPROVED_MONTH_CHANGED': // hardcode-ok: server rule code
       return t('consistency.rule.APPROVED_MONTH_CHANGED');
+    case 'MONTHS_IN_ROWS': // hardcode-ok: server rule code
+      return t('consistency.rule.MONTHS_IN_ROWS');
     default:
       return code;
   }
