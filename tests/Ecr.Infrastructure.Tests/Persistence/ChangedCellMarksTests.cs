@@ -103,6 +103,36 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// The read looks at a limited number of the newest records of the document in these months, those of other sheets among them: what is
+    /// older is said, not looked for. Without the limit it read the journal of all documents since the submission.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task Records_of_other_sheets_have_a_limit_too()
+    {
+        const int looked = 10_000;
+        var (doc, db) = await ArrangeAsync(3);
+        await using var _ = db;
+        IReadOnlyList<SubmittedMonthColumns> scope = [new(doc.PeriodKey.Value, Submitted, [doc.ColumnDefIds[1]])];
+        CellChangeRecord Other(int n)
+        {
+            var record = Cell(doc, 1, 2 + n, "1", "2");
+            return record with { Address = record.Address with { ColumnDefId = doc.ColumnDefIds[0] } };
+        }
+
+        await WriteAsync(db, doc, Cell(doc, 0, 1, "1", "2"));
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, looked - 2).Select(Other)]);
+        var within = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
+        Assert.Equal((1, false), (within.Stored.Count, within.MoreStored));
+
+        await WriteAsync(db, doc, Other(looked), Other(looked + 1));
+        var beyond = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
+        Assert.Equal((0, true), (beyond.Stored.Count, beyond.MoreStored));
+    }
+
+    /// <summary>
     /// Ten people open the sheet at the same moment after a change: each asks the cheap question, one of them reads, all get that answer.
     /// Twenty rounds, each with an empty cache: the moments fall differently every time.
     /// </summary>

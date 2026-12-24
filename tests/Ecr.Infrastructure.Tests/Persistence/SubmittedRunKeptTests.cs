@@ -144,6 +144,85 @@ public sealed class SubmittedRunKeptTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>The condition as it was approved with the exception to D-560, one question per run: the list must stay the same.</summary>
+    private const string KeptPerRun = """
+        EXISTS (SELECT 1 FROM wf.ApprovalState AS sa
+                  JOIN doc.Document AS sd ON sd.Id = sa.DocumentId AND sd.ProjectId = ru.ProjectId
+                 WHERE (sa.DocumentId = ru.DocumentId OR ru.DocumentId IS NULL) AND sa.PeriodKey = ru.PeriodKey
+                   AND sa.Status = 1 AND ru.FinishedAt <= sa.SubmittedAt
+                   AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS nx
+                                    WHERE nx.ProjectId = ru.ProjectId AND (nx.DocumentId = sa.DocumentId OR nx.DocumentId IS NULL)
+                                      AND nx.PeriodKey = ru.PeriodKey AND nx.Id > ru.Id
+                                      AND nx.Status IN (N'Current', N'Superseded') AND nx.FinishedAt <= sa.SubmittedAt))
+        """;
+
+    /// <summary>
+    /// The runs of the document (D) and of the whole project (P), a minute long each, in this order: D 0, P 10, D 20, D 30 (superseded),
+    /// D 40 (current); the sheet is submitted at the given minute. Kept is the last one finished by then, and nothing when the sheet
+    /// doesn't wait. The list is one command, however many runs there are, and each listed run goes while the kept one refuses.
+    /// </summary>
+    [Theory]
+    [InlineData(202702, 5, true, 0)]
+    [InlineData(202703, 15, true, 1)]
+    [InlineData(202704, 25, true, 2)]
+    [InlineData(202705, 45, true, -1)]
+    [InlineData(202706, 25, false, -1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task The_same_runs_go_and_the_list_is_one_command(int period, int submittedAt, bool waits, int kept)
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, period);
+        await using var db = f.Builder.CreateContext();
+        var runs = new List<long>
+        {
+            await PurgeKit.AddRunAsync(db, f, "Superseded", T0),
+            await PurgeKit.AddRunAsync(db, f, "Superseded", T0.AddMinutes(10), documentScoped: false),
+            await PurgeKit.AddRunAsync(db, f, "Superseded", T0.AddMinutes(20)),
+            await PurgeKit.AddRunAsync(db, f, "Superseded", T0.AddMinutes(30)),
+        };
+        await PurgeKit.AddRunAsync(db, f, "Current", T0.AddMinutes(40));
+        var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
+        state.Submit(1, T0.AddMinutes(submittedAt));
+        if (!waits)
+        {
+            state.Reject(1, "again", T0.AddDays(1));
+        }
+
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+
+        var perRun = await db.Database
+            .SqlQueryRaw<long>(
+                $"SELECT ru.Id AS [Value] FROM calc.CalculationRun AS ru WHERE ru.Status = N'Superseded' AND ru.ProjectId = {{0}} AND NOT {KeptPerRun}",
+                f.Document.ProjectId)
+            .ToListAsync();
+        var expected = runs.Where((_, index) => index != kept).ToList();
+        Assert.Equal(expected, perRun.Order());
+
+        var purger = new SupersededResultsPurger(db, PurgeKit.On(), new TestClock(T0.AddDays(2)), NullLogger.Instance);
+        var own = db.Database.GetDbConnection().Database;
+        List<SupersededResultsPurger.EligibleRun> listed;
+        using (var counter = new SqlClientCommandCounter(
+                   new CommandTally(), command => command.CommandText.Contains("ISNULL(ru.PeriodKey, 0)", StringComparison.Ordinal)
+                                                  && command.Connection?.Database == own))
+        {
+            listed = await purger.ListEligibleRunsAsync(CancellationToken.None);
+            Assert.Equal(1, counter.Tally.Snapshot().Total);
+        }
+
+        Assert.Equal(expected, listed.Select(r => r.RunId).Where(runs.Contains));
+
+        foreach (var run in runs)
+        {
+            await purger.PurgeRunAsync(run, new SupersededResultsPurger.Budget(100), betweenBatches: null, CancellationToken.None);
+        }
+
+        Assert.Equal(
+            runs.Except(expected),
+            await db.CalculationRuns.AsNoTracking().Where(r => runs.Contains(r.Id)).Select(r => r.Id).ToListAsync());
+    }
+
     /// <summary>A new run takes over and the replaced one goes to the fast cleaning, as the recalculation does.</summary>
     private static async Task<long> SwitchAsync(PurgeStand f, long? replaced, double hour, string code)
     {

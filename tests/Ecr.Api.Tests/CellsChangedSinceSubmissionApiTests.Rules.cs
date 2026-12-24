@@ -315,6 +315,51 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
         }
     }
 
+    /// <summary>
+    /// A binding is switched off, or gets another rule, and nothing is calculated: the grid shows no number there at once, and no frame may
+    /// stay from the kept answer. Back as it was, the frame is back.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_changed_binding_is_seen_by_the_next_reader(bool anotherRule)
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            var nov = s.Instances[Nov];
+            await RunAsync(s.Builder, s.Doc, Nov, NovSubmitted.AddHours(-1), current: false, wholeProject: false, Of(s, nov, 0, Output, 44m));
+            await RunAsync(s.Builder, s.Doc, Nov, NovSubmitted.AddDays(4), current: true, wholeProject: false, Of(s, nov, 0, Output, 55m));
+            string[] frame = [$"{Nov} {s.Rows[0]} {s.Codes["CC11"]} 44 result"];
+
+            using var app = Boot();
+            var user = await AddUserAsync(s, Jan, Nov);
+            Assert.Equal(frame, Results(await ReadAsync(app, s, user), Nov));
+
+            await UpdateBindingAsync(s, "CC11", RuleOf(s.Doc, anotherRule ? "B" : "A"), isActive: anotherRule);
+            Assert.Empty(Results(await ReadAsync(app, s, user), Nov));
+
+            await UpdateBindingAsync(s, "CC11", RuleOf(s.Doc, "A"), isActive: true);
+            Assert.Equal(frame, Results(await ReadAsync(app, s, user), Nov));
+        }
+        finally
+        {
+            await CleanAsync(s);
+        }
+    }
+
+    private static async Task UpdateBindingAsync(Scenario s, string columnCode, string rule, bool isActive)
+    {
+        await using var db = s.Builder.CreateContext();
+        var code = s.Codes[columnCode];
+        var column = await db.ColumnDefs.SingleAsync(c => c.TableDefId == s.Doc.TableDefId && c.Code == code);
+        (await db.CalculationBindings.SingleAsync(b => b.ColumnDefId == column.Id)).Update(rule, isActive);
+        await db.SaveChangesAsync();
+    }
+
     private static Task<int> SetTypeAsync(EcrDbContext db, Scenario s, long row, string value)
         => db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE doc.CellValue SET ValueString = {value} WHERE PeriodKey = {Jan} AND TableRowId = {row} AND ColumnDefId = {s.Doc.ColumnDefIds[0]}");
