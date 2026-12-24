@@ -249,10 +249,11 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
                 from instance in instances
                 join document in _db.Documents.AsNoTracking() on instance.DocumentId equals document.Id
                 join project in _db.Projects.AsNoTracking() on document.ProjectId equals project.Id
-                where project.PeriodKind == PeriodKind.Monthly
-                      && instance.SheetCopyId == null   // RS: копії аркушів Q-17 не підтримують — не «маршрутизовані»
                 select new InstanceRow
                 {
+                    // RS: копії аркушів Q-17 не підтримують — не «маршрутизовані». A flag, not a filter: a live table left out here
+                    // would be looked for in the archive.
+                    Applies = project.PeriodKind == PeriodKind.Monthly && instance.SheetCopyId == null,
                     Id = instance.Id,
                     DocumentId = document.Id,
                     ProjectId = project.Id,
@@ -296,7 +297,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
                 _instances[id] = null;
             }
 
-            foreach (var row in rows.Where(r => RoutesVersion(r.TemplateVersionId)))
+            foreach (var row in rows.Where(r => r.Applies && RoutesVersion(r.TemplateVersionId)))
             {
                 var document = new MonthRoutingDocument(row.DocumentId, row.ProjectId, row.TemplateVersionId);
                 _periodDocuments.TryAdd((row.DocumentId, row.PeriodKeyValue), document);
@@ -507,6 +508,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     private sealed class InstanceRow
     {
         public long Id { get; init; }
+        public bool Applies { get; init; }
         public long DocumentId { get; init; }
         public int ProjectId { get; init; }
         public int TemplateVersionId { get; init; }
