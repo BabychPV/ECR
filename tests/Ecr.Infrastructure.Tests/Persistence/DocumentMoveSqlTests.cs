@@ -919,7 +919,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
 
         // The scan refuses only for a table that exists and is in neither list.
         Assert.All(RefusedWhileRowsExist, name => Assert.Contains((name, "D"), byColumn));
-        Assert.Empty(RefusedWhileRowsExist.Where(name => knownDoc.Contains(name) || knownProject.Contains(name)));
+        Assert.DoesNotContain(RefusedWhileRowsExist, name => knownDoc.Contains(name) || knownProject.Contains(name));
         Assert.Empty(byColumn.Where(x => x.Kind == "P" && !knownProject.Contains(x.Name)).Select(x => x.Name));
 
         var byKey = await TablesAsync("""
