@@ -478,10 +478,12 @@ public sealed partial class RecalculationJob(
                 """)
             .SingleAsync(ct)
             .ConfigureAwait(false);
-        if (marked is not { } at)
+        if (marked is not { } value)
         {
             return false;
         }
+
+        var at = DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
         // A run that a newer one replaced served the mark too, therefore not only the current one.
         var served = await db.Database
