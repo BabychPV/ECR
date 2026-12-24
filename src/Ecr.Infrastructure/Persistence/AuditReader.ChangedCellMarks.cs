@@ -1,6 +1,8 @@
 // src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs
 using System.Data;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -83,15 +85,31 @@ public sealed partial class AuditReader : IChangedCellMarkStore
             OPTION (LOOP JOIN, MAXDOP 1);
         END;
 
-        SELECT c.PeriodKey, td.Code, tr.RowKey, cd.Code, c.FirstOld, c.ChangedAt, c.Source, td.Ordinal, tr.Ordinal, cd.Ordinal
-          FROM @cell AS c
+        -- Rows and columns are fewer than cells: each is looked up once.
+        DECLARE @row TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, RowKey nvarchar(400) NOT NULL, Ordinal int NOT NULL,
+                            PRIMARY KEY (PeriodKey, TableRowId));
+        INSERT INTO @row (PeriodKey, TableRowId, RowKey, Ordinal)
+        SELECT tr.PeriodKey, tr.Id, tr.RowKey, tr.Ordinal
+          FROM (SELECT DISTINCT PeriodKey, TableRowId FROM @cell) AS c
           JOIN doc.TableRow AS tr ON tr.PeriodKey = c.PeriodKey AND tr.Id = c.TableRowId AND tr.IsDeleted = 0
           JOIN doc.TableInstance AS ti ON ti.PeriodKey = tr.PeriodKey AND ti.Id = tr.TableInstanceId
+         WHERE ti.SheetCopyId = @copy OR (ti.SheetCopyId IS NULL AND @copy IS NULL)
+        OPTION (LOOP JOIN, FORCE ORDER);
+        DECLARE @column TABLE (ColumnDefId int NOT NULL PRIMARY KEY, Code nvarchar(400) NOT NULL, Ordinal int NOT NULL,
+                               TableCode nvarchar(400) NOT NULL, TableOrdinal int NOT NULL);
+        INSERT INTO @column (ColumnDefId, Code, Ordinal, TableCode, TableOrdinal)
+        SELECT cd.Id, cd.Code, cd.Ordinal, td.Code, td.Ordinal
+          FROM (SELECT DISTINCT ColumnDefId FROM @cell) AS c
           JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
           JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId
-         WHERE ISNULL(c.FirstOld, N'') <> ISNULL(c.NewValue, N'')
-           AND (ti.SheetCopyId = @copy OR (ti.SheetCopyId IS NULL AND @copy IS NULL))
         OPTION (LOOP JOIN, FORCE ORDER);
+
+        SELECT c.PeriodKey, k.TableCode, r.RowKey, k.Code, c.FirstOld, c.ChangedAt, c.Source, k.TableOrdinal, r.Ordinal, k.Ordinal
+          FROM @cell AS c
+          JOIN @row AS r ON r.PeriodKey = c.PeriodKey AND r.TableRowId = c.TableRowId
+          JOIN @column AS k ON k.ColumnDefId = c.ColumnDefId
+         WHERE ISNULL(c.FirstOld, N'') <> ISNULL(c.NewValue, N'')
+        OPTION (HASH JOIN);
 
         """;
 
@@ -215,6 +233,21 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                     ON tr.PeriodKey = c.PeriodKey AND tr.TableInstanceId = c.TableInstanceId AND tr.RowKey = c.RowKey AND tr.IsDeleted = 0) AS x;
         """;
 
+    /// <summary>
+    /// Whether anything can have changed: records of the journal and the present run, per month. Both only grow, so the same numbers mean
+    /// the same answer. An index is read, no record.
+    /// </summary>
+    private const string ChangedMarkSql = """
+        SELECT m.p,
+               (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
+                 WHERE c.DocumentId = @documentId AND c.PeriodKey = m.p AND c.ChangedAt > @since AND c.ChangedAt > m.s),
+               (SELECT MAX(r.Id) FROM calc.CalculationRun AS r
+                 WHERE r.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @documentId)
+                   AND r.PeriodKey = m.p AND r.Status = N'Current' AND (r.DocumentId = @documentId OR r.DocumentId IS NULL))
+          FROM OPENJSON(@months) WITH (p int, s datetime2(3)) AS m
+         ORDER BY m.p;
+        """;
+
     /// <inheritdoc />
     async Task<ChangedCells> IChangedCellMarkStore.ReadAsync(
         long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct)
@@ -228,18 +261,47 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = ChangedStoredSql + ChangedResultsOfSheetSql;
         command.Parameters.Add("@documentId", SqlDbType.BigInt).Value = documentId;
         command.Parameters.Add("@copy", SqlDbType.BigInt).Value = (object?)sheetCopyId ?? DBNull.Value;
         command.Parameters.Add("@window", SqlDbType.Int).Value = window;
         AddMoment(command, "@since", months.Min(m => m.SubmittedAt));
-        command.Parameters.Add("@months", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(months.Select(m => new
+        var scope = JsonSerializer.Serialize(months.Select(m => new
         {
             p = m.PeriodKey,
             s = m.SubmittedAt.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture),
-            c = m.ColumnDefIds.Distinct(),
+            c = m.ColumnDefIds.Distinct().Order(),
         }));
+        command.Parameters.Add("@months", SqlDbType.NVarChar, -1).Value = scope;
 
+        // The mark first: what is written between the two reads makes the kept answer newer than its key, never older.
+        var key = await MarkAsync(command, $"{documentId}:{sheetCopyId}:{window}:{scope}", ct).ConfigureAwait(false);
+        if (changedCells?.Get(key) is { } known)
+        {
+            return known;
+        }
+
+        command.CommandText = ChangedStoredSql + ChangedResultsOfSheetSql;
+        var read = await ReadChangedAsync(command, ct).ConfigureAwait(false);
+        changedCells?.Set(key, read);
+        return read;
+    }
+
+    /// <summary>The key of the answer: a digest, the list of the columns is long.</summary>
+    private static async Task<string> MarkAsync(SqlCommand command, string scope, CancellationToken ct)
+    {
+        command.CommandText = ChangedMarkSql;
+        var mark = new StringBuilder(scope);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            mark.Append(CultureInfo.InvariantCulture, $"|{reader.GetInt32(0)}:{reader.GetInt64(1)}:{(reader.IsDBNull(2) ? 0L : reader.GetInt64(2))}");
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(mark.ToString())));
+    }
+
+    private static async Task<ChangedCells> ReadChangedAsync(SqlCommand command, CancellationToken ct)
+    {
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var stored = new List<ChangedStoredCell>();
         while (await reader.ReadAsync(ct).ConfigureAwait(false))

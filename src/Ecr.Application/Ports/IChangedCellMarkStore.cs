@@ -47,7 +47,10 @@ public sealed record ChangedCells(
     IReadOnlyDictionary<long, IReadOnlyDictionary<string, string?>> RowTexts, int ResultsNotCompared);
 
 /// <summary>The cells of a sheet whose value isn't the submitted one any more.</summary>
-/// <remarks>One command, whatever the number of months, cells and results.</remarks>
+/// <remarks>
+/// Two commands, whatever the number of months, cells and results: a cheap one that tells whether anything has come since the last read of
+/// the same columns, by anybody, and only then the read itself.
+/// </remarks>
 public interface IChangedCellMarkStore
 {
     /// <summary>Reads the marks.</summary>

@@ -10,7 +10,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// fx-source-changed-cells-in-grid: the read of the marks costs one command whatever there is, looks at a limited number of records and
+/// fx-source-changed-cells-in-grid: the read of the marks costs two commands whatever there is, one when nothing has come since, looks at a limited number of records and
 /// says so, and never takes the original of a sheet for its copy. What it finds is proven over HTTP (<c>CellsChangedSinceSubmissionApiTests</c>).
 /// </summary>
 [Collection("SqlServer")]
@@ -25,7 +25,7 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
-    public async Task One_command_whatever_the_number_of_cells_and_months(int cells, int months)
+    public async Task Two_commands_whatever_the_number_of_cells_and_months_and_one_until_something_comes(int cells, int months)
     {
         var (doc, db) = await ArrangeAsync(cells);
         await using var _ = db;
@@ -40,10 +40,40 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
             new CommandTally(),
             command => command.Parameters.Contains("@documentId")
                        && Convert.ToString(command.Parameters["@documentId"].Value, CultureInfo.InvariantCulture) == own);
-        var read = await Store(db).ReadAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
-
+        using var cache = new ChangedCellMarkCache();
+        var read = await Store(db, cache).ReadAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
         Assert.Equal((cells, false), (read.Stored.Count, read.MoreStored));
-        Assert.Equal(1, counter.Tally.Snapshot().Total);
+        Assert.Equal(2, counter.Tally.Snapshot().Total);
+
+        // Another person who sees the same columns: only the cheap question.
+        Assert.Same(read, await Store(db, cache).ReadAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None));
+        Assert.Equal(3, counter.Tally.Snapshot().Total);
+
+        // Who sees fewer columns has an answer of his own.
+        IReadOnlyList<SubmittedMonthColumns> narrow = [.. scope.Select(m => m with { ColumnDefIds = [doc.ColumnDefIds[0]] })];
+        Assert.Empty((await Store(db, cache).ReadAsync(doc.DocumentId, null, narrow, 2000, CancellationToken.None)).Stored);
+
+        // A new number: read again.
+        await WriteAsync(db, doc, Cell(doc, 0, 2, "2", "3") with { NewValue = "1" });
+        Assert.Equal(cells - 1, (await Store(db, cache).ReadAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None)).Stored.Count);
+    }
+
+    /// <summary>The cache has a ceiling in cells, whatever is put into it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public void The_cache_never_holds_more_cells_than_its_ceiling()
+    {
+        using var cache = new ChangedCellMarkCache();
+        var cell = new ChangedStoredCell(202601, "T", "R", "C", "1", Submitted, null, (1, 1, 1));
+        var entry = new ChangedCells(
+            [.. Enumerable.Repeat(cell, 1999)], false, [], new Dictionary<long, IReadOnlyDictionary<string, string?>>(), 0);
+        for (var i = 0; i < 400; i++)
+        {
+            cache.Set(i.ToString(CultureInfo.InvariantCulture), entry);
+        }
+
+        Assert.InRange(cache.Count, 1, (int)(ChangedCellMarkCache.SizeLimit / 2000));
     }
 
     [Fact]
@@ -72,7 +102,7 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
         Assert.Empty((await Store(db).ReadAsync(doc.DocumentId, 1, scope, 100, CancellationToken.None)).Stored);
     }
 
-    private static IChangedCellMarkStore Store(EcrDbContext db) => new AuditReader(db);
+    private static IChangedCellMarkStore Store(EcrDbContext db, ChangedCellMarkCache? cache = null) => new AuditReader(db, changedCells: cache);
 
     private async Task<(TestDocument Doc, EcrDbContext Db)> ArrangeAsync(int rows)
     {

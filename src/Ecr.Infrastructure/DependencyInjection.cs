@@ -220,6 +220,7 @@ public static class DependencyInjection
         services.AddScoped<IPermitHistoryStore, PermitHistoryStore>();
         services.AddScoped<IAuditReader, AuditReader>();
         services.AddScoped<ISubmittedSheetChangeStore, AuditReader>();
+        services.AddSingleton<ChangedCellMarkCache>();
         services.AddScoped<IChangedCellMarkStore, AuditReader>();
         services.AddScoped<IConsistencyIssueReader, ConsistencyIssueReader>();
         services.AddScoped<IDocumentStore, DocumentStore>();
