@@ -181,6 +181,7 @@ internal static class ProjectMonthsJobs
     /// <summary>
     /// One row <c>(FailedAt, ErrorCode, Documents)</c> or none: of the documents named by the <c>@jobs</c> newest failed jobs of the
     /// project (targets from <c>@from</c> to <c>@to</c>), those without a recalculation of their own (<c>@code</c>) after the failure.
+    /// The own jobs of a document are sought by the document, whatever number of jobs the server expects.
     /// </summary>
     public static readonly string LastFailureOfProjectSql = $"""
         WITH failed AS (
@@ -196,8 +197,8 @@ internal static class ProjectMonthsJobs
           FROM named
           JOIN doc.Document AS d ON d.Id = named.document
          WHERE named.Newest = 1
-           AND NOT EXISTS (SELECT 1 FROM itg.JobProgress AS own
-                            WHERE own.DocumentId = named.document AND own.JobCode = @code
+           AND NOT EXISTS (SELECT 1 FROM itg.JobProgress AS own WITH (INDEX(IX_JobProgress_Document_State_UpdatedAt), FORCESEEK)
+                            WHERE own.DocumentId = named.document AND own.DocumentId IS NOT NULL AND own.JobCode = @code
                               AND own.[State] IN ('Queued', 'Running', 'Succeeded') AND own.UpdatedAt > named.UpdatedAt)
          ORDER BY named.UpdatedAt DESC
         """;

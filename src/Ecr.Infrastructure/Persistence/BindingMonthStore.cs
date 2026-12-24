@@ -180,7 +180,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
 
     /// <inheritdoc />
     /// <remarks>The start of a run is stored in whole milliseconds, cut down: a run of the same millisecond may look older than the
-    /// change. A run of a whole year names no month: it counts whatever its tables are, at worst the months are marked twice.</remarks>
+    /// change. A run of a whole year names no month: it counts when its project has one of the tables in any month.</remarks>
     public async Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct)
     {
         var tables = JsonSerializer.Serialize(tableDefIds);
@@ -191,13 +191,13 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                            FROM calc.CalculationRun AS r
                           WHERE r.Status IN (N'Running', N'Current')
                             AND (r.StartedAt >= {since.AddMilliseconds(-1)} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
-                            AND (r.PeriodKey IS NULL
-                                 OR EXISTS (SELECT 1
+                            AND EXISTS (SELECT 1
                                           FROM doc.Document AS d
                                           JOIN doc.TableInstance AS ti
-                                            ON ti.DocumentId = d.Id AND ti.PeriodKey BETWEEN r.PeriodKey / 100 * 100 + 1 AND r.PeriodKey / 100 * 100 + 99
+                                            ON ti.DocumentId = d.Id
+                                           AND ti.PeriodKey BETWEEN COALESCE(r.PeriodKey / 100 * 100 + 1, 0) AND COALESCE(r.PeriodKey / 100 * 100 + 99, 999999)
                                            AND ti.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({tables}) AS j)
-                                         WHERE d.ProjectId = r.ProjectId AND (r.DocumentId IS NULL OR r.DocumentId = d.Id))))
+                                         WHERE d.ProjectId = r.ProjectId AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)))
                        THEN 1 ELSE 0 END AS Value
                 """)
             .SingleAsync(ct)
