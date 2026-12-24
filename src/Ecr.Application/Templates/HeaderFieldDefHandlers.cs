@@ -129,7 +129,7 @@ public sealed class SaveHeaderFieldDefHandler(
                 });
         }
 
-        RequireRole(version, ecrCode.Value, command);
+        CheckFieldRole(version, ecrCode.Value, command);
 
         // ✎ RC16-2: неіснуюча ціль - 422 з ключем, а не 500 на FK_HeaderFieldDef_Registry.
         // Лише при створенні або зміні цілі (див. `SaveColumnDefHandler`): публікація відсіє висяче посилання.
@@ -222,7 +222,7 @@ public sealed class SaveHeaderFieldDefHandler(
     }
 
     /// <summary>integ-registry-field-roles: the role is known, fits the field type and no other live field of the version has it.</summary>
-    private static void RequireRole(TemplateVersion version, string code, SaveHeaderFieldDefCommand command)
+    private static void CheckFieldRole(TemplateVersion version, string code, SaveHeaderFieldDefCommand command)
     {
         if (command.SystemRole?.Trim() is not { Length: > 0 } role)
         {

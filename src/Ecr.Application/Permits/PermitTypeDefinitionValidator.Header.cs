@@ -85,7 +85,7 @@ public static partial class PermitTypeDefinitionValidator
         var types = PermitHeaderFields.Roles(published: null).ToDictionary(r => r.Code, r => r.DataType, StringComparer.Ordinal);
 
         // The header is a registry too: its field may have the role of a registry field (from an upgrade).
-        RequireRoles(
+        CheckSystemRoles(
             "*", fields.Select(f => (f.Code, f.SystemRole)),
             types.Keys.Concat(Registries.RegistryFieldRoles.Allowed.Keys).ToHashSet(StringComparer.Ordinal));
         foreach (var field in fields)
