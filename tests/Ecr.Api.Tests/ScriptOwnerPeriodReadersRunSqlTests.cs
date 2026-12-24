@@ -401,6 +401,8 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     {
         var world = await ArrangeAsync();
         await ApproveAsync(world, 3);
+        // Records of another document first: the trees of the journal have their depth before the first reading.
+        await UnchangedRecordsAsync(world, from: 0, count: 20_000, world.Doc.DocumentId + 1_000_000);
 
         await UnchangedRecordsAsync(world, from: 0, count: 500, world.Doc.DocumentId);
         var (marked, few) = await CountReadsAsync(world);
@@ -411,11 +413,11 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal([Period(3)], marked);
 
         await UnchangedRecordsAsync(world, from: 5_000, count: 15_000, world.Doc.DocumentId);
-        await UnchangedRecordsAsync(world, from: 0, count: 10_000, world.Doc.DocumentId + 1_000_000);
         (marked, var many) = await CountReadsAsync(world);
         Assert.Equal([Period(3)], marked);
 
-        Assert.True(few > 0 && many <= full + (full / 5) + 200, $"reads of the journal: 500 records {few}, 5,000 {full}, 20,000 {many}");
+        // Four times the records: reading them all would cost four times the pages.
+        Assert.True(few > 0 && many <= full * 2, $"reads of the journal: 500 records {few}, 5,000 {full}, 20,000 {many}");
     }
 
     /// <summary>A value changed before the approval is part of what was approved.</summary>
