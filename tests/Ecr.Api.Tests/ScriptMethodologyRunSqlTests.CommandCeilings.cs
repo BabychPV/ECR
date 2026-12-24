@@ -126,7 +126,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
             .Select(g => $"{g.Count()} x {g.Key}"));
 
     /// <summary>Стеля храповика: заміряне значення другого прогону +10 % (CALC-1000.md).</summary>
-    private const int SmallRunCommandCeiling = 159;
+    private const int SmallRunCommandCeiling = 0;
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

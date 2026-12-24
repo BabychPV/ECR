@@ -83,6 +83,12 @@ public sealed partial class DocumentStaleResultsStoreTests
             .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
             .Sum(t => long.Parse(
                 (string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows") ?? "0", CultureInfo.InvariantCulture));
+        var pagesRead = reads
+            .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
+            .Sum(t => long.Parse((string?)t.Attribute("ActualLogicalReads") ?? "0", CultureInfo.InvariantCulture));
+        Console.WriteLine(
+            $"ROW JOURNAL card: {pagesRead} pages, {rowsRead} rows of aud.RowChange; own {OwnRows}, other documents {OtherRows}");
+
         Assert.True(rowsRead <= OwnRows, $"the card read {rowsRead} row journal rows; its own document has {OwnRows}");
     }
 
