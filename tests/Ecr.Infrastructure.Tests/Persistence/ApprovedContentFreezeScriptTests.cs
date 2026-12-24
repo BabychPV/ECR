@@ -5,6 +5,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -19,7 +20,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed partial class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
+public sealed partial class ApprovedContentFreezeScriptTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int Period = 204701;
     private const int ArchivedPeriod = 204702;

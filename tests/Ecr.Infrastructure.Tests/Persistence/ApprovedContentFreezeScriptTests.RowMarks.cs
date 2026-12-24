@@ -158,6 +158,7 @@ public sealed partial class ApprovedContentFreezeScriptTests
 
         Assert.Equal([late.InMonth], await HiddenAsync(y));
         Assert.Equal(["OLD cell", "OLD result", "OLD status"], await ReportedAsync(y));
+        output.WriteLine($"with a hidden row: results {await ViewReadsAsync("v_CalculationResult", y)}, statuses {await ViewReadsAsync("v_CalculationRowStatus", y)} logical reads");
 
         await using (var db = sql.CreateContext())
         await using (var transaction = await db.Database.BeginTransactionAsync())
@@ -168,6 +169,7 @@ public sealed partial class ApprovedContentFreezeScriptTests
         }
 
         Assert.Equal(6, (await ReportedAsync(y)).Count);
+        output.WriteLine($"without: results {await ViewReadsAsync("v_CalculationResult", y)}, statuses {await ViewReadsAsync("v_CalculationRowStatus", y)} logical reads");
     }
 
     private Task CalculateAsync(TestDocument y, params long[] rowIds)
@@ -193,6 +195,14 @@ public sealed partial class ApprovedContentFreezeScriptTests
             INSERT INTO calc.CalculationRowStatus (CalculationRunId, TableInstanceId, RowKey, MethodologyId, DocumentId, PeriodKey, Reason)
             SELECT @run, TableInstanceId, RowKey, @methodology, {y.DocumentId}, PeriodKey, 0 FROM doc.TableRow
              WHERE PeriodKey = {LaterMonth} AND Id IN ({string.Join(", ", rowIds)});
+            """);
+
+    private Task<long> ViewReadsAsync(string view, TestDocument y)
+        => LongAsync($"""
+            DECLARE @before bigint, @n bigint;
+            SELECT @before = logical_reads FROM sys.dm_exec_requests WHERE session_id = @@SPID;
+            SELECT @n = COUNT_BIG(*) FROM rpt.{view} WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth} OPTION (RECOMPILE);
+            SELECT logical_reads - @before FROM sys.dm_exec_requests WHERE session_id = @@SPID;
             """);
 
     private async Task<List<string>> ReportedAsync(TestDocument y)
