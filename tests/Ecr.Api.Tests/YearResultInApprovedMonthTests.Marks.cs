@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -124,6 +125,36 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.Equal(
             (60m, 61m, 61m),
             (await ShownAsync(writer, w, 3), await ResultAsync(writer, w, 1, "Y_M01"), await ResultAsync(writer, w, 5, "Y_M05")));
+    }
+
+    /// <summary>
+    /// The first month is closed, so nothing calculates the number after the reopening: the entry stays, but no longer says that March is
+    /// approved.
+    /// </summary>
+    [Fact]
+    public async Task A_reopened_month_is_no_longer_named_when_the_first_month_is_closed()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        await PatchMayAsync(app, writer, w, 30m);
+        await RecalculateAsync(app, writer, w);
+        await using (var db = w.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Periods
+                .Where(p => p.ProjectId == w.Doc.ProjectId && p.PeriodKeyValue == Period(1))
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.State, PeriodState.Closed)));
+        }
+
+        await ReopenMarchAsync(app, approver, w);
+
+        Assert.Equal(20m, await ShownAsync(writer, w, 3));
+        Assert.Equal("000000000000", Assert.Single(await HeldAsync(writer, w)).GetProperty("errorCode").GetString());
     }
 
     private static async Task<int> RunsOfFirstMonthAsync(World w)
