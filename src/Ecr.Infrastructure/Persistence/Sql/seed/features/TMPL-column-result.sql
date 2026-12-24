@@ -35,7 +35,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-TMPL-0422.resultIsColumnCode', N'ru', N'В таблице уже есть столбец с кодом {result}: он и показывает этот результат. Выберите другой результат.'),
     (N'err.ECR-TMPL-0422.resultIsColumnCode', N'kz', N'Кестеде коды {result} баған бар: бұл нәтижені сол көрсетеді. Басқа нәтижені таңдаңыз.'),
     (N'err.ECR-TMPL-0422.resultMonthTaken', N'ru', N'Результат {result} за месяц {month} уже показывает столбец {columnCode}. Сначала уберите его там или выберите другой результат.'),
-    (N'err.ECR-TMPL-0422.resultMonthTaken', N'kz', N'{month}-айдың {result} нәтижесін {columnCode} бағаны көрсетіп тұр. Алдымен оны сол жерден алып тастаңыз немесе басқа нәтижені таңдаңыз.')
+    (N'err.ECR-TMPL-0422.resultMonthTaken', N'kz', N'{month}-айдың {result} нәтижесін {columnCode} бағаны көрсетіп тұр. Алдымен оны сол жерден алып тастаңыз немесе басқа нәтижені таңдаңыз.'),
+    (N'err.ECR-TMPL-0422.resultBoundByPerson', N'ru', N'Столбец {columnCode} привязан вручную к результату {result} методики «{methodology}»: у привязки есть условие по строкам или она выключена. Откройте методику и уберите условие, а выключенную привязку включите. Затем выберите результат снова.'),
+    (N'err.ECR-TMPL-0422.resultBoundByPerson', N'kz', N'{columnCode} бағаны «{methodology}» әдістемесінің {result} нәтижесіне қолмен байланыстырылған: байланыстың жолдар бойынша шарты бар немесе ол өшірілген. Әдістемені ашып, шартты алып тастаңыз, ал өшірілген байланысты қосыңыз. Содан кейін нәтижені қайта таңдаңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -60,7 +62,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-TMPL-0422.resultNeedsMonthColumn', N'en', N'Column {columnCode} cannot show a chosen result. Only a calculated column with a month can, in a table with months in columns. Set the type and the month of the column first.', 1),
     (N'err.ECR-TMPL-0422.resultGroupRepeatsMonth', N'en', N'The header group of column {columnCode} has several columns of one month, so they cannot all show one result. Choose the result for each column.', 1),
     (N'err.ECR-TMPL-0422.resultIsColumnCode', N'en', N'The table already has a column with the code {result}: that column shows the result. Choose another result.', 1),
-    (N'err.ECR-TMPL-0422.resultMonthTaken', N'en', N'Result {result} for month {month} is already shown by column {columnCode}. Clear it there first or choose another result.', 1)
+    (N'err.ECR-TMPL-0422.resultMonthTaken', N'en', N'Result {result} for month {month} is already shown by column {columnCode}. Clear it there first or choose another result.', 1),
+    (N'err.ECR-TMPL-0422.resultBoundByPerson', N'en', N'Column {columnCode} is bound by hand to result {result} of the methodology “{methodology}”: the binding has a row condition or is switched off. Open the methodology and remove the condition, or switch the binding on. Then choose the result again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

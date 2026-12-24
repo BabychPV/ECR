@@ -102,7 +102,11 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
                 where sheet.TemplateVersionId == templateVersionId && !table.IsDeleted && !sheet.IsDeleted && before.Id < version.Id
                 orderby binding.Id
                 select new EarlierColumnBinding(
-                    column.Id, before.Id, binding.MethodologyId, binding.OutputCode, binding.MatchJson, binding.IsActive))
+                    column.Id, before.Id, binding.MethodologyId, binding.OutputCode, binding.MatchJson, binding.IsActive,
+                    db.MonthInputAliases.Any(n => n.ColumnDefId == column.Id
+                                                  && !db.MonthInputAliases.Any(o => o.ColumnDefId == oldColumn.Id && o.Alias == n.Alias))
+                    || db.MonthInputAliases.Any(o => o.ColumnDefId == oldColumn.Id
+                                                     && !db.MonthInputAliases.Any(n => n.ColumnDefId == column.Id && n.Alias == o.Alias))))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -158,11 +162,31 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
     /// <inheritdoc />
     /// <remarks>Deleted at once: the new link may have the same table, name and month, and one save does not promise the order.</remarks>
     public async Task ReplaceColumnLinksAsync(
-        IReadOnlyCollection<int> columnDefIds, IReadOnlyList<MonthInputAlias> links, CancellationToken ct)
+        IReadOnlyCollection<int> columnDefIds, IReadOnlyList<MonthInputAlias> chosen, IReadOnlyList<MonthInputAlias> kept, CancellationToken ct)
     {
         await db.MonthInputAliases.Where(a => columnDefIds.Contains(a.ColumnDefId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        db.MonthInputAliases.AddRange(links);
+        db.MonthInputAliases.AddRange(chosen);
+        if (kept.Count > 0)
+        {
+            // Links are read in the order of their ids, and one save does not promise the order of the ids.
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            db.MonthInputAliases.AddRange(kept);
+        }
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ColumnBinding>> ListColumnBindingsAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
+        => await (
+                from binding in db.CalculationBindings
+                join methodology in db.Methodologies on binding.MethodologyId equals methodology.Id
+                where columnDefIds.Contains(binding.ColumnDefId)
+                orderby binding.Id
+                select new ColumnBinding(binding, methodology.NameL10n))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public void RemoveBindings(IReadOnlyCollection<CalculationBinding> bindings) => db.CalculationBindings.RemoveRange(bindings);
 
     /// <summary>The one meaning of "nothing fills the column", as in the nightly check <c>UNBOUND_CALCULATED_COLUMN</c>.</summary>
     /// <remarks>Of every template: the caller names the version of the sheet.</remarks>

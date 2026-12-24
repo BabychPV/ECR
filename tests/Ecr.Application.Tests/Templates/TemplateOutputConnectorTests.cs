@@ -86,6 +86,22 @@ public sealed class TemplateOutputConnectorTests
         Assert.Equal([expected], await ReasonsAsync());
     }
 
+    /// <summary>The earlier version showed another result: only a new name in the template says that the column is to change it.</summary>
+    [Theory]
+    [InlineData(true, "{}", true, null)]
+    [InlineData(true, "{\"9\":\"gas\"}", true, null)]
+    [InlineData(true, "{}", false, UnconnectedReason.ChangedByPerson)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task A_binding_to_another_result_gives_way_to_a_later_choice(
+        bool active, string condition, bool renamed, UnconnectedReason? expected)
+    {
+        Column(1, "KG");
+        Script(5, "rows from T1;\noutput KG : t = row.V;");
+        _earlier.Add(new EarlierColumnBinding(1, 65, 5, "TN", condition, active, renamed));
+
+        Assert.Equal([expected], await ReasonsAsync());
+    }
+
     /// <summary>D-474: such a binding is refused by the publication, so the publication must not make it.</summary>
     [Theory]
     [InlineData(TemplateLayout.YearWithMonthColumns, null, UnconnectedReason.YearColumn)]

@@ -1,6 +1,7 @@
 // src/Ecr.Application/Templates/ColumnResultHandlers.cs
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Calculations.Scripting;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
@@ -92,10 +93,15 @@ public sealed class GetTableResultsHandler(
 ///
 /// ⛔ A name with a link is held only by its linked columns (<see cref="MonthColumnNames"/>). The first choice of a name would therefore
 /// take it from the columns that show it by their codes: they get a link of their own in the same save and show what they showed.
+///
+/// ⛔ A copy of a version takes the bindings along, and the publication connects only columns nothing fills. So a binding of the whole
+/// table to another result goes with the choice; the publication connects the column anew. A binding with a row condition or a switched
+/// off one is the work of a person: the choice is refused.
 /// </remarks>
 public sealed class SetColumnResultHandler(
     ITemplateVersionStore store,
     ITemplateConnectionStore connections,
+    IBindingMonthStore bindingMonths,
     MonthColumnCodes monthCodes,
     IMetadataCache metadataCache,
     IAuditWriter audit,
@@ -111,7 +117,10 @@ public sealed class SetColumnResultHandler(
     /// <param name="result">Name of the result; empty - none is chosen.</param>
     /// <param name="wholeGroup">Also for the other month columns of its header group, each in its own month.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="BusinessRuleException">The column cannot show a result, or another column shows it in the same month.</exception>
+    /// <exception cref="BusinessRuleException">
+    /// The column cannot show a result, another column shows it in the same month, a person has bound the column, or an approval from before
+    /// R4 would show another number.
+    /// </exception>
     public async Task HandleAsync(
         int templateVersionId, int tableDefId, string columnCode, string? result, bool wholeGroup, CancellationToken ct)
     {
@@ -144,19 +153,33 @@ public sealed class SetColumnResultHandler(
                 var byCode = name is null ? [] : ShownByCode(table, links, ids, name);
                 RequireFreeMonths(table, columns, links.Where(a => !ids.Contains(a.ColumnDefId)), byCode, name);
 
-                await connections
-                    .ReplaceColumnLinksAsync(
-                        ids,
-                        name is null
-                            ? []
-                            : [.. columns.Concat(byCode).Select(c => new MonthInputAlias(tableDefId, name, c.MonthNumber!.Value, c.Id))],
-                        token)
-                    .ConfigureAwait(false);
+                // The form shows the first name of a column, so the choice is about that one; another name was set by an import.
+                var own = links.Where(a => ids.Contains(a.ColumnDefId)).ToLookup(a => a.ColumnDefId);
+                List<MonthInputAlias> chosen = name is null
+                    ? []
+                    : [.. columns.Concat(byCode).Select(c => new MonthInputAlias(tableDefId, name, c.MonthNumber!.Value, c.Id))];
+                List<MonthInputAlias> kept =
+                [
+                    .. own.SelectMany(g => g.Skip(1))
+                        .Where(a => !string.Equals(a.Alias, name, StringComparison.OrdinalIgnoreCase))
+                        .Select(a => new MonthInputAlias(tableDefId, a.Alias, a.MonthNumber, a.ColumnDefId)),
+                ];
+                await connections.ReplaceColumnLinksAsync(ids, chosen, kept, token).ConfigureAwait(false);
+
+                // Without a name and without a link before nothing has changed.
+                var removed = await ReleaseBindingsAsync(
+                    version, table, [.. columns.Where(c => name is not null || own.Contains(c.Id))],
+                    [.. links.Where(a => !ids.Contains(a.ColumnDefId)), .. chosen, .. kept], name, token).ConfigureAwait(false);
                 await audit.WriteStructureChangeAsync(
                     new StructureChangeRecord(
                         clock.UtcNow, templateVersionId, nameof(MonthInputAlias), column.Id, ChangeClass.Safe, "Update",
-                        JsonSerializer.Serialize(links.Where(a => ids.Contains(a.ColumnDefId))
-                            .Select(a => new { columnDefId = a.ColumnDefId, result = a.Alias, month = a.MonthNumber })),
+                        JsonSerializer.Serialize(new
+                        {
+                            links = links.Where(a => ids.Contains(a.ColumnDefId))
+                                .Select(a => new { columnDefId = a.ColumnDefId, result = a.Alias, month = a.MonthNumber }),
+                            removedBindings = removed
+                                .Select(b => new { columnDefId = b.ColumnDefId, methodologyId = b.MethodologyId, result = b.OutputCode }),
+                        }),
                         JsonSerializer.Serialize(columns.Concat(byCode).Select(c => new { columnDefId = c.Id, result = name, month = c.MonthNumber })),
                         ChangeReason: null, ChangedByUserId: userId, CorrelationId: currentUser.CorrelationId),
                     token).ConfigureAwait(false);
@@ -227,6 +250,80 @@ public sealed class SetColumnResultHandler(
                     ["result"] = name,
                 });
         }
+    }
+
+    /// <summary>Removes the automatic bindings of the columns to results they do not show any more.</summary>
+    /// <param name="version">Draft.</param>
+    /// <param name="table">Table.</param>
+    /// <param name="columns">Columns whose choice has changed.</param>
+    /// <param name="links">All links of the table after the choice.</param>
+    /// <param name="name">Name of the result; <c>null</c> - none is chosen.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<List<CalculationBinding>> ReleaseBindingsAsync(
+        TemplateVersion version, TableDef table, List<ColumnDef> columns, List<MonthInputAlias> links, string? name, CancellationToken ct)
+    {
+        var live = table.Columns.Where(c => !c.IsDeleted).Select(c => c.Id).ToHashSet();
+        var names = new MonthColumnNames(
+            links.Where(a => live.Contains(a.ColumnDefId)).Select(a => new MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId)), monthCodes);
+        var bound = (await connections.ListColumnBindingsAsync([.. columns.Select(c => c.Id)], ct).ConfigureAwait(false))
+            .ToLookup(b => b.Binding.ColumnDefId);
+
+        var removed = new List<CalculationBinding>();
+        foreach (var column in columns)
+        {
+            var asRead = new LiveColumn(column.Id, column.Code, column.DataType, column.IsMonthColumn, column.MonthNumber, column.UnitId);
+            var others = bound[column.Id]
+                .Where(b => !b.Binding.IsActive || !ScriptOutputColumns.IsColumnOf(b.Binding.OutputCode, asRead, names)).ToList();
+            var isFilled = bound[column.Id].Count() > others.Count;
+
+            // A switched off binding stops the publication from connecting the column; it matters only while a result is wanted.
+            var byPerson = others.FirstOrDefault(b => b.Binding.IsActive
+                ? !BindingPredicate.AreEquivalent(b.Binding.MatchJson, ScriptOutputColumns.WholeTable)
+                : name is not null && !isFilled);
+            if (byPerson is not null)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.TemplateInvalid,
+                    $"Column {column.Code} of table {table.Code} has a binding a person has set: {byPerson.Binding.OutputCode}.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-TMPL-0422.resultBoundByPerson",
+                        ["columnCode"] = column.Code,
+                        ["columnName"] = column.HeaderL10n,
+                        ["result"] = byPerson.Binding.OutputCode,
+                        ["methodology"] = byPerson.MethodologyNameL10n,
+                    });
+            }
+
+            removed.AddRange(others.Where(b => b.Binding.IsActive).Select(b => b.Binding));
+        }
+
+        if (removed.Count == 0)
+        {
+            return removed;
+        }
+
+        connections.RemoveBindings(removed);
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        // Asked after all are gone: two of them would otherwise vouch for each other. The columns of one result have one answer.
+        foreach (var same in removed.GroupBy(b => (b.MethodologyId, b.OutputCode)))
+        {
+            var first = same.First();
+            var approved = await bindingMonths.ListApprovedWithNumbersAsync(
+                new BindingNumbersQuestion(table.Id, first.ColumnDefId, first.MethodologyId, first.OutputCode, SwitchesOn: false), ct)
+                .ConfigureAwait(false);
+            if (approved.Count > 0)
+            {
+                var column = columns.Single(c => c.Id == first.ColumnDefId);
+                var sheet = version.Sheets.FirstOrDefault(s => s.Id == approved[0].SheetDefId);
+                throw ApprovedBindingNumbers.Refusal(
+                    approved, first.OutputCode, new BoundColumnRef(table.Id, column.Code, column.DataType, column.HeaderL10n),
+                    sheet?.NameL10n.Get(currentUser.Language) ?? string.Empty);
+            }
+        }
+
+        return removed;
     }
 
     /// <summary>The other columns that show the result by their codes, as long as no column is linked to it.</summary>

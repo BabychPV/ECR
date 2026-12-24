@@ -50,12 +50,28 @@ public interface ITemplateConnectionStore
     /// <param name="ct">Cancellation token.</param>
     public Task<string> FindTemplateCodeAsync(int templateVersionId, CancellationToken ct);
 
-    /// <summary>Removes the links of the columns at once and adds the new ones to the unit of work; the other links stay as they are.</summary>
-    /// <param name="columnDefIds">Columns.</param>
-    /// <param name="links">New links of these columns.</param>
+    /// <summary>Saves new links instead of the ones the columns have; links of other columns stay as they are.</summary>
+    /// <param name="columnDefIds">Columns that lose their links.</param>
+    /// <param name="chosen">New links; the first link of a column is the one the form shows.</param>
+    /// <param name="kept">Links that come after them.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task ReplaceColumnLinksAsync(IReadOnlyCollection<int> columnDefIds, IReadOnlyList<MonthInputAlias> links, CancellationToken ct);
+    public Task ReplaceColumnLinksAsync(
+        IReadOnlyCollection<int> columnDefIds, IReadOnlyList<MonthInputAlias> chosen, IReadOnlyList<MonthInputAlias> kept, CancellationToken ct);
+
+    /// <summary>All bindings of the columns, the switched off ones too; tracked.</summary>
+    /// <param name="columnDefIds">Columns.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<ColumnBinding>> ListColumnBindingsAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+
+    /// <summary>Removes bindings of a draft; the caller saves.</summary>
+    /// <param name="bindings">Bindings of <see cref="ListColumnBindingsAsync"/>.</param>
+    public void RemoveBindings(IReadOnlyCollection<CalculationBinding> bindings);
 }
+
+/// <summary>A binding of a column with the name of its methodology.</summary>
+/// <param name="Binding">Binding.</param>
+/// <param name="MethodologyNameL10n">Methodology name.</param>
+public sealed record ColumnBinding(CalculationBinding Binding, LocalizedText MethodologyNameL10n);
 
 /// <summary>A year of a document.</summary>
 /// <param name="DocumentId">Document.</param>
@@ -121,5 +137,6 @@ public sealed record MethodologyVersionInfo(
 /// <param name="OutputCode">Output.</param>
 /// <param name="MatchJson">Row condition.</param>
 /// <param name="IsActive">Switched on.</param>
+/// <param name="IsRenamed">The template links the column to another name now than in the earlier version.</param>
 public sealed record EarlierColumnBinding(
-    int ColumnDefId, int TemplateVersionId, int MethodologyId, string OutputCode, string MatchJson, bool IsActive);
+    int ColumnDefId, int TemplateVersionId, int MethodologyId, string OutputCode, string MatchJson, bool IsActive, bool IsRenamed = false);

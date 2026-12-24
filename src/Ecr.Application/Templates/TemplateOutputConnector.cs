@@ -219,7 +219,8 @@ public sealed class TemplateOutputConnector(
 
     /// <summary>
     /// The last version in which the column was bound had something else than this automatic binding. A copy of a version leaves out a
-    /// binding whose condition it cannot translate: the whole table instead would widen it without a word.
+    /// binding whose condition it cannot translate: the whole table instead would widen it without a word. A binding to another
+    /// result does not count when the template gives the column another name since then: that choice is the later one.
     /// </summary>
     private static bool IsChosenByPerson(ColumnFit fit, List<EarlierColumnBinding> earlier)
     {
@@ -230,10 +231,11 @@ public sealed class TemplateOutputConnector(
 
         var last = earlier.Max(b => b.TemplateVersionId);
         return earlier.Any(b => b.TemplateVersionId == last
-                                && !(b.IsActive
-                                     && b.MethodologyId == fit.Methodology.MethodologyId
-                                     && string.Equals(b.OutputCode, fit.OutputCode, StringComparison.OrdinalIgnoreCase)
-                                     && BindingPredicate.AreEquivalent(b.MatchJson, ScriptOutputColumns.WholeTable)));
+                                && !(string.Equals(b.OutputCode, fit.OutputCode, StringComparison.OrdinalIgnoreCase)
+                                    ? b.IsActive
+                                      && b.MethodologyId == fit.Methodology.MethodologyId
+                                      && BindingPredicate.AreEquivalent(b.MatchJson, ScriptOutputColumns.WholeTable)
+                                    : b.IsRenamed));
     }
 
     /// <summary>Methodologies whose first binding to this template would close a cycle of documents.</summary>
