@@ -499,7 +499,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
     {
         await using var db = builder.CreateContext();
         return (
-            await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId && a.PeriodKey == month).Select(a => a.Status).SingleAsync(),
+            await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId && a.SheetDefId == doc.SheetDefId && a.PeriodKey == month).Select(a => a.Status).SingleAsync(),
             await db.CellValues.Where(v => v.PeriodKeyValue == First && v.TableRowId == doc.RowIds[0] && v.ColumnDefId == doc.ColumnDefIds[0])
                 .Select(v => v.ValueNumeric).SingleAsync());
     }
