@@ -12,6 +12,7 @@ using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using SheetMonth = Ecr.Infrastructure.Jobs.OutOfDateMarks.SheetMonth;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -23,8 +24,6 @@ public sealed partial class UnlockedMonthRecalculation(
     IClock clock,
     ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
 {
-    private const int MarksPerCommand = 1000;
-
     private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
 
     /// <inheritdoc />
@@ -217,41 +216,7 @@ public sealed partial class UnlockedMonthRecalculation(
     /// until the commit.
     /// </remarks>
     private async Task MarkOutOfDateAsync(int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct)
-    {
-        var marked = 0;
-        foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(MarksPerCommand))
-        {
-            var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));
-            marked += await db.Database
-                .ExecuteSqlAsync(
-                    $"""
-                    INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
-                                          Action, ChangedByUserId, Origin, CorrelationId)
-                    SELECT {clock.UtcNow}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
-                      FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
-                     CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
-                                    FROM doc.TableInstance AS i
-                                    JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
-                                   WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND t.SheetDefId = m.s
-                                     AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
-                                                      WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
-                                                        AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
-                                                        AND a.Status = {(byte)DocumentStatus.Approved})
-                                   ORDER BY t.Ordinal, i.Id) AS ti
-                     WHERE EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                    WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                      AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
-                    OPTION (RECOMPILE)
-                    """,
-                    ct)
-                .ConfigureAwait(false);
-        }
-
-        if (marked > 0)
-        {
-            StaleCountsEpoch.Find(db)?.MarkDirty(db, sheets.Select(m => (m.PeriodKey, m.DocumentId)).Distinct());
-        }
-    }
+        => _ = await OutOfDateMarks.MarkAsync(db, clock, projectId, sheets, origin, ct).ConfigureAwait(false);
 
     /// <summary>The months of the scope whose template version changed after their last calculation, whatever their state is.</summary>
     /// <remarks>
@@ -578,9 +543,6 @@ public sealed partial class UnlockedMonthRecalculation(
     /// <param name="CalculatedAt">Start of the last run that calculated the whole document.</param>
     /// <param name="LastRunAt">Start of the last run of any scope.</param>
     internal sealed record MonthRow(long DocumentId, int PeriodKey, DateTime? CalculatedAt, DateTime? LastRunAt);
-
-    /// <summary>A sheet of a document in one month.</summary>
-    internal readonly record struct SheetMonth(long DocumentId, int PeriodKey, int SheetDefId);
 
     private sealed record BoundSheetRow(long DocumentId, int PeriodYear, int SheetDefId, int MethodologyId);
 
