@@ -152,6 +152,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}; the numbers: {numbers}");
         Assert.Contains(key, body, StringComparison.Ordinal);
         Assert.Contains(key, check.Body, StringComparison.Ordinal);
+        Assert.Contains(key, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
 
         await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
         var again = await WorkflowAsync(
@@ -219,6 +220,127 @@ public sealed partial class MethodologyScriptEndToEndTests
         var submitted = await WorkflowAsync(
             author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
+    /// <summary>
+    /// The automatic recalculation after an edit is on: a calculation of another sheet started before it doesn't make it unnecessary, else
+    /// a person who may not recalculate has nobody to clear the refusal.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task The_calculation_after_an_edit_is_not_skipped_for_one_of_another_sheet()
+    {
+        using var app = new EcrApiFactory(sql);
+        var (s, _, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        using var author = await SignInAsync(app, [], s, GrantLevel.Submit).ConfigureAwait(true);
+        var unread = await AddSheetToDocumentAsync(s, value: 1m).ConfigureAwait(true);
+
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 20m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s, unread.Document.SheetDefId).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+
+        Assert.Equal(80m, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
+    /// <summary>The methodology reads the result of another one, and only its own sheet was calculated after the inputs of that one changed.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_result_read_from_a_sheet_not_calculated_since_its_change_stops_the_submission()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await ChainStandAsync(app, sourceReadsReader: false).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+
+        await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 5m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
+        var numbers = string.Join(", ", await ResultsAsync(u.Worker, s).ConfigureAwait(true));
+        await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
+        var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
+
+        Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}; the numbers: {numbers}");
+        Assert.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, body, StringComparison.Ordinal);
+        Assert.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
+
+        // The button of the page calculates the whole document.
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        var again = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
+    }
+
+    /// <summary>
+    /// The same source is approved: its numbers stay what they were, no calculation will ever change them, so they stop nobody, and "Check"
+    /// does not ask for it either.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_result_read_from_an_approved_sheet_stops_nobody()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await ChainStandAsync(app, sourceReadsReader: true).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        await ApprovedMonths.ApproveAsync(sql, s.Document.DocumentId, b.Document.SheetDefId, s.Document.PeriodKey).ConfigureAwait(true);
+
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 5m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
+
+        Assert.DoesNotContain(SubmitBlockChecks.StaleMethodologyMessageKey, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
+    private static Task<(HttpStatusCode Status, string Body)> SubmitAsync(HttpClient client, Stand s)
+        => WorkflowAsync(client, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true });
+
+    /// <summary>Two sheets with a methodology each; the one of the first sheet reads the result of the other, which may read what is entered in the first. The month is calculated.</summary>
+    private async Task<(Stand First, Stand Second, Users Users)> ChainStandAsync(EcrApiFactory app, bool sourceReadsReader)
+    {
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(false);
+        var b = await AddSecondSheetAsync(s, value: 4m).ConfigureAwait(false);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == s.Document.DocumentId).ConfigureAwait(false);
+            document.IncludeSheet(s.Document.SheetDefId);
+            document.IncludeSheet(b.Document.SheetDefId);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
+        var u = await SignInAllAsync(app, s).ConfigureAwait(false);
+        var source = await CreateScriptVersionAsync(u.Author, "CS").ConfigureAwait(false);
+        await SaveTextAsync(
+            u.Author, source,
+            sourceReadsReader
+                ? $"rows from {b.TableCode};\ntable Src = {s.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * Sum(Src.{s.ValueColumn});"
+                : $"rows from {b.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * 10;").ConfigureAwait(false);
+        await AddGoldenAsync(u.Author, source, b, rowIndex: 0, value: 4m, extra: [], expected: """{"OUT_B":40}""").ConfigureAwait(false);
+        await PublishAsync(u.Publisher, source).ConfigureAwait(false);
+        var reader = await CreateScriptVersionAsync(u.Author, "CR").ConfigureAwait(false);
+        await SaveTextAsync(
+            u.Author, reader,
+            $"rows from {s.TableCode};\ntable Src = {b.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} + Sum(Src.OUT_B);").ConfigureAwait(false);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(false);
+        await AddGoldenAsync(u.Author, reader, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":50}""").ConfigureAwait(false);
+        await PublishAsync(u.Publisher, reader).ConfigureAwait(false);
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.Equal(
+                [source.MethodologyId],
+                await db.MethodologyDependencies.AsNoTracking().Where(d => d.FromMethodologyId == reader.MethodologyId)
+                    .Select(d => d.ToMethodologyId).ToListAsync().ConfigureAwait(false));
+        }
+
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(false);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(false);
+        Assert.Contains(await ResultsAsync(u.Worker, s).ConfigureAwait(false), r => r is { Output: "OUT_A", Value: 50m });
+        return (s, b, u);
     }
 
     private async Task<Stand> AddSheetToDocumentAsync(Stand s, decimal value)
