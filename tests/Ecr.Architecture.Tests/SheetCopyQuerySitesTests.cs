@@ -220,6 +220,11 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/AuditReader.cs"] = "журнал переходів несе SheetCopyId події",
         ["src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs"] =
             "changes since the submission: cells and rows of the instances of the copy asked for (@copy, NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs"] =
+            "cells and results that aren't the submitted ones: instances of the copy asked for (@copy, NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/SupersededResultsPurger.cs"] =
+            "the run of a submission is kept while the original or any copy waits for its decision: a run covers all of them, each "
+            + "submission keeps the run of its own moment",
         ["src/Ecr.Infrastructure/Persistence/AuditWriter.cs"] =
             "moment of a cell change: never before the latest submission of its document and month, original and copies alike "
             + "(the journal of cells knows no copy)",

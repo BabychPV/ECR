@@ -39,6 +39,9 @@ public sealed record ChangedCellsDto(IReadOnlyList<ChangedCellDto> Cells, bool M
 public sealed class CellsChangedSinceSubmission(
     SheetChangesSinceSubmission changes, IWorkflowStore workflow, IChangedCellMarkStore store)
 {
+    /// <summary>The right to read the marks, that of the list; <see cref="SheetChangesSinceSubmission.ScopeAsync"/> requires it.</summary>
+    public const string Permission = SheetChangesSinceSubmission.Permission;
+
     /// <summary>
     /// How many records of the journal one read looks at. Measured on a month with 6,700 records after the submission: 2,000 records
     /// cost 0.17 s of processor time and 30,000 pages; a month with a few changes and 576 results cost 0.05 s. It is paid once per change
