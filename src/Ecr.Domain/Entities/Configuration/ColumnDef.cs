@@ -130,6 +130,7 @@ public sealed class ColumnDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.scaleExceedsPrecision",
                     ["columnCode"] = Code,
+                    ["columnName"] = HeaderL10n.Labelled(Code),
                     ["precision"] = prc.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["scale"] = scl.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
@@ -152,6 +153,7 @@ public sealed class ColumnDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.lookupRequiresLookupType",
                     ["columnCode"] = Code,
+                    ["columnName"] = HeaderL10n.Labelled(Code),
                     ["dataType"] = DataType.ToString(),
                 });
         }
@@ -165,6 +167,7 @@ public sealed class ColumnDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.lookupFilterUnsupported",
                     ["columnCode"] = Code,
+                    ["columnName"] = HeaderL10n.Labelled(Code),
                     ["filter"] = filter,
                 });
         }
@@ -195,6 +198,7 @@ public sealed class ColumnDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.unitColumnHasRowUnit",
                     ["columnCode"] = Code,
+                    ["columnName"] = HeaderL10n.Labelled(Code),
                 });
         }
 
@@ -249,6 +253,7 @@ public sealed class ColumnDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.monthColumnWithoutMonth",
                     ["columnCode"] = Code,
+                    ["columnName"] = HeaderL10n.Labelled(Code),
                     ["monthNumber"] = monthNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
@@ -262,6 +267,7 @@ public sealed class ColumnDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.monthOutOfRange",
                     ["columnCode"] = Code,
+                    ["columnName"] = HeaderL10n.Labelled(Code),
                     ["monthNumber"] = monthNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
@@ -275,6 +281,7 @@ public sealed class ColumnDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.monthWithoutFlag",
                     ["columnCode"] = Code,
+                    ["columnName"] = HeaderL10n.Labelled(Code),
                     ["monthNumber"] = monthNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }

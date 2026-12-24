@@ -46,6 +46,19 @@ public sealed class LocalizedText
 
     public IReadOnlyDictionary<string, string> Values => _values;
 
+    /// <summary>
+    /// The name with the code in brackets, in every language: <c>Volume (VOL)</c>. For the refusals of the one who configures a
+    /// template, who knows a thing by both. A thing without a name gives an empty text, and the sentence shows the code.
+    /// </summary>
+    /// <param name="code">Code of the thing.</param>
+    public LocalizedText Labelled(string code)
+        => new(_values
+            .Where(v => !string.IsNullOrWhiteSpace(v.Value))
+            .ToDictionary(
+                v => v.Key,
+                v => string.Equals(v.Value, code, StringComparison.Ordinal) ? code : $"{v.Value} ({code})",
+                StringComparer.OrdinalIgnoreCase));
+
     /// <summary>Серіалізація у формат зберігання.</summary>
     public string ToJson() => JsonSerializer.Serialize(_values);
 

@@ -124,6 +124,7 @@ public sealed class SaveSheetDefHandler(
                     // м'яко видаленим записом.
                     ["messageKey"] = "err.ECR-TMPL-0422.sheetCodeTakenByDeleted",
                     ["sheetCode"] = code,
+                    ["sheetName"] = version.Sheets.First(s => s.IsDeleted && string.Equals(s.Code, ecrCode.Value, StringComparison.Ordinal)).NameL10n.Labelled(code),
                     ["versionId"] = templateVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }

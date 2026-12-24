@@ -138,6 +138,8 @@ public sealed class SaveColumnDefsBatchHandler(
                         ["messageKey"] = "err.ECR-TMPL-0422.columnCodeTakenByDeleted",
                         ["tableDefId"] = tableDefId.ToString(CultureInfo.InvariantCulture),
                         ["columnCode"] = item.Code,
+                        ["tableName"] = table.NameL10n.Labelled(table.Code),
+                        ["columnName"] = table.Columns.First(c => c.IsDeleted && string.Equals(c.Code, ecrCode.Value, StringComparison.Ordinal)).HeaderL10n.Labelled(item.Code),
                     });
             }
 
@@ -151,12 +153,13 @@ public sealed class SaveColumnDefsBatchHandler(
                     {
                         ["messageKey"] = "err.ECR-TMPL-0422.columnDataTypeImmutable",
                         ["columnCode"] = item.Code,
+                        ["columnName"] = existing.HeaderL10n.Labelled(item.Code),
                         ["oldDataType"] = existing.DataType.ToString(),
                         ["newDataType"] = command.DataType.ToString(),
                     });
             }
 
-            await SaveColumnDefHandler.RequireKnownUnitAsync(units, command.UnitId, item.Code, ct).ConfigureAwait(false);
+            await SaveColumnDefHandler.RequireKnownUnitAsync(units, command.UnitId, item.Code, ct, new LocalizedText(command.HeaderL10n)).ConfigureAwait(false);
 
             if (versionStyles is not null && command.StyleId is { } styleId && existing?.StyleId != styleId
                 && !versionStyles.ContainsKey(styleId))
@@ -186,7 +189,7 @@ public sealed class SaveColumnDefsBatchHandler(
                 await LookupRegistryGuard
                     .RequireForColumnAsync(
                         registries, access, userId, command.LookupRegistryDefId, existing?.LookupRegistryDefId,
-                        item.Code, ct)
+                        item.Code, ct, new LocalizedText(command.HeaderL10n))
                     .ConfigureAwait(false);
             }
 
@@ -214,7 +217,9 @@ public sealed class SaveColumnDefsBatchHandler(
             foreach (var (registryDefId, columnCode) in boundRegistries)
             {
                 await LookupRegistryGuard
-                    .RequireActiveUnderLockAsync(bindingLock, registryDefId, columnCode, headerField: false, innerCt)
+                    .RequireActiveUnderLockAsync(
+                        bindingLock, registryDefId, columnCode, headerField: false, innerCt,
+                        plan.First(p => string.Equals(p.Code.Value, columnCode, StringComparison.Ordinal)).Header)
                     .ConfigureAwait(false);
             }
 
