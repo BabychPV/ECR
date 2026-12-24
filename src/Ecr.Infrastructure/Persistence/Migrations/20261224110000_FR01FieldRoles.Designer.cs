@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(EcrDbContext))]
-    [Migration("20261223200000_FR01FieldRoles")]
+    [Migration("20261224110000_FR01FieldRoles")]
     partial class FR01FieldRoles
     {
         /// <inheritdoc />
@@ -827,6 +827,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(2000)");
 
                     b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("FullAsOfUtc")
                         .HasColumnType("datetime2(3)");
 
                     b.Property<DateTime?>("InputsAsOfUtc")
@@ -2200,6 +2203,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TableDefId")
+                        .HasDatabaseName("IX_FormulaDef_Table");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId"), new[] { "IsDeleted" });
+
                     b.ToTable("FormulaDef", "cfg", t =>
                         {
                             t.HasTrigger("TR_FormulaDef_Immutable");
@@ -3319,6 +3327,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<byte?>("MonthNumber")
+                        .HasColumnType("tinyint");
+
                     b.Property<int>("Ordinal")
                         .HasColumnType("int");
 
@@ -3349,6 +3360,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("RowDef", "cfg", t =>
                         {
                             t.HasTrigger("TR_RowDef_Immutable");
+
+                            t.HasCheckConstraint("CK_RowDef_Month", "MonthNumber BETWEEN 1 AND 12");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
