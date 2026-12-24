@@ -25,6 +25,7 @@
   -Rollback  : back to the previous build of LIVE-SHA (app + worker) on the same database, no down-migration and no
                database restore. Refused when the database has a migration the previous build does not know.
                Run it with the scripts of the NEW SHA: older ones cannot start a self-contained (-Package) build.
+  -RepairWorker : only EcrWorker is pointed to worker-<h9> and started, when this deploy's API already runs without it.
   A database restore is NEVER done by this script: only by the human's separate word, by hand.
 
 .EXAMPLE
@@ -48,6 +49,7 @@ param(
     [string]$To = 'Finish',
     [switch]$DryRun,
     [switch]$Rollback,
+    [switch]$RepairWorker,    # only switch EcrWorker to this deploy's worker, after it failed to switch
     # The ecr-msi artifact of CI (the .msi with its .msi.sha256 beside it), already on this disk: Publish lays it out
     # instead of building. Nothing is downloaded here.
     [string]$Package = '',
@@ -250,9 +252,16 @@ function Get-BackupMaxAgeHours { if (Test-MigrationsCommitted) { 87600 } else { 
 function Close-StoppedRecord {
     $f = "$($W.Out)\backup-stopped.json"
     if (-not (Test-Path $f)) { return }
-    $r = Get-Content $f -Raw | ConvertFrom-Json
-    if ($r.standStartedAt) { return }
-    $r | Add-Member standStartedAt (Get-Date).ToString('s'); $r | ConvertTo-Json | Set-Content $f -Encoding UTF8
+    # A damaged or locked record must not keep the API down: it is set aside, and without it Migrate refuses.
+    try {
+        $r = Get-Content $f -Raw | ConvertFrom-Json
+        if ($r.standStartedAt) { return }
+        $r | Add-Member standStartedAt (Get-Date).ToString('s'); $r | ConvertTo-Json | Set-Content $f -Encoding UTF8
+    }
+    catch {
+        Log "the stopped-stand record $f cannot be updated: $($_.Exception.Message) - set aside, the start goes on"
+        try { Move-Item $f "$f.bad-$((Get-Date).ToString('HHmmss'))" } catch { Log "!!! $f could not be set aside: do NOT migrate on it, run -From BackupStopped" }
+    }
 }
 # Nothing was changed yet: the previous API and web first, then the worker; one failing does not keep the other down.
 function Restore-PreviousVersion([string]$Why) {
@@ -261,7 +270,7 @@ function Restore-PreviousVersion([string]$Why) {
     $failed = @()
     try { Start-App $script:cur.App $script:cur.Sha.Substring(0, 9); $script:downAt = $null } catch { $failed += "API: $($_.Exception.Message)" }
     if ($W.Target -eq 'Live') { try { if ((Get-Service EcrWorker).Status -ne 'Running') { Start-Service EcrWorker } } catch { $failed += "worker: $($_.Exception.Message)" } }
-    if ($failed.Count) { throw "$Why. The previous version did NOT fully start ($($failed -join '; ')). Nothing was changed: Deploy-Live.ps1 -Rollback" }
+    if ($failed.Count) { throw "$Why. The previous version did NOT fully start ($($failed -join '; ')). Nothing was changed: Deploy-Live.ps1 -Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9' -Rollback" }
     if ($W.Target -eq 'Live') { Remove-Item "$StateDir\WINDOW-ACTIVE" -ErrorAction SilentlyContinue }
     throw "$Why. Nothing was changed; the previous version runs again"
 }
@@ -561,7 +570,7 @@ function Step-WorkerSwitch {
         $why = $_.Exception.Message
         try { Stop-Worker -NoDrain } catch { $why = "$why; and it could not be stopped: $($_.Exception.Message)" }    # half started: jobs wait rather than fail
         $back = if (Test-MigrationsCommitted) { 'a migration is committed, so there is no way back by script' } else { "or go back: Deploy-Live.ps1 -Rollback -Sha $h9" }
-        $script:workerFailed = "EcrWorker did NOT switch: $why. The new API is started without it: BACKGROUND JOBS (recalculation) DO NOT RUN, they wait in the database. Repair and run -From WorkerSwitch -To WorkerSwitch; $back"
+        $script:workerFailed = "EcrWorker did NOT switch: $why. The new API is started without it: BACKGROUND JOBS (recalculation) DO NOT RUN, they wait in the database. Repair and run: Deploy-Live.ps1 -Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9' -RepairWorker; $back"
         Log "!!! $($script:workerFailed)"
     }
 }
@@ -682,6 +691,7 @@ function Invoke-Rollback {
     }
     $rb = Get-DeployRollbackPlan (Get-TreeMigrations $target.Sha) (Get-DbMigrations)
     if (-not $rb.Allowed) { try { Show-RestoreFacts } catch { Log "restore facts not available: $($_.Exception.Message)" } }
+    if (-not $rb.Allowed) { Log "no way back by script; the way on is forward: Deploy-Live.ps1 -Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9' -From Migrate" }
     if (-not $rb.Allowed) { throw $rb.Reason }
     $pids = if (Test-Path $W.PidsFile) { Get-Content $W.PidsFile -Raw | ConvertFrom-Json } else { $null }
     $running = if ($pids -and (Test-PortListen $W.Port)) { [string]$pids.app } else { '' }
@@ -700,9 +710,29 @@ function Invoke-Rollback {
     $old = Get-Content $W.LiveShaFile -Raw -Encoding UTF8; [IO.File]::WriteAllText($W.LiveShaFile, "$line`r`n$old", (New-Object Text.UTF8Encoding($false)))
     if ($W.Target -eq 'Live') { Remove-Item "$StateDir\WINDOW-ACTIVE" -ErrorAction SilentlyContinue }
     Log "ROLLBACK done in $sec s (stop -> health ready): $line"
-    if ($workerFailed) { throw "the previous API runs, but EcrWorker did NOT start: $workerFailed - background jobs are not processed" }
+    if ($workerFailed) { throw "the previous API runs, but EcrWorker did NOT start: $workerFailed - background jobs are not processed. Repair the service and run the same -Rollback again" }
 }
 
+# The worker did not switch and the run went on without it: the whole guard would refuse a second run over a finished
+# deploy, so this way only asks that this deploy's API is the one that runs. The stand stays up.
+function Invoke-RepairWorker {
+    if ($W.Target -ne 'Live') { throw 'REFUSED: -RepairWorker is for Live (a copy has no EcrWorker service)' }
+    if (-not $DryRun -and -not (Test-Elevated)) { throw 'REFUSED: run ELEVATED (the \ECR\LiveWindow task)' }
+    $pids = if (Test-Path $W.PidsFile) { Get-Content $W.PidsFile -Raw | ConvertFrom-Json } else { $null }
+    if (-not $pids -or $pids.app -ne $W.AppDir) { throw "REFUSED: the running build is not $($W.AppDir): the worker of another build must not be switched in" }
+    $v = Get-Version "$($W.WorkerDir)\Ecr.Worker.exe"; if ($v -notlike "*$h9*") { throw "REFUSED: worker $($W.WorkerDir) is '$v', not $h9" }
+    if ($DryRun) { Log "repair worker: would point EcrWorker to $($W.WorkerDir) and start it"; return }
+    Stop-Worker -NoDrain
+    & icacls $W.WorkerDir /grant 'NT SERVICE\EcrWorker:(OI)(CI)RX' | Out-Null; if ($LASTEXITCODE) { throw "icacls rc $LASTEXITCODE" }
+    Set-Worker $W.WorkerDir
+    Log "repair worker: EcrWorker runs $($W.WorkerDir); background jobs are processed again"
+}
+# Asked of the port, not of this run's memory: a failed rollback or a resumed run stopped nothing itself.
+function Write-DownNotice {
+    if ($DryRun -or -not $W -or $W.Target -ne 'Live' -or (Test-PortListen $W.Port)) { return }
+    $since = if ($script:downAt) { " since $($script:downAt.ToString('HH:mm:ss'))" } else { '' }
+    Log "live is DOWN$since. Go on: Deploy-Live.ps1 -Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9' -From <the failed or next step>. Or go back: the same with -Rollback (refused once a migration is committed: then only forward). A database restore = only by the human's separate word."
+}
 function Assert-StepTime([string]$Step) {
     # Live time policy (review M1): steps that START the downtime (Backup, Stop) need now + the downtime budget outside
     # 02:00-02:45 / 03:15-04:15; once live is stopped the steps up to Start are never refused by the clock (that would
@@ -715,6 +745,7 @@ function Assert-StepTime([string]$Step) {
 # ---------- main ----------
 try {
     if ($Rollback) { Invoke-Rollback; Log "rollback OK in $([int]((Get-Date) - $script:t0).TotalSeconds) s"; exit 0 }
+    if ($RepairWorker) { Invoke-RepairWorker; exit 0 }
     $steps = Get-DeployStepRange $From $To
     $downtime = [array]::IndexOf((Get-DeploySteps), $To) -ge [array]::IndexOf((Get-DeploySteps), 'Stop')
     $resume = $steps[0] -ne 'Guard'
@@ -734,11 +765,12 @@ try {
     }
     if (-not $DryRun -and -not $script:finishDone -and $(try { Test-TempAccountActive } catch { $false })) { Log "WARN: temporary account f13-$h9-sa stays active until -From Finish (this run ended at $To)" }
     if ($script:workerFailed) { throw $script:workerFailed }
+    Write-DownNotice    # -To before Start ends with the stand stopped: say it
     Log "deploy $From..$To OK in $([int]((Get-Date) - $script:t0).TotalSeconds) s"; exit 0
 } catch {
     $msg = $_.Exception.Message
     try { Log "FAILED: $msg @$($_.InvocationInfo.ScriptLineNumber)" } catch { Write-Host "FAILED: $msg" }
-    if (-not $DryRun -and $script:downAt) { try { Log "live is DOWN since $($script:downAt.ToString('HH:mm:ss')). Fix and rerun with -From <step>, or go back: Deploy-Live.ps1 -Rollback -Sha $h9 (also for an unfinished deploy: previous app $($script:cur.App) + its worker; refused if a migration was committed). A database restore = only by the human's separate word." } catch { } }
+    try { Write-DownNotice } catch { }
     # review M2: a failure after Account never leaves the temporary SystemAdministrator account active
     if (-not $DryRun -and -not $script:finishDone -and ($script:accountDone -or $(try { $W -and (Test-TempAccountActive) } catch { $false }))) { try { Log 'temporary account active: running Finish (disable temporary accounts, remove the credential file)'; Step-Finish } catch { try { Log "FINISH FAILED TOO: $($_.Exception.Message) - disable f13-$h9-sa by hand" } catch { } } }
     exit 1

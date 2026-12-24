@@ -675,6 +675,47 @@ public sealed class DeployLiveScriptTests
     }
 
     /// <summary>
+    /// After a failed switch the deploy goes on and writes LIVE-SHA, so the whole guard would refuse a second run: the
+    /// repair asks only which build runs. Also: the stand-down notice asks the port, and a damaged restore record does not
+    /// keep the API down.
+    /// </summary>
+    [Fact]
+    public void DL_30_воркер_ремонтується_після_записаного_LIVE_SHA_а_простій_видно_з_порту()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            foreach ($name in 'Invoke-RepairWorker', 'Write-DownNotice', 'Close-StoppedRecord') {
+              . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true).Extent.Text)) }
+            function Log($m) { $script:log += "$m;" }
+            function Get-Current { throw "REFUSED: LIVE-SHA worker is this deploy's" }
+            function Test-Elevated { $true }
+            function Get-Version($f) { '1.0+abc' }
+            function icacls { $global:LASTEXITCODE = 0 }
+            function Stop-Worker([switch]$NoDrain) { $script:did += 'stop;' }
+            function Set-Worker($d) { $script:did += "set $d;" }
+            $DryRun = $false; $h9 = 'abc'
+            $W = [pscustomobject]@{ Target = 'Live'; AppDir = 'app-abc'; WorkerDir = 'worker-abc'; PidsFile = (Join-Path $PSScriptRoot 'pids.json'); Port = 1; Out = $PSScriptRoot }
+            foreach ($running in 'app-abc', 'app-old') {
+              @{ app = $running } | ConvertTo-Json | Set-Content $W.PidsFile; $script:did = ''; $script:log = ''
+              try { Invoke-RepairWorker; "REPAIR $running [$($script:did)]" } catch { "REPAIR $running NO [$($script:did)]" } }
+            foreach ($up in $true, $false) { function Test-PortListen($p) { $up }; $script:log = ''; $script:downAt = $null; Write-DownNotice; "DOWN up=$up [$($script:log)]" }
+            $f = Join-Path $PSScriptRoot 'backup-stopped.json'; Set-Content $f '{ not json'
+            try { Close-StoppedRecord; "BAD goes on, kept=$(Test-Path $f), aside=$(@(Get-ChildItem "$f.bad-*").Count)" } catch { 'BAD throws' }
+            $main = $ast.Extent.Text
+            "ROUTE $($main.IndexOf('if ($RepairWorker) { Invoke-RepairWorker') -lt $main.IndexOf('Step-Guard -Resume -Downtime'))"
+            "CATCH $($main -match 'try \{ Write-DownNotice \} catch')"
+            """);
+        Assert.Contains("REPAIR app-abc [stop;set worker-abc;]", output, StringComparison.Ordinal);
+        Assert.Contains("REPAIR app-old NO []", output, StringComparison.Ordinal);
+        Assert.Contains("DOWN up=True []", output, StringComparison.Ordinal);
+        Assert.Contains("DOWN up=False [live is DOWN. Go on: Deploy-Live.ps1 -Sha abc", output, StringComparison.Ordinal);
+        Assert.Contains("BAD goes on, kept=False, aside=1", output, StringComparison.Ordinal);
+        Assert.Contains("ROUTE True", output, StringComparison.Ordinal);
+        Assert.Contains("CATCH True", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Усі випадки DL_01 і DL_09 (зі своїх <c>InlineData</c>) — в ОДНОМУ процесі PowerShell; кожен випадок читає свій рядок.
     /// </summary>
     /// <remarks>
