@@ -67,7 +67,10 @@ public sealed partial class SourceEventSyncJob(
     SourceEventSyncOptions? options = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : ISourceEventSyncJob
+    IMonthColumnRouter? monthRouter = null,
+
+    // fx-common-column-freshness: a removed row of a year took values that other months read; without it they are not marked.
+    ReaderMonthMarks? readerMonths = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -1789,6 +1792,7 @@ public sealed partial class SourceEventSyncJob(
 
         long? rowId = null;
         var cells = new List<object>();
+        var columnIds = new List<int>();
 
         await using (var read = connection.CreateCommand())
         {
@@ -1814,6 +1818,7 @@ public sealed partial class SourceEventSyncJob(
                     continue;
                 }
 
+                columnIds.Add(reader.GetInt32(1));
                 cells.Add(new
                 {
                     column = reader.GetInt32(1),
@@ -1928,6 +1933,14 @@ public sealed partial class SourceEventSyncJob(
         delete.Parameters.Add("@origin", System.Data.SqlDbType.NVarChar, 32).Value = CellChangeOrigins.Integration;
         delete.Parameters.Add("@run", System.Data.SqlDbType.NVarChar, 64).Value = _runId;
         await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        // The entry above is of this month only. The common columns of the row belonged to the whole year.
+        if (readerMonths is not null)
+        {
+            await readerMonths
+                .OnInputsWrittenAsync(columnIds.Select(column => (map.DocumentId, periodKey, column)), ct)
+                .ConfigureAwait(false);
+        }
     }
 
     [LoggerMessage(
