@@ -8,6 +8,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents.VersionMigration;
 
@@ -1087,18 +1088,20 @@ public sealed class MigrateDocumentVersionHandler(
                 documentId, projectId, current, target, mode, archived, dryRun: false, renames,
                 acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt, prepared).ConfigureAwait(false);
             var (dto, plan, foreignKeys) = (planned.Dto, planned.Plan, planned.ForeignKeys);
+            var sheetNames = dto.CanApply && planned.HeaderMonths is not { Count: > 0 }
+                ? new Dictionary<string, LocalizedText>()
+                : (await metadata.GetAsync(current, innerCt).ConfigureAwait(false)).Sheets
+                    .DistinctBy(s => s.Code).ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal);
+
             // The one refusal of every way that writes the header. An archived project says more about itself.
             if (planned.HeaderMonths is { Count: > 0 } headerMonths && !dto.Refusals.Contains("projectArchived"))
             {
-                var sheets = (await metadata.GetAsync(current, innerCt).ConfigureAwait(false)).Sheets;
-                throw HeaderApprovalRule.Refusal(
-                    [.. headerMonths.Select(m => (m.SheetCode, m.PeriodKey))],
-                    sheets.DistinctBy(s => s.Code).ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal));
+                throw HeaderApprovalRule.Refusal([.. headerMonths.Select(m => (m.SheetCode, m.PeriodKey))], sheetNames);
             }
 
             ThrowIfRefused(
                 dto, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
-                planned.AssignmentConflicts, plan.MonthLinkConflicts);
+                planned.AssignmentConflicts, plan.MonthLinkConflicts, sheetNames);
 
             // ⛔ Без підтвердженого бекапу великий перенос не стартує: частина комірок фіксується діапазонами, відкат -
             // лише відновленням з копії. Перевіряється ДО маркера - відмова нічого не залишає.
@@ -2570,10 +2573,26 @@ public sealed class MigrateDocumentVersionHandler(
               + (columns.Count > NamedColumns ? string.Create(CultureInfo.InvariantCulture, $" (+{columns.Count - NamedColumns})") : string.Empty);
     }
 
+    /// <summary>The months by the names of the sheets: <c>Gas: 01.2026; Gas (2): 03.2026</c>.</summary>
+    private static LocalizedText DescribeLocked(IReadOnlyCollection<LockedSheetItem> items, IReadOnlyDictionary<string, LocalizedText> names)
+    {
+        var labels = new Dictionary<string, LocalizedText>(StringComparer.Ordinal);
+        foreach (var code in items.Select(i => i.SheetCode).Distinct(StringComparer.Ordinal))
+        {
+            var end = code.IndexOf(" (", StringComparison.Ordinal);
+            if (names.GetValueOrDefault(end < 0 ? code : code[..end]) is { } name)
+            {
+                labels[code] = end < 0 ? name : new LocalizedText(name.Values.ToDictionary(v => v.Key, v => v.Value + code[end..]));
+            }
+        }
+
+        return DependentMonthsRule.Describe([.. items.Select(i => (i.SheetCode, i.PeriodKey))], labels);
+    }
+
     private static void ThrowIfRefused(
         DocumentVersionMigrationDto dto, IReadOnlyList<string> foreignKeys, IReadOnlyList<string>? renameConflicts = null,
         bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0,
-        IReadOnlyList<VersionMigrationMonthLinkConflict>? monthLinkConflicts = null)
+        IReadOnlyList<VersionMigrationMonthLinkConflict>? monthLinkConflicts = null, IReadOnlyDictionary<string, LocalizedText>? sheetNames = null)
     {
         // ACC-OW: значення під новою формулою за згодою не «змінюють тлумачення» — у відмові лишається решта.
         var guardedValues = acceptGuardedOverwrite ? dto.GuardedValues - (dto.GuardedOverwritable ?? 0L) : dto.GuardedValues;
@@ -2630,6 +2649,11 @@ public sealed class MigrateDocumentVersionHandler(
                     ["months"] = dto.LockedSheetItems is null
                         ? null
                         : DependentMonthsRule.Describe(dto.LockedSheetItems.Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))),
+
+                    // In the sentence the sheets have their names (MessageNames.SheetMonths), a copy with its number.
+                    ["sheetMonths"] = dto.LockedSheetItems is null
+                        ? null
+                        : DescribeLocked([.. dto.LockedSheetItems.Where(i => i.Affected)], sheetNames ?? new Dictionary<string, LocalizedText>()),
 
                     // Codes of the first columns, for the text; no values.
                     ["columns"] = DescribeColumns(dto.Items),
