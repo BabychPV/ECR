@@ -255,7 +255,6 @@ public sealed partial class PendingChangeNumberTests
     private static MaterializeTask January31(int entityId, TestDocument doc)
         => new(entityId, doc.ProjectId, doc.DocumentId, doc.TableInstanceId, PeriodKeyValue, JanuaryFrom, JanuaryFrom.AddDays(31));
 
-    /// <summary>Key of the first row and code of the column; the cell holds 5.</summary>
     private static async Task<(ColumnDef Start, ColumnDef End)> DateColumnsAsync(EcrDbContext db, TestDocument doc)
     {
         var start = new ColumnDef(doc.TableDefId, EcrCode.Create("D_START"), Name("Start"), 10, CellDataType.Date);
