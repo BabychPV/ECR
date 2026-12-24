@@ -133,7 +133,7 @@ public sealed class ArchivedCalculationSnapshotStore(EcrDbContext db, IMemoryCac
         }
 
         var sql = $"""
-            SELECT TOP ({Ceiling + 1}) r.MethodologyVersionId, r.SourceRowKey, r.OutputCode, r.Value, r.UnitId,
+            SELECT TOP ({CalculationResultStore.LimitOf(Ceiling, filter) + 1}) r.MethodologyVersionId, r.SourceRowKey, r.OutputCode, r.Value, r.UnitId,
                    CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.TableInstanceId
               FROM arc.CalculationResult AS r
              WHERE r.PeriodKey = @periodKey AND r.DocumentId = @documentId AND r.CalculationRunId IN ({List(runIds)}){narrow}
@@ -144,7 +144,9 @@ public sealed class ArchivedCalculationSnapshotStore(EcrDbContext db, IMemoryCac
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        if (rows.Count > Ceiling)
+        if (filter is null
+                ? rows.Count > Ceiling
+                : CalculationResultStore.AnyTableOver(Ceiling, rows.Select(r => (r.TableInstanceId, 1L))))
         {
             // ⛔ D2-05, like the live read: some numbers are false sums.
             throw new BusinessRuleException(

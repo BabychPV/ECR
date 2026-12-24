@@ -97,35 +97,79 @@ public sealed class MonthRowResultOverlay(
         long? sheetCopyId = null)
     {
         ArgumentNullException.ThrowIfNull(table);
-        return ApplyCoreAsync(documentId, periodKey, tableInstanceId, table.Id, table, rowIdsByKey, cells, monthColumns, sheetCopyId, ct);
-    }
-
-    private async Task<IReadOnlyList<CellRecord>> ApplyCoreAsync(
-        long documentId,
-        int periodKey,
-        long tableInstanceId,
-        int tableDefId,
-        TableDef table,
-        IReadOnlyDictionary<string, long> rowIdsByKey,
-        IReadOnlyList<CellRecord> cells,
-        IReadOnlyDictionary<string, int> monthColumns,
-        long? sheetCopyId,
-        CancellationToken ct)
-    {
         ArgumentNullException.ThrowIfNull(rowIdsByKey);
         ArgumentNullException.ThrowIfNull(cells);
         ArgumentNullException.ThrowIfNull(monthColumns);
+        return OfOneAsync();
 
-        if (monthColumns.Count == 0)
+        async Task<IReadOnlyList<CellRecord>> OfOneAsync()
         {
-            return cells;
+            var instance = new TableInstanceRef(tableInstanceId, documentId, table.Id, TemplateVersionId: 0, periodKey, sheetCopyId);
+            return (await ApplyCoreAsync(
+                    documentId, periodKey, [new ShownTable(instance, table, rowIdsByKey, cells)], _ => monthColumns, ct)
+                .ConfigureAwait(false))[tableInstanceId];
+        }
+    }
+
+    /// <summary>The same for several tables of one month: the commands do not grow with the tables.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Viewed month.</param>
+    /// <param name="tables">Tables with the cells read from the store.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Cells by instance.</returns>
+    public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ApplyAsync(
+        long documentId, int periodKey, IReadOnlyList<ShownTable> tables, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        return ApplyCoreAsync(documentId, periodKey, tables, MonthColumns, ct);
+    }
+
+    /// <summary>A table that has calculation rows and methodologies.</summary>
+    private sealed record Target(
+        ShownTable Shown,
+        IReadOnlyDictionary<string, int> MonthColumns,
+        List<KeyValuePair<string, long>> CalculatedRows,
+        IReadOnlyDictionary<int, HashSet<int>> VersionsOf,
+        Dictionary<string, (int Period, long? Instance)> Owners);
+
+    /// <summary>What one month is asked for.</summary>
+    private sealed class MonthRead
+    {
+        public HashSet<long> Instances { get; } = [];
+
+        public HashSet<string> Codes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public HashSet<int> Versions { get; } = [];
+    }
+
+    private async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ApplyCoreAsync(
+        long documentId,
+        int periodKey,
+        IReadOnlyList<ShownTable> tables,
+        Func<TableDef, IReadOnlyDictionary<string, int>> monthColumnsOf,
+        CancellationToken ct)
+    {
+        var output = tables.ToDictionary(t => t.Instance.TableInstanceId, t => t.Cells);
+        var candidates = new List<(ShownTable Shown, IReadOnlyDictionary<string, int> MonthColumns, List<KeyValuePair<string, long>> Rows)>();
+        foreach (var shown in tables)
+        {
+            var monthColumns = monthColumnsOf(shown.Table);
+            if (monthColumns.Count == 0)
+            {
+                continue;
+            }
+
+            var calculatedKeys = MonthColumnCalculatedRows.KeysOf(shown.Table);
+            var rows = shown.RowIdsByKey.Where(r => calculatedKeys.Contains(r.Key)).ToList();
+            if (rows.Count > 0)
+            {
+                candidates.Add((shown, monthColumns, rows));
+            }
         }
 
-        var calculatedKeys = MonthColumnCalculatedRows.KeysOf(table);
-        var calculatedRows = rowIdsByKey.Where(r => calculatedKeys.Contains(r.Key)).ToList();
-        if (calculatedRows.Count == 0)
+        if (candidates.Count == 0)
         {
-            return cells;
+            return output;
         }
 
         // R4: an approved month keeps the bindings of its approval, a month column those of the month that owns it. Which months
@@ -133,89 +177,108 @@ public sealed class MonthRowResultOverlay(
         IReadOnlyCollection<int> months = router is { Enabled: true }
             ? [.. Enumerable.Range(1, 12).Select(m => (periodKey / 100 * 100) + m).Append(periodKey).Distinct()]
             : [periodKey];
+        IReadOnlyCollection<int> tableDefIds = [.. candidates.Select(c => c.Shown.Table.Id).Distinct()];
         var bindings = await IsSnapshotAsync(periodKey, ct).ConfigureAwait(false)
-            ? await ResultBindings.ReadArchivedAsync(methodologies, snapshot!, documentId, periodKey, months, [tableDefId], ct)
+            ? await ResultBindings.ReadArchivedAsync(methodologies, snapshot!, documentId, periodKey, months, tableDefIds, ct)
                 .ConfigureAwait(false)
-            : await ResultBindings.ReadAsync(methodologies, documentId, months, [tableDefId], ct).ConfigureAwait(false);
-        var versionsOf = months.ToDictionary(
-            m => m, m => bindings.Of(m, sheetCopyId, tableDefId).SelectMany(b => b.VersionIds).ToHashSet());
-        if (versionsOf.Values.All(v => v.Count == 0))
+            : await ResultBindings.ReadAsync(methodologies, documentId, months, tableDefIds, ct).ConfigureAwait(false);
+
+        var targets = new List<Target>(candidates.Count);
+        foreach (var (shown, monthColumns, rows) in candidates)
         {
-            return cells;
+            var versionsOf = months.ToDictionary(
+                m => m, m => bindings.Of(m, shown.Instance.SheetCopyId, shown.Table.Id).SelectMany(b => b.VersionIds).ToHashSet());
+            if (versionsOf.Values.Any(v => v.Count > 0))
+            {
+                targets.Add(new Target(shown, monthColumns, rows, versionsOf, new(StringComparer.OrdinalIgnoreCase)));
+            }
         }
 
-        var owners = await OwnersAsync(documentId, periodKey, tableInstanceId, table, monthColumns, ct).ConfigureAwait(false);
-
-        // Своє читання — лише місяці, якими володіє перегляд; кожен період-власник — одне вузьке читання свого екземпляра.
-        var reads = new Dictionary<int, (long Instance, List<string> Codes)>
+        if (targets.Count == 0)
         {
-            [periodKey] = (tableInstanceId, [.. monthColumns.Keys.Where(c => !owners.ContainsKey(c))]),
-        };
-        foreach (var (code, owner) in owners)
-        {
-            if (owner.Instance is not { } instance)
-            {
-                continue;
-            }
-
-            if (!reads.TryGetValue(owner.Period, out var read))
-            {
-                reads[owner.Period] = read = (instance, []);
-            }
-
-            read.Codes.Add(code);
+            return output;
         }
 
-        var byPeriod = new Dictionary<int, ILookup<(string Row, string Output), CalculationResultRow>>();
-        foreach (var (period, read) in reads)
+        await FillOwnersAsync(documentId, periodKey, targets, ct).ConfigureAwait(false);
+
+        // One read per month: the viewed one and each month that owns a column, for all tables together.
+        var reads = new Dictionary<int, MonthRead> { [periodKey] = new() };
+        foreach (var target in targets)
         {
-            if (read.Codes.Count == 0 || !versionsOf.TryGetValue(period, out var versions) || versions.Count == 0)
+            foreach (var code in target.MonthColumns.Keys)
             {
-                continue;
-            }
-
-            IReadOnlyList<CalculationResultRow> current = await IsSnapshotAsync(period, ct).ConfigureAwait(false)
-                ? await snapshot!
-                    .ReadCurrentAsync(documentId, period, new CurrentResultFilter([read.Instance], [.. read.Codes], [.. versions]), ct)
-                    .ConfigureAwait(false)
-                : results is ICurrentResultFilterReader narrow
-                ? await narrow
-                    .ReadCurrentMatchingAsync(
-                        documentId,
-                        period,
-                        new CurrentResultFilter([read.Instance], [.. read.Codes], [.. versions]),
-                        ct)
-                    .ConfigureAwait(false)
-                : await results.ReadCurrentAsync(documentId, period, ct).ConfigureAwait(false);
-
-            byPeriod[period] = current
-                .Where(r => r.SourceRowKey is not null && versions.Contains(r.MethodologyVersionId))
-                .ToLookup(r => (Row: r.SourceRowKey!.ToUpperInvariant(), Output: r.OutputCode.ToUpperInvariant()));
-        }
-
-        var key = new PeriodKey(periodKey);
-        var monthColumnIds = monthColumns.Values.ToHashSet();
-        var calculatedRowIds = calculatedRows.Select(r => r.Value).ToHashSet();
-
-        // ⚠ Введене в розрахунковий рядок значення — не правда: модуль його не читає, а рядок у шаблоні «лише читання».
-        var overlaid = new List<CellRecord>(cells.Count + (calculatedRows.Count * monthColumns.Count));
-        overlaid.AddRange(cells.Where(c =>
-            !(calculatedRowIds.Contains(c.Address.TableRowId) && monthColumnIds.Contains(c.Address.ColumnDefId))));
-
-        foreach (var (rowKey, rowId) in calculatedRows)
-        {
-            foreach (var (code, columnId) in monthColumns)
-            {
-                // Чужий місяць без екземпляра у власника — числа немає (хибне число гірше за відсутнє).
-                var (period, instance) = owners.TryGetValue(code, out var owner)
-                    ? (owner.Period, owner.Instance)
-                    : (periodKey, (long?)tableInstanceId);
-                if (instance is null || !byPeriod.TryGetValue(period, out var byCell))
+                var (period, instance) = OwnerOf(target, code, periodKey);
+                if (instance is not { } id || !target.VersionsOf.TryGetValue(period, out var versions) || versions.Count == 0)
                 {
                     continue;
                 }
 
-                var candidates = byCell[(rowKey.ToUpperInvariant(), code.ToUpperInvariant())].ToList();
+                if (!reads.TryGetValue(period, out var read))
+                {
+                    reads[period] = read = new MonthRead();
+                }
+
+                read.Instances.Add(id);
+                read.Codes.Add(code);
+                read.Versions.UnionWith(versions);
+            }
+        }
+
+        var byPeriod = new Dictionary<int, ILookup<(string Row, string Output), CalculationResultRow>>();
+        foreach (var (period, read) in reads.Where(r => r.Value.Codes.Count > 0))
+        {
+            var filter = new CurrentResultFilter([.. read.Instances], [.. read.Codes], [.. read.Versions]);
+            var current = await IsSnapshotAsync(period, ct).ConfigureAwait(false)
+                ? await snapshot!.ReadCurrentAsync(documentId, period, filter, ct).ConfigureAwait(false)
+                : results is ICurrentResultFilterReader narrow
+                    ? await narrow.ReadCurrentMatchingAsync(documentId, period, filter, ct).ConfigureAwait(false)
+                    : await results.ReadCurrentAsync(documentId, period, ct).ConfigureAwait(false);
+
+            byPeriod[period] = current
+                .Where(r => r.SourceRowKey is not null)
+                .ToLookup(r => (Row: r.SourceRowKey!.ToUpperInvariant(), Output: r.OutputCode.ToUpperInvariant()));
+        }
+
+        foreach (var target in targets)
+        {
+            output[target.Shown.Instance.TableInstanceId] = Overlaid(target, periodKey, byPeriod);
+        }
+
+        return output;
+    }
+
+    /// <summary>The month a column is read from and the instance of the table there; no instance - no number.</summary>
+    private static (int Period, long? Instance) OwnerOf(Target target, string code, int periodKey)
+        => target.Owners.TryGetValue(code, out var owner) ? owner : (periodKey, target.Shown.Instance.TableInstanceId);
+
+    private static List<CellRecord> Overlaid(
+        Target target, int periodKey, Dictionary<int, ILookup<(string Row, string Output), CalculationResultRow>> byPeriod)
+    {
+        var key = new PeriodKey(periodKey);
+        var cells = target.Shown.Cells;
+        var monthColumnIds = target.MonthColumns.Values.ToHashSet();
+        var calculatedRowIds = target.CalculatedRows.Select(r => r.Value).ToHashSet();
+
+        // ⚠ Введене в розрахунковий рядок значення — не правда: модуль його не читає, а рядок у шаблоні «лише читання».
+        var overlaid = new List<CellRecord>(cells.Count + (target.CalculatedRows.Count * target.MonthColumns.Count));
+        overlaid.AddRange(cells.Where(c =>
+            !(calculatedRowIds.Contains(c.Address.TableRowId) && monthColumnIds.Contains(c.Address.ColumnDefId))));
+
+        foreach (var (rowKey, rowId) in target.CalculatedRows)
+        {
+            foreach (var (code, columnId) in target.MonthColumns)
+            {
+                // Чужий місяць без екземпляра у власника — числа немає (хибне число гірше за відсутнє).
+                var (period, instance) = OwnerOf(target, code, periodKey);
+                if (instance is null
+                    || !byPeriod.TryGetValue(period, out var byCell)
+                    || !target.VersionsOf.TryGetValue(period, out var versions))
+                {
+                    continue;
+                }
+
+                var candidates = byCell[(rowKey.ToUpperInvariant(), code.ToUpperInvariant())]
+                    .Where(r => versions.Contains(r.MethodologyVersionId)).ToList();
                 var values = candidates.Where(r => r.TableInstanceId == instance).ToList();
                 if (values.Count == 0)
                 {
@@ -235,7 +298,7 @@ public sealed class MonthRowResultOverlay(
 
                 overlaid.Add(new CellRecord(
                     new CellAddress(key, rowId, columnId),
-                    tableDefId,
+                    target.Shown.Table.Id,
                     new CellValueData
                     {
                         ValueNumeric = first.Value,
@@ -257,52 +320,54 @@ public sealed class MonthRowResultOverlay(
     /// роутера немає, документ/екземпляр не маршрутизований або всі місяці свої. Екземпляр <c>null</c> — у власника
     /// немає екземпляра таблиці (або сховище не вміє читати екземпляри року).
     /// </summary>
-    private async Task<Dictionary<string, (int Period, long? Instance)>> OwnersAsync(
-        long documentId,
-        int periodKey,
-        long tableInstanceId,
-        TableDef table,
-        IReadOnlyDictionary<string, int> monthColumns,
-        CancellationToken ct)
+    private async Task FillOwnersAsync(long documentId, int periodKey, List<Target> targets, CancellationToken ct)
     {
-        var owners = new Dictionary<string, (int Period, long? Instance)>(StringComparer.OrdinalIgnoreCase);
-        if (router is null || !router.Enabled || !router.AppliesToTable(table))
+        if (router is null || !router.Enabled)
         {
-            return owners;
+            return;
+        }
+
+        var routable = targets.Where(t => router.AppliesToTable(t.Shown.Table)).ToList();
+        if (routable.Count == 0)
+        {
+            return;
         }
 
         // Той самий вибір, що в MonthRoutedCellStore: маршрутизований лише екземпляр, який роутер розв'язує.
         var routed = await router
-            .ResolveInstancesAsync([tableInstanceId], new PeriodKey(periodKey), ct)
+            .ResolveInstancesAsync([.. routable.Select(t => t.Shown.Instance.TableInstanceId)], new PeriodKey(periodKey), ct)
             .ConfigureAwait(false);
-        if (!routed.TryGetValue(tableInstanceId, out var routing))
+        var foreign = new List<(Target Target, string Code, int Period)>();
+        foreach (var target in routable)
         {
-            return owners;
+            if (!routed.TryGetValue(target.Shown.Instance.TableInstanceId, out var routing))
+            {
+                continue;
+            }
+
+            foreign.AddRange((await router
+                    .ForeignColumnsAsync(routing.Document, target.Shown.Table, routing.PeriodKey, ct).ConfigureAwait(false))
+                .Where(f => f.Column.IsMonthColumn
+                            && target.MonthColumns.TryGetValue(f.Column.Code, out var id)
+                            && id == f.Column.Id)
+                .Select(f => (target, f.Column.Code, f.OwnerPeriod.Value)));
         }
 
-        var foreign = (await router.ForeignColumnsAsync(routing.Document, table, routing.PeriodKey, ct).ConfigureAwait(false))
-            .Where(f => f.Column.IsMonthColumn
-                        && monthColumns.TryGetValue(f.Column.Code, out var id)
-                        && id == f.Column.Id)
-            .ToList();
         if (foreign.Count == 0)
         {
-            return owners;
+            return;
         }
 
-        IReadOnlyList<int> periods = [.. foreign.Select(f => f.OwnerPeriod.Value).Distinct().Order()];
+        IReadOnlyList<int> periods = [.. foreign.Select(f => f.Period).Distinct().Order()];
         var instances = results is ICalculationYearReader year
             ? await year.ReadTableInstancesAsync(documentId, periods, ct).ConfigureAwait(false)
             : [];
+        var originals = instances.Where(i => i.SheetCopyId is null).ToLookup(i => (i.PeriodKey, i.TableDefId));
 
-        foreach (var column in foreign)
+        foreach (var (target, code, period) in foreign)
         {
-            var owner = instances.FirstOrDefault(i =>
-                i.PeriodKey == column.OwnerPeriod.Value && i.TableDefId == table.Id && i.SheetCopyId is null);
-            owners[column.Column.Code] = (column.OwnerPeriod.Value, owner?.TableInstanceId);
+            target.Owners[code] = (period, originals[(period, target.Shown.Table.Id)].FirstOrDefault()?.TableInstanceId);
         }
-
-        return owners;
     }
 
     /// <summary>

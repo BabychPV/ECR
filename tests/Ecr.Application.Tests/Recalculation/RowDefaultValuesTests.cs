@@ -19,7 +19,7 @@ namespace Ecr.Application.Tests.Recalculation;
 /// Пріоритет на пару (рядок, колонка): записана комірка (зокрема явна порожнеча) &gt; дефолт рядка &gt; дефолт колонки;
 /// <c>""</c> рядка прибирає дефолт колонки. Мутації: прибрати мапу рядків у конструкторі <see cref="ColumnDefaultSet"/>
 /// — червоніють перший і другий; поміняти пріоритет (дефолт колонки поверх рядка) — другий; прибрати перевірку
-/// «present» у <see cref="ColumnDefaultSet.Complete"/> — третій.
+/// «present» у <c>ColumnDefaultSet.Complete</c> — третій.
 /// </remarks>
 public sealed class RowDefaultValuesTests
 {

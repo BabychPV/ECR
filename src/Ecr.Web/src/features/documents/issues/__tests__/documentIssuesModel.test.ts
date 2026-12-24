@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import type { FormulaErrorIssue, SourceIssue } from '@/features/calculationIssues/api';
 import type { NeedsInputTable } from '@/features/grid/needsInputState';
-import type { TableAttention } from '@/features/grid/rowAttentionStore';
+import { attentionRowCount, type TableAttention } from '@/features/grid/rowAttentionStore';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../../useUnmatchedRows';
 import { buildDocumentIssues, editedCellKey, issueOnSheet, issueTotals, type IssueNames, type IssueSources } from '../documentIssuesModel';
 
@@ -337,6 +337,26 @@ describe('buildDocumentIssues', () => {
 
     expect(issues.items).toHaveLength(1);
     expect(issues.items[0]).toMatchObject({ kind: 'link', why: 'The fuel record was deleted', focusKeys: ['10:R7'] });
+  });
+
+  it('a long table: rows with a lost reference that are only counted are in the number, and it is said that the first ones are listed', () => {
+    const row = (rowKey: string): TableAttention['rows'][number] => ({ key: `10:${rowKey}`, tableInstanceId: A.tableInstanceId, periodKey: Period, rowKey, rowLabel: rowKey, reason: 'gone' });
+    const attention: TableAttention = { tableInstanceId: A.tableInstanceId, periodKey: Period, rows: [row('R1'), row('R2')], lostTotal: 300, lockedMonths: null };
+    const [item] = buildDocumentIssues(sources({ attention: [attention] })).items;
+
+    expect(item).toMatchObject({ kind: 'link', count: 300 });
+    expect(item?.entries).toHaveLength(2);
+    expect(item?.details).toEqual(['⟦inspector.issues.link.firstListed (listed=2, count=300)⟧']);
+    expect(attentionRowCount([attention], Period)).toBe(300);
+  });
+
+  it('a long table whose lost references could not be read says so, also when no loaded row has one', () => {
+    const attention: TableAttention = { tableInstanceId: A.tableInstanceId, periodKey: Period, rows: [], lostTotal: 0, lostUnread: true, lockedMonths: null };
+    const issues = buildDocumentIssues(sources({ attention: [attention] }));
+
+    expect(issues.items).toHaveLength(1);
+    expect(issues.items[0]).toMatchObject({ severity: 'warning', count: 1, target: null, problem: '⟦inspector.issues.link.unread⟧', why: '⟦inspector.issues.link.unreadWhy⟧' });
+    expect(issueTotals(issues, 'A')).toMatchObject({ sheet: 1 });
   });
 
   it('однакова причина двох місяців документа «рік» — один пункт із місяцями', () => {

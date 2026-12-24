@@ -59,6 +59,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs"] =
             "moves misplaced marks of originals only, to the original of the owner's month (SheetCopyId IS NULL on both sides); the "
             + "marks of a copy were never misplaced",
+        ["src/Ecr.Infrastructure/Persistence/TableQueryCellReader.cs"] =
+            "filter and sort of one table: everything by the id of the instance, and a sheet copy has its own instance",
         ["src/Ecr.Infrastructure/Persistence/RowLockStore.cs"] =
             "B75: наявні рядки блокування — екземпляр САМЕ своєї копії (SheetCopyId = запиту; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/WorkflowStore.cs"] =
@@ -233,6 +235,11 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/AuditReader.cs"] = "журнал переходів несе SheetCopyId події",
         ["src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs"] =
             "changes since the submission: cells and rows of the instances of the copy asked for (@copy, NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs"] =
+            "cells and results that aren't the submitted ones: instances of the copy asked for (@copy, NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/SupersededResultsPurger.cs"] =
+            "the run of a submission is kept while the original or any copy waits for its decision: a run covers all of them, each "
+            + "submission keeps the run of its own moment",
         ["src/Ecr.Infrastructure/Persistence/AuditWriter.cs"] =
             "moment of a cell change: never before the latest submission of its document and month, original and copies alike "
             + "(the journal of cells knows no copy)",

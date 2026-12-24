@@ -143,8 +143,3 @@
 .ecr-grid-no-rows {
   min-height: var(--button-height-xs, 1.875rem);
 }
-
-/* While only the first rows of a table are there, the buttons stand in their places and look as inactive as they are (`inert`). */
-.ecr-grid-toolbar[inert] {
-  opacity: 0.5;
-}

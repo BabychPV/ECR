@@ -56,6 +56,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 11, "The only text that writes the sets; the counts for the health card."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] = (Use.Planning, 2, "Which approved sheets have a methodology and which of them read a changed value; no result is shown or changed, a wider answer is only a mark too many."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs"] = (Use.Result, 1, "Bindings of an archived month, from the archive's copy."),
+        ["src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs"] = (Use.Result, 4, "Cells changed since a submission: the sheet waits for a decision, no approval holds bindings for it, so the present ones are right."),
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (Use.Approval, 1, "Which numbers a changed binding alters: an approval that holds its bindings is left out."),
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] = (Use.Definition, 14, "Editor of the bindings, the overview of a methodology and what a methodology change touches."),
         ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 2, "Issues of tables nobody binds; an approved month keeps its own."),

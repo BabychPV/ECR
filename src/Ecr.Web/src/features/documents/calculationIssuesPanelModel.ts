@@ -4,7 +4,8 @@ import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { isApprovedNumber } from '@/features/grid/calcError';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { localized } from '@/shared/i18n/localized';
-import { representedFormulaCells, type UnmatchedRows } from './useUnmatchedRows';
+import type { UnmatchedRows } from './useUnmatchedRows';
+import { representedFormulaCells } from './yearIssuesByMonth';
 import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
 
 /**

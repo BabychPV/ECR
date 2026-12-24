@@ -372,7 +372,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         int[] anchors = anchor ? [Period(1)] : [];
 
         var expected = await MonthRoutedCellStore.OwnerComputedCellsQuery(db, s.Document.DocumentId, keys, tables, anchors).ToListAsync();
-        var actual = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+        var actual = await MonthRoutedCellStore.OwnedCellsOfDocumentAsync(
             db, s.Document.DocumentId, await OwnedAsync(db, s, keys, anchors), CancellationToken.None);
 
         Assert.NotEmpty(expected);
@@ -401,6 +401,81 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         var detail = $"1 other: {one}\n50 others, compiled for the small document: {many}";
         Assert.True(one.Rows >= 12 * Large && one.Instances >= 12, detail);
         Assert.True(many.WithinTenPercentOf(one), detail);
+    }
+
+    /// <summary>
+    /// Paging: the owner cells of a page of rows, or of the columns of a filter, are the ones of the query this read replaced.
+    /// </summary>
+    /// <param name="calculated">Calculated columns (with their hand-typed cells) or entered ones.</param>
+    /// <param name="page">Two rows of the table, or all of them.</param>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Owner_cells_of_a_page_or_of_few_columns_are_the_ones_of_the_query_it_replaces(bool calculated, bool page)
+    {
+        var s = await ArrangeAsync(4);
+        if (calculated)
+        {
+            await MakeCalculatedAsync(s);
+        }
+
+        await AddOthersAsync(s, 2);
+        await using var db = sql.CreateContext();
+        var rowKeys = await db.TableRows.Where(r => r.PeriodKeyValue == Period(6) && r.TableInstanceId == s.Instances[6])
+            .OrderBy(r => r.Ordinal).Select(r => r.RowKeyValue).ToListAsync();
+        await db.TableRows.Where(r => r.PeriodKeyValue == Period(4) && r.TableInstanceId == s.Instances[4] && r.RowKeyValue == rowKeys[1])
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.IsDeleted, true));
+        string[]? keys = page ? [rowKeys[1], rowKeys[2], "no such row"] : null;
+        int[] months = [Period(1), Period(4), Period(6)];
+        int[] tables = [s.Document.TableDefId];
+        var wanted = (await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == s.Document.TableDefId).ToListAsync())
+            .Where(c => c.MonthNumber is 4 or 6 || c.Id == s.Document.ColumnDefIds[1])
+            .Select(c => new ForeignColumn(c, new PeriodKey(Period(c.MonthNumber ?? 1))))
+            .ToList();
+        var ids = wanted.Select(w => w.Column.Id).ToHashSet();
+
+        var source = calculated
+            ? MonthRoutedCellStore.OwnerComputedCellsQuery(db, s.Document.DocumentId, months, tables, [Period(1)], keys)
+            : MonthRoutedCellStore.OwnerCellsQuery(db, s.Document.DocumentId, months, tables, [Period(1)], keys);
+        var expected = (await source.ToListAsync()).Where(c => ids.Contains(c.ColumnDefId)).ToList();
+        var actual = await MonthRoutedCellStore.OwnedCellsOfDocumentAsync(
+            db, s.Document.DocumentId, wanted, CancellationToken.None, keys, enteredOnly: !calculated);
+
+        // The owners hold a value in every wanted column of every row but the deleted one of April.
+        Assert.Equal(page ? 5 : 11, expected.Count);
+        Assert.Equal(expected.Select(Text).Order(StringComparer.Ordinal), actual.Select(Text).Order(StringComparer.Ordinal));
+
+        static string Text(MonthOwnerCellRow c) => FormattableString.Invariant(
+            $"{c.OwnerPeriodKey} {c.TableDefId} {c.RowKey} {c.ColumnDefId} {c.ValueNumeric} {c.IsEmpty} {c.IsCalculated}");
+    }
+
+    /// <summary>
+    /// Paging, the ceiling: a page of two rows reads those two rows of the owner months, a filter by a column the rows of its own document;
+    /// 50 other documents change neither, with a plan compiled for a document of one row.
+    /// </summary>
+    [Fact]
+    public async Task A_page_and_a_column_filter_read_the_owner_months_of_their_own_document_only()
+    {
+        var large = await ArrangeAsync(Large);
+        var small = await ArrangeAsync(Small);
+        await AddOthersAsync(large, 1);
+        var (largePage, largeFilter) = (await ViewCommandAsync(large, page: true), await ViewCommandAsync(large, page: false));
+        var (smallPage, smallFilter) = (await ViewCommandAsync(small, page: true), await ViewCommandAsync(small, page: false));
+        var onePage = await RowsReadAsync(first: largePage, measured: largePage);
+        var oneFilter = await RowsReadAsync(first: largeFilter, measured: largeFilter);
+
+        await AddOthersAsync(large, OtherDocuments - 1);
+        var manyPage = await RowsReadAsync(first: smallPage, measured: largePage);
+        var manyFilter = await RowsReadAsync(first: smallFilter, measured: largeFilter);
+
+        var detail = $"page: {onePage}, 50 others: {manyPage}\nfilter: {oneFilter}, 50 others: {manyFilter}";
+        // 11 owner months, two rows in each; a row is met in its index and once more for the deleted mark.
+        Assert.True(onePage.Rows is >= 22 and <= 44, detail);
+        Assert.True(manyPage.WithinTenPercentOf(onePage), detail);
+        // The filter asks for July alone.
+        Assert.True(oneFilter.Rows is >= Large and <= Large * 2, detail);
+        Assert.True(manyFilter.WithinTenPercentOf(oneFilter), detail);
     }
 
     /// <summary>
@@ -469,7 +544,23 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         var recorder = new Recorder();
         await using var db = sql.CreateContext(recorder);
         var owned = await OwnedAsync(db, s, [.. Enumerable.Range(1, 12).Select(Period)], [Period(1)]);
-        _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(db, s.Document.DocumentId, owned, CancellationToken.None);
+        _ = await MonthRoutedCellStore.OwnedCellsOfDocumentAsync(db, s.Document.DocumentId, owned, CancellationToken.None);
+        return Assert.Single(recorder.Commands);
+    }
+
+    /// <summary>The command by which June's table reads the owner cells: for a page of two rows, or for a filter by the column of July.</summary>
+    private async Task<Recorded> ViewCommandAsync(Scene s, bool page)
+    {
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var store = Store(db, memory, MonthRoutedCellStore.DefaultOwnerPrefetchMaxCells);
+        var rows = (await RowIdsAsync(s, 6)).Take(2).ToHashSet();
+        var period = new PeriodKey(Period(6));
+        var cells = page
+            ? await store.ReadSliceOfRowsAsync(s.Instances[6], period, rows, CancellationToken.None)
+            : await store.RouteColumnsAsync(s.Instances[6], period, [], new HashSet<int> { s.Document.MonthColumnDefIds[6] }, CancellationToken.None);
+        Assert.Contains(cells, c => c.Address.ColumnDefId == s.Document.MonthColumnDefIds[6] && c.Value.ValueNumeric == Value(1, 7, 7));
         return Assert.Single(recorder.Commands);
     }
 

@@ -2,7 +2,8 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * fx-head-preview-raw-codes (owner 23.12): a long table shows its first rows while the rest is still loading. A person then saw «7525» and «r0001»
+ * fx-head-preview-raw-codes (owner 23.12): a long table shows its first rows while the rest is still loading (grey rows of the same height, read by
+ * pages when they are in view: DESIGN-doc-server-paging). Before, a person then saw «7525» and «r0001»
  * in another layout, and the names seconds later. Here: no identifier and no row key is on the screen at ANY moment, and nothing moves when the
  * names and the rest of the table arrive - measured for every column header, the first rows, the toolbar, the line above the grid and what
  * stands below it. 1366 and 1600 px, light and dark, a table with row names and one without. The stand page has its server in the browser.
@@ -42,7 +43,7 @@ async function places(page: Page): Promise<Places> {
     put('line above the grid', document.querySelector('.ecr-grid-hintrow'));
     put('grid', document.querySelector('revo-grid'));
     for (const head of Array.from(document.querySelectorAll('revo-grid .rgHeaderCell'))) put(`header ${(head.textContent ?? '').trim()}`, head);
-    for (const cell of Array.from(document.querySelectorAll('revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="0"], revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="5"]'))) {
+    for (const cell of Array.from(document.querySelectorAll('revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="0"], revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="12"]'))) {
       put(`cell ${String(cell.getAttribute('aria-colindex'))}/${String(cell.getAttribute('data-rgrow'))}`, cell);
     }
     const stand = document.querySelector('[data-stand]')?.getBoundingClientRect();
@@ -63,6 +64,9 @@ function moved(before: Places, now: Places): string[] {
   });
 }
 
+/** Cells of rows that are not read yet: the first page of the stand has ten rows, the eleventh and the next ones are grey for 2.5 s. */
+const greyCells = (page: Page) => page.locator('revo-grid .ecr-cell-placeholder');
+
 for (const kind of ['rows', 'names'] as const) {
   test(`headRowsNoJump: ${kind === 'rows' ? 'without' : 'with'} row names - no codes at any moment, nothing moves when the table arrives`, async ({ page }) => {
     test.setTimeout(180_000);
@@ -75,19 +79,19 @@ for (const kind of ['rows', 'names'] as const) {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme: scheme });
         await page.goto(`/_key-commit-gate/document?head=${kind}`);
-        const preview = page.locator('[data-slice-head-preview]');
+        const grey = greyCells(page);
         await expect(page.locator('revo-grid revogr-data[type="rgRow"] .rgCell').first()).toBeVisible({ timeout: 60_000 });
-        await expect(preview, 'the first rows stand before the whole table').toBeVisible();
+        await expect(grey.first(), 'the first rows stand before the rest is here').toBeVisible();
         await page.waitForTimeout(250);
         const early = await places(page);
         await page.screenshot({ path: `${Shots}/${kind}-${String(width)}-${scheme}-1-first.png` });
 
         await expect(page.locator('revo-grid').getByText('North field').first()).toBeVisible({ timeout: 5_000 });
-        await expect(preview, 'the names do not wait for the whole table').toBeVisible();
+        await expect(grey.first(), 'the names do not wait for the rest').toBeVisible();
         const named = await places(page);
         await page.screenshot({ path: `${Shots}/${kind}-${String(width)}-${scheme}-2-names.png` });
 
-        await expect(preview).toHaveCount(0, { timeout: 15_000 });
+        await expect(grey).toHaveCount(0, { timeout: 15_000 });
         await page.waitForTimeout(700);
         const whole = await places(page);
         await page.screenshot({ path: `${Shots}/${kind}-${String(width)}-${scheme}-3-whole.png` });
@@ -112,35 +116,43 @@ const sent = (page: Page): Promise<string> =>
 
 test('headRowsNoJump: what is done too early neither lands later nor gets lost silently; the place and the selection stay', async ({ page }) => {
   test.setTimeout(180_000);
-  const preview = page.locator('[data-slice-head-preview]');
+  const grey = greyCells(page);
   const start = async (): Promise<void> => {
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto('/_key-commit-gate/document?head=rows');
     await expect(cell(page, 2, 0)).toBeVisible({ timeout: 60_000 });
-    await expect(preview).toBeVisible();
+    await expect(grey.first()).toBeVisible();
   };
   const told = page.locator('.mantine-Notification-root');
 
-  // Keys, a paste right after an arrow, Delete, a double click: nothing of it is there when the table is, and it was said.
+  // Keys, Delete, a double click on rows that are still grey: nothing of it is there when the rows are, and it was said.
   await start();
-  await page.evaluate(() => navigator.clipboard.writeText('PASTED'));
-  await cell(page, 2, 3).click();
+  await cell(page, 2, 12).click();
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Control+v');
   await page.keyboard.type('xyz');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Delete');
-  await cell(page, 2, 5).dblclick();
+  await cell(page, 2, 15).dblclick();
   await expect(told.first()).toBeVisible();
   await expect(page.locator('.edit-input-wrapper')).toHaveCount(0);
-  await expect(preview).toHaveCount(0, { timeout: 15_000 });
+  await expect(grey).toHaveCount(0, { timeout: 15_000 });
   await page.waitForTimeout(2_000);
   expect(await sent(page)).toBe('');
 
+  // A paste right after an arrow, into a grey row: its row is read first, and it lands there and nowhere else, wherever the selection is by then.
+  await start();
+  await page.evaluate(() => navigator.clipboard.writeText('PASTED'));
+  await cell(page, 2, 12).click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Control+v');
+  await page.waitForTimeout(400);
+  await cell(page, 2, 0).click();
+  await expect.poll(() => sent(page), { timeout: 15_000 }).toBe('r0014.NAME=PASTED');
+
   // Typing goes on across the moment of arrival: no tail of the word is entered.
   await start();
-  await cell(page, 2, 3).click();
-  for (let i = 0; i < 60 && (await preview.count()) > 0; i += 1) await page.keyboard.press('x', { delay: 40 });
+  await cell(page, 2, 12).click();
+  for (let i = 0; i < 90 && (await grey.count()) > 0; i += 1) await page.keyboard.press('x', { delay: 40 });
   for (let i = 0; i < 6; i += 1) await page.keyboard.press('y', { delay: 40 });
   await page.keyboard.press('Enter');
   await page.waitForTimeout(2_000);
@@ -156,8 +168,8 @@ test('headRowsNoJump: what is done too early neither lands later nor gets lost s
   await cell(page, 2, row).click();
   await page.waitForTimeout(200);
   const before = await cell(page, 2, row).boundingBox();
-  await expect(preview, 'the selection was made on the first rows').toBeVisible();
-  await expect(preview).toHaveCount(0, { timeout: 15_000 });
+  await expect(cell(page, 2, row), 'the selected row is still grey').toHaveClass(/ecr-cell-placeholder/);
+  await expect(cell(page, 2, row)).not.toHaveClass(/ecr-cell-placeholder/, { timeout: 15_000 });
   await page.waitForTimeout(500);
   expect(await cell(page, 2, row).boundingBox()).toEqual(before);
   await page.keyboard.type('new');

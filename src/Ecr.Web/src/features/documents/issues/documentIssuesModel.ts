@@ -1,7 +1,7 @@
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import type { NeedsInputTable } from '@/features/grid/needsInputState';
 import { needsInputHint } from '@/features/grid/needsInput';
-import type { TableAttention } from '@/features/grid/rowAttentionStore';
+import { unlistedLostRows, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { atLineStart, rowKeyText } from '@/features/grid/rowKeyText';
 import { calcErrorCause } from '@/features/grid/calcError';
 import { formatPeriodKey } from '@/shared/format/periodKey';
@@ -747,8 +747,38 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     // ✎ F13-p210: a validation warning on a row is already a validation item above.
     const rows = table.rows.filter((row) => row.severity !== 'Warning');
     const dto = byInstance.get(table.tableInstanceId);
-    if (rows.length === 0 || dto === undefined) continue;
+    if (dto === undefined) continue;
     const sheet = sheetOfTable(dto);
+    // ⛔ Half a list must not look like a whole one, and an empty one not like "no problems".
+    if (table.lostUnread === true) {
+      items.push({
+        id: `link-unread:${String(table.tableInstanceId)}`,
+        sheetKey: sheet.key,
+        sheetName: sheet.name,
+        kind: 'link',
+        severity: 'warning',
+        problem: t('inspector.issues.link.unread'),
+        where: tableName(dto),
+        why: t('inspector.issues.link.unreadWhy'),
+        count: 1,
+        unit: 'issues',
+        atLeast: false,
+        entries: [],
+        target: null,
+        targetLabel: 'goTo',
+        secondary: null,
+        details: [],
+        calcMonths: [],
+        technical: [],
+        causeKind: null,
+        tableDefId: dto.tableDefId,
+        periods: [],
+        focusKeys: [],
+        order: order(sheet, 'link', 'warning', dto),
+      });
+    }
+    if (rows.length === 0) continue;
+    const unlisted = unlistedLostRows(table);
     const entries = rows.map((row): IssueEntry => ({
       key: row.key,
       where: atLineStart(row.rowLabel || rowKeyText(row.rowKey, row.rowOrdinal)),
@@ -765,15 +795,15 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       severity: 'error',
       problem: t('inspector.issues.link.problem'),
       where: tableName(dto),
-      why: rows.length === 1 ? rows[0]!.reason : t('inspector.issues.link.why'),
-      count: entries.length,
+      why: rows.length + unlisted === 1 ? rows[0]!.reason : t('inspector.issues.link.why'),
+      count: entries.length + unlisted,
       unit: 'rows',
       atLeast: false,
       entries,
       target: entries[0]?.target ?? null,
       targetLabel: 'goTo',
       secondary: null,
-      details: [],
+      details: unlisted === 0 ? [] : [t('inspector.issues.link.firstListed', { listed: entries.length, count: entries.length + unlisted })],
       calcMonths: [],
       technical: [],
       causeKind: null,
@@ -791,7 +821,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   let recalcPending = false;
   const liveCause = (cause: IssueCauseKind, period: number): boolean =>
     items.some((item) => item.causeKind === cause && (item.calcMonths.length === 0 || item.calcMonths.includes(period)));
-  const hasLinkItem = items.some((item) => item.kind === 'link');
+  const hasLinkItem = items.some((item) => item.kind === 'link' && item.entries.length > 0);
   const gateGroups = new Map<GateKind, ValidationFindingDto[]>();
   for (const { gate, finding } of gates) {
     const period = finding.periodKey ?? sources.periodKey;

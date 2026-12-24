@@ -427,6 +427,14 @@ IF @@ROWCOUNT = 0
 | `Database:MaxPoolSize` | ні | `200` | Ціле число, не менше 1. |
 | `Database:RecalcCommandTimeoutSeconds` | ні | `180` | Ціле число, не менше 30. |
 | `Database:SheetLockTimeoutSeconds` | ні | `30` | Ціле число, не менше 0. |
+| `Documents:Paging:CellBudget` | ні | `6000` | Ціле число, не менше 1. |
+| `Documents:Paging:DistinctCap` | ні | `5000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxFilters` | ні | `200` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxFilterValues` | ні | `5000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxRows` | ні | `2000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxSearchLength` | ні | `200` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxSortLevels` | ні | `20` | Ціле число, не менше 1. |
+| `Documents:Paging:MinRows` | ні | `20` | Ціле число, не менше 1. |
 | `Documents:StaleMap:MaxDop` | ні | `4` | Ціле число, не менше 0. Верхня межа паралелізму запитів карти застарілості (OPTION MAXDOP): діє min(значення, MAXDOP бази чи сервера), вище за налаштування сервера НІКОЛИ не піднімає; 0 — без підказки. Стенду з малою пам'яттю SQL Server — 2. |
 | `Documents:StaleMapWarm:Enabled` | ні | `true` | `true` або `false`. |
 | `Documents:StaleMapWarm:HotPeriodLimit` | ні | `2` | Ціле число, не менше 1. |
@@ -967,7 +975,7 @@ Server Agent немає — завдання обслуговування НЕ �
   точки). `RebuildAfter` без права `ALTER` — пропуск з `rebuildSkipped=true`; перебудову виконує DBA.
 - `MaintenanceRun` `superseded-results-sweep`, `DetailsJson`: `mode` (`delete`/`dryRun`/`disabled`/`aborted`),
   `deleteDeferred`, `statusHistogram`, `runCandidates`, `candidates` (dry-run) / `deleted` (за таблицями й
-  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`),
+  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`/`submissionGoingOn` — один із прогонів саме потрібен поданню, що триває; решту прибрано),
   `elapsedSeconds`, `recoveryModel`, `runIndexes`, `checkpointSkipped`, `rebuildSkipped`. Журнал Api: прогін прибрано
   (Information), підсумок проходу (Warning).
 - `runIndexes=false` — у базі немає індексів `*_Run` (не виконано `07-partition-tables.sql` цієї версії): прохід

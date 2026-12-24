@@ -4,7 +4,9 @@ import type { TableSliceDto } from '@/api/types';
 import { CodeText } from '@/shared/ui/CodeText';
 import { t } from '@/shared/i18n';
 import { publishInspectedCell } from '@/features/documents/inspector/inspectedCell';
+import { cellDisplayMemo } from './cellValue';
 import { atLineStart } from './rowKeyText';
+import { sinceSubmissionCellKey, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { useFocusedCell, useIsLastFocusedSlice } from './focusStore';
 import { formulaBarModel } from './formulaBar';
 import type { TotalsEdit } from './gridTotals';
@@ -27,7 +29,7 @@ import type { MonthOfColumn } from './monthColumnStatus';
  * the server does not return it in the slice. The formula bar says this in words instead of showing
  * an empty space that reads as "there is no formula".
  */
-interface GridFormulaBarProps {
+export interface GridFormulaBarProps {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly slice: TableSliceDto;
@@ -49,6 +51,8 @@ interface GridFormulaBarProps {
   readonly columnMonths?: ReadonlyMap<string, MonthOfColumn>;
   /** ✎ DOCUX: value display by the same rule as the cell (`Lookup` shows the record name, not the id). */
   readonly displayOf?: (columnCode: string, value: unknown) => string | null;
+  /** Cells of a submitted month whose value isn't the submitted one any more. */
+  readonly changedSince?: SinceSubmissionCells | undefined;
 }
 
 export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
@@ -111,6 +115,13 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
   const value =
     model === null ? '' : model.value.length === 0 ? t('grid.formulaBarNoValue') : t('grid.formulaBarValue', { value: model.valueLabel ?? model.value });
 
+  // The hint of the cell needs a mouse; the keyboard and touch read the submitted value here.
+  const changed = model === null ? undefined : props.changedSince?.get(sinceSubmissionCellKey(model.rowKey, model.columnCode));
+  const submitted =
+    model === null || column === undefined
+      ? undefined
+      : changed?.submitted((value) => props.displayOf?.(model.columnCode, value) ?? cellDisplayMemo(column)(value));
+
   return (
     <Group
       gap="xs"
@@ -158,6 +169,12 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
           <Text size="xs" data-formula-bar-value="" title={value}>
             {value}
           </Text>
+
+          {submitted !== undefined && (
+            <Text size="xs" fw={600} data-formula-bar-submitted="" title={submitted}>
+              {submitted}
+            </Text>
+          )}
         </>
       )}
     </Group>

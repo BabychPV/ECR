@@ -19,7 +19,8 @@ public sealed class DocumentWorkflowHistoryController(
     RecallSheetHandler recall,
     GetSubmissionTargetHandler submissionTarget,
     GetApproverEditAvailabilityHandler approverEdit,
-    Ecr.Application.Audit.SheetChangesSinceSubmission sinceSubmission) : ControllerBase
+    Ecr.Application.Audit.SheetChangesSinceSubmission sinceSubmission,
+    Ecr.Application.Audit.CellsChangedSinceSubmission changedCells) : ControllerBase
 {
     /// <summary>Що подасть «Подати» на аркуші (D-441): найраніший неподаний період у стані <c>Open</c>/<c>Grace</c>, наступний неподаний, відкриті періоди для вибору і статуси місячних колонок. Право <c>Document.View</c>.</summary>
     /// <param name="id">Документ.</param>
@@ -128,6 +129,22 @@ public sealed class DocumentWorkflowHistoryController(
         long id, int sheetDefId, [FromQuery] int periodKey, [FromQuery] long? sheetCopyId, [FromQuery] int limit,
         [FromQuery] string? cursor, CancellationToken ct)
         => Ok(await sinceSubmission.HandleAsync(id, sheetDefId, periodKey, sheetCopyId, limit, cursor, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Cells of the opened sheet whose value isn't the submitted one any more, stored values and results of methodologies, each with the
+    /// submitted value. A cell is compared with the submission of its own month; months that aren't submitted give nothing.
+    /// </summary>
+    /// <param name="id">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; without it — the original.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("{id:long}/sheets/{sheetDefId:int}/cells-changed-since-submission")]
+    [ProducesResponseType<Ecr.Application.Audit.ChangedCellsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> CellsChangedSinceSubmission(
+        long id, int sheetDefId, [FromQuery] int periodKey, [FromQuery] long? sheetCopyId, CancellationToken ct)
+        => Ok(await changedCells.HandleAsync(id, sheetDefId, periodKey, sheetCopyId, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Відкликання поданого аркуша автором: <c>Submitted → Draft</c> з причиною.
