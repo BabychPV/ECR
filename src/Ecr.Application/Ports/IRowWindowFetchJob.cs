@@ -13,13 +13,30 @@ namespace Ecr.Application.Ports;
 /// злиття двох постановок (сплеск правок) нічого не губить — і саме тому payload не несе ключів
 /// рядків: злиття лишило б від другої постановки тільки ціль.
 /// </remarks>
-public interface IRowWindowFetchJob : IBackgroundJob;
+public interface IRowWindowFetchJob : IBackgroundJob
+{
+    /// <summary>Reads one portion of the rows and queues nothing itself: the caller goes on until no source is left.</summary>
+    /// <param name="request">Table and month.</param>
+    /// <param name="triedSince">When the pass of the caller began: a row read since then is not read again.</param>
+    /// <param name="progress">Progress.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Sources whose rows did not fit into the portion; empty - everything is read.</returns>
+    public Task<IReadOnlyCollection<int>> FetchPortionAsync(
+        RowWindowFetchRequest request, DateTime? triedSince, IJobProgress progress, CancellationToken ct);
+}
 
 /// <summary>Завдання на підтягування вікон рядків одного екземпляра таблиці.</summary>
 /// <param name="TableInstanceId">Екземпляр таблиці.</param>
 /// <param name="PeriodKey">Період екземпляра (він же ключ партиції).</param>
 public sealed record RowWindowFetchRequest(long TableInstanceId, int PeriodKey)
 {
+    /// <summary>
+    /// When the pass over the rows began, if this request goes on with it: a row read since then, with whatever result, is not
+    /// read again. Without it the rows that keep failing would fill every portion, and the job would queue itself for ever.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? TriedSince { get; init; }
+
     private static readonly System.Text.Json.JsonSerializerOptions Options =
         new(System.Text.Json.JsonSerializerDefaults.Web);
 

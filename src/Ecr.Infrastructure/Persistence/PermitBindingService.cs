@@ -235,7 +235,7 @@ public sealed partial class PermitBindingService(
             .First(t => t.Id == view.Binding.PermitTypeTableId);
 
         var (facilityNames, headerEntryId) = await PermitDocumentSource
-            .ReadAsync(headers, registries, documentId, view.Binding.SelectionRule, view.HeaderFieldCode, ct)
+            .ReadAsync(headers, registries, documentId, view.Binding.SelectionRule, view.HeaderFieldCode, view.FacilityFieldCode, ct)
             .ConfigureAwait(false);
 
         return await PermitPlanBuilder

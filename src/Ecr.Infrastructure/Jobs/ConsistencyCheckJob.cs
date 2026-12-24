@@ -989,8 +989,10 @@ public sealed class ConsistencyCheckJob(
     private IQueryable<long> SettledNonCurrentRuns(DateTime cutoff)
     {
         var failedBefore = cutoff - Persistence.SupersededPurgeOptions.FailedRunGrace;
+        var kept = db.Database.SqlQueryRaw<long>(Persistence.SupersededResultsPurger.KeptRunsSql);
         return from run in db.CalculationRuns.AsNoTracking()
-               where (run.Status == CalculationRun.SupersededStatus
+               // The run of a submission that waits for its decision is kept on purpose: the set of the purge itself.
+               where ((run.Status == CalculationRun.SupersededStatus && !kept.Contains(run.Id))
                       || (run.Status == "Failed"
                           && run.StartedAt < failedBefore
                           && db.CalculationRuns.Any(current =>
@@ -1212,6 +1214,7 @@ public sealed class ConsistencyCheckJob(
         DataIntegrityInvariantChecks.DuplicateSourceRowRule,
         DataIntegrityInvariantChecks.SubjectFailedAfterCurrentRule,
         DataIntegrityInvariantChecks.ApprovedMonthChangedRule,
+        DataIntegrityInvariantChecks.FieldRoleMissingRule,
     ];
 
     /// <summary>Масив <c>checks</c> деталей прогону: правило, знахідок, повнота, пропуск, час (мс).</summary>

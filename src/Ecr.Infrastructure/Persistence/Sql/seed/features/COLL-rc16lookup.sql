@@ -14,7 +14,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-TMPL-0422.lookupRegistryUnknown', N'en', N'Column "{columnCode}": registry {registryDefId} does not exist or is not active.', 1),
+    (N'err.ECR-TMPL-0422.lookupRegistryUnknown', N'en', N'Column "{columnCode}": registry {registryDefId} does not exist or is not active. Pick an active registry.', 1),
     (N'err.ECR-TMPL-0422.headerFieldLookupRegistryUnknown', N'en', N'Header field "{headerFieldCode}": registry {registryDefId} does not exist or is not active.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

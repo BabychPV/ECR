@@ -15,6 +15,47 @@ public static class RowExportRules
     /// <summary>Межа <c>cfg.RowDef.ExportName</c> (nvarchar(128)).</summary>
     public const int MaxExportNameLength = 128;
 
+    /// <summary>Checks the month of a row: 1-12, and only in a table that a year sheet keeps once for the year.</summary>
+    /// <param name="table">Table of the row.</param>
+    /// <param name="rowKey">Key of the row, for the text of the refusal.</param>
+    /// <param name="monthNumber">Month; <c>null</c> or 0 - none.</param>
+    /// <exception cref="BusinessRuleException">Another number, or another kind of table.</exception>
+    public static void ValidateMonth(TableDef table, string rowKey, byte? monthNumber)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        if (monthNumber is null or 0)
+        {
+            return;
+        }
+
+        if (monthNumber > 12)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.TemplateInvalid,
+                $"The month of row {rowKey} is {monthNumber}, not a number from 1 to 12.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-TMPL-0422.rowMonthInvalid", ["rowKey"] = rowKey });
+        }
+
+        if (table.LayoutKind != Domain.Enums.TableLayoutKind.PerPeriodInstance)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.TemplateInvalid,
+                $"Row {rowKey} cannot have a month: table {table.Code} is not a separate instance per period.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-TMPL-0422.rowMonthLayout",
+                    ["rowKey"] = rowKey,
+                    ["table"] = table.Code,
+                });
+        }
+
+        // Until lane fx-month-rows-two-numbers comes in: approving, comparing and calculating such a table isn't complete in this build.
+        throw new BusinessRuleException(
+            ErrorCodes.TemplateInvalid,
+            $"Row {rowKey} cannot have a month yet: this version does not support months in rows.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-TMPL-0422.rowMonthNotYet", ["rowKey"] = rowKey });
+    }
+
     /// <summary>Перевіряє назву для розрахунків і запасні імена рядка.</summary>
     /// <param name="rowKey">Ключ рядка — для тексту відмови.</param>
     /// <param name="exportName">Назва для розрахунків (<c>null</c> — не змінюється).</param>

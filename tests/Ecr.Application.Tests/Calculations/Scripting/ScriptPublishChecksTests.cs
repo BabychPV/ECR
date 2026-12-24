@@ -73,6 +73,31 @@ public sealed class ScriptPublishChecksTests
         await store.Received(1).ReplaceDependenciesAsync(MethodologyId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>publish-both-at-once: the script is looked at again only when another version of the table became live in the meantime.</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "publish-both-at-once")]
+    public async Task Script_is_checked_again_only_for_new_tables(bool newVersion, int times)
+    {
+        var (checks, store) = Build("rows from T1;\nvar h = row.Hours;\noutput OUT_A : t = h;", MethodologyKind.DataDriven, Table());
+        var (methodology, version) = Subject();
+        var live = Table();
+        store.FindLiveTablesByCodesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<IReadOnlyList<LiveTable>>([live]));
+
+        var first = await checks.RunAsync(methodology, version, From, default);
+        if (newVersion)
+        {
+            live = live with { TableDefId = live.TableDefId + 1 };
+        }
+
+        await checks.FollowNewTablesAsync(methodology, version, From, first, default);
+
+        await store.Received(times).ReplaceScriptOutputsAsync(VersionId, Arg.Any<IReadOnlyList<ScriptOutputRow>>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "MS-F13a")]

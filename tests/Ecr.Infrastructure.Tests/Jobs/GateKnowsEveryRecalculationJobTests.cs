@@ -17,6 +17,9 @@ public sealed class GateKnowsEveryRecalculationJobTests
     private static readonly Type[] Recalculate =
     [
         typeof(IRecalculationJob), typeof(IFormulaRecalculationJob), typeof(IProjectMonthsRecalculationJob), typeof(IRegistryImpactRecalculationJob),
+
+        // Asked for by a person for one document: it reads and writes before the recalculation is queued. The collection itself does not hold.
+        typeof(ISourceRefreshJob),
     ];
 
     /// <summary>Jobs that do not: why the gate need not know them.</summary>
@@ -31,6 +34,7 @@ public sealed class GateKnowsEveryRecalculationJobTests
         ["IRevalidateDocumentJob"] = "only validates",
         ["IExcelExportJob"] = "only reads",
         ["IReportViewsJob"] = "only views",
+        ["IRowMonthFillJob"] = "records the months of rows; changes no number, queues report views only",
         ["IRegistryUseCompletionJob"] = "records which registries a version reads; recalculates nothing, queues nothing",
         ["IConsistencyCheckJob"] = "only reads",
         ["IOrphanScanJob"] = "marks references, no numbers",

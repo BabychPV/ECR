@@ -96,10 +96,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// The queue: only for the in-memory one the live rows without a target are read, and that means all of them. <c>null</c> (tests) - they are read.
 /// </param>
 /// <param name="configuration">Source of <see cref="HoldMinutesKey"/>; <c>null</c> - the default limit (tests).</param>
+/// <param name="refresh">How long a refresh from the sources may hold; <c>null</c> (tests) - the default.</param>
 public sealed partial class SourceCascadePendingGate(
     EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null,
     IPeriodStore? periods = null, IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null,
-    IBackgroundJobScheduler? scheduler = null, IConfiguration? configuration = null)
+    IBackgroundJobScheduler? scheduler = null, IConfiguration? configuration = null, SourceRefreshSettings? refresh = null)
     : ISourceCascadePendingGate
 {
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
@@ -117,10 +118,11 @@ public sealed partial class SourceCascadePendingGate(
     // в інших періодах року (якір із річними підсумками, [Period:#k]). `R` — перерахунок, `F` — формули.
     // Kind M: the job of the project that will queue the document (ProjectMonthsJobs); it holds the year like the job of the document.
     // Also M: the start of the night (NightlyRecalculationStart), with its id in the place of the target.
+    // `H` - ISourceRefreshJob: a person asked for the newest values of the sources; it reads and writes before any recalculation is queued.
     // `G` - RegistryImpactJobs: a job after a change of a registry; State - its id, Payload - which registries and year it means.
     private static string JobsSql(bool inMemory) => """
         /* ecr:f5-cascade-gate */
-        SELECT CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE @formulaLike THEN N'F' ELSE N'R' END AS Kind,
+        SELECT CASE WHEN e.Tk LIKE @refreshLike THEN N'H' WHEN q.JobCode = @formulaCode OR e.Tk LIKE @formulaLike THEN N'F' ELSE N'R' END AS Kind,
                e.Tk AS TargetKey, q.[State] AS State, q.Payload AS Payload,
                CAST(NULL AS int) AS ConsumerTemplateId, CAST(NULL AS int) AS ConsumerPeriodKind,
                CAST(NULL AS int) AS SourceTemplateId, CAST(NULL AS int) AS SourcePeriodKind,
@@ -129,7 +131,8 @@ public sealed partial class SourceCascadePendingGate(
           FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active))
         """ + "\n" + EffectiveTarget + "\n" + """
          WHERE q.DocumentId = @doc AND q.DocumentId IS NOT NULL AND q.[State] IN ('Queued', 'Running')
-           AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike)
+           AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike
+                OR (e.Tk LIKE @refreshLike AND q.CreatedAt > DATEADD(MINUTE, -@refreshMinutes, SYSUTCDATETIME())))
         UNION ALL
         SELECT N'M', months.TargetKey, months.[State], NULL, NULL, NULL, NULL, NULL, @doc, months.PeriodKey / 100, NULL, NULL, NULL
           FROM (
@@ -493,6 +496,8 @@ public sealed partial class SourceCascadePendingGate(
             new("@recalcCode", JobListKinds.RecalculationJobCode),
             new("@formulaCode", typeof(IFormulaRecalculationJob).FullName!),
             new("@recalcLike", QueueKey(documentPrefix) + "%"),
+            new("@refreshLike", DbBackgroundJobScheduler.TargetKeyOf<ISourceRefreshJob>(documentPrefix) + "%"),
+            new("@refreshMinutes", (int)(refresh ?? SourceRefreshSettings.Default).MaxHold.TotalMinutes),
             new("@formulaLike", DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%"),
             // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
             new("@partKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyDocument },
@@ -520,6 +525,13 @@ public sealed partial class SourceCascadePendingGate(
         List<GateRow> rows, long documentId, string documentPrefix, int periodKey, CancellationToken ct)
     {
         var year = periodKey / 100;
+
+        // First, because it is the longest and its text says what is going on; the whole year waits, as for the other jobs of the document.
+        var refreshed = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"-p{year:D4}");
+        if (rows.Exists(r => r.Kind == "H" && r.TargetKey?.Contains(refreshed, StringComparison.Ordinal) == true))
+        {
+            return CascadePendingReason.SourceRefresh;
+        }
 
         // ✎ Огляд b11/b11-2: будь-яка жива задача перерахунку чи формул документа, що може змінити числа року, — чекає ввесь рік.
         // ✎ b11 (огляд координатора 24.11): причина — для тексту відмови. Каскад залежних документа (`-dependents…`) —

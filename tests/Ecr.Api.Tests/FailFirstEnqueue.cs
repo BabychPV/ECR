@@ -53,7 +53,10 @@ internal class FailFirstEnqueue : DispatchProxy
 
         // After the wait: a publish leaves its enqueues to the dispatcher, so the first one fails there and not in the request.
         Xunit.Assert.Equal(1, plan.Failures);
-        Xunit.Assert.Equal(outbox ? 1 : 0, plan.Enqueued.Count);
+        var enqueued = plan.Enqueued.ToArray();
+        Xunit.Assert.True(
+            enqueued.Length == (outbox ? 1 : 0),
+            $"Expected {(outbox ? 1 : 0)} enqueue, got {enqueued.Length}: {string.Join(", ", enqueued)}");
     }
 
     /// <summary>

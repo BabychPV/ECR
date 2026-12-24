@@ -22,6 +22,7 @@ const validDraft: HeaderFieldDraft = {
   dataType: 'String',
   isRequired: false,
   lookupRegistryDefId: null,
+  systemRole: '',
   isNew: true,
 };
 
@@ -82,6 +83,7 @@ describe('headerFieldBody: lookupRegistryDefId лише для типу Lookup',
       ordinal: 0,
       dataType: 'String',
       isRequired: false,
+      systemRole: '',
       lookupRegistryDefId: null,
     });
   });
@@ -114,6 +116,7 @@ describe('emptyHeaderFieldDraft / headerFieldDraftOf', () => {
       ordinal: 3,
       dataType: 'Lookup',
       isRequired: true,
+      systemRole: '',
       lookupRegistryDefId: 5,
       isNew: false,
     });

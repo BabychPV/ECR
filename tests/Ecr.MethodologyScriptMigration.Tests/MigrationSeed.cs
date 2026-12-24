@@ -4,6 +4,7 @@ using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.MethodologyScriptMigration.Cli;
+using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.MethodologyScriptMigration.Tests;
@@ -79,7 +80,7 @@ internal static class MigrationSeed
         db.RegistryEntries.AddRange(running, stopped, gas, e301, e304);
 
         // Код речовини живе в полі SUBSTANCE_CODE (код запису E301 не може бути числом).
-        var codeField = new RegistryFieldDef(substance.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1);
+        var codeField = new RegistryFieldDef(substance.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.String, 1).InRole("substance.code");
         db.RegistryFieldDefs.Add(codeField);
         await db.SaveChangesAsync().ConfigureAwait(false);
 

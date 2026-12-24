@@ -902,13 +902,18 @@ public sealed class RegistryEntryWriter(
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="fieldsByCode">Поля опису за кодом, якщо виклик уже їх зібрав (пакет); <c>null</c> - зібрати тут.</param>
+    /// <param name="keepStoredGaps">
+    /// <c>true</c> - a required field that is empty already and isn't in <paramref name="values"/> doesn't refuse the write: ending a permit
+    /// must stay possible after its type got a new required field.
+    /// </param>
     internal async Task<IReadOnlyList<RegistryValueFieldChange>> ApplyValuesAsync(
         RegistryDef definition,
         RegistryEntry entry,
         IReadOnlyDictionary<string, object?> values,
         RegistryValuesPrefetch? prefetch,
         CancellationToken ct,
-        IReadOnlyDictionary<string, RegistryFieldDef>? fieldsByCode = null)
+        IReadOnlyDictionary<string, RegistryFieldDef>? fieldsByCode = null,
+        bool keepStoredGaps = false)
     {
         if (values is null || values.Count == 0)
         {
@@ -1000,7 +1005,7 @@ public sealed class RegistryEntryWriter(
         // вище його вже стер, — обов'язкове поле очищувалося ручною правкою, пакетом, CSV і синком.
         // Рядок із самих пробілів — теж «не заповнено»: інакше він гасив поле первинного ключа.
         var missing = definition.Fields
-            .Where(f => f.IsRequiredFor(entry.LevelId))
+            .Where(f => f.IsRequiredFor(entry.LevelId) && (!keepStoredGaps || values.ContainsKey(f.Code)))
             .Where(f => !final.TryGetValue(f.Id, out var v) || IsBlank(RawValue(v, f.DataType)))
             .Select(f => f.Code)
             .ToList();

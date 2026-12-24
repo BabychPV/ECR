@@ -179,16 +179,17 @@ describe('структура', () => {
     expect(screen.getByRole('heading', { level: 2, name: /^Discharge/ })).toBeTruthy();
   });
 
-  it('«Permit details»: поля шапки лише для читання, без «Add column»', async () => {
+  it('Permit details: the fields of the header with their roles; a row opens its inspector', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: /^Permit details/ }));
     expect(screen.getByRole('heading', { level: 2, name: /^Permit details/ })).toBeTruthy();
-    expect(screen.getByText(/fixed by the system/)).toBeTruthy();
+    expect(await screen.findByText('3 of 4 set', { exact: false })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add column' })).toBeNull();
     const rows = screen.getAllByRole('row').slice(1);
     expect(rows.map((r) => r.textContent?.includes('Permit_Number'))).toContain(true);
     fireEvent.click(rows[0]!);
-    expect(params().has('panel')).toBe(false);
+    expect(params().get('panel')).toBe('Permit_Number');
+    expect(await screen.findByTestId('header-field-inspector')).toBeTruthy();
   });
 
   it('клік по стовпцю відкриває інспектор (?panel=), «Close» закриває', async () => {
