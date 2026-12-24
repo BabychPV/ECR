@@ -6,9 +6,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// fx-month-rows-two-numbers: the nightly rule about year tables that hold their months in rows. It names a table whose rows are the twelve
-/// months of the year although nobody recorded it (<see cref="RowMonthFill"/> left it, or it was imported later): it keeps a copy in every
-/// month, so one cell can show two numbers. And it names a value typed into a copy that is not read any more.
+/// fx-month-rows-two-numbers: the nightly rule about year tables that hold their months in rows. It names a table whose rows are the months of
+/// the year although nobody recorded it (<see cref="RowMonthFill"/> left it, or it was made later): it keeps a copy in every month, so one cell
+/// can show two numbers. The finding says what stands against one table of the year, and what to do about it; also when the rows do not prove
+/// the months. And it names a value typed into a copy that is not read any more.
 /// </summary>
 /// <param name="db">Context.</param>
 /// <param name="routing">Whether year tables are kept once a year at all; without it every copy is read.</param>
@@ -17,7 +18,13 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing)
     /// <summary>Rule code.</summary>
     public const string Rule = "MONTHS_IN_ROWS";
 
-    /// <summary>Findings, at most <paramref name="limit"/> of each kind; two commands whatever the number of documents.</summary>
+    /// <summary>A fixed table is taken for months when its top rows name more than half of them.</summary>
+    private const int Likely = 7;
+
+    /// <summary>Twelve months with a total or a heading each; more rows on the top level are something else.</summary>
+    private const int MostTopRows = 24;
+
+    /// <summary>Findings, at most <paramref name="limit"/> of each kind; the number of commands grows with the tables that are named, not with documents.</summary>
     /// <param name="limit">The most findings of one kind.</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task<List<MonthRowsFindings>> RunAsync(int limit, CancellationToken ct)
@@ -36,22 +43,44 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing)
                       && !table.IsDeleted && !sheet.IsDeleted && !row.IsDeleted
                       && (table.LayoutKind == TableLayoutKind.Static || table.LayoutKind == TableLayoutKind.MonthsInRows)
                       && !db.RowDefs.Any(r => r.TableDefId == table.Id && !r.IsDeleted && r.MonthNumber != null)
-                      && db.RowDefs.Count(r => r.TableDefId == table.Id && !r.IsDeleted && r.ParentRowDefId == null) == 12
-                select new { Row = row, Table = table.Code, Sheet = sheet.Code, VersionId = version.Id })
+                      && (table.LayoutKind == TableLayoutKind.MonthsInRows
+                          || (db.RowDefs.Count(r => r.TableDefId == table.Id && !r.IsDeleted && r.ParentRowDefId == null) >= Likely
+                              && db.RowDefs.Count(r => r.TableDefId == table.Id && !r.IsDeleted && r.ParentRowDefId == null) <= MostTopRows))
+                select new { Row = row, Table = table.Code, Sheet = sheet.Code, VersionId = version.Id, table.LayoutKind })
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return
-        [
-            .. rows.GroupBy(r => r.Row.TableDefId).OrderBy(t => t.Key)
-                .Where(t => RowMonthProof.Prove(t.Select(r => r.Row)).Months is not null)
-                .Take(limit)
-                .Select(t => new MonthRowsFinding(
-                    t.Key,
-                    ConsistencyCheckJob.FindingText(
-                        "MONTHS_IN_ROWS_NOT_RECORDED",
-                        ("table", t.First().Table), ("sheet", t.First().Sheet), ("versionId", t.First().VersionId)),
-                    null)),
-        ];
+
+        var found = new List<MonthRowsFinding>();
+        foreach (var table in rows.GroupBy(r => r.Row.TableDefId).OrderBy(t => t.Key))
+        {
+            var first = table.First();
+            var top = table.Select(r => r.Row).Where(r => r.ParentRowDefId is null).ToList();
+            var recognised = RowMonthProof.Recognised(top);
+            if (found.Count == limit || (recognised < Likely && first.LayoutKind != TableLayoutKind.MonthsInRows))
+            {
+                continue;
+            }
+
+            var name = new (string, object)[] { ("table", first.Table), ("sheet", first.Sheet), ("versionId", first.VersionId) };
+            string text;
+            if (RowMonthProof.Prove(table.Select(r => r.Row)).Months is null)
+            {
+                text = ConsistencyCheckJob.FindingText("MONTHS_IN_ROWS_NOT_PROVEN", [.. name, ("rows", top.Count), ("months", recognised)]);
+            }
+            else if (await RowMonthFillDoubts.FindAsync(db, table.Key, ct).ConfigureAwait(false) is { } doubt)
+            {
+                text = ConsistencyCheckJob.FindingText(
+                    doubt.Finding, doubt.Periods is { } periods ? [.. name, ("periods", periods)] : name);
+            }
+            else
+            {
+                text = ConsistencyCheckJob.FindingText("MONTHS_IN_ROWS_NOT_RECORDED", name);
+            }
+
+            found.Add(new MonthRowsFinding(table.Key, text, null));
+        }
+
+        return found;
     }
 
     private async Task<List<MonthRowsFinding>> NotShownAsync(int limit, CancellationToken ct)

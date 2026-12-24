@@ -15,7 +15,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// fx-month-rows-two-numbers: the nightly check names a year table whose rows are the months of the year while every month keeps a copy of it,
-/// and a typed value that lies in a copy nobody reads. A table with the months recorded and no such value is not named.
+/// with what stands against one table of the year, and a typed value that lies in a copy nobody reads. A table with the months recorded and no
+/// such value is not named.
 /// </summary>
 [Collection("SqlServer")]
 public sealed class MonthRowsCheckTests(SqlServerFixture sql)
@@ -43,9 +44,27 @@ public sealed class MonthRowsCheckTests(SqlServerFixture sql)
             new CellAddress(new PeriodKey(202603), march.RowIds[0], doc.ColumnDefIds[0]), doc.TableDefId, new CellValueData { ValueNumeric = 4m }));
         await db.SaveChangesAsync();
 
-        // Every month reads its own copy: the table is named, the value in March is seen.
+        // Every month reads its own copy and the value in March is seen: the finding names March, for the value must be saved first.
+        await RunJobAsync(day: 11);
+        Assert.Equal(["MONTHS_IN_ROWS_TYPED 202603"], await FindingsAsync(doc, march));
+
+        // A calculated number that January does not show.
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.CellValue SET IsCalculated = 1 WHERE PeriodKey = 202603 AND TableRowId = {march.RowIds[0]}");
+        await RunJobAsync(day: 12);
+        Assert.Equal(["MONTHS_IN_ROWS_DIFFERS 202603"], await FindingsAsync(doc, march));
+
+        // A row that names no month: the months are not proven, whatever the values are. Most rows still name one.
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET LabelL10n = {"{\"en\":\"Total\"}"} WHERE Id = {doc.RowDefIds[11]}");
+        await RunJobAsync(day: 13);
+        Assert.Equal(["MONTHS_IN_ROWS_NOT_PROVEN 12/11"], await FindingsAsync(doc, march));
+
+        // Nothing stands against it.
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET LabelL10n = {"{\"en\":\"December\"}"} WHERE Id = {doc.RowDefIds[11]}");
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.CellValue SET IsEmpty = 1 WHERE PeriodKey = 202603 AND TableRowId = {march.RowIds[0]}");
         await RunJobAsync(day: 18);
         Assert.Equal(["MONTHS_IN_ROWS_NOT_RECORDED"], await FindingsAsync(doc, march));
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.CellValue SET IsEmpty = 0, IsCalculated = 0 WHERE PeriodKey = 202603 AND TableRowId = {march.RowIds[0]}");
 
         // One table of the year: the copy of March is not read any more.
         await db.Database.ExecuteSqlAsync(
@@ -81,6 +100,19 @@ public sealed class MonthRowsCheckTests(SqlServerFixture sql)
               WHERE RuleCode = {MonthRowsCheck.Rule}
                 AND ((EntityType = N'cfg.TableDef' AND EntityId = {doc.TableDefId}) OR (EntityType = N'doc.TableInstance' AND EntityId = {march.TableInstanceId}))
              """).ToListAsync();
-        return [.. found.Select(m => JobProgressMessageCodec.TryDecode(m, out var text) ? text.Key["consistency.finding.".Length..] : m).Order()];
+        return [.. found.Select(Short).Order()];
+    }
+
+    private static string Short(string message)
+    {
+        if (!JobProgressMessageCodec.TryDecode(message, out var text))
+        {
+            return message;
+        }
+
+        var values = text.Params ?? new Dictionary<string, string>();
+        var about = values.TryGetValue("periods", out var periods) ? $" {periods}"
+            : values.TryGetValue("rows", out var rows) ? $" {rows}/{values["months"]}" : string.Empty;
+        return text.Key["consistency.finding.".Length..] + about;
     }
 }
