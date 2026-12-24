@@ -307,6 +307,89 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.DoesNotContain(await harness.OutOfDateAsync(world, 3), m => m.Reason == "approved");
     }
 
+    /// <summary>
+    /// fx-approved-month-mark H1: a plain recalculation of a month that changes no number marks nothing, and a month never gets a mark for a
+    /// change of a later one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_recalculation_without_a_change_marks_no_approved_month()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+        await ApproveAsync(world, 1);
+        await ApproveAsync(world, 3);
+
+        await harness.RunAsync(world, periodKey: Period(2));
+        await harness.RunPassesAsync(world);
+        Assert.Equal(0, await ChangedReadMarksAsync(world, 3));
+
+        // A real change of February: March reads it, January is earlier and reads nothing of it.
+        await SetInputAsync(world, month: 2, 30m);
+        await harness.RunAsync(world, periodKey: Period(2));
+        await harness.RunPassesAsync(world);
+        Assert.Equal((0, 1), (await ChangedReadMarksAsync(world, 1), await ChangedReadMarksAsync(world, 3)));
+    }
+
+    /// <summary>
+    /// fx-approved-month-mark: a value that came without a recalculation of its own (collected, or typed while the recalculation after an edit is
+    /// off) is found in the journal of cell changes by the next run; a column that no approved month reads marks nothing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_changed_input_in_the_journal_marks_only_a_month_that_reads_it()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+        await ApproveAsync(world, 3);
+
+        await using (var db = world.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                 VALUES ({Now.AddMinutes(1)}, {Period(2)}, {world.Doc.DocumentId}, {world.Rows[2]}, N'r', {world.InputColumns[2]}, N'10', N'11', 7, N'Import')
+                 """);
+        }
+
+        await harness.RunAsync(world, periodKey: Period(2));
+        Assert.Equal(0, await ChangedReadMarksAsync(world, 3));
+
+        // The reader of March now also reads that input of an earlier month.
+        await using (var db = world.Builder.CreateContext())
+        {
+            var reader = await db.CalculationBindings.Where(b => b.OutputCode == "Z").Select(b => b.MethodologyId).SingleAsync();
+            var version = await db.MethodologyVersions.Where(v => v.MethodologyId == reader).Select(v => v.Id).SingleAsync();
+            db.MethodologyReadFields.Add(new MethodologyReadField(version, "IN", otherMonths: true));
+            await db.SaveChangesAsync();
+        }
+
+        await harness.RunAsync(world, periodKey: Period(2));
+        Assert.Equal(1, await ChangedReadMarksAsync(world, 3));
+    }
+
+    private static async Task ApproveAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month));
+        state.Submit(userId: 5, Now);
+        state.Approve(userId: 6, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+    }
+
     private static async Task<int> ChangedReadMarksAsync(World world, int month)
     {
         await using var db = world.Builder.CreateContext();
