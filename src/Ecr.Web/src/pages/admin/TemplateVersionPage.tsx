@@ -1651,6 +1651,11 @@ function TemplateVersionEditor(): JSX.Element {
                       .flatMap((sheet) => sheet.tables)
                       .find((table) => table.id === rowEdit.tableId)?.rows ?? []
                   }
+                  hasRowMonths={
+                    structure.data?.sheets
+                      .flatMap((sheet) => sheet.tables)
+                      .some((table) => table.id === rowEdit.tableId && table.layoutKind === 'PerPeriodInstance') ?? false
+                  }
                 />
               </Suspense>
             )}

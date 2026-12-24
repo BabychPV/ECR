@@ -57842,6 +57842,8 @@ export interface components {
             id: number;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            monthNumber?: null | number;
             /** Format: int32 */
             ordinal: number;
             parentRowKey: null | string;
@@ -58640,6 +58642,11 @@ export interface components {
             labelL10n: {
                 [key: string]: string;
             };
+            /**
+             * Format: uint8
+             * @description Month of the row in a year table with months in rows (1-12); 0 - remove; `null` - keep.
+             */
+            monthNumber?: null | number;
             /**
              * Format: int32
              * @description `null` — новий рядок стає останнім за порядком.
@@ -62701,6 +62708,8 @@ export interface components {
             exportName?: null | string;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            monthNumber?: null | number;
             /** Format: int32 */
             ordinal: number;
             parentRowKey: null | string;
@@ -62873,6 +62882,11 @@ export interface components {
             isReadOnly: boolean;
             /** @description Локалізований підпис. */
             label: null | string;
+            /**
+             * Format: uint8
+             * @description Month of the row in a year table with months in rows; `null` - that of the row above it, or every month.
+             */
+            monthNumber?: null | number;
             /**
              * Format: int32
              * @description Порядок відображення; презентаційне поле.
