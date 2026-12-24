@@ -86,6 +86,7 @@ public sealed record PermitListItemDto(
 /// <param name="RowVersion">Токен для наступного <c>PUT</c>.</param>
 /// <param name="UpdatedAt">Остання зміна запису шапки, UTC.</param>
 /// <param name="UpdatedByDisplayName">Хто змінив.</param>
+/// <param name="Fields">Header fields without a header role, in the order of the type, with their values.</param>
 public sealed record PermitDto(
     long Id,
     string Number,
@@ -105,7 +106,22 @@ public sealed record PermitDto(
     IReadOnlyList<PermitBoundSheetDto> BoundSheets,
     string RowVersion,
     DateTime? UpdatedAt,
-    string? UpdatedByDisplayName);
+    string? UpdatedByDisplayName,
+    IReadOnlyList<PermitHeaderFieldDto> Fields);
+
+/// <summary>
+/// A header field of a permit that has none of the header roles: the application knows only what its type says about it, so it is
+/// shown and filled by its own name (integ-permit-header-further-fields).
+/// </summary>
+/// <param name="Code">Code of the field in the type.</param>
+/// <param name="NameL10n">Name in the languages of the catalogue.</param>
+/// <param name="DataType"><c>String</c>, <c>Int</c>, <c>Decimal</c>, <c>Date</c> or <c>Bool</c>.</param>
+/// <param name="Required">The permit isn't saved while the field is empty.</param>
+/// <param name="Value">
+/// The value as text: a number invariant and without loss, a date <c>yyyy-MM-dd</c>, a flag <c>true</c> / <c>false</c>; <c>null</c> - empty.
+/// </param>
+public sealed record PermitHeaderFieldDto(
+    string Code, Dictionary<string, string> NameL10n, string DataType, bool Required, string? Value);
 
 /// <summary>Запит на заведення дозволу (чернеткою).</summary>
 /// <param name="TypeCode">Опублікований тип.</param>
@@ -115,6 +131,7 @@ public sealed record PermitDto(
 /// <param name="ValidFrom">Перший чинний день.</param>
 /// <param name="ValidTo">Перший НЕчинний день; суворо пізніше за початок.</param>
 /// <param name="ReportingFlags">Прапорці звітних форм; <c>null</c> - жодного.</param>
+/// <param name="Fields">Values of the header fields without a role by code, written as in the answer.</param>
 public sealed record CreatePermitRequest(
     string TypeCode,
     string Number,
@@ -122,7 +139,8 @@ public sealed record CreatePermitRequest(
     DateOnly? IssueDate,
     DateOnly ValidFrom,
     DateOnly ValidTo,
-    PermitReportingFlags? ReportingFlags);
+    PermitReportingFlags? ReportingFlags,
+    IReadOnlyDictionary<string, string?>? Fields = null);
 
 /// <summary>Запит на зміну шапки дозволу (чернетка чи чинний).</summary>
 /// <param name="RowVersion">Токен з останнього читання.</param>
@@ -133,6 +151,10 @@ public sealed record CreatePermitRequest(
 /// <param name="ValidTo">Перший НЕчинний день.</param>
 /// <param name="ActualEnd">Фактична дата закінчення; <c>null</c> - не задана.</param>
 /// <param name="ReportingFlags">Прапорці звітних форм; <c>null</c> - жодного.</param>
+/// <param name="Fields">
+/// Values of the header fields without a role by code, written as in the answer: <c>null</c> or an empty
+/// text clears the field; a field that isn't named, or <c>null</c> for all of them, stays as it is.
+/// </param>
 public sealed record UpdatePermitRequest(
     string RowVersion,
     string Number,
@@ -141,7 +163,8 @@ public sealed record UpdatePermitRequest(
     DateOnly ValidFrom,
     DateOnly ValidTo,
     DateOnly? ActualEnd,
-    PermitReportingFlags? ReportingFlags);
+    PermitReportingFlags? ReportingFlags,
+    IReadOnlyDictionary<string, string?>? Fields = null);
 
 /// <summary>Запит на дострокове завершення чинного дозволу.</summary>
 /// <param name="Reason">Причина, не коротша за 10 символів (іде в журнал).</param>
@@ -150,4 +173,8 @@ public sealed record EndPermitRequest(string Reason, DateOnly? EndDate);
 
 /// <summary>Необовʼязкові параметри поновлення дозволу.</summary>
 /// <param name="ValidTo">Кінець нового дозволу; <c>null</c> - рівно на рік після його початку.</param>
-public sealed record RenewPermitRequest(DateOnly? ValidTo);
+/// <param name="Fields">
+/// Values of the header fields without a role by code, over the ones of the renewed permit: a field that became required after that
+/// permit was made is filled here, because an ended permit can't be changed.
+/// </param>
+public sealed record RenewPermitRequest(DateOnly? ValidTo, IReadOnlyDictionary<string, string?>? Fields = null);

@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ColumnDataSchemaModel, EditCell, EditorBase } from '@revolist/revogrid';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { captureEdit, coerce } from '../edits';
 import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
+import { listEditorPiece } from '../gridPieces';
+
+// The grid asks for the list as soon as it is on the screen.
+beforeAll(async () => void (await listEditorPiece.get()));
 
 /**
  * `V-07`: boolean cell.

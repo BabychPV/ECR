@@ -199,6 +199,11 @@ internal static partial class WorkerProgram
             return ExitManualMarksNotMoved;
         }
 
+        // The months of the rows of year tables, for the same reason: a job that has read the old layout would write into a month nobody reads.
+        // A failure keeps the old layout, which reads as before, so the jobs start all the same.
+        await RowMonthFill.RunAtStartAsync(
+            host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Ecr.Worker"), cancellationToken).ConfigureAwait(false);
+
         return await RunBuiltChildAsync(host, cancellationToken).ConfigureAwait(false);
     }
 

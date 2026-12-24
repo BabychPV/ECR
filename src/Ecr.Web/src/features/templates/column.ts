@@ -119,6 +119,12 @@ export interface ColumnDraft {
    * server rejects with `ECR-TMPL-0422`) cannot be created by the form.
    */
   readonly monthNumber: number | null;
+
+  /**
+   * The choice of a result for a month column (`ColumnResultField`); `null` — not touched, so nothing is sent. It is not a part of the
+   * column `PUT`: `saveColumn` writes it after the column, because the link takes the month of the saved column.
+   */
+  readonly result: { readonly name: string; readonly wholeGroup: boolean } | null;
   readonly isNew: boolean;
 
   /**
@@ -158,6 +164,7 @@ export function emptyColumnDraft(nextOrdinal: number): ColumnDraft {
     unitId: null,
     widthPx: null,
     monthNumber: null,
+    result: null,
     styleId: null,
     style: null,
     isNew: true,
@@ -188,6 +195,7 @@ export function columnDraftOf(full: ColumnDefDto): ColumnDraft {
     unitId: full.unitId,
     widthPx: full.widthPx ?? null,
     monthNumber: full.isMonthColumn === true ? (full.monthNumber ?? null) : null,
+    result: null,
     styleId: full.styleId,
     style: null,
     isNew: false,

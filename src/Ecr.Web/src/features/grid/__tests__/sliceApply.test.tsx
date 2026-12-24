@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { PatchCellsRequest, PatchCellsResponse, RowDto, TableSliceDto } from '@/api/types';
 import { queryKeys } from '@/api/queryKeys';
 import { applyPatchToSlice } from '../sliceApply';
 import { applySliceCachePolicy } from '../sliceCache';
 import { buildRequest, useCellPatch } from '../useCellPatch';
+import { usePagedSlice } from '../paging/usePagedSlice';
+import { loadedSliceOf } from '../paging/pagedRows';
 
 /**
  * `CL-01` (`DIRECTIVE-14-ARCH.md` §3.5): a successful `PATCH` does not trigger
@@ -22,6 +24,9 @@ import { buildRequest, useCellPatch } from '../useCellPatch';
  * empty: `invalidateQueries` by default refetches only active
  * queries, and without a mounted grid even the old code would make no
  * `GET`. That is why the hook is rendered here together with the slice query.
+ *
+ * ✎ Paging (DESIGN-doc-server-paging PR 2): the slice query is the grid's own (`usePagedSlice`: frame + pages); "a slice read" is
+ * ANY read of the table (open, page, rows by key).
  */
 
 const DocumentId = 7;
@@ -81,9 +86,9 @@ function rowAt(slice: TableSliceDto | undefined, index: number): RowDto {
   return row;
 }
 
-/** How many times the slice itself was requested. */
+/** How many times the table was read (open, a page, rows by key). */
 function countSliceReads(fetchMock: ReturnType<typeof vi.fn>): number {
-  return fetchMock.mock.calls.filter(([url]) => String(url) === SliceUrl).length;
+  return fetchMock.mock.calls.filter(([url]) => String(url).startsWith(SliceUrl)).length;
 }
 
 afterEach(() => {
@@ -94,6 +99,7 @@ describe('CL-01 · збереження не перезапитує зріз', (
   it('після успішного PATCH — нуль GET зрізу, а значення й версія оновлені локально', async () => {
     const fetchMock = vi.fn(async (url: unknown) => {
       const body = String(url) === PatchUrl ? patchResponse : sliceFixture();
+      expect(String(url).startsWith(PatchUrl) || String(url) === `${SliceUrl}/compact?rows=100`).toBe(true);
 
       return new Response(JSON.stringify(body), {
         status: 200,
@@ -117,10 +123,7 @@ describe('CL-01 · збереження не перезапитує зріз', (
 
     const { result } = renderHook(
       () => ({
-        slice: useQuery({
-          queryKey: queryKeys.slices.one(TableInstanceId, PeriodKey),
-          queryFn: () => fetch(SliceUrl).then((r) => r.json() as Promise<TableSliceDto>),
-        }),
+        slice: usePagedSlice(DocumentId, TableInstanceId, PeriodKey),
         patch: useCellPatch(DocumentId),
       }),
       { wrapper },
@@ -143,9 +146,8 @@ describe('CL-01 · збереження не перезапитує зріз', (
     // ⚠ And yet the data on screen is fresh: the value is its own, the version is from
     // the response. Without this half "zero GET" would simply mean a stale
     // grid.
-    const shown = client.getQueryData<TableSliceDto>(
-      queryKeys.slices.one(TableInstanceId, PeriodKey),
-    );
+    const shown = loadedSliceOf(client, { tableInstanceId: TableInstanceId, periodKey: PeriodKey });
+    expect(result.current.slice.data?.rows.map((row) => row.cells.C1)).toEqual([42, 99]);
 
     expect(rowAt(shown, 0).cells.C1).toBe(42);
     expect(rowAt(shown, 0).rowVersion).toBe('0x02');
@@ -158,7 +160,7 @@ describe('CL-01 · збереження не перезапитує зріз', (
     // the next grid mount - but only marked, without a request: otherwise
     // the "zero GET" above would have been bought at the price of a permanently stale table.
     expect(
-      client.getQueryCache().find({ queryKey: queryKeys.slices.one(TableInstanceId, PeriodKey) })
+      client.getQueryCache().find({ queryKey: queryKeys.slices.frame(TableInstanceId, PeriodKey), exact: true })
         ?.isStale(),
     ).toBe(true);
 

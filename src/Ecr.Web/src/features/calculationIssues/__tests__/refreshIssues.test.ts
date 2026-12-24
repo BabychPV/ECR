@@ -1,10 +1,14 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { calculationIssuesKey, calculationIssuesYearKey } from '../api';
 import { refreshStaleness, settleRecalculation } from '@/features/grid/useCellPatch';
 import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
 import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { refreshAfterValidation } from '../refreshIssues';
+import { whenRefreshIssues } from '../refreshIssuesPiece';
+
+// A lazy part, asked for when the grid mounts: loaded before the tests, as it is by the first save.
+beforeAll(() => new Promise<void>((resolve) => whenRefreshIssues(new QueryClient(), 0, () => resolve())));
 
 /**
  * ✎ DOCUX L1 (BUG-6, AC L1-4): a cell of a row from the calculation issues list was fixed — the list (the band above the grid)

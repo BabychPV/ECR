@@ -16,7 +16,7 @@ import { settleQueryOf, type SettleFresh, freshOfSettle } from './settleFresh';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { noteSliceRead } from './sliceReadTime';
-import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
+import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { isYearLayout } from '@/features/documents/yearLayout';
 import { calcStatusKey, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
@@ -201,7 +201,7 @@ export function settleRecalculation(
       // ✎ DOCUX L1 (BUG-6): the recalculation wrote new values — the document's calculation-problem lists are stale too.
       // ✎ integ-fx-grid-freshness AC-1: … if the methodology run that will overwrite them is not visible in `calc-status`: its end itself
       // re-reads the lists and slices (`useDocumentIssues`) — here they are still intermediate (one request fewer per edit, not more).
-      if (!runAhead) refreshCalcIssues(queryClient, documentId, fresh ?? {});
+      if (!runAhead) whenRefreshIssues(queryClient, documentId, (module) => module.refreshCalcIssues(queryClient, documentId, fresh ?? {}));
     }
   }
   // ✎ integ-issues-stale-header-2 (tester b57c, new document): the formulas job of an EDIT queues a methodology auto-recalculation

@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Application.Errors;
+using Ecr.Application.Templates.Dto;
 using Ecr.Domain.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -38,8 +39,12 @@ public sealed partial class PublishTemplateVersionHandler(
     IDependencyGraphProvider? dependencyGraph = null,
     // ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела для перевірки DOCVALUE; `null` — перевірки структури джерела немає.
     ISourceDocumentValues? sourceDocuments = null,
+    // fx-publish-connects-columns: `null` (assembly without it: tools, tests) - nothing is connected.
+    TemplateOutputConnector? connector = null,
     // fx-registry-use-complete: which registries the formulas read; null - an assembly without the store (tests, tools).
-    IRegistryUseStore? registryUses = null)
+    IRegistryUseStore? registryUses = null,
+    // publish-both-at-once: null (tests, tools) - no other publication runs beside this one.
+    IPublicationOrder? order = null)
 {
     /// <summary>Право на публікацію версії шаблону (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Publish";
@@ -58,7 +63,8 @@ public sealed partial class PublishTemplateVersionHandler(
     /// Валідація не пройдена; у <c>Details</c> — перелік діагностик. Порожня
     /// причина відхиляється тим самим кодом до початку діагностик структури.
     /// </exception>
-    public async Task PublishAsync(int templateVersionId, int userId, string reason, CancellationToken ct)
+    /// <returns>Which result columns the publication connected to methodologies, and which stay empty and why.</returns>
+    public async Task<TemplateConnectionsDto> PublishAsync(int templateVersionId, int userId, string reason, CancellationToken ct)
     {
         await ListTemplatesHandler
             .RequireAsync(access, currentUser, Permission, ct)
@@ -89,10 +95,11 @@ public sealed partial class PublishTemplateVersionHandler(
         // `DraftVersionLock`). Порядок блокувань — версія першою, як у всіх
         // структурних обробниках.
         var templateId = 0;
+        var connections = TemplateConnectionPlan.Empty;
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
-                templateId = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
+                (templateId, connections) = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
 
                 // The bindings of the version take effect now, whoever wrote them: the methodologies may reach registries of its tables.
                 if (jobs is not null)
@@ -115,10 +122,11 @@ public sealed partial class PublishTemplateVersionHandler(
         if (jobs is null)
         {
             await GenerateViewsBestEffortAsync(templateVersionId, ct).ConfigureAwait(false);
-            return;
+            return connections.ToDto();
         }
 
         await QueueViewsAsync(templateId, templateVersionId, userId, ct).ConfigureAwait(false);
+        return connections.ToDto();
     }
 
     /// <summary>
@@ -160,8 +168,8 @@ public sealed partial class PublishTemplateVersionHandler(
         }
     }
 
-    /// <summary>Публікація під блоком рядка версії, усередині транзакції; повертає шаблон версії.</summary>
-    private async Task<int> PublishLockedAsync(int templateVersionId, int userId, string reason, CancellationToken ct)
+    /// <summary>Публікація під блоком рядка версії, усередині транзакції; повертає шаблон версії й підключені колонки.</summary>
+    private async Task<(int TemplateId, TemplateConnectionPlan Connections)> PublishLockedAsync(int templateVersionId, int userId, string reason, CancellationToken ct)
     {
         // ⚠ Стан, повернений блоком, тут не перевіряється окремо: відмову
         // для вже опублікованої версії дає `version.Publish` нижче тим самим
@@ -406,6 +414,21 @@ public sealed partial class PublishTemplateVersionHandler(
         // в тій самій транзакції — інакше документи, перенесені на нову версію, губили б нові прив'язки (чи писали б зняті).
         await versionStore.ReconcileCellBindingsAsync(templateVersionId, userId, clock.UtcNow, ct).ConfigureAwait(false);
 
+        // fx-publish-connects-columns: after every check, so a refused version connects nothing; in the same transaction, so a
+        // published version is never seen without its bindings.
+        var connections = TemplateConnectionPlan.Empty;
+        if (connector is not null)
+        {
+            // publish-both-at-once: from here to the commit no methodology is published. As late as possible: the checks above take seconds.
+            if (order is not null)
+            {
+                await order.EnterTemplateAsync(ct).ConfigureAwait(false);
+            }
+
+            connections = await connector.PlanAsync(templateVersionId, ct).ConfigureAwait(false);
+            connector.Add(connections);
+        }
+
         // Перехід стану. Кидає ECR-TMPL-0409, якщо версія вже опублікована;
         // виняток виходить назовні до SaveChanges, тому часткових змін немає.
         version.Publish(userId, clock.UtcNow);
@@ -418,12 +441,16 @@ public sealed partial class PublishTemplateVersionHandler(
         await audit.WritePublicationEventAsync(
             new PublicationEventRecord(
                 clock.UtcNow, EntityType: "TemplateVersion", EntityId: templateVersionId,
-                ResultDiffJson: null, ChangeReason: reason, ChangedByUserId: userId),
+                ResultDiffJson: connections.ToJournal(), ChangeReason: reason, ChangedByUserId: userId),
             ct).ConfigureAwait(false);
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        if (connector is not null)
+        {
+            await connector.QueueAsync(connections, ct).ConfigureAwait(false);
+        }
 
-        return version.TemplateId;
+        return (version.TemplateId, connections);
     }
 
     /// <summary>

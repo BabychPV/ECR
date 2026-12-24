@@ -60,6 +60,7 @@ public sealed class SqlIsolationPss03Pss12Tests
         Assert.False(api.Retries(Sql(8645)));
         Assert.False(api.Retries(new TimeoutException()));
         Assert.True(api.Retries(Sql(1205)));
+        Assert.True(api.Retries(Sql(51205)));
         Assert.True(api.Retries(Sql(40613)));
     }
 

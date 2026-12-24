@@ -1,18 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnRegular } from '@revolist/revogrid';
 import type { ColumnDto } from '@/api/types';
+import { FrozenDefaultChoice, FrozenNoneChoice, frozenChoices, frozenChoiceValue, frozenOverrideOfChoice, MaxFrozenChoices } from '../frozenChoices';
 import {
-  FrozenDefaultChoice,
-  FrozenNoneChoice,
   MaxDefaultFrozenDataColumns,
-  MaxFrozenChoices,
   MinDataColumnsForDefaultFreeze,
   applyFrozenColumns,
   clampFrozenCount,
   defaultFrozenCount,
-  frozenChoiceValue,
-  frozenChoices,
-  frozenOverrideOfChoice,
   frozenProbesOf,
   resolveFrozenCount,
   topGroupIdOf,

@@ -111,6 +111,7 @@ public static class PermitDocumentSource
     /// <param name="documentId">Документ.</param>
     /// <param name="rule">Правило вибору прив'язки.</param>
     /// <param name="headerFieldCode">Код поля шапки прив'язки (для <c>FromHeaderLookup</c>).</param>
+    /// <param name="facilityFieldCode">Code of the header field with the facility role; <c>null</c> - there is none.</param>
     /// <param name="ct">Токен скасування.</param>
     public static async Task<(IReadOnlyList<string> FacilityNames, long? HeaderEntryId)> ReadAsync(
         IDocumentHeaderStore headers,
@@ -118,6 +119,7 @@ public static class PermitDocumentSource
         long documentId,
         PermitSelectionRule rule,
         string? headerFieldCode,
+        string? facilityFieldCode,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(headers);
@@ -129,7 +131,7 @@ public static class PermitDocumentSource
             return ([], LookupId(header, headerFieldCode));
         }
 
-        return (await FacilityNamesAsync(registries, header, ct).ConfigureAwait(false), null);
+        return (await FacilityNamesAsync(registries, header, facilityFieldCode, ct).ConfigureAwait(false), null);
     }
 
     private static long? LookupId(IReadOnlyDictionary<string, ExpressionValue> header, string? fieldCode)
@@ -144,10 +146,15 @@ public static class PermitDocumentSource
     }
 
     private static async Task<IReadOnlyList<string>> FacilityNamesAsync(
-        IRegistryStore registries, IReadOnlyDictionary<string, ExpressionValue> header, CancellationToken ct)
+        IRegistryStore registries, IReadOnlyDictionary<string, ExpressionValue> header, string? facilityFieldCode, CancellationToken ct)
     {
+        if (facilityFieldCode is null)
+        {
+            return [];
+        }
+
         var value = header.FirstOrDefault(
-            p => string.Equals(p.Key, PermitBindingFacility.HeaderFieldCode, StringComparison.OrdinalIgnoreCase)).Value;
+            p => string.Equals(p.Key, facilityFieldCode, StringComparison.OrdinalIgnoreCase)).Value;
 
         if (value.Type == ExpressionValueType.Text)
         {
@@ -155,7 +162,7 @@ public static class PermitDocumentSource
         }
 
         // Lookup: у документі лежить id запису довідника - порівнюється його код і назви.
-        if (LookupId(header, PermitBindingFacility.HeaderFieldCode) is { } entryId
+        if (LookupId(header, facilityFieldCode) is { } entryId
             && await registries.FindEntryAsync(entryId, ct).ConfigureAwait(false) is { } entry)
         {
             return [entry.Code, .. entry.DisplayL10n.Values.Values];

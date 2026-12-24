@@ -108,7 +108,21 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var keyRows = cached?.Keys ?? await KeyRowsAsync(documentId, groups, ct).ConfigureAwait(false);
 
         // ⛔ The ceiling counts only rows (period, run of this period) - as before, before reading values.
-        ThrowIfOverCeiling(keyRows.Sum(k => (long)k.Count), limit, documentId, keys[0]);
+        // Numbers for the cells of given tables (the grid, a file): only those tables, each by itself as in ReadCurrentMatchingAsync.
+        // Otherwise the results of the other tables of a large document would refuse its grid and its file.
+        if (request is { SliceResults: true, IncludeFormulaCells: false })
+        {
+            var asked = request.TableInstanceIds.ToHashSet();
+            if (keyRows.Where(k => k.TableInstanceId is not { } id || asked.Contains(id)).GroupBy(k => k.PeriodKey)
+                .Any(m => AnyTableOver(Ceiling, m.Select(k => (k.TableInstanceId, (long)k.Count)))))
+            {
+                ThrowIfOverCeiling(long.MaxValue, Ceiling, documentId, keys[0]);
+            }
+        }
+        else
+        {
+            ThrowIfOverCeiling(keyRows.Sum(k => (long)k.Count), limit, documentId, keys[0]);
+        }
 
         if (request.Aggregate && cached is null)
         {

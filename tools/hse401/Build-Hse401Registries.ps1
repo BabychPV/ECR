@@ -72,7 +72,7 @@ function Ensure-Registry {
             $bodies += @{ id = $h.id; code = $h.code; nameL10n = @{ values = $h.nameL10n.values }; dataType = $h.dataType; ordinal = $ordinal++; isRequired = $h.isRequired; isKey = $hKey; lookupRegistryDefId = $h.lookupRegistryDefId; unitId = $h.unitId }
         }
         foreach ($f in $missing) {
-            $bodies += @{ id = $null; code = $f.code; nameL10n = @{ values = @{ en = $f.en; ru = $f.ru } }; dataType = 'String'; ordinal = $ordinal++; isRequired = [bool]$f.key; isKey = [bool]$f.key; lookupRegistryDefId = $null; unitId = $null }
+            $bodies += @{ id = $null; code = $f.code; nameL10n = @{ values = @{ en = $f.en; ru = $f.ru } }; dataType = 'String'; ordinal = $ordinal++; isRequired = [bool]$f.key; isKey = [bool]$f.key; lookupRegistryDefId = $null; unitId = $null; systemRole = $f['role'] }
         }
         $keys = @(); if ($null -ne $d.PSObject.Properties['keys'] -and $null -ne $d.keys) { $keys = @($d.keys) }
         $rules = @(); if ($null -ne $d.PSObject.Properties['rules'] -and $null -ne $d.rules) { $rules = @($d.rules) }
@@ -152,7 +152,7 @@ function Add-Entries {
 
 # ---------- LAND_AIR_SUBSTANCE (+COMPONENT, PHASE) ----------
 $subFields = @(
-    @{ code = 'SUBSTANCE_CODE'; en = 'Substance code'; ru = 'Код вещества'; key = $true },
+    @{ code = 'SUBSTANCE_CODE'; en = 'Substance code'; ru = 'Код вещества'; key = $true; role = 'substance.code' },
     @{ code = 'CHEMICAL_FORMULA'; en = 'Chemical formula'; ru = 'Химическая формула'; key = $false },
     @{ code = 'PHYSICAL_STATE_EN'; en = 'Physical state (EN)'; ru = 'Агрегатное состояние (EN)'; key = $false },
     @{ code = 'PHYSICAL_STATE_RU'; en = 'Physical state (RU)'; ru = 'Агрегатное состояние (RU)'; key = $false },

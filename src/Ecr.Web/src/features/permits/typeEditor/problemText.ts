@@ -66,6 +66,18 @@ export function problemText(problem: DraftProblem): string {
       return t('err.ECR-PRM-0422.keyChanged', p);
     case 'err.ECR-PRM-0422.noTables':
       return t('err.ECR-PRM-0422.noTables', p);
+    case 'err.ECR-PRM-0422.headerFieldCodeInvalid':
+      return t('err.ECR-PRM-0422.headerFieldCodeInvalid', p);
+    case 'err.ECR-PRM-0422.headerFieldDuplicate':
+      return t('err.ECR-PRM-0422.headerFieldDuplicate', p);
+    case 'err.ECR-PRM-0422.headerWithoutKey':
+      return t('err.ECR-PRM-0422.headerWithoutKey', p);
+    case 'err.ECR-PRM-0422.headerRoleRequired':
+      return t('err.ECR-PRM-0422.headerRoleRequired', p);
+    case 'err.ECR-PRM-0422.roleTaken':
+      return t('err.ECR-PRM-0422.roleTaken', p);
+    case 'err.ECR-PRM-0422.roleType':
+      return t('err.ECR-PRM-0422.roleType', p);
     default:
       // An unknown case is shown by its key: an empty string would explain nothing.
       return problem.messageKey;

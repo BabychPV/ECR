@@ -78,7 +78,7 @@ function respond(): void {
           { tableDefId: 201, tableInstanceId: 301, allowsDynamicRows: false, tableCode: 'FIXED', sheetCode: 'S1' },
         ]);
       }
-      if (path === '/api/v1/documents/100/tables/300') {
+      if (path === '/api/v1/documents/100/tables/300/compact') {
         return json({
           columns: [
             { id: 1, code: 'Start', header: 'Start', dataType: 'Date', lookupRegistryDefId: null, unitId: null },
@@ -172,7 +172,7 @@ describe('SourceEventMapModal', () => {
     show(Stored, onClose);
 
     const form = await screen.findByRole('dialog');
-    await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/documents/100/tables/300')).toBe(true));
+    await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/documents/100/tables/300/compact')).toBe(true));
 
     expect(form.querySelector<HTMLInputElement>('[data-source-event-map-document]')?.disabled).toBe(true);
     expect(form.querySelector<HTMLInputElement>('[data-source-event-map-table]')?.disabled).toBe(true);

@@ -61,15 +61,19 @@ public sealed class DbJobQueueEnqueueBatchTests(SqlServerFixture sql) : DbJobQue
         Assert.Contains(newRows, r => r.Contains("[1,2]", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task Пакет_шле_одне_звернення_на_1_10_і_100_постановок()
+    /// <summary>A transaction of the caller locks all targets first; that costs no command of its own.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Пакет_шле_одне_звернення_на_кожні_500_постановок(bool ofCaller)
     {
-        foreach (var n in new[] { 1, 10, 100 })
+        foreach (var n in new[] { 1, 10, 100, 1000 })
         {
             var requests = Enumerable.Range(0, n).Select(_ => Request(Target())).ToList();
             await using var host = NewHost();
             await host.Queue.EnqueueAsync(Request(Target()), CancellationToken.None); // розігрів з'єднання й моделі
 
+            await using var tx = ofCaller ? await host.Db.Database.BeginTransactionAsync() : null;
             var tally = new CommandTally();
             using var counter = new SqlClientCommandCounter(tally, _ => Measuring.Value is { Value: true });
             Measuring.Value = new StrongBox<bool>(true);
@@ -87,8 +91,8 @@ public sealed class DbJobQueueEnqueueBatchTests(SqlServerFixture sql) : DbJobQue
             Assert.Equal(n, results.Count(r => r.Outcome == JobEnqueueOutcome.Created));
             Assert.Equal(n, results.Select(r => r.JobId).Distinct().Count());
 
-            // Опції сесії + один пакет; поштучно — по двоє на постановку.
-            Assert.Equal(2, tally.Snapshot().Total);
+            // Опції сесії + один пакет на 500 рядків; поштучно — по двоє на постановку.
+            Assert.Equal(2 * ((n + 499) / 500), tally.Snapshot().Total);
         }
     }
 

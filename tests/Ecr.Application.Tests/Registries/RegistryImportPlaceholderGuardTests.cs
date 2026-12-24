@@ -18,6 +18,7 @@ public sealed class RegistryImportPlaceholderGuardTests
     public static TheoryData<string, string> Direct => new()
     {
         { "err.ECR-REG-0422.valueNotNumber", "dataType,value" },
+        { "err.ECR-REG-0422.valueNumberTooLong", "after,before,total,value" },
         { "err.ECR-REG-0422.fieldTypeNotAllowed", "dataType" },
         { "err.ECR-CFG-0422.invalidCode", "code" },
         { "err.ECR-REG-0409.entryCodeTaken", "code,id" },

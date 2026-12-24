@@ -55,6 +55,10 @@ public static class TemplateImportPlanner
         var blockers = new List<TemplateImportIssueDto>();
         var warnings = new List<TemplateImportIssueDto>();
         var renames = new List<TemplateImportRenameDto>();
+
+        // The hash is of the file as it came; everything below sees the roles a package from before them gets back.
+        var packageSha = PackageSha256(package);
+        (package, var undecidedRoles) = TemplatePackageFormerRoles.Fill(package);
         var version = TemplatePackageFormerReaderRules.Fill(package.TemplateVersion);
 
         // ── Шаблон і номер версії ───────────────────────────────────────────────
@@ -190,6 +194,14 @@ public static class TemplateImportPlanner
                 $"The package has no source reader settings for the tables {formerTables}: the former rules are applied.", ("tables", formerTables)));
         }
 
+        if (undecidedRoles.Count > 0)
+        {
+            var fields = TemplateImportMessages.List(undecidedRoles);
+            warnings.Add(TemplateImportMessages.Issue(
+                "formerRolesUndecided", "formerRolesUndecided", package.Template.Code,
+                $"The package is from before the field roles and the role of these can't be decided: {fields}.", ("fields", fields)));
+        }
+
         foreach (var warning in package.Warnings ?? [])
         {
             warnings.Add(TemplateImportMessages.Issue(
@@ -222,7 +234,6 @@ public static class TemplateImportPlanner
             CalculationBindingsByMethodology = bindingsByMethodology,
         };
 
-        var packageSha = PackageSha256(package);
         var outcome = identicalDraft ? "unchanged" : blockers.Count > 0 ? "blocked" : "planned";
 
         return new TemplateImportReportDto(

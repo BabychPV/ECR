@@ -53,7 +53,9 @@ public sealed class PublishMethodologyHandler(
     IBindingMonthStore? bindingMonths = null,
     // integ-recalc-self-heal (A3): the range recalculation as an intent in the publish transaction; `null` (manual assembly,
     // tests) — the old after-commit enqueue.
-    IRecalcOutbox? recalcOutbox = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    IRecalcOutbox? recalcOutbox = null,
+    // publish-both-at-once: null (manual assembly, tests) - no template is published beside this methodology.
+    IPublicationOrder? order = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
     /// <summary>The range-recalculation intent written by the publish transaction of this request (A3).</summary>
     private RecalcIntentRef? _publishIntent;
@@ -1903,7 +1905,8 @@ public sealed class PublishMethodologyHandler(
                 // залежностей документів; перевірка — після публікації й збереження в цій транзакції (відмова її відкочує).
                 var onCycle = await Templates.DependencyCyclePublishCheck
                     .MethodologiesOnCycleAsync(dependencyGraph, [methodology.Id], token).ConfigureAwait(false);
-                added = (await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false)).Added ?? [];
+                var checkedScript = await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false);
+                added = checkedScript.Added ?? [];
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
 
                 diff = await BuildDiffAsync(methodology, version, previous, testCases, token).ConfigureAwait(false);
@@ -1911,6 +1914,19 @@ public sealed class PublishMethodologyHandler(
                 var verdicts = await JudgeAsync(methodology, version, testCases, token).ConfigureAwait(false);
                 var greenTest = !methodology.RequiresGoldenSet || GoldenSet.IsGreen(verdicts, testCases);
                 RejectRedGoldenSet(version, verdicts, greenTest);
+
+                // publish-both-at-once: from here to the commit no template version is published. After the golden set, so that nobody
+                // waits for it; a template version published since the first read brings its tables now.
+                if (order is not null)
+                {
+                    await order.EnterMethodologyAsync(token).ConfigureAwait(false);
+                    added =
+                    [
+                        .. added,
+                        .. await scriptChecks.FollowNewTablesAsync(methodology, version, from, checkedScript, token).ConfigureAwait(false),
+                    ];
+                    await uow.SaveChangesAsync(token).ConfigureAwait(false);
+                }
 
                 if (added.Count > 0 && bindingMonths is not null)
                 {
