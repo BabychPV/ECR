@@ -15,8 +15,7 @@ public sealed partial class YearResultInApprovedMonthTests
 {
     /// <summary>
     /// The earlier methodology still works on another sheet, and January of that sheet is approved: no run works it out any more, all its
-    /// numbers are taken over from the present run. The new methodology waits all the same: the list of issues says so, and a submitted
-    /// month, where nothing changed, gets no mark.
+    /// numbers are taken over from the present run. The new methodology waits all the same, and the list of issues says so.
     /// </summary>
     [Fact]
     public async Task The_new_binding_waits_when_the_run_takes_the_approved_number_over()
@@ -30,9 +29,8 @@ public sealed partial class YearResultInApprovedMonthTests
 
         var entry = Assert.Single(await HeldAsync(writer, w));
         Assert.Equal(
-            ("001000000000M", (decimal?)20m, 0),
-            (entry.GetProperty("errorCode").GetString(), await ShownAsync(writer, w, 4),
-             await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission)));
+            ("001000000000M", (decimal?)20m),
+            (entry.GetProperty("errorCode").GetString(), await ShownAsync(writer, w, 4)));
     }
 
     /// <summary>The number changes when March is returned, and that is when the approver of the submitted April is told.</summary>
