@@ -26,8 +26,10 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-common-column-freshness")]
-public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
 {
+    private readonly List<int> _yearVersions = [];
+
     private const int Jan = 209601;
     private const int Feb = 209602;
     private const int Mar = 209603;
@@ -51,6 +53,17 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
 
         /// <summary>Nothing is recorded: it may read anything.</summary>
         NotRecorded,
+    }
+
+    /// <inheritdoc />
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>A year version left in the shared database would switch the year rules on for the tests that follow.</summary>
+    public async Task DisposeAsync()
+    {
+        await using var db = sql.CreateContext();
+        await db.TemplateVersions.Where(v => _yearVersions.Contains(v.Id))
+            .ExecuteUpdateAsync(x => x.SetProperty(v => v.Layout, TemplateLayout.PerMonthCopies));
     }
 
     [Theory]
@@ -259,6 +272,7 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         month.SetMonth(true, 1);
         db.ColumnDefs.Add(month);
         await db.SaveChangesAsync();
+        _yearVersions.Add(doc.TemplateVersionId);
         await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId).ExecuteUpdateAsync(x => x.SetProperty(v => v.Layout, layout));
 
         var methodology = new Methodology(
