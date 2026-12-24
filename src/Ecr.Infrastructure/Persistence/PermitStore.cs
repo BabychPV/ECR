@@ -285,12 +285,14 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         }
         else if (rowSegmentIds.Count > 0)
         {
+            var tables = PermitHistoryUsage.TablesOfColumn(db);
             var inForce = await (
                     from seg in db.PermitSegments.AsNoTracking()
                     where rowSegmentIds.Contains(seg.Id)
                     join d in db.Documents.AsNoTracking() on seg.DocumentId equals d.Id
                     from ti in db.TableInstances.AsNoTracking()
-                    where ti.DocumentId == seg.DocumentId && ti.TableDefId == seg.TableDefId && ti.SheetCopyId == seg.SheetCopyId
+                    where ti.DocumentId == seg.DocumentId && ti.SheetCopyId == seg.SheetCopyId
+                          && tables.Any(t => t.ColumnDefId == seg.ColumnDefId && t.TableDefId == ti.TableDefId)
                           && db.TableRows.Any(r =>
                               r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
                               && r.RowKeyValue == seg.RowKey && !r.IsDeleted)

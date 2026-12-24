@@ -22,6 +22,28 @@ namespace Ecr.Infrastructure.Persistence;
 internal static class PermitHistoryUsage
 {
     /// <summary>
+    /// The tables that hold a column in any template version: the same sheet, table and column codes, as <c>ColumnPathMapper</c>.
+    /// </summary>
+    /// <remarks>
+    /// After a move "from a month" the segments have the ids of the current version, while the instances of older months keep the old
+    /// one: comparing the table ids lost those months. A column belongs to its own table even when removed; in another version only
+    /// what is not removed counts. The callers narrow it to the instances of one document, so other templates do not get in. One
+    /// condition for both cases, no OR over subqueries (see <see cref="LiveSegments"/>).
+    /// </remarks>
+    public static IQueryable<ColumnTable> TablesOfColumn(EcrDbContext db)
+        => from source in db.ColumnDefs.AsNoTracking()
+           join sourceTable in db.TableDefs.AsNoTracking() on source.TableDefId equals sourceTable.Id
+           join sourceSheet in db.SheetDefs.AsNoTracking() on sourceTable.SheetDefId equals sourceSheet.Id
+           from column in db.ColumnDefs.AsNoTracking()
+           where column.Code == source.Code
+           join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
+           where table.Code == sourceTable.Code
+           join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+           where sheet.Code == sourceSheet.Code
+                 && (column.Id == source.Id || (!column.IsDeleted && !table.IsDeleted && !sheet.IsDeleted))
+           select new ColumnTable { ColumnDefId = source.Id, TableDefId = table.Id };
+
+    /// <summary>
     /// Сегменти, чия ціль жива: поле шапки або рядок, невидалений у періоді, де сегмент ЧИННИЙ (правило B128:
     /// <c>ValidFrom &lt;= PeriodEnd</c> і немає наступного сегмента тієї ж цілі з <c>ValidFrom &lt;= PeriodStart</c>).
     /// </summary>
@@ -33,11 +55,14 @@ internal static class PermitHistoryUsage
     /// корельованим підзапитом оптимізатор не розкладає на seek-и (F13 p227, сторож <c>RegistryEntryUsageTests</c>).
     /// </remarks>
     public static IQueryable<PermitSegment> LiveSegments(EcrDbContext db)
-        => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
+    {
+        var tables = TablesOfColumn(db);
+        return db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
             .Concat(db.PermitSegments.AsNoTracking().Where(s =>
                 s.HeaderFieldDefId == null
                 && db.TableInstances.Any(ti =>
-                    ti.DocumentId == s.DocumentId && ti.TableDefId == s.TableDefId && ti.SheetCopyId == s.SheetCopyId
+                    ti.DocumentId == s.DocumentId && ti.SheetCopyId == s.SheetCopyId
+                    && tables.Any(t => t.ColumnDefId == s.ColumnDefId && t.TableDefId == ti.TableDefId)
                     && db.TableRows.Any(r =>
                         r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
                         && r.RowKeyValue == s.RowKey && !r.IsDeleted)
@@ -50,6 +75,7 @@ internal static class PermitHistoryUsage
                             && n.TableDefId == s.TableDefId && n.SheetCopyId == s.SheetCopyId
                             && n.RowKey == s.RowKey && n.ColumnDefId == s.ColumnDefId
                             && n.ValidFrom > s.ValidFrom && n.ValidFrom <= p.PeriodStart)))));
+    }
 
     /// <summary>
     /// Сегменти, чия ціль жива САМЕ в періоді <paramref name="periodKey"/>: поле шапки або рядок, невидалений у цьому
@@ -57,23 +83,41 @@ internal static class PermitHistoryUsage
     /// без фільтра періоду — <see cref="LiveSegments"/> («бодай в одному періоді»).
     /// </summary>
     public static IQueryable<PermitSegment> LiveSegmentsIn(EcrDbContext db, int periodKey)
-        => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
+    {
+        var tables = TablesOfColumn(db);
+        return db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
             .Concat(db.PermitSegments.AsNoTracking().Where(s =>
                 s.HeaderFieldDefId == null
                 && db.TableInstances.Any(ti =>
                     ti.PeriodKeyValue == periodKey
-                    && ti.DocumentId == s.DocumentId && ti.TableDefId == s.TableDefId && ti.SheetCopyId == s.SheetCopyId
+                    && ti.DocumentId == s.DocumentId && ti.SheetCopyId == s.SheetCopyId
+                    && tables.Any(t => t.ColumnDefId == s.ColumnDefId && t.TableDefId == ti.TableDefId)
                     && db.TableRows.Any(r =>
                         r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
                         && r.RowKeyValue == s.RowKey && !r.IsDeleted))));
+    }
 
     /// <summary>Частини поділених місяців, чий рядок у цьому місяці не видалено.</summary>
+    /// <remarks>A split window opened in a later month writes the parts of an older one with the ids of its own version.</remarks>
     public static IQueryable<CellPermitPart> LiveParts(EcrDbContext db)
-        => db.CellPermitParts.AsNoTracking().Where(p =>
+    {
+        var tables = TablesOfColumn(db);
+        return db.CellPermitParts.AsNoTracking().Where(p =>
             db.TableInstances.Any(ti =>
-                ti.PeriodKeyValue == p.PeriodKeyValue && ti.DocumentId == p.DocumentId && ti.TableDefId == p.TableDefId
-                && ti.SheetCopyId == p.SheetCopyId
+                ti.PeriodKeyValue == p.PeriodKeyValue && ti.DocumentId == p.DocumentId && ti.SheetCopyId == p.SheetCopyId
+                && tables.Any(t => t.ColumnDefId == p.ColumnDefId && t.TableDefId == ti.TableDefId)
                 && db.TableRows.Any(r =>
                     r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
                     && r.RowKeyValue == p.RowKey && !r.IsDeleted)));
+    }
+
+    /// <summary>A pair of <see cref="TablesOfColumn"/>.</summary>
+    internal sealed class ColumnTable
+    {
+        /// <summary>The column a segment or a part has.</summary>
+        public int ColumnDefId { get; init; }
+
+        /// <summary>The table with this column in one of the template versions.</summary>
+        public int TableDefId { get; init; }
+    }
 }
