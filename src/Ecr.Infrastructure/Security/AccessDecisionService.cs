@@ -1721,18 +1721,24 @@ public sealed class AccessDecisionService(
 
         foreach (var byPeriod in slices.GroupBy(s => s.Value.PeriodKey))
         {
-            var ids = byPeriod.Select(s => s.Key).ToList();
-
-            var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key)
-                    .Select(r => new { r.TableInstanceId, r.Id, r.RowKey })
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false))
-                .ToLookup(r => r.TableInstanceId);
+            var read = _reusedRows ?? [];
+            var ids = byPeriod.Select(s => s.Key).Where(id => !read.ContainsKey(id)).ToList();
+            if (ids.Count > 0)
+            {
+                var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key)
+                        .Select(r => new { r.TableInstanceId, r.Id, r.RowKey })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .ToLookup(r => r.TableInstanceId, r => (r.Id, r.RowKey));
+                foreach (var id in ids)
+                {
+                    read[id] = [.. rows[id]];
+                }
+            }
 
             foreach (var (tableInstanceId, slice) in byPeriod)
             {
-                var own = rows[tableInstanceId];
-                result[tableInstanceId] = DecideSlice(profile, slice, [.. own.Select(r => (r.Id, r.RowKey))], ignoreColumnFlags);
+                result[tableInstanceId] = DecideSlice(profile, slice, read[tableInstanceId], ignoreColumnFlags);
             }
         }
 
@@ -2865,18 +2871,27 @@ public sealed class AccessDecisionService(
     /// ⚠ Лише рішення ПОЗА транзакцією запису: те, що перевіряється під блокуванням (стан аркуша, передачі, блокування
     /// рядків), обробник читає під ним заново, а цей словник туди не дістає.
     /// </remarks>
-    public IDisposable ReuseSliceContexts()
+    public IDisposable ReuseSliceContexts(bool rowsStayAsTheyAre = false)
     {
         if (_reuseDepth++ == 0)
         {
             _reusedSlices = [];
         }
 
-        return new ReuseScope(this);
+        var keepsRows = rowsStayAsTheyAre && _reusedRows is null;
+        if (keepsRows)
+        {
+            _reusedRows = [];
+        }
+
+        return new ReuseScope(this, keepsRows);
     }
 
+    /// <summary>Rows (id and key) of whole slices already read inside a scope whose caller only reads; <c>null</c> - no such scope.</summary>
+    private Dictionary<long, List<(long Id, RowKey Key)>>? _reusedRows;
+
     /// <summary>Межа <see cref="ReuseSliceContexts"/>: остання закрита — словник геть.</summary>
-    private sealed class ReuseScope(AccessDecisionService owner) : IDisposable
+    private sealed class ReuseScope(AccessDecisionService owner, bool keepsRows) : IDisposable
     {
         private bool _disposed;
 
@@ -2888,6 +2903,11 @@ public sealed class AccessDecisionService(
             }
 
             _disposed = true;
+            if (keepsRows)
+            {
+                owner._reusedRows = null;
+            }
+
             if (--owner._reuseDepth == 0)
             {
                 owner._reusedSlices = null;
