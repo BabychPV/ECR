@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.TestKit;
@@ -67,5 +68,41 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         }
 
         Task StatisticsAsync() => db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress WITH FULLSCAN; UPDATE STATISTICS doc.Document;");
+    }
+
+    /// <summary>
+    /// A write of the integration into another project stores an intent that waits for its dispatcher. A document reads the sources of its own
+    /// project only, so the question about it costs the same.
+    /// </summary>
+    /// <param name="claimed">A dispatcher holds the intents.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-1")]
+    public async Task Price_does_not_grow_with_the_waiting_intents_of_other_projects(bool claimed)
+    {
+        var w = await ArrangeAsync();
+        await using var db = Context();
+        var foreign = 1_500_000_000 + w.Source.ProjectId;
+        var alone = await PriceAsync(w.Source);
+        DateTime? claimedUntil = claimed ? DateTime.UtcNow.AddMinutes(5) : null;
+        try
+        {
+            await db.Database.ExecuteSqlAsync($$"""
+                INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, ClaimedUntil)
+                SELECT {{RecalcIntents.DocumentPeriods}}, CONCAT(N'project', {{foreign}}, N':', n.[value], N'=202601'),
+                       CONCAT(N'{"projectId":', {{foreign}}, N',"documents":[{"documentId":', n.[value], N',"periodKeys":[202601]}]}'),
+                       SYSUTCDATETIME(), '2099-01-01', 1, {{claimedUntil}}
+                  FROM (SELECT TOP (20) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS [value] FROM sys.all_objects) AS n
+                """);
+            var busy = await PriceAsync(w.Source);
+            Assert.True(alone.Commands == 1 && busy.Commands == 1 && busy.Pages <= alone.Pages + 60, $"alone {alone}, with 20 intents of another project {busy}");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey LIKE CONCAT(N'project', {foreign}, N':%')");
+        }
     }
 }
