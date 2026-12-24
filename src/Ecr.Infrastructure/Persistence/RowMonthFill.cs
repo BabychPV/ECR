@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -20,8 +21,13 @@ namespace Ecr.Infrastructure.Persistence;
 /// month he took away must not come back by itself.
 /// </para>
 /// <para>
-/// ⛔ A table with a value typed into another month than the first is left alone: after the change that month is not read any more, and the
-/// value would be lost without a word. Such a table is named in the log and is asked about again at every start.
+/// ⛔ After the change every month shows what the first month of the year keeps. So a table is left alone where a value could be lost or an
+/// approved month could show other numbers (<see cref="RowMonthFillDoubts"/>). Such a table is named in the log and is asked about again at
+/// every start.
+/// </para>
+/// <para>
+/// ⛔ It runs in the start itself, before the first request is answered: a request that has read the old layout would save its value into a
+/// month that is not read any more, however well the change is locked.
 /// </para>
 /// </remarks>
 public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadata, IBackgroundJobScheduler jobs, ILogger logger)
@@ -35,20 +41,22 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
     /// <summary>Tests only: these versions alone.</summary>
     internal IReadOnlyCollection<int>? OnlyVersions { get; init; }
 
-    /// <summary>Queues the job while something is left; a failure does not stop the start.</summary>
+    /// <summary>The step of the start; a failure does not stop it, and the next start tries again.</summary>
     /// <param name="services">Services of the application.</param>
     /// <param name="logger">Log of the start.</param>
     /// <param name="ct">Cancellation.</param>
-    public static async Task QueueAtStartAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
+    public static async Task RunAtStartAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
     {
         try
         {
             await using var scope = services.CreateAsyncScope();
-            var state = await StateAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), DoneKey, ct).ConfigureAwait(false);
-            if (state is null or { Waiting.Count: > 0 })
+            var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+            if (await StateAsync(db, DoneKey, ct).ConfigureAwait(false) is null or { Waiting.Count: > 0 })
             {
-                await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>()
-                    .EnqueueCoalescedAsync<IRowMonthFillJob>(IRowMonthFillJob.Target, payload: null, ct).ConfigureAwait(false);
+                await new RowMonthFill(
+                        db, scope.ServiceProvider.GetRequiredService<IMetadataCache>(),
+                        scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>(), logger)
+                    .RunAsync(ct).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -100,14 +108,13 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
             {
                 LogUnproven(logger, name, table.VersionId, reason!);
             }
-            else if (await TypedOutsideFirstMonthAsync(table.Id, ct).ConfigureAwait(false) is { } month)
+            else if (await SaveAsync(table.VersionId, table.Id, rows, months, ct).ConfigureAwait(false) is { } doubt)
             {
                 left.Add(table.Id);
-                LogTyped(logger, name, table.VersionId, month);
+                LogLeft(logger, name, table.VersionId, doubt);
             }
             else
             {
-                await SaveAsync(table.VersionId, table.Id, rows, months, ct).ConfigureAwait(false);
                 templates.Add(table.TemplateId);
                 filled++;
                 LogFilled(logger, name, table.VersionId);
@@ -126,13 +133,24 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
         return filled;
     }
 
-    /// <summary>The months and the revision of the version in one transaction: every process then reads the version again.</summary>
-    private async Task SaveAsync(int versionId, int tableDefId, List<RowDef> rows, IReadOnlyDictionary<int, byte> months, CancellationToken ct)
+    /// <summary>Decides and saves in one transaction, with the documents of the table held: nobody types or approves in between.</summary>
+    /// <returns>Why the table is left as it is; <c>null</c> - it got its months.</returns>
+    /// <remarks>The revision of the version goes with the months: every process then reads the version again.</remarks>
+    private async Task<string?> SaveAsync(int versionId, int tableDefId, List<RowDef> rows, IReadOnlyDictionary<int, byte> months, CancellationToken ct)
     {
+        string? doubt = null;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(
             async token =>
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+                doubt = await HoldDocumentsAsync(tableDefId, token).ConfigureAwait(false)
+                    ? await RowMonthFillDoubts.FindAsync(db, tableDefId, token).ConfigureAwait(false)
+                    : "its documents are being changed right now";
+                if (doubt is not null)
+                {
+                    return;
+                }
+
                 foreach (var row in rows)
                 {
                     if (months.TryGetValue(row.Id, out var month))
@@ -151,37 +169,48 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
                 await transaction.CommitAsync(token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
-        await metadata.InvalidateAsync(versionId, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>The first month, other than the first of its year, with a value a person typed; <c>null</c> - none.</summary>
-    /// <remarks>Month by month, so that each reading goes to one partition. A copy of the sheet keeps its months apart and does not count.</remarks>
-    private async Task<int?> TypedOutsideFirstMonthAsync(int tableDefId, CancellationToken ct)
-    {
-        var periods = await db.Periods.AsNoTracking().Select(p => p.PeriodKeyValue).Distinct().OrderBy(p => p).ToListAsync(ct).ConfigureAwait(false);
-        foreach (var period in periods)
+        if (doubt is null)
         {
-            var typed = await (
-                    from instance in db.TableInstances.AsNoTracking()
-                    where instance.PeriodKeyValue == period && instance.TableDefId == tableDefId && instance.SheetCopyId == null
-                    join document in db.Documents.AsNoTracking() on instance.DocumentId equals document.Id
-                    where db.Periods.Any(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue / 100 == period / 100 && p.PeriodKeyValue < period)
-                    join row in db.TableRows.AsNoTracking() on new { Period = instance.PeriodKeyValue, Instance = instance.Id }
-                        equals new { Period = row.PeriodKeyValue, Instance = row.TableInstanceId }
-                    where !row.IsDeleted
-                    join cell in db.CellValues.AsNoTracking() on new { Period = row.PeriodKeyValue, Row = row.Id }
-                        equals new { Period = cell.PeriodKeyValue, Row = cell.TableRowId }
-                    where !cell.IsCalculated && !cell.IsEmpty
-                    select cell.TableRowId)
-                .AnyAsync(ct)
-                .ConfigureAwait(false);
-            if (typed)
-            {
-                return period;
-            }
+            await metadata.InvalidateAsync(versionId, ct).ConfigureAwait(false);
         }
 
-        return null;
+        return doubt;
+    }
+
+    /// <summary>
+    /// Takes the documents that have the table, or the sheet of it, for this transaction. Every writer of a document and every submission holds
+    /// the same lock shared (<see cref="SheetEditGate.StructureResourceOf"/>): what they have begun is finished first.
+    /// </summary>
+    /// <returns><c>false</c> - somebody did not finish in time.</returns>
+    private async Task<bool> HoldDocumentsAsync(int tableDefId, CancellationToken ct)
+    {
+        var documents = await db.TableInstances.AsNoTracking().Where(i => i.TableDefId == tableDefId).Select(i => i.DocumentId)
+            .Union(db.DocumentSheets.AsNoTracking()
+                .Where(d => db.TableDefs.Any(t => t.Id == tableDefId && t.SheetDefId == d.SheetDefId)).Select(d => d.DocumentId))
+            .OrderBy(d => d)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var resources = JsonSerializer.Serialize(documents.Select(SheetEditGate.StructureResourceOf));
+        var codes = await db.Database
+            .SqlQuery<int>(
+                $"""
+                 DECLARE @code int = 0, @resource nvarchar(255);
+                 DECLARE documents CURSOR LOCAL FAST_FORWARD FOR
+                     SELECT CONVERT(nvarchar(255), j.value) FROM OPENJSON({resources}) AS j ORDER BY CONVERT(int, j.[key]);
+                 OPEN documents;
+                 FETCH NEXT FROM documents INTO @resource;
+                 WHILE @@FETCH_STATUS = 0 AND @code >= 0
+                 BEGIN
+                     EXEC @code = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+                     FETCH NEXT FROM documents INTO @resource;
+                 END
+                 CLOSE documents;
+                 DEALLOCATE documents;
+                 SELECT @code AS Value;
+                 """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return codes.Single() >= 0;
     }
 
     private static async Task<State?> StateAsync(EcrDbContext db, string key, CancellationToken ct)
@@ -224,10 +253,10 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
     private static partial void LogUnproven(ILogger logger, string table, int versionId, string reason);
 
     [LoggerMessage(Level = LogLevel.Error,
-        Message = "Table {Table} of template version {VersionId} holds its months in rows, but a value was typed into {Month}, which is not the first "
-                  + "month of its year: nothing is changed, or the value would not be seen any more. Every start tries again.")]
-    private static partial void LogTyped(ILogger logger, string table, int versionId, int month);
+        Message = "Table {Table} of template version {VersionId} holds its months in rows, but it stays a separate copy in every month: {Reason}. "
+                  + "One table of the year would lose or change what these months show. Every start tries again.")]
+    private static partial void LogLeft(ILogger logger, string table, int versionId, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Months of the rows of year tables: not queued ({Type}: {Error}); the next start tries again.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Months of the rows of year tables: not decided ({Type}: {Error}); the next start tries again.")]
     private static partial void LogStopped(ILogger logger, string type, string error);
 }

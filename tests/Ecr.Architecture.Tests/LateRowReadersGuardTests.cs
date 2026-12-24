@@ -116,6 +116,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs"] = (Use.Whole, 1, "Deletes a project."),
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] = (Use.Whole, 1, "Documents that use a registry entry."),
         ["src/Ecr.Infrastructure/Persistence/RowLockStore.cs"] = (Use.Known, 2, "Rows a lock names, by key."),
+        ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = (Use.Whole, 2, "Whether two months keep the same rows and values, once after the update; shows nothing."),
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (Use.Store, 21, "The rows themselves; it creates them and answers for an instance. Never filter here: the first month holds the rows of the whole year."),
         ["src/Ecr.Infrastructure/Persistence/RuleCoverageReader.cs"] = (Use.Whole, 1, "Combinations of values no rule covers."),
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] = (Use.Known, 2, "Which rows changed since a moment, so that an open page reads them again."),

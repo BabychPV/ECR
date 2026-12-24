@@ -8,9 +8,11 @@ approved number could change after an edit of another month.
 may change: an approved January locks the rows of January only. A calculation never writes a row of an approved month, and the rows after it
 calculate with the approved number.
 
-**After the update.** One background job (*Record the months of rows in year tables*) gives the rows their months, only where the table proves
-them: twelve blocks of the same size, each named by a month. Its log names every table it left alone and why. A table with a value typed into
-another month than the first one is not changed, or that value would not be seen any more; it is named in the log as an error.
+**After the update.** The first start gives the rows their months, before anyone can work, and only where the table proves them: twelve blocks
+of the same size, each named by a month. A table stays a separate copy in every month where the change could lose or alter something: a value was
+typed into another month than the first one, a submitted or approved month shows other numbers than the first one, a month is in the archive, a
+methodology gives results in the table, or its documents are in use. The log of the application names every such table and the reason, and every
+start tries again.
 
 **In the template editor** a row has the field *Month*, for tables of the layout *Separate instance per period*. A published version is not changed;
 a wrong month is corrected in a new version.

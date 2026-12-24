@@ -78,6 +78,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/TemplatePackageDraftWriter.cs"] = (Use.Definition, 1, "Import of a template."),
         ["src/Ecr.Infrastructure/Persistence/TemplatePackageReader.cs"] = (Use.Definition, 1, "Export of a template."),
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] = (Use.Definition, 1, "Deletes a version nobody uses."),
+        ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = (Use.Definition, 1, "Whether a methodology gives results in a table; reads no result."),
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs"] = (Use.Definition, 2, "Copies a version."),
         ["src/Ecr.Infrastructure/Persistence/VersionSourceReader.cs"] = (Use.Definition, 1, "Converts a methodology to a script."),
         ["src/Ecr.Infrastructure/Persistence/WhereUsedStore.cs"] = (Use.Definition, 1, "Where a methodology is used."),

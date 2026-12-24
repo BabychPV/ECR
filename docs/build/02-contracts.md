@@ -3940,17 +3940,6 @@ public interface IReportViewsJob : IBackgroundJob;
 public sealed record ReportViewsTask(int TemplateId);
 ```
 
-#### `IRowMonthFillJob`
-
-fx-month-rows-two-numbers: одна фонова задача після оновлення записує місяць верхніх рядків річних таблиць із місяцями в рядках
-(`cfg.RowDef.MonthNumber`), лише де таблиця це доводить (`RowMonthProof`) і де ніхто не вводив значень поза першим місяцем року.
-Такій таблиці ставиться розкладка `PerPeriodInstance` (у річному аркуші - одна копія на рік). Чисел не змінює й перерахунку не
-ставить, лише перегенерацію вʼюх звітів. Стан - `Template.RowMonthsFilled` у `sys_ecr.SystemSetting`.
-
-```csharp
-public interface IRowMonthFillJob : IBackgroundJob; // Target = "row-months"
-```
-
 #### `IRegistryUseCompletionJob`
 
 fx-registry-use-complete: одна фонова задача після старту дописує, які довідники читають версії, опубліковані до цього правила
