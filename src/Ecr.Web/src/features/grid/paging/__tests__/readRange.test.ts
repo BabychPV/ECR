@@ -4,7 +4,7 @@ import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
 import { compactSlice } from '../../sliceFetch';
 import { readRange } from '../loadRange';
-import { PlaceholderRow } from '../pagedSource';
+import { composeSlice, PlaceholderRow } from '../pagedSource';
 import type { SliceFrame } from '../pageFetch';
 
 /** The rows of a copy: in portions, in the order that is shown, and never into the cache. */
@@ -48,5 +48,15 @@ describe('readRange', () => {
     await expect(read(moved.client, null)).rejects.toThrow();
     expect(moved.asked).toHaveLength(1);
     expect(moved.client.getQueryData<SliceFrame>(queryKeys.slices.frame(1, 202609))?.rowsetToken).toBe('t2');
+  });
+
+  it('the table was read again after the rows were chosen: the positions are of the old order, nothing is asked or given', async () => {
+    const { client, asked } = stand(() => ({ keys: ['x', 'y'], token: 't2' }));
+    const key = queryKeys.slices.frame(At.tableInstanceId, At.periodKey);
+    const chosen = client.getQueryData<SliceFrame>(key) as SliceFrame;
+    const view = composeSlice(chosen, new Map());
+    client.setQueryData(key, { ...chosen, rowsetToken: 't2' });
+    await expect(readRange(client, 1, At, view, null, 0, 1, new AbortController().signal)).rejects.toThrow();
+    expect(asked).toEqual([]);
   });
 });
