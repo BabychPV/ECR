@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// arranged and kept from being refreshed by themselves until the end of the test.
 /// <para>
 /// The limit is on every operator that reads a table: its index once, or a few rows and pages per document that has a run in the month. So
-/// it doesn't depend on what other tests left in the database. Documents and runs of other months are added on purpose: a reader that
+/// it doesn't depend on what other tests left in the database: their projects, registries and formulas are counted into it. Documents and runs of other months are added on purpose: a reader that
 /// looks each of them up, or scans all runs ever made, is over the limit also in an empty database.
 /// </para>
 /// <para>
@@ -77,11 +77,13 @@ public sealed partial class DocumentStaleResultsStoreTests
             var command = Assert.Single(capture.Commands);
             var months = await db.CalculationRuns.Where(r => r.PeriodKey == Period && r.Status == "Current")
                 .Select(r => new { r.ProjectId, r.DocumentId }).ToListAsync();
-            var projects = months.Where(r => r.DocumentId == null).Select(r => r.ProjectId).ToList();
-            var withRun = months.Count + await db.Documents.CountAsync(d => projects.Contains(d.ProjectId));
+            var ofProject = months.Where(r => r.DocumentId == null).Select(r => r.ProjectId).ToList();
+            var withRun = months.Count + await db.Documents.CountAsync(d => ofProject.Contains(d.ProjectId));
             var read = reader == "page" ? page.Length : withRun;
-            var pairs = reader == "page" ? page.Length * await db.RegistryDefs.CountAsync() : 0;
-            var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, read, pairs);
+            var uses = await db.RegistryUses.CountAsync();   // formulas of all tests that read a registry
+            var pairs = reader == "page" ? page.Length * (await db.RegistryDefs.CountAsync() + uses) : uses;
+            var projects = reader == "page" ? 0 : await db.Projects.CountAsync();
+            var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, read, pairs, projects);
             Assert.True(over.Count == 0, $"{read} documents, {pairs} pairs with a registry, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
 
             if (reader == "page")
@@ -90,7 +92,7 @@ public sealed partial class DocumentStaleResultsStoreTests
                 const string Seek = "WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))";
                 Assert.Contains(Seek, command.Text, StringComparison.Ordinal);
                 var scan = command.Text.Replace(Seek, "WITH (FORCESCAN, INDEX(UX_CalculationRun_Current))", StringComparison.Ordinal);
-                over = await OverLimitAsync(command with { Text = scan + "\nOPTION (RECOMPILE, LOOP JOIN, NO_PERFORMANCE_SPOOL)" }, read, pairs);
+                over = await OverLimitAsync(command with { Text = scan + "\nOPTION (RECOMPILE, LOOP JOIN, NO_PERFORMANCE_SPOOL)" }, read, pairs, projects);
                 Assert.True(
                     over.Exists(o => o.Contains("[UX_CalculationRun_Current]", StringComparison.Ordinal)), $"a scan per document passed:\n{_operators}");
             }
@@ -226,8 +228,9 @@ public sealed partial class DocumentStaleResultsStoreTests
     /// </summary>
     /// <param name="command">The statement.</param>
     /// <param name="documents">Documents it reads.</param>
-    /// <param name="pairs">Pairs "document, registry" it compares: a row and one seek (up to 3 pages) for each.</param>
-    private async Task<List<string>> OverLimitAsync(CapturedCommand command, int documents, int pairs)
+    /// <param name="pairs">Pairs "document, registry" it compares, or formulas that read a registry: a row and one seek (up to 3 pages) for each.</param>
+    /// <param name="projects">Projects of the database: the month is looked up once in each (<c>RunsOfMonth</c>).</param>
+    private async Task<List<string>> OverLimitAsync(CapturedCommand command, int documents, int pairs, int projects)
     {
         XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var operators = XDocument.Parse(await ActualPlanAsync(command)).Descendants(ns + "RelOp").ToList();
@@ -250,7 +253,8 @@ public sealed partial class DocumentStaleResultsStoreTests
             var once = name is null || name == "[CalculationRun].[PK_CalculationRun]" ? default : sizes.GetValueOrDefault(name);
             var spool = source is null && name!.EndsWith("Spool", StringComparison.Ordinal);
             var (rows, pages) = (Sum("ActualRowsRead", "ActualRows"), Sum("ActualLogicalReads"));
-            if ((source is not null || spool) && (rows > once.Rows + (5L * documents) + pairs || pages > once.Pages + (20L * documents) + (3L * pairs)))
+            var seeks = name == "[CalculationRun].[UX_CalculationRun_Current]" ? 3L * projects : 0;
+            if ((source is not null || spool) && (rows > once.Rows + (5L * documents) + pairs || pages > once.Pages + (20L * documents) + (3L * pairs) + seeks))
             {
                 over.Add($"{(string?)op.Attribute("NodeId")} {name}: rows {rows} of {once.Rows}, pages {pages} of {once.Pages}");
             }
