@@ -1832,6 +1832,35 @@ public sealed class RecalculationService(
             .ReadCellsAsync([.. batch.SelectMany(item => item.Records.Select(r => r.Address))], ct)
             .ConfigureAwait(false);
 
+        // The journal goes first: it needs only the old values, already read, and locks nothing an edit asks for. The rows and the
+        // cells are held from the write below to the commit, so an edit of them no longer waits for the journal too. One transaction:
+        // the values and the journal are committed or rolled back together, whatever their order.
+        await cellStore.LimitLockWaitAsync(ct).ConfigureAwait(false);
+
+        // ⛔ `DAT-02` п. 2: аудит пишеться рівно по `Records`, тобто по тому,
+        // що ПІШЛО в `upserts`. Фільтр незміненого стоїть в `Evaluate` — до
+        // того, як комірка потрапить у цей список, — саме тому, щоб журнал і
+        // сховище не могли розійтися: другого переліку, який довелося б
+        // тримати в тому самому стані, тут немає.
+        await audit.WriteCellChangesAsync(
+            [.. batch.SelectMany(item =>
+            {
+                var rowKeyByRowId = rowKeyByRowIdByInstance.TryGetValue(item.Target, out var found)
+                    ? found
+                    : new Dictionary<long, string>();
+
+                return item.Records.Select(r => new CellChangeRecord(
+                    now, r.Address, documentId,
+                    RowKey: rowKeyByRowId.GetValueOrDefault(r.Address.TableRowId, string.Empty),
+                    OldValue: Was(previous, r.Address),
+                    NewValue: Describe(r.Value),
+                    SystemUserId,
+                    Origin: "Recalculation",
+                    isLateEdit(item.Target, r),
+                    CorrelationId: correlationId));
+            })],
+            ct).ConfigureAwait(false);
+
         await cellStore.ApplyBatchAsync(
             [.. batch.Select(item => new CellChangeSet(
                         item.Target,
@@ -1876,30 +1905,6 @@ public sealed class RecalculationService(
                             .. item.Records.Where(r => !previous.ContainsKey(r.Address)).Select(r => r.Address.TableRowId).Distinct(),
                         ],
                     })],
-            ct).ConfigureAwait(false);
-
-        // ⛔ `DAT-02` п. 2: аудит пишеться рівно по `Records`, тобто по тому,
-        // що ПІШЛО в `upserts`. Фільтр незміненого стоїть в `Evaluate` — до
-        // того, як комірка потрапить у цей список, — саме тому, щоб журнал і
-        // сховище не могли розійтися: другого переліку, який довелося б
-        // тримати в тому самому стані, тут немає.
-        await audit.WriteCellChangesAsync(
-            [.. batch.SelectMany(item =>
-            {
-                var rowKeyByRowId = rowKeyByRowIdByInstance.TryGetValue(item.Target, out var found)
-                    ? found
-                    : new Dictionary<long, string>();
-
-                return item.Records.Select(r => new CellChangeRecord(
-                    now, r.Address, documentId,
-                    RowKey: rowKeyByRowId.GetValueOrDefault(r.Address.TableRowId, string.Empty),
-                    OldValue: Was(previous, r.Address),
-                    NewValue: Describe(r.Value),
-                    SystemUserId,
-                    Origin: "Recalculation",
-                    isLateEdit(item.Target, r),
-                    CorrelationId: correlationId));
-            })],
             ct).ConfigureAwait(false);
     }
 
