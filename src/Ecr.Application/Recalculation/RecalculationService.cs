@@ -1288,12 +1288,14 @@ public sealed class RecalculationService(
                 o.Address.ColumnDefId, o.Kind!, o.ErrorCode!, o.Source?.PeriodKey, o.Source?.TableDefId,
                 o.Source?.RowKey, o.Source?.ColumnDefId)));
 
+        var fullRun = dirty is null && crossPeriodSources is null;
+        var targetFormulas = targets.ToHashSet();
+        var liveFormulas = formulas.Keys.ToHashSet();
         var errorDelta = formulaErrors is null
             ? FormulaErrorDelta.Empty
             : FormulaErrorDelta.Build(
                 errors, persisted, instance.DocumentId, instanceByTable, instances,
-                fullRun: dirty is null && crossPeriodSources is null,
-                targetFormulas: targets.ToHashSet(), liveFormulas: formulas.Keys.ToHashSet(), now: clock.UtcNow);
+                fullRun, targetFormulas, liveFormulas, now: clock.UtcNow);
 
         // The source is named only if one value of one other month started the pass.
         var changedIn = crossPeriodSources?.Select(s => (s.SourceSequence, s.TableDefId, s.ColumnDefId)).Distinct().ToList() is [var one]
@@ -1302,7 +1304,8 @@ public sealed class RecalculationService(
         var marks = formulaErrors is null
             ? null
             : new ApprovedMonthMarks(
-                [.. persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)], errors.Outcomes, changedIn);
+                [.. persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)], errors.Outcomes, changedIn,
+                IsGone: formula => fullRun && (targetFormulas.Contains(formula) || !liveFormulas.Contains(formula)));
 
         if (written == 0 && errorDelta.IsEmpty && marks?.Touched != true)
         {

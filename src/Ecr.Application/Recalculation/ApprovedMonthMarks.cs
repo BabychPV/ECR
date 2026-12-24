@@ -13,13 +13,18 @@ namespace Ecr.Application.Recalculation;
 /// <param name="Stored">Marks of the period, as stored.</param>
 /// <param name="Outcomes">Every cell this pass worked out.</param>
 /// <param name="ChangedIn">The value whose change started the pass; <c>null</c> - not one, or not known.</param>
+/// <param name="IsGone">
+/// Whether the formula of a cell this pass did not work out would have been calculated by it, or does not exist any more: then the mark is of a
+/// cell that is not calculated now. Never true for a pass over a part of the cells.
+/// </param>
 internal sealed record ApprovedMonthMarks(
     IReadOnlyList<FormulaErrorRow> Stored,
     IReadOnlyDictionary<CellAddress, FormulaCellOutcome> Outcomes,
-    (int PeriodKey, int TableDefId, int ColumnDefId)? ChangedIn)
+    (int PeriodKey, int TableDefId, int ColumnDefId)? ChangedIn,
+    Func<int, bool> IsGone)
 {
-    /// <summary>Some mark was worked out again: it may have to go, although nothing is written.</summary>
-    public bool Touched => Stored.Any(IsWorkedOut);
+    /// <summary>Some mark was worked out again or lost its cell: it may have to go, although nothing is written.</summary>
+    public bool Touched => Stored.Any(m => IsWorkedOut(m) || IsLeftOver(m));
 
     /// <summary>What to write and what to remove.</summary>
     /// <param name="documentId">Document.</param>
@@ -52,8 +57,10 @@ internal sealed record ApprovedMonthMarks(
             }
         }
 
-        return (upserts, [.. Stored.Where(m => IsWorkedOut(m) && !still.Contains(m.Address)).Select(m => m.Address)]);
+        return (upserts, [.. Stored.Where(m => IsLeftOver(m) || (IsWorkedOut(m) && !still.Contains(m.Address))).Select(m => m.Address)]);
     }
+
+    private bool IsLeftOver(FormulaErrorRow mark) => !Outcomes.ContainsKey(mark.Address) && IsGone(mark.FormulaDefId);
 
     private bool IsWorkedOut(FormulaErrorRow mark) => Outcomes.TryGetValue(mark.Address, out var outcome) && outcome.Kind is null;
 }
