@@ -27,6 +27,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         await using var db = Context();
         db.Documents.AddRange(Enumerable.Range(1, 1000).Select(i => new Document(project, $"WAIT{project}_{i}", 1, DateTime.UtcNow)));
         await db.SaveChangesAsync();
+        await DropWaitingIntentsAsync(db);
         var mark = $"wait-{Guid.NewGuid():N}"[..20];
         var measured = new List<(int Waiting, bool Fresh, int Commands, long Pages)>();
         try
@@ -68,4 +69,11 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
         Task StatisticsAsync() => db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress WITH FULLSCAN; UPDATE STATISTICS doc.Document;");
     }
+
+    /// <summary>
+    /// The intents that earlier classes left in the shared database: a write of the integration stores one, and no dispatcher runs in the tests.
+    /// While any project has a waiting intent, the gate finds the chosen sources, so the price would depend on which classes ran before.
+    /// </summary>
+    private static Task DropWaitingIntentsAsync(Ecr.Infrastructure.Persistence.EcrDbContext db)
+        => db.Database.ExecuteSqlRawAsync("DELETE FROM itg.RecalcOutbox WHERE DispatchedAt IS NULL;");
 }
