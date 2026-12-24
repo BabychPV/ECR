@@ -344,6 +344,10 @@ public static partial class StartupSequence
             LogReportViewsFailed(logger, ex.Message);
         }
 
+        // 5c) fx-registry-use-complete: which registries the versions published before this rule read. Too long for the start (42 s for 210
+        //     versions): one job, only while something is left. After step 5, so that the new job isn't taken for an abandoned one.
+        await RegistryUseCompletionBackfill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+
         Lap(logger, lap, "4b вʼюхи rpt.v_* (постановка)");
 
         // ⚠ Запас партицій окремим кроком тут більше не рахується: його

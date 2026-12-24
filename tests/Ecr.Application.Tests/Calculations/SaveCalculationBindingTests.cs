@@ -257,7 +257,7 @@ public sealed class SaveCalculationBindingTests
         await _audit.Received(1).WriteStructureChangeAsync(
             Arg.Is<StructureChangeRecord>(r =>
                 r.EntityType == "cfg.CalculationBinding"
-                && r.Operation == "Update"
+                && r.Operation == "Update" // No calculated month is reached, so the record does not mark.
                 && r.ChangedByUserId == 9
                 && r.OldJson!.Contains("\"matchJson\":\"{}\"", StringComparison.Ordinal)
                 && r.OldJson.Contains("\"isActive\":true", StringComparison.Ordinal)

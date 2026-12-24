@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Issues of one document over the requested months.</summary>
 /// <param name="Errors">Issues that block submission.</param>
 /// <param name="Warnings">The other issues.</param>
-internal readonly record struct DocumentIssueCount(int Errors, int Warnings)
+/// <param name="AtLeast">There may be more: a month was not checked since its source document or its results changed.</param>
+internal readonly record struct DocumentIssueCount(int Errors, int Warnings, bool AtLeast = false)
 {
     /// <summary>What the Issues panel shows as «Whole document».</summary>
     public int Total => Errors + Warnings;
@@ -38,27 +40,32 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings)
 /// <item>nothing of a sheet that is excluded from the document is counted.</item>
 /// </list>
 /// <para>
-/// Not counted, unlike in the panel: warnings about the source document (its month is empty, ambiguous, or changed after approval).
-/// They are found per document from its results and cells, which a list of documents cannot afford.
+/// Issues of the source document come from <see cref="DocumentSourceNotes"/>, read once for the whole list: a month of the source that
+/// is not approved, or no source at all, is counted as it is now; an empty or ambiguous month is counted by the check of the document
+/// (<see cref="CheckSourceNote"/>). Where that check is older than the source or the results: <see cref="DocumentIssueCount.AtLeast"/>.
+/// A source changed after the approval is not counted here: the list row marks it itself.
 /// </para>
 /// <para>
 /// ⛔ No reader here: the number covers the whole document. A reader who does not see all of it gets no number
 /// (<c>DocumentSheetVisibility.For</c>, and the same condition in <c>DocumentListSummaryStore</c>).
 /// </para>
 /// <para>
-/// One command for any number of documents. The findings themselves are not read: a check is saved with its counts at the start of its
-/// text (<see cref="CheckIssueCounts"/>). Only a check saved before that, or with too many sheets for it, is counted from its findings.
+/// One command for any number of documents, and the same number of commands for their sources. The findings themselves are not
+/// read: a check is saved with its counts at the start of its text (<see cref="CheckIssueCounts"/>). Only a check saved before that, or with too many sheets for it, is counted from its findings.
 /// </para>
 /// </remarks>
 internal static class DocumentIssueCounts
 {
     private const string Sql = $"""
         SET NOCOUNT ON;
-        DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY);
-        INSERT INTO @docs (d) SELECT DISTINCT CAST(j.value AS bigint) FROM OPENJSON(@issueDocuments) j;
+        DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY, j int NOT NULL, t int NULL);
+        INSERT INTO @docs (d, j, t)
+        SELECT d.Id, d.ProjectId, d.TemplateId
+        FROM (SELECT DISTINCT CAST(j.value AS bigint) AS id FROM OPENJSON(@issueDocuments) j) x
+        JOIN doc.Document d WITH (FORCESEEK(PK_Document (Id))) ON d.Id = x.id;
         IF @issueProjects IS NULL OR @issueProjects <> N'[]'
-            INSERT INTO @docs (d)
-            SELECT d.Id FROM doc.Document d
+            INSERT INTO @docs (d, j, t)
+            SELECT d.Id, d.ProjectId, d.TemplateId FROM doc.Document d
             WHERE (@issueProjects IS NULL OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON(@issueProjects) j))
               AND NOT EXISTS (SELECT 1 FROM @docs x WHERE x.d = d.Id);
 
@@ -74,18 +81,47 @@ internal static class DocumentIssueCounts
                      WHERE v.DocumentId = m.DocumentId AND v.PeriodKey = m.PeriodKey
                      ORDER BY v.RunAt DESC, v.Id DESC) latest;
 
+        -- Months of documents that read a source document, with what is wrong with the source.
+        DECLARE @notes TABLE (j int NOT NULL, t int NULL, p int NOT NULL, na int NOT NULL, ms int NOT NULL,
+                              st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, d bigint NULL, INDEX ix CLUSTERED (j, p));
+        INSERT INTO @notes (j, t, p, na, ms, st, d)
+        SELECT k.j, k.t, k.p, k.na, k.ms, k.st, k.d
+        FROM OPENJSON(@issueSources) WITH (j int, t int, p int, na int, ms int, st nvarchar(64), d bigint) k;
+        DECLARE @sources TABLE (d bigint NOT NULL, j int NOT NULL, p int NOT NULL, na int NOT NULL, ms int NOT NULL,
+                                st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, PRIMARY KEY (d, p));
+        INSERT INTO @sources (d, j, p, na, ms, st)
+        SELECT x.d, x.j, k.p, k.na, k.ms, k.st
+        FROM @docs x
+        JOIN @notes k ON k.j = x.j AND (k.t = x.t OR (k.t IS NULL AND x.t IS NULL))
+        WHERE k.d IS NULL;
+        -- A document whose approval reads a source of its own.
+        UPDATE k SET ms = 1 FROM @notes o JOIN @sources k ON k.d = o.d AND k.p = o.p WHERE o.d IS NOT NULL;
+        -- An approved month of the document does not wait for the source any more.
+        UPDATE k SET na = 0 FROM @sources k
+        WHERE k.na > 0
+          AND EXISTS (SELECT 1 FROM wf.ApprovalState a WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState a
+                          WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL AND a.Status <> @issueApproved);
+
         -- Its counts are at the start of its text: only the start is read, once.
         DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, head nvarchar(4000) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, p));
         INSERT INTO @heads (d, p, id, head)
         SELECT c.d, c.p, c.id, CAST(v.MessagesJson AS nvarchar(4000))
         FROM @checks c
         JOIN wf.ValidationResult v ON v.Id = c.id
-        WHERE c.found > 0;
+        WHERE c.found > 0 OR @issueSources <> N'[]';
         DECLARE @saved TABLE (
             d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, counts nvarchar(4000) COLLATE DATABASE_DEFAULT NULL,
             rowsAt int NOT NULL, PRIMARY KEY (d, p));
         INSERT INTO @saved (d, p, id, counts, rowsAt)
-        SELECT e.d, e.p, e.id, CASE WHEN f.at > 0 THEN SUBSTRING(e.head, 2, f.at - 2) END, f.at + 1
+        SELECT e.d, e.p, e.id,
+               -- The first version also counted the gates about the source, which are read live now: where there is a source, the
+               -- findings are counted instead, until the next check of the month.
+               CASE WHEN f.at > 0
+                     AND (LEFT(e.head, LEN(@issueSavedStart) + 1) = N'[' + @issueSavedStart
+                          OR NOT EXISTS (SELECT 1 FROM @sources k WHERE k.d = e.d AND k.p = e.p))
+                    THEN SUBSTRING(e.head, 2, f.at - 2) END,
+               f.at + 1
         FROM @heads e
         CROSS APPLY (SELECT CASE WHEN LEFT(e.head, LEN(@issueCountsMarker) + 1) = N'[' + @issueCountsMarker
                                  THEN CHARINDEX(N',' + @issueRowsMarker, e.head) ELSE 0 END AS at) f;
@@ -102,7 +138,7 @@ internal static class DocumentIssueCounts
         DECLARE @findings TABLE (
             d bigint NOT NULL, p int NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NULL,
             isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL);
-        IF EXISTS (SELECT 1 FROM @saved WHERE counts IS NULL)
+        IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.id = s.id WHERE s.counts IS NULL AND c.found > 0)
         BEGIN
             INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty)
             SELECT q.d, q.p, m.TableDefId, m.RowKey, CASE WHEN m.Severity = 2 THEN 1 ELSE 0 END,
@@ -214,8 +250,34 @@ internal static class DocumentIssueCounts
         JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
         WHERE NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = e.DocumentId AND h.code = s.Code AND h.copy = ISNULL(e.SheetCopyId, 0));
 
-        SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings
+        DECLARE @older TABLE (d bigint NOT NULL PRIMARY KEY);
+        IF @issueExact = 1
+            INSERT INTO @older (d)
+            SELECT DISTINCT k.d
+            FROM @sources k
+            -- At most one current run of the document and one of the whole project: two seeks, not all runs of the month for each document.
+            CROSS APPLY (SELECT MAX(two.Id) AS id
+                         FROM (SELECT r.Id FROM calc.CalculationRun r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.ProjectId = k.j AND r.PeriodKey = k.p AND r.DocumentId = k.d
+                                 AND r.CalcSubjectId IS NULL AND r.Status = N'{CalculationRun.CurrentStatus}'
+                               UNION ALL
+                               SELECT r.Id FROM calc.CalculationRun r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.ProjectId = k.j AND r.PeriodKey = k.p AND r.DocumentId IS NULL
+                                 AND r.CalcSubjectId IS NULL AND r.Status = N'{CalculationRun.CurrentStatus}') two) run
+            LEFT JOIN @heads h ON h.d = k.d AND h.p = k.p
+            WHERE k.st IS NOT NULL AND run.id IS NOT NULL
+              AND (h.head IS NULL OR LEFT(h.head, LEN(@issueSavedStart) + 1) <> N'[' + @issueSavedStart
+                   OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), LEFT(h.head, 200)) = 0);
+
+        SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
+               CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast
         FROM (
+            SELECT k.d, k.na + k.ms AS errors, 0 AS warnings FROM @sources k WHERE k.na + k.ms > 0
+            UNION ALL
+            SELECT q.d, 0, CAST(JSON_VALUE(q.counts, '$.IssueCounts.src.n') AS int)
+            FROM @saved q
+            WHERE JSON_VALUE(q.counts, '$.IssueCounts.src.n') > N'0'
+            UNION ALL
             SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
             UNION ALL
             SELECT k.d, k.e - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END, k.w - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END
@@ -247,37 +309,43 @@ internal static class DocumentIssueCounts
     /// calculation problem: «not known», which is not zero.
     /// </summary>
     /// <param name="db">Context.</param>
+    /// <param name="sources">Notes about source documents; <c>null</c> (tests) — none.</param>
     /// <param name="documentIds">Documents of the page.</param>
     /// <param name="months">Month or year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> OfDocumentsAsync(
-        EcrDbContext db, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
+        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
         => documentIds.Count == 0
             ? new Dictionary<long, DocumentIssueCount>()
-            : await ReadAsync(db, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
+            : await ReadAsync(db, sources, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
 
     /// <summary>
     /// Documents with at least one issue, as JSON for the summary query. Only documents of the reader's projects are counted; the finer
     /// limits (hidden sheets, a limited role) are applied by the summary query.
     /// </summary>
     /// <param name="db">Context.</param>
+    /// <param name="sources">Notes about source documents; <c>null</c> (tests) — none.</param>
     /// <param name="projectIds">Projects of the reader; <c>null</c> — all.</param>
     /// <param name="documentIds">Documents opened to the reader outside those projects.</param>
     /// <param name="months">Month or year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<string> WithIssuesJsonAsync(
-        EcrDbContext db, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
+        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
         CancellationToken ct)
         => JsonSerializer.Serialize(
-            (await ReadAsync(db, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
+            (await ReadAsync(db, sources, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
                 .Where(d => d.Value.Total > 0)
                 .Select(d => d.Key)
                 .Order());
 
     private static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> ReadAsync(
-        EcrDbContext db, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
+        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
         bool exact, CancellationToken ct)
     {
+        IReadOnlyList<SourceNote> notes = sources is null
+            ? []
+            : await sources.OfListAsync(documentIds, projectIds, months, withState: exact, ct).ConfigureAwait(false);
+
         // Not composed (ToListAsync): a batch with table variables cannot be a subquery.
         var rows = await db.Database
             .SqlQueryRaw<Row>(
@@ -287,19 +355,23 @@ internal static class DocumentIssueCounts
                 new SqlParameter("@issueFrom", months.From),
                 new SqlParameter("@issueTo", months.To),
                 Text("@issueCountsMarker", CheckIssueCounts.CountsMarker),
+                Text("@issueSavedStart", CheckIssueCounts.SavedStart),
+                new SqlParameter("@issueApproved", (int)DocumentStatus.Approved),
+                Text("@issueNoteEnd", "}"),
                 Text("@issueRowsMarker", CheckIssueCounts.RowsMarker),
                 new SqlParameter("@issueExact", exact),
-                Text("@issueShortLivedGates", JsonSerializer.Serialize(SheetMonthState.ShortLivedGateKeys)))
+                Text("@issueShortLivedGates", JsonSerializer.Serialize(CheckIssueCounts.LiveGateKeys)),
+                Text("@issueSources", SourceNote.Json(notes)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return rows.ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings));
+        return rows.ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings, r.AtLeast));
     }
 
     private static SqlParameter Text(string name, string? value)
         => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = (object?)value ?? DBNull.Value };
 
     /// <summary>Row of the query; the column names are the property names.</summary>
-    public sealed record Row(long DocumentId, int Errors, int Warnings);
+    public sealed record Row(long DocumentId, int Errors, int Warnings, bool AtLeast);
 }
 
 /// <summary>Months whose issues are counted, both ends included.</summary>

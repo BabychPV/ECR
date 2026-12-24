@@ -183,6 +183,11 @@ public sealed class ExcelExporter(
             .ReadSlicesAsync(instanceIds, periodKey, ct)
             .ConfigureAwait(false);
 
+        // R4: the workbook has the rows of the grid.
+        (rowIdsBatch, slicesBatch) = await Ecr.Application.Security.LateRows
+            .LeaveOutAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, periodKey, rowIdsBatch, slicesBatch, ct)
+            .ConfigureAwait(false);
+
         // CELL-STYLE L3b: user formatting is style, so only with styles; ONE batch query per document.
         // Lies between the column style and conditional formatting (as a layer in the grid); reverse import ignores it.
         var userStyles = options.IncludeStyles && cellStyles is not null

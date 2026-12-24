@@ -707,9 +707,7 @@ public sealed class ScriptCalculationModule(
     {
         var entries = new Dictionary<string, long>(StringComparer.Ordinal);
         var registryCodes = refs.Select(r => r.RegistryCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var definitions = (await registryStore.FindDefinitionsAsync(registryCodes, ct).ConfigureAwait(false) ?? [])
-            .GroupBy(d => d.Code, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+        var definitions = await JobBatchedReads.RegistryIdsAsync(registryStore, registryCodes, ct).ConfigureAwait(false);
 
         foreach (var registry in refs
                      .Where(r => definitions.ContainsKey(r.RegistryCode))
@@ -741,14 +739,14 @@ public sealed class ScriptCalculationModule(
     /// <summary>Id довідників знімка: названі кодами й довідники колонок Lookup методології.</summary>
     private async Task<IReadOnlyList<int>> ResolveRegistryIdsAsync(int methodologyId, List<string> codes, CancellationToken ct)
     {
-        var definitions = codes.Count == 0
+        IEnumerable<int> named = codes.Count == 0
             ? []
-            : await registryStore!.FindDefinitionsAsync(codes, ct).ConfigureAwait(false);
+            : (await JobBatchedReads.RegistryIdsAsync(registryStore!, codes, ct).ConfigureAwait(false)).Values;
 
         // REGFIELD(row.Lookup, 'NAME') читає запис, що прийшов Lookup-колонкою, — довідники цих колонок
         // ідуть у той самий знімок (аудит L7-06).
         var lookups = await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false);
-        return [.. definitions.Select(d => d.Id).Concat(lookups).Distinct().Order()];
+        return [.. named.Concat(lookups).Distinct().Order()];
     }
 
     /// <summary>

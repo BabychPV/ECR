@@ -1,5 +1,6 @@
 ﻿// src/Ecr.Infrastructure/Persistence/RegistryUseStore.cs
 using System.Text.Json;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -44,8 +45,10 @@ public sealed class RegistryUseStore(EcrDbContext db) : IRegistryUseStore
         }
 
         db.RegistryUses.RemoveRange(rows.Where(u => u.Id > 0));
-        db.RegistryUses.AddRange(
-            wanted.Select(u => RegistryUse.ForMethodologyFormula(methodologyVersionId, u.FormulaCode!, u.RegistryDefId, fieldPath: null)));
+        var recorded = uses.Select(u => u.RegistryDefId).ToHashSet();
+        db.RegistryUses.AddRange(wanted
+            .Where(u => u.FormulaCode != RegistryReadReasons.Library || !recorded.Contains(u.RegistryDefId))
+            .Select(u => RegistryUse.ForMethodologyFormula(methodologyVersionId, u.FormulaCode!, u.RegistryDefId, fieldPath: null)));
         db.RegistryUses.AddRange(uses);
     }
 
@@ -75,5 +78,111 @@ public sealed class RegistryUseStore(EcrDbContext db) : IRegistryUseStore
             .ConfigureAwait(false);
         db.RegistryUses.AddRange(wanted.Select(w => RegistryUse.ForMethodologyFormula(
             w.versionId, MethodologyImplicitRegistryUses.RowFilter, w.Id, fieldPath: null)));
+    }
+
+    /// <inheritdoc />
+    public async Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(uses);
+        var formulas =
+            from formula in db.FormulaDefs
+            join table in db.TableDefs on formula.TableDefId equals table.Id
+            join sheet in db.SheetDefs on table.SheetDefId equals sheet.Id
+            where sheet.TemplateVersionId == templateVersionId
+            select formula.Id;
+        db.RegistryUses.RemoveRange(await db.RegistryUses
+            .Where(u => u.SourceKind == RegistryUse.TemplateFormulaSource && formulas.Contains(u.SourceId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false));
+        db.RegistryUses.AddRange(uses);
+    }
+
+    /// <inheritdoc />
+    public async Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryDefIds);
+        if (registryDefIds.Count == 0 && !readsCallerEntries)
+        {
+            return;
+        }
+
+        var imports = await (
+                from import in db.MethodologyImports.AsNoTracking()
+                join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
+                where version.Status != TemplateVersionStatus.Draft
+                select new { VersionId = version.Id, version.MethodologyId, import.ImportedMethodologyId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var reached = new HashSet<int> { libraryMethodologyId };
+        var importers = new Dictionary<int, int>();
+        for (var before = -1; before != importers.Count;)
+        {
+            before = importers.Count;
+            foreach (var import in imports.Where(i => reached.Contains(i.ImportedMethodologyId)))
+            {
+                importers[import.VersionId] = import.MethodologyId;
+            }
+
+            reached.UnionWith(importers.Values);
+        }
+
+        if (importers.Count == 0)
+        {
+            return;
+        }
+
+        var versionIds = importers.Keys.ToList();
+        var known = (await db.RegistryUses.AsNoTracking()
+                .Where(u => u.SourceKind == RegistryUse.MethodologyVersionSource && versionIds.Contains(u.SourceId))
+                .Select(u => new { u.SourceId, u.RegistryDefId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Select(u => (Version: u.SourceId, Registry: u.RegistryDefId))
+            .ToHashSet();
+        var wanted = versionIds.SelectMany(v => registryDefIds.Select(r => (Version: v, Registry: r, Reason: RegistryReadReasons.Library))).ToList();
+        if (readsCallerEntries)
+        {
+            var methodologyIds = importers.Values.Distinct().ToList();
+            var lookups = await (
+                    from binding in db.CalculationBindings.AsNoTracking()
+                    where methodologyIds.Contains(binding.MethodologyId)
+                    join column in db.ColumnDefs.AsNoTracking() on binding.TableDefId equals column.TableDefId
+                    where !column.IsDeleted && column.LookupRegistryDefId != null
+                    select new { binding.MethodologyId, RegistryId = column.LookupRegistryDefId!.Value })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            var references = (await db.RegistryFieldDefs.AsNoTracking()
+                    .Where(f => f.DataType == CellDataType.Lookup && f.RefRegistryDefId != null)
+                    .Select(f => new { f.RegistryDefId, Target = f.RefRegistryDefId!.Value })
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .ToLookup(f => f.RegistryDefId, f => f.Target);
+            foreach (var (version, methodologyId) in importers)
+            {
+                // What the run of the importer loads (RegistrySnapshotLoader): the entry can belong to any of these.
+                List<int> loaded =
+                [
+                    .. lookups.Where(l => l.MethodologyId == methodologyId).Select(l => l.RegistryId)
+                        .Concat(known.Where(k => k.Version == version).Select(k => k.Registry)).Concat(registryDefIds).Distinct(),
+                ];
+                var seen = loaded.ToHashSet();
+                for (var i = 0; i < loaded.Count; i++)
+                {
+                    loaded.AddRange(references[loaded[i]].Where(seen.Add));
+                }
+
+                wanted.AddRange(loaded.Select(r => (version, r, RegistryReadReasons.PossibleLookupColumn)));
+            }
+        }
+
+        foreach (var (version, registry, reason) in wanted)
+        {
+            if (known.Add((version, registry)))
+            {
+                db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version, reason, registry, fieldPath: null));
+            }
+        }
     }
 }

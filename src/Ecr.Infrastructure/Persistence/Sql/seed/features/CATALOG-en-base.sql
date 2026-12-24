@@ -3697,7 +3697,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'publish.problem.ambiguousReference', N'en', N'Formula {formula}: reference !{name} is found in {count} imports ({candidates}).', 1),
     (N'methodologies.columnNotFound', N'en', N'No column matches. Search by column code or by part of its header.', 1),
     (N'documents.calculationResultsStale', N'en', N'These results are out of date', 1),
-    (N'documents.calculationResultsStaleHint', N'en', N'The inputs changed after the last recalculation, so these numbers no longer match the data. Recalculate the sheet before submitting it.', 1),
+    (N'documents.calculationResultsStaleHint', N'en', N'The input data or the calculation settings changed after the last recalculation, so these numbers are out of date. Recalculate the sheet before submitting it.', 1),
     (N'methodologies.publications', N'en', N'Publication log', 1),
     (N'methodologies.publicationsEmpty', N'en', N'No version of this methodology has been published yet.', 1),
     (N'methodologies.publishedAt', N'en', N'Published', 1),
@@ -3913,8 +3913,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'integrationAudit.scheduleDependencyCleared', N'en', N'Dependency of collection schedule {id} cleared: schedule {deleted} of entity "{entity}" was deleted.', 1),
     -- COLL:p3-audit-key ── кінець секції ──
     -- COLL:stale-ui ── банер "результати застаріли" у картці документа; ru/kz — порцією COLL:stale-ui нижче ──
-    (N'document.staleResults.hint', N'en', N'Input data or the template version was changed after the last calculation. Recalculate to refresh the results.', 1),
-    (N'document.staleResults.hintSince', N'en', N'Input data or the template version was changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
+    (N'document.staleResults.hint', N'en', N'Input data, calculation settings or the template version were changed after the last calculation. Recalculate to refresh the results.', 1),
+    (N'document.staleResults.hintSince', N'en', N'Input data, calculation settings or the template version were changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
     (N'documents.filterStale', N'en', N'Needs recalculation ({count})', 1),
     (N'documents.filterStaleNoCount', N'en', N'Needs recalculation', 1),
     (N'nav.documents.staleCount', N'en', N'{count} need recalculation', 1),

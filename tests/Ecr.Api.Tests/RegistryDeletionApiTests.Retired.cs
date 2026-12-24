@@ -190,8 +190,8 @@ public sealed partial class RegistryDeletionApiTests
             // 1. Обчислюване блокує: жива формула опублікованої версії з ребром і рядок формули версії з рушієм формул.
             var template = $"cfg.FormulaDef#{formulaId}";
             var (blockers, reported) = await LocationsAsync();
-            Assert.Contains(template, blockers);
-            Assert.Contains("cfg.RegistryUse.RegistryDefId", blockers);
+            Assert.Single(blockers, template);
+            Assert.DoesNotContain("cfg.RegistryUse.RegistryDefId", blockers);
             Assert.Contains(blockers, b => b.EndsWith(" v1.0.X", StringComparison.Ordinal));
             Assert.Contains(blockers, b => b.EndsWith(" v1.0.X arguments", StringComparison.Ordinal));
             Assert.DoesNotContain(template, reported);
@@ -207,7 +207,7 @@ public sealed partial class RegistryDeletionApiTests
             Assert.Contains(template, reported);
             await SetDeadAsync(formulaId, deleted: false, versionId, MethodologyEngine.Script);
             (blockers, reported) = await LocationsAsync();
-            Assert.Equal([template, "cfg.RegistryUse.RegistryDefId"], blockers.Order(StringComparer.Ordinal));
+            Assert.Equal([template], blockers);
             Assert.Equal(2, reported.Count(r => r.Contains(" v1.0.X", StringComparison.Ordinal)));
 
             // 2. Видалена формула й версія-скрипт — лише показано.
@@ -287,8 +287,40 @@ public sealed partial class RegistryDeletionApiTests
         Assert.Empty(preview.GetProperty("reported").EnumerateArray());
         var blockers = Locations(preview, "blockers");
         Assert.Contains($"cfg.FormulaDef#{formulaId}", blockers);
-        Assert.Contains("cfg.RegistryUse.RegistryDefId", blockers);
+        Assert.DoesNotContain("cfg.RegistryUse.RegistryDefId", blockers);
         Assert.Contains(blockers, b => b.EndsWith(" v1.0.X", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// fx-registry-use-complete: a formula reads the registry without naming it. The live one blocks and is named; the use of a deleted one
+    /// does not block and goes with the registry.
+    /// </summary>
+    /// <remarks>Mutation proof: remove <c>FormulaUsesAsync</c> - the first step is red; keep the row in the purge - the last one is.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-use-complete")]
+    public async Task Use_of_a_live_formula_blocks_and_of_a_deleted_one_does_not()
+    {
+        var other = await AddRegistryAsync("RT", entries: 1);
+        var (formulaId, _, templateVersionId, projectId) = await AddRetiredFormulaAsync(other.Id, "ANOTHER_REGISTRY");
+        await using (var db = Context())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 1 WHERE Id = {projectId}");
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {templateVersionId}");
+        }
+
+        var user = await AddUserAsync(RegistryDeletionHandler.Permission);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, user.Name);
+        Assert.Equal([$"cfg.FormulaDef#{formulaId}"], Locations(await PreviewAsync(client, other.Code, app), "blockers"));
+
+        await SetDeadAsync(formulaId, deleted: true, versionId: 0, MethodologyEngine.Script);
+
+        Assert.Empty(Locations(await PreviewAsync(client, other.Code, app), "blockers"));
+        Assert.Equal(HttpStatusCode.NoContent, (await ActAsync(client, other.Code, "archive", "x")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await PurgeAsync(client, other.Code, other.Code, "x")).StatusCode);
+        Assert.Equal(0, await UsesAsync(other.Id));
     }
 
     /// <summary>

@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quartz;
 using Quartz.Impl;
+using Quartz.Impl.Matchers;
 using Quartz.Spi;
 using Xunit;
 
@@ -118,7 +119,9 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             Assert.False(await db.PendingDelayedJobs.AnyAsync(p => p.JobId == first));
         }
 
-        // No wait: a repeat would come only from a second RecoverAsync scheduling it (it returned 0), not from time passing.
+        // No fixed pause: a repeat would come only from a second RecoverAsync scheduling it (it returned 0), and a job placed twice
+        // would be seen here.
+        await NothingLeftToRunAsync();
         Assert.Equal(1, job.Runs);
     }
 
@@ -141,8 +144,12 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             Assert.True(await db.PendingDelayedJobs.AnyAsync(p => p.JobId == done));
         }
 
-        // The due time is far away, so the trace cannot vanish by itself on a slow runner; the test fires the job at the moment it chooses.
-        await schedulers[^1].TriggerJob(new JobKey(done));
+        // The due time is far away, so the trace cannot vanish by itself on a slow runner; the test makes the job due at the moment it
+        // chooses. Its own trigger is moved (not a second one added), so afterwards nothing is left waiting.
+        var quartz = schedulers[^1];
+        var trigger = Assert.Single(await quartz.GetTriggersOfJob(new JobKey(done)));
+        Assert.NotNull(await quartz.RescheduleJob(trigger.Key, TriggerBuilder.Create().ForJob(done).StartNow().Build()));
+
         await job.First.Task.WaitAsync(Safety);
         await using (var db = Context())
         {
@@ -186,11 +193,32 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
             await store.DeleteAsync(alive, CancellationToken.None);
         }
 
-        // No wait: a repeat would come only from a second RecoverAsync scheduling it (it returned 0), not from time passing.
+        // No fixed pause: a repeat would come only from a second RecoverAsync scheduling it (it returned 0), and a job placed twice
+        // would be seen here.
+        await NothingLeftToRunAsync();
         Assert.Equal(1, job.Runs);
     }
 
     // ───────────────────────────── допоміжне ─────────────────────────────
+
+    /// <summary>
+    /// Every job of the running scheduler has run: no trigger waits and nothing executes. A job placed a second time would run
+    /// before this returns (or wait until the time is up), so no pause is needed to see that there was none.
+    /// </summary>
+    private async Task NothingLeftToRunAsync()
+    {
+        var quartz = schedulers[^1];
+        for (var until = DateTime.UtcNow + Safety; ; await Task.Delay(20))
+        {
+            var waiting = await quartz.GetTriggerKeys(GroupMatcher<TriggerKey>.AnyGroup());
+            if (waiting.Count == 0 && (await quartz.GetCurrentlyExecutingJobs()).Count == 0)
+            {
+                return;
+            }
+
+            Assert.True(DateTime.UtcNow < until, "Still waiting to run: " + string.Join(", ", waiting));
+        }
+    }
 
     /// <summary>Те, що лишає прибирання на старті для черги процесу, що зник: <c>Failed</c>, спроби не було.</summary>
     private async Task SweepAsync(string jobId)

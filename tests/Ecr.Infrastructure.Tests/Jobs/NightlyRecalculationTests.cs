@@ -48,7 +48,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "PSS-15")]
-public sealed class NightlyRecalculationTests(SqlServerFixture sql)
+public sealed partial class NightlyRecalculationTests(SqlServerFixture sql)
 {
     private const int Year = 2026;
 
@@ -75,6 +75,9 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
     private static readonly DateTime PublicationSlot = new(2042, 6, 15, 1, 0, 0, DateTimeKind.Utc);
 
     private static readonly DateTime ConfigurationSlot = new(2043, 6, 15, 1, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>The latest of the configuration slots: the record of a binding change cannot answer for it.</summary>
+    private static readonly DateTime RowFilterSlot = new(2044, 6, 15, 1, 0, 0, DateTimeKind.Utc);
 
     private static readonly DateTime ChangeSlot = new(2050, 6, 15, 1, 0, 0, DateTimeKind.Utc);
 
@@ -367,12 +370,14 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
     [InlineData("templatePublication")]
     [InlineData("methodologyPublication")]
     [InlineData("bindingChange")]
+    [InlineData("rowFilterChange")]
     public async Task Глобальна_зміна_конфігурації_будить_документ(string kind)
     {
         var baseline = kind switch
         {
             "registry" => RegistrySlot,
             "bindingChange" => ConfigurationSlot,
+            "rowFilterChange" => RowFilterSlot,
             _ => PublicationSlot,
         };
         var arranged = await ArrangeAsync();
@@ -400,6 +405,9 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
                     case "methodologyPublication":
                         await PublicationAsync(db, "calc.MethodologyVersion", at);
                         break;
+                    case "rowFilterChange":
+                        await StructureChangeAsync(db, 0, "calc.MethodologyRowFilter", at);
+                        break;
                     default:
                         await StructureChangeAsync(db, 0, "cfg.CalculationBinding", at);
                         break;
@@ -412,7 +420,7 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
             var expected = kind switch
             {
                 "registry" => "registry",
-                "bindingChange" => "configuration",
+                "bindingChange" or "rowFilterChange" => "configuration",
                 _ => "publication",
             };
             Assert.Equal(expected, Assert.Single(Reasons(next.Details)).Key);

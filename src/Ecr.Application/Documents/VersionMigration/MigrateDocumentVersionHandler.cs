@@ -329,6 +329,10 @@ public sealed class MigrateDocumentVersionHandler(
     // `null` (direct constructor in tests) - nothing is queued for rows.
     ICalculationTrigger? calculation = null,
 
+    // fx-binding-change-marks-months: what is bound before and after the move, and whether it changed while the data was moved. `null`
+    // (direct constructor in tests) - not compared.
+    ICalculationBindingStore? bindings = null,
+
     // The mark "out of date" of the months the migration queues, in its own transaction. `null` (direct constructor in tests) -
     // nothing is marked beyond the row journal.
     IUnlockedMonthRecalculation? unlocked = null,
@@ -1191,12 +1195,20 @@ public sealed class MigrateDocumentVersionHandler(
                 await structureGate.EnterStructureAsync(id, exclusive: true, innerCt).ConfigureAwait(false);
             }
 
+            var otherBindings = await RequireSameBindingsAsync(current, target.Id, planned, innerCt).ConfigureAwait(false);
+
             var (dto, plan, extended) = (planned.Dto, planned.Plan, planned.Extended);
 
             // ⛔ Усе нижче (аудит, мапінги збору) може відмовити й відкочується разом з T2 — до перемикання версії.
             async Task BeforeCellsAsync(CancellationToken _)
             {
                 formulaTables = plan.FormulaChanges.Count;
+
+                // fx-binding-change-marks-months: other bindings give other numbers, so the months are marked and calculated again too.
+                if (otherBindings)
+                {
+                    formulaTables = Math.Max(formulaTables, 1);
+                }
 
                 // ✎ LAND-YEAR L3: перехід на рік — перерахунок ЗАВЖДИ: місячні колонки результатів і формул отримують
                 // значення від власників-місяців (закриті місяці перерахунок не пише, їхнє лишається перенесеним на місці).
@@ -1352,6 +1364,18 @@ public sealed class MigrateDocumentVersionHandler(
 
         // RPT-STABLE Part B: шкала версій змінилась - скидаємо кеш (інші вузли побачать за TTL; писарі читають свіжо).
         timeline?.Invalidate(projectId);
+
+        if (result is not null)
+        {
+            // A binding saved between the check of T2 and its commit: named in the log, the move stays.
+            await VersionMigrationBindingDifferences
+                .LogLateChangesAsync(
+                    log, projectId,
+                    async () => planned.LockedSheets.Count == 0
+                        ? []
+                        : LaterDifferences(await DifferencesAsync(current, target.Id, planned.Plan, CancellationToken.None).ConfigureAwait(false), planned))
+                .ConfigureAwait(false);
+        }
 
         // ⛔ Перенос уже закомічено: хвіст після коміту НЕ бере токена запиту (обрив з'єднання чи зупинка процесу не мають
         // пропустити перерахунок чи вʼюхи вже перенесеного проєкту; F13 RC #872 P2-2). Порядок — спершу перерахунок
@@ -1740,6 +1764,8 @@ public sealed class MigrateDocumentVersionHandler(
         IReadOnlyList<string> ForeignKeys,
         ExtendedMappingRemap Extended,
         IReadOnlyList<HeaderLookupValueRow> LookupRows,
+        IReadOnlySet<int> LockedSheets,
+        IReadOnlyList<VersionMigrationBindingDifference> BindingDifferences,
         int AssignmentConflicts = 0,
         bool YearTransition = false,
         VersionMigrationAnchorFill? AnchorFill = null,
@@ -1901,6 +1927,19 @@ public sealed class MigrateDocumentVersionHandler(
         var locked = ClassifyLocked(
             scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to),
             changes?.Months ?? new HashSet<LockedMonth>());
+
+        // fx-binding-change-marks-months: what was bound before and after, for the columns named above. The bindings of now are also the
+        // measure for the check at the switch of the version.
+        // Only the approvals that read the present bindings, see LockedMonthChanges.
+        var lockedSheets = source.WorkflowMode == WorkflowMode.None
+            ? new HashSet<int>()
+            : (scope.LockedSheetRefs ?? [])
+                .Where(l => !l.HoldsBindings && string.Equals(l.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal))
+                .Select(l => l.SheetDefId).ToHashSet();
+        IReadOnlyList<VersionMigrationBindingDifference> differentBindings = lockedSheets.Count == 0
+            ? []
+            : [.. (await DifferencesAsync(sourceVersionId, target.Id, plan, ct).ConfigureAwait(false)).Where(d => lockedSheets.Contains(d.SourceSheetDefId))];
+        var changedPaths = (changes?.Columns ?? []).Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
         if (locked.Touched > 0)
         {
             refusals.Add("sheetsLocked");
@@ -2094,7 +2133,9 @@ public sealed class MigrateDocumentVersionHandler(
 
         // First of all what a submitted or approved month would show differently: it decides whether to return the month to work.
         ordered.InsertRange(0, (changes?.Columns ?? []).Select(c => new VersionMigrationItem(
-            c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months)).Concat(changes?.Notices ?? []));
+            c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months))
+            .Concat(differentBindings.Select(d => d.Item).Where(i => changedPaths.Contains(i.Path)))
+            .Concat(changes?.Notices ?? []));
 
         var dto = new DocumentVersionMigrationDto(
             documentId, projectId, scope.DocumentIds.Count,
@@ -2145,7 +2186,7 @@ public sealed class MigrateDocumentVersionHandler(
 
         return new PlannedMigration(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
-            assignmentConflicts, yearTransition, readFill, headerMonths);
+            lockedSheets, differentBindings, assignmentConflicts, yearTransition, readFill, headerMonths);
     }
 
     /// <summary>Refusal: the move would replace an entry in the header of a document with approved months.</summary>
@@ -2389,6 +2430,64 @@ public sealed class MigrateDocumentVersionHandler(
         var sources = plan.Sheets.ToLookup(p => p.Value, p => p.Key);
         return [.. months.SelectMany(m => sources[m.TargetSheetDefId].Select(source => (m.DocumentId, source, m.PeriodKey)))];
     }
+
+    /// <summary>Differences of the bindings of the two versions as they are now.</summary>
+    private async Task<IReadOnlyList<VersionMigrationBindingDifference>> DifferencesAsync(
+        int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, CancellationToken ct)
+        => bindings is null
+            ? []
+            : VersionMigrationBindingDifferences.Find(
+                await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false),
+                await metadata.GetAsync(targetVersionId, ct).ConfigureAwait(false), plan,
+                await bindings.ListActiveBindingsAsync(sourceVersionId, ct).ConfigureAwait(false),
+                await bindings.ListActiveBindingsAsync(targetVersionId, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Differences that were not there when the move was planned. The others were judged then: a difference that alters no locked month
+    /// (<see cref="LockedMonthChanges"/>) does not stop the move.
+    /// </summary>
+    private static IReadOnlyList<VersionMigrationBindingDifference> LaterDifferences(
+        IReadOnlyList<VersionMigrationBindingDifference> now, PlannedMigration planned)
+    {
+        var known = planned.BindingDifferences.ToHashSet();
+        return [.. now.Where(d => planned.LockedSheets.Contains(d.SourceSheetDefId) && !known.Contains(d))];
+    }
+
+    /// <summary>
+    /// The same comparison in the transaction that switches the version: bindings can be changed while the data is being moved. The move then
+    /// stays unfinished; it goes on when the bindings are equal again. Only for the approvals that read the present bindings.
+    /// </summary>
+    /// <returns>The bindings differ on some sheet, so the months have to be calculated again.</returns>
+    /// <remarks>
+    /// No sheet is submitted or approved in between: the project is being moved, so the sheets of the plan are still the ones.
+    /// ⚠ The versions of the template are not locked here, so a binding saved between this check and the commit is not prevented: the save of
+    /// a binding takes the version first and the sheets then, the opposite order. The look after the commit names it in the log
+    /// (<see cref="VersionMigrationBindingDifferences.LogLateChangesAsync"/>).
+    /// </remarks>
+    private async Task<bool> RequireSameBindingsAsync(
+        int sourceVersionId, int targetVersionId, PlannedMigration planned, CancellationToken ct)
+    {
+        var now = await DifferencesAsync(sourceVersionId, targetVersionId, planned.Plan, ct).ConfigureAwait(false);
+        var different = LaterDifferences(now, planned);
+        if (different.Count == 0)
+        {
+            return now.Count > 0;
+        }
+
+        var columns = VersionMigrationBindingDifferences.Columns(different, NamedBindingDifferences);
+        throw new ConcurrencyConflictException(
+            ErrorCodes.DocumentSubmitted,
+            $"The bindings of {different.Count} columns were changed while the data was being moved ({columns}): the move is not finished.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-0409.migrateBindingsChanged",
+                ["count"] = different.Count.ToString(CultureInfo.InvariantCulture),
+                ["columns"] = columns,
+            });
+    }
+
+    /// <summary>How many columns the refusal names: one line of text; the preliminary check lists all of them.</summary>
+    private const int NamedBindingDifferences = 3;
 
     private static LockedClassification ClassifyLocked(
         VersionMigrationScope scope, VersionMigrationPlan plan, TemplateVersionSnapshot from,
