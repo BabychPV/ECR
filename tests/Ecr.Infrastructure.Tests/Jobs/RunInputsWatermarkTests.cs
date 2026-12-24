@@ -123,6 +123,7 @@ public sealed class RunInputsWatermarkTests(SqlServerFixture sql)
     [Theory]
     [InlineData(4, 10)]
     [InlineData(8, 40)]
+    [InlineData(4, 300)] // longer than a short attempt: only the last, longer one can have it
     public async Task The_boundary_is_had_between_short_edits_that_follow_each_other(int editors, int heldMs)
     {
         var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: January.Value);
@@ -153,6 +154,50 @@ public sealed class RunInputsWatermarkTests(SqlServerFixture sql)
         await stop.CancelAsync();
         await Task.WhenAll(work);
         Assert.Equal(0, missed);
+    }
+
+    /// <summary>
+    /// A person stops the job while it stands behind an import. The connection goes back as it came: a transaction left open would hold
+    /// everything the job writes next, and the short lock timeout would break its next wait.
+    /// </summary>
+    /// <param name="held">The caller keeps the connection open; otherwise it goes back to the pool.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_cancel_in_the_middle_of_an_attempt_leaves_nothing_on_the_connection(bool held)
+    {
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: January.Value);
+        await using var import = new SqlConnection(sql.ConnectionString);
+        await import.OpenAsync();
+        await using var tx = (SqlTransaction)await import.BeginTransactionAsync();
+        await JournalAsync(import, tx, document);
+
+        // A pool of its own with one connection: what is asked afterwards is asked of the same one.
+        var pool = new SqlConnectionStringBuilder(sql.ConnectionString) { MaxPoolSize = 1, ApplicationName = $"cancel-{Guid.NewGuid():N}" };
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(pool.ConnectionString).Options);
+        if (held)
+        {
+            await db.Database.OpenConnectionAsync();
+        }
+
+        for (var cancelAfterMs = 20; cancelAfterMs <= 90; cancelAfterMs += 10)
+        {
+            using var stop = new CancellationTokenSource(cancelAfterMs);
+            await Assert.ThrowsAnyAsync<Exception>(() => CellChangeWatermarks.CommittedAsync(db, stop.Token));
+            Assert.Equal(0, await OpenTransactionsOfAsync(pool.ApplicationName));
+
+            var state = await db.Database.SqlQuery<int>($"SELECT @@TRANCOUNT * 1000000 + @@LOCK_TIMEOUT AS Value").SingleAsync();
+            Assert.Equal(-1, state);
+        }
+    }
+
+    private async Task<int> OpenTransactionsOfAsync(string application)
+    {
+        await using var db = sql.CreateContext();
+        return await db.Database
+            .SqlQuery<int>($"SELECT COALESCE(SUM(open_transaction_count), 0) AS Value FROM sys.dm_exec_sessions WHERE program_name = {application}")
+            .SingleAsync();
     }
 
     private static async Task JournalAsync(SqlConnection connection, SqlTransaction? tx, TestDocument document)
