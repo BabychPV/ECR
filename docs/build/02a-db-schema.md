@@ -3630,7 +3630,8 @@ GO
 > ✎ **2026-12-24.** Додано `TR_TableDef_Immutable` (`50006`: `SheetDefId`, `Code`, `IsDeleted`), `TR_SheetDef_Immutable`
 > (`50007`: `TemplateVersionId`, `Code`, `IsDeleted`), `TR_FormulaDependency_Immutable` (`50008`: ребра формул шаблону; виняток —
 > стартовий дозапис опису читань `DOCVALUE`); `TR_ColumnDef_Immutable` відхиляє і зміну місяця колонки (`IsMonthColumn`,
-> `MonthNumber`) та її прибирання (`IsDeleted`). Тести — `FrozenVersionTablesAndSheetsTriggerTests`.
+> `MonthNumber`) та її прибирання (`IsDeleted`), `TR_RowDef_Immutable` — прибирання рядка (`IsDeleted`). Відмова, що
+> дійшла до API, — 409 `ECR-TMPL-0409`. Тести — `FrozenVersionTablesAndSheetsTriggerTests`.
 
 ```sql
 CREATE OR ALTER TRIGGER cfg.TR_ColumnDef_Immutable

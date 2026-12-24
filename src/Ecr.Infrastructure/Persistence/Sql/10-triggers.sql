@@ -54,8 +54,8 @@ GO
 --   50001 колонка: структурний UPDATE     50004 INSERT у заморожену версію
 --   50002 рядок:   структурний UPDATE     50005 DELETE колонки/рядка
 --   50003 формула: UPDATE/DELETE
--- Застосунок ці номери не мапить: до бази вони доходять лише повз обробники,
--- які самі відмовляють раніше (`EnsureDraftUnderLockAsync`).
+-- The handlers refuse earlier (`EnsureDraftUnderLockAsync`). A path that would not gets the same answer 409:
+-- `FrozenStructureRefusal` in the infrastructure knows these numbers, so a new number goes there too.
 --
 -- ⚠ Тригер працює над УСІМ набором `inserted`/`deleted`, а не над першим
 -- рядком: один рядок замороженої версії в багаторядковій команді валить її
@@ -219,6 +219,7 @@ BEGIN
           AND (ISNULL(i.RowKey,N'') <> ISNULL(d.RowKey,N'')
             OR i.RowKind            <> d.RowKind
             OR i.TableDefId         <> d.TableDefId
+            OR i.IsDeleted          <> d.IsDeleted
             OR ISNULL(i.ParentRowDefId,-1) <> ISNULL(d.ParentRowDefId,-1))
     )
     BEGIN

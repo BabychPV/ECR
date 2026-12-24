@@ -815,6 +815,16 @@ public sealed partial class ExceptionHandlingMiddleware(
                    "Запит не відповідає очікуваній формі: перевірте типи полів і синтаксис JSON.",
                    MalformedRequestDetails),
 
+        // The triggers refuse to change a published version. The handlers do it earlier with the version's name; a path that would not
+        // must still say what is refused and what to do, not "internal error".
+        _ when Ecr.Infrastructure.Persistence.FrozenStructureRefusal.Is(exception) =>
+            (StatusCodes.Status409Conflict, "ECR-TMPL-0409",
+             "The structure of a published or withdrawn template version cannot be changed. Clone the version, change the draft and publish it.",
+             new Dictionary<string, object?>
+             {
+                 ["messageKey"] = "err.ECR-TMPL-0409.frozenByDatabase",
+             }),
+
         // ⛔ R5-E1/E1-04: a temporary DB failure is not an "internal error" but "try later". Exhausted
         // `EnableRetryOnFailure` retries (deadlock 1205), command timeout (-2) and connection drop/unavailability
         // used to go to the 500 fallback `ECR-SYS-0500`. The code is the same `ECR-SYS-0503`
