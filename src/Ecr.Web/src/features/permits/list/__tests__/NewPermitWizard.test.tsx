@@ -285,6 +285,27 @@ describe('NewPermitWizard: крок «Details» і створення', () => {
     expect((posts[0]?.body as { fields: unknown }).fields).toEqual({ Decision: 'D-1', Paper: 'false' });
   });
 
+  it('a field that became required while the wizard was open is asked for after the refusal', async () => {
+    stub({
+      create: () =>
+        json({ title: 'Unprocessable', status: 422, errorCode: 'ECR-PRM-0422', correlationId: 'c', messageKey: 'err.ECR-PRM-0422.fieldsRequired', fields: 'Decision number (Decision)' }, 422),
+    });
+    show();
+    await screen.findByTestId('permit-type-pick');
+    fireEvent.click(screen.getByRole('radio', { name: /Air emission permit/ }));
+    fireEvent.click(screen.getByTestId('wizard-next'));
+    fireEvent.change(await screen.findByRole('textbox', { name: /permits\.list\.wizard\.number/ }), { target: { value: 'KZ-1' } });
+    fireEvent.click(screen.getByTestId('wizard-next'));
+    await screen.findByTestId('wizard-summary');
+
+    furtherFields = [{ code: 'Decision', nameL10n: { en: 'Decision number' }, dataType: 'String', required: true, value: null }];
+    fireEvent.click(screen.getByTestId('wizard-apply'));
+    await screen.findByTestId('wizard-step-error');
+    fireEvent.click(screen.getByTestId('wizard-back'));
+    expect(await screen.findByRole('textbox', { name: /^Decision number/ })).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: /permits\.list\.wizard\.number/ }) as HTMLInputElement).value).toBe('KZ-1');
+  });
+
   it('вибраний інший тип їде в запит', async () => {
     await toDetails();
     fireEvent.click(screen.getByTestId('wizard-back'));

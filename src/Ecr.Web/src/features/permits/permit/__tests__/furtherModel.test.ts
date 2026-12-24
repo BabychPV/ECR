@@ -20,6 +20,12 @@ describe('furtherErrors', () => {
     ['Decimal', '1,5', false, undefined],
     ['Int', '1.5', false, 'permits.further.integer'],
     ['Int', '-12', false, undefined],
+    ['Decimal', '-0.1234567890123456', false, undefined],
+    ['Decimal', '0012.500000000000000000', false, undefined],
+    ['Decimal', '0.12345678901234567', false, 'permits.further.numberTooLong'],
+    ['Decimal', '1e-17', false, 'permits.further.numberTooLong'],
+    ['Decimal', '123456789012345678.12345678901', false, 'permits.further.numberTooLong'],
+    ['Int', '1234567890123456789', false, 'permits.further.numberTooLong'],
   ])('%s "%s", required %s', (dataType, value, required, error) => {
     expect(furtherErrors([field('A', dataType, { required })], { A: value })['A']).toBe(error);
   });

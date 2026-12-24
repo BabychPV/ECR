@@ -65,6 +65,20 @@ public sealed class RegistryUserNumbersTests
         Assert.False(error.Details.ContainsKey("reason"));
     }
 
+    /// <summary>Mutation: drop <c>RegistryValue.Fits</c> in <c>TryParse</c> - the number is stored rounded, and nobody is told.</summary>
+    [Theory]
+    [InlineData("0.12345678901234567")]
+    [InlineData("1234567890123456789")]
+    public void Number_with_too_many_digits_is_refused_with_the_limits(string text)
+    {
+        var error = Assert.Throws<Ecr.Application.Errors.BusinessRuleException>(() => RegistryUserNumbers.Parse(
+            Registry(), new Dictionary<string, object?> { ["QTY"] = text }, NumberCulture.ForLanguage("en")));
+
+        Assert.Equal(
+            ("err.ECR-REG-0422.valueNumberTooLong", "QTY", text, "18", "16", "28"),
+            (error.Details!["messageKey"], error.Details["fieldCode"], error.Details["value"], error.Details["before"], error.Details["after"], error.Details["total"]));
+    }
+
     [Fact]
     public void Не_текст_і_нечислові_поля_без_змін()
     {

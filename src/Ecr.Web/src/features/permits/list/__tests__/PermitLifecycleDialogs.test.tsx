@@ -191,7 +191,7 @@ describe('PermitLifecycleDialogs: поновлення', () => {
 describe('PermitLifecycleDialogs: renewal of a permit that lacks a required field', () => {
   it('opens the same dialog on the page of the permit, where the value is entered', async () => {
     stub(() =>
-      json({ title: 'Unprocessable', status: 422, errorCode: 'ECR-PRM-0422', correlationId: 'c', messageKey: 'err.ECR-PRM-0422.fieldsRequired', fields: 'Decision' }, 422),
+      json({ title: 'Unprocessable', status: 422, errorCode: 'ECR-PRM-0422', correlationId: 'c', messageKey: 'err.ECR-PRM-0422.fieldsRequired', fields: 'Decision number (Decision)' }, 422),
     );
     show({ item: active, action: 'renew' });
     fireEvent.click(await screen.findByRole('button', { name: 'permits.list.renew.verb' }));

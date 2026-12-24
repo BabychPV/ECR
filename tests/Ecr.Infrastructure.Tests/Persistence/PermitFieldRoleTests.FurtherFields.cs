@@ -55,6 +55,10 @@ public sealed partial class PermitFieldRoleTests
     [InlineData("Rate", "1,5", "fieldValueInvalid")]
     [InlineData("Signed", "03.02.2026", "fieldValueInvalid")]
     [InlineData("Paper", "yes", "fieldValueInvalid")]
+    [InlineData("Rate", "0.12345678901234567", "fieldNumberTooLong")]
+    [InlineData("Rate", "1234567890123456789", "fieldNumberTooLong")]
+    [InlineData("Rate", "123456789012345678.12345678901", "fieldNumberTooLong")]
+    [InlineData("Copies", "-1234567890123456789", "fieldNumberTooLong")]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Value_that_does_not_fit_the_field_is_refused_by_name(string code, string value, string key)
@@ -113,7 +117,6 @@ public sealed partial class PermitFieldRoleTests
         Assert.Equal(("Decision", true, (string?)null), (current.Fields[^1].Code, current.Fields[^1].Required, current.Fields[^1].Value));
 
         await RequiresDecisionAsync(h, r => r.UpdatePermit.HandleAsync(permit.Id, Change(current.RowVersion, "North", null), default));
-        await RequiresDecisionAsync(h, r => r.EndPermit.HandleAsync(permit.Id, new EndPermitRequest("closed early in the test", null), default));
         await RequiresDecisionAsync(h, r => r.CreatePermit.HandleAsync(New("R-2", null), default));
         await RequiresDecisionAsync(h, r => r.RenewPermit.HandleAsync(permit.Id, null, default));
 

@@ -226,6 +226,14 @@ describe('шапка-форма', () => {
     expect(updatePermit.mock.calls[0]?.[1]).toMatchObject({ number: 'KZ-100', fields: { Decision: 'D-1', Copies: '', Paper: 'false' } });
   });
 
+  it('a required flag that was never saved can be saved as "No" without touching it', async () => {
+    updatePermit.mockResolvedValue(permit({ rowVersion: 'permit-rv-2' }));
+    await open('/admin/permits/5', permit({ fields: [{ code: 'Must', nameL10n: { en: 'Must copy' }, dataType: 'Bool', required: true, value: null }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updatePermit).toHaveBeenCalledTimes(1));
+    expect(updatePermit.mock.calls[0]?.[1]).toMatchObject({ fields: { Must: 'false' } });
+  });
+
   it('a type without such fields has no such section; a finished permit shows the values', async () => {
     await open();
     expect(screen.queryByText('Further details')).toBeNull();
