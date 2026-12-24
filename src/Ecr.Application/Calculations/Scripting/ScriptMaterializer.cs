@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries.Retirement;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -411,9 +412,33 @@ public sealed class ScriptMaterializer(
         return ReplaceRegistryUsesAsync(versionId, methodologyId, script, [], ct);
     }
 
+    /// <summary>A published script must not read a retired registry field (<c>RetiredFieldGuard</c>).</summary>
+    private async Task RefuseRetiredFieldReadsAsync(
+        int versionId, int methodologyId, CompiledScript script, IReadOnlyList<LiveTable> rowTables, CancellationToken ct)
+    {
+        if (!script.NeedsRegistries && script.Imports.Count == 0)
+        {
+            return;
+        }
+
+        var bound = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false) ?? [];
+        var tables = bound.Select(b => b.TableDefId).Concat(rowTables.Select(t => t.TableDefId)).Distinct().ToList();
+        IReadOnlyList<LookupColumn> columns = tables.Count == 0 ? [] : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
+        var reader = (await methodologies.FindByVersionAsync(versionId, ct).ConfigureAwait(false))?.Code ?? "script";
+        await RetiredFieldGuard.RefuseAsync(
+            registries!,
+            shapes => [(reader, RegistryReadResolver.FieldReads(RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary))],
+            ct).ConfigureAwait(false);
+    }
+
     private async Task ReplaceRegistryUsesAsync(
         int versionId, int methodologyId, CompiledScript script, IReadOnlyList<LiveTable> rowTables, CancellationToken ct)
     {
+        if (registries is not null)
+        {
+            await RefuseRetiredFieldReadsAsync(versionId, methodologyId, script, rowTables, ct).ConfigureAwait(false);
+        }
+
         if (registryUses is null || registries is null)
         {
             return;

@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -756,6 +757,7 @@ public sealed class SaveRegistryDefinitionHandler(
             // читає готові ребра.
             if (ruleCompiler is not null && graph is not null)
             {
+                await RefuseRetiredFieldRulesAsync(ruleCompiler, definition, applied, innerCt).ConfigureAwait(false);
                 await registries
                     .ReplaceRuleUsesAsync(definition.Id, RuleUses(ruleCompiler, definition, applied, graph), innerCt)
                     .ConfigureAwait(false);
@@ -764,6 +766,27 @@ public sealed class SaveRegistryDefinitionHandler(
         }, ct).ConfigureAwait(false);
 
         return definition.DefinitionVersion;
+    }
+
+    /// <summary>A saved rule must not read a retired field (<see cref="Retirement.RetiredFieldGuard"/>).</summary>
+    private Task RefuseRetiredFieldRulesAsync(
+        Rules.RegistryRuleCompiler compiler, RegistryDef definition, IReadOnlyList<RegistryRuleDef> rules, CancellationToken ct)
+    {
+        List<(string Reader, IReadOnlyList<RegistryFieldRead> Reads)> readers =
+        [
+            .. rules.Where(r => r.IsActive && r.RuleKind != RegistryRuleKind.UniqueWithin)
+                .Select(rule => (
+                    definition.Code + "." + rule.Code,
+                    (IReadOnlyList<RegistryFieldRead>)
+                    [
+                        .. compiler.UsesOf(rule, definition.Code)
+                            .Where(u => u.FieldPath is not null)
+                            .Select(u => new RegistryFieldRead(u.RegistryCode, u.FieldPath!.Split('.'))),
+                    ])),
+        ];
+        return readers.Exists(r => r.Reads.Count > 0)
+            ? Retirement.RetiredFieldGuard.RefuseAsync(registries, _ => readers, ct, definition)
+            : Task.CompletedTask;
     }
 
     /// <summary>

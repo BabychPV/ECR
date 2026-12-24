@@ -31,6 +31,54 @@ public static class TemplateRegistryUses
         AstNode root, IReadOnlyList<LookupColumn> columns, IRegistryShapeSource shapes)
         => RegistryReadResolver.FieldReads([Scope(root)], columns, shapes);
 
+    /// <summary>
+    /// Whether any formula or validation rule of the version has a text that can read a registry field: a cheap test before the
+    /// definitions are loaded.
+    /// </summary>
+    /// <param name="version">Version with its structure.</param>
+    public static bool MayReadFields(TemplateVersion version)
+        => Texts(version).Any(t => t.Expression.Contains("REGFIELD", StringComparison.OrdinalIgnoreCase)
+                                   || t.Expression.Contains("ROW.", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>What every live formula and active validation rule of the version reads, by "sheet.table".</summary>
+    /// <param name="version">Version with its structure.</param>
+    /// <param name="formulaEngine">Parser.</param>
+    /// <param name="shapes">Registry definitions.</param>
+    public static IReadOnlyList<(string Reader, IReadOnlyList<RegistryFieldRead> Reads)> FieldReadsOfVersion(
+        TemplateVersion version, IFormulaEngine formulaEngine, RegistryShapeCatalog shapes)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(formulaEngine);
+        ArgumentNullException.ThrowIfNull(shapes);
+
+        List<LookupColumn> columns =
+        [
+            .. LookupColumns(version)
+                .Where(c => shapes.CodeOf(c.RegistryId) is not null)
+                .Select(c => new LookupColumn(c.Column.Code, shapes.CodeOf(c.RegistryId)!, c.RegistryId, c.HasDefault)),
+            .. version.HeaderFields
+                .Where(f => !f.IsDeleted && f is { DataType: CellDataType.Lookup, LookupRegistryDefId: { } id } && shapes.CodeOf(id) is not null)
+                .Select(f => new LookupColumn(
+                    HeaderColumnCode(f.Code), shapes.CodeOf(f.LookupRegistryDefId!.Value)!, f.LookupRegistryDefId!.Value, HasDefault: false)),
+        ];
+        return
+        [
+            .. Texts(version)
+                .Select(t => (t.Reader, Parsed: formulaEngine.Parse(t.Expression, t.Dialect).Expression))
+                .Where(t => t.Parsed is not null)
+                .Select(t => (t.Reader, FieldReadsOf(t.Parsed!.Root, columns, shapes))),
+        ];
+    }
+
+    private static IEnumerable<(string Reader, string Expression, ExpressionDialect Dialect)> Texts(TemplateVersion version)
+        => from sheet in version.Sheets
+           where !sheet.IsDeleted
+           from table in sheet.Tables
+           where !table.IsDeleted
+           from text in table.Formulas.Where(f => !f.IsDeleted).Select(f => (f.Expression, f.Dialect))
+               .Concat(table.ValidationRules.Where(r => r.IsActive).Select(r => (r.Expression, Dialect: ExpressionDialect.Template)))
+           select (sheet.Code + "." + table.Code, text.Expression, text.Dialect);
+
     private static RegistryReadScope Scope(AstNode root)
         => new(
             string.Empty,

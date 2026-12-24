@@ -519,6 +519,11 @@ public sealed class RegistryShapeCatalog : IRegistryShapeSource
     {
     }
 
+    /// <summary>Code of the registry with the id; <c>null</c> - not in the catalog.</summary>
+    /// <param name="registryDefId">Registry.</param>
+    public string? CodeOf(int registryDefId)
+        => _ids.FirstOrDefault(p => p.Value == registryDefId).Key;
+
     /// <summary>Складає каталог з описів довідників і їхніх активних ключів.</summary>
     /// <param name="definitions">Описи з полями.</param>
     /// <param name="keysByRegistryId">Активні ключі за id довідника; відсутній — ключів немає.</param>

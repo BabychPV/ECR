@@ -389,6 +389,15 @@ public sealed partial class PublishTemplateVersionHandler(
             .ReplaceFormulaDependenciesAsync(templateVersionId, dependencies, ct)
             .ConfigureAwait(false);
 
+        // A retired registry field: the same lock as its retirement, so the two take turns (RetiredFieldGuard).
+        if (registries is not null && TemplateRegistryUses.MayReadFields(version))
+        {
+            await Registries.Retirement.RetiredFieldGuard.RefuseAsync(
+                registries,
+                shapes => TemplateRegistryUses.FieldReadsOfVersion(version, formulaEngine, shapes),
+                ct).ConfigureAwait(false);
+        }
+
         // fx-registry-use-complete: without these rows a changed registry marks no document of this version as out of date.
         if (registryUses is not null && registries is not null)
         {

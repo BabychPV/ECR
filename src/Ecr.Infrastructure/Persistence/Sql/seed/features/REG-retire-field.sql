@@ -14,6 +14,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0422.retireRead', N'kz', N'{fieldCode} өрісін {reader} оқиды (оқитындар саны: {count}). Алдымен бұл өрісі жоқ нұсқаны жариялап, содан кейін оны қолданыстан шығарыңыз.'),
     (N'err.ECR-REG-0422.retireCannotTell', N'ru', N'Нельзя определить, читает ли {reader} поле {fieldCode}: имя поля там вычисляется или текст сейчас не разбирается (всего таких: {count}). Напишите имя поля прямо в тексте или исправьте его, опубликуйте и повторите вывод из употребления.'),
     (N'err.ECR-REG-0422.retireCannotTell', N'kz', N'{reader} {fieldCode} өрісін оқитынын анықтау мүмкін емес: онда өріс атауы есептеледі немесе мәтін қазір талданбайды (мұндайлар саны: {count}). Өріс атауын мәтінге тікелей жазыңыз немесе мәтінді түзетіңіз, жариялап, қолданыстан шығаруды қайталаңыз.'),
+    (N'err.ECR-REG-0422.publishReadsRetired', N'ru', N'{reader} читает поле {fieldCode} справочника {registryCode}, выведенное из употребления. Верните поле или читайте другое, затем опубликуйте.'),
+    (N'err.ECR-REG-0422.publishReadsRetired', N'kz', N'{reader} {registryCode} анықтамалығының қолданыстан шығарылған {fieldCode} өрісін оқиды. Өрісті қайтарыңыз немесе басқасын оқыңыз, содан кейін жариялаңыз.'),
+    (N'err.ECR-REG-0422.publishMayReadRetired', N'ru', N'{reader} вычисляет имя поля и может прочитать {fieldCode} справочника {registryCode}, выведенное из употребления. Напишите имя поля прямо в тексте или верните поле, затем опубликуйте.'),
+    (N'err.ECR-REG-0422.publishMayReadRetired', N'kz', N'{reader} өріс атауын есептейді және {registryCode} анықтамалығының қолданыстан шығарылған {fieldCode} өрісін оқуы мүмкін. Өріс атауын мәтінге тікелей жазыңыз немесе өрісті қайтарыңыз, содан кейін жариялаңыз.'),
     (N'err.ECR-REG-0404.fieldCode', N'ru', N'В справочнике {registryCode} нет поля {fieldCode}.'),
     (N'err.ECR-REG-0404.fieldCode', N'kz', N'{registryCode} анықтамалығында {fieldCode} өрісі жоқ.')
        ) AS v ([Key], Lang, Val)
@@ -28,6 +32,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REG-0422.retireComposition', N'en', N'Entries belong to their parent through field {fieldCode}, so it can''t be retired.', 1),
     (N'err.ECR-REG-0422.retireRead', N'en', N'{reader} still reads field {fieldCode} (readers: {count}). Publish a version that doesn''t, then retire it.', 1),
     (N'err.ECR-REG-0422.retireCannotTell', N'en', N'We can''t tell whether {reader} still reads field {fieldCode}: it computes the field name, or its text can''t be read now (such readers: {count}). Write the field name as plain text there or fix it, publish, then retire the field again.', 1),
+    (N'err.ECR-REG-0422.publishReadsRetired', N'en', N'{reader} reads field {fieldCode} of registry {registryCode}, which is retired. Bring the field back or read another one, then publish.', 1),
+    (N'err.ECR-REG-0422.publishMayReadRetired', N'en', N'{reader} computes a field name and may read {fieldCode} of registry {registryCode}, which is retired. Write the field name as plain text or bring the field back, then publish.', 1),
     (N'err.ECR-REG-0404.fieldCode', N'en', N'Registry {registryCode} has no field {fieldCode}.', 1)
        ) AS v ([Key], Lang, Val, Scope)
  OPTION (RECOMPILE);
