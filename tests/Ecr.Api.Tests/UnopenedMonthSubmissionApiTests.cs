@@ -28,6 +28,7 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
 {
     private const string Password = "Unopened-Month-2026!";
     private const int Jan = 202601;
+    private const int Oct = 202610;
     private const int Nov = 202611;
 
     private static readonly DateTime Now = new(2026, 11, 10, 9, 0, 0, DateTimeKind.Utc);
@@ -46,12 +47,14 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
     }
 
     [Theory]
-    [InlineData(November.NeverOpened)]
-    [InlineData(November.Opened)]
-    [InlineData(November.FaultInTableOfTheYear)]
-    public async Task November_is_submitted_by_the_rules_of_January(November state)
+    [InlineData(November.NeverOpened, Jan)]
+    [InlineData(November.Opened, Jan)]
+    [InlineData(November.FaultInTableOfTheYear, Jan)]
+    [InlineData(November.NeverOpened, Oct)] // the project begins in October: the common columns lie there
+    [InlineData(November.FaultInTableOfTheYear, Oct)]
+    public async Task November_is_submitted_by_the_rules_of_the_first_month(November state, int first)
     {
-        var s = await ArrangeAsync(state).ConfigureAwait(true);
+        var s = await ArrangeAsync(state, first: first).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var author = await SignInAsync(app, s.Doc, GrantLevel.Submit).ConfigureAwait(true);
 
@@ -133,7 +136,7 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
     private static async Task SameAsJanuaryAsync(
         Scenario s, HttpStatusCode expected, Func<int, Task<(HttpStatusCode Status, string Body)>> ask)
     {
-        var january = await ask(Jan).ConfigureAwait(false);
+        var january = await ask(s.Doc.PeriodKey.Value).ConfigureAwait(false);
         var november = await ask(Nov).ConfigureAwait(false);
 
         // January first: the faults are really there, both of them.
@@ -151,11 +154,11 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
 
     private sealed record Scenario(TestDocument Doc, string RuleCode, string RequiredColumn, IReadOnlyList<int> OfTheYear);
 
-    private async Task<Scenario> ArrangeAsync(November state, bool faults = true)
+    private async Task<Scenario> ArrangeAsync(November state, bool faults = true, int first = Jan)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            periodKey: Jan, columnCount: 3, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
+            periodKey: first, columnCount: 3, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
         var faulty = state == November.FaultInTableOfTheYear
             ? await builder.AddTableAsync(doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, columnCount: 3, rowCount: 1).ConfigureAwait(false)
             : doc;

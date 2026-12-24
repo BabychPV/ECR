@@ -52,6 +52,16 @@ describe('AC-2: причина ECR-SUB-4221 за видом відмови', () 
     expect(hidden?.why).toContain('inspector.issues.why.hidden');
   });
 
+  it.each(['err.ECR-SUB-4221.neverCalculated', 'err.ECR-SUB-4221.neverCalculatedNoRight'])(
+    'a month never calculated (%s): its own reason, cured by "Recalculate"',
+    (messageKey) => {
+      const item = buildDocumentIssues(sources([finding({ messageKey })])).items[0];
+      expect(item?.why).toContain('inspector.issues.why.neverCalculated');
+      expect(item?.targetLabel).toBe('recalculate');
+      expect(item?.target).toBeNull();
+    },
+  );
+
   it('submitBlockedWhy відрізняє види', () => {
     const id = (key: string) => key;
     expect(submitBlockedWhy(true, id)).toBe('inspector.issues.why.staleResults');
