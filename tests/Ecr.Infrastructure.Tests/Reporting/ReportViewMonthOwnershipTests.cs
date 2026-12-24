@@ -987,23 +987,27 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
               FROM sys.dm_db_partition_stats AS p JOIN sys.indexes AS i ON i.object_id = p.object_id AND i.index_id = p.index_id
               JOIN sys.partitions AS q ON q.partition_id = p.partition_id
              WHERE p.object_id IN (OBJECT_ID('doc.CellValue'), OBJECT_ID('doc.TableRow'), OBJECT_ID('doc.TableInstance')) AND p.row_count > 0 AND p.index_id = 1
-            UNION ALL
+            ;
             SELECT CONCAT('stat ', OBJECT_NAME(s.object_id), '.', s.name, ' rows=', x.rows, ' sampled=', x.rows_sampled, ' mod=', x.modification_counter)
               FROM sys.stats AS s CROSS APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) AS x
              WHERE s.object_id IN (OBJECT_ID('doc.CellValue'), OBJECT_ID('doc.TableRow')) AND s.stats_id = 1
-            UNION ALL
+            ;
             SELECT CONCAT('doc cells ', c.PeriodKey, ' = ', COUNT(*), ' in pages ', COUNT(DISTINCT CONCAT(l.file_id, ':', l.page_id)))
               FROM doc.CellValue AS c CROSS APPLY sys.fn_PhysLocCracker(%%physloc%%) AS l
              WHERE c.TableDefId = @td GROUP BY c.PeriodKey
-            UNION ALL
+            ;
             SELECT CONCAT('version ', @@VERSION)
             """;
         command.Parameters.AddWithValue("@td", f.Doc.TableDefId);
         await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+        do
         {
-            diag.Append(reader.GetString(0).Split('\n')[0]).Append('\n');
+            while (await reader.ReadAsync())
+            {
+                diag.Append(reader.GetString(0).Split('\n')[0]).Append('\n');
+            }
         }
+        while (await reader.NextResultAsync());
     }
 
     private async Task DiagPlanAsync(System.Text.StringBuilder diag, string title, string query)
