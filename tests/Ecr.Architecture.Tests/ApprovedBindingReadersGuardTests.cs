@@ -74,7 +74,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/RegistryUseStore.cs"] = (Use.Definition, 1, "Lookup columns the importers of a library are bound to, to record the registries they read."),
         ["src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs"] = (Use.Planning, 1, "Tables of the methodologies a script reads."),
         ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Result, 13, "The archive of a month copies its bindings; the restore writes the sets of approved sheets."),
-        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Result, 28, "Report views; two are the lists of methodologies and outputs, half only compare the row mark (rpt.fn_LateRow) and read no bindings."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Result, 14, "Report views; the last two are the lists of methodologies and outputs."),
         ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Result, 7, "Bindings in effect per month."),
         ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = (Use.Approval, 1, "Reads the row mark for the rule of late rows; no bindings."),
         ["src/Ecr.Infrastructure/Persistence/TemplateConnectionStore.cs"] = (Use.Definition, 5, "Which result columns of a version nobody fills and what earlier versions had: decides about new bindings of the version, never about a number; an approved month keeps its own."),
