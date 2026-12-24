@@ -179,11 +179,12 @@ function Stop-App([string]$ExpectAppDir, [switch]$Check) {
     $t = Get-Date; while (((Get-Date) - $t).TotalSeconds -lt 30 -and (Test-PortListen (@($W.Port, $W.WebPort) | Where-Object { $_ -gt 0 }))) { Start-Sleep 1 }
     Assert-AppOff; Log "ports free at $((Get-Date).ToString('HH:mm:ss'))"
 }
-function Start-App([string]$AppDir, [string]$Hash) {
+function Start-App([string]$AppDir, [string]$Hash, [switch]$WithoutWorker) {
     Close-StoppedRecord
     $exit = "$($W.Out)\start-live.exit"; $logs = "$($W.Out)\start"
     # one string for the WMI command line: no quotes inside (Windows PowerShell 5.1 mangles embedded quotes), so no spaces in paths
     $a = "-AppDir $AppDir -ExpectHash $Hash -Database $($W.Db) -Server $($W.Server) -ApiPort $($W.Port) -WebPort $($W.WebPort) -PidsFile $($W.PidsFile) -LogDir $logs -ExitFile $exit -QueueMode $($W.QueueMode)"
+    if ($WithoutWorker -and $W.Target -eq 'Live') { $a += ' -WithoutWorker' }
     if ($W.Target -eq 'Copy') { $a += " -Copy -ApiLogDir $($W.ApiLogDir) -KeyDir $($W.KeyDir)" }
     if (@($AppDir, $W.PidsFile, $logs, $exit, $W.ApiLogDir, $W.KeyDir | Where-Object { "$_" -match '\s' }).Count) { throw "REFUSED: a path with a space cannot go through the detached start: $a" }
     New-Item -ItemType Directory -Force $logs, $W.ApiLogDir | Out-Null
@@ -263,13 +264,19 @@ function Close-StoppedRecord {
         try { Move-Item $f "$f.bad-$((Get-Date).ToString('HHmmss'))" } catch { Log "!!! $f could not be set aside: do NOT migrate on it, run -From BackupStopped" }
     }
 }
-# Nothing was changed yet: the previous API and web first, then the worker; one failing does not keep the other down.
+# Nothing was changed yet: the worker first (the API normally starts only beside it), then the API and web whatever came
+# of the worker - people must not stay without the stand because of it.
 function Restore-PreviousVersion([string]$Why) {
     if (-not $script:cur.App) { throw $Why }
     Log "$Why - starting the previous version again"
     $failed = @()
-    try { Start-App $script:cur.App $script:cur.Sha.Substring(0, 9); $script:downAt = $null } catch { $failed += "API: $($_.Exception.Message)" }
-    if ($W.Target -eq 'Live') { try { if ((Get-Service EcrWorker).Status -ne 'Running') { Start-Service EcrWorker } } catch { $failed += "worker: $($_.Exception.Message)" } }
+    $noWorker = $false
+    if ($W.Target -eq 'Live') {
+        try { if ((Get-Service EcrWorker).Status -ne 'Running') { Start-Service EcrWorker } } catch { $failed += "worker: $($_.Exception.Message)" }
+        $noWorker = (Get-Service EcrWorker).Status -ne 'Running'
+        if ($noWorker -and -not $failed.Count) { $failed += 'worker: not Running' }
+    }
+    try { Start-App $script:cur.App $script:cur.Sha.Substring(0, 9) -WithoutWorker:$noWorker; $script:downAt = $null } catch { $failed += "API: $($_.Exception.Message)" }
     if ($failed.Count) { throw "$Why. The previous version did NOT fully start ($($failed -join '; ')). Nothing was changed: Deploy-Live.ps1 -Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9' -Rollback" }
     if ($W.Target -eq 'Live') { Remove-Item "$StateDir\WINDOW-ACTIVE" -ErrorAction SilentlyContinue }
     throw "$Why. Nothing was changed; the previous version runs again"
@@ -576,7 +583,7 @@ function Step-WorkerSwitch {
 }
 function Step-Start {
     if ($DryRun) { Log "start: would start $($W.AppDir) detached (Start-LiveDetached.ps1 + Start-LiveApp.ps1) on :$($W.Port)$(if ($W.WebPort) { " + web :$($W.WebPort)" }), queue $($W.QueueMode)"; return }
-    Start-App $W.AppDir $h9
+    Start-App $W.AppDir $h9 -WithoutWorker:([bool]$script:workerFailed)
     if ($script:downAt) { Log "downtime ends: $([int]((Get-Date) - $script:downAt).TotalSeconds) s"; $script:upAt = Get-Date; $script:downAt = $null }
 }
 function Step-Account {
@@ -691,7 +698,7 @@ function Invoke-Rollback {
     }
     $rb = Get-DeployRollbackPlan (Get-TreeMigrations $target.Sha) (Get-DbMigrations)
     if (-not $rb.Allowed) { try { Show-RestoreFacts } catch { Log "restore facts not available: $($_.Exception.Message)" } }
-    if (-not $rb.Allowed) { Log "no way back by script; the way on is forward: Deploy-Live.ps1 -Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9' -From Migrate" }
+    if (-not $rb.Allowed) { Log "no way back by script; the way on is forward: $(if (Test-DeployFinished) { 'a new deploy of a fixed commit (this one is finished, -From is refused)' } else { "Deploy-Live.ps1 -Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9' -From Migrate" })" }
     if (-not $rb.Allowed) { throw $rb.Reason }
     $pids = if (Test-Path $W.PidsFile) { Get-Content $W.PidsFile -Raw | ConvertFrom-Json } else { $null }
     $running = if ($pids -and (Test-PortListen $W.Port)) { [string]$pids.app } else { '' }
@@ -703,7 +710,7 @@ function Invoke-Rollback {
     if ($W.Target -eq 'Live' -and ((Get-WorkerDir) -ne $prevWorker -or (Get-Service EcrWorker).Status -ne 'Running')) {
         try { Stop-Worker -NoDrain; Set-Worker $prevWorker } catch { $workerFailed = $_.Exception.Message; Log "WORKER FAILED, the API is started anyway: $workerFailed" }
     }
-    if ($running -ne $prevApp) { Start-App $prevApp $p9 } else { Log 'rollback: the previous app already runs' }
+    if ($running -ne $prevApp) { Start-App $prevApp $p9 -WithoutWorker:([bool]$workerFailed) } else { Log 'rollback: the previous app already runs' }
     $sec = [int]((Get-Date) - $t).TotalSeconds
     $pids = Get-Content $W.PidsFile -Raw | ConvertFrom-Json
     $line = New-DeployLiveShaLine $target.Sha (Get-Date) $target.App ([int]$pids.api) "ROLLBACK from $h9 in $sec s; no migration, no restore; $(if ($prevWorker) { Split-Path $prevWorker -Leaf } else { 'no worker service' }); Deploy-Live.ps1 -Rollback"
@@ -728,10 +735,20 @@ function Invoke-RepairWorker {
     Log "repair worker: EcrWorker runs $($W.WorkerDir); background jobs are processed again"
 }
 # Asked of the port, not of this run's memory: a failed rollback or a resumed run stopped nothing itself.
+function Test-StandUp {
+    # people come through the web port, and an API that listens may still be unready
+    if (-not (Test-PortListen $W.Port) -or -not (Test-PortListen $W.WebPort)) { return $false }
+    try { (Invoke-WebRequest "$($W.Base)/health/ready" -UseBasicParsing -TimeoutSec 30).StatusCode -eq 200 } catch { $false }
+}
+# A deploy written into LIVE-SHA cannot be resumed with -From.
+function Test-DeployFinished { try { (Get-DeployLiveHistory (Get-LiveShaLines)).Current.Sha -like "$h9*" } catch { $false } }
 function Write-DownNotice {
-    if ($DryRun -or -not $W -or $W.Target -ne 'Live' -or (Test-PortListen $W.Port)) { return }
+    if ($DryRun -or -not $W -or $W.Target -ne 'Live' -or (Test-StandUp)) { return }
     $since = if ($script:downAt) { " since $($script:downAt.ToString('HH:mm:ss'))" } else { '' }
-    Log "live is DOWN$since. Go on: Deploy-Live.ps1 -Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9' -From <the failed or next step>. Or go back: the same with -Rollback (refused once a migration is committed: then only forward). A database restore = only by the human's separate word."
+    $confirm = "-Sha $h9 -ConfirmLive 'LIVE:EcrLandUi:$h9'"
+    $next = if (Test-DeployFinished) { "This deploy is written as finished (-From is refused): go back with Deploy-Live.ps1 $confirm -Rollback, or forward with a new deploy of a fixed commit" }
+            else { "Go on: Deploy-Live.ps1 $confirm -From <the failed or next step>. Or go back: the same with -Rollback" }
+    Log "live is DOWN$since (the API is not ready or the web port is closed). $next (-Rollback is refused once a migration is committed: then only forward). A database restore = only by the human's separate word."
 }
 function Assert-StepTime([string]$Step) {
     # Live time policy (review M1): steps that START the downtime (Backup, Stop) need now + the downtime budget outside

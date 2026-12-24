@@ -568,9 +568,9 @@ public sealed class DeployLiveScriptTests
             function Log($m) { }
             function Assert-AppOff { }
             function Confirm-WorkerStopped { }
-            function Get-Service($n) { [pscustomobject]@{ Status = 'Stopped' } }
-            function Start-Service($n) { if ($script:case -eq 'NOSERVICE') { throw 'no service' }; $script:did += "worker;" }
-            function Start-App($dir, $hash) { $script:did += "app $dir $hash;" }
+            function Get-Service($n) { [pscustomobject]@{ Status = $script:svc } }
+            function Start-Service($n) { if ($script:case -eq 'NOSERVICE') { throw 'no service' }; $script:svc = 'Running'; $script:did += "worker;" }
+            function Start-App($dir, $hash, [switch]$WithoutWorker) { $script:did += "app $dir $hash$(if ($WithoutWorker) { ' noworker' });" }
             function Stop-Worker { throw 'queue not idle' }
             function Get-TreeMigrations($sha) { @('20261201000000_A') }
             function Get-DbMigrations { $script:db }
@@ -580,7 +580,7 @@ public sealed class DeployLiveScriptTests
             $script:cur = [pscustomobject]@{ Sha = 'abcdef0123456789'; App = 'old' }
             $kept = Join-Path $PSScriptRoot 'backup-stopped.json'
             foreach ($c in 'OK', 'FAIL', 'NOSERVICE', 'MIGRATED', 'MIGRATEDNONE', 'WORKERSTOP') {
-              $script:case = $c; $script:did = ''; $script:downAt = Get-Date
+              $script:case = $c; $script:svc = 'Stopped'; $script:did = ''; $script:downAt = Get-Date
               $script:db = @('20261201000000_A'); if ($c -like 'MIGRATED*') { $script:db += '20261202000000_B' }
               if ($c -eq 'MIGRATED') { Set-Content $kept '{}' }
               if ($c -eq 'MIGRATEDNONE') { Remove-Item $kept }
@@ -588,12 +588,12 @@ public sealed class DeployLiveScriptTests
               catch { "$c NO [$($script:did)] down=$([bool]$script:downAt) $($_.Exception.Message)" } }
             """);
         Assert.Contains("OK OK [backup-stopped;] kept=True", output, StringComparison.Ordinal);
-        Assert.Contains("FAIL NO [app old abcdef012;worker;] down=False", output, StringComparison.Ordinal);
-        Assert.Contains("NOSERVICE NO [app old abcdef012;] down=False", output, StringComparison.Ordinal);
+        Assert.Contains("FAIL NO [worker;app old abcdef012;] down=False", output, StringComparison.Ordinal);
+        Assert.Contains("NOSERVICE NO [app old abcdef012 noworker;] down=False", output, StringComparison.Ordinal);
         Assert.Contains("did NOT fully start (worker: no service)", output, StringComparison.Ordinal);
         Assert.Contains("MIGRATED OK [] kept=True", output, StringComparison.Ordinal);
         Assert.Contains("MIGRATEDNONE NO [] down=True REFUSED", output, StringComparison.Ordinal);
-        Assert.Contains("WORKERSTOP NO [app old abcdef012;worker;] down=False worker did not stop: queue not idle", output, StringComparison.Ordinal);
+        Assert.Contains("WORKERSTOP NO [worker;app old abcdef012;] down=False worker did not stop: queue not idle", output, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -685,7 +685,7 @@ public sealed class DeployLiveScriptTests
         var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
         var output = RunLib($$"""
             $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
-            foreach ($name in 'Invoke-RepairWorker', 'Write-DownNotice', 'Close-StoppedRecord') {
+            foreach ($name in 'Invoke-RepairWorker', 'Write-DownNotice', 'Test-StandUp', 'Test-DeployFinished', 'Close-StoppedRecord') {
               . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true).Extent.Text)) }
             function Log($m) { $script:log += "$m;" }
             function Get-Current { throw "REFUSED: LIVE-SHA worker is this deploy's" }
@@ -699,7 +699,14 @@ public sealed class DeployLiveScriptTests
             foreach ($running in 'app-abc', 'app-old') {
               @{ app = $running } | ConvertTo-Json | Set-Content $W.PidsFile; $script:did = ''; $script:log = ''
               try { Invoke-RepairWorker; "REPAIR $running [$($script:did)]" } catch { "REPAIR $running NO [$($script:did)]" } }
-            foreach ($up in $true, $false) { function Test-PortListen($p) { $up }; $script:log = ''; $script:downAt = $null; Write-DownNotice; "DOWN up=$up [$($script:log)]" }
+            function Get-LiveShaLines { @() }
+            function Get-DeployLiveHistory($lines) { [pscustomobject]@{ Current = [pscustomobject]@{ Sha = $script:liveSha } } }
+            function Invoke-WebRequest($u) { [pscustomobject]@{ StatusCode = $script:ready } }
+            $W | Add-Member WebPort 2; $W | Add-Member Base 'http://x'
+            foreach ($c in 'UP', 'NOAPI', 'NOWEB', 'UNREADY', 'FINISHED') {
+              function Test-PortListen($p) { -not (($c -in 'NOAPI', 'FINISHED' -and $p -eq 1) -or ($c -eq 'NOWEB' -and $p -eq 2)) }
+              $script:ready = if ($c -eq 'UNREADY') { 503 } else { 200 }; $script:liveSha = if ($c -eq 'FINISHED') { 'abcdef' } else { 'eee' }
+              $script:log = ''; $script:downAt = $null; Write-DownNotice; "DOWN $c [$($script:log)]" }
             $f = Join-Path $PSScriptRoot 'backup-stopped.json'; Set-Content $f '{ not json'
             try { Close-StoppedRecord; "BAD goes on, kept=$(Test-Path $f), aside=$(@(Get-ChildItem "$f.bad-*").Count)" } catch { 'BAD throws' }
             $main = $ast.Extent.Text
@@ -708,11 +715,63 @@ public sealed class DeployLiveScriptTests
             """);
         Assert.Contains("REPAIR app-abc [stop;set worker-abc;]", output, StringComparison.Ordinal);
         Assert.Contains("REPAIR app-old NO []", output, StringComparison.Ordinal);
-        Assert.Contains("DOWN up=True []", output, StringComparison.Ordinal);
-        Assert.Contains("DOWN up=False [live is DOWN. Go on: Deploy-Live.ps1 -Sha abc", output, StringComparison.Ordinal);
+        Assert.Contains("DOWN UP []", output, StringComparison.Ordinal);
+        foreach (var down in new[] { "NOAPI", "NOWEB", "UNREADY" })
+        {
+            Assert.Contains($"DOWN {down} [live is DOWN (the API is not ready or the web port is closed). Go on: Deploy-Live.ps1 -Sha abc", output, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("DOWN FINISHED [live is DOWN (the API is not ready or the web port is closed). This deploy is written as finished (-From is refused)", output, StringComparison.Ordinal);
         Assert.Contains("BAD goes on, kept=False, aside=1", output, StringComparison.Ordinal);
         Assert.Contains("ROUTE True", output, StringComparison.Ordinal);
         Assert.Contains("CATCH True", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// On Live the API starts only beside a running worker - except in the three cases where the worker itself failed and
+    /// people would stay without the stand: the failed switch, the automatic return and the rollback.
+    /// </summary>
+    [Fact]
+    public void DL_31_без_воркера_API_стартує_лише_з_явним_перемикачем()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var start = Path.Combine(LiveDir, "Start-LiveApp.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $live = [System.Management.Automation.Language.Parser]::ParseFile('{{start}}', [ref]$null, [ref]$null)
+            "PARAM $(@($live.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'WithoutWorker' }).Count)"
+            $if = $live.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -like '$QueueMode -eq*Database*' }, $true)
+            function Get-Service($n) { [pscustomobject]@{ Status = 'Stopped' } }
+            function W($m) { $script:log += "$m;" }
+            $QueueMode = 'Database'
+            foreach ($WithoutWorker in $false, $true) { $script:log = ''
+              try { . ([scriptblock]::Create($if.Extent.Text)); "GATE $WithoutWorker starts $($script:log)" } catch { "GATE $WithoutWorker $($_.Exception.Message)" } }
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Start-App' }, $true).Extent.Text.Replace('$PSScriptRoot', '$PWD.Path')))
+            function Close-StoppedRecord { }
+            function Log($m) { }
+            function fake-shell { $script:passed = "$args"; $global:LASTEXITCODE = 0 }
+            function Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }
+            $Shell = 'fake-shell'
+            foreach ($target in 'Live', 'Copy') { foreach ($without in $false, $true) {
+              $W = [pscustomobject]@{ Target = $target; Db = 'x'; Server = 's'; Port = 1; WebPort = 2; Base = 'b'; PidsFile = 'p'; Out = $PSScriptRoot; QueueMode = 'Database'; ApiLogDir = (Join-Path $PSScriptRoot 'l'); KeyDir = 'k' }
+              Start-App 'app' 'abc' -WithoutWorker:$without
+              "ARGS $target $without $($script:passed.Contains(' -WithoutWorker'))" } }
+            foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Start-App' }, $true)) { "CALLER $($c.Extent.Text)" }
+            """);
+        foreach (var expected in new[]
+                 {
+                     "PARAM 1", "GATE False REFUSED: QueueMode Database needs the EcrWorker service Running first",
+                     "GATE True starts !!! STARTED WITHOUT A RUNNING EcrWorker",
+                     "ARGS Live False False", "ARGS Live True True", "ARGS Copy False False", "ARGS Copy True False",
+                     "CALLER Start-App $W.AppDir $h9 -WithoutWorker:([bool]$script:workerFailed)",
+                     "CALLER Start-App $script:cur.App $script:cur.Sha.Substring(0, 9) -WithoutWorker:$noWorker",
+                     "CALLER Start-App $prevApp $p9 -WithoutWorker:([bool]$workerFailed)",
+                 })
+        {
+            Assert.Contains(expected, output, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(3, Regex.Matches(output, "CALLER ").Count);
     }
 
     /// <summary>

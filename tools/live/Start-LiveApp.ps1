@@ -22,6 +22,8 @@ param(
     [string]$ServeWeb = 'F:\ecr-backup\land-ui\serve-web.mjs',
     [string]$Label = '',
     [switch]$Copy,
+    # Only Deploy-Live passes it, when EcrWorker failed to start: people get the stand, jobs wait in the database.
+    [switch]$WithoutWorker,
     [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 $ProtectedDatabases = @('ECR', 'FLERT', 'EcrLegacyProd')
@@ -60,7 +62,10 @@ try {
     # Live runs the production queue since 10.12 20:36 (queue window): QueueMode Database + EcrWorker service. The copy has no service: in-process queue.
     foreach ($k in 'Jobs__Queue__Mode', 'Jobs__Recalculation__Executor') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue; Remove-Item "Env:ECR_$k" -ErrorAction SilentlyContinue }
     if ($QueueMode -eq 'Database') {
-        if (-not (Get-Service EcrWorker -ErrorAction SilentlyContinue) -or (Get-Service EcrWorker).Status -ne 'Running') { throw 'REFUSED: QueueMode Database needs the EcrWorker service Running first' }
+        if (-not (Get-Service EcrWorker -ErrorAction SilentlyContinue) -or (Get-Service EcrWorker).Status -ne 'Running') {
+            if (-not $WithoutWorker) { throw 'REFUSED: QueueMode Database needs the EcrWorker service Running first' }
+            W '!!! STARTED WITHOUT A RUNNING EcrWorker: background jobs (recalculation) do not run, they wait in the database'
+        }
         $env:ECR_Jobs__Queue__Mode = 'Database'; $env:ECR_Jobs__Recalculation__Executor = 'Worker'; W 'queue mode Database (executor Worker)'
     } else { $env:ECR_Jobs__Queue__Mode = 'Quartz'; W 'queue mode in-process Quartz (copy: no EcrWorker service)' }   # fx-recalc-queue-mode-fail-closed: no silent default since appsettings.json has none
     if ($Copy) { $env:ECR_Jobs__NightlyRecalculation__Enabled = 'false' }   # the only deliberate difference from live: no uncontrolled nightly recalculation on the copy
