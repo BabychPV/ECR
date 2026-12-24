@@ -930,9 +930,7 @@ BEGIN
         DELETE FROM @cf;
         INSERT INTO @cf (Seq, ColId, Code, DataType, IsMonth, MonthNo, Raw1, Routed, RcCol, HasText, N, I)
         SELECT k.Seq, k.Id, k.Code, k.DataType, k.IsMonthColumn, k.MonthNumber, k.Raw1, k.Routed,
-               -- fx-one-cell-two-numbers: in a year layout EVERY routed column shows only its owner's cell, an entered one too: a formula
-               -- of one cell may write into it, and the copy of the opened month is another number (C#: ForeignColumn.OwnerComputes).
-               CASE WHEN k.Routed = 1 AND @rc = 1 THEN 1 ELSE 0 END,
+               CASE WHEN k.Routed = 1 AND k.DataType IN (6, 8) THEN 1 ELSE 0 END,
                CASE WHEN k.DataType IN (6, 8) AND NOT (@rc = 1 AND k.IsMonthColumn = 1)   -- B170 / D-547: year layout - month columns without _Text
                          AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS tx
                                           WHERE tx.TableDefId = @id AND tx.IsDeleted = 0 AND tx.Code = k.Code + N'_Text')
@@ -972,7 +970,7 @@ BEGIN
                CASE WHEN f.Routed = 1 AND f.RcCol = 0 THEN N', ' + a.AggM + N' AS cv' + f.N ELSE N'' END,
                CASE WHEN f.Routed = 1
                     THEN N', ' + a.AggF + N' AS v' + f.N
-                         + CASE WHEN f.RcCol = 1 AND f.DataType IN (6, 8) THEN N', MAX(CASE WHEN fm.Slot = ' + f.N + N' THEN c.ValueString END) AS s' + f.N ELSE N'' END
+                         + CASE WHEN f.RcCol = 1 THEN N', MAX(CASE WHEN fm.Slot = ' + f.N + N' THEN c.ValueString END) AS s' + f.N ELSE N'' END
                     ELSE N'' END,
                CASE WHEN f.DataType = 8 THEN N', ' + f.I ELSE N'' END,
                CASE WHEN f.DataType = 8 THEN N', CAST(NULLIF(SUBSTRING(MAX(CASE WHEN q.ColumnDefId = ' + f.I
@@ -998,16 +996,22 @@ BEGIN
                              CASE WHEN f.DataType = 3
                                   THEN N'MAX(CAST(CASE WHEN fm.Slot = ' + f.N + N' THEN c.' + f.Raw1 + N' END AS tinyint))'
                                   ELSE N'MAX(CASE WHEN fm.Slot = ' + f.N + N' THEN c.' + f.Raw1 + N' END)' END AS AggF) AS a
-         -- nvarchar(128) / nvarchar(256) - the types of the former @valueCol / @valueColRv variables (same text limit).
+         -- nvarchar(256): the longest text here has about 160 characters (a cut text would be a broken view).
          CROSS APPLY (SELECT CAST(CASE WHEN f.Routed = 0
                                   THEN CASE WHEN f.DataType = 3 THEN N'CAST(pc.v' + f.N + N' AS bit)' ELSE N'pc.v' + f.N END
-                                  WHEN f.RcCol = 1 AND f.DataType = 3
-                                  THEN N'CAST(CASE WHEN ' + @owner + N' THEN fam.v' + f.N + N' ELSE pc.v' + f.N + N' END AS bit)'
                                   WHEN f.RcCol = 1
                                   THEN N'CASE WHEN ' + @owner + N' THEN fam.v' + f.N + N' ELSE pc.v' + f.N + N' END'
+                                  -- fx-one-cell-two-numbers: a formula may write into an ENTERED column too. In a year layout its number is the
+                                  -- owner's (C#: ForeignColumn.OwnerComputes); a computed copy in the opened month (sc) is never shown, a typed
+                                  -- one only if the owner has nothing, as before.
+                                  WHEN @rc = 1
+                                  THEN CASE WHEN f.DataType = 3 THEN N'CAST(' ELSE N'' END
+                                       + N'CASE WHEN ' + @owner + N' THEN COALESCE(fam.v' + f.N + N', CASE WHEN sc.cv' + f.N
+                                       + N' IS NULL THEN pc.v' + f.N + N' END) ELSE pc.v' + f.N + N' END'
+                                       + CASE WHEN f.DataType = 3 THEN N' AS bit)' ELSE N'' END
                                   WHEN f.DataType = 3
                                   THEN N'CAST(COALESCE(sc.cv' + f.N + N', fam.v' + f.N + N', pc.v' + f.N + N') AS bit)'
-                                  ELSE N'COALESCE(sc.cv' + f.N + N', fam.v' + f.N + N', pc.v' + f.N + N')' END AS nvarchar(128)) AS ValueCol,
+                                  ELSE N'COALESCE(sc.cv' + f.N + N', fam.v' + f.N + N', pc.v' + f.N + N')' END AS nvarchar(256)) AS ValueCol,
                              CASE WHEN f.Routed = 0 THEN N'pc.v' + f.N
                                   WHEN f.RcCol = 1 THEN CAST(N'CASE WHEN ' + @owner + N' THEN fam.v' + f.N + N' ELSE pc.v' + f.N + N' END' AS nvarchar(128))
                                   ELSE N'c' + f.N + N'.ValueNumeric' END AS NumRef,
@@ -2104,7 +2108,7 @@ BEGIN
     -- ✎ L5 (як у rpt.usp_GenerateTemplateViews): @rcCol - колонка маршрутизована обчислювана (Mo - лише в Id версій з Rc = 1);
     -- @rcSlots - їхні слоти (поза sc); @rcTids / @owner - рядки, що читають власника: місячний проєкт, оригінал аркуша і (група
     -- змішана) таблиця версії з Layout = 1; @orv* - числа прогонів власників (L5b).
-    DECLARE @rcIn bit, @rcMix bit, @rcCol bit, @rcSlots nvarchar(max), @rcTids nvarchar(max), @owner nvarchar(max), @orvIds nvarchar(max), @orvSlots nvarchar(max),
+    DECLARE @rcIn bit, @rcCol bit, @rcSlots nvarchar(max), @rcTids nvarchar(max), @owner nvarchar(max), @orvIds nvarchar(max), @orvSlots nvarchar(max),
             @orvPack nvarchar(max), @orvExprs nvarchar(max), @orvStub nvarchar(max), @orvText nvarchar(max);
     -- ✎ PERF (B-rpt 23.11): ознаки коду (тип / місяць / Rc ОСТАННЬОЇ версії, конфлікт родин, зайнятість імен <Код>_Text і
     -- <Код>_Id) і Id коду з аліасами (@cidAll) рахуються НАБОРОМ до циклу: запити до змінних-таблиць на кожну колонку
@@ -2298,14 +2302,10 @@ BEGIN
                                     AND (@colType NOT IN (6, 8)
                                          OR (@colType IN (6, 8) AND EXISTS (SELECT 1 FROM @cid AS k JOIN @ci AS c ON c.ColId = k.ColId WHERE c.Rc = 1)))
                                     AND (@isMonth = 0 OR @monthNo BETWEEN 1 AND 12) THEN 1 ELSE 0 END;
-            -- fx-one-cell-two-numbers: in a year layout an ENTERED column shows only its owner's cell too (see the _vN procedure).
-            -- @rcMix: the group also has versions routed by the flag alone; they keep their old order of values.
+            -- fx-one-cell-two-numbers: an ENTERED column of a year layout - the owner's number, see the _vN procedure.
             SET @rcIn = CASE WHEN @routed = 1 AND @colType NOT IN (6, 8)
                                   AND EXISTS (SELECT 1 FROM @cid AS k JOIN @ci AS c ON c.ColId = k.ColId WHERE c.Rc = 1) THEN 1 ELSE 0 END;
-            SET @rcMix = CASE WHEN @rcIn = 1
-                                   AND EXISTS (SELECT 1 FROM @cid AS k JOIN @ci AS c ON c.ColId = k.ColId WHERE c.Rc = 0 AND c.Routed = 1)
-                              THEN 1 ELSE 0 END;
-            SET @rcCol = CASE WHEN @routed = 1 AND (@colType IN (6, 8) OR (@rcIn = 1 AND @rcMix = 0)) THEN 1 ELSE 0 END;
+            SET @rcCol = CASE WHEN @routed = 1 AND @colType IN (6, 8) THEN 1 ELSE 0 END;
             -- Q-17.slotmap: кожен Id коду (з аліасами) - рядок мапи у слоті @n; Mo - лише для маршрутизованої колонки
             -- (D-474: і лише для Id маршрутизованої версії - Id немаршрутизованої читаються як власна копія, pc).
             -- ✎ L5: для обчислюваної - лише Id версій з Layout = 1 (Rc), прапор їх не маршрутизує.
@@ -2373,10 +2373,10 @@ BEGIN
                 -- Q-17.perf3: own copy - the shared apply pc (same rows, same aggregate), not a second apply sv.
                 -- ✎ L5: a routed computed column also carries its string result s<n> (the _Text companion), in pc and in fam.
                 SET @plainAgg = @plainAgg + N', ' + @agg
-                    + CASE WHEN @rcCol = 1 AND @colType IN (6, 8) THEN N', MAX(CASE WHEN ' + @pred + N' THEN x.ValueString END) AS s' + CAST(@n AS nvarchar(10)) ELSE N'' END;
+                    + CASE WHEN @rcCol = 1 THEN N', MAX(CASE WHEN ' + @pred + N' THEN x.ValueString END) AS s' + CAST(@n AS nvarchar(10)) ELSE N'' END;
                 -- Q-17.slotmap: pc and sc aggregate by slot (m.Slot) over the cells joined to the view's slot map.
                 SET @plainAggS = @plainAggS + N', ' + @slotAgg + N' AS v' + CAST(@n AS nvarchar(10))
-                    + CASE WHEN @rcCol = 1 AND @colType IN (6, 8) THEN N', MAX(CASE WHEN m.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN x.ValueString END) AS s'
+                    + CASE WHEN @rcCol = 1 THEN N', MAX(CASE WHEN m.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN x.ValueString END) AS s'
                                                 + CAST(@n AS nvarchar(10)) ELSE N'' END;
                 -- ✎ L5: a routed computed column has no sc layer (its own copy is shadowed, as in the API), and sc does not scan its slot.
                 IF @rcCol = 1
@@ -2389,7 +2389,7 @@ BEGIN
                     THEN N'MAX(CAST(CASE WHEN fm.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN c.' + @raw1 + N' END AS tinyint))'
                     ELSE N'MAX(CASE WHEN fm.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN c.' + @raw1 + N' END)' END
                     + N' AS v' + CAST(@n AS nvarchar(10))
-                    + CASE WHEN @rcCol = 1 AND @colType IN (6, 8) THEN N', MAX(CASE WHEN fm.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN c.ValueString END) AS s'
+                    + CASE WHEN @rcCol = 1 THEN N', MAX(CASE WHEN fm.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN c.ValueString END) AS s'
                                                 + CAST(@n AS nvarchar(10)) ELSE N'' END;
                 IF @rcCol = 1
                 BEGIN
@@ -2398,14 +2398,15 @@ BEGIN
                     SET @valueCol = N'CASE WHEN ' + @owner + N' THEN fam.v' + CAST(@n AS nvarchar(10)) + N' ELSE pc.v' + CAST(@n AS nvarchar(10)) + N' END';
                     SET @numRef = @valueCol;
                     SET @strRef = N'CASE WHEN ' + @owner + N' THEN fam.s' + CAST(@n AS nvarchar(10)) + N' ELSE pc.s' + CAST(@n AS nvarchar(10)) + N' END';
-                    IF @colType = 3
-                        SET @valueCol = N'CAST(' + @valueCol + N' AS bit)';
                 END
                 ELSE
                 BEGIN
                     SET @valueCol = N'COALESCE(sc.cv' + CAST(@n AS nvarchar(10)) + N', fam.v' + CAST(@n AS nvarchar(10)) + N', pc.v' + CAST(@n AS nvarchar(10)) + N')';
-                    IF @rcMix = 1
-                        SET @valueCol = N'CASE WHEN ' + @owner + N' THEN fam.v' + CAST(@n AS nvarchar(10)) + N' ELSE ' + @valueCol + N' END';
+                    IF @rcIn = 1
+                        SET @valueCol = N'CASE WHEN ' + @owner + N' THEN COALESCE(fam.v' + CAST(@n AS nvarchar(10)) + N', CASE WHEN sc.cv'
+                                      + CAST(@n AS nvarchar(10)) + N' IS NULL THEN pc.v' + CAST(@n AS nvarchar(10)) + N' END) ELSE '
+                                      + CASE WHEN EXISTS (SELECT 1 FROM @cid AS k JOIN @ci AS c ON c.ColId = k.ColId WHERE c.Rc = 0)
+                                             THEN @valueCol ELSE N'pc.v' + CAST(@n AS nvarchar(10)) END + N' END';
                     IF @colType = 3
                         SET @valueCol = N'CAST(' + @valueCol + N' AS bit)';
                 END
