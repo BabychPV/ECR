@@ -76,6 +76,7 @@ internal sealed partial class SupersededResultsPurger(
     /// <param name="alias">Псевдонім <c>calc.CalculationRun</c> у запиті.</param>
     /// <remarks>
     /// <list type="bullet">
+    /// <item>✎ 24.12 (owner): the run of a submission that waits for its decision stays (<see cref="OfSubmissionSql"/>).</item>
     /// <item><c>Superseded</c> — завжди: стан кінцевий (назад у <c>Current</c> не повертається) і за побудовою старіший
     /// за актуальний — його витіснив новіший прогін або новіший уже був актуальним (відмова «старіший за актуальний»).</item>
     /// <item><c>Failed</c> — лише коли (а) для того самого «документ × період» є НОВІШИЙ <c>Current</c> за будь-якою
@@ -91,7 +92,7 @@ internal sealed partial class SupersededResultsPurger(
     /// </list>
     /// </remarks>
     internal static string EligibleSql(string alias) => $"""
-        ({alias}.Status = N'Superseded'
+        (({alias}.Status = N'Superseded' AND NOT {OfSubmissionSql(alias)})
          OR ({alias}.Status = N'Failed'
              AND {alias}.StartedAt < {FailedBeforeParameter}
              AND (EXISTS (SELECT 1 FROM calc.CalculationRun AS cu
@@ -105,6 +106,27 @@ internal sealed partial class SupersededResultsPurger(
                                 AND cs.CalcSubjectId = {alias}.CalcSubjectId
                                 AND cs.PeriodKey = {alias}.PeriodKey
                                 AND cs.Id > {alias}.Id))))
+        """;
+
+    /// <summary>
+    /// The run <paramref name="alias"/> was the current one when a sheet was submitted that still waits for its decision: the person who
+    /// approves compares the present results with it (the owner, 24.12: an exception to <c>D-560</c>).
+    /// </summary>
+    /// <param name="alias">Alias of <c>calc.CalculationRun</c> in the query.</param>
+    /// <remarks>
+    /// One run per submitted sheet and month: of those finished by the submission the one with the greatest number, since only a newer run
+    /// takes over (a run that was refused as an older one may finish later and was never current). Nothing is written: an approval, a
+    /// return, a recall or a new submission changes the state of the sheet, and the run is cleaned up by the next pass. Runs of a whole
+    /// project aren't kept.
+    /// </remarks>
+    internal static string OfSubmissionSql(string alias) => $"""
+        EXISTS (SELECT 1 FROM wf.ApprovalState AS sa
+                 WHERE sa.DocumentId = {alias}.DocumentId AND sa.PeriodKey = {alias}.PeriodKey
+                   AND sa.Status = {(int)Domain.Enums.DocumentStatus.Submitted} AND {alias}.FinishedAt <= sa.SubmittedAt
+                   AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS nx
+                                    WHERE nx.ProjectId = {alias}.ProjectId AND nx.DocumentId = {alias}.DocumentId
+                                      AND nx.PeriodKey = {alias}.PeriodKey AND nx.Id > {alias}.Id
+                                      AND nx.Status IN (N'Current', N'Superseded') AND nx.FinishedAt <= sa.SubmittedAt))
         """;
 
     /// <summary>Таблиці, які зачіпає правило, з урахуванням <see cref="SupersededPurgeOptions.IncludeTrace"/>.</summary>

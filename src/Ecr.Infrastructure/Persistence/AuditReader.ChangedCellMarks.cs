@@ -114,7 +114,8 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         """;
 
     /// <summary>
-    /// Results of methodologies. They aren't in the journal: the number of the submission is the one of the run that was current then.
+    /// Results of methodologies. They aren't in the journal: the number of the submission is the one of the run that was current
+    /// then; the purge keeps it until the decision (<c>SupersededResultsPurger.OfSubmissionSql</c>, the same choice).
     /// A month whose present run is older than its submission costs one seek. A cell belongs to a column by a binding, or, in a table
     /// with months in columns, by the code of the month column, as in the overlays of the grid.
     /// </summary>
@@ -133,8 +134,8 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                         FROM calc.CalculationRun AS r
                        WHERE r.ProjectId = d.ProjectId AND r.PeriodKey = m.PeriodKey AND r.FinishedAt <= m.Since
                          AND r.Status IN (N'{CalculationRun.CurrentStatus}', N'{CalculationRun.SupersededStatus}')
-                         AND (r.DocumentId = @documentId OR r.DocumentId IS NULL)
-                       ORDER BY r.FinishedAt DESC, r.Id DESC) AS su
+                         AND r.DocumentId = @documentId
+                       ORDER BY r.Id DESC) AS su
          WHERE cu.FinishedAt > m.Since;
 
         DECLARE @instance TABLE (Id bigint NOT NULL PRIMARY KEY, TableDefId int NOT NULL);
