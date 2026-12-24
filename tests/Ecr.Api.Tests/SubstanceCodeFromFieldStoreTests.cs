@@ -34,7 +34,7 @@ public sealed class SubstanceCodeFromFieldStoreTests(SqlServerFixture sql)
         db.RegistryDefs.AddRange(withField, withoutField);
         await db.SaveChangesAsync();
 
-        var field = new RegistryFieldDef(withField.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1);
+        var field = new RegistryFieldDef(withField.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("code"), CellDataType.String, 1).InRole("substance.code");
         db.RegistryFieldDefs.Add(field);
         await db.SaveChangesAsync();
 
@@ -64,5 +64,51 @@ public sealed class SubstanceCodeFromFieldStoreTests(SqlServerFixture sql)
         Assert.Equal("301", codes[e301.Id]);
         Assert.Equal("E1325", codes[e1325.Id]);
         Assert.Equal("CO2", codes[plain.Id]);
+    }
+
+    /// <summary>
+    /// integ-registry-field-roles: a substance registry whose code field has another code gives the same results - the field is
+    /// found by its role. A field called SUBSTANCE_CODE without the role means nothing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-registry-field-roles")]
+    public async Task Substance_code_is_read_from_the_field_with_the_role_whatever_its_code_is()
+    {
+        var options = new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options;
+        await using var db = new EcrDbContext(options);
+        static LocalizedText Text(string v) => new(new Dictionary<string, string> { ["en"] = v });
+        var number = Guid.NewGuid().ToString("N")[..12];
+
+        var registry = new RegistryDef(EcrCode.Create($"SCR{Guid.NewGuid():N}"[..20]), Text("other code"), isTemporal: false);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync();
+        var byRole = new RegistryFieldDef(registry.Id, EcrCode.Create("Cas_No"), Text("number"), CellDataType.String, 1);
+        byRole.AssignSystemRole(Ecr.Application.Registries.RegistryFieldRoles.SubstanceCode);
+        var byName = new RegistryFieldDef(registry.Id, EcrCode.Create("SUBSTANCE_CODE"), Text("a plain field"), CellDataType.String, 2);
+        db.RegistryFieldDefs.AddRange(byRole, byName);
+        var entry = new RegistryEntry(registry.Id, EcrCode.Create("E1"), Text("one"));
+        db.RegistryEntries.Add(entry);
+        var methodology = new Methodology(EcrCode.Create($"SCR{Guid.NewGuid():N}"[..20]), Text("m"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        foreach (var (field, text) in new[] { (byRole, number), (byName, "wrong") })
+        {
+            var value = new RegistryValue(entry.Id, field.Id);
+            value.Set(CellDataType.String, text, unitId: null);
+            db.RegistryValues.Add(value);
+        }
+
+        var version = new MethodologyVersion(
+            methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc));
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        db.MethodologySubstances.Add(new MethodologySubstance(version.Id, entry.Id, 0));
+        await db.SaveChangesAsync();
+
+        var store = new MethodologyStore(db, constantCap: 1000);
+        Assert.Equal(number, (await store.GetSubstanceCodesAsync(version.Id, CancellationToken.None))[entry.Id]);
+        Assert.Equal(entry.Id, Assert.Single(await store.FindSubstanceCandidatesAsync([number], methodology.Id, CancellationToken.None)).EntryId);
     }
 }

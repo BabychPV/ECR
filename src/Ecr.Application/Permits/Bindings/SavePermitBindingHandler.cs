@@ -222,7 +222,7 @@ public sealed class SavePermitBindingHandler(
 
         var headers = structure.HeaderFields
             .Where(h => !h.IsDeleted)
-            .Select(h => new HeaderFieldInfo(h.Id, h.Code, h.DataType, h.LookupRegistryDefId))
+            .Select(h => new HeaderFieldInfo(h.Id, h.Code, h.DataType, h.LookupRegistryDefId, h.SystemRole))
             .ToList();
 
         var definition = await registries.FindDefinitionByIdAsync(table.RegistryDefId, ct).ConfigureAwait(false);

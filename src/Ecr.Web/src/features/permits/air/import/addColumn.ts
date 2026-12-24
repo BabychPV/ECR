@@ -7,16 +7,13 @@ import {
   replacePermitType,
 } from '@/features/permits/api/typesApi';
 import type { PermitType, PermitTypeColumn } from '@/features/permits/api/types';
-import { getAirSchema, type AirSchema } from '../airSchema';
+import { airSchemaOf, type AirSchema } from '../airSchema';
 
 /*
  * «Add as new column» (P1 06.11): a file column that no field reads becomes a NEW column of the permit's sources (or
  * substances) table, through the same permit-type API the type editor uses (new version → replace → publish), and a profile
  * field with the column's CODE reads it (the server stores a field whose name equals a column code of the table).
  */
-
-/** AIR type code (AirLimitsSchema). ✎ PR9c: the two import tables come from the server (`useAirSchema`). */
-export const AirType = 'AIR';
 
 export type NewColumnKind = 'text' | 'number' | 'whole' | 'date';
 export type NewColumnLevel = 'Parent' | 'Child';
@@ -120,12 +117,14 @@ export class AddColumnError extends Error {
 }
 
 /**
- * Adds the column to the published AIR type (new version → replace → publish) and returns its code; a column with the same
+ * Adds the column to the published type of the permit (new version → replace → publish) and returns its code; a column with the same
  * code and name is reused without a new version.
  */
-export async function addPermitTableColumn(request: NewColumnRequest, reason: string): Promise<string> {
-  const table = tableFor(request.level, await getAirSchema());
-  const current = await getPermitType(AirType);
+export async function addPermitTableColumn(typeCode: string, request: NewColumnRequest, reason: string): Promise<string> {
+  const current = await getPermitType(typeCode);
+  const schema = airSchemaOf(current);
+  if (schema === null) throw new AddColumnError('noTable');
+  const table = tableFor(request.level, schema);
   const target = current.tables.find((candidate) => candidate.code === table);
   if (target !== undefined) {
     const { code, reuse } = columnCode(target.columns, request.letter, request.name);
@@ -137,7 +136,7 @@ export async function addPermitTableColumn(request: NewColumnRequest, reason: st
 
   // F13-p198 P3-1: the server is the guard — a draft opened by someone else after our read makes new-version 409
   // (ECR-PRM-4093), and that is the same «someone else's draft is open» refusal, not a generic error.
-  const draft = await openPermitTypeVersion(AirType).catch((error: unknown) => {
+  const draft = await openPermitTypeVersion(typeCode).catch((error: unknown) => {
     if (error instanceof EcrApiError && error.problem.errorCode === 'ECR-PRM-4093') throw new AddColumnError('draftOpen');
     throw error;
   });
@@ -150,14 +149,14 @@ export async function addPermitTableColumn(request: NewColumnRequest, reason: st
     candidate.code === table ? { ...candidate, columns: [...candidate.columns, newColumn(code, request, order)] } : candidate,
   );
 
-  const replaced = await replacePermitType(AirType, {
+  const replaced = await replacePermitType(typeCode, {
     rowVersion: draft.rowVersion,
     nameL10n: draft.nameL10n,
     category: draft.category,
     rules: draft.rules,
     tables,
   });
-  await publishPermitType(AirType, { reason, rowVersion: replaced.rowVersion });
+  await publishPermitType(typeCode, { reason, rowVersion: replaced.rowVersion });
 
   return code;
 }

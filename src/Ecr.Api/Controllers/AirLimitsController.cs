@@ -46,14 +46,6 @@ public sealed class AirLimitsController(
         => Ok(await provision.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes
-    /// reveal no permit data.
-    /// </summary>
-    [HttpGet("air-limits/schema")]
-    [ProducesResponseType<AirLimitsSchemaDto>(StatusCodes.Status200OK)]
-    public Task<ActionResult<AirLimitsSchemaDto>> Schema() => Task.FromResult<ActionResult<AirLimitsSchemaDto>>(Ok(AirLimitsSchemaDto.Current));
-
-    /// <summary>
     /// Region codes and, per region, area codes used by the NAE tree (with the names of its group nodes) - what the import wizard
     /// offers instead of free text. Permission <c>Registry.View</c>.
     /// </summary>
@@ -68,12 +60,13 @@ public sealed class AirLimitsController(
     /// ✎ AIR-ON-AIR: the import scope columns REGION and AREA as configured on the AIR permit type (<c>Text</c>, <c>Registry</c>
     /// or <c>List</c>) with the values to pick from, each mapped to the NAE tree. Permission <c>Registry.View</c>.
     /// </summary>
+    /// <param name="typeCode">Permit type; without it - the first type with emission tables.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>A missing registry is not created: <c>registryFound = false</c>, no options (empty state).</remarks>
     [HttpGet("air-limits/scope-fields")]
     [ProducesResponseType<AirScopeFieldsDto>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<AirScopeFieldsDto>> ScopeFields(CancellationToken ct)
-        => Ok(await scopeFields.HandleAsync(ct).ConfigureAwait(false));
+    public async Task<ActionResult<AirScopeFieldsDto>> ScopeFields([FromQuery] string? typeCode, CancellationToken ct)
+        => Ok(await scopeFields.HandleAsync(typeCode, ct).ConfigureAwait(false));
 
     /// <summary>Import profiles of the sources table. Permission <c>Registry.View</c>.</summary>
     /// <param name="ct">Cancellation token.</param>

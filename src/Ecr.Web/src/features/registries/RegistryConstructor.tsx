@@ -23,6 +23,7 @@ import {
   isComplete,
   isFieldComplete,
   type LevelEdits,
+  type RoleEdits,
   type LinkEdits,
   type FieldDraft,
   type RuleDraft,
@@ -31,6 +32,7 @@ import { localized } from '@/shared/i18n/localized';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 import { useListFocus } from '@/shared/a11y/focusHooks';
+import { FieldRoleCell } from './FieldRoleCell';
 import { RegistryFieldForm } from './RegistryFieldForm';
 import './registryConstructor.css';
 
@@ -66,6 +68,8 @@ export function RegistryFields({
   levelOptions = [],
   levelEdits = {},
   onChangeLevel,
+  roleEdits = {},
+  onChangeRole,
   onAddField,
   onChangeField,
   onRemoveField,
@@ -92,6 +96,9 @@ export function RegistryFields({
   /** Level edits of existing fields, not saved yet. */
   readonly levelEdits?: LevelEdits;
   readonly onChangeLevel?: (fieldId: number, levelCode: string) => void;
+  /** Role edits of existing fields, not saved yet. */
+  readonly roleEdits?: RoleEdits;
+  readonly onChangeRole?: (fieldId: number, role: string) => void;
   readonly onAddField: () => void;
   readonly onChangeField: (index: number, field: FieldDraft) => void;
   readonly onRemoveField: (index: number) => void;
@@ -147,6 +154,7 @@ export function RegistryFields({
             <Table.Th>{t('registries.keyField')}</Table.Th>
             <Table.Th>{t('registries.lookup')}</Table.Th>
             <Table.Th>{t('registries.unit')}</Table.Th>
+            <Table.Th>{t('fieldRoles.label')}</Table.Th>
             {hasLevels && <Table.Th>{t('registries.fieldForm.level')}</Table.Th>}
           </Table.Tr>
         </Table.Thead>
@@ -155,7 +163,7 @@ export function RegistryFields({
               that read as "still loading". */}
           {definition.fields.length === 0 && newFields.length === 0 && (
             <Table.Tr data-registry-fields-empty="">
-              <Table.Td colSpan={hasLevels ? 8 : 7}>
+              <Table.Td colSpan={hasLevels ? 9 : 8}>
                 <Text size="sm" c="dimmed">
                   {t('registries.noFields')}
                 </Text>
@@ -171,6 +179,9 @@ export function RegistryFields({
               <Table.Td>{field.isScopeField ? t('registries.yes') : '—'}</Table.Td>
               <Table.Td>{nameOf(registryOptions, field.lookupRegistryDefId)}</Table.Td>
               <Table.Td>{nameOf(unitOptions, field.unitId)}</Table.Td>
+              <Table.Td>
+                <FieldRoleCell field={field} edited={roleEdits[field.id]} onChange={canEdit ? onChangeRole : undefined} />
+              </Table.Td>
               {hasLevels && (
                 <Table.Td>
                   {canEdit && onChangeLevel !== undefined ? (

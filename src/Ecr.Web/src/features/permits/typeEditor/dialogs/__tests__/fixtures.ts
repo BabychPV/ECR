@@ -1,3 +1,4 @@
+import { headerFields, headerRoles } from '../../__tests__/fixtures';
 import type { PermitType, PermitTypeColumn, PermitTypeTable } from '@/features/permits/api/types';
 
 /** Type definition fixtures for tests of builder dialogs and tabs (PM-08c). */
@@ -46,7 +47,8 @@ export function permitType(overrides: Partial<PermitType> = {}): PermitType {
     draftVersion: 1,
     hasUnpublishedChanges: true,
     rowVersion: 'AAAAAAAAB9E=',
-    headerFields: [],
+    headerFields,
+    headerRoles,
     tables: [table()],
     rules: [],
     publishedAt: null,

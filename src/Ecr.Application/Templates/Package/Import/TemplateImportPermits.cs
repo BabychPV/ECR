@@ -211,13 +211,15 @@ public static class TemplateImportPermits
                     listCode,
                     meta?.ListScope == PermitListScope.SamePermitTable ? meta.ListSiblingTableCode : null,
                     choices,
-                    field.Ordinal));
+                    field.Ordinal,
+                    field.SystemRole));
             }
 
-            tables.Add(new PermitTypeTableDto(table.Code, Copy(table.NameL10n.Values), table.Ordinal, columns, Rules(registry, table.Code, problems)));
+            tables.Add(new PermitTypeTableDto(table.Code, Copy(table.NameL10n.Values), table.Ordinal, columns, Rules(registry, table.Code, problems), table.SystemRole));
         }
 
         IReadOnlyList<PermitTypeRuleDto> headerRules = [];
+        IReadOnlyList<PermitTypeColumnDto>? headerFields = null;
         if (!registries.TryGetValue(type.HeaderRegistry, out var header))
         {
             problems.Add(TemplateImportMessages.Reason(
@@ -227,9 +229,80 @@ public static class TemplateImportPermits
         else
         {
             headerRules = Rules(header, "шапка", problems);
+            headerFields = HeaderFields(header, metas, unitId, problems);
         }
 
-        return new PermitTypeContent(Copy(type.NameL10n.Values), PermitTypeCodec.CategoryName(type.Category), tables, headerRules);
+        return new PermitTypeContent(Copy(type.NameL10n.Values), PermitTypeCodec.CategoryName(type.Category), tables, headerRules, headerFields);
+    }
+
+    /// <summary>Header fields of the package; a package from before the roles gets them by the creation codes, like a type from then.</summary>
+    private static IReadOnlyList<PermitTypeColumnDto>? HeaderFields(
+        TemplatePackageRegistryDto header, Dictionary<(string Registry, string Field), TemplatePackagePermitFieldDto> metas,
+        Func<string, int?> unitId, List<string> problems)
+    {
+        if (header.Fields.Count == 0)
+        {
+            return null;
+        }
+
+        var fields = new List<PermitTypeColumnDto>();
+        foreach (var field in header.Fields.OrderBy(f => f.Ordinal).ThenBy(f => f.Code, StringComparer.Ordinal))
+        {
+            metas.TryGetValue((header.Code.ToUpperInvariant(), field.Code.ToUpperInvariant()), out var meta);
+            var unit = field.Unit is { } unitCode ? unitId(unitCode) : null;
+            if (field.Unit is not null && unit is null)
+            {
+                problems.Add(TemplateImportMessages.Reason(
+                    "permitUnitMissing", $"unit {field.Unit} of header field {field.Code} is missing", ("unit", field.Unit), ("column", field.Code)));
+            }
+
+            fields.Add(new PermitTypeColumnDto(
+                field.Code, Copy(field.NameL10n.Values), field.DataType.ToString(), unit, field.IsRequired, field.IsKey,
+                meta?.GroupCode, meta?.Precision, meta?.Scale, null, null, null, null, field.Ordinal, field.SystemRole));
+        }
+
+        return PermitHeaderFields.WithMissingRoles(fields);
+    }
+
+    /// <summary>Header fields: only additions. A role another field holds here, or a field that would join the key, is a difference.</summary>
+    private static IReadOnlyList<PermitTypeColumnDto>? MergeHeader(
+        IReadOnlyList<PermitTypeColumnDto>? have, IReadOnlyList<PermitTypeColumnDto>? wanted, List<string> additions, List<string> differences)
+    {
+        if (have is null || wanted is null)
+        {
+            return have ?? wanted;
+        }
+
+        var fields = have.ToList();
+        foreach (var field in wanted)
+        {
+            if (fields.Find(f => string.Equals(f.Code, field.Code, StringComparison.OrdinalIgnoreCase)) is { } current)
+            {
+                if (!SameColumn(current, field) || !string.Equals(current.SystemRole, field.SystemRole, StringComparison.Ordinal))
+                {
+                    differences.Add("header:" + field.Code);
+                }
+
+                continue;
+            }
+
+            var taken = field.SystemRole is not null && fields.Exists(f => f.SystemRole == field.SystemRole);
+            if (field.Key || taken)
+            {
+                differences.Add("header:" + field.Code);
+            }
+
+            additions.Add("header:" + field.Code);
+            fields.Add(field with
+            {
+                Key = false,
+                Required = field.Required && !field.Key && !taken,
+                SystemRole = taken ? null : field.SystemRole,
+                Order = fields.Max(f => f.Order) + 1,
+            });
+        }
+
+        return fields;
     }
 
     /// <summary>Значення списку «лише для типу»: активні записи його реєстру в порядку, підпис <c>en</c> або код.</summary>
@@ -314,7 +387,7 @@ public static class TemplateImportPermits
 
     /// <summary>Злиття «лише додавання»: склад, перелік доданого й перелік розбіжностей наявного (не змінюються).</summary>
     /// <param name="Content">Наявний склад + додане.</param>
-    /// <param name="Additions">Додане: <c>table:T</c>, <c>column:T.C</c>, <c>rule:CODE</c>, <c>rule:T.CODE</c>, <c>choice:T.C=підпис</c>.</param>
+    /// <param name="Additions">Додане: <c>header:F</c>, <c>table:T</c>, <c>column:T.C</c>, <c>rule:CODE</c>, <c>rule:T.CODE</c>, <c>choice:T.C=підпис</c>.</param>
     /// <param name="Differences">Розбіжності наявного.</param>
     public sealed record Merged(PermitTypeContent Content, List<string> Additions, List<string> Differences);
 
@@ -410,7 +483,8 @@ public static class TemplateImportPermits
         }
 
         var headerRules = MergeRules(existing.Rules, package.Rules, inactive.HeaderRules, string.Empty, additions, differences);
-        return new Merged(existing with { Tables = tables, Rules = headerRules }, additions, differences);
+        var headerFields = MergeHeader(existing.HeaderFields, package.HeaderFields, additions, differences);
+        return new Merged(existing with { Tables = tables, Rules = headerRules, HeaderFields = headerFields }, additions, differences);
     }
 
     /// <summary>
