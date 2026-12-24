@@ -19,6 +19,25 @@ public static class TemplateRegistryUses
     /// <summary>Column code of a header field for the resolver; a real column code cannot contain these symbols.</summary>
     private const string HeaderPrefix = "$hdr:";
 
+    /// <summary>A header field as a column of <see cref="FieldReadsOf"/>.</summary>
+    /// <param name="fieldCode">Header field code.</param>
+    public static string HeaderColumnCode(string fieldCode) => HeaderPrefix + fieldCode;
+
+    /// <summary>The registry fields one template expression (a formula or a validation rule) can read.</summary>
+    /// <param name="root">Parsed expression.</param>
+    /// <param name="columns">Lookup columns and header fields of the version.</param>
+    /// <param name="shapes">Registry definitions.</param>
+    public static IReadOnlyList<RegistryFieldRead> FieldReadsOf(
+        AstNode root, IReadOnlyList<LookupColumn> columns, IRegistryShapeSource shapes)
+        => RegistryReadResolver.FieldReads([Scope(root)], columns, shapes);
+
+    private static RegistryReadScope Scope(AstNode root)
+        => new(
+            string.Empty,
+            [ForResolver(root)],
+            Array.Empty<AstNode>().ToLookup(_ => string.Empty),
+            new Dictionary<string, (IReadOnlyList<string> Parameters, AstNode Body)>());
+
     /// <summary>Whether a formula of the version can read a registry at all: otherwise the definitions are not loaded.</summary>
     /// <param name="version">Version with its structure.</param>
     /// <param name="dependencies">Dependencies of its formulas (<see cref="PublishChecks.Dependencies"/>).</param>
@@ -81,12 +100,7 @@ public static class TemplateRegistryUses
                 .. own.Select(e => e.ColumnDefId).OfType<int>().Distinct().Where(columns.ContainsKey).Select(id => columns[id]),
                 .. own.Exists(e => e.DependsOnKind == DependencyExtractor.KindHeader) ? header : [],
             ];
-            var scope = new RegistryReadScope(
-                string.Empty,
-                [ForResolver(parsed.Root)],
-                Array.Empty<AstNode>().ToLookup(_ => string.Empty),
-                new Dictionary<string, (IReadOnlyList<string> Parameters, AstNode Body)>());
-            result.AddRange(RegistryReadResolver.Resolve([scope], read, shapes).Reads
+            result.AddRange(RegistryReadResolver.Resolve([Scope(parsed.Root)], read, shapes).Reads
                 .Select(r => shapes.IdOf(r.RegistryCode)).OfType<int>()
                 .Select(id => RegistryUse.ForTemplateFormula(formula.Id, id, fieldPath: null)));
         }

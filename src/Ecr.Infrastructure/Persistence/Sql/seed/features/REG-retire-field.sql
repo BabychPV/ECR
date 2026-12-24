@@ -12,6 +12,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0422.retireComposition', N'kz', N'{fieldCode} өрісі арқылы жазбалар аталық жазбаға тиесілі, сондықтан оны қолданыстан шығаруға болмайды.'),
     (N'err.ECR-REG-0422.retireRead', N'ru', N'Поле {fieldCode} читает {reader} (всего читающих: {count}). Опубликуйте версию без этого поля, затем выведите его из употребления.'),
     (N'err.ECR-REG-0422.retireRead', N'kz', N'{fieldCode} өрісін {reader} оқиды (оқитындар саны: {count}). Алдымен бұл өрісі жоқ нұсқаны жариялап, содан кейін оны қолданыстан шығарыңыз.'),
+    (N'err.ECR-REG-0422.retireCannotTell', N'ru', N'Нельзя определить, читает ли {reader} поле {fieldCode}: имя поля там вычисляется или текст сейчас не разбирается (всего таких: {count}). Напишите имя поля прямо в тексте или исправьте его, опубликуйте и повторите вывод из употребления.'),
+    (N'err.ECR-REG-0422.retireCannotTell', N'kz', N'{reader} {fieldCode} өрісін оқитынын анықтау мүмкін емес: онда өріс атауы есептеледі немесе мәтін қазір талданбайды (мұндайлар саны: {count}). Өріс атауын мәтінге тікелей жазыңыз немесе мәтінді түзетіңіз, жариялап, қолданыстан шығаруды қайталаңыз.'),
     (N'err.ECR-REG-0404.fieldCode', N'ru', N'В справочнике {registryCode} нет поля {fieldCode}.'),
     (N'err.ECR-REG-0404.fieldCode', N'kz', N'{registryCode} анықтамалығында {fieldCode} өрісі жоқ.')
        ) AS v ([Key], Lang, Val)
@@ -25,6 +27,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REG-0422.retireKey', N'en', N'Field {fieldCode} is part of the key {key}. Take it out of the key on the Keys tab, then retire it.', 1),
     (N'err.ECR-REG-0422.retireComposition', N'en', N'Entries belong to their parent through field {fieldCode}, so it can''t be retired.', 1),
     (N'err.ECR-REG-0422.retireRead', N'en', N'{reader} still reads field {fieldCode} (readers: {count}). Publish a version that doesn''t, then retire it.', 1),
+    (N'err.ECR-REG-0422.retireCannotTell', N'en', N'We can''t tell whether {reader} still reads field {fieldCode}: it computes the field name, or its text can''t be read now (such readers: {count}). Write the field name as plain text there or fix it, publish, then retire the field again.', 1),
     (N'err.ECR-REG-0404.fieldCode', N'en', N'Registry {registryCode} has no field {fieldCode}.', 1)
        ) AS v ([Key], Lang, Val, Scope)
  OPTION (RECOMPILE);

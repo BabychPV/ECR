@@ -436,6 +436,7 @@ public static class DependencyInjection
         services.AddScoped<Registries.GetSystemRegistryCodesHandler>(); // no-hardcode PR9
         services.AddScoped<Registries.SaveRegistryDefinitionHandler>();
         services.AddScoped<Registries.Retirement.RegistryFieldRetirementHandler>();
+        services.AddScoped<Registries.Retirement.RegistryFieldReaders>();
         services.AddScoped<Registries.GetRegistryDefinitionDraftHandler>();
         services.AddScoped<Registries.SaveRegistryDefinitionDraftHandler>();
         services.AddScoped<Registries.PublishRegistryDefinitionHandler>();

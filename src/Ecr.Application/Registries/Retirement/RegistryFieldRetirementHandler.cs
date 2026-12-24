@@ -33,7 +33,8 @@ public sealed record RegistryFieldRefusalDto(string MessageKey, IReadOnlyDiction
 public sealed class RegistryFieldRetirementHandler(
     IRegistryStore registries,
     IRegistryKeyStore keys,
-    IRegistryFieldReaderStore readers,
+    IRegistryFieldReaderStore readerStore,
+    RegistryFieldReaders readers,
     IRegistryBindingLock bindingLock,
     IUnitOfWork uow,
     IAuditWriter audit,
@@ -49,7 +50,7 @@ public sealed class RegistryFieldRetirementHandler(
     {
         var (definition, field) = await RequireFieldAsync(code, fieldCode, publishing: false, ct).ConfigureAwait(false);
         var (uses, refusals) = await InspectAsync(definition, field, ct).ConfigureAwait(false);
-        var entries = await readers.CountEntriesWithValueAsync(field.Id, ct).ConfigureAwait(false);
+        var entries = await readerStore.CountEntriesWithValueAsync(field.Id, ct).ConfigureAwait(false);
         return new RegistryFieldUsageDto(field.Code, field.RetiredAt, entries, definition.DefinitionVersion, uses, refusals);
     }
 
@@ -206,17 +207,20 @@ public sealed class RegistryFieldRetirementHandler(
         }
 
         var definitions = (await registries.ListDefinitionsAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Id);
-        var reading = (await readers.ListCurrentPathUsesAsync(ct).ConfigureAwait(false))
-            .Where(u => RegistryFieldReads.Reads(u.RegistryDefId, u.FieldPath, definition.Id, field.Code, definitions))
-            .DistinctBy(u => (u.Kind, u.Id))
-            .OrderBy(u => u.Label, StringComparer.Ordinal)
-            .ToList();
-        uses.AddRange(reading.Select(u => new UsageItemDto(u.Kind, u.Id, u.Label, u.Route)));
-        if (reading.Count > 0)
+        var reading = await readers.FindAsync(definition, field, definitions, ct).ConfigureAwait(false);
+        uses.AddRange(reading.Select(r => r.Use));
+        foreach (var (cannotTell, messageKey) in new[]
+                 {
+                     (false, "err.ECR-REG-0422.retireRead"), (true, "err.ECR-REG-0422.retireCannotTell"),
+                 })
         {
-            refusals.Add(Refusal(
-                "err.ECR-REG-0422.retireRead", field,
-                ("reader", reading[0].Label), ("count", reading.Count.ToString(CultureInfo.InvariantCulture))));
+            var same = reading.Where(r => r.CannotTell == cannotTell).ToList();
+            if (same.Count > 0)
+            {
+                refusals.Add(Refusal(
+                    messageKey, field,
+                    ("reader", same[0].Use.Label), ("count", same.Count.ToString(CultureInfo.InvariantCulture))));
+            }
         }
 
         return (uses, refusals);

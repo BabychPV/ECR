@@ -1,7 +1,12 @@
+using Ecr.Application.Calculations;
+using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Ports;
 using Ecr.Application.Registries.Retirement;
+using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
 using Xunit;
 
 namespace Ecr.Application.Tests.Registries;
@@ -24,6 +29,58 @@ public sealed class RegistryFieldReadsTests
     [InlineData(Stations, null, false)]           // the registry as a whole names no field
     public void A_path_reads_the_field(int start, string? path, bool expected)
         => Assert.Equal(expected, RegistryFieldReads.Reads(start, path, Stations, "Area", Definitions));
+
+    /// <summary>
+    /// A formula reads a field of the entry in a lookup cell: no recorded path names it (the entry is known only at run time), so
+    /// the answer comes from the text. A computed name keeps the path unknown.
+    /// </summary>
+    [Theory]
+    [InlineData("REGFIELD([Pump], 'Station.Area')", "PUMPS:Station.Area")]
+    [InlineData("REGSUM('STATIONS', ROW.Area)", "STATIONS:Area")]
+    [InlineData("REGFIELD([Pump], [Which])", "PUMPS:?")]
+    public void Field_reads_of_a_template_expression(string expression, string expected)
+    {
+        var parsed = new RealFormulaEngine().Parse(expression, ExpressionDialect.Template);
+        var shapes = RegistryShapeCatalog.From([.. Definitions.Values], new Dictionary<int, IReadOnlyList<RegistryKeyDef>>());
+
+        var reads = TemplateRegistryUses.FieldReadsOf(
+            parsed.Expression!.Root, [new LookupColumn("Pump", "PUMPS", Pumps, HasDefault: false)], shapes);
+
+        Assert.Equal(
+            expected,
+            string.Join(',', reads.Select(r => r.RegistryCode + ":" + (r.Path is null ? "?" : string.Join('.', r.Path))).Distinct()));
+    }
+
+    /// <summary>What a computed path can reach: its own registry and everything linked from it.</summary>
+    [Fact]
+    public void A_computed_path_reaches_linked_registries_only()
+    {
+        Assert.True(RegistryFieldReads.MayReach(Pumps, Stations, Definitions));
+        Assert.True(RegistryFieldReads.MayReach(Stations, Stations, Definitions));
+        Assert.False(RegistryFieldReads.MayReach(Stations, Pumps, Definitions));
+    }
+
+    /// <summary>An older version still counts while an open month takes it.</summary>
+    [Theory]
+    [InlineData(null, "3")]
+    [InlineData("2026-07-01", "3")]
+    [InlineData("2026-03-01", "2,3")]
+    [InlineData("2025-05-01", "1,2,3")]
+    public void Current_versions_are_those_an_open_month_can_take(string? earliestOpen, string expected)
+    {
+        MethodologyReaderVersion[] versions =
+        [
+            new(1, 7, "M", "1", new DateOnly(2025, 1, 1), IsScript: true, MayReadField: true),
+            new(2, 7, "M", "2", new DateOnly(2026, 1, 1), IsScript: true, MayReadField: true),
+            new(3, 7, "M", "3", new DateOnly(2026, 6, 1), IsScript: true, MayReadField: true),
+            new(4, 7, "M", "4", EffectiveFrom: null, IsScript: true, MayReadField: true),
+        ];
+
+        var current = CurrentMethodologyVersions.Of(
+            versions, earliestOpen is null ? null : DateOnly.Parse(earliestOpen, System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.Equal(expected, string.Join(',', current.Select(v => v.Id).Order()));
+    }
 
     private static Dictionary<int, RegistryDef> Build()
     {

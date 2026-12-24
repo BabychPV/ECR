@@ -6,6 +6,11 @@ using Ecr.Expressions.Evaluation;
 
 namespace Ecr.Application.Calculations.RegistryReads;
 
+/// <summary>A field a version reads: the registry of the entry and the path from it.</summary>
+/// <param name="RegistryCode">Registry the path starts from.</param>
+/// <param name="Path">Field codes; <c>null</c> - the path is computed, so any field on the way may be read.</param>
+public sealed record RegistryFieldRead(string RegistryCode, IReadOnlyList<string>? Path);
+
 /// <summary>
 /// fx-registry-use-complete: the single answer to "which registries can this version read". Every writer of <c>cfg.RegistryUse</c>
 /// for methodologies asks here.
@@ -38,6 +43,8 @@ public sealed partial class RegistryReadResolver
     /// <summary>Registries the run starts its load from: the lookup columns and every name in the text, also of a library.</summary>
     private readonly HashSet<string> _loaded;
 
+    private readonly List<RegistryFieldRead> _fieldReads = [];
+
     /// <summary>Paths read from an entry of unknown source (<c>null</c> - the path is not a literal). Walked last: all names are known then.</summary>
     private readonly List<string[]?> _unprovenPaths = [];
 
@@ -62,6 +69,30 @@ public sealed partial class RegistryReadResolver
     public static (IReadOnlyList<RegistryRead> Reads, bool ReadsUnprovenEntries) Resolve(
         IReadOnlyList<RegistryReadScope> scopes, IReadOnlyList<LookupColumn> columns, IRegistryShapeSource shapes,
         bool calledFromOutside = false)
+    {
+        var resolver = Run(scopes, columns, shapes, calledFromOutside);
+        return (
+            [.. resolver._found.Where(f => !resolver._named.Contains(f.Key))
+                .OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).Select(f => new RegistryRead(f.Key, f.Value))],
+            resolver._unprovenPaths.Count > 0);
+    }
+
+    /// <summary>
+    /// Every field the expressions can read, by the same walk as <see cref="Resolve"/>. An entry of unknown source gives the path for
+    /// every registry it can belong to: the answer is never narrower than what the run can do.
+    /// </summary>
+    /// <param name="scopes">The version first, then its libraries.</param>
+    /// <param name="columns">Lookup columns of the bound tables.</param>
+    /// <param name="shapes">Registry definitions.</param>
+    /// <param name="calledFromOutside">The version is a library.</param>
+    public static IReadOnlyList<RegistryFieldRead> FieldReads(
+        IReadOnlyList<RegistryReadScope> scopes, IReadOnlyList<LookupColumn> columns, IRegistryShapeSource shapes,
+        bool calledFromOutside = false)
+        => Run(scopes, columns, shapes, calledFromOutside)._fieldReads;
+
+    private static RegistryReadResolver Run(
+        IReadOnlyList<RegistryReadScope> scopes, IReadOnlyList<LookupColumn> columns, IRegistryShapeSource shapes,
+        bool calledFromOutside)
     {
         ArgumentNullException.ThrowIfNull(scopes);
         ArgumentNullException.ThrowIfNull(columns);
@@ -90,10 +121,7 @@ public sealed partial class RegistryReadResolver
             resolver.Add(column.RegistryCode, RegistryReadReasons.ColumnDefault);
         }
 
-        return (
-            [.. resolver._found.Where(f => !resolver._named.Contains(f.Key))
-                .OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).Select(f => new RegistryRead(f.Key, f.Value))],
-            resolver._unprovenPaths.Count > 0);
+        return resolver;
     }
 
     private bool _calledFromOutside;
@@ -168,6 +196,7 @@ public sealed partial class RegistryReadResolver
         RuntimeHelpers.EnsureSufficientExecutionStack();
         if (node is RowFieldNode field && row is not null)
         {
+            _fieldReads.Add(new RegistryFieldRead(row, field.Path));
             Path(row, field.Path);
             return;
         }
@@ -211,6 +240,7 @@ public sealed partial class RegistryReadResolver
 
         foreach (var registry in registries)
         {
+            _fieldReads.Add(new RegistryFieldRead(registry, path));
             Path(registry, path);
         }
     }
@@ -232,6 +262,7 @@ public sealed partial class RegistryReadResolver
             {
                 if (path is null || _lookupRegistries.Contains(registry) || _shapes.FindRegistry(registry)?.FindField(path[0]) is not null)
                 {
+                    _fieldReads.Add(new RegistryFieldRead(registry, path));
                     Add(registry, RegistryReadReasons.PossibleLookupColumn);
                     Path(registry, path, RegistryReadReasons.PossibleLookupColumn);
                 }

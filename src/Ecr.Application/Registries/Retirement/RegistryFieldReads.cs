@@ -49,4 +49,37 @@ public static class RegistryFieldReads
 
         return false;
     }
+
+    /// <summary>
+    /// Whether the registry can be reached from another through link fields, itself included: what a computed path started there can
+    /// read.
+    /// </summary>
+    /// <param name="startRegistryDefId">Registry the path starts at.</param>
+    /// <param name="registryDefId">Registry that owns the field.</param>
+    /// <param name="definitions">Registry definitions with their fields, by id.</param>
+    public static bool MayReach(
+        int startRegistryDefId, int registryDefId, IReadOnlyDictionary<int, RegistryDef> definitions)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+
+        var seen = new HashSet<int>();
+        var pending = new Stack<int>([startRegistryDefId]);
+        while (pending.TryPop(out var current))
+        {
+            if (current == registryDefId)
+            {
+                return true;
+            }
+
+            if (seen.Add(current) && definitions.TryGetValue(current, out var definition))
+            {
+                foreach (var next in definition.Fields.Select(f => f.RefRegistryDefId).OfType<int>())
+                {
+                    pending.Push(next);
+                }
+            }
+        }
+
+        return false;
+    }
 }
