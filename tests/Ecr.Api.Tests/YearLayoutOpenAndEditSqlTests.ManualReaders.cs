@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/YearLayoutOpenAndEditSqlTests.ManualReaders.cs
+using System.Text.Json;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -34,6 +35,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             using var client = await SignInAsync(app, reader).ConfigureAwait(true);
 
             Assert.Equal(shown ? "measured" : null, await ShownReasonAsync(client, s, Dec, column).ConfigureAwait(true));
+            Assert.Equal(shown ? 1 : 0, await ManualCountAsync(client, s, Dec).ConfigureAwait(true));
         }
         finally
         {
@@ -65,6 +67,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 
                 Assert.Equal([Nov], await MarkedMonthsAsync(s, november).ConfigureAwait(true));
                 Assert.Equal([Jan], await MarkedMonthsAsync(s, january).ConfigureAwait(true));
+                Assert.Equal(2, await ManualCountAsync(author, s, Dec).ConfigureAwait(true));
             }
 
             var reader = s with { UserName = await ReaderAsync(s, Nov, Dec).ConfigureAwait(true) };
@@ -72,11 +75,21 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 
             Assert.Equal("measured", await ShownReasonAsync(client, s, Dec, november).ConfigureAwait(true));
             Assert.Null(await ShownReasonAsync(client, s, Dec, january).ConfigureAwait(true));
+            Assert.Equal(1, await ManualCountAsync(client, s, Dec).ConfigureAwait(true));
         }
         finally
         {
             await CleanUpAsync(s).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>The counter of «only rows with manual values»: it finds the marks the slice shows.</summary>
+    private static async Task<int> ManualCountAsync(HttpClient client, Scenario s, int view)
+    {
+        var instance = await InstanceAsync(s, view).ConfigureAwait(false);
+        using var answer = JsonDocument.Parse(await client.GetStringAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{instance}/manual-cells", UriKind.Relative)).ConfigureAwait(false));
+        return answer.RootElement.GetProperty("count").GetInt32();
     }
 
     /// <summary>A reader of the project whose role covers only these months.</summary>

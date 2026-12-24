@@ -180,6 +180,12 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.SliceRowsDecisionsAsync(profile, tableInstanceId, rowIds, ct);
 
     /// <inheritdoc />
+    public Task<SliceRowsDecisions> PageDecisionsAsync(
+        AccessProfile profile, Application.Ports.TableInstanceRef instance, DocumentReadScope scope,
+        IReadOnlyDictionary<long, string> rowKeys, CancellationToken ct)
+        => inner.PageDecisionsAsync(profile, instance, scope, rowKeys, ct);
+
+    /// <inheritdoc />
     public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> CanEditSlicesAsync(
         AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
         => inner.CanEditSlicesAsync(profile, tableInstanceIds, ct);

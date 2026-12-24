@@ -6,7 +6,10 @@ import { notificationCloseButtonProps } from '@/shared/ui/notify';
 import { logSuppressedDetail, problemText } from '@/shared/ui/problemText';
 import { chunkPatches, deniedCellKeys } from './cellStylePatches';
 import { denyText } from './permissions';
-import type { CellStylePatch, StyleArea } from './userCellStyle';
+import type { StyleArea } from './cellStyleAreas';
+import type { CellStylePatch } from './userCellStyle';
+
+export { colourVariables } from './cellStyleAreas';
 
 export { applyStylePatches, isValidPatch, revertCellStyles } from './cellStylePatches';
 

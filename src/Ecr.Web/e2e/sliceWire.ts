@@ -9,7 +9,7 @@ export const SlicePath = /^\/api\/v1\/documents\/\d+\/tables\/\d+(\/compact)?$/;
 
 /** Те саме для `page.route` з відомим документом: група 1 — id екземпляра таблиці. */
 export function slicePathOf(documentId: number | string): RegExp {
-  return new RegExp(`/api/v1/documents/${String(documentId)}/tables/(\\d+)(/compact)?$`);
+  return new RegExp(`/api/v1/documents/${String(documentId)}/tables/(\\d+)(/compact)?(\\?.*)?$`);
 }
 
 interface CompactRow {
@@ -92,5 +92,14 @@ export function asWire(original: unknown, slice: { rows: Record<string, unknown>
     };
   });
 
-  return { slice: { ...slice, rows: [] }, cellColumns, rows };
+  // A long table is opened by its first rows (`…/compact?rows=`): the total, the token of the row set and the page size of the original stay.
+  const labelled = rows.some((row) => typeof row.l === 'string' && row.l !== '');
+
+  return {
+    ...original,
+    ...(labelled && 'hasRowLabels' in original ? { hasRowLabels: true } : {}),
+    slice: { ...slice, rows: [] },
+    cellColumns,
+    rows,
+  };
 }

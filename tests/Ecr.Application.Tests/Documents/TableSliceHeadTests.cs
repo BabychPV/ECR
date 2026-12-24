@@ -59,14 +59,17 @@ public sealed class TableSliceHeadTests
         // ✎ perf-open (all1217): і «можна фарбувати» — лише свої рядки, не весь зріз; запис і фарбування — ОДНИМ викликом
         // (один контекст зрізу на сторінку).
         await f.Access.DidNotReceive().CanStyleSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>());
-        await f.Access.Received(1).SliceRowsDecisionsAsync(
-            Arg.Any<AccessProfile>(), TableInstance,
-            Arg.Is<IReadOnlySet<long>>(ids => ids.Count == 3 && head.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
+        await f.Access.Received(1).PageDecisionsAsync(
+            Arg.Any<AccessProfile>(), Arg.Is<TableInstanceRef>(i => i.TableInstanceId == TableInstance), Arg.Any<DocumentReadScope>(),
+            Arg.Is<IReadOnlyDictionary<long, string>>(keys => keys.Count == 3 && head.Rows.All(r => keys[f.RowIds[r.RowKey]] == r.RowKey)),
             Arg.Any<CancellationToken>());
 
-        // ✎ perf-open (all1217): рядки сторінки (ключ, Id, версія, осиротілість) — ОДНИМ запитом, а не трьома.
-        await f.Rows.Received(1).GetRowsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
-        await f.Rows.DidNotReceive().GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        // doc-server-paging PR 1: the order is the index-only id read, the version and orphan flag are read for the page
+        // rows only (ITableRowStateReader), never the state of every row of the instance.
+        await f.Rows.Received(1).GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await f.Rows.DidNotReceive().GetRowsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await f.States.Received(1).ReadAsync(
+            TableInstance, Arg.Any<PeriodKey>(), Arg.Is<IReadOnlyCollection<long>>(ids => ids.Count == 3), Arg.Any<CancellationToken>());
         await f.Rows.DidNotReceive().GetRowVersionsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
         await f.Rows.DidNotReceive().GetOrphanFlagsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
         await f.Cells.Received(1).ReadSliceOfRowsAsync(
@@ -113,9 +116,9 @@ public sealed class TableSliceHeadTests
         // Кожна сторінка — права лише своїх рядків.
         foreach (var (slice, _) in pages)
         {
-            await f.Access.Received(1).SliceRowsDecisionsAsync(
-                Arg.Any<AccessProfile>(), TableInstance,
-                Arg.Is<IReadOnlySet<long>>(ids => ids.Count == slice.Rows.Count && slice.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
+            await f.Access.Received(1).PageDecisionsAsync(
+                Arg.Any<AccessProfile>(), Arg.Is<TableInstanceRef>(i => i.TableInstanceId == TableInstance), Arg.Any<DocumentReadScope>(),
+                Arg.Is<IReadOnlyDictionary<long, string>>(keys => keys.Count == slice.Rows.Count && slice.Rows.All(r => keys.ContainsKey(f.RowIds[r.RowKey]))),
                 Arg.Any<CancellationToken>());
         }
 
@@ -145,9 +148,8 @@ public sealed class TableSliceHeadTests
 
         // Між запитами видалено останній виданий рядок сторінки 1.
         var deleted = order[3];
-        f.Rows.GetRowsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-            .Returns(f.RowIds.Where(kv => kv.Key != deleted)
-                .Select(kv => new RowState(kv.Key, kv.Value, $"v{kv.Value}", false)).ToList());
+        f.Rows.GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(f.RowIds.Where(kv => kv.Key != deleted).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal));
 
         var (second, total, _) = await f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", cursor, 4, CancellationToken.None);
         Assert.Equal(9, total);
@@ -312,7 +314,9 @@ public sealed class TableSliceHeadTests
                 Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<CellAddress>>(),
                 Arg.Any<CancellationToken>())
             .Returns(new Dictionary<CellAddress, EditDecision>());
-        access.SliceRowsDecisionsAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<IReadOnlySet<long>>(), Arg.Any<CancellationToken>())
+        access.PageDecisionsAsync(
+                Arg.Any<AccessProfile>(), Arg.Any<TableInstanceRef>(), Arg.Any<DocumentReadScope>(), Arg.Any<IReadOnlyDictionary<long, string>>(),
+                Arg.Any<CancellationToken>())
             .Returns(new SliceRowsDecisions(new Dictionary<CellAddress, EditDecision>(), new Dictionary<CellAddress, EditDecision>()));
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(async _ => ReadScopes.Everything(await metadata.GetAsync(2, CancellationToken.None)));
@@ -322,13 +326,23 @@ public sealed class TableSliceHeadTests
         methodologies.GetMethodologyIdsBoundToTableAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new List<int>());
         styles.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<int, StyleDef>());
 
+        var states = Substitute.For<ITableRowStateReader>();
+        states.ReadAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var wanted = call.ArgAt<IReadOnlyCollection<long>>(2).ToHashSet();
+                return (IReadOnlyList<RowState>)[.. rowIds.Where(kv => wanted.Contains(kv.Value))
+                    .Select(kv => new RowState(kv.Key, kv.Value, VersionOf(kv.Value), OrphanOf(kv.Value)))];
+            });
+
         return new Fixture(
-            new GetTableSliceHandler(rows, cells, metadata, units, access, methodologies, periods, styles, monthRouter: monthRouter),
-            cells, access, rows, rowIds);
+            new GetTableSliceHandler(rows, cells, metadata, units, access, methodologies, periods, styles, monthRouter: monthRouter, rowStates: states),
+            cells, access, rows, rowIds, states);
     }
 
     private sealed record Fixture(
-        GetTableSliceHandler Handler, ICellStore Cells, IAccessDecisionService Access, IRowStore Rows, Dictionary<string, long> RowIds);
+        GetTableSliceHandler Handler, ICellStore Cells, IAccessDecisionService Access, IRowStore Rows, Dictionary<string, long> RowIds,
+        ITableRowStateReader States);
 
     private static LocalizedText Text(string s) => new(new Dictionary<string, string> { ["en"] = s });
 

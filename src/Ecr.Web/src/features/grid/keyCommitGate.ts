@@ -176,6 +176,9 @@ export function deferWhileCommitting(container: HTMLElement, run: () => void): b
   return true;
 }
 
+/** A key pressed now waits for the step of the grid (an arrow, Enter) and is typed into the cell it leads to. */
+export const isStepping = (container: HTMLElement): boolean => gates.get(container)?.isCommitting() === true;
+
 /**
  * T5-02 (T4-08 remained): Ctrl+C in the commit window is deferred at the `document` level, not only
  * via the wrapper's React `onCopy`. Live Chromium (Enter, Ctrl+C within 0-30 ms): when the editor is already

@@ -1,6 +1,6 @@
 import type { ColumnDataSchemaModel, EditorBase, HyperFunc, VNode } from '@revolist/revogrid';
-import { t } from '@/shared/i18n';
 import { announceExplicitCommit } from './editorTouched';
+import { listEditorPiece, type ListEditorPiece } from './gridPieces';
 
 /**
  * Grid cell list editor: search, arrows, Enter — for `Lookup`, `Bool`
@@ -26,7 +26,7 @@ import { announceExplicitCommit } from './editorTouched';
  * state (search string, highlighted option) lives in a closure, and there is no way to change it
  * on each keystroke through `render`. So `render` gives only an empty
  * carrier node, and the list and field are mounted into it in `componentDidRender` —
- * by the pure function `mountListEditor`, which can be tested in jsdom without the
+ * by the pure function `mountListEditor` (`listEditorField.ts`), which can be tested in jsdom without the
  * grid.
  */
 
@@ -44,332 +44,30 @@ interface ListSource {
   readonly options: readonly ListOption[] | null;
 }
 
-/** How many options to show at once. */
-export const MaxShownOptions = 50;
-
-/** How much space under the field is needed for the list to open downward, not upward. */
-const ListMinSpacePx = 220;
-
-/** What the mounted editor knows. */
-interface MountListEditorProps {
-  readonly options: readonly ListOption[] | null;
-  /** Current cell value (as a string) — the selection starts from it. */
-  readonly selected: string | null;
-  /** The first character with which the person started editing — the start of the search. */
-  readonly initialQuery: string;
-  /** Search field label for the screen reader. */
-  readonly ariaLabel: string;
-  /** Choice confirmation. `viaTab` — go to the next cell instead of staying. */
-  readonly onCommit: (value: string | null, viaTab: boolean) => void;
-}
-
-/** Mounted editor: only clean up after itself. */
-interface MountedListEditor {
+/** What stands in the cell: the field with its list, or the bare field while the list is being loaded. */
+interface MountedEditor {
   readonly input: HTMLInputElement;
-  /** The option list — in `document.body`, not inside `host`. */
-  readonly list: HTMLUListElement;
   destroy(): void;
 }
 
-let listIds = 0;
-
-/**
- * Mounts the search field and the option list into `host`.
- *
- * ⚠ Focus moves to the field AFTER the current frame (`setTimeout(0)`) — the same
- * technique as in RevoGrid's built-in `TextEditor` (`await timeout()`): at the moment of
- * `componentDidRender` the node is not yet attached to the visible tree, and `focus()`
- * without deferral silently does nothing. That is exactly why `autoFocus` in the VNode
- * did not work.
- */
-export function mountListEditor(host: HTMLElement, props: MountListEditorProps): MountedListEditor {
-  const listId = `ecr-list-editor-${String(++listIds)}`;
-  const doc = host.ownerDocument;
-
-  const input = doc.createElement('input');
+/** A field that only keeps what is typed; there is nothing to choose from yet, so Enter does nothing. */
+function plainField(host: HTMLElement, ariaLabel: string, query: string): MountedEditor {
+  const input = host.ownerDocument.createElement('input');
   input.type = 'text';
   input.className = 'ecr-list-editor-input';
-  input.setAttribute('role', 'combobox');
-  input.setAttribute('aria-autocomplete', 'list');
-  input.setAttribute('aria-expanded', 'true');
-  input.setAttribute('aria-controls', listId);
-  input.setAttribute('aria-label', props.ariaLabel);
-  input.placeholder = t('grid.listSearchPlaceholder');
+  input.setAttribute('aria-label', ariaLabel);
+  input.setAttribute('aria-busy', 'true');
   input.autocomplete = 'off';
-  input.value = props.initialQuery;
-
-  const list = doc.createElement('ul');
-  list.id = listId;
-  list.className = 'ecr-list-editor-list';
-  list.setAttribute('role', 'listbox');
-
+  input.value = query;
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
   host.replaceChildren(input);
-
-  /*
-   * ⛔ The list — in `document.body`, not under the field. The editor node lives
-   * inside the RevoGrid data window, which clips everything beyond its bounds
-   * (`overflow: hidden`) and is shifted by `transform` on scroll — so
-   * `position: fixed` there would be computed from the shifted ancestor. Live on the stand
-   * this gave two visible options out of four in a table with three rows.
-   * So the list is moved to the top level and bound to the field by coordinates.
-   */
-  doc.body.append(list);
-
-  const place = (): void => {
-    const box = input.getBoundingClientRect();
-    const viewHeight = doc.defaultView?.innerHeight ?? 0;
-    const below = viewHeight - box.bottom;
-
-    list.style.position = 'fixed';
-    list.style.left = `${String(Math.round(box.left))}px`;
-    list.style.minWidth = `${String(Math.round(box.width))}px`;
-
-    // ⚠ At the bottom of the screen the list opens UPWARD: otherwise the options would end up
-    // beyond the window edge, out of the person's reach.
-    if (below < ListMinSpacePx && box.top > below) {
-      list.style.top = '';
-      list.style.bottom = `${String(Math.round(viewHeight - box.top))}px`;
-    } else {
-      list.style.bottom = '';
-      list.style.top = `${String(Math.round(box.bottom))}px`;
-    }
-  };
-
-  place();
-
-  // ⚠ Scrolling of any ancestor (grid, page) shifts the field — the list follows
-  // it. `capture`, because the scroll event does not bubble.
-  const view = doc.defaultView;
-  view?.addEventListener('scroll', place, true);
-  view?.addEventListener('resize', place);
-
-  let shown: readonly ListOption[] = [];
-  let active = -1;
-
-  /** Whether the person has already chosen something — otherwise Tab just moves on, changing nothing. */
-  let touched = props.initialQuery.length > 0;
-
-  const optionId = (index: number): string => `${listId}-${String(index)}`;
-
-  const paintActive = (): void => {
-    for (const [index, node] of [...list.querySelectorAll<HTMLLIElement>('[role="option"]')].entries()) {
-      const isActive = index === active;
-      node.setAttribute('aria-selected', String(isActive));
-      node.classList.toggle('ecr-list-editor-active', isActive);
-      if (isActive) node.scrollIntoView?.({ block: 'nearest' });
-    }
-
-    if (active >= 0) input.setAttribute('aria-activedescendant', optionId(active));
-    else input.removeAttribute('aria-activedescendant');
-  };
-
-  const note = (text: string): HTMLLIElement => {
-    const item = doc.createElement('li');
-    item.className = 'ecr-list-editor-note';
-    item.setAttribute('role', 'presentation');
-    item.textContent = text;
-
-    return item;
-  };
-
-  const paint = (keepSelected: boolean): void => {
-    if (props.options === null) {
-      shown = [];
-      active = -1;
-      list.replaceChildren(note(t('grid.listLoading')));
-      list.setAttribute('aria-busy', 'true');
-      paintActive();
-
-      return;
-    }
-
-    list.removeAttribute('aria-busy');
-
-    // ⚠ "Clear" (`value: null`) — only over an empty search: a person
-    // typing "gas" is looking for gas, not a way to erase the cell.
-    const matched =
-      input.value.trim().length === 0
-        ? props.options
-        : filterOptions(withoutClear(props.options), input.value);
-    shown = matched.slice(0, MaxShownOptions);
-
-    const items: HTMLLIElement[] = shown.map((option, index) => {
-      const item = doc.createElement('li');
-      item.id = optionId(index);
-      item.className = 'ecr-list-editor-option';
-      item.setAttribute('role', 'option');
-      item.dataset['value'] = option.value ?? '';
-
-      const label = doc.createElement('span');
-      label.className = 'ecr-list-editor-label';
-      label.textContent = option.label;
-      item.append(label);
-      // PA4-U-03: a label truncated with an ellipsis stays fully accessible.
-      item.title = option.hint !== undefined && option.hint.length > 0 ? `${option.label} (${option.hint})` : option.label;
-
-      if (option.hint !== undefined && option.hint.length > 0) {
-        const hint = doc.createElement('span');
-        hint.className = 'ecr-list-editor-hint';
-        hint.textContent = option.hint;
-        item.append(hint);
-      }
-
-      // ⚠ `mousedown` is suppressed: otherwise the field would lose focus before `click`,
-      // and the grid would close the editor without ever learning of the choice. `mouseup` —
-      // too: the list is outside `revo-grid`, and the grid would take the button release as
-      // a "click outside the table" and drop focus (`revo-grid.mouseupHandle`).
-      item.addEventListener('mousedown', (event) => event.preventDefault());
-      item.addEventListener('mouseup', (event) => event.preventDefault());
-      item.addEventListener('click', () => props.onCommit(option.value, false));
-
-      return item;
-    });
-
-    const extra: HTMLLIElement[] = [];
-    if (matched.length === 0) extra.push(note(t('grid.listNothingFound')));
-    if (matched.length > shown.length) {
-      // ⛔ The rest does not vanish silently: a person seeing 50 out of 50,000 must know
-      // that narrowing the search is the way, not "no such record".
-      extra.push(note(t('grid.listMore', { count: matched.length - shown.length })));
-    }
-
-    list.replaceChildren(...items, ...extra);
-
-    const selectedIndex = keepSelected
-      ? shown.findIndex((option) => (option.value ?? null) === props.selected)
-      : -1;
-
-    active = shown.length === 0 ? -1 : selectedIndex >= 0 ? selectedIndex : 0;
-    paintActive();
-  };
-
-  const move = (delta: number): void => {
-    if (shown.length === 0) return;
-
-    touched = true;
-    active = Math.min(shown.length - 1, Math.max(0, (active < 0 ? 0 : active) + delta));
-    paintActive();
-  };
-
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.isComposing) return;
-
-    switch (event.key) {
-      case 'ArrowDown':
-        event.preventDefault();
-        move(1);
-        return;
-      case 'ArrowUp':
-        event.preventDefault();
-        move(-1);
-        return;
-      case 'PageDown':
-        event.preventDefault();
-        move(10);
-        return;
-      case 'PageUp':
-        event.preventDefault();
-        move(-10);
-        return;
-      case 'Enter': {
-        // ⚠ Enter with no option at all (empty search, nothing found) saves
-        // nothing: otherwise "not found" would silently erase the cell.
-        event.preventDefault();
-        event.stopPropagation();
-        const option = shown[active];
-        if (option !== undefined) props.onCommit(option.value, false);
-        return;
-      }
-      case 'Tab': {
-        // ⚠ Tab confirms ONLY a deliberate choice (typing or arrows): tabbing
-        // through a cell does not mean overwriting it. The move to the
-        // next cell itself is done by the grid (`KeyboardService`, edit mode).
-        const option = shown[active];
-        if (touched && option !== undefined) props.onCommit(option.value, true);
-        return;
-      }
-      default:
-    }
-  };
-
-  const onInput = (): void => {
-    touched = true;
-    paint(false);
-  };
-
-  input.addEventListener('keydown', onKeyDown);
-  input.addEventListener('input', onInput);
-
-  paint(props.initialQuery.length === 0);
-
   const focusTimer = setTimeout(() => input.focus(), 0);
 
-  return {
-    input,
-    list,
-    destroy(): void {
-      clearTimeout(focusTimer);
-      view?.removeEventListener('scroll', place, true);
-      view?.removeEventListener('resize', place);
-      list.remove();
-      input.removeEventListener('keydown', onKeyDown);
-      input.removeEventListener('input', onInput);
-    },
-  };
-}
-
-/**
- * Options containing EVERY query word in the label or hint.
- *
- * ⚠ Case- and word-order-insensitive: "gas nat" finds "Natural
- * gas". An empty query — all options in their order.
- *
- * ⚠ Lower case is computed once per options array (`WeakMap`), not on
- * each keystroke: 50,000 reference entries would be 50,000 `toLowerCase()` per
- * character, and that is exactly what would be felt as typing lag.
- */
-export function filterOptions(options: readonly ListOption[], query: string): readonly ListOption[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word.length > 0);
-  if (words.length === 0) return options;
-
-  const haystacks = haystacksOf(options);
-
-  return options.filter((_, index) => {
-    const text = haystacks[index] ?? '';
-
-    return words.every((word) => text.includes(word));
-  });
-}
-
-const haystackCache = new WeakMap<readonly ListOption[], readonly string[]>();
-
-const withoutClearCache = new WeakMap<readonly ListOption[], readonly ListOption[]>();
-
-/**
- * Options without "Clear" (`value: null`) — the same array for the same
- * options.
- *
- * ⚠ Perf: a new array on each keystroke made `haystackCache` (keyed by array)
- * useless — lower case of 50,000 entries was recomputed on every character.
- */
-function withoutClear(options: readonly ListOption[]): readonly ListOption[] {
-  const known = withoutClearCache.get(options);
-  if (known !== undefined) return known;
-
-  const filtered = options.filter((option) => option.value !== null);
-  withoutClearCache.set(options, filtered);
-
-  return filtered;
-}
-
-function haystacksOf(options: readonly ListOption[]): readonly string[] {
-  const known = haystackCache.get(options);
-  if (known !== undefined) return known;
-
-  const built = options.map((option) => `${option.label} ${option.hint ?? ''}`.toLowerCase());
-  haystackCache.set(options, built);
-
-  return built;
+  return { input, destroy: () => clearTimeout(focusTimer) };
 }
 
 /** Cell value as a string: `5`, `'5'` and `true` — what options are compared with. */
@@ -397,7 +95,8 @@ export function createListCellEditor(
     column: ColumnDataSchemaModel,
     save: (value?: unknown, preventFocus?: boolean) => void,
   ): EditorBase => {
-    let mounted: MountedListEditor | null = null;
+    let mounted: MountedEditor | null = null;
+    let closed = false;
 
     const editor: EditorBase = {
       render(h: HyperFunc<VNode>): VNode {
@@ -415,16 +114,35 @@ export function createListCellEditor(
         const initialQuery =
           typeof started === 'string' && started !== String(column.value ?? '') ? started : '';
 
-        mounted = mountListEditor(editor.element, {
-          options: source().options,
-          selected: current,
-          initialQuery,
-          ariaLabel,
-          onCommit: (value, viaTab) => {
-            announceExplicitCommit(mounted?.input);
-            mounted?.input.blur();
-            save(value ?? '', viaTab);
-          },
+        const host = editor.element;
+        const open = (piece: ListEditorPiece, query: string): void => {
+          mounted = piece.mountListEditor(host, {
+            options: source().options,
+            selected: current,
+            initialQuery: query,
+            ariaLabel,
+            onCommit: (value, viaTab) => {
+              announceExplicitCommit(mounted?.input);
+              mounted?.input.blur();
+              save(value ?? '', viaTab);
+            },
+          });
+        };
+
+        const ready = listEditorPiece.now();
+        if (ready !== null) {
+          open(ready, initialQuery);
+          return;
+        }
+
+        // The grid asks for the list as soon as it is on the screen, so this is a cell opened in the first moment. ⛔ Nothing typed is lost: a field of
+        // the same look takes it, and it becomes the search when the list is here.
+        const waiting = plainField(host, ariaLabel, initialQuery);
+        mounted = waiting;
+        void listEditorPiece.get().then((piece) => {
+          if (piece === null || closed) return;
+          waiting.destroy();
+          open(piece, waiting.input.value);
         });
       },
 
@@ -435,6 +153,7 @@ export function createListCellEditor(
       },
 
       disconnectedCallback(): void {
+        closed = true;
         mounted?.destroy();
         mounted = null;
       },

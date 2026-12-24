@@ -6,6 +6,9 @@ import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
 import { EcrApiError } from '@/api/client';
 import { useCellStyles } from '../useCellStyles';
+import { loadedSliceOf } from '../paging/pagedRows';
+import type { SlicePage } from '../paging/pageFetch';
+import { seedSlice } from '../paging/__tests__/paging.fixtures';
 
 const apiFetch = vi.hoisted(() => vi.fn());
 const show = vi.hoisted(() => vi.fn());
@@ -14,11 +17,19 @@ vi.mock('@/api/client', async (importOriginal) => ({ ...(await importOriginal<ty
 vi.mock('@mantine/notifications', () => ({ notifications: { show } }));
 
 const sliceKey = queryKeys.slices.one(5, 202609);
-const slice = { tableInstanceId: 5, periodKey: 202609, columns: [], rows: [], cellPermissions: {}, cellConfirmations: {}, cellStyles: null } as unknown as TableSliceDto;
+const frameKey = queryKeys.slices.frame(5, 202609);
+const at = { tableInstanceId: 5, periodKey: 202609 };
+// ✎ Paging (DESIGN-doc-server-paging PR 2): the table is frame + pages; the cell maps of a row live in its page. Rows R1/R2
+// exist (a colour is set on cells of loaded rows).
+const row = (rowKey: string) => ({ rowKey, rowVersion: 'v1', rowKind: 'Data', ordinal: 0, label: null, cells: {}, isOrphaned: false });
+const slice = { tableInstanceId: 5, periodKey: 202609, columns: [], rows: [row('R1'), row('R2')], cellPermissions: {}, cellConfirmations: {}, cellStyles: null } as unknown as TableSliceDto;
+/** The table as the grid shows it (loaded rows with their page maps). */
+const shownOf = (client: QueryClient) => loadedSliceOf(client, at);
+const page0Of = (client: QueryClient) => client.getQueryData<SlicePage>(queryKeys.slices.page(5, 202609, '', 0));
 
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(sliceKey, slice);
+  seedSlice(client, slice);
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 
   return { client, ...renderHook(() => useCellStyles(1, 5, 202609), { wrapper }) };
@@ -63,7 +74,7 @@ describe('useCellStyles', () => {
       await result.current.mutateAsync({ cells: [cell(1)] }).catch(() => undefined);
     });
 
-    expect(client.getQueryData<TableSliceDto>(sliceKey)?.cellStyles).toBeNull();
+    expect(shownOf(client)?.cellStyles ?? null).toBeNull();
     expect(show).toHaveBeenCalledTimes(1);
     expect(show.mock.calls[0]?.[0]).toMatchObject({ 'data-testid': 'cell-color-toast', color: 'statusError' });
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: sliceKey }));
@@ -90,7 +101,7 @@ describe('useCellStyles', () => {
     });
 
     expect(apiFetch).not.toHaveBeenCalled();
-    expect(client.getQueryData<TableSliceDto>(sliceKey)?.cellStyles).toBeNull();
+    expect(shownOf(client)?.cellStyles ?? null).toBeNull();
   });
 
   it('область: ОДИН PATCH зі scope замість тисяч items', async () => {
@@ -138,7 +149,7 @@ describe('useCellStyles', () => {
 
     function setupWith(data: TableSliceDto) {
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      client.setQueryData(sliceKey, data);
+      seedSlice(client, data);
       const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 
       return { client, ...renderHook(() => useCellStyles(1, 5, 202609), { wrapper }) };
@@ -151,7 +162,7 @@ describe('useCellStyles', () => {
 
       await act(() => result.current.mutateAsync({ cells }));
 
-      expect(Object.keys(client.getQueryData<TableSliceDto>(sliceKey)?.cellStyles ?? {})).toEqual(['R1:A', 'R1:B']);
+      expect(Object.keys(shownOf(client)?.cellStyles ?? {})).toEqual(['R1:A', 'R1:B']);
       expect(invalidate).not.toHaveBeenCalled();
     });
 
@@ -162,9 +173,9 @@ describe('useCellStyles', () => {
 
       await act(() => result.current.mutateAsync({ cells, areas: [{ rowKeys: ['R1'], allColumns: true }], style: { backgroundHex: '#ffff00' } }));
 
-      const data = client.getQueryData<TableSliceDto>(sliceKey);
+      const data = shownOf(client);
       expect(invalidate).not.toHaveBeenCalled();
-      expect(data?.cellPermissions).toBe(rowSlice.cellPermissions);
+      expect(page0Of(client)?.slice.cellPermissions).toBe(rowSlice.cellPermissions);
       expect(Object.keys(data?.cellStyles ?? {})).toHaveLength(2);
     });
 
@@ -180,7 +191,7 @@ describe('useCellStyles', () => {
 
       await act(() => result.current.mutateAsync({ cells, areas: [{ rowKeys: ['R1'], allColumns: true }], style: { backgroundHex: '#ffff00' } }));
 
-      const styles = client.getQueryData<TableSliceDto>(sliceKey)?.cellStyles;
+      const styles = shownOf(client)?.cellStyles;
       expect(styles?.['R1:A']?.backgroundHex).toBe('#ffff00');
       expect(styles?.['R1:B']?.backgroundHex).toBe('#00b0f0'); // the refused cell is returned to its previous state
       expect(invalidate).not.toHaveBeenCalled();
@@ -195,7 +206,7 @@ describe('useCellStyles', () => {
 
       await act(() => result.current.mutateAsync({ cells: [cells[0] as (typeof cells)[number]], areas: [{ rowKeys: ['R1'], allColumns: true }] }));
 
-      expect(Object.keys(client.getQueryData<TableSliceDto>(sliceKey)?.cellStyles ?? {})).toEqual(['R1:A']);
+      expect(Object.keys(shownOf(client)?.cellStyles ?? {})).toEqual(['R1:A']);
       expect(invalidate).not.toHaveBeenCalled();
     });
 
@@ -237,7 +248,8 @@ describe('useCellStyles', () => {
 
       await act(() => result.current.mutateAsync({ cells }));
 
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: sliceKey, refetchType: 'all' });
+      // The table's read in flight is the frame's (its open request also writes page 0): restarted after the commit.
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: frameKey, exact: true, refetchType: 'all' });
     });
   });
 

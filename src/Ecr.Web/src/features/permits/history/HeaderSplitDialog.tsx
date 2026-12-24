@@ -1,7 +1,7 @@
-import { Fragment, useState, type JSX } from 'react';
+import { Fragment, useMemo, useState, type JSX } from 'react';
 import { Alert, Button, Group, Modal, Stack, Table, Text, TextInput } from '@mantine/core';
-import { useQueries } from '@tanstack/react-query';
-import { apiFetch } from '@/api/client';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { ensureRows, loadedSliceOf, missingRowKeys } from '@/features/grid/paging/pagedRows';
 import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -13,6 +13,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { rowKeyOfLine, type HeaderSplitLine } from './headerSplitModel';
 import { rowDisplayName } from './rowName';
+import { useRowsRevision } from './rowsRevision';
 import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
 import { SplitConflictNotice } from './SplitConflictNotice';
 import { dayMonth, dottedDate, shortDecimal, splitUnitLabel, totalOfParts, wireDecimal, type SplitCellValue } from './splitModel';
@@ -24,23 +25,51 @@ function shown(value: string): string {
   return formatDecimal(value) ?? value;
 }
 
-/** The slices of the tables the lines belong to (row names, row versions, units) — the grid's own cache key. */
+/**
+ * The tables the lines belong to (row names, row versions, units): frame + the lines' rows (DESIGN §6 R2) - never the whole slice.
+ * Rows the grid has loaded are taken as they are (no request, as the grid's cache was before); the others are read by key. The map
+ * follows the cache (an own save moves a row's version), as the old whole-slice observer did.
+ */
 export function useLineSlices(documentId: number, periodKey: number, lines: readonly HeaderSplitLine[]): Map<number, TableSliceDto> {
-  const ids = [...new Set(lines.flatMap((line) => (line.table === null ? [] : [line.table.tableInstanceId])))];
-  const slices = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: queryKeys.slices.one(id, periodKey),
-      queryFn: () => apiFetch<TableSliceDto>(`/api/v1/documents/${String(documentId)}/tables/${String(id)}`),
-    })),
+  const queryClient = useQueryClient();
+  const byTable = new Map<number, string[]>();
+  for (const line of lines) {
+    if (line.table === null) continue;
+    const keys = byTable.get(line.table.tableInstanceId) ?? [];
+    if (!keys.includes(line.row.rowKey)) keys.push(line.row.rowKey);
+    byTable.set(line.table.tableInstanceId, keys);
+  }
+  const ids = [...byTable.keys()];
+  const idsKey = ids.join(',');
+
+  // Rows of these tables are written by the grid and by the reads below: re-render on each such change.
+  const revision = useRowsRevision(queryClient, idsKey, periodKey);
+
+  useQueries({
+    queries: ids.map((id) => {
+      const rowKeys = byTable.get(id) ?? [];
+      const at = { tableInstanceId: id, periodKey };
+      return {
+        queryKey: queryKeys.slices.rowsByKey(id, periodKey, rowKeys),
+        queryFn: async () => {
+          await ensureRows(queryClient, documentId, at, rowKeys);
+          return true;
+        },
+        enabled: missingRowKeys(queryClient, at, rowKeys).length > 0,
+      };
+    }),
   });
 
-  const map = new Map<number, TableSliceDto>();
-  ids.forEach((id, index) => {
-    const data = slices[index]?.data;
-    if (data !== undefined) map.set(id, data);
-  });
-
-  return map;
+  // One map per cache revision: the dialog gets the same object while nothing changed.
+  return useMemo(() => {
+    const map = new Map<number, TableSliceDto>();
+    for (const id of idsKey === '' ? [] : idsKey.split(',').map(Number)) {
+      const data = loadedSliceOf(queryClient, { tableInstanceId: id, periodKey });
+      if (data !== undefined) map.set(id, data);
+    }
+    return map;
+    // `revision` is the cache revision of these tables' rows.
+  }, [queryClient, idsKey, periodKey, revision]);
 }
 
 export function lineKey(line: HeaderSplitLine): string {
@@ -77,8 +106,10 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, current, slice
   const rowKeys = [...new Set(lines.map(rowKeyOfLine))];
   const rowCount = rowKeys.length;
 
+  const rowOf = (line: HeaderSplitLine): TableSliceDto['rows'][number] | undefined =>
+    slices.get(line.table?.tableInstanceId ?? 0)?.rows.find((candidate) => candidate.rowKey === line.row.rowKey);
   const rawOf = (line: HeaderSplitLine): SeenCell['total'] => {
-    const row = slices.get(line.table?.tableInstanceId ?? 0)?.rows.find((candidate) => candidate.rowKey === line.row.rowKey);
+    const row = rowOf(line);
 
     return row === undefined ? null : { value: row.cells[line.columnCode] ?? null };
   };
@@ -119,25 +150,22 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, current, slice
   const anyInvalid = lines.some(invalidOf);
   const anyConflict = lines.some(conflictOf);
 
+  const typed = lines.filter((line) => line.table !== null && texts.has(lineKey(line)));
+  // A row on a page that was never loaded: until it is read there is no version and no value to save over.
+  const unread = typed.some((line) => rowOf(line) === undefined);
+
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — a second submit sent a second PUT.
-    if (save.isPending || anyConflict) return;
-    const items = lines
-      .filter((line) => line.table !== null && texts.has(lineKey(line)))
-      .map((line) => {
-        const row = slices
-          .get(line.table?.tableInstanceId ?? 0)
-          ?.rows.find((candidate) => candidate.rowKey === line.row.rowKey);
-        return {
-          tableInstanceId: line.table?.tableInstanceId ?? 0,
-          rowKey: line.row.rowKey,
-          columnCode: line.columnCode,
-          baseVersion: row?.rowVersion ?? '',
-          expected: { value: (seenOf(line).total ?? rawOf(line))?.value ?? null },
-          expectedParts: [...storedParts(seenOf(line).cell, parts.length)],
-          parts: [...parsedOf(line)],
-        };
-      });
+    if (save.isPending || unread || anyConflict) return;
+    const items = typed.map((line) => ({
+      tableInstanceId: line.table?.tableInstanceId ?? 0,
+      rowKey: line.row.rowKey,
+      columnCode: line.columnCode,
+      baseVersion: rowOf(line)?.rowVersion ?? '',
+      expected: { value: (seenOf(line).total ?? rawOf(line))?.value ?? null },
+      expectedParts: [...storedParts(seenOf(line).cell, parts.length)],
+      parts: [...parsedOf(line)],
+    }));
     if (items.length === 0) {
       onClose();
       return;
@@ -150,7 +178,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, current, slice
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!anyInvalid) submit();
+          if (!anyInvalid && !unread) submit();
         }}
       >
         <Stack gap="sm">
@@ -255,7 +283,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, current, slice
               <Button variant="default" onClick={onClose}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" loading={saveLoading} disabled={anyInvalid || anyConflict}>
+              <Button type="submit" loading={saveLoading} disabled={anyInvalid || unread || anyConflict}>
                 {t('permits.split.save')}
               </Button>
             </Group>

@@ -26,6 +26,8 @@ const Slice = {
   rows: [
     { rowKey: 'R1', label: 'Boiler 1' },
     { rowKey: 'R2', label: 'Boiler 2' },
+    // ✎ Paging: a row that is not loaded yet has no key.
+    { rowKey: '', label: null },
   ],
 } as unknown as TableSliceDto;
 
@@ -203,6 +205,15 @@ describe('RowLockControl (B139)', () => {
     expect((button as HTMLButtonElement).disabled).toBe(true);
     const hint = document.getElementById(button.getAttribute('aria-describedby') ?? '');
     expect(hint?.textContent).toContain('rowLock.pickHint');
+  });
+
+  it('виділення сягає ще не завантаженого рядка — кнопка вимкнена з причиною, порожній ключ не надсилається', async () => {
+    show(['Document.View', 'Document.RowLock']);
+    act(() => publishFocus(TableInstanceId, PeriodKey, { rowIndex: 2, columnIndex: 0 }));
+
+    const button = await screen.findByRole('button', { name: LockButton });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toContain('grid.rowLoading');
   });
 
   it('з правом і рядком у фокусі — діалог шле POST з адресою таблиці, рядком і датами', async () => {

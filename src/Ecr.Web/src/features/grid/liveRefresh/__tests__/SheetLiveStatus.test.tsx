@@ -13,7 +13,7 @@ import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { resetNotices } from '@/features/documents/notices/noticeStore';
 
 // The banners are a lazy module: load it before the tests, so its first import does not race the fake timers.
-beforeAll(async () => { await import('../SheetLiveBanners'); });
+beforeAll(async () => { await Promise.all([import('../SheetLiveBanners'), import('../statusTransition')]); });
 
 /**
  * LIVE-STATUS: a transition of the sheet by someone else (new `statusRevision` in the change marker) re-reads the
