@@ -332,6 +332,64 @@ public sealed class DeployLiveScriptTests
     /// пускає не більше двох pwsh одночасно на всі класи, тож межа рахує й чергу, і холодний старт (що саме з'їло хвилину,
     /// лог не показує). Один запуск на таблицю замість запуску на випадок.
     /// </remarks>
+    /// <summary>
+    /// Nothing is compiled while the stand is down: the functions reached from the steps after the stop (and from the
+    /// rollback) call no <c>dotnet</c> and no <c>npm</c>, and the setup script they start compiles only without
+    /// <c>-PrebuiltApp</c>. Mutation: a <c>dotnet build</c> or <c>dotnet ef</c> in Step-Upgrade, Invoke-Setup or the
+    /// prebuilt path of setup-dev-db.ps1 makes it red.
+    /// </summary>
+    [Fact]
+    public void DL_21_після_зупинки_стенда_нічого_не_компілюється()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var setup = Path.Combine(SourceTree.Root, "tools", "setup-dev-db.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            function Ast($p) { $t = $null; $e = $null; $a = [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$t, [ref]$e); if ($e.Count) { throw "parse $p" }; $a }
+            $deploy = Ast '{{deploy}}'
+            $funcs = @{}
+            foreach ($f in $deploy.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $funcs[$f.Name] = $f }
+            $queue = New-Object Collections.Generic.Queue[string]
+            foreach ($s in (Get-DeploySteps)[[array]::IndexOf((Get-DeploySteps), 'Stop')..((Get-DeploySteps).Count - 1)]) { $queue.Enqueue($(if ($s -in 'Pre', 'Post') { 'Step-Counters' } else { "Step-$s" })) }
+            $queue.Enqueue('Invoke-Rollback')
+            $seen = @{}
+            while ($queue.Count) {
+              $name = $queue.Dequeue()
+              if ($seen[$name]) { continue }
+              $seen[$name] = $true
+              if (-not $funcs[$name]) { "UNKNOWN $name"; continue }
+              foreach ($c in $funcs[$name].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                $cmd = $c.GetCommandName()
+                if ($cmd -in 'dotnet', 'npm') { "COMPILES $name $($c.Extent.Text)" }
+                elseif ($cmd -and $funcs[$cmd]) { $queue.Enqueue($cmd) }
+                if ($c.Extent.Text -like '*-File tools\setup-dev-db.ps1*') { "SETUP prebuilt=$($c.Extent.Text -like '*-PrebuiltApp*')" }
+              }
+            }
+            "REACHED $($seen.Keys -join ' ')"
+            $sd = Ast '{{setup}}'
+            $compiles = $sd.FindAll({ param($n) ($n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'dotnet') -or ($n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $n.Value -like 'run --project*') }, $true)
+            "SETUP-SITES $(@($compiles).Count)"
+            foreach ($c in $compiles) {
+              $guarded = $false
+              for ($p = $c.Parent; $p; $p = $p.Parent) {
+                if ($p -isnot [System.Management.Automation.Language.IfStatementAst]) { continue }
+                $inside = { param($x) $x -and $c.Extent.StartOffset -ge $x.Extent.StartOffset -and $c.Extent.EndOffset -le $x.Extent.EndOffset }
+                # The only branches a prebuilt run never enters: under `-not $PrebuiltApp`, or the else of $PrebuiltApp / $Upgrade.
+                if (@($p.Clauses | Where-Object { $_.Item1.Extent.Text -eq '-not $PrebuiltApp' -and (& $inside $_.Item2) }).Count) { $guarded = $true; break }
+                if ($p.Clauses[0].Item1.Extent.Text -in '$PrebuiltApp', '$Upgrade' -and (& $inside $p.ElseClause)) { $guarded = $true; break }
+              }
+              if (-not $guarded) { "UNGUARDED $($c.Extent.Text)" }
+            }
+            """);
+        Assert.DoesNotContain("COMPILES", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("UNKNOWN", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("UNGUARDED", output, StringComparison.Ordinal);
+        Assert.Contains("SETUP prebuilt=True", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("SETUP prebuilt=False", output, StringComparison.Ordinal);
+        Assert.Matches("SETUP-SITES [3-9]", output);
+        Assert.Contains("Invoke-Setup", output, StringComparison.Ordinal);
+        Assert.Contains("Assert-ReadyToStop", output, StringComparison.Ordinal);
+    }
+
     private static readonly Lazy<string[]> TimeTable = new(() =>
     {
         static IEnumerable<object[]> Cases(string test)

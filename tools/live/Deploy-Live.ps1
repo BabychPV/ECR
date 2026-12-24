@@ -285,9 +285,10 @@ function Step-Guard([switch]$Resume, [switch]$Downtime) {
     Log "guard ok: sha $($script:full), worktree $Worktree, target $($W.Db):$($W.Port)"
 }
 function Step-Publish {
-    $apiOk = (Get-Version "$($W.AppDir)\api\Ecr.Api.dll") -like "*$h9*" -and (Test-Path "$($W.AppDir)\web\index.html")
-    $wrkOk = (Get-Version "$($W.WorkerDir)\Ecr.Worker.exe") -like "*$h9*"
-    if ($apiOk -and $wrkOk) { Log "publish: $($W.AppDir) and $($W.WorkerDir) already published for $h9 - skip"; if (-not $DryRun) { Invoke-WarmBuild }; return }
+    # the FULL commit: a build of another commit with the same short prefix, or of a PR merge commit, is not this one
+    $apiOk = (Get-Version "$($W.AppDir)\api\Ecr.Api.dll") -like "*+$($script:full)" -and (Test-Path "$($W.AppDir)\web\index.html")
+    $wrkOk = (Get-Version "$($W.WorkerDir)\Ecr.Worker.exe") -like "*+$($script:full)"
+    if ($apiOk -and $wrkOk) { Log "publish: $($W.AppDir) and $($W.WorkerDir) already published for $h9 - skip"; return }
     if ($DryRun) { Log "publish: would build $Worktree -> $($W.AppDir) (api+web) and $($W.WorkerDir) (worker)"; return }
     Assert-Worktree
     Invoke-Heavy {
@@ -312,18 +313,10 @@ function Step-Publish {
         } finally { Pop-Location }
     }
     $va = Get-Version "$($W.AppDir)\api\Ecr.Api.dll"; $vw = Get-Version "$($W.WorkerDir)\Ecr.Worker.exe"
-    if ($va -notlike "*$h9*" -or $vw -notlike "*$h9*") { throw "ProductVersion api '$va' / worker '$vw' does not contain $h9" }
+    if ($va -notlike "*+$($script:full)" -or $vw -notlike "*+$($script:full)") { throw "ProductVersion api '$va' / worker '$vw' is not $($script:full)" }
     if (-not (Test-Path "$($W.AppDir)\web\index.html")) { throw 'web copy missing' }
     "$((Get-FileHash "$($W.AppDir)\api\Ecr.Api.dll").Hash)  Ecr.Api.dll  $va`r`n$((Get-FileHash "$($W.WorkerDir)\Ecr.Worker.dll").Hash)  Ecr.Worker.dll  $vw" | Set-Content "$($W.Out)\app-hash.txt"
     Log "published api+web $($W.AppDir) and worker $($W.WorkerDir): $va"
-    Invoke-WarmBuild
-}
-function Invoke-WarmBuild {
-    # setup-dev-db.ps1 -Upgrade (step Upgrade, inside the downtime) runs dotnet ef + dotnet build Ecr.sln (Debug) in the
-    # worktree: build it here, while live still runs, so inside the downtime both are incremental (copy rehearsal: 608 s cold).
-    Assert-Worktree; $t = Get-Date
-    Invoke-Heavy { Push-Location $Worktree; try { dotnet build Ecr.sln -v q --nologo 2>&1 | Select-Object -Last 2 | ForEach-Object { Log "warm build: $_" }; if ($LASTEXITCODE) { throw 'dotnet build Ecr.sln (warm-up for setup -Upgrade) failed' } } finally { Pop-Location } }
-    Log "warm build (Debug, for setup -Upgrade): $([int]((Get-Date)-$t).TotalSeconds) s"
 }
 function MigScript { "$($W.Out)\migrate-idempotent.sql" }
 function Test-MigScript([string]$sp) {
@@ -338,7 +331,7 @@ function Step-MigGen {
     if ($DryRun) { Log "MigGen: would generate the idempotent script from $($script:plan.From) for [$($script:plan.Pending -join ',')]"; return }
     Assert-Worktree
     Invoke-Heavy { Push-Location $Worktree; try { if (-not (Test-Path src\Ecr.Infrastructure\obj\project.assets.json)) { dotnet restore Ecr.sln 2>&1 | Select-Object -Last 1 | ForEach-Object { Log "restore: $_" }; if ($LASTEXITCODE) { throw 'dotnet restore failed' } }; dotnet ef migrations script $script:plan.From --idempotent --project src/Ecr.Infrastructure --startup-project src/Ecr.Infrastructure --output $sp 2>&1 | Select-Object -Last 3 | ForEach-Object { Log "ef: $_" }; if ($LASTEXITCODE) { throw 'dotnet ef migrations script failed' } } finally { Pop-Location } }
-    Test-MigScript $sp; Log "MigGen: $sp $([math]::Round((Get-Item $sp).Length/1KB)) KB sha256 $((Get-FileHash $sp).Hash)"
+    Test-MigScript $sp; Log "MigGen: made here from $($script:full): $sp $([math]::Round((Get-Item $sp).Length/1KB)) KB sha256 $((Get-FileHash $sp).Hash)"
 }
 function Step-Counters([string]$Tag) {
     if ($DryRun) { Log "counters $($Tag): would save row counters + calc capture"; return }
@@ -350,9 +343,20 @@ function Step-Counters([string]$Tag) {
     }
 }
 function Step-Backup { if ($DryRun) { Log "backup: would BACKUP [$($W.Db)] COPY_ONLY, CHECKSUM, COMPRESSION to $($W.BackupDir) + VERIFYONLY"; return }; $null = New-Backup }
+# After the stop only finished files are used: the published build and, with pending migrations, their checked script.
+function Assert-ReadyToStop {
+    Assert-Worktree
+    if (-not (Select-String -Path (Join-Path $Worktree 'tools\setup-dev-db.ps1') -SimpleMatch '$PrebuiltApp' -Quiet)) { throw 'REFUSED: setup-dev-db.ps1 of this SHA has no -PrebuiltApp (it would compile while the stand is down); the stand is not stopped' }
+    foreach ($f in "$($W.AppDir)\api\Ecr.Api.dll", "$($W.AppDir)\web\index.html", "$($W.WorkerDir)\Ecr.Worker.exe") { if (-not (Test-Path $f)) { throw "REFUSED: $f missing - run -From Publish; the stand is not stopped" } }
+    if ($script:plan.Mode -ne 'verify') {
+        $sp = MigScript; if (-not (Test-Path $sp)) { throw "REFUSED: migration script $sp missing - run -From MigGen; the stand is not stopped" }
+        Test-MigScript $sp
+    }
+}
 function Step-Stop {
     $exp = if ($script:cur.App) { $script:cur.App } else { $W.AppDir }
     if ($DryRun) { Stop-App $exp -Check; return }
+    Assert-ReadyToStop
     $script:downAt = Get-Date; $script:stopAt = $script:downAt; Log 'downtime starts'; Stop-App $exp
 }
 function Step-WorkerStop {
@@ -388,7 +392,7 @@ function Invoke-Setup([int]$n) {
     # fx-recalc-queue-mode-fail-closed (MED-1): the seed start states its queue mode explicitly - Quartz, so this short
     # process never takes jobs from the database queue of the target (live itself is started with Database by Start-LiveApp).
     $env:ECR_Jobs__Queue__Mode = 'Quartz'
-    Invoke-Heavy { $t = Get-Date; Push-Location $Worktree; try { & $Shell -NoProfile -ExecutionPolicy Bypass -File tools\setup-dev-db.ps1 -Server $W.Server -Database $W.Db -Upgrade -AppPort $W.SetupPort -StartupTimeoutSec 300 2>&1 | Out-File "$($W.Out)\setup-upgrade-$n.txt" -Encoding utf8; $rc = $LASTEXITCODE } finally { Pop-Location }
+    Invoke-Heavy { $t = Get-Date; Push-Location $Worktree; try { & $Shell -NoProfile -ExecutionPolicy Bypass -File tools\setup-dev-db.ps1 -Server $W.Server -Database $W.Db -Upgrade -PrebuiltApp "$($W.AppDir)\api" -AppPort $W.SetupPort -StartupTimeoutSec 300 2>&1 | Out-File "$($W.Out)\setup-upgrade-$n.txt" -Encoding utf8; $rc = $LASTEXITCODE } finally { Pop-Location }
         Log "setup -Upgrade #$n rc $rc $([int]((Get-Date)-$t).TotalSeconds) s"; if ($rc) { throw "setup -Upgrade failed (see $($W.Out)\setup-upgrade-$n.txt)" } }
     if (Test-PortListen $W.SetupPort) { throw 'setup left an app running' }
 }
