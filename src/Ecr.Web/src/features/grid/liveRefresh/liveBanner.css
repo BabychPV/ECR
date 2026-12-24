@@ -1,0 +1,20 @@
+/* The banner itself, loaded with it (`SheetLiveBanners.tsx`). */
+.ecr-live-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--ecr-border-strong);
+  border-inline-start: 3px solid var(--ecr-accent-text);
+  border-radius: 4px;
+  background: var(--ecr-surface);
+  color: var(--ecr-text);
+  font-size: calc(13px * var(--ecr-fs, 1));
+}
+
+.ecr-live-banner-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}

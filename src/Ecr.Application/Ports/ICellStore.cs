@@ -68,6 +68,22 @@ public interface ICellStore
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
         IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
 
+    /// <summary>
+    /// The cells of a few rows of several tables of one period: <see cref="ReadSliceOfRowsAsync"/> for many tables in one query.
+    /// </summary>
+    /// <param name="tableInstanceIds">Instances of the period.</param>
+    /// <param name="periodKey">Their period.</param>
+    /// <param name="rowIds">The rows, of all these tables together.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default implementation reads the whole slices and filters (test doubles); the DB store filters in SQL.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesOfRowsAsync(
+        IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        var all = await ReadSlicesAsync(tableInstanceIds, periodKey, ct).ConfigureAwait(false);
+        return all.ToDictionary(t => t.Key, t => (IReadOnlyList<CellRecord>)[.. t.Value.Where(c => rowIds.Contains(c.Address.TableRowId))]);
+    }
+
     /// <summary>Values of specific cells.</summary>
     public Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct);

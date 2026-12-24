@@ -75,7 +75,7 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
             $"[{s.ACode}] * 2")).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(adminClient, s.VersionId, s.TableB, s.SColumnId,
             $"SUM([{s.SheetA}].[{s.TableACode}].[{s.Rows[0]}:{s.Rows[4]}].[{s.FCode}])")).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, PublishAsync(adminClient, s.VersionId)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(adminClient, s.VersionId)).ConfigureAwait(true);
         var formulaId = await FormulaIdAsync(s, s.FColumnId).ConfigureAwait(true);
 
         // Без прапорця - відмова «рахує формула», як і для колонки без «лише для читання».
@@ -123,7 +123,7 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
             $"[{s.ACode}] * 2")).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(adminClient, s.VersionId, s.TableB, s.SColumnId,
             $"SUM([{s.SheetA}].[{s.TableACode}].[{s.Rows[0]}:{s.Rows[4]}].[{s.FCode}])")).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, PublishAsync(adminClient, s.VersionId)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(adminClient, s.VersionId)).ConfigureAwait(true);
 
         var formulaId = await FormulaIdAsync(s, s.FColumnId).ConfigureAwait(true);
 
@@ -241,7 +241,7 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
             new { newVersion = $"2.0.0.{Random.Shared.Next(1000, 999999)}" })).ConfigureAwait(true)).GetProperty("versionId").GetInt32();
         var cloneFormula = await FormulaIdInVersionAsync(s, clone, s.FCode).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, ToggleAsync(adminClient, clone, cloneFormula, false, false)).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, PublishAsync(adminClient, clone)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(adminClient, clone)).ConfigureAwait(true);
 
         var dryRun = Json(await ExpectAsync(app, HttpStatusCode.OK, adminClient.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Document.DocumentId}/migrate-version", UriKind.Relative),
@@ -287,7 +287,7 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
             $"[{s.ACode}] * 2")).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(adminClient, s.VersionId, s.TableB, s.SColumnId,
             $"SUM([{s.SheetA}].[{s.TableACode}].[{s.Rows[0]}:{s.Rows[4]}].[{s.FCode}])")).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, PublishAsync(adminClient, s.VersionId)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(adminClient, s.VersionId)).ConfigureAwait(true);
 
         var formulaId = await FormulaIdAsync(s, s.FColumnId).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, ToggleAsync(adminClient, s.VersionId, formulaId, true, false)).ConfigureAwait(true);
@@ -324,7 +324,7 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
             new { newVersion = $"2.0.0.{Random.Shared.Next(1000, 999999)}" })).ConfigureAwait(true)).GetProperty("versionId").GetInt32();
         var cloneFormula = await FormulaIdInVersionAsync(s, clone, s.FCode).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, ToggleAsync(adminClient, clone, cloneFormula, false, false)).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, PublishAsync(adminClient, clone)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(adminClient, clone)).ConfigureAwait(true);
 
         var migrate = new Uri($"/api/v1/documents/{s.Document.DocumentId}/migrate-version", UriKind.Relative);
 
@@ -436,7 +436,7 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
             $"SUM([{s.SheetA}].[{s.TableACode}].[{s.Rows[0]}:{s.Rows[4]}].[{s.FCode}])")).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(adminClient, s.VersionId, s.TableA, textId,
             "REGFIELD([POLL], 'COMPONENT')")).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, PublishAsync(adminClient, s.VersionId)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(adminClient, s.VersionId)).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK,
             ToggleAsync(adminClient, s.VersionId, await FormulaIdAsync(s, textId).ConfigureAwait(true), true, false)).ConfigureAwait(true);
 

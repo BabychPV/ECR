@@ -174,7 +174,7 @@ public sealed class ReportDatasetCoverageRulesTests
             Version("1", ("Hours", CellDataType.Decimal), ("Hours_M01", CellDataType.Decimal)),
             Version("2") with
             {
-                Columns = [new TemplateTableColumn("Hours_M01", CellDataType.Decimal, 1), new TemplateTableColumn("Hours_M12", CellDataType.Decimal, 12)],
+                Columns = [new TemplateTableColumn("Hours_M01", CellDataType.Decimal, 1, ["Hours"]), new TemplateTableColumn("Hours_M12", CellDataType.Decimal, 12, ["Hours"])],
             });
         var monthRows = Source(("Volume", "Hours")) with { Shape = ReportDatasetSourceShape.MonthRows };
         var wide = Source(("Volume", "Hours"));

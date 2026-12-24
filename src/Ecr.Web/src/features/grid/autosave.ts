@@ -35,9 +35,10 @@ export { hasFailedSave, noteSaveSucceeded, resetFailedSaves, useFailedSave } fro
 import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
 import { withKnownVersions } from './knownVersions';
+import { loadedSliceOf, sliceForRows } from './paging/pagedRows';
 import { computedEditsOf, rejectionMarksOf } from './saveErrors';
 import { beginInFlight, deferUntilInFlightSettles, hasInFlight, splitByInFlight } from './inFlightEdits';
-import { isSavingInParts, saveInParts, type PartResult } from './patchParts';
+import { isSavingInParts, saveInParts, type PartResult } from './saveInParts';
 import {
   applyPatchLocally,
   bodyBytes,
@@ -609,7 +610,15 @@ async function saveOrphanSlice(
   // as soon as the in-flight request frees up.
   // ⛔ Live pass 10.11: an edit of a computed cell is not sent (the server would reject the whole batch) — it stays
   // marked with a reason, as in the grid (`computedEditsOf`).
-  const cached = cachedSlice(queryClient, slice.tableInstanceId, slice.periodKey);
+  // ✎ Paging (DESIGN §3): held edits of rows whose page is not loaded (another sheet, LRU) - the rows are read by key first, so
+  // the edit goes with the current `rowVersion` and the computed-cell guard knows the row.
+  const materialized = sliceForRows(
+    queryClient,
+    documentId,
+    { tableInstanceId: slice.tableInstanceId, periodKey: slice.periodKey },
+    slice.edits.map((edit) => edit.rowKey),
+  );
+  const cached = materialized instanceof Promise ? await materialized : materialized;
   const { send: guarded, blocked } = computedEditsOf(cached, slice.edits);
   if (blocked.length > 0) {
     markPendingRejected(
@@ -909,11 +918,14 @@ function beaconBytes(requests: readonly unknown[]): number {
   return requests.reduce<number>((sum, request) => sum + bodyBytes(JSON.stringify(request)), 0);
 }
 
-/** A slice from the cache — without a request; `undefined` if it has not been read yet. */
+/**
+ * The table's loaded rows from the cache — without a request; `undefined` if it has not been read yet. ✎ Paging: frame + loaded
+ * pages (`loadedSliceOf`); a row that is not loaded is absent, as before the slice arrived (synchronous paths: beacon, lost edits).
+ */
 function cachedSlice(
   queryClient: QueryClient,
   tableInstanceId: number,
   periodKey: number,
 ): TableSliceDto | undefined {
-  return queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(tableInstanceId, periodKey));
+  return loadedSliceOf(queryClient, { tableInstanceId, periodKey });
 }

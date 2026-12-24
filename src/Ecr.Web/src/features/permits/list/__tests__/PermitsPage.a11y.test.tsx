@@ -32,6 +32,10 @@ function stub(permits: readonly unknown[]): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/v1/permit-types/')) {
+        const furtherFields = [{ code: 'Paper', nameL10n: { en: 'Paper copy' }, dataType: 'Bool', required: true, value: null }];
+        return new Response(JSON.stringify({ furtherFields }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       const items = String(input).startsWith('/api/v1/permit-types') ? FixtureTypes : permits;
 
       return new Response(JSON.stringify({ items, nextCursor: null, totalCount: items.length }), {

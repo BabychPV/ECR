@@ -41,12 +41,22 @@ vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   useSession: () => ({ data: { permissions: session.permissions, isSimulation: false } }),
 }));
 
+/** Not `AIR` on purpose: a code written into the client goes red here. */
+const EmissionType = 'ZZ_STACKS';
+
 beforeEach(() => {
-  // ✎ PR9c: коди таблиць AIR — від сервера; навмисно не «AIR_SOURCES»: вшитий у клієнт код тут червоніє.
-  vi.mocked(apiFetch).mockImplementation((path: string) =>
-    Promise.resolve((path === '/api/v1/air-limits/schema' ? { typeCode: 'AIR', sourcesTable: 'SRC_X', substancesTable: 'SUBST_X' } : []) as never),
-  );
-  vi.mocked(typesApi.getPermitType).mockResolvedValue(permitType());
+  vi.mocked(apiFetch).mockImplementation(() => Promise.resolve([] as never));
+  // integ-permit-field-roles: the type is recognised by the ROLES of its tables; its code and theirs are unknown to the client.
+  vi.mocked(typesApi.getPermitType).mockImplementation((code: string) => {
+    const type = permitType();
+    if (code !== EmissionType) return Promise.resolve(type);
+    const table = (own: string, systemRole: string | null) => ({ ...type.tables[0]!, code: own, systemRole, columns: [] });
+    return Promise.resolve({
+      ...type,
+      code,
+      tables: [table('SRC_X', 'air.sources'), table('SUBST_X', 'air.sourceSubstances'), table('EMISSION_LIMITS', null)],
+    });
+  });
   vi.mocked(airApi.getAirLimits).mockResolvedValue(card());
 });
 afterEach(() => {
@@ -82,8 +92,8 @@ async function open(url: string, typeCode: string, status?: 'Expired', tables: P
 
 describe('екран дозволу AIR: вкладка «Sources & parameters» і «Import parameters…»', () => {
   it('дозвіл AIR: вкладка є, ?tab=air відкриває картку; «Import parameters…» у вкладці і в шапці дозволу', async () => {
-    await open('/admin/permits/5?tab=air', 'AIR');
-    expect(screen.getByRole('tab', { name: Catalog['permits.page.tabs.air'] ?? '' }).getAttribute('aria-selected')).toBe('true');
+    await open('/admin/permits/5?tab=air', EmissionType);
+    expect((await screen.findByRole('tab', { name: Catalog['permits.page.tabs.air'] ?? '' })).getAttribute('aria-selected')).toBe('true');
     await screen.findByText('Source 1085');
     const links = screen.getAllByRole('link', { name: Catalog['permits.air.import'] ?? '' });
     expect(links).toHaveLength(2);
@@ -91,18 +101,18 @@ describe('екран дозволу AIR: вкладка «Sources & parameters»
   });
 
   it('кнопка в шапці є й на Overview (поруч із Renew/More)', async () => {
-    await open('/admin/permits/5', 'AIR');
-    expect(screen.getByRole('link', { name: Catalog['permits.air.import'] ?? '' }).getAttribute('href')).toBe('/admin/permits/5/import');
+    await open('/admin/permits/5', EmissionType);
+    expect((await screen.findByRole('link', { name: Catalog['permits.air.import'] ?? '' })).getAttribute('href')).toBe('/admin/permits/5/import');
   });
 
   it('закінчений дозвіл: картка читається, кнопки імпорту немає', async () => {
-    await open('/admin/permits/5?tab=air', 'AIR', 'Expired');
+    await open('/admin/permits/5?tab=air', EmissionType, 'Expired');
     await screen.findByText('Source 1085');
     expect(screen.queryByRole('link', { name: Catalog['permits.air.import'] ?? '' })).toBeNull();
   });
 
   it('P1 07.11: у дозволу AIR немає вкладок «Sources (NAE)» і «Substances of sources» (їх показує «Sources & parameters»); власна таблиця типу лишається', async () => {
-    await open('/admin/permits/5?tab=SRC_X', 'AIR', undefined, AirTables);
+    await open('/admin/permits/5?tab=SRC_X', EmissionType, undefined, AirTables);
 
     // Спершу коди прийшли (власна таблиця типу з'явилась) — лише тоді відсутність вкладок AIR щось доводить.
     expect(await screen.findByRole('tab', { name: /Emission limits/ })).not.toBeNull();
@@ -115,8 +125,8 @@ describe('екран дозволу AIR: вкладка «Sources & parameters»
   it('інший тип із таблицями тих самих кодів — вкладки на місці', async () => {
     await open('/admin/permits/5', 'WaterDischarge', undefined, AirTables);
 
-    expect(screen.getByRole('tab', { name: /Sources \(NAE\)/ })).not.toBeNull();
-    expect(screen.getByRole('tab', { name: /Substances of sources/ })).not.toBeNull();
+    expect(await screen.findByRole('tab', { name: /Sources \(NAE\)/ })).not.toBeNull();
+    expect(await screen.findByRole('tab', { name: /Substances of sources/ })).not.toBeNull();
   });
 
   it('звичайний тип: вкладки немає, ?tab=air падає на Overview', async () => {

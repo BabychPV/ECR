@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JSX } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -105,7 +105,8 @@ describe('SheetWorkspace: нижній рядок', () => {
     const bar = screen.getByTestId('bottom-bar');
     expect(panel.contains(bar)).toBe(true);
     expect(grid.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByTestId('bar-scroll').querySelector('[data-testid="grid-hscroll"]')).not.toBeNull();
+    // The scroll comes after the first drawing; until then its empty track of the same size stands there (laterPieces.test).
+    expect(await within(screen.getByTestId('bar-scroll')).findByTestId('grid-hscroll', undefined, { timeout: 10_000 })).not.toBeNull();
   });
 
   it('без нижнього рядка штатна прокрутка RevoGrid не ховається (клас --bar відсутній)', () => {

@@ -2343,6 +2343,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("Ordinal")
                         .HasColumnType("int");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<int>("TemplateVersionId")
                         .HasColumnType("int");
 
@@ -2354,6 +2358,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("TemplateVersionId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_HeaderFieldDef");
+
+                    b.HasIndex("TemplateVersionId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_HeaderFieldDef_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL AND [IsDeleted] = 0");
 
                     b.ToTable("HeaderFieldDef", "cfg", t =>
                         {
@@ -2778,6 +2787,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("RegistryDefId")
                         .HasColumnType("int");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.HasKey("Id")
                         .HasName("PK_PermitTypeTable");
 
@@ -2788,6 +2801,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("PermitTypeDefId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_PermitTypeTable");
+
+                    b.HasIndex("PermitTypeDefId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PermitTypeTable_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL");
 
                     b.ToTable("PermitTypeTable", "cfg");
                 });
@@ -2961,6 +2979,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("0", "DF_RegField_Rel");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<int?>("UnitId")
                         .HasColumnType("int");
 
@@ -2973,6 +2995,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("RegistryDefId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_RegistryFieldDef");
+
+                    b.HasIndex("RegistryDefId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RegistryFieldDef_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL");
 
                     b.ToTable("RegistryFieldDef", "cfg", t =>
                         {
@@ -3297,6 +3324,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<byte?>("MonthNumber")
+                        .HasColumnType("tinyint");
+
                     b.Property<int>("Ordinal")
                         .HasColumnType("int");
 
@@ -3327,6 +3357,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("RowDef", "cfg", t =>
                         {
                             t.HasTrigger("TR_RowDef_Immutable");
+
+                            t.HasCheckConstraint("CK_RowDef_Month", "MonthNumber BETWEEN 1 AND 12");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);

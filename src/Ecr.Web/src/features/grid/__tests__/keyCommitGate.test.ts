@@ -952,13 +952,38 @@ describe('a click while the grid is still stepping', () => {
     dispose();
   });
 
-  it('characters typed before the click are dropped with a word, an Enter alone without one', () => {
-    for (const [key, times] of [['5', 1], ['Delete', 1], ['Backspace', 1], ['Enter', 0]] as const) {
-      const { container, lost, enter, click, dispose } = stand();
+  it('a copy asked for before the click never takes the clicked cell, also when typed keys make the click wait', () => {
+    const { container, lost, enter, dispose } = stand();
+    const copy = vi.fn();
+    enter();
+    expect(deferWhileCommitting(container, copy)).toBe(true);
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: '5', bubbles: true, cancelable: true }));
+    container.querySelector('.rgCell')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    container.querySelector('.rgCell')?.dispatchEvent(new CustomEvent('focuscell', { bubbles: true }));
+    vi.advanceTimersByTime(2_000);
+
+    expect(copy).not.toHaveBeenCalled();
+    expect(lost).toHaveBeenCalledExactlyOnceWith('click');
+    dispose();
+    container.remove();
+  });
+
+  it('what was typed before the click is carried out first, then the click; an Enter alone does not hold the click', () => {
+    for (const [key, waits] of [['5', true], ['Delete', true], ['Backspace', true], ['Enter', false]] as const) {
+      const { container, lost, enter, focus, dispose } = stand();
+      const log: string[] = [];
+      container.addEventListener('keydown', (event) => log.push(event.key));
+      container.addEventListener('mousedown', () => log.push('click'));
       enter();
+      log.length = 0;
       container.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-      click();
-      expect(lost, key).toHaveBeenCalledTimes(times);
+      container.querySelector('.rgCell')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      expect(log, key).toEqual(waits ? [] : ['click']);
+      expect(focus({ y: 1 }), `${key}: the step`).toBe(waits);
+      container.querySelector('.rgCell')?.dispatchEvent(new CustomEvent('focuscell', { bubbles: true }));
+      vi.advanceTimersByTime(2_000);
+      expect(log, key).toEqual(waits ? [key, 'click'] : ['click']);
+      expect(lost, key).not.toHaveBeenCalled();
       dispose();
       container.remove();
     }
@@ -1099,6 +1124,23 @@ describe('the grid draws late: no key is lost, however long it takes', () => {
     press('5', 'Enter');
     vi.advanceTimersByTime(60_000);
     expect(values).toEqual(['20', '', '5', '']);
+    expect(lost).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it.each([16, 200, 1_000, 3_000])('a series of values, each clicked, typed and left by an arrow while the cell before is still being left (a frame every %d ms): all of them, nothing told', (frameMs) => {
+    const { press, values, lost, click, dispose } = late(frameMs);
+    press('7');
+    vi.advanceTimersByTime(frameMs + 10); // the field is there, the person goes on
+    press('ArrowDown');
+    click(2);
+    press('5', 'ArrowDown');
+    click(1);
+    press('3', 'ArrowDown');
+    click(3);
+    press('9', 'Enter');
+    vi.advanceTimersByTime(frameMs * 20 + 10_000);
+    expect(values).toEqual(['7', '3', '5', '9']);
     expect(lost).not.toHaveBeenCalled();
     dispose();
   });

@@ -183,7 +183,7 @@ function schemeVariables(theme: MantineTheme, scheme: Scheme): Record<string, st
 
   return {
     /*
-     * ⛔ Overrides of Mantine itself — four variables, and each has a reason:
+     * ⛔ Overrides of Mantine itself — five variables, and each has a reason:
      * without them the page background, primary and muted text and the field border would remain
      * defaults (`#fff`/`#242424`, `#000`/`#c9c9c9`, `#868e96`, `#ced4da`),
      * i.e. the layout would apply only where someone explicitly wrote `var(--ecr-*)`.
@@ -198,6 +198,9 @@ function schemeVariables(theme: MantineTheme, scheme: Scheme): Record<string, st
      * `--ecr-border`. The numbers and limit of this change are in the comment on `surfaces`.
      */
     '--mantine-color-default-border': s.borderStrong,
+
+    // Error text and border of every field: Mantine's own `red` has 3.3:1 on a light page, the text needs 4.5:1.
+    '--mantine-color-error': 'var(--mantine-color-statusError-text)',
 
     // Text of `light`/`subtle` status colours — the reason is in `statusLightColor`.
     ...statusLightColor(theme, scheme),

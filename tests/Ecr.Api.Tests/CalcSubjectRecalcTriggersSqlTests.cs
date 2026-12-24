@@ -240,7 +240,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         var substances = new RegistryDef(EcrCode.Create("RSUB_" + tag), Name("substances"), isTemporal: false);
         db.RegistryDefs.Add(substances);
         await db.SaveChangesAsync();
-        var code = new RegistryFieldDef(substances.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.Decimal, 1);
+        var code = new RegistryFieldDef(substances.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.Decimal, 1).InRole("substance.code");
         var entry = Entry(substances.Id, "S1", null, null);
         db.RegistryFieldDefs.Add(code);
         db.RegistryEntries.Add(entry);

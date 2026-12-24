@@ -26,12 +26,14 @@ export interface CellSplitDialogProps {
   readonly historyPending: boolean;
   readonly rowLabel: string;
   readonly unit: string | null;
-  /** The row version the grid holds (as `PATCH …/cells`); `null` — unknown, the server checks nothing then. */
+  /** The row version the grid holds (as `PATCH …/cells`); `null` — the row is not read yet, Save waits for it. */
   readonly baseVersion: string | null;
   /** The raw month value the grid holds: the sum of the parts replaces it (as `expected` of `PATCH …/cells`). */
   readonly seen: unknown;
   /** Ship 2: the row relies on the document header permit (no permit column of its own). */
   readonly fromHeader?: boolean;
+  /** The row could not be read. */
+  readonly readError?: unknown;
   readonly onClose: () => void;
 }
 
@@ -52,7 +54,7 @@ function shown(value: string): string {
  * starts with the old single value when the month was not split yet; the total A + B updates live. ⛔ ECR never divides
  * the value by days — nothing here computes a part. Save sends the parts (a part may stay empty: partial save).
  */
-export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, fromHeader = false, onClose }: CellSplitDialogProps): JSX.Element {
+export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, fromHeader = false, readError = null, onClose }: CellSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(target.documentId);
   const saveLoading = usePendingLoading(save.isPending);
   // What was typed, with the values the dialog showed when the typing began.
@@ -64,7 +66,9 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
   const parsed = values.map((text) => (text.trim().length === 0 ? null : decimalTextOf(text)));
   const invalid = values.map((text, index) => text.trim().length > 0 && parsed[index] === null);
   const total = totalOfParts(parsed);
-  const now = seenNow(mark?.cell ?? null, { value: seen ?? null });
+  // A row on a page that was never loaded: until it is read there is no version and no value to save over.
+  const unread = baseVersion === null;
+  const now = seenNow(mark?.cell ?? null, unread ? null : { value: seen ?? null });
   const shownThen = typed?.seen ?? now;
   // An own save also changes the history, just before the dialog closes: not somebody else's.
   const conflict = !save.isPending && !save.isSuccess && changedSince(shownThen.cell, now.cell, parts.length);
@@ -75,7 +79,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
 
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second submit sent a second PUT.
-    if (save.isPending || mark === null || conflict || invalid.some(Boolean)) return;
+    if (save.isPending || mark === null || unread || conflict || invalid.some(Boolean)) return;
     save.mutate(
       {
         periodKey: target.periodKey,
@@ -86,7 +90,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
             columnCode: target.columnCode,
             baseVersion: baseVersion ?? '',
             parts: parsed,
-            expected: { value: shownThen.total?.value ?? null },
+            expected: { value: (shownThen.total ?? now.total)?.value ?? null },
             expectedParts: [...storedParts(shownThen.cell, parts.length)],
           },
         ],
@@ -171,7 +175,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
                 }}
               />
             ) : (
-              <ErrorAlert error={save.error} />
+              <ErrorAlert error={save.error ?? (unread ? readError : null)} />
             )}
             <Text size="xs" c="dimmed" data-split-note="">
               {t('permits.split.ownLimit')} {t('permits.split.limitsOnTotal')}
@@ -180,7 +184,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
               <Button variant="default" onClick={onClose}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" loading={saveLoading} disabled={conflict || invalid.some(Boolean)}>
+              <Button type="submit" loading={saveLoading} disabled={unread || conflict || invalid.some(Boolean)}>
                 {t('permits.split.save')}
               </Button>
             </Group>

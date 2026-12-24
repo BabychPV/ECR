@@ -50,6 +50,13 @@ public sealed class RowDef : Entity<int>
     /// addresses this row); <c>null</c> - only the full row key addresses it. Template data, not a row-name convention.
     /// </summary>
     public string? CalculationTarget { get; private set; }
+
+    /// <summary>
+    /// The month (1-12) this row and the rows under it belong to, in a year sheet that holds its months in rows; <c>null</c> - the month of
+    /// the row above it, or every month (<see cref="RowMonths"/>). Template data: never read from the key or the label.
+    /// </summary>
+    public byte? MonthNumber { get; private set; }
+
     public int? StyleId { get; private set; }
     public bool IsDeleted { get; private set; }
     public DateTime? DeletedAt { get; private set; }
@@ -261,6 +268,18 @@ public sealed class RowDef : Entity<int>
         }
 
         CalculationRole = role;
+    }
+
+    /// <summary>Sets the month of the row (<see cref="MonthNumber"/>).</summary>
+    /// <param name="monthNumber">1-12; <c>null</c> - none of its own.</param>
+    public void SetMonthNumber(byte? monthNumber)
+    {
+        if (monthNumber is < 1 or > 12)
+        {
+            throw new ArgumentOutOfRangeException(nameof(monthNumber), monthNumber, "A month is 1-12.");
+        }
+
+        MonthNumber = monthNumber;
     }
 
     /// <summary>Longest <see cref="CalculationTarget"/> (<c>cfg.RowDef.CalculationTarget</c>).</summary>

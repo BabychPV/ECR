@@ -48,7 +48,17 @@ export function usePermitGridMarks(
   }, [needed, marks]);
 
   const found = useMemo<GridPermitMarks | null>(() => {
-    if (marks === null || tableDefId === undefined) return null;
+    if (tableDefId === undefined) return null;
+    // ⛔ The marks are drawn when their code comes; a month shared by two permits is known from the history alone, so it is
+    // never opened in the plain editor (`DocumentGrid.permitMarksLazy.test.tsx`).
+    if (marks === null) {
+      return {
+        mark: (columns) => [...columns],
+        splitTarget: (detail, table, rowKeyOf) => sharedMonthOf(history, sheetCopyId, detail, table, rowKeyOf),
+        // Nothing is drawn yet, so nothing was seen: the server refuses to clear divided values and names them.
+        withSeenParts: (edit) => edit,
+      };
+    }
     const cells = marks.permitGridMarksOf(history, tableDefId, sheetCopyId);
     if (cells.rows.size === 0) return null;
 
@@ -64,4 +74,28 @@ export function usePermitGridMarks(
   }, [marks, history, tableDefId, sheetCopyId]);
 
   return { marks: found, ready: marks !== null };
+}
+
+/**
+ * The split of the cell read from the history alone. Wider than the marks by calculated month cells only (`CreditedCellMark`): those are
+ * read-only by their own permission, no editor is ever asked for them.
+ */
+function sharedMonthOf(
+  history: DocumentPermitHistory | undefined,
+  sheetCopyId: number | null,
+  detail: { readonly prop?: unknown; readonly model?: unknown },
+  table: Omit<SplitTarget, 'rowKey' | 'columnCode'>,
+  rowKeyOf: (model: unknown) => string,
+): SplitTarget | null {
+  const rowKey = rowKeyOf(detail.model);
+  const columnCode = typeof detail.prop === 'string' ? detail.prop : String(detail.prop ?? '');
+  const shared = (history?.rows ?? []).some(
+    (row) =>
+      row.rowKey === rowKey &&
+      row.tableDefId === table.tableDefId &&
+      (row.sheetCopyId ?? null) === sheetCopyId &&
+      row.splitMonths.some((month) => month.columnCodes.includes(columnCode) || month.cells.some((cell) => cell.columnCode === columnCode)),
+  );
+
+  return shared ? { ...table, rowKey, columnCode } : null;
 }

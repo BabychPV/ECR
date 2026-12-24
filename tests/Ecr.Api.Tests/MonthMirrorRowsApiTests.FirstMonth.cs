@@ -2,7 +2,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents.TableQuery;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +54,129 @@ public sealed partial class MonthMirrorRowsApiTests
 
         Assert.Contains("LATER", await KeysOnScreenAsync(client, s, Jan).ConfigureAwait(true));
         Assert.Contains(await RowIdAsync(s, "LATER").ConfigureAwait(true), await PayloadRowsAsync(app, s).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// A long table is read in pages; its sums, its filter, the list of values of a column and the counter of manual cells come from
+    /// requests of their own. Each of them speaks of the rows the page shows: with one row more the token never matches and the page is
+    /// read again and again, or a step leads to a row that isn't there.
+    /// </summary>
+    /// <remarks>MUTATION: read the live rows in <c>LateRows.OfPageAsync</c> without the rule - every case is red.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    [InlineData("totals")]
+    [InlineData("query")]
+    [InlineData("distinct")]
+    [InlineData("manual-cells")]
+    public async Task What_is_asked_about_an_approved_first_month_leaves_out_a_row_added_later(string request)
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        var (writer, writing) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using (writer)
+        using (writing)
+        {
+            await ExpectAsync(writer, HttpStatusCode.OK, PatchAsync(writing, s, Oct, s.RowKey, ("PLAIN", 3m), ("M10", 5m))).ConfigureAwait(true);
+            await ApproveAsync(s, 1, markIsKnown: true).ConfigureAwait(true);
+            await ExpectAsync(writer, HttpStatusCode.OK, PatchNewRowAsync(writing, s, Oct, "LATER", ("PLAIN", 4m), ("M10", 7m))).ConfigureAwait(true);
+        }
+
+        await MarkPlainManualAsync(s).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+
+        // PLAIN is kept in January and M10 in October, so each month sums one of them in SQL and reads the other from its month.
+        await AnswerIsOfThePageAsync(s.Others[Jan].TableInstanceId, [s.RowKey], [3m], [5m]).ConfigureAwait(true);
+        await AnswerIsOfThePageAsync(s.Doc.TableInstanceId, [s.RowKey, "LATER"], [3m, 4m], [5m, 7m]).ConfigureAwait(true);
+
+        async Task AnswerIsOfThePageAsync(long instance, string[] rows, decimal[] plainValues, decimal[] octoberValues)
+        {
+            var (plain, october) = (s.ColumnCodes["PLAIN"], s.ColumnCodes["M10"]);
+            var table = $"/api/v1/documents/{s.Doc.DocumentId}/tables/{instance}";
+            using var page = await TableRowsPagingApiTests.GetAsync(client, table).ConfigureAwait(true);
+            Assert.Equal(rows, page.RootElement.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("rowKey").GetString()));
+
+            switch (request)
+            {
+                case "totals":
+                    using (var frame = await TableRowsPagingApiTests.GetAsync(client, $"{table}/compact?rows=0").ConfigureAwait(true))
+                    using (var totals = await TableRowsPagingApiTests.GetAsync(client, $"{table}/totals").ConfigureAwait(true))
+                    {
+                        var (shown, answer) = (frame.RootElement, totals.RootElement);
+                        Assert.Equal((rows.Length, rows.Length), (shown.GetProperty("totalRows").GetInt32(), answer.GetProperty("totalRows").GetInt32()));
+                        Assert.Equal(shown.GetProperty("rowsetToken").GetString(), answer.GetProperty("rowsetToken").GetString());
+                        // Settled at once: the late row is still a live row of the table, nothing has changed.
+                        Assert.Equal(JsonValueKind.String, answer.GetProperty("watermark").ValueKind);
+
+                        var sums = TableRowsPagingApiTests.TotalsOf(answer);
+                        Assert.Equal((plainValues.Sum(), rows.Length), sums[plain]);
+                        Assert.Equal((octoberValues.Sum(), rows.Length), sums[october]);
+                    }
+
+                    break;
+
+                case "query":
+                    var filtered = await TableQueryApiTests.QueryAsync(
+                        client, table, new TableViewQuery([new QueryFilter(plain, "ge", "1")], [])).ConfigureAwait(true);
+                    Assert.Equal(rows, filtered.RowKeys);
+                    Assert.Equal((rows.Length, rows.Length), (filtered.Matched, filtered.Total));
+                    Assert.Equal((plainValues.Sum(), octoberValues.Sum()), (filtered.Totals[plain].Sum, filtered.Totals[october].Sum));
+                    break;
+
+                case "distinct":
+                    foreach (var (column, values) in new[] { (plain, plainValues), (october, octoberValues) })
+                    {
+                        using var list = await TableRowsPagingApiTests.GetAsync(client, $"{table}/columns/{column}/distinct").ConfigureAwait(true);
+                        Assert.Equal(rows.Length, list.RootElement.GetProperty("totalDistinct").GetInt32());
+                        Assert.Equal(
+                            values.Select(v => (v, 1)),
+                            list.RootElement.GetProperty("values").EnumerateArray()
+                                .Select(v => (TableRowsPagingApiTests.Dec(v.GetProperty("value")), v.GetProperty("count").GetInt32())).Order());
+                    }
+
+                    break;
+
+                default:
+                    var marked = page.RootElement.GetProperty("formulaOverride").GetProperty("manualCells").EnumerateObject().Select(c => c.Name);
+                    Assert.Equal(rows.Select(r => $"{r}:{plain}").Order(StringComparer.Ordinal), marked.Order(StringComparer.Ordinal));
+
+                    using (var counted = await TableRowsPagingApiTests.GetAsync(client, $"{table}/manual-cells?step=-1").ConfigureAwait(true))
+                    {
+                        Assert.Equal(rows.Length, counted.RootElement.GetProperty("count").GetInt32());
+                        Assert.Equal(rows[^1], counted.RootElement.GetProperty("cell").GetProperty("rowKey").GetString());
+
+                        var only = await TableQueryApiTests.QueryAsync(client, table, new TableViewQuery([], [], ManualOnly: true)).ConfigureAwait(true);
+                        Assert.Equal(rows, only.RowKeys);
+                        Assert.Equal(counted.RootElement.GetProperty("token").GetString(), only.ManualToken);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Marks PLAIN as typed by hand in every row of January and October. A table without a formula has no manual cells, so December gets
+    /// one. Written past the application: an app started before keeps the template it has read.
+    /// </summary>
+    private static async Task MarkPlainManualAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, "1 + 1", ExpressionDialect.Template);
+        formula.AssignColumn(s.ColumnIds["M12"]);
+        formula.SetAllowManualOverride(true);
+        db.FormulaDefs.Add(formula);
+
+        long[] tables = [s.Others[Jan].TableInstanceId, s.Doc.TableInstanceId];
+        var rows = await db.TableRows.AsNoTracking().Where(r => tables.Contains(r.TableInstanceId) && !r.IsDeleted)
+            .Select(r => new { r.PeriodKeyValue, r.TableInstanceId, r.Id }).ToListAsync().ConfigureAwait(false);
+        Assert.Equal(4, rows.Count); // the late row lies in January too
+        var author = await db.Users.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
+        db.CellFormulaOverrides.AddRange(rows.Select(r => new CellFormulaOverride(
+            new CellAddress(new PeriodKey(r.PeriodKeyValue), r.Id, s.ColumnIds["PLAIN"]), r.TableInstanceId, "manual", author, Now)));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>

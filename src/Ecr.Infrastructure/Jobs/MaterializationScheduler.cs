@@ -76,10 +76,10 @@ public sealed partial class MaterializationScheduler(
             .KeepClosedWithRawPointsAsync(db, targets, ct)
             .ConfigureAwait(false);
 
-        await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
-
         // D-464: мапінги подій документів проєкту — негайний синк (правило — SourceEventSyncTrigger).
+        // The events come first, as after the return of a sheet: both hold the locks of the job targets to the end of their transactions.
         await SourceEventSyncTrigger.EnqueueForPeriodsAsync(db, jobs, projectId, periodKeys, ct).ConfigureAwait(false);
+        await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -100,10 +100,9 @@ public sealed partial class MaterializationScheduler(
 
         // D-464: the event mappings of the sheets are synchronised at once (the rule is in SourceEventSyncTrigger). A sync reads
         // all open periods of the document, so it needs no list of months.
-        foreach (var sheet in yearSheets.Append(sheetDefId).Distinct().Order())
-        {
-            await SourceEventSyncTrigger.EnqueueForSheetAsync(db, jobs, documentId, sheet, ct).ConfigureAwait(false);
-        }
+        await SourceEventSyncTrigger
+            .EnqueueForSheetsAsync(db, jobs, documentId, [.. yearSheets.Append(sheetDefId).Distinct()], ct)
+            .ConfigureAwait(false);
 
         var projectId = await db.Documents
             .AsNoTracking()

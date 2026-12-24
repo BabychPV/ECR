@@ -28,6 +28,10 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 
+    private const string OwnSheetRule = "NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100";
+
+    private const string LateRowRule = "EXISTS (SELECT 1 FROM rpt.fn_LateRow(";
+
     private const string GoldenProcedure = "rpt.usp_GenerateTemplateViews_GoldenMain1221";
 
     private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_viewwork");
@@ -80,20 +84,43 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
             var golden = await SnapshotAsync(prefixes);
             Assert.True(golden.Views.Count >= 8, $"views: {golden.Views.Count}");
 
+            // The first run puts in the condition of the late rows, which golden does not know; the second finds nothing to do.
             var actions = new List<string>();
-            foreach (var v in versions)
+            foreach (var again in new[] { false, true })
             {
-                actions.AddRange(await ActionsAsync(
-                    $"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v}, @MonthRouting = {(routing ? 1 : 0)}", 2));
+                actions.Clear();
+                foreach (var v in versions)
+                {
+                    actions.AddRange(await ActionsAsync(
+                        $"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v}, @MonthRouting = {(routing ? 1 : 0)}", 2));
+                }
+
+                Assert.All(actions, x => Assert.True(x == "Unchanged" || (!again && x == "Altered"), x));
             }
 
             var current = await SnapshotAsync(prefixes);
-            Assert.All(actions, x => Assert.Equal("Unchanged", x));
             Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
+            var withRule = 0;
+            var withLateRows = 0;
             foreach (var (name, text) in golden.Views)
             {
-                Assert.True(string.Equals(text, current.Views[name], StringComparison.Ordinal), $"view {name} differs (routing {routing})");
+                // Two meant differences: the rows by month of a monthly version take each month only from its own sheet, and the first
+                // month leaves out the rows added after its approval. Golden knows no such conditions; without them the texts are the same.
+                var lines = current.Views[name].Split('\n');
+                var now = string.Join('\n', lines.Where(l => !l.Contains(LateRowRule, StringComparison.Ordinal)));
+                withLateRows += now.Length == current.Views[name].Length ? 0 : 1;
+                var rule = name.EndsWith("_m", StringComparison.Ordinal) ? now.IndexOf(OwnSheetRule, StringComparison.Ordinal) : -1;
+                if (rule >= 0)
+                {
+                    withRule++;
+                    now = now[..now.LastIndexOf("WHERE", rule, StringComparison.Ordinal)].TrimEnd() + ";";
+                }
+
+                Assert.True(string.Equals(text, now, StringComparison.Ordinal), $"view {name} differs (routing {routing})");
             }
+
+            Assert.True(withRule > 0, "no view by month of a monthly version");
+            Assert.True(withLateRows > 0, "no view of a monthly version leaves out the late rows");
 
             Assert.Equal(golden.Slots, current.Slots);
         }

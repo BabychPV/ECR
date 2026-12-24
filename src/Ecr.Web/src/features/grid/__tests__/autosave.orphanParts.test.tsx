@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { flushUnsaved } from '@/shared/ui/unsavedSources';
 import { cancelAutosave, scheduleAutosave, useDocumentPending } from '../autosave';
 import type { PendingEdit } from '../cellPatchRequest';
-import { PatchCellsMaxCells } from '../patchParts';
+import { PatchCellsMaxCells } from '../saveInParts';
 import { pendingSlice, putPendingEdits, resetPending } from '../pendingStore';
 
 /**

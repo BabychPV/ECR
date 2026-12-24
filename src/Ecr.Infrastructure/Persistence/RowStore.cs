@@ -801,6 +801,20 @@ public sealed class RowStore(
 
     /// <inheritdoc />
     /// <remarks>
+    /// Asked from the hot rows first: an answer as long as the table is not needed for a few rows. A table without hot rows may be
+    /// archived, and the archive keeps the flag (audit D4): then the flags are read as the slice reads them.
+    /// </remarks>
+    public async Task<IReadOnlyList<long>> GetOrphanedRowIdsOfTableAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var hot = RowsQuery(db, tableInstanceId, periodKey);
+        var lost = await hot.Where(r => r.IsOrphaned).Select(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+        return lost.Count > 0 || archive is null || await hot.AnyAsync(ct).ConfigureAwait(false)
+            ? lost
+            : [.. (await GetOrphanFlagsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)).Where(r => r.Value).Select(r => r.Key)];
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ⚠ F-13. Якщо гарячий запит повернув порожній список — фолбек на
     /// <c>arc.TableInstance</c>: період міг бути заархівований
     /// (`arc.usp_ArchiveYear` truncate'ить `doc.TableInstance` разом із

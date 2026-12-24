@@ -144,6 +144,10 @@ export function rowKeyOfCellKey(key: string): string {
  * permission" on a cell that nobody can edit.
  */
 export function decide(slice: TableSliceDto, rowKey: string, column: ColumnDto): CellDecision {
+  // ⛔ Paging (owner decision 21.12): a row that is not loaded yet is a grey placeholder with no key - it is NOT editable until
+  // its page lands (no version, permissions or defaults to write it with). Every write path (editor, fill, paste) asks here.
+  if (rowKey === '') return { editable: false, reason: null, hint: t('grid.rowLoading') };
+
   const permission = slice.cellPermissions[cellKey(rowKey, column.code)];
 
   // ⚠ A missing entry means ALLOW. The server returns only deviations: a 500×60

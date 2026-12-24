@@ -111,7 +111,7 @@ async function toMapping(): Promise<void> {
     <TestProviders>
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <AirImportWizard permitId={5} permitNumber="KZ09TST00000009" mayImport mayEditProfile />
+          <AirImportWizard permitId={5} typeCode="AIR" permitNumber="KZ09TST00000009" mayImport mayEditProfile />
         </MemoryRouter>
       </QueryClientProvider>
     </TestProviders>,

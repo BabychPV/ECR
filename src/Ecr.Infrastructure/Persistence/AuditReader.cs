@@ -16,7 +16,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// Keeping them in a <c>DbSet</c> would give the change tracker a capability it
 /// does not have in the database — and it would show up on the first <c>SaveChanges</c>.
 /// </remarks>
-public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? log = null) : IAuditReader
+public sealed partial class AuditReader(
+    EcrDbContext db, ILogger<AuditReader>? log = null, ChangedCellMarkCache? changedCells = null,
+    ICellStore? cells = null) : IAuditReader
 {
     /// <summary>The length of <c>aud.CellChange.RowKey</c> from the schema (<c>11-audit-tables.sql</c>).</summary>
     private const int RowKeySize = 100;

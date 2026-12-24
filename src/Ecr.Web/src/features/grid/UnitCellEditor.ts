@@ -51,37 +51,6 @@ export function unitCellDisplay(value: unknown, units: readonly UnitRef[] | null
   return units === null || units === undefined ? NameOnItsWay : (codeIndexOf(units).get(id) ?? t('grid.nameUnknown'));
 }
 
-/**
- * Unit identifier by its code, for paste from Excel, where the cell
- * holds `kg`, not a number (`R-01`).
- *
- * @returns `null` means there is no such unit; then the value goes as is and the
- * server decides (`422`).
- */
-export function unitIdOfCode(text: string, units: readonly UnitRef[]): number | null {
-  const wanted = text.trim().toLowerCase();
-  if (wanted.length === 0) return null;
-
-  // ⛔ C1-03: an index over the unit array, not `find` for every pasted cell. The first match wins, as before.
-  return idByCodeIndexOf(units).get(wanted) ?? null;
-}
-
-const idByCodeCache = new WeakMap<readonly UnitRef[], ReadonlyMap<string, number>>();
-
-function idByCodeIndexOf(units: readonly UnitRef[]): ReadonlyMap<string, number> {
-  const known = idByCodeCache.get(units);
-  if (known !== undefined) return known;
-
-  const index = new Map<string, number>();
-  for (const unit of units) {
-    const code = unit.code.toLowerCase();
-    if (!index.has(code)) index.set(code, unit.id);
-  }
-  idByCodeCache.set(units, index);
-
-  return index;
-}
-
 const codeCache = new WeakMap<readonly UnitRef[], ReadonlyMap<number, string>>();
 
 function codeIndexOf(units: readonly UnitRef[]): ReadonlyMap<number, string> {

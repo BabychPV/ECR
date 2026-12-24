@@ -9,9 +9,15 @@ namespace Ecr.Application.Ports;
 /// <param name="SubmittedAt">Moment of the submission, UTC.</param>
 /// <param name="ColumnDefIds">Columns, those of earlier versions of the template included.</param>
 /// <param name="SharedColumns">Columns whose values are kept once a year, in another month.</param>
+/// <param name="OtherMonths">Rows of year tables with months in rows that belong to another month: their changes are not of this sheet.</param>
 public sealed record SubmittedSheetScope(
     long DocumentId, int SheetDefId, int PeriodKey, long? SheetCopyId, DateTime SubmittedAt, IReadOnlyList<int> ColumnDefIds,
-    IReadOnlyList<CellChangeOwnerColumns>? SharedColumns);
+    IReadOnlyList<CellChangeOwnerColumns>? SharedColumns, IReadOnlyList<RowOfTable>? OtherMonths = null);
+
+/// <summary>A row of the template by its key.</summary>
+/// <param name="TableDefId">Table.</param>
+/// <param name="RowKey">Key of the row.</param>
+public sealed record RowOfTable(int TableDefId, string RowKey);
 
 /// <summary>What tells cheaply whether anything came: read under the lock of the sheet.</summary>
 /// <param name="DocumentRecords">Records of the journal in the months of the sheet, all sheets of the document; only grows.</param>

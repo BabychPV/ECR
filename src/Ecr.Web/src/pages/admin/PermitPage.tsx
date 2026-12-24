@@ -17,7 +17,7 @@ import { PanelParam } from '@/features/permits/permit/tableParams';
 import { PermitEditorHead, PermitStateStepper } from '@/features/permits/shell/PermitEditorHead';
 import { permitImportPath, PermitsPaths } from '@/features/permits/shell/permitPaths';
 import { PermitStateBadge } from '@/features/permits/ui/PermitStateBadge';
-import { airOwnTables, useAirSchema } from '@/features/permits/air/airSchema';
+import { airOwnTables, airSchemaOf } from '@/features/permits/air/airSchema';
 
 // Lifecycle dialogs — a separate chunk: on first display `?dialog=` is empty (route budget, D-132).
 const LifecycleDialogs = lazy(() =>
@@ -33,10 +33,9 @@ const LifecycleDialogs = lazy(() =>
 const loadTableTab = () => import('@/features/permits/permit/TableTab');
 const TableTab = lazy(() => loadTableTab().then((module) => ({ default: module.TableTab })));
 
-// "Sources & parameters" (NAE plan N3, AIR-ON-AIR) — a separate chunk: needed only for a permit of type `AIR` (human 02.11:
+// "Sources & parameters" (NAE plan N3, AIR-ON-AIR) — a separate chunk: needed only for a permit whose type has emission tables (human 02.11:
 // the parameter table belongs to the location and region permit, "not as a separate type").
 const AirLimitsTab = lazy(() => import('@/features/permits/air/AirLimitsTab').then((module) => ({ default: module.AirLimitsTab })));
-const AirTypeCode = 'AIR';
 const AirTabId = 'air';
 // P1 07.11 (human): for an AIR permit the source and substance tables are shown by "Sources & parameters" (all fields, row editing), so
 // their generic tabs with Add row / Paste / Import file are redundant and hidden. Data and API are the same; other types unchanged.
@@ -116,11 +115,12 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
   const [params, setParams] = useSearchParams();
 
   const requested = params.get(TabParam) ?? OverviewTabId;
-  const hasAir = permit.typeCode === AirTypeCode;
-  const airSchema = useAirSchema(hasAir);
+  const airSchema = typeQuery.data === undefined ? null : airSchemaOf(typeQuery.data);
+  const hasAir = airSchema !== null;
   const mayImport = mayEdit && permit.status !== PermitStatus.Expired;
-  const airTables = airSchema.data === undefined ? null : airOwnTables(airSchema.data);
-  const tables = hasAir ? (airTables === null ? [] : permit.tables.filter((table) => !airTables.has(table.code))) : permit.tables;
+  const airTables = airSchema === null ? null : airOwnTables(airSchema);
+  // Until the type is read nobody knows which tables the emissions tab shows: no table tabs rather than tabs that disappear.
+  const tables = typeQuery.isPending ? [] : airTables === null ? permit.tables : permit.tables.filter((table) => !airTables.has(table.code));
   const tab =
     tables.some((table) => table.code === requested) || (hasAir && requested === AirTabId) || requested === UsageTabId
       ? requested

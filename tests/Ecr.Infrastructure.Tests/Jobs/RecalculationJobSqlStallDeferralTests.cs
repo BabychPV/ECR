@@ -170,6 +170,7 @@ public sealed class RecalculationJobSqlStallDeferralTests(SqlServerFixture sql)
     {
         Assert.True(SqlStallClassifier.IsStall(Sql(-2)));
         Assert.True(SqlStallClassifier.IsStall(Sql(1205)));
+        Assert.True(SqlStallClassifier.IsStall(Sql(51205)));
         Assert.True(SqlStallClassifier.IsStall(new InvalidOperationException("x", new DbUpdateException("y", Sql(-2)))));
         Assert.True(SqlStallClassifier.IsStall(new AggregateException(new InvalidOperationException(), Sql(1205))));
 
