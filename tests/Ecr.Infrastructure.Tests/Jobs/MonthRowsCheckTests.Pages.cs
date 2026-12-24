@@ -52,16 +52,17 @@ public sealed partial class MonthRowsCheckTests
         var scanning = question
             .Select(c => c with { Text = c.Text.Replace("WITH (FORCESEEK)", "WITH (FORCESCAN)", StringComparison.Ordinal) }).ToList();
         var control = await ReadAsync(db, transaction, scanning, "3000, control");
-        string[] added = ["Document", "TableInstance", "CellFormulaOverride", "FormulaError"];
-        Assert.All(
-            added,
-            table => Assert.Contains(Grown(one, control), g => g.StartsWith(table + ":", StringComparison.Ordinal)));
-
         await AddOthersAsync(db, foreign, 3_000, 27_000);
         var most = await ReadAsync(db, transaction, question, "30000");
 
+        var shown = string.Join('\n', new[] { one, many, most, control }.Select(r => r.Shown));
         var grown = Grown(one, many).Concat(Grown(one, most)).ToList();
-        Assert.True(grown.Count == 0, string.Join('\n', [.. grown, one.Shown, many.Shown, most.Shown, control.Shown]));
+        Assert.True(grown.Count == 0, $"{string.Join('\n', grown)}\n{shown}");
+        var recognised = Grown(one, control).Select(g => g[..g.IndexOf(':', StringComparison.Ordinal)]).ToList();
+        foreach (var table in new[] { "Document", "TableInstance", "CellFormulaOverride", "FormulaError" })
+        {
+            Assert.True(recognised.Contains(table), $"{table}: the control is not recognised.\n{shown}");
+        }
     }
 
     /// <summary>The tables of which more is read than with one document of others.</summary>
@@ -102,8 +103,11 @@ public sealed partial class MonthRowsCheckTests
                 g => new Cost(g.Sum(s => s.Cost.Rows), g.Sum(s => s.Cost.Seeks), g.Sum(s => s.Cost.Pages)),
                 StringComparer.Ordinal);
         Assert.True(tables.GetValueOrDefault("Document")?.Rows > 0, "Nothing measured.");
-        var shown = string.Join("; ", tables.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{t.Key} {t.Value}"));
-        return new Reading(tables, $"[{state}] steps {tables.Values.Sum(t => t.Pages)} pages, session {counted}: {shown}");
+        var shown = steps
+            .Where(s => TableOf(s) is { } table && !table.StartsWith('@') && CostOf(s) is { Seeks: > 0 })
+            .Select(s => $"  {TableOf(s)} {(string?)s.Attribute("PhysicalOp")}: {CostOf(s)}");
+        return new Reading(
+            tables, $"[{state}] steps {tables.Values.Sum(t => t.Pages)} pages, session {counted}\n{string.Join('\n', shown)}");
 
         async Task SetAsync(string text)
         {
