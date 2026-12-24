@@ -14,6 +14,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -23,7 +24,7 @@ namespace Ecr.Api.Tests;
 /// змінною оточення лише на час старту хоста.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
+public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const string Password = "Month-Mirror-Q17!";
     private const int Oct = 202610;
@@ -616,12 +617,13 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
         public string RowKeyOf(int period) => RowKey;
     }
 
-    private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(Scenario s, bool flag)
+    private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(Scenario s, bool flag, bool measured = false)
     {
         Environment.SetEnvironmentVariable(FlagVariable, flag ? "true" : "false");
         try
         {
             var app = new EcrApiFactory(sql);
+            app.Server.PreserveExecutionContext = measured;
             var client = app.CreateClient();
             var login = await client.PostAsJsonAsync(
                 new Uri("/api/v1/login/local", UriKind.Relative),
@@ -672,6 +674,10 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
     /// <summary>PATCH, що СТВОРЮЄ рядок (<c>baseVersion = null</c>, R-B2) з числовими комірками.</summary>
     private static Task<HttpResponseMessage> PatchNewRowAsync(
         HttpClient client, Scenario s, int period, string rowKey, params (string Alias, decimal Value)[] cells)
+        => PatchNewRowsAsync(client, s, period, [rowKey], cells);
+
+    private static Task<HttpResponseMessage> PatchNewRowsAsync(
+        HttpClient client, Scenario s, int period, string[] rowKeys, params (string Alias, decimal Value)[] cells)
     {
         var instanceId = period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
         return client.PatchAsJsonAsync(
@@ -681,19 +687,16 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
                 tableInstanceId = instanceId,
                 periodKey = period,
                 origin = "UserEdit",
-                rows = new[]
+                rows = rowKeys.Select(rowKey => new
                 {
-                    new
+                    rowKey,
+                    baseVersion = (string?)null,
+                    cells = cells.Select(c => new
                     {
-                        rowKey,
-                        baseVersion = (string?)null,
-                        cells = cells.Select(c => new
-                        {
-                            columnCode = s.ColumnCodes[c.Alias],
-                            value = (object)c.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        }).ToArray(),
-                    },
-                },
+                        columnCode = s.ColumnCodes[c.Alias],
+                        value = (object)c.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    }).ToArray(),
+                }).ToArray(),
             });
     }
 

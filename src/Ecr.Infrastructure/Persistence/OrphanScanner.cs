@@ -40,14 +40,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class OrphanScanner : IOrphanScanner
 {
-    /// <summary>Скільки відкритих періодів береться до розгляду за раз.</summary>
-    /// <remarks>
-    /// Відкритих періодів у системі — одиниці й десятки (по одному на проєкт,
-    /// що звітує). Межа тут не ділить роботу на порції, як бюджет рядків, — це
-    /// запобіжник проти запиту без межі взагалі.
-    /// </remarks>
-    private const int MaxOpenPeriods = 20_000;
-
     /// <summary>Скільки записів довідника читається одним запитом.</summary>
     /// <remarks>
     /// ⚠ Читання ЧАНКАМИ, а не одним <c>Take</c> зі стелею. Так було не
@@ -282,7 +274,6 @@ public sealed class OrphanScanner : IOrphanScanner
             .Select(p => p.PeriodKeyValue)
             .Distinct()
             .OrderBy(k => k)
-            .Take(MaxOpenPeriods)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -634,7 +625,6 @@ public sealed class OrphanScanner : IOrphanScanner
             .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null)
             .OrderBy(c => c.Id)
             .Select(c => new MonthColumnRef(c.Id, c.TableDefId, c.MonthNumber!.Value))
-            .Take(MaxMonthColumns)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var monthOfTable = monthColumns
@@ -675,9 +665,6 @@ public sealed class OrphanScanner : IOrphanScanner
 
         return verdicts;
     }
-
-    /// <summary>Ceiling of month columns read for one batch (12 per table, tables of one batch are few).</summary>
-    private const int MaxMonthColumns = 100_000;
 
     /// <summary>A month column of a table (rule h).</summary>
     private sealed record MonthColumnRef(int Id, int TableDefId, byte Month);

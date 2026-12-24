@@ -21,10 +21,12 @@ public sealed record ScriptMaterializeOptions(bool Publish);
 /// <param name="AddedBindings">Скільки прив'язок виходів до колонок додано (лише при публікації).</param>
 /// <param name="BoundOutputCodes">Виходи, що мають хоч одну активну прив'язку (після додавання).</param>
 /// <param name="DependencyMethodologyIds">Методології, від яких залежить версія (імпорти й джерела результатів).</param>
+/// <param name="Added">The added bindings themselves, tracked: the publication may still switch one of them off.</param>
 public sealed record ScriptMaterialization(
     int AddedBindings,
     IReadOnlyList<string> BoundOutputCodes,
-    IReadOnlyList<int> DependencyMethodologyIds);
+    IReadOnlyList<int> DependencyMethodologyIds,
+    IReadOnlyList<CalculationBinding>? Added = null);
 
 /// <summary>
 /// Матеріалізація скрипта в «дитячі» таблиці версії (MS, план 5.1, 13.1, 13.9): виходи, речовини, імпорти, таблиці
@@ -121,7 +123,7 @@ public sealed class ScriptMaterializer(
         await ReplaceRegistryUsesAsync(versionId, methodologyId, script, environment.RowTables, ct).ConfigureAwait(false);
         await ReplaceDerivedRulesAsync(versionId, script, environment.RowTables, ct).ConfigureAwait(false);
 
-        return new ScriptMaterialization(added, bound, dependencies);
+        return new ScriptMaterialization(added.Count, bound, dependencies, added);
     }
 
     /// <summary>
@@ -331,14 +333,14 @@ public sealed class ScriptMaterializer(
     /// таблиць: код колонки дорівнює коду виходу або (місячна колонка) <c>&lt;вихід&gt;_M&lt;mm&gt;</c>.
     /// Наявні прив'язки не змінюються й не видаляються.
     /// </summary>
-    private async Task<(int Added, IReadOnlyList<string> Bound)> BindOutputsAsync(
+    private async Task<(IReadOnlyList<CalculationBinding> Added, IReadOnlyList<string> Bound)> BindOutputsAsync(
         int methodologyId, CompiledScript script, ScriptEnvironment environment, CancellationToken ct)
     {
         var existing = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
         var bound = new HashSet<string>(
             existing.Where(b => b.IsActive).Select(b => b.OutputCode), StringComparer.OrdinalIgnoreCase);
         var produced = script.Outputs.Select(o => o.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var added = 0;
+        var added = new List<CalculationBinding>();
 
         // fx-publish-duplicate-binding: output added by this publish, by column.
         var addedTo = new Dictionary<int, string>();
@@ -370,9 +372,10 @@ public sealed class ScriptMaterializer(
                     }
 
                     addedTo[column.Id] = output.Code;
-                    bindings.Add(new CalculationBinding(table.TableDefId, column.Id, methodologyId, output.Code, ScriptOutputColumns.WholeTable));
+                    var binding = new CalculationBinding(table.TableDefId, column.Id, methodologyId, output.Code, ScriptOutputColumns.WholeTable);
+                    bindings.Add(binding);
                     bound.Add(output.Code);
-                    added++;
+                    added.Add(binding);
                 }
             }
         }

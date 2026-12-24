@@ -713,6 +713,7 @@ public sealed partial class EndpointCoverageTests
              "audit.entityLabel.dic.RegistryEntry",
              "audit.entityLabel.dic.RegistryExternalKey",
              "audit.entityLabel.calc.MethodologyPackage",
+             "audit.entityLabel.calc.MethodologyRowFilter",
              "audit.entityLabel.Project",
              "audit.entityLabel.Project.CurrentPeriod",
              "audit.entityLabel.Period",

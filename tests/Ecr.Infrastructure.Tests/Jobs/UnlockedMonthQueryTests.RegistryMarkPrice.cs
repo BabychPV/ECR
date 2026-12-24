@@ -17,11 +17,12 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <summary>fx-registry-change-month-without-run: the price of the job that stores the marks after a change of a registry.</summary>
 public sealed partial class UnlockedMonthQueryTests
 {
-    private const int ForeignInstances = 2000;
+    // More than two windows of document ids: without the seek each window reads the whole month again.
+    private const int ForeignInstances = (2 * RegistryMonthMarks.DocumentIdWindow) + 500;
 
     /// <summary>
     /// The job writes one entry per marked document and month, and its statements for a month read the instances of that month once: the
-    /// price does not grow with the number of marked documents (beside 2,000 documents whose tables read no registry), and the number of
+    /// price does not grow with the number of marked documents (beside 4,500 documents whose tables read no registry, three windows of ids), and the number of
     /// statements depends on the months and the range of document ids, not on the marks. A second run writes nothing.
     /// </summary>
     /// <param name="documents">Documents that hold a calculated value of the formula that reads the registry.</param>
@@ -107,6 +108,7 @@ public sealed partial class UnlockedMonthQueryTests
             $"REGISTRY MARKS {documents} documents: {ofMonth.Count} statements for the month, {monthInstances} instances of the month, {cost}");
         Assert.Equal(documents, marked);
         Assert.Equal(0, again);
+        Assert.True(windows >= 3, $"windows of document ids: {windows}");
         Assert.Equal(windows, ofMonth.Count);
         Assert.True(cost.InstanceRows <= (2 * monthInstances) + (10 * documents), cost.ToString());
         Assert.True(cost.Most <= (3 * monthInstances) + (10 * documents), cost.ToString());

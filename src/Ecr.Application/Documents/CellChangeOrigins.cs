@@ -70,6 +70,12 @@ public static class CellChangeOrigins
     /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="SheetReturned"/>.</remarks>
     public const string RegistryChanged = "RegistryChanged";
 
+    /// <summary>
+    /// A calculation binding or the row filter of a published methodology changed: the results of the sheets with its tables are out of date
+    /// until the next calculation. Written in the transaction of the change, like <see cref="SheetReturned"/>.
+    /// </summary>
+    public const string CalculationSettings = "CalculationSettings";
+
     /// <summary>Перерахунок: міняє похідне, а не вхід; для визначення «хто ввів значення» пропускається.</summary>
     public const string Recalculation = "Recalculation";
 

@@ -1,9 +1,12 @@
 using System.Globalization;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Notifications;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Notifications;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -103,6 +106,113 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
         var rows = await new DataSourceStore(db).ListAsync(CancellationToken.None);
 
         Assert.Equal(Sources, rows.Count(r => r.Source.Code.ToString().StartsWith(_tag, StringComparison.Ordinal)));
+    }
+
+    /// <summary>A group of sheets that goes into a document as a whole: the check stopped at 500 sheets of the version.</summary>
+    [Fact]
+    public async Task A_missing_sheet_of_a_large_group_is_reported()
+    {
+        const int Sheets = 501;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await ExecuteAsync($"""
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal, SheetGroup)
+            SELECT {doc.TemplateVersionId}, CONCAT(N'{_tag}_G', n.N), {Name}, 1000 + n.N, N'{_tag}' FROM {Numbers(Sheets)};
+            INSERT INTO cfg.SheetGroupRule (TemplateVersionId, SheetGroup, RuleKind) VALUES ({doc.TemplateVersionId}, N'{_tag}', 0)
+            """);
+
+        await using var db = _database.CreateContext();
+        var group = await db.SheetDefs.Where(s => s.SheetGroup == _tag).OrderBy(s => s.Id).Select(s => s.Id).ToListAsync();
+        var store = new DocumentStore(db);
+
+        // All but the last one, which the check did not see.
+        var violations = await store.ValidateCompositionAsync(doc.TemplateVersionId, [.. group.Take(Sheets - 1)], CancellationToken.None);
+
+        Assert.Equal(_tag, Assert.Single(violations).SheetGroup);
+        Assert.Empty(await store.ValidateCompositionAsync(doc.TemplateVersionId, group, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Every_report_data_set_is_listed()
+    {
+        const int Datasets = 501;
+        await ExecuteAsync($"""
+            INSERT INTO cfg.ReportDataset (Code, NameL10n) SELECT CONCAT(N'{_tag}_', n.N), {Name} FROM {Numbers(Datasets)}
+            """);
+
+        await using var db = _database.CreateContext();
+        var listed = await new ReportDatasetStore(db).ListAsync(templateCode: null, includeArchived: true, CancellationToken.None);
+
+        Assert.Equal(Datasets, listed.Count(d => d.Code.StartsWith(_tag, StringComparison.Ordinal)));
+    }
+
+    /// <summary>Renames decide whether a data set is published over a table whose columns changed their names.</summary>
+    [Fact]
+    public async Task Every_rename_of_a_table_is_known_to_a_report_data_set()
+    {
+        const int Renames = 5_001;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await ExecuteAsync($"""
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType)
+            SELECT {doc.TableDefId}, CONCAT(N'{_tag}', side.S, n.N), {Name}, 1000 + side.O * {Renames} + n.N, 2
+              FROM {Numbers(Renames)} CROSS JOIN (VALUES (N'_A', 0), (N'_B', 1)) AS side (S, O);
+            INSERT INTO cfg.ColumnRename (FromColumnDefId, ToColumnDefId)
+            SELECT a.Id, b.Id
+              FROM cfg.ColumnDef AS a
+              JOIN cfg.ColumnDef AS b ON b.TableDefId = a.TableDefId AND b.Code = REPLACE(a.Code, N'{_tag}_A', N'{_tag}_B')
+             WHERE a.TableDefId = {doc.TableDefId} AND a.Code LIKE N'{_tag}[_]A%'
+            """);
+
+        await using var db = _database.CreateContext();
+        var key = await (
+                from table in db.TableDefs
+                join sheet in db.SheetDefs on table.SheetDefId equals sheet.Id
+                join template in db.Templates on doc.TemplateId equals template.Id
+                where table.Id == doc.TableDefId
+                select new { Template = template.Code, Sheet = sheet.Code, Table = table.Code })
+            .SingleAsync();
+        var renames = await new ReportDatasetStore(db).ColumnRenamesAsync(key.Template, key.Sheet, key.Table, CancellationToken.None);
+
+        Assert.Equal(Renames, renames.Count);
+    }
+
+    /// <summary>What a deletion is decided by: the last state here is an approved month, the reason to refuse.</summary>
+    [Fact]
+    public async Task Every_sheet_state_of_a_document_is_read_before_it_is_deleted()
+    {
+        const int States = 10_001;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await ExecuteAsync($"""
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status)
+            SELECT {doc.DocumentId}, {doc.SheetDefId}, 100000 + n.N, CASE WHEN n.N = {States} THEN 2 ELSE 0 END
+              FROM {Numbers(States)} ORDER BY n.N
+            """);
+
+        await using var db = _database.CreateContext();
+        var facts = await new DocumentDeletionStore(db).LockWorkflowFactsAsync(doc.DocumentId, CancellationToken.None);
+
+        Assert.Equal(States, facts.SheetStates.Count);
+        Assert.Contains(facts.SheetStates, s => s.PeriodKey == 100000 + States);
+    }
+
+    /// <summary>A channel beyond the limit got no messages, and nothing said so.</summary>
+    [Fact]
+    public async Task Every_notification_channel_gets_its_messages()
+    {
+        const int Channels = 201;
+        await using var db = _database.CreateContext();
+        var added = Enumerable.Range(1, Channels)
+            .Select(i => new NotificationChannel(
+                NotificationChannelKind.Smtp, $"{_tag}_{i}", "{}", DateTime.UtcNow, null))
+            .ToList();
+        db.NotificationChannels.AddRange(added);
+        await db.SaveChangesAsync();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var plan = await new NotificationDispatchStore(db, memory).GetPlanAsync(CancellationToken.None);
+        var listed = await new NotificationStore(db).ListChannelsAsync(CancellationToken.None);
+
+        var ids = added.ConvertAll(c => c.Id);
+        Assert.Empty(ids.Except(plan.Channels.Select(c => c.Id)));
+        Assert.Empty(ids.Except(listed.Select(c => c.Id)));
     }
 
     /// <summary>A column renamed in every version: the walk stopped after eight steps and lost the oldest versions.</summary>

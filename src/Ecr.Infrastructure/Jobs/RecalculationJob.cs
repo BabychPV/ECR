@@ -464,9 +464,11 @@ public sealed partial class RecalculationJob(
     /// <summary>
     /// Whether, in a month of the request, a sheet other than <paramref name="sheetDefId"/> was marked as out of date (an entry without a
     /// row, see <see cref="UnlockedMonthRecalculation"/>) after the last run that calculated the whole document. A run that a newer one
-    /// replaced served the mark too, therefore not only the current one.
+    /// replaced served the mark too, therefore not only the current one. ⛔ The moment of the full calculation is compared, not only asked for:
+    /// a run of one sheet or a reader pass knows it too, from the run before it (<see cref="Persistence.PartialRunInheritance"/>).
     /// </summary>
-    private async Task<bool> OtherSheetIsMarkedAsync(int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
+    internal static async Task<bool> OtherSheetIsMarkedAsync(
+        EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
     {
         var (first, last) = request switch
         {
@@ -489,7 +491,7 @@ public sealed partial class RecalculationJob(
                  WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                     WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
                                       AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
-                                      AND {{Persistence.FullCalculation.Since("r")}} IS NOT NULL)
+                                      AND {{Persistence.FullCalculation.Since("r")}} > m.MarkedAt)
                 """,
                 arguments))
             .SingleAsync(ct)
@@ -621,7 +623,7 @@ public sealed partial class RecalculationJob(
         // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
         // calculated, whatever sheet was asked for.
         if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
-            && await OtherSheetIsMarkedAsync(projectId, request, onlySheet, ct).ConfigureAwait(false))
+            && await OtherSheetIsMarkedAsync(db, projectId, request, onlySheet, ct).ConfigureAwait(false))
         {
             request = request with { SheetDefId = null };
         }

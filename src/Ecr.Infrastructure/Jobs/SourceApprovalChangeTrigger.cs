@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -31,7 +32,11 @@ namespace Ecr.Infrastructure.Jobs;
 public sealed partial class SourceApprovalChangeTrigger(
     EcrDbContext db,
     IBackgroundJobScheduler jobs,
-    ILogger<SourceApprovalChangeTrigger>? logger = null) : ISourceApprovalChangeTrigger
+    ILogger<SourceApprovalChangeTrigger>? logger = null,
+
+    // The readers of a document that is going to be deleted; without them (a direct constructor) - none.
+    IDependencyGraphProvider? graph = null,
+    IRegistryImpactStore? impact = null) : ISourceApprovalChangeTrigger
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -171,20 +176,10 @@ public sealed partial class SourceApprovalChangeTrigger(
                 return null;
             }
 
-            var templates = bindings.Select(b => b.SourceTemplateId).Distinct().ToList();
-            var found = await (
-                    from i in db.TableInstances.AsNoTracking()
-                    where i.DocumentId == documentId && i.SheetCopyId == null
-                    join d in db.TableDefs.AsNoTracking() on i.TableDefId equals d.Id
-                    join s in db.SheetDefs.AsNoTracking() on d.SheetDefId equals s.Id
-                    join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                    where templates.Contains(v.TemplateId)
-                    select new { v.TemplateId, i.PeriodKeyValue })
-                .Distinct()
-                .ToListAsync(ct).ConfigureAwait(false);
+            var found = await SourcePeriodsAsync(documentId, bindings, ct).ConfigureAwait(false);
 
             var sources = bindings.Where(b => found.Any(f => f.TemplateId == b.SourceTemplateId)).ToList();
-            var years = found.Select(f => f.PeriodKeyValue / 100).Distinct().Order().ToList();
+            var years = found.Select(f => f.PeriodKey / 100).Distinct().Order().ToList();
             if (sources.Count == 0 || years.Count == 0)
             {
                 return null;
@@ -202,6 +197,56 @@ public sealed partial class SourceApprovalChangeTrigger(
             LogEnqueueFailed(_logger, documentId, ex);
             return null;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(int ProjectId, CalculationTarget Target)>> ListReadersInAnyStateAsync(
+        long documentId, int projectId, CancellationToken ct)
+    {
+        var bindings = (await ActiveBindingsAsync(ct, anyState: true).ConfigureAwait(false))
+            .Where(b => b.State != DocumentSourceState.ApprovedOnly).ToList();
+        if (bindings.Count == 0 || graph is null || impact is null)
+        {
+            return [];
+        }
+
+        var found = await SourcePeriodsAsync(documentId, bindings, ct).ConfigureAwait(false);
+        if (found.Count == 0)
+        {
+            return [];
+        }
+
+        // The mapping of the job itself (SourceCascadeRouting): one read per consumer template of a source and year.
+        var snapshot = await graph.GetAsync(ct).ConfigureAwait(false);
+        var readers = new HashSet<(int, CalculationTarget)>();
+        foreach (var (template, year) in found.Select(f => (f.TemplateId, f.PeriodKey / 100)).Distinct())
+        {
+            var routed = await SourceCascadeRouting
+                .ConsumersAsync(snapshot, impact, -template, year, month: null, onCycle: null, ct, projectId).ConfigureAwait(false);
+            readers.UnionWith(routed.SelectMany(c => c.Rows)
+                .Where(r => r.DocumentId != documentId)
+                .Select(r => (r.ProjectId, new CalculationTarget(r.DocumentId, new PeriodKey(r.PeriodKey)))));
+        }
+
+        return [.. readers];
+    }
+
+    /// <summary>Periods of the original tables of the document, with the source templates they belong to.</summary>
+    private async Task<List<(int TemplateId, int PeriodKey)>> SourcePeriodsAsync(
+        long documentId, List<SourceLink> bindings, CancellationToken ct)
+    {
+        var templates = bindings.Select(b => b.SourceTemplateId).Distinct().ToList();
+        var found = await (
+                from i in db.TableInstances.AsNoTracking()
+                where i.DocumentId == documentId && i.SheetCopyId == null
+                join d in db.TableDefs.AsNoTracking() on i.TableDefId equals d.Id
+                join s in db.SheetDefs.AsNoTracking() on d.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                where templates.Contains(v.TemplateId)
+                select new { v.TemplateId, i.PeriodKeyValue })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. found.Select(f => (f.TemplateId, f.PeriodKeyValue))];
     }
 
     /// <inheritdoc />

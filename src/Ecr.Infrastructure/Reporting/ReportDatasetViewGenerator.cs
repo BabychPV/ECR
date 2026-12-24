@@ -145,10 +145,14 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var viewName = string.Empty;
         var exists = false;
+        var oneRowAYear = false;
+        var monthRowsSplit = false;
         if (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             viewName = reader.GetString(0);
             exists = reader.GetBoolean(1);
+            oneRowAYear = reader.FieldCount > 2 && reader.GetBoolean(2);
+            monthRowsSplit = reader.FieldCount > 3 && reader.GetBoolean(3);
         }
 
         var columns = new List<DatasetSourceColumn>();
@@ -178,7 +182,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
             }
         }
 
-        return new DatasetSourceSchema(viewName, exists, columns, permitKeys);
+        return new DatasetSourceSchema(viewName, exists, columns, permitKeys) { OneRowAYear = oneRowAYear, MonthRowsSplit = monthRowsSplit };
     }
 
     /// <inheritdoc />

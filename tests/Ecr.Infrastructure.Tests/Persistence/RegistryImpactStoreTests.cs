@@ -130,6 +130,12 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         Assert.Equal(composition, await db.DocumentSheets.AnyAsync(s => s.DocumentId == f.Document.DocumentId && s.IsIncluded));
 
         Assert.Equal(offered, (await ImpactAsync(f.RegistryId)).Count);
+
+        // The same for a document asked for by number (review M1 of #1529); the job reads every month and lets the trigger decide.
+        var store = new RegistryImpactStore(db);
+        long[] named = [f.Document.DocumentId];
+        Assert.Equal(offered, (await store.ListOfferedForDocumentsAsync(f.RegistryId, named, CancellationToken.None)).Count);
+        Assert.Single(await store.ListImpactedForDocumentsAsync(f.RegistryId, named, CancellationToken.None));
     }
 
     /// <summary>The screen reads at most <c>MaxRows</c> rows, a recalculation (<c>int.MaxValue</c>) all of them.</summary>

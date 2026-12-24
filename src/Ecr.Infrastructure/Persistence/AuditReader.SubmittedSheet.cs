@@ -40,18 +40,26 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
     /// alone, no record of the journal. ⚠ The cells are taken from the newest on, and the seeks stop as soon as <c>@resolve</c>
     /// cells that differ are found: nested loops over the key of <c>@cell</c>, without a spool or a sort between them; cells that
     /// came back don't count, so a page isn't short because of them. The hints are measured: without <c>FORCESEEK</c> the optimizer
-    /// asked for the first record of EVERY change of the month, and without <c>FORCE ORDER</c> for every table of the month.
+    /// asked for the first record of EVERY change of the month (and took the window by the index of a cell, a seek per column and month),
+    /// without the inner <c>TOP</c>, which fixes the order before the columns are looked at, it read all records of the month and sorted, and without <c>FORCE ORDER</c> for every table of the month.
     /// </summary>
     private static string NetCells(string position, string newerThanTheWindow) => $"""
         DECLARE @w TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, PeriodKey int NOT NULL, TableRowId bigint NOT NULL,
                           ColumnDefId int NOT NULL, OldValue nvarchar(max) NULL, NewValue nvarchar(max) NULL, PRIMARY KEY (ChangedAt, Id));
         INSERT INTO @w (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId, OldValue, NewValue)
         SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.OldValue, c.NewValue
-          FROM aud.CellChange AS c
-         WHERE {OfTheSheet("c")}
-           AND c.PeriodKey IN (SELECT PeriodKey FROM @scope){position}
-           AND EXISTS (SELECT 1 FROM @scope AS s WHERE s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId)
-         ORDER BY c.ChangedAt DESC, c.Id DESC;
+          FROM (SELECT DISTINCT PeriodKey FROM @scope) AS m
+         CROSS APPLY (SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.OldValue, c.NewValue
+                        FROM (SELECT TOP (9223372036854775807) i.ChangedAt, i.Id
+                                FROM aud.CellChange AS i WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                               WHERE i.DocumentId = @documentId AND i.ChangedAt > @since AND i.PeriodKey = m.PeriodKey{position}
+                               ORDER BY i.ChangedAt DESC, i.Id DESC) AS i
+                       INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = i.ChangedAt AND c.Id = i.Id
+                       WHERE {OfTheSheet("c")}
+                         AND EXISTS (SELECT 1 FROM @scope AS s WHERE s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId)
+                       ORDER BY i.ChangedAt DESC, i.Id DESC) AS c
+         ORDER BY c.ChangedAt DESC, c.Id DESC
+        OPTION (LOOP JOIN, MAXDOP 1, NO_PERFORMANCE_SPOOL);
         SET @read = @@ROWCOUNT;
         SELECT TOP (1) @endAt = ChangedAt, @endId = Id FROM @w ORDER BY ChangedAt, Id;
 
@@ -204,7 +212,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         var (position, newer) = (string.Empty, string.Empty);
         if (after is { } a)
         {
-            position = "\n           AND c.ChangedAt <= @afterAt AND (c.ChangedAt < @afterAt OR c.Id < @afterId)";
+            position = "\n                                 AND i.ChangedAt <= @afterAt AND (i.ChangedAt < @afterAt OR i.Id < @afterId)";
             newer = $"""
 
                    AND NOT EXISTS (SELECT 1

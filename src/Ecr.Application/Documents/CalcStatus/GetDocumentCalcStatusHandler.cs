@@ -77,12 +77,12 @@ public sealed class GetDocumentCalcStatusHandler(
         // ✎ b30 (role-scope-lows AC-2): у річній розкладці застарілі місяці й час прогону — по ВСЬОМУ року, тож читач, якому
         // схований хоч один місяць року (роль, звужена місяцями), їх не отримує — як і читач зі схованим у місяці запиту.
         var hidden = false;
+        DocumentReadScope? scope = null;
         if (DocumentSheetVisibility.HasRestrictions(profile))
         {
-            var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+            scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
             hidden = DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(key))
-                     || (year is { } y && Enumerable.Range(1, 12)
-                         .Any(m => DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(y, m)))));
+                     || (year is { } y && DocumentSheetVisibility.NarrowedInYear(scope, y));
         }
 
         var me = currentUser.UserId;
@@ -95,14 +95,14 @@ public sealed class GetDocumentCalcStatusHandler(
         var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct, profile).ConfigureAwait(false);
         var recalculable = months.Where(m => m.Recalculable).ToList();
 
-        // ✎ b30 (огляд R3 MED): роль, звужена місяцями, — лише задачі й провал СВОЇХ місяців (без місяця — лише власні). Кеш
-        // фактів спільний для читачів, тож відсів — після нього. Профіль без звуженої ролі — без звернень.
-        if (profile.ProjectsSeenWithinScope().Any())
+        // Jobs and the last failure are named for the months the reader sees only; one that belongs to no month - to its author only, when
+        // some month is closed to the reader. The cache of the facts is shared by the readers, so this comes after it.
+        if (scope is { } limits)
         {
-            int[] periods = [.. jobs.Select(j => j.CurrentPeriodKey).Append(failure?.PeriodKey).OfType<int>().Distinct()];
-            var visible = (await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, periods, ct).ConfigureAwait(false))
-                .ToHashSet();
-            bool Shown(int? period, int? author) => period is { } p ? visible.Contains(p) : me is not null && author == me;
+            var monthsClosed = profile.ProjectsSeenWithinScope().Any()
+                               || !Enumerable.Range(1, 12).All(m => DocumentSheetVisibility.SeesMonth(limits, (key.Year * 100) + m));
+            bool Shown(int? period, int? author)
+                => period is { } p ? DocumentSheetVisibility.SeesMonth(limits, p) : !monthsClosed || (me is not null && author == me);
             jobs = [.. jobs.Where(j => Shown(j.CurrentPeriodKey, j.CreatedByUserId))];
             failure = failure is not null && Shown(failure.PeriodKey, failure.CreatedByUserId) ? failure : null;
         }

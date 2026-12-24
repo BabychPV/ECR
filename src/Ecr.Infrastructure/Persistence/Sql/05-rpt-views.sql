@@ -393,9 +393,10 @@ GO
 -- whose views exist: one changed template no longer regenerates all. Written ONLY by the generators (EXECUTE AS OWNER): no GRANT needed.
 -- ViewsSig: object_id + modify_date of every view (and its _m view) at the moment the row was written. A view written by anything
 -- else (an older generator after a rollback, a manual ALTER VIEW, a DBA) changes it, so that version/template is regenerated,
--- not skipped. The table is dropped and recreated on EVERY run of this script (deploy, upgrade, rollback, redeploy): fingerprints
--- never outlive the generator that wrote them, and the first run after a deploy regenerates once.
-DROP TABLE IF EXISTS rpt.ViewFingerprint;
+-- not skipped. The table is KEPT by this script: it was dropped on every run, so every update built all views again (minutes, on a
+-- large database) although nothing had changed. Another generator is still seen without that: the texts of the generators are part of
+-- the fingerprint. To build everything on purpose: EXEC the generators without @OnlyIfChanged.
+IF OBJECT_ID(N'rpt.ViewFingerprint', N'U') IS NULL
 CREATE TABLE rpt.ViewFingerprint (
     Kind        char(1)     NOT NULL,
     Id          int         NOT NULL,
@@ -446,7 +447,8 @@ GO
 -- AN-155d: відбиток УСІХ входів, від яких залежить текст вʼюх rpt.v_*_vN та стабільних (обидві процедури нижче):
 --   * @MonthRouting і (D-474) cfg.TemplateVersion.Layout та (B138) WorkflowMode кожної опублікованої версії;
 --   * визначення самих процедур і цієї функції (правка 05-rpt-views.sql => інший відбиток => перегенерація);
---   * остання застосована міграція EF (dbo.__EFMigrationsHistory) — зміна таблиць під вʼюхами => перегенерація;
+--   * NOT the last EF migration: the texts are built from cfg and the inputs listed here only, and a view with an equal text was not
+--     altered after a migration either, so it cost a full generation and changed nothing;
 --   * опубліковані/застарілі версії (Status 1,2): cfg.Template(Code), cfg.TemplateVersion(Id, TemplateId, Version);
 --   * їхні cfg.SheetDef(Id, Code, англ. назва NameL10n, IsDeleted=0), cfg.TableDef(Id, Code, LayoutKind, IsDeleted=0),
 --     cfg.ColumnDef(Id, Code, DataType, IsMonthColumn, MonthNumber, IsDeleted=0);
@@ -460,8 +462,6 @@ AS
 BEGIN
     DECLARE @s nvarchar(max) = CONCAT(
         N'mr=', CAST(COALESCE(@MonthRouting, 0) AS int),
-        -- Остання міграція EF: міграція може змінити таблиці, з яких читають вʼюхи (doc.*, calc.*) — перегенерувати один раз.
-        N';mig=', (SELECT MAX(h.MigrationId) FROM dbo.__EFMigrationsHistory AS h),
         N';defs=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateTemplateViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
@@ -491,7 +491,8 @@ BEGIN
         N';rn=', CAST((SELECT r.FromColumnDefId AS f, r.ToColumnDefId AS t, r.IsLegacyGlobal AS g
                          FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
         N';rp=', CAST((SELECT b.FromColumnDefId AS f, b.ToColumnDefId AS t, b.ProjectId AS p
-                         FROM cfg.ColumnRenameProject AS b ORDER BY b.FromColumnDefId, b.ToColumnDefId, b.ProjectId
+                         FROM cfg.ColumnRenameProject AS b JOIN doc.Project AS pr ON pr.Id = b.ProjectId   -- as the generator reads it
+                        ORDER BY b.FromColumnDefId, b.ToColumnDefId, b.ProjectId
                          FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
         -- ✎ P5: і прив'язки знімка заархівованих періодів (архівна гілка читає їх, форма rv - за об'єднанням).
         N';bp=', CAST((SELECT u.TableDefId AS t
@@ -511,7 +512,7 @@ END;
 GO
 
 -- perf-report-views-job-blocks-recalc: view input fingerprint per VERSION ('V') and per TEMPLATE ('S'), set-based, one query. The shared
--- part is as in rpt.fn_ViewsFingerprint (flag, last migration, generator procedure/function texts, renames and their projects -
+-- part is as in rpt.fn_ViewsFingerprint (flag, generator procedure/function texts, renames and their projects -
 -- conservatively for all); the version part is its template (code, version, layout, workflow mode), sheets, tables, columns
 -- and tables with an active predicate binding (live or of an archived period snapshot); the template part is the parts of all its
 -- published/obsolete versions. Drafts are excluded. Read-only; called by the generators (EXECUTE AS OWNER).
@@ -522,7 +523,6 @@ RETURN
 WITH g AS (
     SELECT CONCAT(
         N'mr=', CAST(COALESCE(@MonthRouting, 0) AS int),
-        N';mig=', (SELECT MAX(h.MigrationId) FROM dbo.__EFMigrationsHistory AS h),
         N';defs=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateTemplateViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
@@ -533,7 +533,8 @@ WITH g AS (
                                                                      FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId
                                                                       FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2),
         N';rp=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT b.FromColumnDefId AS f, b.ToColumnDefId AS t, b.ProjectId AS p
-                                                                     FROM cfg.ColumnRenameProject AS b ORDER BY b.FromColumnDefId, b.ToColumnDefId, b.ProjectId
+                                                                     FROM cfg.ColumnRenameProject AS b JOIN doc.Project AS pr ON pr.Id = b.ProjectId
+                                                                    ORDER BY b.FromColumnDefId, b.ToColumnDefId, b.ProjectId
                                                                       FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2)) AS G),
 v AS (
     SELECT tv.Id, tv.TemplateId,
@@ -2260,6 +2261,14 @@ BEGIN
     -- exposed under BOTH names, each reading the data of every id of the whole alias class (transitive closure).
     DECLARE @alias TABLE (Scope int NOT NULL, Code nvarchar(64) NOT NULL, Other nvarchar(64) NOT NULL, PRIMARY KEY (Scope, Code, Other));
 
+    -- The views of a template change together at the END: an ALTER VIEW holds Sch-M until the commit, so with the changes inside the loop
+    -- below the first changed view stayed locked for its readers until the text of the last one was built (minutes for a large template).
+    DECLARE @change TABLE (No int IDENTITY(1, 1) PRIMARY KEY, ViewName sysname NOT NULL, Header nvarchar(400) NULL, Ddl nvarchar(max) NULL,
+                           MapDiff bit NOT NULL, MonthCodes nvarchar(max) NULL);
+    DECLARE @changeSlot TABLE (ViewName sysname NOT NULL, ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, Scope int NOT NULL,
+                               PRIMARY KEY (ViewName, ColumnDefId, Slot, Scope));
+    DECLARE @changeNo int;
+
     DECLARE cur_views CURSOR LOCAL FAST_FORWARD FOR
         SELECT GroupId, Header, ViewName FROM @groups ORDER BY GroupId;
     OPEN cur_views;
@@ -2965,39 +2974,13 @@ UNION ALL
             SET @mNeed = CASE WHEN @mAction IN (N'Created', N'Altered') THEN 1 ELSE 0 END;
         END
         IF @ddl = 1 OR @mapDiff = 1 OR @mNeed = 1
-        BEGIN TRY
-            BEGIN TRANSACTION;
+        BEGIN
+            INSERT INTO @change (ViewName, Header, Ddl, MapDiff, MonthCodes)
+            VALUES (@view, @header, CASE WHEN @ddl = 1 THEN @sql END, @mapDiff, @mCodes);
             IF @mapDiff = 1
-            BEGIN
-                DELETE FROM rpt.ViewSlot WHERE ViewName = @view;
-                INSERT INTO rpt.ViewSlot (ViewName, ColumnDefId, Slot, Mo, Scope) SELECT @view, ColumnDefId, Slot, Mo, Scope FROM @slot WHERE @useSlots = 1;
-            END
-            IF @ddl = 1
-                EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
-            EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
-                 @Apply = 1, @Action = @mAction OUTPUT;   -- ✎ D-573
-            COMMIT TRANSACTION;
-        END TRY
-        BEGIN CATCH
-            -- PSS-10: Sch-M на вʼюху не дано за @DdlLockTimeoutMs (1222) чи дедлок (1205) - відкат УСІЄЇ транзакції шаблону
-            -- (B126: набір вʼюх шаблону лишається узгодженим - увесь старий), 50424 викликачу: застосунок відкладає задачу й
-            -- повторює, прогін «усі шаблони» пише рядок Blocked і не зберігає відбиток. Інша помилка - як і досі.
-            IF @entryTran = 0 AND XACT_STATE() <> 0
-                ROLLBACK TRANSACTION;
-            IF @entryTran > 0 OR ERROR_NUMBER() NOT IN (1222, 1205)
-                THROW;
-            CLOSE cur_views;
-            DEALLOCATE cur_views;
-            SET @message = LEFT(CONCAT(N'rpt.usp_GenerateStableViews: the stable views of template ', @tid,
-                                       N' kept the previous definitions, readers held rpt.', @view, N' longer than ', @ddlWait,
-                                       N' ms (error ', ERROR_NUMBER(), N'); run it again.'), 2048);
-            IF @Nested = 1
-            BEGIN
-                SELECT @ErrorNumber = 50424, @ErrorMessage = @message, @ResultJson = N'[]';
-                RETURN;
-            END;
-            THROW 50424, @message, 1;
-        END CATCH
+                INSERT INTO @changeSlot (ViewName, ColumnDefId, Slot, Mo, Scope)
+                SELECT @view, ColumnDefId, Slot, Mo, Scope FROM @slot WHERE @useSlots = 1;
+        END
 
         IF @existing IS NULL
             INSERT INTO @result VALUES (@view, N'Created', @warning);
@@ -3011,6 +2994,46 @@ next_group:
     END
     CLOSE cur_views;
     DEALLOCATE cur_views;
+
+    -- All texts are ready: now the changes, and nothing else, under the locks of the views.
+    SET @changeNo = (SELECT MIN(No) FROM @change);
+    WHILE @changeNo IS NOT NULL
+    BEGIN
+        SELECT @view = ViewName, @header = Header, @sql = Ddl, @mapDiff = MapDiff, @mCodes = MonthCodes FROM @change WHERE No = @changeNo;
+        BEGIN TRY
+            BEGIN TRANSACTION;
+            IF @mapDiff = 1
+            BEGIN
+                DELETE FROM rpt.ViewSlot WHERE ViewName = @view;
+                INSERT INTO rpt.ViewSlot (ViewName, ColumnDefId, Slot, Mo, Scope)
+                SELECT ViewName, ColumnDefId, Slot, Mo, Scope FROM @changeSlot WHERE ViewName = @view;
+            END
+            IF @sql IS NOT NULL
+                EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
+            EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
+                 @Apply = 1, @Action = @mAction OUTPUT;   -- ✎ D-573
+            COMMIT TRANSACTION;
+        END TRY
+        BEGIN CATCH
+            -- PSS-10: Sch-M was not granted within @DdlLockTimeoutMs (1222), or a deadlock (1205): the WHOLE template is rolled back (B126:
+            -- its views stay consistent, all old) and the caller gets 50424: the application retries later, the "all templates" run
+            -- writes a Blocked row and keeps no fingerprint. Any other error goes up as it is.
+            IF @entryTran = 0 AND XACT_STATE() <> 0
+                ROLLBACK TRANSACTION;
+            IF @entryTran > 0 OR ERROR_NUMBER() NOT IN (1222, 1205)
+                THROW;
+            SET @message = LEFT(CONCAT(N'rpt.usp_GenerateStableViews: the stable views of template ', @tid,
+                                       N' kept the previous definitions, readers held rpt.', @view, N' longer than ', @ddlWait,
+                                       N' ms (error ', ERROR_NUMBER(), N'); run it again.'), 2048);
+            IF @Nested = 1
+            BEGIN
+                SELECT @ErrorNumber = 50424, @ErrorMessage = @message, @ResultJson = N'[]';
+                RETURN;
+            END;
+            THROW 50424, @message, 1;
+        END CATCH
+        SET @changeNo = (SELECT MIN(No) FROM @change WHERE No > @changeNo);
+    END
 
     -- perf-report-views-job-blocks-recalc: the template fingerprint only when all its views were generated (no 50409, 50422, Blocked); in
     -- the same transaction as the views, under the template lock.
@@ -3646,6 +3669,27 @@ SELECT mv.MethodologyId, m.Code AS MethodologyCode, mo.MethodologyVersionId, mv.
               WHERE cb.IsActive = 1) AS mp ON mp.MethodologyId = mv.MethodologyId
   LEFT JOIN doc.Project        AS pr ON pr.Id = mp.ProjectId;
 GO
+-- R4: the rows hidden in approved months (wf.ApprovedHiddenRow), hot and archived. Their results and statuses are no part of the month.
+-- A table that is filled once per query, on purpose: written into the views, the same condition was worked out again for every result
+-- (240 000 reads for 120 000 results with NOTHING hidden). This way the cost follows the number of hidden rows.
+CREATE OR ALTER FUNCTION rpt.fn_HiddenRows ()
+RETURNS @hidden TABLE (PeriodKey int NOT NULL, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL,
+                       PRIMARY KEY (PeriodKey, TableInstanceId, RowKey))
+AS
+BEGIN
+    INSERT @hidden (PeriodKey, TableInstanceId, RowKey)
+    SELECT r.PeriodKey, r.TableInstanceId, r.RowKey
+      FROM wf.ApprovedHiddenRow AS h
+      JOIN wf.ApprovalState     AS a ON a.Id = h.ApprovalStateId
+      JOIN doc.TableRow         AS r ON r.PeriodKey = a.PeriodKey AND r.Id = h.TableRowId
+    UNION
+    SELECT r.PeriodKey, r.TableInstanceId, r.RowKey
+      FROM wf.ApprovedHiddenRow AS h
+      JOIN wf.ApprovalState     AS a ON a.Id = h.ApprovalStateId
+      JOIN arc.TableRow         AS r ON r.PeriodKey = a.PeriodKey AND r.Id = h.TableRowId;
+    RETURN;
+END;
+GO
 -- ✎ F-11 (рішення власника 17.12): гарячі результати заархівованого періоду прибирає arc.usp_ArchiveYear (після порядкової
 -- звірки зі знімком), тож джерело — «чинні» arc.v_CalcResultEff / arc.v_CalcRunEff (12-archive-tables.sql): період із маркером
 -- знімка — arc.*, інакше живі calc.*, як і в архівних гілках згенерованих вʼюх. Колонки й рядки живого періоду ті самі;
@@ -3665,7 +3709,10 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   JOIN doc.Document            AS d   ON d.Id = cr.DocumentId
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
-  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId;
+  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
+ -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
+ WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
+                    WHERE h.PeriodKey = cr.PeriodKey AND h.TableInstanceId = cr.TableInstanceId AND h.RowKey = cr.SourceRowKey);
 GO
 -- ✎ integ-flert-ui (DESIGN-pi-composition-methodology §4.6): results of calculations WITHOUT a document (calc subjects,
 -- e.g. the flaring types FLERT_INT_SG…): one row per output of the subject's CURRENT run of the period. Document results
@@ -3720,7 +3767,9 @@ GO
 --   recognised by the approval time: a run cannot start in an approved period.
 --   IsOutside - a stream month in none of the LINKED projects (a stream without links has no "outside"); C# - StreamOwner.OutsideProjects.
 --   OutdatedReason - OutsideProjects (IsOutside and the source rows changed, i.e. the month is dirty, or the last run failed; such a
---   month is not recalculated), LastRunFailed, or NULL. C# names - CalcSubjectOutdated.
+--   month is not recalculated), LastRunFailed, ChangeNotCalculated (integ-recalc-self-heal: the month is dirty and belongs to a linked
+--   project - its window is closed or it is archived; the sync calculates the month when the window is open again), or NULL.
+--   C# names - CalcSubjectOutdated. A stream without links is not marked: the next sync queues all its dirty months.
 -- ⛔ Set-based on purpose: join it on CurrentRunId AND PeriodKey with a LEFT JOIN. A CROSS APPLY per result row, or a join on the month
 -- alone, reads a spool for every result row (50 000 rows: +100 000 reads); the guard - CalcSubjectMonthStateCostTests.
 -- No GRANT of its own: rpt_reader has SELECT on the schema, the service - db_datareader.
@@ -3731,7 +3780,9 @@ RETURN
 SELECT a.CalcSubjectId, a.PeriodKey, a.CurrentRunId, a.FailedRunId,
        CAST(CASE WHEN a.CurrentRunId IS NULL THEN NULL
                  WHEN o.IsOutside = 1 AND (a.FailedRunId > a.CurrentRunId OR o.IsDirty = 1) THEN N'OutsideProjects'
-                 WHEN a.FailedRunId > a.CurrentRunId THEN N'LastRunFailed' END AS nvarchar(32)) AS OutdatedReason,
+                 WHEN a.FailedRunId > a.CurrentRunId THEN N'LastRunFailed'
+                 WHEN o.IsDirty = 1 AND EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS l WHERE l.CalcSubjectId = a.CalcSubjectId)
+                      THEN N'ChangeNotCalculated' END AS nvarchar(32)) AS OutdatedReason,
        CAST(o.IsOutside AS bit) AS IsOutside
   FROM (SELECT r.CalcSubjectId, r.PeriodKey,
                MAX(CASE WHEN r.Status = N'Current' THEN r.Id END) AS CurrentRunId,
@@ -3894,6 +3945,9 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
  WHERE NOT (g.RunDocumentId IS NULL
             AND EXISTS (SELECT 1 FROM calc.CalculationRun AS own
                          WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
+  -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
+  AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
+                   WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
 UNION ALL
 SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
        g.PeriodKey / 100 AS [Year], CAST(g.PeriodKey % 100 AS tinyint) AS [Month],
@@ -3936,6 +3990,9 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
  WHERE NOT (g.RunDocumentId IS NULL
             AND EXISTS (SELECT 1 FROM arc.v_CalcRunEff AS own
                          WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
+  -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
+  AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
+                   WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
 GO
 

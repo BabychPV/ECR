@@ -2,6 +2,12 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
+    (N'flaring.changeNotCalculatedHint', N'ru', N'Исходные данные за {period} изменились после расчёта, поэтому показанные числа устарели. Изменение ещё не рассчитано: обычно это значит, что окно проекта закрыто или проект в архиве. Система рассчитает месяц сама при первой синхронизации с открытым окном. Продлить окно может администратор.'),
+    (N'flaring.changeNotCalculatedHint', N'kz', N'{period} бастапқы деректері есептелгеннен кейін өзгерді, сондықтан көрсетілген сандар ескірген. Өзгеріс әлі есептелмеген: әдетте бұл жоба терезесі жабық немесе жоба мұрағатта дегенді білдіреді. Терезе ашық кездегі алғашқы синхрондауда жүйе айды өзі есептейді. Терезені әкімші ұзарта алады.'),
+    (N'flaring.changeNotCalculatedApprove', N'ru', N'Исходные данные изменились, а изменение ещё не рассчитано: обычно это значит, что окно проекта закрыто. Система рассчитает месяц сама, когда окно снова откроется; утвердите его после этого. Продлить окно может администратор.'),
+    (N'flaring.changeNotCalculatedApprove', N'kz', N'Бастапқы деректер өзгерді, ал өзгеріс әлі есептелмеген: әдетте бұл жоба терезесі жабық дегенді білдіреді. Терезе қайта ашылғанда жүйе айды өзі есептейді; содан кейін бекітіңіз. Терезені әкімші ұзарта алады.'),
+    (N'err.ECR-CALC-0409.calcSubjectApproveChangeNotCalculated', N'ru', N'Период {periodKey} расчёта {code} нельзя утвердить: исходные данные изменились, а изменение ещё не рассчитано. Обычно это значит, что окно проекта закрыто. Система рассчитает месяц сама, когда окно снова откроется; утвердите его после этого. Продлить окно может администратор.'),
+    (N'err.ECR-CALC-0409.calcSubjectApproveChangeNotCalculated', N'kz', N'{code} есебінің {periodKey} кезеңін бекітуге болмайды: бастапқы деректер өзгерді, ал өзгеріс әлі есептелмеген. Әдетте бұл жоба терезесі жабық дегенді білдіреді. Терезе қайта ашылғанда жүйе айды өзі есептейді; содан кейін бекітіңіз. Терезені әкімші ұзарта алады.'),
     (N'flaring.outdated', N'ru', N'Данные устарели'),
     (N'flaring.outdated', N'kz', N'Деректер ескірген'),
     (N'flaring.outsideNoResultHint', N'ru', N'{period} не относится ни к одному связанному проекту, поэтому не рассчитывается. Чтобы рассчитать месяц, свяжите проект, даты которого его охватывают.'),
@@ -39,6 +45,9 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
+    (N'flaring.changeNotCalculatedHint', N'en', N'The source data of {period} changed after its numbers were calculated, so the numbers shown are out of date. The change is not calculated yet, usually because the project window is closed or the project is archived. The system calculates the month by itself at the first synchronization with the window open. An administrator can extend the window.', 1),
+    (N'flaring.changeNotCalculatedApprove', N'en', N'The source data changed and the change is not calculated yet, usually because the project window is closed. The system calculates the month by itself when the window is open again; approve it after that. An administrator can extend the window.', 1),
+    (N'err.ECR-CALC-0409.calcSubjectApproveChangeNotCalculated', N'en', N'Period {periodKey} of calculation {code} cannot be approved: its source data changed and the change is not calculated yet, usually because the project window is closed. The system calculates the month by itself when the window is open again; approve it after that. An administrator can extend the window.', 1),
     (N'flaring.outdated', N'en', N'Out of date', 1),
     (N'flaring.outsideNoResultHint', N'en', N'{period} belongs to no linked project, so it is not calculated. To calculate it, link a project whose dates cover it.', 1),
     (N'flaring.outsideOutdatedHint', N'en', N'{period} belongs to no linked project, and its data or methodology changed, or its last run failed. The numbers shown are out of date and are not recalculated. To calculate it again, link a project whose dates cover it in the calculation settings.', 1),

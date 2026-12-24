@@ -24,6 +24,65 @@ public sealed partial class MaterializeCollectedDataJob
     private static partial void LogSharedLeft(ILogger logger, int sourceEntityId, int periodKey, int count);
 
     /// <summary>
+    /// The values of the month for the documents of the job. The points and the fold are the same for all of them; which months a
+    /// document shows is not: one that has no newer month keeps the shared value the others leave to it.
+    /// </summary>
+    /// <remarks>
+    /// Worked out once per set of months, and the documents of a project mostly have the same one. One command finds the months of
+    /// all documents.
+    /// </remarks>
+    private async Task<List<(IReadOnlyList<BoundInstance> Instances, Aggregation Folded)>> SharedByDocumentAsync(
+        MaterializeTask task,
+        IReadOnlyList<BoundInstance> instances,
+        Aggregation own,
+        List<EntityFieldMap> maps,
+        Dictionary<int, int> targets,
+        Dictionary<int, int> monthColumns,
+        TimeZoneInfo zone,
+        CancellationToken ct)
+    {
+        if (own.Values.All(v => monthColumns.ContainsKey(v.ColumnDefId)))
+        {
+            return [(instances, own)];
+        }
+
+        // The other months of the year that show the SAME table: a month of another template version has another cell.
+        var yearFirst = (task.PeriodKey / 100 * 100) + 1;
+        var yearLast = (task.PeriodKey / 100 * 100) + 12;
+        var shared = YearSharedTables.Of(db, monthRouter?.AllVersions == true);
+        var single = instances.Count == 1 ? instances[0].DocumentId : (long?)null;
+        var months = await (
+                from i in db.TableInstances.AsNoTracking().OriginalOnly()
+                join p in db.Periods.AsNoTracking() on i.PeriodKeyValue equals p.PeriodKeyValue
+                where i.PeriodKeyValue != task.PeriodKey && i.PeriodKeyValue >= yearFirst && i.PeriodKeyValue <= yearLast
+                      && (single == null
+                          ? db.Documents.Any(d => d.Id == i.DocumentId && d.ProjectId == task.ProjectId)
+                          : i.DocumentId == single)
+                      && p.ProjectId == task.ProjectId && p.State != PeriodState.Scheduled
+                      && shared.Any(t => t.Id == i.TableDefId)
+                      && db.TableInstances.Any(mine => mine.Id == task.TableInstanceId && mine.PeriodKeyValue == task.PeriodKey
+                                                       && mine.TableDefId == i.TableDefId)
+                select new { i.DocumentId, i.PeriodKeyValue, p.PeriodStart, p.PeriodEnd })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var ofDocument = months.ToLookup(m => m.DocumentId, m => new OtherMonth(m.PeriodKeyValue, m.PeriodStart, m.PeriodEnd));
+        var result = new List<(IReadOnlyList<BoundInstance> Instances, Aggregation Folded)>();
+        foreach (var same in instances.GroupBy(i => string.Join(',', ofDocument[i.DocumentId].Select(m => m.PeriodKey).Order())))
+        {
+            IReadOnlyList<OtherMonth> others = [.. ofDocument[same.First().DocumentId].OrderByDescending(m => m.PeriodKey)];
+            result.Add((
+                [.. same],
+                await LeaveSharedToNewestMonthAsync(task, own, maps, targets, monthColumns, others, zone, ct).ConfigureAwait(false)));
+        }
+
+        return result;
+    }
+
+    /// <summary>Another month of the year in which a document shows the table.</summary>
+    private sealed record OtherMonth(int PeriodKey, DateOnly PeriodStart, DateOnly PeriodEnd);
+
+    /// <summary>
     /// Takes out of <paramref name="own"/> the shared values that belong to a newer month. A month that has lost its points gives
     /// the cell the number of the next month with data: the job of that month is not queued for it.
     /// </summary>
@@ -32,6 +91,7 @@ public sealed partial class MaterializeCollectedDataJob
     /// <param name="maps">Mappings of the table.</param>
     /// <param name="targets">Mapping → column in the table of the instance.</param>
     /// <param name="monthColumns">Columns that belong to a month: not shared.</param>
+    /// <param name="others">The other months of the year that show the table, the newest first.</param>
     /// <param name="zone">Time zone of the project.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task<Aggregation> LeaveSharedToNewestMonthAsync(
@@ -40,6 +100,7 @@ public sealed partial class MaterializeCollectedDataJob
         List<EntityFieldMap> maps,
         Dictionary<int, int> targets,
         Dictionary<int, int> monthColumns,
+        IReadOnlyList<OtherMonth> others,
         TimeZoneInfo zone,
         CancellationToken ct)
     {
@@ -51,30 +112,13 @@ public sealed partial class MaterializeCollectedDataJob
             return own;
         }
 
-        // The other months of the year that show the SAME table: a month of another template version has another cell.
-        var yearFirst = (task.PeriodKey / 100 * 100) + 1;
-        var yearLast = (task.PeriodKey / 100 * 100) + 12;
-        var shared = YearSharedTables.Of(db, monthRouter?.AllVersions == true);
-        var others = await (
-                from i in db.TableInstances.AsNoTracking().OriginalOnly()
-                join p in db.Periods.AsNoTracking() on i.PeriodKeyValue equals p.PeriodKeyValue
-                where i.DocumentId == task.DocumentId && i.PeriodKeyValue != task.PeriodKey
-                      && i.PeriodKeyValue >= yearFirst && i.PeriodKeyValue <= yearLast
-                      && p.ProjectId == task.ProjectId && p.State != PeriodState.Scheduled
-                      && shared.Any(t => t.Id == i.TableDefId)
-                      && db.TableInstances.Any(mine => mine.Id == task.TableInstanceId && mine.PeriodKeyValue == task.PeriodKey
-                                                       && mine.TableDefId == i.TableDefId)
-                orderby i.PeriodKeyValue descending
-                select new { i.PeriodKeyValue, p.PeriodStart, p.PeriodEnd })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
         if (others.Count == 0)
         {
             return own;
         }
 
         var ranges = others.ToDictionary(
-            o => o.PeriodKeyValue,
+            o => o.PeriodKey,
             o => Domain.Entities.Documents.Period.FoldBounds(o.PeriodStart, o.PeriodEnd, null, zone));
 
         // One question for all mappings: which months have a usable point of the field at all. A fold over time also takes the points
@@ -89,7 +133,7 @@ public sealed partial class MaterializeCollectedDataJob
 
         var left = new HashSet<(string RowKey, int ColumnDefId)>();
         var taken = new Dictionary<(string RowKey, int ColumnDefId), decimal?>();
-        foreach (var other in others.Select(o => o.PeriodKeyValue))
+        foreach (var other in others.Select(o => o.PeriodKey))
         {
             if (ranges[other] is not { } range)
             {

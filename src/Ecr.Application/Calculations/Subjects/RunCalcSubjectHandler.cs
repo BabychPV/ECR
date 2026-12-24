@@ -125,10 +125,11 @@ public sealed class RunCalcSubjectHandler(
         {
             await CalcSubjectWindowGuard.EnsureRunAllowedAsync(streamLinks, subject, periodKey, clock.UtcNow, ct).ConfigureAwait(false);
         }
-        catch (BusinessRuleException refusal) when (CalcSubjectWindowGuard.IsOutsideProjectsRefusal(refusal))
+        catch (BusinessRuleException refusal) when (isStream && CalcSubjectWindowGuard.IsRunRefusal(refusal))
         {
-            // ✎ sync-months-outside-project: the run was queued while the month still had a project, and queuing took the month off
-            // the dirty list. Without a run the change would be forgotten and the earlier numbers would look current.
+            // ✎ sync-months-outside-project: the run was queued while the month still had a project (integ-recalc-self-heal: or while its
+            // window was open), and queuing took the month off the dirty list. Without a run the change would be forgotten and the
+            // earlier numbers would look current.
             await streamLinks.MarkDirtyAsync(subjectId, periodKey, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
@@ -192,7 +193,13 @@ public sealed class RunCalcSubjectHandler(
                         $"Period {periodKey} of calculation {subject.Code} was already calculated by a newer run: results of run {runId} were not written.",
                         subject.Code, periodKey);
                 case CalcSubjectCompleteOutcome.WindowClosed:
-                    // The window closed between the guard above and the write: nothing was written, the run is already Failed.
+                    // The window closed between the guard above and the write: nothing was written, the run is already Failed. The
+                    // month goes back on the list for the same reason as above.
+                    if (isStream)
+                    {
+                        await streamLinks.MarkDirtyAsync(subjectId, periodKey, CancellationToken.None).ConfigureAwait(false);
+                    }
+
                     throw await CalcSubjectWindowGuard.ResultsRefusedAsync(streamLinks, subject, periodKey, runId, ct).ConfigureAwait(false);
             }
 

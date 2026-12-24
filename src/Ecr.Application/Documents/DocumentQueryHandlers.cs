@@ -283,7 +283,6 @@ public sealed class ListDocumentsHandler(
         // ⛔ Аркуші, схована від читача (Deny / звуження ролі аркушами), не називаються ні кодом,
         // ні назвою, ні станом, ні лічильниками: фільтр — у `DocumentSheetVisibility`.
         visible = await DocumentSheetVisibility.ApplyAsync(access, profile, visible, periodKey, scopes, ct, year).ConfigureAwait(false);
-        visible = [.. visible.Select(d => RoleMonthsOnly(profile, d))];
 
         // ⛔ `all.TotalCount` НЕ проводиться далі як є — саме це й було дірою:
         // обробник не може перевірити, що число зі сховища враховує гранти, а
@@ -295,30 +294,19 @@ public sealed class ListDocumentsHandler(
         var total = page.Cursor is null && all.NextCursor is null ? visible.Count : (int?)null;
 
         visible = await MarkSourceChangedAsync(visible, periodKey, ct).ConfigureAwait(false);
-        visible = await MarkIssuesAtLeastAsync(visible, ct).ConfigureAwait(false);
+        visible = [.. visible.Select(MarkIssuesAtLeast)];
 
         return new PagedResult<DocumentSummary>(visible, all.NextCursor, total);
     }
 
     /// <summary>
-    /// fx-doc-list-year-issue-counts: rows whose number cannot include the notes about a source document
-    /// (<see cref="DocumentSummary.IssuesAtLeast"/>). A document without its own template: counted as a reader if there is any.
+    /// doc-list-source-issue-kinds: the source changed after an approval (<see cref="DocumentSummary.SourceChangedPeriods"/>) is an issue
+    /// of the panel that the number does not include, so the number is «at least» (<see cref="DocumentSummary.IssuesAtLeast"/>).
     /// </summary>
-    private async Task<List<DocumentSummary>> MarkIssuesAtLeastAsync(List<DocumentSummary> page, CancellationToken ct)
-    {
-        if (sourceIssues is null || !page.Exists(d => d.ErrorCount is not null))
-        {
-            return page;
-        }
-
-        var readers = await sourceIssues.ConsumerTemplateIdsAsync(ct).ConfigureAwait(false);
-        return
-        [
-            .. page.Select(d => d.ErrorCount is null
-                ? d
-                : d with { IssuesAtLeast = d.TemplateId is { } template ? readers.Contains(template) : readers.Count > 0 }),
-        ];
-    }
+    private static DocumentSummary MarkIssuesAtLeast(DocumentSummary row)
+        => row.ErrorCount is null
+            ? row with { IssuesAtLeast = null }
+            : row.SourceChangedPeriods is { Count: > 0 } ? row with { IssuesAtLeast = true } : row;
 
     /// <summary>
     /// ✎ F5-R (D-570, рішення людини P-1122-4: «так познач щоб користувач бачив це»): затверджені періоди рядків сторінки,
@@ -819,33 +807,6 @@ public sealed class ListDocumentsHandler(
             : null;
 
     /// <summary>
-    /// ✎ b30 (role-scope-lows AC-2): смуга року (<see cref="DocumentSummary.PeriodStates"/>) і винятки «місяць відкрито»
-    /// (<see cref="DocumentSummary.ReopenedPeriods"/>) ЧУЖОГО документа, який відкриває лише звужена роль, — лише за місяці
-    /// області ролі; решта місяців року читачеві не відкрита. Власний документ, повні ролі й рядки без року — без змін.
-    /// </summary>
-    /// <param name="profile">Профіль читача.</param>
-    /// <param name="document">Рядок переліку (уже звужений межами читання).</param>
-    internal static DocumentSummary RoleMonthsOnly(AccessProfile profile, DocumentSummary document)
-    {
-        if ((document.PeriodStates is null && document.ReopenedPeriods is null)
-            || document.OwnerUserId == profile.UserId
-            || profile.SeesDocumentsOf(document.ProjectId)
-            || !profile.HasDocumentRoleScopeIn(document.ProjectId))
-        {
-            return document;
-        }
-
-        bool InScope(int periodKey)
-            => profile.RoleScopeSheets([document.ProjectId], new Ecr.Domain.ValueObjects.PeriodKey(periodKey)) is { Sheets.Count: > 0 };
-
-        return document with
-        {
-            PeriodStates = document.PeriodStates is null ? null : [.. document.PeriodStates.Where(s => InScope(s.PeriodKey))],
-            ReopenedPeriods = document.ReopenedPeriods is null ? null : [.. document.ReopenedPeriods.Where(r => InScope(r.PeriodKey))],
-        };
-    }
-
-    /// <summary>
     /// Проєкти, документи яких профіль БАЧИТЬ (<see cref="AccessProfile.SeesDocumentsOf"/>), без
     /// жодного проєктного права — для шляхів, де видимий документ без права дає <c>403</c> із причиною,
     /// а невидимий відсутній (B-08).
@@ -910,9 +871,14 @@ public sealed class GetDocumentHandler(
             .ProfileAsync(access, currentUser, ListDocumentsHandler.Permission, ct)
             .ConfigureAwait(false);
 
-        var document = await documents
-            .FindAsync(documentId, new PeriodKeyFilter(periodKey), ct)
-            .ConfigureAwait(false);
+        // perf-doc-card: the staleness is worked out once, by SheetMonthState below. The store worked it out as well, with a query of
+        // twelve months, and its answer was replaced. Until then «stale» stands for «not known yet»: a reader from whom something is
+        // hidden gets «not determined» in its place (DocumentSheetVisibility), and nothing is worked out for him.
+        var document = staleMonths is null
+            ? await documents.FindAsync(documentId, new PeriodKeyFilter(periodKey), ct).ConfigureAwait(false)
+            : await documents.FindWithoutStalenessAsync(documentId, new PeriodKeyFilter(periodKey), ct).ConfigureAwait(false) is { } found
+                ? found with { ResultsStale = periodKey is null ? null : true }
+                : null;
 
         // ⚠ Документ без гранта віддається як «не знайдено», а не «заборонено».
         // Різниця між 403 і 404 тут сама по собі є відомістю: за нею видно,
@@ -942,9 +908,16 @@ public sealed class GetDocumentHandler(
             }
         }
 
+        // fx-year-card: in the year layout "stale" is about all months, so the limits of the reader are asked for each of them.
+        var staleYear = staleMonths is not null && periodKey is { } cardPeriod && CardPeriod(cardPeriod).IsValid
+                        && (document.ResultsStale == true
+                            || (document.ResultsStale is not null && DocumentSheetVisibility.HasRestrictions(profile)))
+            ? await StaleYearOfAsync(document, cardPeriod, ct).ConfigureAwait(false)
+            : null;
+
         // ⛔ Приховані від читача аркуші не потрапляють у склад, стан і лічильники картки.
         var narrowed = (await DocumentSheetVisibility
-            .ApplyAsync(access, profile, [document], periodKey, known: null, ct).ConfigureAwait(false))[0];
+            .ApplyAsync(access, profile, [document], periodKey, known: null, ct, staleYear: staleYear).ConfigureAwait(false))[0];
 
         // ⛔ R-7: позначка пізніх правок — лише по тому, що читач бачить.
         // ✎ D-446: для документа-надання `ReadScopeAsync` дає ВЛАСНІ межі учасника — ті самі, з якими перелік рахує
@@ -1012,21 +985,12 @@ public sealed class GetDocumentHandler(
 
         // ✎ D-577 (Q3, рішення людини 26.11; BUG-2 UX-огляду): «застаріло» — лише місяці, які перерахунок перерахує. Закритий,
         // ще не відкритий, затверджений місяць чи архівований проєкт — довідка в `GET …/calc-status`, а не банер: інакше
-        // після успішного «Перерахувати» річного документа банер лишався назавжди. Запити — лише коли картка застаріла.
+        // після успішного «Перерахувати» річного документа банер лишався назавжди.
         if (staleMonths is not null && result.ResultsStale == true && periodKey is { } stalePeriod)
         {
-            // ✎ Огляд L3: річна розкладка — за версією ПЕРІОДУ (як «Перерахувати», RecalculateDocumentHandler): документ, що
-            // перейшов на нову версію, у старих періодах лишається на старій розкладці.
-            var yearLayout = layouts is { HasAny: true } && timeline is not null
-                ? layouts.IsYearVersion(
-                    await timeline.VersionOfAsync(document.ProjectId, document.TemplateId, stalePeriod, ct).ConfigureAwait(false))
-                : string.Equals(result.TemplateLayout, nameof(TemplateLayout.YearWithMonthColumns), StringComparison.Ordinal);
-            var year = yearLayout && string.Equals(result.PeriodKind, nameof(PeriodKind.Monthly), StringComparison.Ordinal)
-                ? stalePeriod / 100
-                : (int?)null;
             var recalculable = (await staleMonths
                     .CalcStaleMonthsAsync(
-                        document.Id, stalePeriod, year,
+                        document.Id, stalePeriod, staleYear,
                         profile.AdministersAll, ct, profile)
                     .ConfigureAwait(false))
                 .Where(m => m.Recalculable)
@@ -1060,6 +1024,22 @@ public sealed class GetDocumentHandler(
         var (names, truncated) = await stepApprovers.ResolveAsync(document.Id, period, ct).ConfigureAwait(false);
 
         return result with { StepApproverNames = names, StepApproverNamesTruncated = truncated };
+    }
+
+    /// <summary>
+    /// The year the stale results of the card are about; <c>null</c> - only its month. The layout is that of the version of the PERIOD, as
+    /// in "Recalculate" (<see cref="RecalculateDocumentHandler"/>): a document moved to a new version keeps the old layout in old periods.
+    /// </summary>
+    private async Task<int?> StaleYearOfAsync(DocumentSummary document, int periodKey, CancellationToken ct)
+    {
+        var yearLayout = layouts is { HasAny: true } && timeline is not null
+            ? layouts.IsYearVersion(
+                await timeline.VersionOfAsync(document.ProjectId, document.TemplateId, periodKey, ct).ConfigureAwait(false))
+            : string.Equals(document.TemplateLayout, nameof(TemplateLayout.YearWithMonthColumns), StringComparison.Ordinal);
+
+        return yearLayout && string.Equals(document.PeriodKind, nameof(PeriodKind.Monthly), StringComparison.Ordinal)
+            ? periodKey / 100
+            : null;
     }
 
     /// <summary>

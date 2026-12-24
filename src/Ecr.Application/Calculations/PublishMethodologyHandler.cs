@@ -49,6 +49,8 @@ public sealed class PublishMethodologyHandler(
     // Template batch AC-3 (D-NEW 20.12): range recalculation after publish; absent (manual assembly, tests) — none.
     ICalculationTrigger? recalculation = null,
     Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null,
+    // fx-binding-change-marks-months: a binding that would alter approved months is added switched off; absent (tests) - no check.
+    IBindingMonthStore? bindingMonths = null,
     // integ-recalc-self-heal (A3): the range recalculation as an intent in the publish transaction; `null` (manual assembly,
     // tests) — the old after-commit enqueue.
     IRecalcOutbox? recalcOutbox = null) : IFormulaLinkRebuilder, IGoldenSetGate
@@ -1892,6 +1894,8 @@ public sealed class PublishMethodologyHandler(
         await RejectBackdatedStrictAsync(methodology, version, previous, from, ct).ConfigureAwait(false);
 
         MethodologyPublicationDiff? diff = null;
+        IReadOnlyList<CalculationBinding> added = [];
+        IReadOnlyList<SwitchedOffBinding> switchedOff = [];
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
@@ -1899,7 +1903,7 @@ public sealed class PublishMethodologyHandler(
                 // залежностей документів; перевірка — після публікації й збереження в цій транзакції (відмова її відкочує).
                 var onCycle = await Templates.DependencyCyclePublishCheck
                     .MethodologiesOnCycleAsync(dependencyGraph, [methodology.Id], token).ConfigureAwait(false);
-                await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false);
+                added = (await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false)).Added ?? [];
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
 
                 diff = await BuildDiffAsync(methodology, version, previous, testCases, token).ConfigureAwait(false);
@@ -1907,6 +1911,13 @@ public sealed class PublishMethodologyHandler(
                 var verdicts = await JudgeAsync(methodology, version, testCases, token).ConfigureAwait(false);
                 var greenTest = !methodology.RequiresGoldenSet || GoldenSet.IsGreen(verdicts, testCases);
                 RejectRedGoldenSet(version, verdicts, greenTest);
+
+                if (added.Count > 0 && bindingMonths is not null)
+                {
+                    switchedOff = await PublicationApprovedBindings
+                        .GuardAsync(added, bindingMonths, bindings, uow, token).ConfigureAwait(false);
+                    diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
+                }
 
                 methodology.PublishVersion(version, userId, changeReason, from, greenTest, clock.UtcNow);
 
@@ -1931,7 +1942,31 @@ public sealed class PublishMethodologyHandler(
             },
             ct).ConfigureAwait(false);
 
+        foreach (var binding in switchedOff)
+        {
+            PublicationApprovedBindings.Log(logger, methodology.Code, version.Version, binding);
+        }
+
         return diff!;
+    }
+
+    /// <summary>The switched off bindings in the answer and in the record of the publication: as data and as text for the person.</summary>
+    private async Task<MethodologyPublicationDiff> WithSwitchedOffAsync(
+        MethodologyPublicationDiff diff, IReadOnlyList<SwitchedOffBinding> switchedOff, CancellationToken ct)
+    {
+        if (switchedOff.Count == 0)
+        {
+            return diff;
+        }
+
+        var strings = uiCatalog is null
+            ? null
+            : await uiCatalog.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
+        return diff with
+        {
+            Warnings = [.. diff.Warnings ?? [], .. switchedOff.Select(b => PublicationApprovedBindings.Warning(strings, b))],
+            SwitchedOffBindings = switchedOff,
+        };
     }
 
     /// <summary>Template batch AC-3: queues the recalculation of the published version's range (never throws).</summary>
@@ -2000,6 +2035,7 @@ public sealed class PublishMethodologyHandler(
 /// What the publish queued for recalculation (fx-publish-failed-run-counts); <c>null</c> — no recalculation trigger
 /// (manual assembly, tests).
 /// </param>
+/// <param name="SwitchedOffBindings">Bindings added switched off because they would alter approved months; <c>null</c> - none.</param>
 public sealed record MethodologyPublicationDiff(
     int MethodologyVersionId,
     int? PreviousVersionId,
@@ -2007,7 +2043,8 @@ public sealed record MethodologyPublicationDiff(
     MethodologyCalendarChange Calendar,
     IReadOnlyList<MethodologyResultDelta> Changes,
     IReadOnlyList<string>? Warnings = null,
-    PublishRecalculationOutcome? Recalculation = null)
+    PublishRecalculationOutcome? Recalculation = null,
+    IReadOnlyList<SwitchedOffBinding>? SwitchedOffBindings = null)
 {
     /// <summary>Чи змінює публікація хоч одне число або режим.</summary>
     public bool IsSignificant

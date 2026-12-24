@@ -239,7 +239,7 @@ public sealed partial class RegistryUseCompletionBackfill(
 
     /// <summary>One version. Its failure is kept in the state; only a failure to save the state stops the work.</summary>
     private async Task OneAsync(
-        RegistryUseCompletionState state, RegistryUseCompletionPart part, int id, Progress run, CancellationToken ct)
+        RegistryUseCompletionState state, RegistryUseCompletionPart part, int id, Progress run, CancellationToken ct, bool keepPlace = false)
     {
         if (Report is { } report && run.Total > 0)
         {
@@ -247,7 +247,7 @@ public sealed partial class RegistryUseCompletionBackfill(
         }
 
         run.Versions++;
-        part.LastId = Math.Max(part.LastId, id);
+        part.LastId = keepPlace ? part.LastId : Math.Max(part.LastId, id);
         part.Failed.Remove(id);
         try
         {
