@@ -41,8 +41,8 @@ public sealed class SourceDeletionPurgeHandler(
             total += await PurgeOneAsync(deletionId, progress, ct).ConfigureAwait(false);
         }
 
-        await progress.ReportAsync(
-            100, string.Create(CultureInfo.InvariantCulture, $"purged {targets.Count} deletion(s), {total} row(s)"), ct).ConfigureAwait(false);
+        await progress.ReportKeyAsync(
+            100, "jobs.sourcePurge.done", Params(("sources", targets.Count), ("rows", total)), ct).ConfigureAwait(false);
         return total;
     }
 
@@ -74,8 +74,7 @@ public sealed class SourceDeletionPurgeHandler(
             : (IAsyncDisposable)NoLock.Instance;
         if (held is null)
         {
-            await progress.ReportAsync(0, string.Create(CultureInfo.InvariantCulture, $"deletion {deletionId}: source busy, next pass"), ct)
-                .ConfigureAwait(false);
+            await progress.ReportKeyAsync(0, "jobs.sourcePurge.busy", ct).ConfigureAwait(false);
             return 0;
         }
 
@@ -89,9 +88,7 @@ public sealed class SourceDeletionPurgeHandler(
 
             if (busy.Running.Count > 0)
             {
-                await progress.ReportAsync(
-                    0, string.Create(CultureInfo.InvariantCulture, $"deletion {deletionId}: {busy.Running[0].Code} is running, next pass"), ct)
-                    .ConfigureAwait(false);
+                await progress.ReportKeyAsync(0, "jobs.sourcePurge.busy", ct).ConfigureAwait(false);
                 return 0;
             }
         }
@@ -152,11 +149,12 @@ public sealed class SourceDeletionPurgeHandler(
                 return deleted; // строк ще не настав або стан змінив інший
             }
 
-            await progress.ReportAsync(
-                0, string.Create(CultureInfo.InvariantCulture, $"deletion {deletionId}: {step.RowsPurged} row(s), {step.Table}"), ct)
-                .ConfigureAwait(false);
+            await progress.ReportKeyAsync(0, "jobs.sourcePurge.step", Params(("rows", step.RowsPurged)), ct).ConfigureAwait(false);
         }
     }
+
+    private static Dictionary<string, string> Params(params (string Name, long Value)[] values)
+        => values.ToDictionary(v => v.Name, v => v.Value.ToString(CultureInfo.InvariantCulture), StringComparer.Ordinal);
 
     private sealed class NoLock : IAsyncDisposable
     {

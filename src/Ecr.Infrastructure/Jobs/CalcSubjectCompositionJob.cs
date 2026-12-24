@@ -17,6 +17,21 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 public sealed class CalcSubjectCompositionJob(CalcSubjectCompositionSweep sweep) : ICalcSubjectCompositionJob
 {
+    /// <summary>Summary of a pass in the job log: a text of the catalog, not a sentence of the code.</summary>
+    public const string DoneKey = "jobs.calcSubjectComposition.done";
+
+    private static Dictionary<string, string> Numbers(CalcSubjectSweepResult result) => new(StringComparer.Ordinal)
+    {
+        ["queued"] = Text(result.Queued),
+        ["approved"] = Text(result.ApprovedChanged),
+        ["failed"] = Text(result.Failed),
+        ["remembered"] = Text(result.Backfilled),
+        ["failedBefore"] = Text(result.SkippedFailedSameStamp),
+        ["windowClosed"] = Text(result.SkippedWindowClosed),
+    };
+
+    private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
+
     /// <inheritdoc />
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
@@ -27,17 +42,7 @@ public sealed class CalcSubjectCompositionJob(CalcSubjectCompositionSweep sweep)
         using var jobCache = CalculationJobCache.Begin();
         await progress.ReportAsync(0, null, ct).ConfigureAwait(false);
         var result = await sweep.RunAsync(Parse(payload), ct).ConfigureAwait(false);
-        var message = string.Create(
-            CultureInfo.InvariantCulture,
-            $"queued {result.Queued}, approved with changed composition {result.ApprovedChanged}, failed {result.Failed}, "
-            + $"baseline stamps {result.Backfilled}, skipped after failed run {result.SkippedFailedSameStamp}");
-        if (result.SkippedWindowClosed > 0)
-        {
-            // ✎ project-window (рішення власника 14.12): застарілі місяці, не поставлені через закрите вікно проєкту-власника.
-            message += string.Create(CultureInfo.InvariantCulture, $", skipped: project window closed {result.SkippedWindowClosed}");
-        }
-
-        await progress.ReportAsync(100, message, ct).ConfigureAwait(false);
+        await progress.ReportKeyAsync(100, DoneKey, Numbers(result), ct).ConfigureAwait(false);
 
         if (result.FirstError is not null)
         {
