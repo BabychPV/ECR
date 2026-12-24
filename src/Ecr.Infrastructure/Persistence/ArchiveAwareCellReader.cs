@@ -161,13 +161,8 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// </para>
     /// </remarks>
     private async Task<List<CellRecord>> ArchivedAsync(
-        long tableInstanceId, PeriodKey periodKey, CancellationToken ct, IReadOnlyCollection<long>? rowIds = null)
+        long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
     {
-        if (rowIds is not null)
-        {
-            return await ArchivedRowsAsync(tableInstanceId, periodKey, rowIds, ct).ConfigureAwait(false);
-        }
-
         var read = await NormalizedCellStore.ReadSliceCommandAsync(
                 db,
                 """
@@ -251,7 +246,10 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             return [];
         }
 
-        return await ArchivedAsync(tableInstanceId, new PeriodKey(periodKeys[0]), ct, rowIds).ConfigureAwait(false);
+        var period = new PeriodKey(periodKeys[0]);
+        return rowIds is null
+            ? await ArchivedAsync(tableInstanceId, period, ct).ConfigureAwait(false)
+            : await ArchivedRowsAsync(tableInstanceId, period, rowIds, ct).ConfigureAwait(false);
     }
 
     /// <summary>
