@@ -259,7 +259,7 @@ internal static class ApprovedReadsMark
                     NewestSql,
                     new SqlParameter("@document", documentId),
                     new SqlParameter("@year", year.Key),
-                    new SqlParameter("@last", year.Max(k => k.Month)))
+                    new SqlParameter("@last", year.Max(k => k.Sequence)))
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
